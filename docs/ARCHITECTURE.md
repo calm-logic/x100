@@ -671,9 +671,9 @@ are recorded and not judged. A call the tools would refuse anyway is refused bef
 decision. On Approve:
 
 - A held tool call is carried out by the daemon itself.
-- A command stopped by a harness's permission hook is allowed once, exactly, for that agent. A permission hook
-  pauses the harness's turn while it is unanswered, so the daemon answers a held command at once with a denial
-  that says it is held.
+- For a command stopped by a harness's permission hook, the daemon allows that exact command once for that
+  agent. A permission hook pauses the harness's turn while it is unanswered, so the daemon answers a held
+  command at once with a denial that says it is held.
 - A held proxy request got a 403 naming the action. The agent's identical retry now goes through once. Grants
   are rebuilt from the log, so they survive a restart.
 

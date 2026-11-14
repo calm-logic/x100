@@ -210,7 +210,11 @@ second turn that kept context, compacted on `/compact`, and stopped with nothing
   before attaching the terminal. Naming it also stops the extra title request.
 - Codex's terminal fetches an announcement from raw.githubusercontent.com at every start, with no setting to
   stop it.
-- One login is shared by links, as `docs/STATUS.md` records for M3T. Settled on a maintainer's real logins.
+- A terminal driver reaches the builder's login through a link, not a copy: its home links the builder's Claude
+  Code directory (`make_home` in `crates/x100-drivers/src/claude/terminal/mod.rs`), and its Codex home links
+  `auth.json` (`crates/x100-drivers/src/codex/terminal.rs`). The M3T subagent's run on a maintainer's real logins
+  started both programs this way with no login screen (`docs/STATUS.md`, M3T). A token refresh through the link,
+  and many drivers on one login at once, have not been observed.
 
 ### Open until a real login settles it
 

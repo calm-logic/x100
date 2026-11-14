@@ -43,8 +43,8 @@ engine, theming.
 
 ## How the work is run
 
-- One orchestrator session plans, briefs and verifies. Subagents write the code, one milestone each, on the
-  model the table names.
+- One orchestrator session plans, briefs and verifies. Subagents write the code, one milestone each. Opus where
+  the table says so. Sonnet for the rest.
 - A milestone's subagent owns the crates named, and no one else edits them meanwhile. One subagent runs at a
   time, except the parallel pairs below, which own disjoint crates.
 - `x100-core` and `x100-proto` are the contract. M1 and M2 define all of it, including requests that later
@@ -54,8 +54,9 @@ engine, theming.
   and the milestone's check is run again through the daemon.
 - A subagent finishes by showing its check's output. The orchestrator then runs the check itself, plus the four
   workspace checks in `AGENTS.md`, before the next milestone starts.
-- Nothing needs a paid model. The scripted fake harness from M3 stands in for real harnesses, and the fake
-  clock from M1 for time. A check step marked "when asked to" calls a real provider and runs only on request.
+- Everything is testable without a paid model. The scripted fake harness from M3 stands in for real harnesses,
+  and the fake clock from M1 for time. Tests that call a real provider run only when asked for, the check steps
+  marked "when asked to" among them.
 
 ## Milestones
 
@@ -76,7 +77,7 @@ engine, theming.
 | M10 | Sandbox | `x100-sandbox` | M6 | Opus |
 | M11 | Vault and proxy | `x100-vault` | M10 | Opus |
 | M12 | Gate | `x100-gate` | M6 | Sonnet |
-| M12D | Decision models for the classifier | `x100-gate` | M12 | not named |
+| M12D | Decision models for the classifier | `x100-gate` | M12 | Sonnet |
 | M12I | Integrations, with Homebox first | `x100-integrations` | M11, M12 | Opus |
 | M13 | Memory and skills | `x100-memory` | M6 | Sonnet |
 | M14 | Lab: evals and trials | `x100-lab` | M8, M10, M13 | Opus |

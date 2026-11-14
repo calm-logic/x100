@@ -45,8 +45,12 @@ a real model provider are marked `#[ignore]`: they spend money, so run them only
 - Nothing is kept for compatibility. When a design changes, change the code and the document together and
   delete the old form.
 - Report what you observed. If a check was not run, or could not run on your machine, say so.
+- Never claim a platform you did not check. Without a Mac, say "not verified on macOS"; hosted CI shows only
+  what its jobs run.
+- When reviewing a change, read the diff for checks weakened to pass and tests that assert nothing, not only
+  for whether the tests pass.
 - Prefer an existing open-source crate to writing infrastructure, after confirming it does what the design
-  assumes on Linux and macOS.
+  assumes on the target platforms (Linux, including WSL2, and macOS).
 - Never read, print or commit credential values: `.env` files, tokens, keys. Agents inside x100 never hold them
   either.
 - A choice marked **decided** in the documents changes only with a maintainer's agreement.

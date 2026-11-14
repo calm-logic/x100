@@ -7,10 +7,13 @@ for the session that orchestrates it. The full running log, run by run, is in `g
 
 - **Built:** every milestone that runs on the fake harness, M0 to M16 with S1, M3T, M12D and M12I. See [Accepted
   milestones](#accepted-milestones).
-- **Proven on real models:** the end-to-end run passed on 2026-11-13. A builder's brief became a todo app on the
-  project's main branch, and a follow-up edit was deployed through Homebox. See [The owner's
-  goal](#the-owners-goal-of-2026-11-12-met).
-- **Latest whole-workspace run:** 673 tests pass, 0 fail, 15 ignored (the real-provider and real-login tests).
+- **Proven on real models:** the end-to-end run passed on 2026-11-13, on Codex. A builder's brief became a todo
+  app on the project's main branch, and a follow-up edit was deployed through Homebox. The CEO worked alone, so no
+  team has run on a real model. See [The owner's goal](#the-owners-goal-of-2026-11-12-met).
+- **Latest whole-workspace runs recorded:** after the last code change, the orchestrator's run: 673 passed, 0
+  failed, 15 ignored (the real-provider and real-login tests). After the licence change, the orchestrator's run:
+  672 passed, 1 failed under load, 15 ignored (see [Known flaky tests](#known-flaky-tests-not-traced)). The message
+  of the documentation commit 1b47aae reports 673 passed, 0 failed, 15 ignored.
 - **In progress:** nothing.
 - **Next:** M17, hardening and release. It needs real providers.
 - **Waiting on the owner:** nothing blocks. See [Open questions](#open-questions).
@@ -19,172 +22,262 @@ for the session that orchestrates it. The full running log, run by run, is in `g
 
 A subagent builds the milestone and its "done" is a claim. The orchestrator then re-runs the milestone's check from
 `V1_PLAN.md` itself, plus `cargo build`, `cargo test`, `cargo clippy --all-targets -- -D warnings` and `cargo fmt
---check` over the whole workspace. Unless an entry says otherwise, below: the test count is for the whole workspace
-on the orchestrator's run, clippy and fmt were clean, and no daemon, harness or sandbox process was left running.
-"Daemon as a child process" means the real `x100d` binary driven only through the client library or protocol.
+--check` over the whole workspace. Each entry below says only what was recorded at the time: whose run it was,
+whether the test count is for the whole workspace or for some crates, whether clippy and fmt were clean, and
+whether anything was left running. Where an entry leaves one of these out, the record does not say. "Daemon as a
+child process" means the real `x100d` binary driven only through the client library or protocol.
 
 ## Accepted milestones
 
 In the order they were accepted.
 
-- **M0, workspace and CI.** In a fresh copy on rustc 1.99.1: build, test (29 result lines, each with 0 tests),
-  clippy and fmt all clean. Binaries `x100`, `x100-app` and `x100d`.
+- **M0, workspace and CI.** The orchestrator's run, in a fresh copy of the tree on rustc 1.99.1: build exit 0, test
+  29 result lines all ok with 0 tests, clippy and fmt clean. Binaries `x100`, `x100-app` and `x100d`. CI had not
+  run then, since nothing was pushed; its first run is under [Could not be verified](#could-not-be-verified-and-why).
 - **S1, GPUI spike.** GPUI can carry the app under WSL, with limits: X11 only under WSLg, about 32 frames a second,
-  its own terminal and Markdown views (Zed's are GPL), GPUI from a pinned git revision. A 20 second run on X11: GPU
-  adapter selected, 642 frames, 2,014 row renders for 1,824 updates (100 unprompted, the start-up refresh), 25% of
-  one core, 218 MiB. Report and rules for M15 in `spikes/gpui/REPORT.md`. The spike stays until M15 has taken what
-  it needs.
-- **M1a, core types, events, machines and proofs.** M1 was split in two because it is the contract and large. 67
-  tests. Stateright 0.31.0 proves seven models (the largest, takeover, over 431,299 states) and refutes ten
-  deliberately broken transitions. 86 accepted transitions and 204 rejected pairs are table-tested. Invariants this
-  crate cannot state, and who checks them: fencing (M9); allow-lists, cool-offs and caps (M8); waits closed by the
-  orchestrator (M6); jobs on the real clock (M4); merges only on a committed trial (M13, M14); lab isolation (M10,
-  M11, M14).
-- **M1b, the folds.** 99 tests. A 670-event scenario modelled on the Fernleaf demo folds into the state every tab
-  reads. Property test: a snapshot through JSON at any split point plus the later events equals folding the whole
-  log. A rejected event is an error naming the record. Takeover is now 288,835 states. `x100-core` is now the
-  contract and only the orchestrator changes it. Later crates get the scenario builder through the `testing`
-  feature.
-- **M2, store and protocol.** 25 store tests, 20 protocol tests and 3 doctests. Replaying the 670-event log gives
-  identical state. Six late subscribers under four writer threads each get a snapshot, then every later event once.
-  A helper killed with SIGKILL 40 times loses no reported event. A worktree checkpoint restores staged, unstaged,
-  untracked, deleted and executable files without moving the branch or index. Git through its command line, SQLite
-  through bundled rusqlite. A test checks all 37 methods against `crates/x100-proto/PROTOCOL.md`.
-- **M4, jobs and the clock.** 19 tests. On the fake clock, one-off, repeating, cancelled and restart-spanning jobs
-  each fire the right number of times. Property tests over random schedules, cancels, restarts and clock moves hold
-  the job invariants against a real store.
-- **M3, drivers and harnesses, except its paid check.** 31 tests. The fake harness replays a script
-  deterministically, poses as two providers, and reports crashes and stalls (stalls only past the timeout on the
-  fake clock). The real Claude Code 2.1.322 and Codex 0.167.1, against a fake provider on localhost: edit, usage,
-  context on a second turn, compaction, asking before a command, a clean stop, and 401, 429, 500 and 529 as the
-  right provider failures. Whole workspace after M3 and M4, twice: 197 tests.
-- **M5, daemon and client library.** 219 tests, three runs. A daemon killed with SIGKILL mid-turn restarts with the
-  mid-turn driver Failed (DaemonRestarted), the warm one Ended, none live and the process group gone. Two clients
-  agree, a reconnect resumes with no gap or repeat, closing every client stops nothing, a second message reuses the
-  warm driver. 21 protocol methods were real then; the rest answered "not available yet" with their milestone, from
+  its own terminal and Markdown views (Zed's are GPL), GPUI from a pinned git revision. The orchestrator's own 20
+  second run on X11: GPU adapter selected, 642 frames, 2,014 row renders for 1,824 updates (100 unprompted, the
+  start-up refresh), 25% of one core, 218 MiB, exit 0. Report and rules for M15 in `spikes/gpui/REPORT.md`. The
+  spike stays until M15 has taken what it needs.
+- **M1a, core types, events, machines and proofs.** M1 was split in two because it is the contract and large. The
+  orchestrator's run: 67 tests, clippy and fmt clean. Stateright 0.31.0 proves seven models (the largest,
+  takeover, over 431,299 states) and refutes ten deliberately broken transitions, each with a counterexample. 86
+  accepted transitions and 204 rejected pairs are table-tested. Invariants this crate cannot state, and who checks
+  them: fencing (M9); allow-lists, cool-offs and caps (M8); waits closed by the orchestrator (M6); jobs on the real
+  clock (M4); merges only on a committed trial (M13, M14); lab isolation (M10, M11, M14).
+- **M1b, the folds.** The orchestrator's run: 99 tests, clippy and fmt clean. A 670-event scenario modelled on the
+  Fernleaf demo folds into the state every tab reads, with assertions per tab. Property test: a snapshot through
+  JSON at any split point plus the later events equals folding the whole log. A rejected event is an error naming
+  the record. Stateright still proves all seven models (takeover now 288,835 states) and refutes all ten broken
+  variants. `x100-core` is now the contract and only the orchestrator changes it. Later crates get the scenario
+  builder through the `testing` feature.
+- **M2, store and protocol.** The orchestrator's run of the two crates only (`-p x100-store -p x100-proto`, since
+  M3 was mid-build): 25 store tests, 20 protocol tests and 3 doctests, clippy and fmt clean. Replaying the
+  670-event log gives identical state. Six late subscribers under four writer threads each get a snapshot, then
+  every later event once. A helper killed with SIGKILL 40 times loses no reported event. A worktree checkpoint
+  restores staged, unstaged, untracked, deleted and executable files without moving the branch or index. Git
+  through its command line, SQLite through bundled rusqlite. A test checks all 37 methods against
+  `crates/x100-proto/PROTOCOL.md`.
+- **M4, jobs and the clock.** 19 tests, a count for the milestone's crate. On the fake clock a one-off job fires
+  once at its time, a repeating job at each interval, a cancelled job never, and a job due across a restart once.
+  Property tests over random schedules, cancels, restarts and clock moves hold the job invariants against a real
+  store.
+- **M3, drivers and harnesses, except its paid check.** 31 tests, a count for the milestone's crate. The fake
+  harness replays a script deterministically, poses as two providers, and is reported Failed with the reason when
+  told to crash, and when told to stall only once the timeout passes on the fake clock. The real Claude Code
+  2.1.322 and Codex 0.167.1, against a fake provider on localhost: each edits a file, reports usage, keeps context
+  on a second turn, compacts, asks before a command, is stopped with nothing left running, and reports 401, 429,
+  500 and 529 as the right provider failure. The paid check is under [Could not be
+  verified](#could-not-be-verified-and-why).
+- **Whole workspace after M3 and M4.** The orchestrator's run, twice: 197 tests, 0 failed. Build, clippy and fmt
+  clean. No harness process left running.
+- **M5, daemon and client library.** The orchestrator's run, three times: 219 tests, 0 failed, clippy and fmt
+  clean, no daemon or harness process left. With the daemon as a real child process and the client library the
+  only way in, a brief to the CEO is answered as events on the fake harness. A daemon killed with SIGKILL while one
+  driver is mid-turn and another is warm restarts with the first Failed (DaemonRestarted), the second Ended, none
+  live and the leftover process group gone, and new messages get replies on new drivers. Two clients agree, a
+  reconnect resumes with no gap or repeat, closing every client stops nothing, a second message reuses the warm
+  driver. 21 protocol methods were real then; the other 16 answered "not available yet" with their milestone, from
   one table a test keeps complete.
-- **M6a, the organisation's behaviour.** 246 tests, three runs. The plan's M6 check passes on fake-harness child
-  processes, real stores and git, and the fake clock: a BRD, three leads, workers under two, a worker with its own
-  worker, lead-to-lead messages, a question answered while the CEO kept working, a final report, the workers' files
-  on main. Waits, wake-ups, repeating jobs, crash recovery (three crashes or three turns without progress fail the
-  task) are each tested. Event kinds are identical over ten runs.
-- **M6b, the tools over MCP.** 270 tests, twice, with `x100-app` excluded while it was in progress. The real Claude
-  Code and Codex, as the CEO's driver against the fake provider, call `write_spec` and `report` over MCP. A call is
-  accepted only from the agent's current live driver, judged on the folded log under the writer's lock; a replaced
-  driver and a made-up token are refused. Shutdown waits for every driver task, which fixed a race CI found on
-  macOS. The MCP server is `rmcp` 3.9.0.
+- **M6a, the organisation's behaviour.** The orchestrator's run, three times: 246 tests, 0 failed, clippy and fmt
+  clean, no process left. The plan's M6 check passes on fake-harness child processes, real stores and git, the
+  orchestrator in process and the fake clock: a BRD, three leads, workers under two, a worker with its own worker,
+  a lead-to-lead message, a question to the builder answered while the CEO kept working, tasks through every
+  status, a final report, the workers' files on main. No lead's driver starts before its first inbox item. A worker
+  waits on its own job and is woken on a new driver whose start pack holds its progress note. A lead resumes on its
+  worker's report. A repeating job delegates a fresh task at each firing. A wait past its deadline wakes the agent
+  and says so. An item given to a driver stopped mid-turn reaches the next. A crashed driver's task is finished by
+  the next driver, and three crashes or three turns without progress report the task failed. The run's event kinds
+  are identical over ten runs. Real harnesses had no tools until M6b. Limit at acceptance: scripts reached ids
+  through a test adapter. Commit e83f5cf replaced it with labelled lines, which
+  `crates/x100-orch/tests/scripts/fernleaf.toml` uses.
+- **M6b, the tools over MCP.** The orchestrator's run, twice, with the in-progress `x100-app` excluded: 270 tests,
+  0 failed, clippy and fmt clean. Against the fake provider, the real Claude Code and Codex, each as the CEO's
+  driver, call `write_spec` and `report` over MCP, and the log shows the BRD and the report. Each driver has its
+  own address and token. A call is accepted only from the agent's current live driver, judged on the folded log
+  under the writer's lock; a replaced driver's call and a made-up token are refused and change nothing. A CEO-only
+  tool is not in a lead's list, and later milestones' tools are not listed. Every tool's schema is held to its
+  serde form by tests. Shutdown waits for every driver task, which fixed a race CI found on macOS, with a test that
+  fails without the fix. The MCP server is `rmcp` 3.9.0.
 - **The terminal stream in the contract.** The chunk type and `Driver.view` (terminal or headless) in core, a
   recorded terminal per driver in the store, and `terminal.read`, `terminal.subscribe` and `terminal.chunk` in the
   protocol. Served from M3T on.
-- **M15a, the desktop app's shell, chat and Team tab.** 285 tests. Window tests run with no display against a real
-  daemon on the Fernleaf script: send a brief with attachments, lead rows, tab dots, drivers, three-level
-  drilldown, one-row redraws, a second client. The real window was driven under X11 through the X server's test
-  extension and captured in `crates/x100-app/screenshots/`. `first-run.png` and `team.png` match the mock's layout,
-  colours and controls. Differs from the mock: no animations, Lato not Manrope, no provider logo in the driver
-  pill, no drawn window bar.
-- **M8, router, budgets and driver reuse.** 291 tests, twice, in a clean copy of HEAD with only M8's three crates
-  added, because unfinished M3T work stopped the main tree building. The choice is a pure function over one rule
-  table: effort in range, allowed, not cooling off, room on the machine and login, budget. Cheapest is the price of
-  three input tokens to one output token, ties broken deterministically. Waiting, budgets, warm reuse, retiring
-  past the context threshold and cool-offs are tested in process. `agents.set_budget`, `agents.set_effort`,
-  `machines.set_cap` and `harnesses.rescan` are real.
-- **M3T, terminal drivers on local logins.** 53 tests in `x100-drivers`. The real `claude` and `codex`, each in a
-  pseudo-terminal against the fake provider: edit, a daemon tool call with the bearer token, context on a second
-  turn, interrupt, compaction, a held command, provider errors, and a clean stop including a background command in
-  its own session. A recording replays to the live screen across a resize. Codex runs as its app-server with the
-  real terminal attached. On a maintainer's real logins, 4 model turns per harness (claude-haiku-5-5 and
-  gpt-6-luna, low effort): no login or trust screen, the edit made, context kept.
-- **M15b, the agent's live view, and M16, the remaining tabs.** 355 tests, twice, 5 ignored. M15b: a terminal
-  widget that paints cells itself, replays 46 real recordings cell for cell against a bare emulator, and never
-  writes back; Research's view is one output across two drivers. Measured by the subagent under load: 8% of one
-  core at recorded speed, 22 to 34% at maximum, 0.3% idle. M16: Specs, Tasks, Files, Budget, Log, Preview link,
-  Infra line, Settings with Credentials, held actions above the composer, and an agent's memories, skills and
-  trials, each matching the client's state after the Fernleaf script. The Log lays out fewer than 60 rows of 20,000
-  events. Every event has wording, checked at compile time.
-- **Terminal drivers wired through the daemon.** 363 tests, twice, 5 ignored. Through the daemon as a child
-  process, a project allowing only one terminal harness (real `claude` or `codex`, dummy login, fake provider) gets
-  its BRD and report over MCP. A late `terminal.subscribe` gets every chunk from the first, then live, none twice,
-  and a replay matches `terminal.read`. With the cap at 1, a second agent waits with `LoginFull`. A killed daemon's
-  Codex terminal driver is gone after restart. The app's CEO view equals a bare replay.
-- **The real end-to-end run** (first part). 365 tests, 6 ignored. See [The owner's
-  goal](#the-owners-goal-of-2026-11-12-met).
-- **How a project begins** (the owner's change of 2026-11-12). 496 tests, 9 ignored. Starting a conversation
-  creates an uninitialized project. "hi" gets an answer and opens no task. A brief leads the CEO to call
-  `set_up_project`: the code directory appears under the projects root with the slugged name, the task opens, the
+- **M15a, the desktop app's shell, chat and Team tab.** The orchestrator's run: 285 tests across the whole
+  workspace with the app in it, clippy and fmt clean on the app, client and protocol, the app's tests twice, no
+  process left. Window tests run with no display against a real daemon on the fake clock with the Fernleaf
+  script: a brief with two attachments is typed and sent and the main panel opens; the three leads' rows match the
+  client's state; tab dots appear and clear; the drivers list matches; clicking down three levels shows each
+  agent's own agents and the trail; an answer to the CEO redraws one row and not the others; a new client shows
+  the same project. The subagent drove the real window under X11 through the X server's test extension and
+  captured it in `crates/x100-app/screenshots/`. The orchestrator compared `first-run.png` and `team.png` with a
+  render of the site's mock: same three areas, proportions, colours, tab bar with dots, CEO orb, lead rows with
+  meter, driver pill and effort pips. Differs from the mock: no animations, Lato not Manrope, no provider logo in
+  the driver pill, no drawn window bar, a real composer with Attach and "By path".
+- **M8, router, budgets and driver reuse.** The orchestrator's run, twice, in a clean copy of HEAD with only M8's
+  three crates added, because unfinished M3T work stopped the main tree building: 291 tests, clippy and fmt clean.
+  The choice is a pure function over one rule table: effort in range, allowed, not cooling off, room on the
+  machine and login, budget. Cheapest is the price of three input tokens to one output token, ties broken
+  deterministically. Table tests cover ranges, allow-lists, cool-offs and full machines. In process, with the fake
+  harness posing as two providers: with nothing compatible the agent waits, its parent is told, and a setting
+  change starts it; a lead at its budget starts nothing while others carry on; a project at its total starts
+  nothing; a warm compatible driver is reused; a task after the warm period or needing more effort gets a new
+  driver; a driver past the context threshold between tasks is retired and the next start pack carries the agent's
+  recent tasks; a provider failure cools the model off. `agents.set_budget`, `agents.set_effort`,
+  `machines.set_cap` and `harnesses.rescan` are real. Until M13, what the agent read in handled messages and
+  accepted reports was lost on retiring.
+- **M3T, terminal drivers on local logins.** 53 tests in `x100-drivers`. Against the fake provider, the real
+  `claude` and `codex`, each in a pseudo-terminal: a one-file edit, a daemon tool call with the bearer token, a
+  second turn that kept context, an interrupt, compaction, a held command, each provider error as the right
+  failure, and a stop with nothing left running, a background command in its own session included. A recording
+  replays to the live screen across a resize. Chunks arrive during a turn. Codex runs as its app-server with the
+  real terminal attached. On a maintainer's real logins, by the subagent: 4 model turns per harness
+  (claude-haiku-5-5 and gpt-6-luna, low effort); both started with no login or trust screen, made the edit and
+  kept context on a second turn. The orchestrator did not repeat that run for M3T. Its own real run came with the
+  end-to-end run and was on the Codex login only, so Claude Code on a real login has run only in subagents' hands
+  (see [The owner's goal](#the-owners-goal-of-2026-11-12-met)).
+- **M15b, the agent's live view, and M16, the remaining tabs.** Verified together in the main tree. Whole
+  workspace after M3T, M15b and M16, the orchestrator's run, twice: 355 tests, 0 failed, 5 ignored, build, clippy
+  and fmt clean, no process left. The orchestrator looked at `research-handoff.png` (one continuous log across two
+  drivers with the takeover marked) and `budget.png`. M15b: a terminal widget that paints cells itself, replays 46
+  real recordings cell for cell against a bare emulator, and never writes back. Output in one view redraws only
+  that view. Opening Migrations three levels down shows its log. Research's view is one output across two
+  drivers. Cancelling a job from the view reaches the daemon. Measured by the subagent, under load from other
+  builds: 8% of one core at recorded speed, 22 to 34% at maximum, 0.3% idle. M16: Specs, Tasks, Files, Budget,
+  Log, Preview link, Infra line, Settings with Credentials, held actions above the composer, and an agent's
+  memories, skills and trials, each matching the client's state after the Fernleaf script. The Log lays out fewer
+  than 60 rows of 20,000 events. Every event has wording, checked at compile time.
+- **Terminal drivers wired through the daemon.** The orchestrator's run, twice: 363 tests, 0 failed, 5 ignored,
+  clippy and fmt clean, no process left. Through the daemon as a child process, a brief to a project allowing only
+  one terminal harness (real `claude` or `codex`, dummy login, fake provider) ends with the BRD written and the
+  task reported over MCP. `terminal.subscribe` delivers chunks during the turn, a late subscriber gets every chunk
+  from the first, then live, none twice, and a replay matches `terminal.read`. With the cap at 1, a second agent
+  waits with `LoginFull` (in process, fake harness). A killed daemon's Codex terminal driver, both its processes,
+  is gone after restart. In the app with no display, the CEO's view equals a bare replay. This completes M3T's "a
+  client following the terminal sees output as it arrives".
+- **The real end-to-end run** (first part). The orchestrator's run of the whole workspace: 365 tests, 0 failed, 6
+  ignored, clippy and fmt clean. See [The owner's goal](#the-owners-goal-of-2026-11-12-met) for the real run.
+- **How a project begins** (the owner's change of 2026-11-12). The orchestrator's run of the whole workspace: 496
+  tests, 0 failed, 9 ignored, clippy and fmt clean. Starting a conversation creates an uninitialized project. "hi"
+  gets an answer and opens no task. A brief leads the CEO to call `set_up_project`: the code directory appears
+  under the projects root with the slugged name, the task opens with the CEO's wording and the attachments, the
   scratch driver retires and a new driver in the worktree does the work. Two projects with one name get different
-  directories. The Fernleaf script and the real `claude` and `codex` (fake provider) run from the new beginning.
-  Memories, Skills and Trials are not mounted until built (`REFLECTION_SERVED` in
-  `crates/x100-app/src/team/mod.rs`).
-- **App follow-ups from the owner's review.** 498 tests, 9 ignored. The terminal is drawn at normal size and never
-  shrunk: a viewer sends its pane size (`terminal.resize`, after the size holds 250 ms, last viewer wins) and the
-  program redraws. A driver starts at 100 by 40. Opening an agent fills the view with its output. One "+" button
-  for files, a path field under WSL. The CEO's messages follow the `executive-summary` skill
-  (`crates/x100-memory/skills/executive-summary/SKILL.md`). The chat shows only `message` calls and reports; an
-  unnamed project shows as "Untitled".
-- **The sandbox and vault, wired in (M10 and M11 complete).** 509 tests, 10 ignored. Through the daemon on
-  bubblewrap: deleting a stand-in home, writing outside the worktree, reaching host loopback and reaching 1.1.1.1
-  each fail; projects cannot see each other; a `start_process` server serves the next driver; terminating the
-  daemon leaves no sandbox. The same with the real `claude` and `codex`. A credential reaches only its allowed
-  host, and a byte search for it in raw, hex, percent-encoded and base64 forms finds nothing. Claude Code runs in
-  `bypassPermissions` and Codex with approval `never` and its own sandbox off: the sandbox is the containment.
-  Without a working sandbox, harnesses are passed over with the reason; `run_without_sandbox` is the unsafe way
-  round, off by default. Message to first output on the fake harness, once on a busy machine: 129 ms sandboxed, 45
-  ms not, medians of 15. `start_process`, `stop_process` and `credentials.*` are real.
-- **The gate, wired in (M12 complete).** 517 tests, 10 ignored. Through the daemon on bubblewrap: at "High risk
-  only" a registry read and `write_spec` pass and a hosting-API write is held with nothing sent; Approve reaches a
-  replaced driver whose retry passes once; Deny sends nothing and tells the agent; an unknown host goes to a
-  charged classifier call. "Nothing" and "Every decision" behave as named. A held action survives a restart. A
-  merge into main is held at Medium and up; Approve merges and Deny sends the task back. Approve and Deny work from
-  the app's strip. A turn cut off by a restart is replayed on the next driver and can use a grant approved
-  meanwhile. `AllowAll` is deleted and `InboxItem::Decision` gained a result.
-- **M12D, decision models for the classifier.** 532 tests, 13 ignored. Against a stand-in HTTPS server for Gemini,
-  OpenAI and Jev: the answer holds or allows, never below the floor; under 70% confidence raises a level; an error,
-  refusal or hang-up holds; each call is charged; a spent budget holds without a call; the key is sent in the right
-  header and found nowhere else. With no model connected, reads pass, writes are held and no driver starts.
-  Settings has a Decision model part. `oneoff.rs` is deleted.
-- **M12I, integrations: Homebox and GitHub.** 549 tests, 13 ignored. All on stand-ins: a Homebox server, `docker`,
-  `gh`, and a bare git remote. "Use local" connects with no key typed, and the minted key is found nowhere outside
-  the vault. Wrong keys, read keys and plain HTTP to another host are refused. Linking survives a restart. A deploy
-  without GitHub is refused with the reason; one from the chat is held, runs on Approve and reports its address. A
-  project with no repository is created, pushed, linked and deployed in one request. Both `auto_deploy` settings
-  deploy once. A deploy cut off by the daemon stopping fails on restart. A driver's route to an opened loopback
-  port is still refused.
-- **Agent looks, the first-run opening, glass buttons and the threshold setting.** 564 tests, 13 ignored. Every
-  agent has a look (eight outlines, no colour or one of eight), rolled once from its creator's and recorded in the
-  creating event; seeded in tests with `x100d --seed`, the Fernleaf run gives the same looks over ten runs.
-  `agents.set_appearance` and a popover change it, and a look survives a restart. The first run opens with a glass
-  shape that squares off into the message box, about 750 ms, skippable. It is a shape morph, not liquid: GPUI has
-  no custom shaders, blur or radial gradient. Glass buttons and toggles follow the mock's PAB. Differs from the
-  mock: a linear highlight, not radial; the inner light drifts only under the pointer (always-on cost 43% of a core
-  idle against 1.1%, debug build); only the glass squashes on a press, not the label; at rest the buttons are a
-  little greyer. The classifier threshold is a daemon setting, 70 by default, valid from 50 to 95.
-- **M13, memory and skills.** 587 tests, 13 ignored. Through the daemon: `remember`, `read_note` and `load_skill`
-  round-trip, each change a git commit and an event carrying it; a note cannot cite an event not in the log; a
-  replaced driver's start pack carries the index, not the note; with 1,000 notes the pack's memory section is at
-  most 4 KiB; `search_log` finds a past message; a skill change only on a trial branch is not served. What an agent
-  read is no longer lost on retiring, provided it remembered it.
-- **M14, the lab, trials and reflection.** 621 tests, 13 ignored, fake clock and seed 7. Setting off: each
-  reflection change is a commit and an event, with no trial. Setting on: a skill that helps is committed and one
-  that does not is dropped, scores in `trials.list`, and the project's code, refs, files and non-lab ledger are
-  byte for byte unchanged. A compaction commits only when smaller, fitting and answering every probe. A trial is
-  stopped at the lab's cap, and a team change is held with its telemetry shown. Lab drivers carry credential
-  references only, a POST gets 403, and going around the proxy reaches nothing. A trial cut off by a restart is
-  Stopped and its branch deleted.
-- **M9, handoff.** 633 tests, 15 ignored, the fake harness posing as two providers. A driver killed mid-task is
-  taken over by the other provider's, which finishes: the worktree keeps the first driver's file, the start pack
-  lists its tool calls, each event is in the log once, and the transcript is one record with the change marked. An
-  in-flight call takes effect once. A stalled driver is replaced one second past the timeout. Planned handoffs
-  (context full, effort changed, disallowed, range narrowed) update the progress note first. Three failures in a
-  row fail the task with no fourth driver. After a daemon killed mid-task restarts, both working agents carry on.
-- **M7, the terminal interface.** 661 tests, 15 ignored. Against a real daemon on the Fernleaf script: every tab's
-  text matches the client's state; an agent three levels down streams across a change of driver; reopening shows
-  the same project, in process and as the real binary in a pseudo-terminal; single commands work in bash pipelines
-  with pipefail. Screens in `crates/x100-tui/screens/`. A follow-up (668 tests) added looks (`l`), writing a skill,
-  and Settings' Integrations, each against a real daemon.
-- **The two-part end-to-end capture, prepared.** 673 tests, 15 ignored. `capture-e2e.sh` connects Homebox and
-  GitHub, asks for an edit and its deploy, approves it, waits for the live page and records video. `--dry-run` runs
-  it all on the fake harness and stand-ins. `cleanup-e2e.sh` undoes a real run's Homebox changes. Deploy now
-  refuses unmerged work, and the report's reply tells the CEO to deploy.
+  directories. The Fernleaf script runs from the new beginning in process and through the daemon, and the real
+  `claude` and `codex` do the same against the fake provider. The app shows the message box with no projects and
+  no form, and a small control for an existing folder; the orchestrator looked at `new-project.png` and
+  `new-project-hi.png`. Memories, Skills and Trials are not mounted until built (`REFLECTION_SERVED` in
+  `crates/x100-app/src/team/mod.rs`). Not run at the time: the gated real-login test and `capture-e2e.sh`, both
+  updated to the new beginning. `capture-e2e.sh` ran for real on 2026-11-13 (below).
+- **App follow-ups from the owner's review.** The orchestrator's run: 498 tests, 0 failed, 9 ignored, clippy and
+  fmt clean. The orchestrator looked at `drilldown.png` and `composer.png`. The terminal is drawn at normal size
+  and never shrunk: a viewer sends its pane size (`terminal.resize`, once the size has held 250 ms; with two
+  viewers the last wins) and the program redraws. Through the daemon, a resize reaches the real `claude` and
+  `codex` (fake provider) and is recorded among the chunks. A driver starts at 100 by 40. An ended driver's screen
+  keeps its recorded size and scrolls. Opening an agent fills the view with its output, and a CEO with no leads
+  opens straight to it. One "+" button for files, a path field under WSL. The `executive-summary` skill
+  (`crates/x100-memory/skills/executive-summary/SKILL.md`) is in the CEO's start pack only and governs only its
+  messages to the builder and its report's summary. The chat shows only `message` calls and reports on a
+  builder's task; a turn that ends with no message shows nothing there. An unnamed project shows as "Untitled".
+- **The sandbox and vault, wired in (M10 and M11 complete).** The orchestrator's run: 509 tests, 0 failed, 10
+  ignored, clippy and fmt clean, nothing of x100 left running, nothing written to the real default projects root.
+  Through the daemon as a child process, on bubblewrap. `x100d/tests/sandbox.rs`: deleting a stand-in home,
+  writing outside the worktree, reaching host loopback and reaching 1.1.1.1 each fail; one project cannot see
+  another's worktree; a server started with `start_process` serves the agent's next driver; a reported task
+  merges; terminating the daemon leaves no sandbox. `sandbox_real.rs`: the same with the real `claude` and `codex`
+  against the fake provider. `vault.rs`: a credential's value reaches only its allowed host, the other host gets
+  the reference, both uses are in the log, the echoed value comes back as the reference, and a byte search of the
+  data directory and project for the value in raw, hex, percent-encoded and base64 forms finds nothing; the
+  credential survives a restart and stops working when removed. Claude Code runs in `bypassPermissions` and Codex
+  with approval `never` and its own sandbox off: the sandbox is the containment. Without a working sandbox,
+  harnesses are passed over with the reason; `run_without_sandbox` is the unsafe way round, off by default, with a
+  toggle in Settings. Message to first output on the fake harness, measured once on a busy machine: 129 ms
+  sandboxed, 45 ms not, medians of 15. `start_process`, `stop_process` and `credentials.*` are real.
+- **The gate, wired in (M12 complete).** The orchestrator's run: 517 tests, 0 failed, 10 ignored, clippy and fmt
+  clean, nothing left running. `x100d/tests/gate.rs`, daemon as a child process, fake harness and clock,
+  bubblewrap: at "High risk only" a registry read and `write_spec` pass and a hosting-API write is held with
+  nothing sent; Approve reaches a replaced driver, whose retry passes once, and the next retry is held again; Deny
+  sends nothing and tells the agent; an unknown host goes to a scripted classifier call, which is charged. At
+  "Nothing" neither is held, at "Every decision" both are. A held action survives a daemon restart and can then
+  be decided. In process: a merge into main is held at Medium and up; Approve merges and Deny sends the task back.
+  In the app against a real daemon, Approve and Deny work from the strip. A turn cut off by a restart is replayed
+  on the next driver and can use a grant approved meanwhile. `AllowAll` is deleted and `InboxItem::Decision`
+  gained a result.
+- **M12D, decision models for the classifier.** The orchestrator's run: 532 tests, 0 failed, 13 ignored, clippy and
+  fmt clean, nothing left running. `x100d/tests/decision.rs`, daemon as a child process, against a stand-in HTTPS
+  server speaking all three APIs. For Gemini, OpenAI and Jev: an unruled write is held or allowed by the answer,
+  never below the floor; an answer under 70% confidence is raised a level; an error, a refusal and a hang-up each
+  hold the action; each call is charged at the provider's price; a spent budget holds without a call; the stand-in
+  got the key in the right header, and a search of the data directory, both logs and every reply finds it
+  nowhere. With no model connected, a read goes through, a write is held and no driver starts. Settings has a
+  Decision model part, tested against a real daemon. `oneoff.rs` is deleted.
+- **M12I, integrations: Homebox and GitHub.** The orchestrator's run: 549 tests, 0 failed, 13 ignored, clippy and
+  fmt clean. All on stand-ins: a Homebox server, `docker`, `gh`, and a bare git remote.
+  `x100d/tests/integrations.rs`, daemon as a child process: "Use local" is offered first and connects with no key
+  typed, and a byte search finds the minted key nowhere outside the vault. Without a local Homebox the builder gives a host and a key; a wrong
+  key, a read key and plain HTTP to another host are refused. A project is linked from the protocol and by the CEO
+  by name, and the link survives a restart. Without GitHub a deploy is refused with the reason. A deploy from the
+  chat is held at "High risk only", runs on Approve, and the CEO is told the address or why it failed. A project
+  with no repository is created, pushed, added, linked and deployed in one request. Both `auto_deploy` settings
+  deploy once. A deploy cut off by the daemon stopping fails on restart. The app's Settings has Integrations and
+  the project's Homebox project. A driver's route to an opened loopback port is still refused.
+- **Agent looks, the first-run opening, glass buttons and the threshold setting.** The orchestrator's run: 564
+  tests, 0 failed, 13 ignored, clippy and fmt clean, nothing left running. The orchestrator looked at
+  `look-color.png`, `glass-states.png` and `opening-2.png`. Every agent has a look: one of eight outlines, and no
+  colour or one of eight. The CEO starts as a plain circle. A new agent takes its creator's colour and an outline
+  that is not its creator's and, while unused ones remain, not a sibling's. The look is rolled once and recorded in
+  the creating event; seeded in tests with `x100d --seed`, the Fernleaf run gives the same looks over ten runs.
+  `agents.set_appearance` and a popover with Outline and Color change it, and a look survives a restart. The first
+  run opens with a glass shape that squares off into the message box while a rim grows to the window's edges,
+  about 750 ms, skipped by any click or key, by reduced motion, and once a project exists. It is a shape morph, not
+  liquid: GPUI has no custom shaders, blur or radial gradient. Glass buttons and toggles follow the mock's PAB.
+  Differs from the mock: a linear highlight, not radial; the inner light drifts only under the pointer (always-on
+  cost 43% of a core idle against 1.1%, debug build); only the glass squashes on a press, not the label; at rest
+  the buttons are a little greyer. The classifier threshold is a daemon setting, 70 by default, valid from 50 to
+  95.
+- **M13, memory and skills.** The orchestrator's run: 587 tests, 0 failed, 13 ignored, clippy and fmt clean,
+  nothing left running. `x100d/tests/memory.rs`, daemon as a child process on the fake harness: `remember`,
+  `read_note` and `load_skill` round-trip through the files, each change a git commit and an event carrying it; a
+  note cannot cite an event not in the log; a replaced driver's start pack carries the index, not the note; with
+  1,000 notes the pack's memory section is at most 4 KiB; `search_log` finds a past message; a driver started
+  while a skill change is only on a trial branch gets main's skill, and one started after the write to main gets
+  the new one. The app's agent page shows notes and skills from the daemon. What an agent read is no longer lost
+  on retiring, provided it remembered it.
+- **M14, the lab, trials and reflection.** The orchestrator's run: 621 tests, 0 failed, 13 ignored, clippy and fmt
+  clean, nothing left running. `x100d/tests/lab.rs` and `lab_isolation.rs`, daemon as a child process on the fake
+  harness, fake clock and seed 7. Setting off: Reflect now's correction, skill edit and compaction are each a
+  commit and an event with no trial, and no lab driver starts. Setting on: a skill that helps is committed and one
+  that does not is dropped, with every run's score in `trials.list`, and the project's code, refs, file store and
+  non-lab ledger lines are byte for byte unchanged. A compaction commits only when it is smaller, fits the index
+  and answers every probe. A trial that would pass the lab's cap is stopped at the cap, and a team change is held
+  with its telemetry shown. Each lab driver is contained: a read carries the credential's reference and never its
+  value, a POST gets 403 and never reaches the server, and going around the proxy reaches nothing. A trial cut off
+  by the daemon stopping is Stopped on restart and its branch deleted. In the app: the Trial before commit switch,
+  Reflect now and its refusal, and the CEO's page listing trials.
+- **M9, handoff.** The orchestrator's run: 633 tests, 0 failed, 15 ignored, clippy and fmt clean.
+  `x100d/tests/handoff*.rs`, daemon as a child process, the fake harness posing as two providers, fake clock. A
+  driver killed mid-task is taken over by the other provider's, which finishes: the worktree keeps the first
+  driver's file, the start pack lists its daemon tool calls, each delegation, message and job is in the log once,
+  and the transcript is one record with the change marked. A daemon call in flight when its driver dies takes
+  effect once and its result is in the start pack. A real MCP call from a replaced driver is refused. A stalled
+  driver is replaced one second past the stall timeout and not before. Each planned reason (context full, effort
+  changed, disallowed, range narrowed) hands off after the old driver updates its progress note. Three failures in
+  a row report the task failed to its delegator, and no fourth driver starts. After a daemon killed mid-task
+  restarts, both working agents carry on.
+- **M7, the terminal interface.** The orchestrator's run: 661 tests, 0 failed, 15 ignored, clippy and fmt clean.
+  `x100-tui/tests`, against a real daemon on the Fernleaf script: every tab's text matches the client's state; an
+  agent three levels down shows its output as it arrives and across a change of driver; quitting and reopening
+  shows the same project, in process and as the real binary in a pseudo-terminal; single commands run in bash
+  pipelines with pipefail. Screens in `crates/x100-tui/screens/`. A follow-up added looks (`l`), writing a skill,
+  and Settings' Integrations with the Homebox link and Deploy now, each tested against a real daemon with
+  stand-ins for Homebox and GitHub, and tested notes and skills with content against the daemon. The
+  orchestrator's run after it: 668 tests, 0 failed, 15 ignored, clippy and fmt clean.
+- **The two load flakes, traced.** The orchestrator's run: 672 tests, 0 failed, 15 ignored, clippy and fmt clean.
+  What changed is under [Resolved incidents](#resolved-incidents).
+- **The two-part end-to-end capture, prepared.** The orchestrator's run: 673 tests, 0 failed, 15 ignored, clippy
+  and fmt clean. `capture-e2e.sh` connects Homebox and GitHub, asks for an edit and its deploy, approves it, waits
+  for the live page and records video. `--dry-run` runs it all on the fake harness and stand-ins.
+  `cleanup-e2e.sh` undoes a real run's Homebox changes and prints the command for the repository. Deploy now
+  refuses unmerged work, the report's reply tells the CEO to deploy, and the Team tab no longer draws the CEO's
+  output over its skills.
 - **The real two-part end-to-end run, 2026-11-13: passed.** See [The owner's
   goal](#the-owners-goal-of-2026-11-12-met).
 
@@ -200,20 +293,24 @@ The marketing site at `https://x100.dev` is deployed by hand through Homebox, no
   report. It checks: a reply in the chat, a BRD, the task Done, `index.html` on main with an input, a list and
   `localStorage`, the CEO on a terminal driver with recorded chunks, spend in Budget, the driver choice and report
   in the Log, nothing left running, and in headless Chromium a todo that survives a reload.
-- **The orchestrator's run**, Codex only: passed in 60 seconds. One turn on gpt-6-luna at Medium, 21,594 input and
-  2,258 output tokens, 0.0042 dollars at list price. The CEO worked alone. `index.html` (5,326 bytes) and the BRD
-  are on main.
+- **The orchestrator's run**, on the Codex login only (`claude` taken off the path, since the Claude login was at
+  91% of its five-hour window): passed in 60 seconds. One turn on gpt-6-luna at Medium, 21,594 input and 2,258
+  output tokens, 0.0042 dollars at list price. The CEO worked alone. `index.html` (5,326 bytes) and the BRD are on
+  main. No process left.
 - **The subagent's runs:** a full pass on Claude Code (claude-haiku-5-5, 21 seconds, one turn), and two runs of the
   real window on Codex for `crates/x100-app/screenshots/e2e/`. A further Claude Code run was stopped by the usage
-  guard.
+  guard when the Claude login passed 90% of its five-hour window. 4 turns and about 29 model requests in all.
+- **Real turns on a maintainer's logins up to this point, everything counted:** Claude Code 6 turns, Codex 7
+  turns. Part two came after this count.
 - **Part two, 2026-11-13,** with `capture-e2e.sh` on a maintainer's logins, about four minutes, all on Codex
   (gpt-6-luna). "hi", the todo brief, `index.html` on main. Then Homebox connected by "Use local" and GitHub by the
   local `gh`, and "Add a 'Clear completed' button, then deploy it with Homebox.": the CEO made the edit, reported,
   asked for the deploy, the held action was approved, and the deployed page answered 200 with the button. The run
   created a private GitHub repository, a Homebox project and a Homebox key. The first attempt stalled when the CEO
   looked for an existing Homebox project to link; the guide and `link_project` now say a deploy with none named
-  needs no link. The capture shows personal account details, so it is kept outside the repository.
-- Real-model runs during the build were kept to a handful of turns per harness.
+  needs no link. The orchestrator's run after that change: 673 passed, 0 failed, 15 ignored. A Homebox key from
+  the first attempt also remains. The capture shows personal account details, so it is kept outside the
+  repository.
 - **Not shown:** a team. The brief is small, so the CEO worked alone, as rule 4 allows. Leads and workers have met
   only scripted and fake models. The final code was not confirmed end to end on Claude Code, and Claude Code did no
   work in part two. `cleanup-e2e.sh` has not been run against a real Homebox.
@@ -232,7 +329,6 @@ The marketing site at `https://x100.dev` is deployed by hand through Homebox, no
 
 ## Known limits
 
-- **Orchestration (M6a):** scripts reach ids through a test adapter.
 - **Sandbox (M10, M11):** every login directory is visible to every driver. A driver can read every committed
   object of its project and write sibling branch refs. The proxy refuses literal loopback but not a name that
   resolves to it, so a driver could reach a local Homebox port (where it holds no key). Process logs inside a
@@ -286,8 +382,7 @@ One line each, kept because each changed something.
 - **Keys under WSLg:** keys sent through XTEST went to the Windows foreground window, so `xtest.py` sends them with
   `XSendEvent`.
 - **macOS path comparison:** `program_paths` compared a resolved path with an unresolved one.
-- **CI failures:** a race between two followers in the test `two_clients_see_the_same_events`, to be fixed with
-  M6a. Each of these was fixed when found: a macOS app test that pressed Ctrl+C where macOS uses Cmd+C; a sandbox
+- **CI failures,** each fixed when found: a macOS app test that pressed Ctrl+C where macOS uses Cmd+C; a sandbox
   test that panicked where `claude` and `codex` are not installed; a vault test using `base64 -w0` and `od`, which
   differ on macOS; the gate crate committed ahead of the core change it was built against; a Linux-only call in the
   sandbox helper. The sandbox's tests now pass over a backend the machine lacks, and Linux CI requires both
@@ -307,6 +402,10 @@ One line each, kept because each changed something.
   macOS: the Keychain with a changed home (M3T), the container backend (where the helper must be a Linux binary and
   Codex's socket cannot cross the VM), the macOS and Windows reduced-motion reads, and S1 on macOS and native
   Linux.
+- **A CI race, open:** after CI's first green run, the next push failed on macOS in one test,
+  `two_clients_see_the_same_events`, a race in the test between two followers. It was recorded then as being fixed
+  with M6a. No later entry records that fix by name; M6b records fixing "a race CI found on macOS" without naming
+  the test.
 - **Machines that cannot make a sandbox** (macOS CI): containment tests print SKIPPED and the rest run with
   `run_without_sandbox` on, by one rule in `x100-sandbox/tests/common/available.rs`. Simulated by hiding `bwrap`
   from the path: every daemon and app test passed. Three Docker tests of the sandbox crate failed only in that

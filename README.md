@@ -15,7 +15,7 @@
   <a href="https://github.com/calm-logic/x100/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/calm-logic/x100/actions/workflows/ci.yml/badge.svg"></a>
   <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-white?style=flat-square&labelColor=0a0a0b"></a>
   <img alt="Rust 1.99" src="https://img.shields.io/badge/rust-1.99-white?style=flat-square&labelColor=0a0a0b&logo=rust">
-  <img alt="Linux and macOS" src="https://img.shields.io/badge/platform-Linux%20%7C%20macOS-white?style=flat-square&labelColor=0a0a0b">
+  <img alt="Built and run on Linux under WSL2; macOS unchecked" src="https://img.shields.io/badge/runs%20on-Linux%20%28WSL2%29-white?style=flat-square&labelColor=0a0a0b">
   <a href="https://x100.dev"><img alt="x100.dev" src="https://img.shields.io/badge/site-x100.dev-white?style=flat-square&labelColor=0a0a0b"></a>
 </p>
 
@@ -72,10 +72,11 @@ When a driver hands its work to another, the log shows one continuous story.
 
 ### Everything in one window
 
-Specs, Tasks, Files, Budget, Log, Preview and Infra each show the same project from a different side. Every
-tab is a view of one event log, so nothing disagrees with anything else.
+Specs, Tasks, Files, Budget and Log each show the same project from a different side, and Preview links to the
+team's running build. Every tab is a view of one event log, so nothing disagrees with anything else. The Infra
+tab is a placeholder: its map of the project's infrastructure comes after v1.
 
-<p align="center"><img src="docs/media/tabs.gif" alt="A tour of the tabs: specs, tasks, raising a task, files, budget, the log, the preview and the infrastructure map" width="860"></p>
+<p align="center"><img src="docs/media/tabs.gif" alt="A tour of the tabs: specs, tasks, raising a task, files, budget, the log, the preview with no build yet, and the Infra placeholder" width="860"></p>
 
 ### Bring your own agents
 
@@ -85,15 +86,18 @@ runs in a terminal of its own that you can watch.
 
 For every task x100 picks the cheapest driver you allow that meets the effort the task needs. When a driver
 crashes, hangs or runs out of context, x100 starts another, from another provider if need be, and the work
-carries on where it stood.
+carries on where it stood. That handoff is tested on a scripted harness posing as two providers; between the real
+Claude Code and Codex it has not been run yet (see [Status](#status)).
 
 <p align="center"><img src="docs/media/drivers.gif" alt="The Drivers table, with each agent's harness, model, effort, machine and cost, then an agent's live terminal" width="860"></p>
 
 ### Stay in the loop, or out of it
 
-Classifiers label every action an agent is about to take with a kind and a risk level. One setting, "Ask me
-about", decides which wait for you: nothing, high risk only, medium and up, or every decision. A held action
-says what it is and why it was flagged, with Approve and Deny.
+A gate rates what an agent is about to do outside its sandbox (x100's own tools, merges and outbound requests)
+with a kind and a risk level: rules first, and a decision model you connect for what the rules miss. One
+setting, "Ask me about", decides which wait for you: nothing, high risk only, medium and up, or every decision.
+A held action says what it is and why it was flagged, with Approve and Deny. With no decision model connected,
+nothing is classified: reads the rules miss go through and writes are held (see [Status](#status)).
 
 <p align="center"><img src="docs/media/loop.gif" alt="Held decisions waiting for approval, the four settings of Ask me about, and the credentials form" width="860"></p>
 
@@ -111,12 +115,11 @@ says what it is and why it was flagged, with Approve and Deny.
 Each agent keeps its memories and skills in a repository of its own, in a documented format, and a skill
 written once can be loaded by any agent in the project. On request the CEO reflects: it reads the log of the
 last piece of work across every lead and worker, corrects notes the log shows to be wrong, compacts memories,
-improves skills and proposes changes to the team. With trial before commit turned on, it first tests a change
-in a private lab against real past tasks, and keeps it only if the trial supports it.
+improves skills and proposes changes to the team. With trial before commit turned on, it is designed to test
+a change first in a private lab against the project's past tasks, and keep it only if the trial supports it.
+So far the lab has run only on the scripted harness (see [Status](#status)).
 
-The approach builds on research into teams of agents that improve themselves,
-[Evolving Agent Teams](https://arxiv.org/abs/2610.36848) (NeurIPS 2026), and on Anthropic's work on
-"dreaming", [The components of agent memory](https://www.anthropic.com/research/components-of-agent-memory).
+The memory design follows Anthropic's "The components of agent memory", as `docs/ARCHITECTURE.md` records.
 
 <p align="center"><img src="docs/media/evolve.gif" alt="The CEO's own page in the x100.dev demo: what it remembers from the project, then its skills" width="860"></p>
 <p align="center"><sub>From the interactive demo at <a href="https://x100.dev">x100.dev</a>.</sub></p>
@@ -131,12 +134,33 @@ a view onto the same local daemon.
 
 x100 is in active development and not yet released. Milestones M0 to M16 of the v1 plan are built and
 accepted, and a real end-to-end run on live logins has passed: from a one-line brief to a deployed site. The
-last milestone, hardening and release, is next. `docs/STATUS.md` has the detail, milestone by milestone.
+last milestone, hardening and release, is next. `docs/STATUS.md` has the detail, milestone by milestone, and is
+the authority where this page and it differ.
+
+What has not been shown yet:
+
+- **Teams on real models.** The real end-to-end run used Codex, and its brief was small enough that the CEO
+  worked alone. Teams of leads and workers have run only on the scripted harness and fake models.
+- **Handoff between real harnesses.** A driver killed mid-task and taken over by another provider's is tested on
+  the scripted harness posing as two providers. With the real Claude Code and Codex it has not been run.
+- **A real decision model.** No call to a real decision model has been made, so each adapter's request shape is
+  unconfirmed. With no decision model connected, nothing is classified. The shell commands an agent runs
+  inside its sandbox are not rated by the gate at all; the sandbox is their containment.
+- **The lab on real models.** Trials have run only on the scripted harness. A lab driver on a harness that
+  uses an API key cannot reach its model, since the vault gives lab drivers no credentials.
+- **macOS.** x100 is built and run on Linux under WSL2. macOS is a target, but nobody has run the app or the
+  daemon on a Mac. Hosted CI builds and runs the tests on macOS, and does not cover the sandbox, the keychain or
+  GPUI there.
 
 The GIFs above, apart from the one marked as the demo, are the real app, captured during scripted test runs.
 Their model names, such as `fake-brief`, belong to the scripted harness that the tests run on.
 
 ## Getting started
+
+x100 has been built and run on Linux under WSL2 (Ubuntu). On native Linux, hosted CI builds it and runs the
+tests, sandbox included, but nobody has run the app there by hand. macOS is a target: hosted CI builds and tests
+there, but nobody has run the app or the daemon on a Mac, and the container sandbox macOS needs is unchecked. See
+[Status](#status).
 
 You need [rustup](https://rustup.rs); it installs the pinned toolchain from `rust-toolchain.toml` on first use.
 On Linux the app and the sandbox also need a few system packages:
@@ -146,7 +170,8 @@ sudo apt-get install pkg-config libxkbcommon-dev libxkbcommon-x11-dev libxcb1-de
   libwayland-dev libfontconfig-dev libvulkan1 bubblewrap
 ```
 
-On macOS agents' sandboxes are containers, so Docker or a compatible runtime is needed instead of bubblewrap.
+On macOS agents' sandboxes are designed to be containers, so Docker or a compatible runtime would be needed
+instead of bubblewrap. That backend has not been checked on macOS.
 
 ```sh
 git clone https://github.com/calm-logic/x100.git
@@ -159,7 +184,7 @@ cargo build --workspace --release
 
 Either client starts the daemon, `x100d`, if it is not already running.
 
-The checks CI runs, on Linux and macOS:
+The checks CI runs on Linux and macOS runners (on macOS the sandbox's containment tests skip):
 
 ```sh
 cargo build --workspace
@@ -181,7 +206,7 @@ of it, so every client shows the same state. The workspace has one crate per are
 | `x100-orch` | Orchestration: agents, delegation, waiting and handoff |
 | `x100-drivers` | Drivers for agent harnesses, including terminal drivers on local logins |
 | `x100-router` | Picks a driver for each task, keeps budgets and reuses drivers |
-| `x100-jobs` | Waiting and scheduled jobs, on a clock tests can control |
+| `x100-jobs` | The real clock, and scheduled jobs: scheduling, cancelling and firing them through the event log |
 | `x100-sandbox`, `x100-vault` | Sandboxes, and the vault and proxy that keep credentials out of them |
 | `x100-gate` | Classifies every action and holds the ones that need you |
 | `x100-integrations` | Integrations, with Homebox and GitHub first |
