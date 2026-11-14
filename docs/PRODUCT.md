@@ -133,8 +133,10 @@ Each item is tagged:
   it runs or, if it has none, what it is working in right now.
 - **v1** What it is working in is the live output of the agent's driver: its terminal and tool output. It fills
   the view at a readable size, with the agent's head and name small in the top-left corner. When the agent
-  changes driver, the output carries on in the same view, marked where each driver took over. The agent's waits
-  and jobs show in the Log. (The owner removed the table of drivers, waits, jobs and inbox from this view on
+  changes driver, the output carries on in the same view, marked where each driver took over. Only the current
+  driver's session is shown whole: each earlier driver is folded to its marker line, and a click opens its session
+  and folds it again. Under the output, the agent's memories, skills and trials are folded to a row each, with a
+  count, until opened. The agent's waits and jobs show in the Log. (The owner removed the table of drivers, waits, jobs and inbox from this view on
   2026-11-12.)
 - **v1** Every agent has a look: an outline and a colour. The CEO starts as a plain circle. An agent created by
   the CEO or a lead takes its creator's colour and a different outline. The builder changes any look, the CEO's

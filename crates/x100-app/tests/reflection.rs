@@ -8,11 +8,11 @@ use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use gpui::{TestAppContext, prelude::*};
+use gpui::{Modifiers, TestAppContext, prelude::*};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::net::UnixListener;
 use tokio::sync::mpsc;
-use x100_app::reflection::{Listed, Reflection};
+use x100_app::reflection::{Listed, Reflection, Section};
 use x100_app::session::Session;
 use x100_client::{Client, Options};
 use x100_core::event::Seq;
@@ -184,7 +184,7 @@ fn an_agents_page_lists_its_notes_and_skills_from_the_repositories() {
         let session = cx.new(|cx| Session::new(client, cx));
         Reflection::new(session, FERNLEAF, agent, cx)
     });
-    let vcx = vcx.clone();
+    let mut vcx = vcx.clone();
 
     let until = Instant::now() + WAIT;
     let listed: Listed = loop {
@@ -252,4 +252,58 @@ fn an_agents_page_lists_its_notes_and_skills_from_the_repositories() {
         "{t:#?}"
     );
     assert_eq!(t.why, None);
+
+    // Each part is folded to its row, with how many it holds, and draws no cards.
+    let counts = |vcx: &gpui::VisualTestContext| {
+        vcx.read(|cx| {
+            view.read(cx)
+                .sections(cx)
+                .map(|s| (s.section, s.count, s.open))
+        })
+    };
+    assert_eq!(
+        counts(&vcx),
+        [
+            (Section::Memories, 2, false),
+            (Section::Skills, 3, false),
+            (Section::Trials, 1, false)
+        ]
+    );
+    for row in ["section-memories", "section-skills", "section-trials"] {
+        assert!(vcx.debug_bounds(row).is_some(), "{row}");
+    }
+    for card in ["note-0", "skill-0", "trial-0"] {
+        assert!(
+            vcx.debug_bounds(card).is_none(),
+            "{card} drawn while folded"
+        );
+    }
+    let folded = vcx.debug_bounds("section-skills").unwrap().top();
+
+    // A click opens one part and shows its cards; the others stay folded.
+    let click = |vcx: &mut gpui::VisualTestContext, row: &'static str| {
+        let b = vcx.debug_bounds(row).unwrap();
+        vcx.simulate_click(b.center(), Modifiers::none());
+        vcx.run_until_parked();
+    };
+    click(&mut vcx, "section-memories");
+    assert!(vcx.debug_bounds("note-0").is_some() && vcx.debug_bounds("note-1").is_some());
+    assert!(vcx.debug_bounds("skill-0").is_none());
+    assert!(
+        vcx.debug_bounds("section-skills").unwrap().top() > folded,
+        "the cards push the next row down"
+    );
+    click(&mut vcx, "section-skills");
+    assert!(vcx.debug_bounds("skill-2").is_some());
+    click(&mut vcx, "section-trials");
+    assert!(vcx.debug_bounds("trial-0").is_some());
+    assert_eq!(counts(&vcx).map(|(_, _, open)| open), [true, true, true]);
+
+    // Data arriving again leaves them open, and a second click folds one.
+    vcx.update(|_, cx| view.update(cx, |_, cx| cx.notify()));
+    vcx.run_until_parked();
+    assert!(vcx.debug_bounds("note-0").is_some());
+    click(&mut vcx, "section-memories");
+    assert!(vcx.debug_bounds("note-0").is_none());
+    assert!(vcx.debug_bounds("skill-0").is_some());
 }

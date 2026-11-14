@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 use alacritty_terminal::event::VoidListener;
 use alacritty_terminal::term::{Config, Term};
 use alacritty_terminal::vte::ansi::Processor;
-use gpui::{TestAppContext, VisualTestContext, prelude::*};
+use gpui::{Bounds, Modifiers, Pixels, TestAppContext, VisualTestContext, prelude::*};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::net::UnixListener;
 use tokio::sync::mpsc;
@@ -42,6 +42,18 @@ struct World {
     drivers: [DriverId; 2],
     /// An agent whose driver is still live, and that driver.
     live: (AgentId, DriverId),
+}
+
+fn bounds(vcx: &mut VisualTestContext, selector: &'static str) -> Option<Bounds<Pixels>> {
+    vcx.debug_bounds(selector)
+}
+
+fn click(vcx: &mut VisualTestContext, selector: &'static str) {
+    let b = vcx
+        .debug_bounds(selector)
+        .unwrap_or_else(|| panic!("nothing drawn as {selector}"));
+    vcx.simulate_click(b.center(), Modifiers::none());
+    vcx.run_until_parked();
 }
 
 fn world() -> World {
@@ -316,7 +328,7 @@ fn terminal_drivers_replay_and_a_refused_one_says_so() {
         let session = cx.new(|cx| Session::new(client, cx));
         AgentOutput::new(session, FERNLEAF, research, cx)
     });
-    let vcx = vcx.clone();
+    let mut vcx = vcx.clone();
 
     // The recording, replayed into a bare emulator: what driver 1's screen must show.
     let mut want = Term::new(
@@ -365,11 +377,44 @@ fn terminal_drivers_replay_and_a_refused_one_says_so() {
     );
     assert!(!shown[1].text.contains("Shown on the screen"));
 
+    let views = vcx.read(|cx| output.read(cx).terminals());
+    // Only the current driver is drawn whole. The earlier one is its marker line until a click
+    // opens it, and a second click folds it again; its screen is kept either way.
+    let folds = |vcx: &VisualTestContext| {
+        vcx.read(|cx| output.read(cx).shown(cx))
+            .iter()
+            .map(|s| s.open)
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(folds(&vcx), [false, true]);
+    assert!(bounds(&mut vcx, "earlier-0").is_some(), "driver 1's line");
+    assert!(
+        bounds(&mut vcx, "earlier-1").is_none(),
+        "the newest has no fold"
+    );
+    assert!(
+        bounds(&mut vcx, "segment-0").is_none(),
+        "folded, nothing is drawn"
+    );
+    assert!(bounds(&mut vcx, "segment-1").is_some());
+    click(&mut vcx, "earlier-0");
+    assert_eq!(folds(&vcx), [true, true]);
+    assert!(
+        bounds(&mut vcx, "segment-0").is_some(),
+        "opened, its session is drawn"
+    );
+    click(&mut vcx, "earlier-0");
+    assert_eq!(folds(&vcx), [false, true]);
+    assert_eq!(
+        vcx.read(|cx| output.read(cx).shown(cx))[0].screen,
+        want,
+        "folding keeps the data"
+    );
+
     // Nothing blinks: a tool's output arriving in driver 2's log redraws that log, and not
     // driver 1's screen. The views that hold the log (this one up to the window's
     // root) run their render again, as GPUI does for every ancestor of a changed view, and reuse
     // their cached children as they were.
-    let views = vcx.read(|cx| output.read(cx).terminals());
     let counts = |vcx: &VisualTestContext| {
         vcx.read(|cx| {
             let o = output.read(cx);
@@ -414,7 +459,7 @@ fn terminal_drivers_replay_and_a_refused_one_says_so() {
     vcx.run_until_parked();
     assert!(
         vcx.read(|cx| views[0].read(cx).pane()).is_some(),
-        "its pane was measured"
+        "its pane was measured while it was open"
     );
     assert_eq!(asked.resized(), []);
     let asked = asked.methods();

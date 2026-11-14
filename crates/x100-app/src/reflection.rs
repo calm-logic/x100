@@ -6,6 +6,7 @@
 //! answer is on its way. Trials are the lab's, from `trials.list`: the view shows those about the
 //! agent, which the state says which of, with each arm's scores and why one was dropped or stopped.
 
+use crate::widgets;
 use gpui::{Context, Entity, FontWeight, SharedString, Subscription, Window, div, prelude::*, px};
 use x100_client::Change;
 use x100_core::fold::{ProjectPart, ProjectState, TrialRecord};
@@ -84,6 +85,34 @@ fn shown_trials(p: &ProjectState, agent: AgentId) -> Vec<&TrialRecord> {
     }
 }
 
+/// The three parts of the view, each folded until opened.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Section {
+    Memories,
+    Skills,
+    Trials,
+}
+
+impl Section {
+    pub const ALL: [Section; 3] = [Section::Memories, Section::Skills, Section::Trials];
+
+    fn title(self) -> &'static str {
+        match self {
+            Section::Memories => "Memories",
+            Section::Skills => "Skills",
+            Section::Trials => "Trials",
+        }
+    }
+}
+
+/// A section's header as tests see it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SectionShown {
+    pub section: Section,
+    pub count: usize,
+    pub open: bool,
+}
+
 pub struct Reflection {
     session: Entity<Session>,
     project: ProjectId,
@@ -92,6 +121,9 @@ pub struct Reflection {
     memories: Fetch<Memories>,
     skills: Fetch<Skills>,
     trials: Fetch<Trials>,
+    /// Which sections are open, by `Section as usize`. A builder's choice for this agent: data
+    /// refreshes leave it alone, and opening another agent makes a new view with all folded.
+    open: [bool; 3],
     _subscription: Subscription,
 }
 
@@ -122,6 +154,7 @@ impl Reflection {
             memories: Fetch::Loading,
             skills: Fetch::Loading,
             trials: Fetch::Loading,
+            open: [false; 3],
             _subscription: subscription,
         };
         view.refresh(cx);
@@ -139,6 +172,28 @@ impl Reflection {
             }
         }
         [of(&self.memories), of(&self.skills), of(&self.trials)]
+    }
+
+    pub fn is_open(&self, section: Section) -> bool {
+        self.open[section as usize]
+    }
+
+    /// Opens a folded section and folds an open one.
+    pub fn toggle(&mut self, section: Section, cx: &mut Context<Self>) {
+        let open = &mut self.open[section as usize];
+        *open = !*open;
+        cx.notify();
+    }
+
+    /// Each section's count and whether it is open.
+    pub fn sections(&self, cx: &gpui::App) -> [SectionShown; 3] {
+        let listed = self.listed(cx);
+        let counts = [listed.notes.len(), listed.skills.len(), listed.trials.len()];
+        Section::ALL.map(|section| SectionShown {
+            section,
+            count: counts[section as usize],
+            open: self.is_open(section),
+        })
     }
 
     fn refresh(&mut self, cx: &mut Context<Self>) {
@@ -183,23 +238,7 @@ impl Reflection {
     }
 }
 
-fn heading(title: &'static str, note: Option<&Outcome>) -> impl IntoElement {
-    div()
-        .flex()
-        .items_center()
-        .gap(px(10.))
-        .mt(px(10.))
-        .child(
-            div()
-                .text_size(px(theme::TINY))
-                .font_weight(FontWeight::MEDIUM)
-                .text_color(theme::dim())
-                .child(title.to_uppercase()),
-        )
-        .children(note.map(notice::line))
-}
-
-fn card(title: String, subtitle: String, body: Option<AnyBody>) -> impl IntoElement {
+fn card(title: String, subtitle: String, body: Option<AnyBody>) -> gpui::Div {
     div()
         .flex()
         .flex_col()
@@ -467,13 +506,13 @@ impl Render for Reflection {
             .notes
             .iter()
             .enumerate()
-            .map(|(i, c)| card_of("note", i, c))
+            .map(|(i, c)| card_of("note", i, c).debug_selector(move || format!("note-{i}")))
             .collect();
         let skill_cards: Vec<_> = listed
             .skills
             .iter()
             .enumerate()
-            .map(|(i, c)| card_of("skill", i, c))
+            .map(|(i, c)| card_of("skill", i, c).debug_selector(move || format!("skill-{i}")))
             .collect();
         let trial_cards: Vec<_> = listed
             .trials
@@ -494,27 +533,53 @@ impl Render for Reflection {
             })
             .collect();
 
+        let notes = [self.memories.note(), self.skills.note(), self.trials.note()];
+        let counts = [memory_cards.len(), skill_cards.len(), trial_cards.len()];
+        let empties = [
+            "No memory notes yet.",
+            "No skills yet.",
+            "No trials about this agent.",
+        ];
+        let mut cards = [
+            memory_cards
+                .into_iter()
+                .map(IntoElement::into_any_element)
+                .collect::<Vec<_>>(),
+            skill_cards
+                .into_iter()
+                .map(IntoElement::into_any_element)
+                .collect::<Vec<_>>(),
+            trial_cards
+                .into_iter()
+                .map(IntoElement::into_any_element)
+                .collect::<Vec<_>>(),
+        ];
+        let sections = Section::ALL.map(|section| {
+            let i = section as usize;
+            let open = self.open[i];
+            let name = section.title().to_lowercase();
+            let head = widgets::disclosure(("section", i), section.title(), counts[i], open)
+                .debug_selector(move || format!("section-{name}"))
+                .on_click(cx.listener(move |this, _, _, cx| this.toggle(section, cx)))
+                .children(notes[i].map(notice::line));
+            let body = std::mem::take(&mut cards[i]);
+            div()
+                .flex()
+                .flex_col()
+                .gap(px(6.))
+                .child(head)
+                .when(open, |d| {
+                    d.children(body)
+                        .when(counts[i] == 0, |d| d.child(empty(empties[i])))
+                })
+        });
         div()
             .id("reflection")
             .debug_selector(|| "reflection".into())
             .w_full()
             .flex()
             .flex_col()
-            .gap(px(6.))
-            .child(heading("Memories", self.memories.note()))
-            .children(memory_cards)
-            .when(listed.notes.is_empty(), |d| {
-                d.child(empty("No memory notes yet."))
-            })
-            .child(heading("Skills", self.skills.note()))
-            .children(skill_cards)
-            .when(listed.skills.is_empty(), |d| {
-                d.child(empty("No skills yet."))
-            })
-            .child(heading("Trials", self.trials.note()))
-            .children(trial_cards)
-            .when(listed.trials.is_empty(), |d| {
-                d.child(empty("No trials about this agent."))
-            })
+            .gap(px(2.))
+            .children(sections)
     }
 }

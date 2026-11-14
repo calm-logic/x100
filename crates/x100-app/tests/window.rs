@@ -9,7 +9,7 @@ mod common;
 use std::collections::{BTreeMap, BTreeSet};
 
 use common::*;
-use gpui::{Entity, VisualTestContext, WindowHandle};
+use gpui::{Entity, VisualTestContext, WindowHandle, px};
 use x100_app::platform::FileChooser;
 use x100_app::shell::Shell;
 use x100_app::tabs::{MainPanel, Tab};
@@ -609,6 +609,9 @@ fn a_new_project_is_named_when_its_ceo_sets_it_up_and_another_waits_for_its_mess
             })
         })
     });
+    // They are folded to three rows until opened, and the output has the room.
+    assert!(bounds(&mut vcx, "drill-reflection").unwrap().size.height < px(150.));
+    click(&mut vcx, "section-skills");
     let own = bounds(&mut vcx, "drill-own-output").expect("the output");
     let skills = bounds(&mut vcx, "drill-reflection").expect("the skills");
     let column = bounds(&mut vcx, "drill-output").expect("the column");

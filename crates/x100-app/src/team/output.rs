@@ -41,8 +41,10 @@ use crate::theme;
 
 /// Until a terminal's first chunk gives its size: the size the daemon starts terminals at.
 const DEFAULT_SIZE: (usize, usize) = (100, 40);
-/// An earlier segment keeps this much room; the newest takes the rest.
+/// An earlier segment, once a builder opens it, keeps this much room; the newest takes the rest.
 const EARLIER_HEIGHT: f32 = 220.;
+/// The fold of a log that no driver's change opened.
+const EARLIER_OUTPUT: &str = "Earlier output";
 const NEWEST_MIN_HEIGHT: f32 = 300.;
 
 /// A run of output in one terminal widget.
@@ -50,6 +52,12 @@ struct Segment {
     view: Entity<TerminalView>,
     /// The change of driver above a terminal driver's screen.
     marker: Option<SharedString>,
+    /// What stands for the segment once it is no longer the newest: its one-line fold.
+    heading: SharedString,
+    /// Whether a builder opened it while it is an earlier one. The newest is always drawn whole.
+    /// Kept here, beside the data it folds: segments only ever grow, and this view is made anew
+    /// for each agent, so the choice survives refreshes and resets on opening another agent.
+    open: bool,
     kind: Kind,
 }
 
@@ -89,6 +97,8 @@ pub struct SegmentShown {
     pub marker: Option<String>,
     pub text: String,
     pub screen: Vec<String>,
+    /// Drawn whole: the newest segment, or an earlier one a builder opened.
+    pub open: bool,
 }
 
 pub struct AgentOutput {
@@ -169,9 +179,11 @@ impl AgentOutput {
     }
 
     pub fn shown(&self, cx: &gpui::App) -> Vec<SegmentShown> {
+        let last = self.segments.len().saturating_sub(1);
         self.segments
             .iter()
-            .map(|s| {
+            .enumerate()
+            .map(|(i, s)| {
                 let grid = s.view.read(cx).grid();
                 SegmentShown {
                     terminal_of: match &s.kind {
@@ -181,9 +193,18 @@ impl AgentOutput {
                     marker: s.marker.as_ref().map(|m| m.to_string()),
                     text: grid.all_text(),
                     screen: grid.screen_text(),
+                    open: i == last || s.open,
                 }
             })
             .collect()
+    }
+
+    /// Opens an earlier segment, or folds it again. The newest is always open.
+    pub fn toggle(&mut self, index: usize, cx: &mut Context<Self>) {
+        if index + 1 < self.segments.len() {
+            self.segments[index].open ^= true;
+            cx.notify();
+        }
     }
 
     fn state_changed(&mut self, cx: &mut Context<Self>) {
@@ -279,7 +300,7 @@ impl AgentOutput {
             View::Headless => {
                 let mut text = change.ansi();
                 text.extend(pack);
-                self.log_segment(cx)
+                self.log_segment(&change.text(), cx)
                     .update(cx, |v, cx| v.feed(text.as_bytes(), cx));
             }
             View::Terminal => {
@@ -292,6 +313,8 @@ impl AgentOutput {
                 self.segments.push(Segment {
                     view,
                     marker: Some(change.text().into()),
+                    heading: change.text().into(),
+                    open: false,
                     kind: Kind::Screen {
                         driver,
                         state: Screen::Opening(Vec::new()),
@@ -305,8 +328,9 @@ impl AgentOutput {
         }
     }
 
-    /// The log to write into: the newest segment if it is one, else a new one.
-    fn log_segment(&mut self, cx: &mut Context<Self>) -> Entity<TerminalView> {
+    /// The log to write into: the newest segment if it is one, else a new one, folded under
+    /// `heading` once something follows it.
+    fn log_segment(&mut self, heading: &str, cx: &mut Context<Self>) -> Entity<TerminalView> {
         if let Some(Segment {
             view,
             kind: Kind::Log,
@@ -319,6 +343,8 @@ impl AgentOutput {
         self.segments.push(Segment {
             view: view.clone(),
             marker: None,
+            heading: heading.to_owned().into(),
+            open: false,
             kind: Kind::Log,
         });
         self.scroll.scroll_to_bottom();
@@ -348,7 +374,7 @@ impl AgentOutput {
             return;
         }
         let text = self.writer.item(&item);
-        self.log_segment(cx)
+        self.log_segment(EARLIER_OUTPUT, cx)
             .update(cx, |v, cx| v.feed(text.as_bytes(), cx));
     }
 
@@ -456,7 +482,7 @@ impl AgentOutput {
     /// A line of the view's own, when there is nothing else to show.
     fn notice(&mut self, text: &str, cx: &mut Context<Self>) {
         let line = log::notice(text);
-        self.log_segment(cx)
+        self.log_segment(EARLIER_OUTPUT, cx)
             .update(cx, |v, cx| v.feed(line.as_bytes(), cx));
     }
 }
@@ -477,38 +503,63 @@ fn words(bytes: usize) -> String {
 }
 
 impl Render for AgentOutput {
-    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.renders += 1;
         let last = self.segments.len().saturating_sub(1);
         let segments = self.segments.iter().enumerate().map(|(i, s)| {
             let newest = i == last;
+            let shown = newest || s.open;
+            let row = |text: SharedString| {
+                div()
+                    .flex_none()
+                    .px(px(10.))
+                    .py(px(5.))
+                    .border_t_1()
+                    .border_color(theme::line())
+                    .font_family(theme::MONO)
+                    .text_size(px(theme::TINY))
+                    .text_color(theme::ask())
+                    .child(text)
+            };
             div()
                 .w_full()
                 .flex()
                 .flex_col()
                 .when(newest, |d| d.flex_1().min_h(px(NEWEST_MIN_HEIGHT)))
-                .when(!newest, |d| d.flex_none().h(px(EARLIER_HEIGHT)))
-                .when_some(s.marker.clone(), |d, marker| {
+                .when(!newest && s.open, |d| d.flex_none().h(px(EARLIER_HEIGHT)))
+                .when(!newest, |d| {
+                    // An earlier driver is its one line, which opens its session and folds it again.
+                    let text: SharedString = format!(
+                        "{} {}",
+                        if s.open { "\u{25be}" } else { "\u{25b8}" },
+                        s.heading
+                    )
+                    .into();
                     d.child(
-                        div()
-                            .flex_none()
-                            .px(px(10.))
-                            .py(px(5.))
-                            .border_t_1()
-                            .border_color(theme::line())
-                            .font_family(theme::MONO)
-                            .text_size(px(theme::TINY))
-                            .text_color(theme::ask())
-                            .child(marker),
+                        row(text)
+                            .id(("earlier", i))
+                            .debug_selector(move || format!("earlier-{i}"))
+                            .cursor_pointer()
+                            .hover(|d| d.bg(theme::hover()))
+                            .on_click(cx.listener(move |this, _, _, cx| this.toggle(i, cx))),
                     )
                 })
-                .child(
-                    div().flex_1().min_h_0().child(
-                        s.view
-                            .clone()
-                            .cached(StyleRefinement::default().size_full()),
-                    ),
-                )
+                .when_some(s.marker.clone().filter(|_| newest), |d, marker| {
+                    d.child(row(marker))
+                })
+                .when(shown, |d| {
+                    d.child(
+                        div()
+                            .flex_1()
+                            .min_h_0()
+                            .debug_selector(move || format!("segment-{i}"))
+                            .child(
+                                s.view
+                                    .clone()
+                                    .cached(StyleRefinement::default().size_full()),
+                            ),
+                    )
+                })
         });
         div()
             .size_full()

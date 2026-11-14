@@ -114,6 +114,39 @@ pub fn round_button(id: impl Into<ElementId>, symbol: &'static str) -> Stateful<
         .child(symbol)
 }
 
+/// A section's header row: a chevron, the title and how many it holds. Clicking it is the
+/// caller's to wire, to open or fold what is under it.
+pub fn disclosure(
+    id: impl Into<ElementId>,
+    title: impl Into<SharedString>,
+    count: usize,
+    open: bool,
+) -> Stateful<Div> {
+    div()
+        .id(id)
+        .flex()
+        .items_center()
+        .gap(px(8.))
+        .px(px(6.))
+        .py(px(4.))
+        .rounded(px(6.))
+        .cursor_pointer()
+        .text_size(px(theme::TINY))
+        .text_color(theme::muted())
+        .hover(|s| s.bg(theme::hover()).text_color(theme::text()))
+        .child(
+            div()
+                .w(px(10.))
+                .child(if open { "\u{25be}" } else { "\u{25b8}" }),
+        )
+        .child(
+            div()
+                .font_weight(gpui::FontWeight::MEDIUM)
+                .child(title.into().to_uppercase()),
+        )
+        .child(div().text_color(theme::dim()).child(count.to_string()))
+}
+
 /// A label on the left and its control on the right, under a hairline.
 pub fn row(
     label: impl Into<SharedString>,
