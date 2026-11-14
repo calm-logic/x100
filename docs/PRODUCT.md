@@ -1,15 +1,35 @@
 # x100 product spec
 
-Status: draft for the first build. Written 2026-11-11 from the owner's brief and everything settled while building
-the marketing page in `site/`.
+What x100 does, feature by feature, and which features are in v1. Read it before changing behaviour.
+`ARCHITECTURE.md` says how x100 is built and `V1_PLAN.md` what was built first.
 
-Read with `docs/ARCHITECTURE.md` (how it is built) and `docs/V1_PLAN.md` (what is built first).
+Written 2026-11-11 for the first build, from the owner's brief and the decisions made while building the website,
+x100.dev. Changed with the owner's decisions since.
+
+## Contents
+
+- [What x100 is](#what-x100-is)
+- [Clients](#clients)
+- [Words](#words)
+- [Rules of the organisation](#rules-of-the-organisation)
+- [Features](#features)
+  - The window and its tabs: [The app window](#the-app-window), [Chat](#chat), [Team](#team),
+    [Waiting and scheduled jobs](#waiting-and-scheduled-jobs), [Specs](#specs), [Tasks](#tasks),
+    [Files](#files), [Budget](#budget), [Log](#log), [Preview](#preview), [Infra](#infra),
+    [Settings](#settings-per-project)
+  - What x100 does underneath: [Bring your own](#bring-your-own-tools-agents-stack-os),
+    [Drivers and handoff](#drivers-and-handoff), [Anywhere](#control-everything-from-anywhere),
+    [In the loop](#stay-in-the-loop-or-out-of-it), [Security](#strict-security),
+    [Reflection](#automatic-reflection-and-evolution), [Performance](#maximum-performance),
+    [Free](#free-forever-make-it-yours)
+- [What the website shows that is not a requirement](#what-the-website-shows-that-is-not-a-requirement)
+- [Open questions](#open-questions)
 
 ## What x100 is
 
-x100 is an agentic management environment: a desktop app that runs teams of coding agents as an organisation.
-You talk to one agent per project, the CEO. The CEO plans the work, forms a team of leads, and reports back.
-Leads run their own workers. The name is the goal: one builder in effective control of 100 or more agents.
+An agentic management environment: a desktop app that runs teams of coding agents as an organisation. You talk
+to one agent per project, the CEO. The CEO plans the work, forms a team of leads, and reports back. Leads run
+their own workers. The name is the goal: one builder in effective control of 100 or more agents.
 
 x100 is free and open source.
 
@@ -21,13 +41,13 @@ x100 is free and open source.
 | Terminal interface (TUI) | MVP |
 | Mobile app | V2 |
 
-Every client shows the same projects, chat and tabs, because each is a view onto the same daemon.
+Every client is a view onto the same daemon, so each shows the same projects, chat and tabs.
 
 ## Words
 
 | Word | Meaning |
 |---|---|
-| Builder | The person using x100. The page says "builder", not "developer". |
+| Builder | The person using x100. Say "builder", not "developer". |
 | Project | One body of work with one CEO. Projects are separate from each other. |
 | Agent | A member of a project's team: the CEO, a lead or a worker. It keeps its role, memories and work while drivers come and go. |
 | CEO | The single agent a builder talks to in a project. It owns the outcome. |
@@ -47,11 +67,11 @@ Every client shows the same projects, chat and tabs, because each is a view onto
 | Lab | The CEO's private space for running trials. Nothing in it touches the project. |
 | Memory | A note an agent keeps between tasks. |
 
-Agents are "it". No agent is "he" or "she", in the product, the documents or the marketing page.
+Agents are "it", never "he" or "she", in the product, the documents and the website.
 
 ## Rules of the organisation
 
-These are the product's behaviour, not suggestions.
+These are the product's behaviour, not suggestions. Other documents cite them by number.
 
 1. Every project has exactly one CEO. Creating a project creates its CEO. Starting a conversation creates the
    project, with no name yet. The CEO sets it up, with a name and what it is for, once it knows enough from
@@ -76,48 +96,50 @@ These are the product's behaviour, not suggestions.
 
 ## Features
 
-Each feature is tagged **v1** (in the first release), **later** (designed for, not built first) or
-**page only** (exists on the marketing page for illustration and is not a requirement).
+Each item is tagged:
+
+- **v1**: in the first release.
+- **later**: designed for, not built first.
+- **page only**: on the website for illustration, not a requirement.
 
 ### The app window
 
 - **v1** A native desktop window with three areas: a projects sidebar, a chat with the CEO, and a main panel.
-- **v1** With no project open, the window shows the CEO and a box to write in. There is no form: sending the
-  first message creates the project, and the main panel opens. The project shows as "Untitled" until the
-  CEO names it. A small control starts a project on a folder that already exists.
-- **v1** A message accepts attached files, added with one "+" button. Attachments show as previews in the
-  chat.
-- **v1** The main panel has tabs, in this order: Team, Specs, Tasks, Files, Budget, Log, Preview, Infra, Settings.
-  A tab shows a dot when something in it changed while it was not open.
-- **v1** Multiple projects, listed in the sidebar with a live indicator and an agent count. The page's demo shows
-  one project only because it is scripted.
+- **v1** With no project open, the window shows the CEO and a box to write in. There is no form. Sending the
+  first message creates the project and opens the main panel. The project shows as "Untitled" until the CEO
+  names it. A small control starts a project on a folder that already exists.
+- **v1** A message accepts attached files, added with one "+" button. Attachments show as previews in the chat.
+- **v1** The main panel has tabs, in this order: Team, Specs, Tasks, Files, Budget, Log, Preview, Infra,
+  Settings. A tab shows a dot when something in it changed while it was not open.
+- **v1** Multiple projects, listed in the sidebar with a live indicator and an agent count. The website's demo
+  shows one project only because it is scripted.
 - **later** Theming: accent colour, corner radius, sidebar side, density.
 
 ### Chat
 
-- **v1** Free-form messages to the CEO. The page's canned prompts are a demo device.
-- **v1** The CEO's messages to the builder are an executive summary: the minimum, saying what it did and what
-  it needs, with more only when asked or when the builder would clearly need it. This governs its messages to
-  the builder only, never its own work or its driver's output. The chat shows what the CEO sends the builder
-  and its reports, not everything its driver writes.
+- **v1** Free-form messages to the CEO. The website's canned prompts are a demo device.
+- **v1** The CEO's messages to the builder are an executive summary: what it did and what it needs, with more
+  only when asked or when the builder would clearly need it. This governs its messages to the builder only,
+  never its own work or its driver's output. The chat shows what the CEO sends the builder and its reports,
+  not everything its driver writes.
 - **v1** The CEO can ask the builder a question and wait for the answer without stopping other work.
 
 ### Team
 
 - **v1** Shows the CEO with its status, and each lead as a row: name, current task, progress, the driver its
   task is running on (harness, model and effort), and the lead's effort range.
-- **v1** Clicking an agent opens it. The view then shows that agent, a trail back to the CEO, and either the
-  agents it runs or, if it has none, what it is working in right now.
-- **v1** "What it is working in" is the live output of the agent's driver: its terminal and tool output. When
-  the agent changes driver, the output carries on in the same view, with the change marked.
-- **v1** Opening an agent fills the view with its driver's terminal, at a readable size, with the agent's head
-  and name small in the top-left corner. The drivers it has had are marked in that output where each took
-  over. Its waits and jobs show in the Log. (The owner removed the table of drivers, waits, jobs and inbox
-  from this view on 2026-11-12.)
-- **v1** Every agent has a look: an outline and a colour. The CEO starts as a plain circle. An agent it or a
-  lead creates takes its creator's colour and a different outline. The builder changes a look from the agent's
-  page in the Team tab, the CEO's included. The CEO's face is shown only where it says who acted or whose page
-  it is, never on the first screen or in the chat.
+- **v1** Rows update in place. Nothing blinks when unrelated state changes.
+- **v1** Clicking an agent opens it. The view shows that agent, a trail back to the CEO, and either the agents
+  it runs or, if it has none, what it is working in right now.
+- **v1** What it is working in is the live output of the agent's driver: its terminal and tool output. It fills
+  the view at a readable size, with the agent's head and name small in the top-left corner. When the agent
+  changes driver, the output carries on in the same view, marked where each driver took over. The agent's waits
+  and jobs show in the Log. (The owner removed the table of drivers, waits, jobs and inbox from this view on
+  2026-11-12.)
+- **v1** Every agent has a look: an outline and a colour. The CEO starts as a plain circle. An agent created by
+  the CEO or a lead takes its creator's colour and a different outline. The builder changes any look, the CEO's
+  included, from the agent's page in the Team tab. The CEO's face appears only where it says who acted or whose
+  page it is, never on the first screen or in the chat.
 - **v1** An agent's page shows its notes and its skills, read from the files. The builder can write a skill.
 - **v1** The Team tab can list drivers instead of agents: every live and warm driver in the project, with its
   agent, harness, model, effort, machine, state, how full its context is, and what it has cost.
@@ -125,52 +147,50 @@ Each feature is tagged **v1** (in the first release), **later** (designed for, n
   for one of them goes to the CEO, which passes it on. Opening an agent in the Team tab is for watching only.
 - **later** Richer per-agent views: a live browser view for an agent driving a browser, an editor view with the
   file and line being changed.
-- **v1** Rows update in place. Nothing blinks when unrelated state changes.
 
 ### Waiting and scheduled jobs
 
-- **v1** An agent can wait: for a worker's report, a reply, the builder's answer, a decision on a held action,
+- **v1** An agent can wait for a worker's report, a reply, the builder's answer, a decision on a held action,
   or a set time. A waiting agent spends nothing, and anything new for it wakes it.
 - **v1** Agents schedule jobs: wake themselves or an agent below them at a time or on a repeat, or delegate a
   task on a repeat ("run the smoke tests every morning"). The builder asks the CEO for one.
-- **v1** Jobs scheduled and fired show in the Log. The builder asks the CEO to cancel one. A cancel button
+- **v1** Jobs scheduled and fired show in the Log. The builder asks the CEO to cancel one. The cancel button
   went with the table removed from the agent's view, and has no home yet.
 
 ### Specs
 
 - **v1** Three documents per project: BRD (business requirements, written by the CEO), PRD (product
-  requirements, written by the Product lead or the CEO) and ADD (architecture design, written by the Tech lead
-  or the CEO).
+  requirements, by the Product lead or the CEO) and ADD (architecture design, by the Tech lead or the CEO).
 - **v1** Each has an author, a revision number and a status of Draft or Approved. Agents revise them as
   decisions change. They are stored as Markdown in the project.
 - **later** The builder edits a spec directly and agents pick up the change.
 
 ### Tasks
 
-- **v1** A flat list: an id, a title with a live dot while an agent is on it, a status,
-  the part of the product it belongs to, and who raised it.
+- **v1** A flat list: an id, a title with a live dot while an agent is on it, a status, the part of the product
+  it belongs to, and who raised it.
 - **v1** Statuses, in order: New idea, In progress, In review, Promoting, Done.
 - **v1** Agents and the builder can both raise tasks. A QA worker can raise a bug with a screenshot.
 - **later** Board view, filters, and linking tasks to a map of the product's parts.
 
 ### Files
 
-- **v1** Every file the project holds outside the code: what the builder attached, reference images agents
-  made or found, bug screenshots, generated assets. Each shows a preview, its kind, who added it and its size.
+- **v1** Every file the project holds outside the code: what the builder attached, reference images agents made
+  or found, bug screenshots, generated assets. Each shows a preview, its kind, who added it and its size.
 - **v1** The builder can remove a file to save space. Removal is logged.
 
 ### Budget
 
-- **v1** A budget is a total for one project, not a monthly fee. It is the most the CEO may spend on models for
-  the whole project.
+- **v1** A budget is a total for one project, not a monthly fee: the most the CEO may spend on models for the
+  whole project.
 - **v1** Shows spend against the project budget, spend per agent, and tokens used.
 - **v1** Nothing new starts once the project budget is reached, and the CEO tells the builder.
-- **later** An estimate of what per-task model choice saved against running everything at maximum effort.
-  The page's figure for this is invented.
 - **v1** Every lead has a budget of its own, taken out of the project's total. The CEO sets it, and the builder
   can set or change it directly. A lead's workers spend from that lead's budget. The tab shows each lead's
   spend against its own budget.
 - **v1** A lead that reaches its budget stops starting work and tells the CEO.
+- **later** An estimate of what per-task model choice saved against running everything at maximum effort. The
+  website's figure for this is invented.
 
 ### Log
 
@@ -179,16 +199,16 @@ Each feature is tagged **v1** (in the first release), **later** (designed for, n
 
 ### Preview
 
-- **later** A view of the running app the project is building, with two selectors: which app (a project may
-  hold several, for example a website and a dashboard) and which version (In development, Staging, Production).
-  Versions that are not deployed yet are disabled.
 - **v1** A link that opens the current development build in the builder's own browser.
+- **later** A view of the running app the project is building, with two selectors: which app (a project may
+  hold several, for example a website and a dashboard) and which version (In development, Staging,
+  Production). Versions not deployed yet are disabled.
 
 ### Infra
 
 - **later** A live map of the infrastructure the project uses: providers as regions, services as tiles,
-  connections between them, and a live metric per service. The page shows Cloudflare, Neon, AWS and Stripe as
-  an example. Provisioning itself is done by agents through the builder's own cloud accounts.
+  connections between them, and a live metric per service. The website shows Cloudflare, Neon, AWS and Stripe
+  as an example. Agents do the provisioning through the builder's own cloud accounts.
 
 ### Settings (per project)
 
@@ -206,11 +226,12 @@ Each feature is tagged **v1** (in the first release), **later** (designed for, n
 
 ### Bring your own tools, agents, stack, O/S
 
-- **v1** x100 runs the agent harnesses the builder already has, as drivers, on the logins the builder already
-  has, subscriptions included. Each such driver runs in a terminal of its own, which the builder sees by
-  opening the agent in the Team tab. First targets are Claude Code and Codex. Others, including a custom harness around any LLM, plug in through one harness interface.
+- **v1** x100 runs the agent harnesses the builder already has as drivers, on the builder's existing logins,
+  subscriptions included. Each such driver runs in a terminal of its own, which the builder sees by opening the
+  agent in the Team tab. First targets are Claude Code and Codex. Others, including a custom harness around any
+  LLM, plug in through one harness interface.
 - **v1** Agents use the builder's own tools and accounts: git hosting, cloud, databases.
-- **v1** Runs on the builder's operating system. See `ARCHITECTURE.md` for which ones come first.
+- **v1** Runs on the builder's operating system. `ARCHITECTURE.md` says which come first.
 - **page only** The fifty-odd logos are illustrative. They are not a list of integrations to build.
 
 ### Drivers and handoff
@@ -218,7 +239,7 @@ Each feature is tagged **v1** (in the first release), **later** (designed for, n
 - **v1** x100 picks the driver for all work itself: the cheapest one the builder allows that meets the effort
   the work needs. Neither the builder nor the CEO picks one by hand.
 - **v1** When a driver fails mid-task (it crashes, hangs, or its provider fails), x100 starts a compatible one,
-  from another provider if need be, and it carries on from where the work stood. The agent, its task, its files
+  from another provider if need be, which carries on from where the work stood. The agent, its task, its files
   and its history are unchanged, and the Log says what happened.
 - **v1** x100 also hands work to a new driver on purpose: when a driver's context fills up mid-task, when a
   task's effort changes, or when the builder turns off the driver's harness or model.
@@ -226,12 +247,13 @@ Each feature is tagged **v1** (in the first release), **later** (designed for, n
 
 ### Control everything from anywhere
 
-- **later** The same project, in step, on more than one device. A message typed on a phone appears on the laptop
-  at once.
+- **v1** One machine. The design must not block the items below: the app is a client of a local daemon from day
+  one.
+- **later** The same project, in step, on more than one device. A message typed on a phone appears on the
+  laptop at once.
 - **later** Run drivers on any machine the builder has access to: a build server, a cloud GPU, another desktop,
   a VM. A Machines list shows which drivers run where, and a handoff can move an agent's work from one machine
   to another.
-- **v1** One machine. The design must not block the above: the app is a client of a local daemon from day one.
 
 ### Stay in the loop, or out of it
 
@@ -245,27 +267,30 @@ Each feature is tagged **v1** (in the first release), **later** (designed for, n
   rules. A destructive command affects only the sandbox.
 - **v1** Auth proxy. Agents hold references to credentials, never the values. The real credential is added to
   the request outside the sandbox. A secret never enters an agent's context, transcript or log.
-- **v1** High-risk action detection. As above: flagged, paused, and resumed or dropped on the builder's answer.
+- **v1** High-risk action detection, as in [Stay in the loop](#stay-in-the-loop-or-out-of-it): flagged, paused,
+  and resumed or dropped on the builder's answer.
 
 ### Automatic reflection and evolution
 
 - **v1** Each agent's memories and skills are stored in a repository of their own, in a documented format.
 - **v1** A skill written once can be loaded by any agent in the project.
-- **v1** Reflect now: on request, the CEO reads the log and telemetry of the last piece of work across all leads
-  and workers, then compacts memories, improves existing skills, writes new ones, and proposes changes to the team.
-  It waits its turn: it is refused while the CEO is still on another task from the builder.
+- **v1** Reflect now. On request, the CEO reads the log and telemetry of the last piece of work across all
+  leads and workers, then compacts memories, improves existing skills, writes new ones, and proposes changes to
+  the team. It waits its turn: it is refused while the CEO is still on another task from the builder.
 - **v1** Reflection checks its notes against the log. A note the log shows to be wrong is corrected, with the
   events that show it.
-- **v1** Trial before commit, a project setting, off by default. Off, reflection commits its changes directly,
-  and the builder can see and revert each one. On, the CEO runs a trial first: for example, the same tasks
-  given to a lead with a skill and without it, compared on checks, cost and time. It commits the change only
-  if the trial supports it, and drops it otherwise. Corrections are never put on trial.
-- **v1** The CEO has a lab for trials: a private environment where it can try skills, memories and ways of working
-  against real past tasks from the project. Nothing done in the lab reaches the project's code, files or
-  accounts, and lab spend has its own cap inside the project budget.
-- **v1** Trials are visible. The builder can see each one: what was proposed, what it was tested on, how each
-  side scored, and whether it was committed or dropped. The CEO does this in the background without asking,
-  but never out of sight.
+- **v1** Trial before commit, a project setting, off by default.
+  - Off: reflection commits its changes directly, and the builder can see and revert each one.
+  - On: the CEO runs a trial first, for example the same tasks given to a lead with a skill and without it,
+    compared on checks, cost and time. It commits the change only if the trial supports it, and drops it
+    otherwise.
+  - Corrections are never put on trial.
+- **v1** The CEO has a lab for trials: a private environment where it can try skills, memories and ways of
+  working against real past tasks from the project. Nothing done in the lab reaches the project's code, files
+  or accounts, and lab spend has its own cap inside the project budget.
+- **v1** Trials are visible. For each one the builder can see what was proposed, what it was tested on, how
+  each side scored, and whether it was committed or dropped. The CEO runs trials in the background without
+  asking, but never out of sight.
 - **later** Reflection on a schedule, in the background.
 - **later** Sharing a skill across projects. Who approves a share is open.
 - **later** The CEO applies team changes itself. In v1 it proposes them, with the evidence from its telemetry,
@@ -276,7 +301,7 @@ Each feature is tagged **v1** (in the first release), **later** (designed for, n
 
 - **v1** The interface and the backend are both Rust. There is no browser engine in the app's own interface.
 - **v1** Measured, published figures for memory and CPU with a stated workload.
-- **page only** The comparison with Orca and T3 Code. Those numbers are invented and must be replaced with
+- **page only** The comparison with Orca and T3 Code. Its numbers are invented and must be replaced with
   measurements, or the comparison removed, before the page is published.
 
 ### Free, forever. Make it yours
@@ -284,24 +309,27 @@ Each feature is tagged **v1** (in the first release), **later** (designed for, n
 - **v1** The source is public on GitHub under an open-source licence.
 - **later** Settings for appearance. Anything further is done by forking.
 
-## What the page shows that is not a requirement
+## What the website shows that is not a requirement
+
+The website, x100.dev, has a scripted, interactive demo. Its details illustrate behaviour. The behaviour is
+the requirement. These details are not:
 
 - The Fernleaf scenario, its tasks, file names, costs, timings and CEO wording.
-- File paths such as `agents/tech/memories/`, `shared/skills/`, `ui/theme.rs`, and skill names such as `deploy`.
+- File paths such as `agents/tech/memories/`, `shared/skills/` and `ui/theme.rs`, and skill names such as
+  `deploy`.
 - The worker names Backend, Frontend, QA, Research, Writer, Designer, Copywriter.
 - The security examples (`ref_7f3a`, the Stripe and Postgres commands).
 - All figures: gauge values, savings, token counts, "212 tests".
 
-Treat these as illustrations of behaviour. The behaviour is the requirement.
-
 ## Open questions
 
-Product decisions only the owner can make. Technical decisions are in `ARCHITECTURE.md`.
+Product decisions only the owner can make. Technical decisions are in `ARCHITECTURE.md`. Other documents cite
+these by number.
 
 1. **Which roles exist.** Can the CEO invent any lead role, or does it choose from a list the builder can edit?
    Recommended: any role, described in a short charter the builder can read.
 2. **What reflection may change without asking.** Recommended for v1: memories and skills freely, team shape
    only with the builder's agreement.
 3. **Sharing skills across projects.** What is shared, and who approves it.
-4. **Name of the category.** The page title and FAQ still say "Agency Management Environment". The first section
-   says "agentic management environment". Pick one.
+4. **Name of the category.** The website's title and FAQ still say "Agency Management Environment". Its first
+   section says "agentic management environment". Pick one.

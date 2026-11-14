@@ -1,0 +1,60 @@
+# Contributing to x100
+
+Thanks for helping. This page covers how to propose a change and what makes one easy to accept. The house
+rules, written for people and coding agents alike, are in [`AGENTS.md`](AGENTS.md).
+
+## Ways to help
+
+- **Report a bug.** Open an issue with what you did, what you expected and what happened instead. Include your
+  OS, the commit you built, and the relevant part of the daemon's log.
+- **Propose a feature or a design change.** Open an issue first. x100 is built from its design documents, so a
+  change to behaviour usually starts as a change to `docs/PRODUCT.md` or `docs/ARCHITECTURE.md`.
+- **Send a pull request.** For anything larger than a small fix, agree the approach in an issue first, so your
+  work is not spent on a direction that will not be taken.
+- **Report a security problem privately.** Use the repository's
+  [private vulnerability reporting](https://github.com/calm-logic/x100/security/advisories/new), not a public
+  issue.
+
+## Set up
+
+Follow [Getting started](README.md#getting-started) in the README: rustup, a few system packages on Linux, then
+`cargo build --workspace`. The toolchain is pinned, so everyone builds with the same compiler.
+
+## Making a change
+
+- **Read the design for the area you touch.** `docs/ARCHITECTURE.md` marks each choice **decided** or
+  **proposed**. A proposed choice can change in a pull request that explains why. A decided one changes only
+  after an issue where a maintainer agrees.
+- **Change the code and its document together.** If your change makes a document wrong, fix the document in the
+  same pull request. Nothing is kept for compatibility: replace the old form rather than leaving both.
+- **Test what users can observe.** Tests run on a scripted fake harness and a fake clock, so they are free and
+  repeat exactly. Never make a default test call a real model provider; such tests are marked `#[ignore]`.
+- **Run the four checks** before you open the pull request. CI runs the same on Linux and macOS:
+
+  ```sh
+  cargo build --workspace
+  cargo test --workspace
+  cargo clippy --workspace --all-targets -- -D warnings
+  cargo fmt --check
+  ```
+
+- **Keep pull requests focused.** One change per pull request is easier to review and to revert.
+
+## Commits and pull requests
+
+- Write commit subjects as a plain sentence about what is now true, for example "The CEO deploys without linking
+  when no existing Homebox project is named".
+- In the pull request, say why the change is needed, what changed, and how you checked it. Paste what you
+  observed. If a check could not run on your machine, say so.
+- Prose in documents, comments and pull requests is plain and direct, with no em dashes. Comments say why, not
+  what.
+
+## Coding agents
+
+Contributions made with coding agents are welcome on the same terms as any other. You are the author: read the
+diff, run the checks yourself, and make sure the pull request says what was verified and how. Agents working in
+this repository should follow [`AGENTS.md`](AGENTS.md).
+
+## License
+
+x100 is [MIT](LICENSE) licensed. By contributing, you agree that your contributions are licensed the same way.

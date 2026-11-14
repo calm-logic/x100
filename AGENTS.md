@@ -1,0 +1,55 @@
+# Working on x100
+
+Guidance for anyone changing this repository, people and coding agents alike. `CONTRIBUTING.md` covers how to
+propose a change.
+
+x100 is an agentic management environment: a Rust desktop app and terminal interface that run teams of coding
+agents as an organisation. You talk to one CEO agent per project; the CEO forms a team of leads, and leads run
+workers. A local daemon owns the projects and runs the agents; the app and the terminal interface are its
+clients.
+
+## Read first
+
+1. `docs/PRODUCT.md`: what x100 does, feature by feature, and what is in v1.
+2. `docs/ARCHITECTURE.md`: how it is built. Each choice is marked **decided** or **proposed**.
+3. `docs/STATUS.md`: what is built, how each part was checked, and what is next.
+
+The other documents in `docs/` go deeper on one area each: the milestone plan, harnesses, decision models and
+the Homebox integration. `crates/x100-proto/PROTOCOL.md` is the daemon's protocol, and a test keeps it in step
+with the code.
+
+## Layout
+
+| Path | What |
+|---|---|
+| `crates/` | The Cargo workspace, one crate per area. `README.md` lists them. |
+| `docs/` | The design. It is the source of truth and changes in the same change as the code. |
+| `spikes/` | Experiments that answered one question. Read their reports; do not build on their code. |
+
+## Checks
+
+Run all four before you call a change done. CI runs the same on Linux and macOS.
+
+```sh
+cargo build --workspace
+cargo test --workspace
+cargo clippy --workspace --all-targets -- -D warnings
+cargo fmt --check
+```
+
+Tests run on a scripted fake harness and a fake clock, so they cost nothing and repeat exactly. Tests that call
+a real model provider are marked `#[ignore]`: they spend money, so run them only when asked.
+
+## Rules
+
+- Nothing is kept for compatibility. When a design changes, change the code and the document together and
+  delete the old form.
+- Report what you observed. If a check was not run, or could not run on your machine, say so.
+- Prefer an existing open-source crate to writing infrastructure, after confirming it does what the design
+  assumes on Linux and macOS.
+- Never read, print or commit credential values: `.env` files, tokens, keys. Agents inside x100 never hold them
+  either.
+- A choice marked **decided** in the documents changes only with a maintainer's agreement.
+- x100 shares no code with any other project. Take ideas, not code.
+- Stop only processes you started. Never kill by port number or name pattern.
+- Prose in documents and comments is plain and direct, with no em dashes. Comments say why, not what.

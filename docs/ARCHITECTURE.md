@@ -1,28 +1,59 @@
 # x100 architecture
 
-Status: the design for the first build, revised 2026-11-11 with the owner's answers. Read `docs/PRODUCT.md`
-first.
+How x100 is built, one section per area, for anyone changing it, person or agent. Read `docs/PRODUCT.md` first
+for what it does. This is the design for the first build, revised 2026-11-11 with the owner's answers. Later
+decisions carry their own dates.
 
-Every choice below is marked **decided** (the owner's, or it follows from the product) or **proposed** (the
-orchestrator's default, built on unless the owner overrules it). Nothing waits on an answer. The proposed
-defaults the owner is most likely to care about are listed at the end.
+Every choice carries a marker:
 
-This is a new codebase with no users. Nothing is kept for compatibility: when a design changes, the code
-changes with it and the old form is deleted.
+- **decided**: the owner's choice, dated as **decided (owner, DATE)**, or one that follows from the product.
+- **proposed**: a default the build follows unless the owner overrules it. Nothing waits on an answer. The ones
+  the owner is most likely to care about are listed in [the last section](#defaults-the-owner-may-want-to-overrule).
+- **As built (Mn)**: detail that milestone Mn settled while building the design.
 
-Nothing here was verified against current library versions. The first task of any milestone that adopts a
-library is to check that the library does what this document assumes, on the target operating systems.
+Two rules hold throughout:
+
+- There are no users, so nothing is kept for compatibility. When a design changes, the code changes with it and
+  the old form is deleted.
+- Nothing here was checked against current library versions. A milestone that adopts a library first confirms
+  that the library does what this document assumes, on the target operating systems.
+
+## Contents
+
+| Section | What it covers |
+|---|---|
+| [Constraints](#constraints) | The fixed rules every part obeys. |
+| [Shape](#shape), [Crates](#crates) | The daemon, its clients, and the Cargo workspace. |
+| [Domain model](#domain-model) | Events, entities, state machines and the invariants to prove. |
+| [Agents and drivers](#agents-and-drivers) | The centre of the product: who owns the work and what does it. |
+| [Harnesses](#harnesses) | The agent programs, and the two ways of running each. |
+| [What lives outside a driver](#what-lives-outside-a-driver) | The records and the start pack any driver rebuilds from. |
+| [Finding a driver](#finding-a-driver) | Compatibility, allocation, cool-offs and budgets. |
+| [Reuse, compaction and retirement](#reuse-compaction-and-retirement) | Keeping a driver between tasks, and when to end it. |
+| [Handoff](#handoff) | Moving an agent's work to another driver. |
+| [Delegation, the inbox and waiting](#delegation-the-inbox-and-waiting) | How work moves through the tree, and the agents' tools. |
+| [Scheduled jobs](#scheduled-jobs) | The one clock that fires everything time-based. |
+| [Sandbox](#sandbox), [Vault and auth proxy](#vault-and-auth-proxy), [Gate](#gate) | Containment, credentials and approval. |
+| [Integrations](#integrations) | Homebox and GitHub, and deploying. |
+| [Memory, skills and reflection](#memory-skills-and-reflection) | Per-agent memory, skills and the files on disk. |
+| [Evals, trials and the lab](#evals-trials-and-the-lab) | Testing a change before committing it. |
+| [Store](#store), [Protocol](#protocol), [API resources](#api-resources) | Persistence and what clients talk to. |
+| [Interface](#interface) | The desktop app and the terminal interface. |
+| [Multi-device and remote machines (later)](#multi-device-and-remote-machines-later) | After v1. |
+| [Licence](#licence), [Code from elsewhere](#code-from-elsewhere) | Licensing and provenance. |
+| [Defaults the owner may want to overrule](#defaults-the-owner-may-want-to-overrule) | The proposed defaults most worth a second look. |
 
 ## Constraints
 
 - **decided** Interface and backend in Rust. No browser engine renders the app's own interface.
-- **decided** Open source. Prefer existing open-source parts and the owner's own systems over new infrastructure.
-- **decided** Agents never hold credential values. References only, injection outside the agent, redaction, audit.
+- **decided** Open source. Prefer existing open-source parts and the owner's own systems to new infrastructure.
+- **decided** Agents never hold credential values. References only, injection outside the agent, redaction,
+  audit. The one exception is a terminal driver's provider login (see [Harnesses](#harnesses)).
 - **decided** Explicit state machines are verified, not only tested.
 - **decided** The interface is a client of a daemon from the first commit, so more devices and more machines can
   be added without a rewrite.
 - **decided (owner, 2026-11-11)** Agents and drivers are separate, and both are first-class. No agent is tied to
-  a driver: any compatible driver, from any provider, can carry on an agent's work, mid-task included.
+  a driver. Any compatible driver, from any provider, can carry on an agent's work, mid-task included.
 
 ## Shape
 
@@ -75,57 +106,79 @@ daemon. Closing the window does not stop the agents.
 **proposed** Three binaries: `x100d` (the daemon), `x100` (the terminal interface and its single commands, from
 `x100-tui`) and `x100-app` (the desktop app).
 
-**proposed** Dependencies point one way. `x100-core` is at the bottom. `x100-store` and `x100-proto` sit on it.
-`x100-drivers`, `x100-jobs`, `x100-router`, `x100-sandbox`, `x100-vault`, `x100-gate` and `x100-memory` sit on
-`x100-core`, use `x100-store` where they persist anything, and do not depend on each other. `x100-orch` sits on
-all of those, `x100-lab` on `x100-orch`, and `x100d` on everything. The daemon routes the reflection tools to
-`x100-lab`, so `x100-orch` never depends on it. `x100-client` depends on `x100-core` and `x100-proto` only, and
-the two interfaces depend on `x100-client`.
+**proposed** Dependencies point one way:
+
+- `x100-core` is at the bottom. `x100-store` and `x100-proto` sit on it.
+- `x100-drivers`, `x100-jobs`, `x100-router`, `x100-sandbox`, `x100-vault`, `x100-gate` and `x100-memory` sit on
+  `x100-core`, use `x100-store` where they persist anything, and do not depend on each other.
+- `x100-orch` sits on all of those, `x100-lab` on `x100-orch`, and `x100d` on everything. The daemon routes the
+  reflection tools to `x100-lab`, so `x100-orch` never depends on it.
+- `x100-client` depends on `x100-core` and `x100-proto` only. The two interfaces depend on `x100-client`.
 
 ## Domain model
 
-**proposed** Event sourced. Every change is an event appended to the project's log. What a tab shows is
-computed from events by functions in `x100-core`, and the daemon and every client use those same functions.
-This gives the Log tab, sync between devices and "reading the log back" during reflection from the same data.
+**proposed** Event sourced. Every change is an event appended to the project's log. Functions in `x100-core`
+compute what a tab shows from the events, and the daemon and every client use those same functions. The Log tab,
+sync between devices and reading the log back during reflection all come from the same data.
 
 **proposed** The folded state of a project holds its records, not its log, so a snapshot stays small however
-long the project runs. The Log tab reads the events themselves from the store a page at a time, and follows
-the stream for new ones. The store appends only events the fold accepts, so an event the fold rejects when a
-log is read back is corruption and is reported, not skipped.
+long the project runs. The Log tab reads events from the store a page at a time and follows the stream for new
+ones. The store appends only events the fold accepts, so an event the fold rejects when a log is read back is
+corruption and is reported, not skipped.
 
-Core entities: `Project`, `Agent` (kind: CEO, lead or worker; parent; role; charter; effort range; budget for a
-lead), `Driver` (one harness running one model at one effort level on one machine, for one agent), `Harness`,
-`Machine`, `Task` (what is asked; delegator; assignee; effort needed; status; progress note and share done;
-report),
-`Message`, `Job`, `Wait`, `Spec` (BRD, PRD, ADD; revision; status), `FileRef`, `Ledger`, `Action` (what an
-agent wants to do, with its classification and decision), `Skill`, `Memory`.
+Core entities:
 
-State machines to make explicit and verify:
+| Entity | What it holds |
+|---|---|
+| `Agent` | Kind (CEO, lead or worker), parent, role, charter, effort range, and a budget for a lead. |
+| `Driver` | One harness running one model at one effort level on one machine, for one agent. |
+| `Task` | What is asked, delegator, assignee, effort needed, status, progress note and share done, report. |
+| `Spec` | BRD, PRD or ADD, with revision and status. |
+| `Action` | What an agent wants to do, with its classification and decision. |
+| `Project`, `Harness`, `Machine`, `Message`, `Job`, `Wait`, `FileRef`, `Ledger`, `Skill`, `Memory` | Described in the sections below. |
 
-- **Agent**: Planned → Working when its first inbox item arrives. Working → Waiting when it waits, or when no
-  driver can be found for it; Waiting → Working when anything reaches its inbox, or, for an agent waiting for a
-  driver, when one can be found. Working → Idle when it has no open task and nothing to wait for; Idle → Working
-  when anything reaches its inbox. Waiting → Idle when the wait for a driver reaches its deadline and its
-  task is reported failed. Idle → Retired, and Planned → Retired for a lead a team change removes before any
-  work reached it. An agent has no Failed state: its drivers fail, and its tasks
-  can end in a failure report.
-- **Driver**: Starting → Running → Warm → Running again, or Warm → Compacting → Warm. A driver is Running during
-  a turn and Warm between turns. Warm → Handing off → Ended for a planned handoff: the turn in progress ends
-  first, and the driver's last turn runs in Handing off. Warm → Ended when retired. Any state that is not final
-  → Ended when stopped, or → Failed. Ended and Failed are final and record why. A **live** driver is one in any
-  state that is not final, Warm included, since it still holds a process. A machine's cap counts live drivers.
-- **Job**: Scheduled → Done when a one-off job fires, or back to Scheduled with its next time when a repeating
-  job fires. Scheduled → Cancelled.
-- **Action**: Proposed → Classified → Allowed, or Held → Approved or Denied. Allowed or Approved → Carried out
-  or Failed. Only an Allowed or Approved action is ever carried out.
-- **Task**: New idea → In progress → In review → Promoting → Done. A task delegated new starts In progress.
-  `report` moves it to In review. Accepting it moves it to Promoting while the assignee's branch is merged, then
-  to Done. In review → In progress when the delegator sends it back, a failed task included. Promoting → In
-  progress when the merge fails.
-- **Trial**: Proposed → Running → Scored → Committed or Discarded. Running → Stopped when the lab's cap would be passed or the daemon stops. A supported change
-  that can no longer be merged is Discarded. Discarded and Stopped carry the reason.
+### State machines to make explicit and verify
 
-Invariants worth proving:
+**Agent.** An agent has no Failed state. Its drivers fail, and its tasks can end in a failure report.
+
+| From | To | When |
+|---|---|---|
+| Planned | Working | Its first inbox item arrives. |
+| Working | Waiting | It waits, or no driver can be found for it. |
+| Waiting | Working | Anything reaches its inbox, or, for an agent waiting for a driver, one can be found. |
+| Working | Idle | It has no open task and nothing to wait for. |
+| Idle | Working | Anything reaches its inbox. |
+| Waiting | Idle | The wait for a driver reaches its deadline and its task is reported failed. |
+| Idle | Retired | It is retired. |
+| Planned | Retired | A team change removes a lead before any work reached it. |
+
+**Driver.** Starting → Running → Warm → Running again, or Warm → Compacting → Warm. A driver is Running during a
+turn and Warm between turns.
+
+- Warm → Handing off → Ended for a planned handoff. The turn in progress ends first, and the driver's last turn
+  runs in Handing off.
+- Warm → Ended when retired. Any state that is not final → Ended when stopped, or → Failed.
+- Ended and Failed are final and record why. A **live** driver is one in any state that is not final, Warm
+  included, since it still holds a process. A machine's cap counts live drivers.
+
+**Task.** New idea → In progress → In review → Promoting → Done.
+
+- A task delegated new starts In progress. `report` moves it to In review.
+- Accepting it moves it to Promoting while the assignee's branch is merged, then to Done.
+- In review → In progress when the delegator sends it back, a failed task included.
+- Promoting → In progress when the merge fails.
+
+**Job.** Scheduled → Done when a one-off job fires, or back to Scheduled with its next time when a repeating job
+fires. Scheduled → Cancelled.
+
+**Action.** Proposed → Classified → Allowed, or Held → Approved or Denied. Allowed or Approved → Carried out or
+Failed. Only an Allowed or Approved action is ever carried out.
+
+**Trial.** Proposed → Running → Scored → Committed or Discarded. Running → Stopped when the lab's cap would be
+passed or the daemon stops. A supported change that can no longer be merged is Discarded. Discarded and Stopped
+carry the reason.
+
+### Invariants worth proving
 
 - Every delegated task ends in a report to its delegator, even when the assignee's drivers fail.
 - A Held action never runs before it is Approved.
@@ -133,11 +186,11 @@ Invariants worth proving:
   already running.
 - An agent has exactly one parent and the tree has one root.
 - At most one driver acts for an agent at any time, and a driver acts for one agent only, for its whole life.
-  A lab driver does not act for its agent, since nothing it does reaches the project, so it is not counted.
+  A lab driver is not counted, since nothing it does reaches the project.
 - Every driver is compatible when it starts: inside its agent's effort range, at or above its task's effort, on
   a harness and model the builder allows.
-- Nothing delivered to an agent is lost: every inbox item is handled by a turn that completed.
-- No agent waits forever: every wait has a deadline, and a wait on something that can no longer happen ends.
+- Nothing delivered to an agent is lost. Every inbox item is handled by a turn that completed.
+- No agent waits forever. Every wait has a deadline, and a wait on something that can no longer happen ends.
 - A cancelled job never fires, and a one-off job fires at most once.
 - Every change from reflection to an agent's skills or memories is a commit and an event. With the project's
   "trial before commit" setting on, none but a correction reaches them without a Committed trial behind it.
@@ -145,7 +198,7 @@ Invariants worth proving:
   lab's cap.
 
 **decided (owner, 2026-11-11)** Verification is exhaustive model checking of the Rust state machines with
-Stateright, plus property tests. The `pstack:create-formal-verification-skill` skill exists for this.
+Stateright, plus property tests.
 
 ## Agents and drivers
 
@@ -155,17 +208,19 @@ This is the centre of the product.
 everywhere. Both are first-class: each has its own id, record, state machine, events, API resource and place in
 the interface.
 
-- An **agent** is a member of a project's team: the CEO, a lead or a worker. The work belongs to it.
-- A **driver** is what does an agent's work: an agent harness running on a specific machine or VM, with a
-  specific model at a specific effort level. A **harness** is the agent program: Claude Code, Codex, or a
-  custom harness around an LLM.
+| Term | Meaning |
+|---|---|
+| Agent | A member of a project's team: the CEO, a lead or a worker. The work belongs to it. |
+| Driver | What does an agent's work: an agent harness on a specific machine or VM, running a specific model at a specific effort level. |
+| Harness | The agent program: Claude Code, Codex, or a custom harness around an LLM. |
+| Turn | One round of work. The driver is given input (the start pack, or new inbox items), works with its tools, and ends the turn. |
 
-**proposed** An agent is a record in the daemon: a role, a parent, a charter, an effort range, a budget if it
-is a lead, a sandbox, a memory repository, and its tasks, inbox and waits. It is not a model and not a process.
-It keeps its identity and its work while drivers come and go.
+**proposed** An agent is a record in the daemon: a role, a parent, a charter, an effort range, a budget if it is
+a lead, a sandbox, a memory repository, and its tasks, inbox and waits. It is not a model and not a process. It
+keeps its identity and its work while drivers come and go.
 
-**decided (owner, 2026-11-11)** If a driver crashes mid-task, a new driver of compatible effort steps in and
-takes over, even one from another provider. The daemon finds or allocates compatible drivers itself.
+**decided (owner, 2026-11-11)** If a driver crashes mid-task, a new driver of compatible effort takes over, even
+one from another provider. The daemon finds or allocates compatible drivers itself.
 
 **decided** It follows that a driver's context is only a cache. Everything an agent's work needs in order to go
 on lives in the daemon, in a form no provider owns, so any compatible driver can rebuild that context. Reusing a
@@ -194,76 +249,75 @@ trait Harness {
 // compacts.
 ```
 
-A turn is one round of work: the driver is given input (the start pack, or new inbox items), works with its
-tools, and ends the turn.
-
-**proposed** Every harness must take the start pack as its instructions, call the daemon's tools, stream what
-it does and what it spends, end a turn, and stop when told. The rest is optional, and the daemon works without
-it: a harness that cannot take a further turn gets a new driver for each turn, and one that cannot compact is
+**proposed** Every harness must take the start pack as its instructions, call the daemon's tools, stream what it
+does and what it spends, end a turn, and stop when told. The rest is optional, and the daemon works without it.
+A harness that cannot take a further turn gets a new driver for each turn, and one that cannot compact is
 retired instead.
 
-**proposed** First harnesses: Claude Code and Codex, each run headless as a child process with structured
-output: Claude Code through its stream-json input and output, Codex through `codex app-server` on stdio.
-`docs/HARNESSES.md` records how each behaves. Both take further turns, compact on request and report context
-fill. Each driver gets a clean environment and its own config directory, so nothing of the builder's own
-setup is loaded, and the harness's own updating, sandboxing and automatic compaction are turned off. A custom harness around an LLM is one more implementation of the trait. Consider the Agent Client
-Protocol as a third harness after v1, since it would bring in every agent that speaks it.
-
-**proposed** Two parts of the daemon need a model's answer without an agent: the gate's classifier and the
-lab's judge. Neither runs in a harness. Each is a **one-off call** to a decision model (see "Gate"), made by
-the daemon. It is not a driver and belongs to no agent. It is an event and a charge: the classifier's to the
-acting agent's lead or the project, the judge's to the lab line. The judge asks a score question; M14 builds
-it.
+**proposed** The first harnesses are Claude Code and Codex. Both take further turns, compact on request and
+report context fill. Each driver gets a clean environment and its own config directory, so nothing of the
+builder's own setup is loaded, and the harness's own updating, sandboxing and automatic compaction are turned
+off. `docs/HARNESSES.md` records how each behaves. A custom harness around an LLM is one more implementation of
+the trait. After v1, consider the Agent Client Protocol as a third harness, since it would bring in every agent
+that speaks it.
 
 **decided (owner, 2026-11-12)** x100 runs the builder's local agents on their own subscriptions, the way Orca,
-herdr and T3 Code do. Such a driver is the harness's own terminal interface, run in a terminal of its own, and
-the builder reaches that terminal from the Team tab by opening the agent.
+herdr and T3 Code do. Such a driver is the harness's own terminal interface, run in a terminal of its own. The
+builder reaches that terminal from the Team tab by opening the agent.
 
-**proposed** So each harness can be run in two ways, and the router treats them as two harnesses with their
-own models and prices:
+**proposed** So each harness can be run in two ways, and the router treats them as two harnesses with their own
+models and prices. The terminal way is the default where a local login exists.
 
-- **In a terminal, on the builder's local login.** The daemon starts the harness's own interactive program
-  (`claude`, `codex`), unmodified, in a pseudo-terminal in the agent's sandbox, on the login the builder
-  already has. The start pack goes in as appended instructions and each turn as typed input. The daemon's
-  tools go in through the harness's MCP settings. Turn ends, failures and usage come from the harness's own
-  hooks, which post to the daemon, and from the state the program reports on its terminal. For Codex the
-  daemon also runs Codex's own app-server on the same login and attaches the terminal to it, which gives
-  structured events as well as the terminal. The terminal's bytes are recorded per driver and followed live,
-  which is what opening the agent shows. The daemon keeps a terminal emulator per driver, since the program
-  asks its terminal questions and expects answers whether or not anyone is watching. This is the default
-  where a local login exists. `docs/HARNESSES.md` records how each program is driven.
-- **Headless, on an API key from the vault.** As M3 built: stream-json for Claude Code and `codex app-server`
-  for Codex, the key held by reference and swapped in by the proxy. Its output is structured, so the agent's
-  view shows the transcript rendered as a terminal.
+| | In a terminal, on the builder's local login | Headless, on an API key from the vault |
+|---|---|---|
+| Program | The harness's own interactive program (`claude`, `codex`), unmodified, in a pseudo-terminal in the agent's sandbox. | A child process with structured output, as M3 built: stream-json in and out for Claude Code, `codex app-server` on stdio for Codex. |
+| Credential | The login the builder already has. | The key, held by reference and swapped in by the proxy. |
+| Input | The start pack as appended instructions, each turn as typed input. The daemon's tools through the harness's MCP settings. | Structured. |
+| Turn ends, failures, usage | The harness's own hooks, which post to the daemon, and the state the program reports on its terminal. | The structured output. |
+| Opening the agent shows | The terminal's bytes, recorded per driver and followed live. | The transcript, rendered as a terminal. |
+
+For Codex on a login, the daemon also runs Codex's own app-server on the same login and attaches the terminal to
+it, which gives structured events as well as the terminal. The daemon keeps a terminal emulator per driver,
+since the program asks its terminal questions and expects answers whether or not anyone is watching.
+`docs/HARNESSES.md` records how each program is driven.
 
 **decided (owner, 2026-11-12)** A harness on a local login reads its own login, and rewrites it when the token
-refreshes, so it must be reachable and writable inside the agent's sandbox. Commands the agent runs there
-could read it. This is an exception to "agents never hold credential values", for the provider login only.
-Every other credential still goes through the vault. x100 itself never reads, copies or stores the login,
-which the providers' terms also require. What limits the exception: nothing else of the builder's home is
-visible, the harness is told to refuse reads of the login, and anything a driver emits is scanned for it. How
-one login is shared among many drivers is open until M3T tries it on a real login. The owner accepted this exception.
+refreshes, so the login must be reachable and writable inside the agent's sandbox, where commands the agent runs
+could read it. This is an exception to "agents never hold credential values", for the provider login only, and
+the owner accepted it. Every other credential still goes through the vault. x100 itself never reads, copies or
+stores the login, which the providers' terms also require. What limits the exception:
 
-**proposed** Several drivers at once on one subscription is what the providers' terms leave unclear, and
-their limits assume one person's use. So the builder sets how many terminal drivers may run at once on each
+- Nothing else of the builder's home is visible.
+- The harness is told to refuse reads of the login.
+- Anything a driver emits is scanned for it.
+
+How one login is shared among many drivers is open until M3T tries it on a real login.
+
+**proposed** The providers' terms leave unclear whether several drivers may run at once on one subscription,
+and their limits assume one person's use. So the builder sets how many terminal drivers may run at once on each
 login, 4 by default (the owner's choice, 2026-11-12), and the router counts it like a machine's cap.
+
+**proposed** Two parts of the daemon need a model's answer without an agent: the gate's classifier and the lab's
+judge. Neither runs in a harness. Each is a **one-off call** to a decision model (see [Gate](#gate)), made by the
+daemon. It is not a driver and belongs to no agent. It is an event and a charge: the classifier's to the acting
+agent's lead or the project, the judge's to the lab line. The judge asks a score question. M14 builds it.
 
 ## What lives outside a driver
 
 **proposed** The daemon keeps, for every agent, everything a new driver needs to pick up its work:
 
-- **The agent**: role, charter, parent, children, effort range, memories and skills.
-- **Its tasks**: what each asks, who delegated it, the effort it needs, its status, and its progress note. The
-  progress note is the driver's own short account of where the task stands: what is done, what is next, what
-  was decided. Drivers keep it current with `update_task`, and `wait` cannot be called without one.
-- **Its inbox**: everything delivered to it and not yet handled.
-- **Its open business**: waits, jobs it scheduled, tasks it delegated and has not accepted, messages awaiting a
-  reply, held actions.
-- **Its transcript**: every turn of every driver it has had (text, tool calls, results, usage), recorded by the
-  daemon in x100's own format as the driver streams it. No provider's own transcript is relied on.
-- **Its work**: the worktree in its sandbox, which the daemon commits to a hidden checkpoint ref at the end of
-  every turn, so the diff since the task began is always known.
-- **Its spend**, in the ledger.
+| Record | What it holds |
+|---|---|
+| The agent | Role, charter, parent, children, effort range, memories and skills. |
+| Its tasks | What each asks, who delegated it, the effort it needs, its status, and its progress note. |
+| Its inbox | Everything delivered to it and not yet handled. |
+| Its open business | Waits, jobs it scheduled, tasks it delegated and has not accepted, messages awaiting a reply, held actions. |
+| Its transcript | Every turn of every driver it has had (text, tool calls, results, usage), recorded by the daemon in x100's own format as the driver streams it. No provider's own transcript is relied on. |
+| Its work | The worktree in its sandbox. The daemon commits it to a hidden checkpoint ref at the end of every turn, so the diff since the task began is always known. |
+| Its spend | In the ledger. |
+
+The progress note is the driver's own short account of where the task stands: what is done, what is next, what
+was decided. Drivers keep it current with `update_task`, and `wait` cannot be called without one.
 
 **proposed** Every driver starts from a **start pack** the daemon builds from those records:
 
@@ -277,10 +331,8 @@ login, 4 by default (the owner's choice, 2026-11-12), and the router counts it l
    failed and what was in flight.
 
 The pack takes at most a set share of the new model's context window. Older transcript is what gets cut, which
-is why the progress note matters.
-
-A fresh task, a wake after a long wait, a planned handoff and a takeover after a crash all start a driver the
-same way. They differ only in what the records hold.
+is why the progress note matters. A fresh task, a wake after a long wait, a planned handoff and a takeover after
+a crash all start a driver the same way. They differ only in what the records hold.
 
 **proposed** A takeover always rebuilds from the start pack, even when the new driver uses the same harness. A
 provider's own resume would be a second path that is rarely exercised, and the start pack has to work across
@@ -292,8 +344,8 @@ providers anyway.
 builder picks one by hand.
 
 **proposed** Each harness publishes the models it runs, each at one or more effort levels (Low to Max) with a
-price. The delegator states the effort a task needs when it delegates it. A driver is compatible with an
-agent's work when all of these hold:
+price. The delegator states the effort a task needs when it delegates it. A driver is compatible with an agent's
+work when all of these hold:
 
 1. Its effort level is at least what the task needs, once that is clamped into the agent's range, and is itself
    inside the range.
@@ -305,34 +357,40 @@ agent's work when all of these hold:
 Every turn needs a compatible driver, a further turn on a warm one included, so a budget that is reached stops
 the next turn, not only the next driver.
 
-**proposed** A worker has its parent's effort range unless the CEO sets one for it. A task's effort changes
-in two ways: its delegator sends it back asking for more, or its assignee says in `update_task` that it needs
-more. Either is clamped into the agent's range.
+**proposed** A worker has its parent's effort range unless the CEO sets one for it. A task's effort changes in
+two ways: its delegator sends it back asking for more, or its assignee says in `update_task` that it needs more.
+Either is clamped into the agent's range.
 
-The router first tries to find one: the agent's warm driver, if it is compatible. Failing that, it allocates
-one: it starts the cheapest compatible harness, model and effort level. The choice and its cost go in the log
-and the ledger. If nothing is compatible, the agent waits for a driver and its parent is told why. A change that
-could help (a setting, a budget, a cool-off ending, a slot freeing) ends the wait. If the wait reaches its
-deadline, the daemon reports the task failed to its delegator.
+The router looks in this order:
 
-**proposed** A harness and model that fail for a reason that looks like the provider's (an outage, a rate
-limit, a refused key) cool off for a set time, for every project, and are skipped meanwhile. The end of a
-cool-off is a job. Both harnesses retry a failing provider themselves, so their retry counts are set low and
-the router is what moves the work elsewhere.
+1. **Find.** The agent's warm driver, if it is compatible.
+2. **Allocate.** Start the cheapest compatible harness, model and effort level. The choice and its cost go in
+   the log and the ledger.
+3. **Wait.** If nothing is compatible, the agent waits for a driver and its parent is told why. A change that
+   could help (a setting, a budget, a cool-off ending, a slot freeing) ends the wait. If the wait reaches its
+   deadline, the daemon reports the task failed to its delegator.
+
+**proposed** A harness and model that fail for a reason that looks like the provider's (an outage, a rate limit,
+a refused key) cool off for a set time, for every project, and are skipped meanwhile. The end of a cool-off is a
+job. Both harnesses retry a failing provider themselves, so their retry counts are set low and the router is
+what moves the work elsewhere.
 
 **decided (owner, 2026-11-11)** Budgets are per lead inside a project total. The ledger holds the project's
 budget and one budget per lead, set by the CEO or by the builder. A driver's cost is charged to the lead at the
 top of its agent's branch of the tree, and the CEO's own drivers to the project. Before a driver starts, the
-router checks both the lead's budget and the project's. The leads' budgets together never exceed the
-project's total: a `form_team`, `set_budget` or builder's change that would pass it is refused.
+router checks both the lead's budget and the project's. The leads' budgets together never exceed the project's
+total: a `form_team`, `set_budget` or builder's change that would pass it is refused.
 
-**proposed** A worker the CEO runs directly, with no lead above it, is charged to the project like the CEO.
-The cost of a turn is what its harness reports (Claude Code), or the tokens it reports at the model's listed
-price (Codex), and the charge records which. A price covers input, cached input, output, cache writes at two
-lifetimes, and a higher tier for long prompts. Under a
-subscription login that figure is what the same work would cost at list price, not what the builder pays.
-When a lead reaches its budget the daemon puts a notice in the CEO's inbox, and when the project reaches its
-total the daemon posts the notice in the chat itself, since a CEO turn to say so could not be paid for.
+**proposed** How charging works:
+
+- A worker the CEO runs directly, with no lead above it, is charged to the project like the CEO.
+- The cost of a turn is what its harness reports (Claude Code), or the tokens it reports at the model's listed
+  price (Codex). The charge records which.
+- A price covers input, cached input, output, cache writes at two lifetimes, and a higher tier for long prompts.
+- Under a subscription login the figure is what the same work would cost at list price, not what the builder
+  pays.
+- When a lead reaches its budget, the daemon puts a notice in the CEO's inbox. When the project reaches its
+  total, the daemon posts the notice in the chat itself, since a CEO turn to say so could not be paid for.
 
 ## Reuse, compaction and retirement
 
@@ -343,25 +401,24 @@ total the daemon posts the notice in the chat itself, since a CEO turn to say so
 - **Retire.** A driver ends once its context is large and filled with many unrelated tasks.
 - **Compact.** A driver can be compacted after each task is finished and the CEO has verified it.
 
-**proposed** How a trial works, when the setting is on or the CEO chooses to run one:
+**proposed** How that works:
 
 - A driver whose turn ends goes to Warm instead of ending. A warm driver is kept for its model's prompt cache
   lifetime, which each harness publishes with the model, since it differs by provider. The end of that time is
   a job.
-- The router prefers the agent's warm driver when it is compatible, as above.
-- After the task's delegator accepts it (the CEO, for a lead's task), the driver is compacted if its harness
-  can do that. If it cannot, it is retired, and the agent's next driver starts from the start pack, which
-  carries the reports of its recent tasks.
+- After the task's delegator accepts it (the CEO, for a lead's task), the driver is compacted if its harness can
+  do that. If it cannot, it is retired, and the agent's next driver starts from the start pack, which carries
+  the reports of its recent tasks.
 - A driver is retired when its context passes a set share of the model's window, when it has carried more than
   a set number of unrelated tasks, or when it has been warm too long. Mid-task, passing the context threshold
   causes a planned handoff instead, since compaction waits until the task is accepted.
 - Anything the agent must keep is written to its memory or its progress note before a driver is retired, so
-  retiring loses nothing. A warm driver needs no extra turn for this: an idle agent has reported its task, and a
-  waiting one wrote its progress note when it called `wait`.
+  retiring loses nothing. A warm driver needs no extra turn for this: an idle agent has reported its task, and
+  a waiting one wrote its progress note when it called `wait`.
 
-The thresholds are settings with defaults, measured and tuned in M17. They, the stall timeout, the default
-wait deadline, the minimum repeat, the start pack's share and the limit on turns that neither report nor wait
-are the daemon's settings, the same for every project, and changing one is an event in the daemon's log.
+These thresholds are settings with defaults, measured and tuned in M17. They are daemon settings, the same for
+every project, along with the stall timeout, the default wait deadline, the minimum repeat, the start pack's
+share and the limit on turns that neither report nor wait. Changing one is an event in the daemon's log.
 
 ## Handoff
 
@@ -371,12 +428,10 @@ compatible driver takes over, even from another provider, and carries on from wh
 **proposed** A handoff moves an agent's work from one driver to another. It runs the same way whatever the
 reason, except for whether the old driver can help:
 
-- **Takeover**, when the old driver cannot help. It failed: its process exited, its stream broke, it reported a
-  provider error it cannot retry, or it was silent for longer than the stall timeout (longer while a command it
-  started is still running). Or the builder replaced it from the agent's view. Or the daemon restarted.
-- **Planned**, when the old driver is healthy but should not go on: its context passes the threshold mid-task,
-  its task's effort changes and it no longer fits, or the builder disallows its harness or model or narrows the
-  agent's range below it.
+| Kind | When |
+|---|---|
+| Takeover | The old driver cannot help. It failed: its process exited, its stream broke, it reported a provider error it cannot retry, or it was silent for longer than the stall timeout (longer while a command it started is still running). Or the builder replaced it from the agent's view. Or the daemon restarted. |
+| Planned | The old driver is healthy but should not go on. Its context passes the threshold mid-task, its task's effort changes and it no longer fits, or the builder disallows its harness or model or narrows the agent's range below it. |
 
 **proposed** A handoff runs in this order:
 
@@ -389,8 +444,8 @@ reason, except for whether the old driver can help:
 3. The worktree is checkpointed as it stands.
 4. The router finds a compatible driver as for any start, skipping any that are cooling off, and skipping a
    harness and model whose driver already failed on this task. A driver the builder replaced or a daemon
-   restart ended does not count against its harness. If that skip leaves nothing compatible, it is dropped,
-   so the limit of three failures below is what ends the attempts.
+   restart ended does not count against its harness. If that skip leaves nothing compatible, it is dropped, so
+   the limit of three failures below is what ends the attempts.
 5. The new driver starts from the start pack, which says why the last one stopped and what was in flight: a
    daemon tool call, which the daemon finishes and whose result is in the pack, or a command, whose outcome is
    unknown.
@@ -398,28 +453,27 @@ reason, except for whether the old driver can help:
    transcript marks the change.
 
 Throughout, the agent keeps its sandbox and its task, and stays Working unless no compatible driver can be
-found, in which case it waits for one. Inbox items stay unhandled until a turn on the new driver completes.
-Its workers, messages, jobs and held actions belong to the agent, not to the driver, so they carry on
-untouched.
+found, in which case it waits for one. Inbox items stay unhandled until a turn on the new driver completes. Its
+workers, messages, jobs and held actions belong to the agent, not to the driver, so they carry on untouched.
 
 **proposed** After three failures in a row on one task, with no turn completed between them, the agent stops
 trying and the task is reported failed to its delegator, with each failure.
 
 **proposed** Drivers are child processes of the daemon and do not outlive it. When the daemon restarts, every
-driver the log shows as Starting, Running, Compacting or Handing off is marked Failed, warm ones are Ended,
-and every Working agent is taken over as above.
+driver the log shows as Starting, Running, Compacting or Handing off is marked Failed, warm ones are Ended, and
+every Working agent is taken over as above.
 
 **As built (M9).**
 
 - **Exactly once.** A daemon tool call is admitted before the daemon closes its desk on a driver. A call
-  admitted before the close is carried out, and the driver's end is recorded only after its calls are
-  answered. A call after the close is refused. So a call in flight when a driver dies takes effect once, and
-  its result is in the next driver's start pack.
+  admitted before the close is carried out, and the driver's end is recorded only after its calls are answered.
+  A call after the close is refused. So a call in flight when a driver dies takes effect once, and its result is
+  in the next driver's start pack.
 - **Order at a driver's end.** Close the desk, record the end, stop the process, checkpoint the worktree.
-- **Mid-task**, for a planned handoff, means a turn that ended with the task neither reported nor waited on.
-  A driver that is unfit between tasks is retired, not handed off.
-- **The builder replacing a warm driver** whose agent has an open task makes the agent's next driver a
-  takeover, not a wake.
+- **Mid-task**, for a planned handoff, means a turn that ended with the task neither reported nor waited on. A
+  driver that is unfit between tasks is retired, not handed off.
+- **The builder replacing a warm driver** whose agent has an open task makes the agent's next driver a takeover,
+  not a wake.
 - **The skip** of failed harnesses and models is kept in memory per task and does not survive a restart.
 - `agents.replace_driver` is the builder's replacement. Every method in the protocol is now served.
 - **Limit.** An agent whose task was given up after three failures stays Working and starts no more drivers.
@@ -434,67 +488,77 @@ to its own workers, starting a new one when needed. A report goes back to whoeve
 `PRODUCT.md`). Leads ask each other for help by message, not by delegation (rule 9).
 
 **proposed** `delegate` gives a task to one of the agent's children, or starts a new worker to take it. The
-task records the delegator, the assignee, what is asked, and the effort it needs. The assignee owns it until it
-reports. The delegator then calls `review` to accept the report or send the task back. Meanwhile the delegator
-carries on with other work, or waits for the report.
+assignee owns the task until it reports. The delegator then calls `review` to accept the report or send the task
+back. Meanwhile the delegator carries on with other work, or waits for the report.
 
 **proposed** Accepting a task merges the assignee's branch into the delegator's branch. The merge is an action
 the gate can hold. If it conflicts, the task goes back to the assignee with the conflict stated. When a task is
-delegated to an agent that already exists, the delegator's branch is merged into the agent's first, so it
-starts from current work.
+delegated to an agent that already exists, the delegator's branch is merged into the agent's first, so it starts
+from current work.
 
-**decided (owner, 2026-11-12)** A project begins uninitialized. Starting a conversation creates it, with its
-CEO and with no name, intent or code directory. Until it is set up a builder's message opens no task: the CEO
-answers and its turn ends. The CEO sets the project up with `set_up_project` (a name, a line on what it is
-for, and the brief as it understands it) when it knows enough, at once for a clear brief and later if the
-builder only said hello. The first call records the name and intent, makes the code directory, and opens the
-builder's task with the files the builder attached. A later call only changes the name or intent.
+**decided (owner, 2026-11-12)** A project begins uninitialized. Starting a conversation creates it, with its CEO
+and with no name, intent or code directory. Until it is set up, a builder's message opens no task: the CEO
+answers and its turn ends. The CEO sets the project up with `set_up_project` (a name, a line on what it is for,
+and the brief as it understands it) when it knows enough: at once for a clear brief, later if the builder only
+said hello. The first call records the name and intent, makes the code directory, and opens the builder's task
+with the files the builder attached. A later call only changes the name or intent.
 
-**proposed** A CEO that began in its scratch directory cannot move, so setting the project up ends its turn
-and retires that driver, and the task starts a new one in the worktree, whose start pack carries the chat so
-far. A project started on an existing folder has its code directory from the start.
+**proposed** A CEO that began in its scratch directory cannot move, so setting the project up ends its turn and
+retires that driver, and the task starts a new one in the worktree, whose start pack carries the chat so far. A
+project started on an existing folder has its code directory from the start.
 
-**proposed** The builder delegates to the CEO. Once a project is set up, a message from the builder opens a
-task for the CEO if it has none open from the builder, and so does Reflect now, so the CEO always works
-under a task with a progress note. The builder has no
-review step: a task the builder delegated is accepted when the CEO reports it, the report appears in the chat,
-and the CEO's branch is merged into the project's main branch, which the gate can hold.
+**proposed** The builder delegates to the CEO. Once a project is set up, a message from the builder opens a task
+for the CEO if it has none open from the builder, and so does Reflect now, so the CEO always works under a task
+with a progress note. The builder has no review step. A task the builder delegated is accepted when the CEO
+reports it, the report appears in the chat, and the CEO's branch is merged into the project's main branch, which
+the gate can hold.
 
 **proposed** Everything that can make an agent act reaches it through its **inbox**: a task delegated to it, a
 message, a report on a task it delegated, a reply from the builder, a decision on one of its held actions, a job
-firing. An agent with unhandled items and no running driver gets one. Items are given to a driver between
-turns, never mid-turn. An item counts as handled only when the turn it was given in completes, so if the driver
-fails first, the item goes to the next driver.
+firing. An agent with unhandled items and no running driver gets one. Items are given to a driver between turns,
+never mid-turn. An item counts as handled only when the turn it was given in completes, so if the driver fails
+first, the item goes to the next driver.
 
 **proposed** An agent waits by calling `wait` with what it waits for, an optional deadline, and its progress
 note. It can wait for a job, the report on a task it delegated, a reply to a message it sent, or the decision on
-an action it proposed. A wait with no deadline gets the default one, which is a setting. The deadline is a job:
-when it fires, the agent is woken and told the wait ran out. Any new inbox item wakes a waiting agent, not only
+an action it proposed. A wait with no deadline gets the default one, which is a setting. The deadline is a job.
+When it fires, the agent is woken and told the wait ran out. Any new inbox item wakes a waiting agent, not only
 the one it waits for, so a member of the team can always be reached. Its other waits stay open.
 
 A waiting agent has no running driver. Its driver is Warm and spends nothing. If the wait outlasts the warm
-period, the driver retires, and when the agent wakes, it gets a new driver from its start pack.
+period, the driver retires, and when the agent wakes it gets a new driver from its start pack.
 
 **proposed** An agent never sits on a task with nothing to wait for. A turn that ends with the task neither
 reported nor waited on is followed by another, which asks the agent to carry on, wait or report. After a set
 number of such turns in a row, the task is reported failed.
 
-**proposed** Agents act on the organisation through tools the daemon serves to each driver over MCP:
-`delegate`, `review`, `report`, `message`, `wait`, `schedule`, `cancel_job`, `raise_task`, `update_task`,
-`write_spec`, `add_file`, `set_preview`, `start_process`, `stop_process`, `load_skill`, `remember`. `update_task` carries the progress note and,
-where the agent can say, the share of the task that is done. The CEO gets `set_up_project`, `form_team`, `set_effort` and
-`set_budget` as well, and for reflection `read_log`, `read_memories` and `propose_change`. Only the CEO can
-`message` the builder. Waiting for the builder's answer is a wait on the reply. Every such call is an event.
-This is also where the gate sits: a tool call is an `Action`.
+**proposed** Agents act on the organisation through tools the daemon serves to each driver over MCP. Each tool
+acts on one of the [API resources](#api-resources):
+
+| Acts on | Every agent | The CEO as well |
+|---|---|---|
+| `/projects/` | `set_preview` | `set_up_project` |
+| `/tasks/` | `delegate`, `review`, `raise_task`, `update_task`, `report` | |
+| `/messages/` | `message` | |
+| An agent's waits | `wait` | |
+| `/jobs/` | `schedule`, `cancel_job` | |
+| `/specs/` | `write_spec` | |
+| `/files/` | `add_file` | |
+| An agent's sandbox | `start_process`, `stop_process` | |
+| `/memories/` | `remember` | `read_memories` (reflection) |
+| `/skills/` | `load_skill` | |
+| `/agents/` | | `form_team`, `set_effort`, `set_budget` |
+| `/events` | | `read_log` (reflection) |
+| `/trials/` | | `propose_change` (reflection) |
+
+`update_task` carries the progress note and, where the agent can say, the share of the task that is done. Only
+the CEO can `message` the builder. Waiting for the builder's answer is a wait on the reply. Every such call is an
+event and an `Action`, an entry in `/actions/`, which is where the gate sits.
 
 **proposed** `form_team` names the leads, each with a role, a charter, an effort range and a budget. A lead it
 names is Planned until work reaches it. The first team needs no approval. In v1 any later change to the team
 (adding a lead, folding one into another, promoting a worker, retiring one) is always a held action, whatever
 the "Ask me about" level, and carries the telemetry that prompted it.
-
-**proposed** In v1 the gate covers the daemon's own tools, network egress, and a deny-list of commands
-enforced through a harness's permission hook where the provider has one. It does not ask about every shell
-command an agent runs inside its sandbox: the sandbox is what contains those.
 
 ## Scheduled jobs
 
@@ -502,22 +566,19 @@ command an agent runs inside its sandbox: the sandbox is what contains those.
 can wait for one.
 
 **proposed** A job is a record in its project's log, or in the daemon's log for a routine that belongs to no
-project, such as the end of a cool-off: who scheduled it, when it fires (once at a time, after a
-delay, or on a repeat), and what it does then. It does one of three things:
+project, such as the end of a cool-off. It records who scheduled it, when it fires (once at a time, after a
+delay, or on a repeat), and what it does then, which is one of three things:
 
-- **Wake an agent** with a note, delivered to its inbox. An agent waiting on the job is woken by it, and an idle
-  one starts work.
-- **Delegate a task** to an agent: a fresh task from the same description at every firing, as if the job's owner
-  had delegated it. "Run the smoke tests every morning" is a repeating job of the CEO that delegates to the QA
-  lead.
-- **Run one of the daemon's own routines**: end a warm driver's warm period, end a cool-off, end a wait at its
-  deadline. Later, scheduled reflection is a repeating job that delegates a reflection task to the CEO.
+| A job can | What happens |
+|---|---|
+| Wake an agent | A note goes to its inbox. An agent waiting on the job is woken by it, and an idle one starts work. |
+| Delegate a task | A fresh task from the same description at every firing, as if the job's owner had delegated it. "Run the smoke tests every morning" is a repeating job of the CEO that delegates to the QA lead. |
+| Run a daemon routine | End a warm driver's warm period, end a cool-off, end a wait at its deadline. Later, scheduled reflection is a repeating job that delegates a reflection task to the CEO. |
 
 **proposed** An agent schedules jobs with `schedule`, for itself and for its own children, the agents it may
 delegate to. The builder asks the CEO for one, and can cancel any job an agent scheduled. The daemon schedules
-its own routines. A repeat is a fixed interval from a first time, not a calendar rule. A repeat shorter than
-a set minimum is refused, and a repeating job that wakes agents is an
-action the gate classifies as spend.
+its own routines. A repeat is a fixed interval from a first time, not a calendar rule. A repeat shorter than a
+set minimum is refused, and a repeating job that wakes agents is an action the gate classifies as spend.
 
 **proposed** One clock in the daemon fires every job, so everything time-based in x100 takes one path: it is in
 the log, it survives a restart, and in tests it runs on a fake clock that the test moves by hand. The one timer
@@ -527,29 +588,6 @@ that fell due while the daemon was stopped fires once when it starts, however ma
 A job firing costs nothing. The work it causes is charged as usual.
 
 ## Sandbox
-
-**proposed** One sandbox per agent, holding a git worktree of the project on its own branch, which starts
-from its parent's branch, or from the project's main branch for the CEO. Work reaches the project by merging
-branches up the tree as tasks are accepted, as "Delegation, the inbox and waiting" describes.
-
-**proposed** A sandbox has no network of its own. The backend maps endpoints into it: the daemon's tool
-address, and for each driver its own route on the vault's proxy. Neither harness takes a Unix socket for
-either, so under bubblewrap a forwarder inside the sandbox listens on loopback, and containers use a host port.
-A route carries the driver's token, relays the hosts a terminal program's login needs untouched, intercepts
-every other host, and refuses the host machine's loopback.
-
-**proposed** Inside its sandbox a harness's own permission prompts and its own sandbox are off: a command runs
-without asking, because the sandbox is what contains it. The desk still gates x100's own tools and merges.
-
-**proposed** At start the daemon makes and destroys one sandbox to prove it can. If it cannot, every harness is
-passed over with the reason and no driver starts. The daemon setting `run_without_sandbox`, off by default
-and marked unsafe in Settings, lets drivers run uncontained as the builder. Sandboxes end with the daemon.
-
-**proposed** The sandbox belongs to the agent, not to a driver. Every driver the agent has runs in it, so a
-driver that takes over finds the files as the last one left them. Processes the last driver started in the
-background, such as a dev server, belong to the sandbox and keep running through a handoff. Destroying the
-sandbox stops them. A harness stops its own background commands when it stops, so such a process is started
-with the daemon's `start_process` tool, which runs it in the sandbox outside any driver.
 
 **decided (owner, 2026-11-11)** Containers or bubblewrap, and it has to perform well.
 
@@ -562,32 +600,52 @@ command in one, and the overhead on a build, for each backend.
 |---|---|---|
 | Containers (Docker or Podman) | Good, well understood | Needs a container runtime installed |
 | OS sandboxing (Landlock and seccomp on Linux, Seatbelt on macOS) | Good, no dependency | Different code per OS, none for Windows |
-| MicroVMs | Strongest | Heaviest, Linux-first |
+| MicroVMs | Strongest | Heaviest, Linux-first. Out of scope for v1. |
 
-MicroVMs are out of scope for v1.
+**proposed** One sandbox per agent, holding a git worktree of the project on its own branch, which starts from
+its parent's branch, or from the project's main branch for the CEO. Work reaches the project by merging branches
+up the tree as tasks are accepted (see [Delegation](#delegation-the-inbox-and-waiting)).
 
-Network: sandboxes reach the outside only through the vault's proxy. That is what makes the next section true.
-A harness's own traffic to its provider takes the same route.
+**proposed** The sandbox belongs to the agent, not to a driver. Every driver the agent has runs in it, so a
+driver that takes over finds the files as the last one left them. Processes the last driver started in the
+background, such as a dev server, belong to the sandbox and keep running through a handoff. Destroying the
+sandbox stops them. A harness stops its own background commands when it stops, so such a process is started with
+the daemon's `start_process` tool, which runs it in the sandbox outside any driver.
+
+**proposed** A sandbox has no network of its own. Sandboxes reach the outside only through the vault's proxy,
+which is what makes the next section true, and a harness's own traffic to its provider takes the same route. The
+backend maps endpoints into the sandbox: the daemon's tool address, and for each driver its own route on the
+vault's proxy. Neither harness takes a Unix socket for either, so under bubblewrap a forwarder inside the sandbox
+listens on loopback, and containers use a host port. A route carries the driver's token, relays the hosts a
+terminal program's login needs untouched, intercepts every other host, and refuses the host machine's loopback.
+
+**proposed** Inside its sandbox a harness's own permission prompts and its own sandbox are off. A command runs
+without asking, because the sandbox is what contains it. The desk still gates x100's own tools and merges.
+
+**proposed** At start the daemon makes and destroys one sandbox to prove it can. If it cannot, every harness is
+passed over with the reason and no driver starts. The daemon setting `run_without_sandbox`, off by default and
+marked unsafe in Settings, lets drivers run uncontained as the builder. Sandboxes end with the daemon.
 
 ## Vault and auth proxy
 
-**proposed** Credentials are stored encrypted on the builder's machine, keyed from the OS keychain.
-An agent sees names such as `ref_7f3a`. The sandbox's only route out is an HTTP proxy run by the daemon, which
-replaces references in outbound requests with values for hosts the credential is allowed to reach. Everything
-a driver emits is scanned for known values before it is stored or shown. Every use is an event.
+**proposed** Credentials are stored encrypted on the builder's machine, keyed from the OS keychain. Where there
+is no OS keychain, as on Linux or WSL without a secret service, the vault's key is a file only the builder's user
+can read, and the first-run guide says so.
 
-**proposed** To see inside HTTPS requests the proxy ends TLS itself, with a certificate authority the daemon
-creates and only sandboxes trust. Where there is no OS keychain, as on a Linux machine or WSL without a secret
-service, the vault's key is a file only the builder's user can read, and the first-run guide says so.
+**proposed** An agent sees names such as `ref_7f3a`. The sandbox's only route out is an HTTP proxy run by the
+daemon, which replaces references in outbound requests with values, for hosts the credential is allowed to
+reach. To see inside HTTPS requests the proxy ends TLS itself, with a certificate authority the daemon creates
+and only sandboxes trust. Everything a driver emits is scanned for known values before it is stored or shown.
+Every use is an event.
 
-**proposed** The builder manages credentials from a Credentials part of Settings: add one, limit its hosts,
-name the commands that may receive it, and choose which projects may use it. A value goes from the client to
-the daemon once and is never sent back.
+**proposed** The builder manages credentials from a Credentials part of Settings: add one, limit its hosts, name
+the commands that may receive it, and choose which projects may use it. A value goes from the client to the
+daemon once and is never sent back.
 
-Known limit to state plainly in the docs: command-line tools that need a credential in their environment
-(for example a deploy tool) cannot be served by an HTTP proxy alone. For those, a wrapper run by the daemon
-starts the one named command, gives the credential to that child process only, and scrubs the value from its
-output, including encoded forms. Its limits:
+A known limit, to state plainly in the docs: command-line tools that need a credential in their environment (a
+deploy tool, for example) cannot be served by an HTTP proxy alone. For those, a wrapper run by the daemon starts
+the one named command, gives the credential to that child process only, and scrubs the value from its output,
+including encoded forms. The wrapper's limits:
 
 - A command is allowed by name, so only specific named tools qualify. General runners that execute files an
   agent can edit, such as shells, `make`, `npm` scripts or interpreters, are refused.
@@ -598,84 +656,89 @@ output, including encoded forms. Its limits:
 ## Gate
 
 **proposed** Two stages. Rules first: a table from action kind and target to a risk level (delete data, deploy
-to production, spend, send to people outside, change credentials, force-push). Then, for actions the rules do
-not cover, a decision model classifies (below). The builder's "Ask me about" level is compared with the result. Held
-actions are events; the app shows them; approval or denial is an event the orchestrator resumes on.
+to production, spend, send to people outside, change credentials, force-push). Then a decision model classifies
+the actions the rules do not cover. The result is compared with the builder's "Ask me about" level. Held actions
+are events, the app shows them, and approval or denial is an event the orchestrator resumes on. A new kind of
+action is one row in the table in `x100-gate/src/rule.rs`.
+
+**proposed** In v1 the gate rules on every daemon tool call, every merge, every request through the vault's proxy
+(network egress), which asks before anything leaves, and a deny-list of commands enforced through a harness's
+permission hook where the provider has one. It does not ask about every shell command an agent runs inside its
+sandbox. The sandbox is what contains those. A driver's traffic to its own provider, and hosts the proxy refuses,
+are recorded and not judged. A call the tools would refuse anyway is refused before any hold.
 
 **proposed** A held action does not hold up a driver. The agent is told the action is held and can wait on the
-decision. On Approve, the daemon carries out a held tool call itself, or, for a command stopped by a harness's
-permission hook, allows that exact command once for that agent. A permission hook pauses the harness's turn
-while it is unanswered, so the daemon answers a held command at once with a denial that says it is held. The decision goes to the agent's inbox, so it
-reaches the agent even if its driver has changed meanwhile, and carries the result: the held call's reply, why
-it failed, or that the same request may be sent once more.
+decision. On Approve:
 
-**proposed** What the gate rules on: every daemon tool call, every merge, and every request through the vault's
-proxy, which asks before anything leaves. A held request gets a 403 naming the action, and on Approve the
-agent's identical retry goes through once. Grants are rebuilt from the log, so they survive a restart. A call
-the tools would refuse anyway is refused before any hold. A driver's traffic to its own provider and hosts
-the proxy refuses are recorded and not judged. Commands inside a sandbox are not gated. The classifier's call is made by the daemon and charged to the acting agent's payer. A new kind of action is one row in the table in `x100-gate/src/rule.rs`.
+- A held tool call is carried out by the daemon itself.
+- A command stopped by a harness's permission hook is allowed once, exactly, for that agent. A permission hook
+  pauses the harness's turn while it is unanswered, so the daemon answers a held command at once with a denial
+  that says it is held.
+- A held proxy request got a 403 naming the action. The agent's identical retry now goes through once. Grants
+  are rebuilt from the log, so they survive a restart.
+
+The decision goes to the agent's inbox, so it reaches the agent even if its driver has changed meanwhile. It
+carries the result: the held call's reply, why it failed, or that the same request may be sent once more.
 
 **decided (owner, 2026-11-12)** The classifier is a decision model, not a language model in a harness: Gemini
-Decision 1, OpenAI's Decisions API, or TypeSafe AI's Jev. `docs/DECISION_MODELS.md` has what each needs.
+Decision 1, OpenAI's Decisions API, or TypeSafe AI's Jev. A harness would start a whole terminal program for one
+label. `docs/DECISION_MODELS.md` has what each needs.
 
-**proposed** How that works:
+**proposed** How the classifier works:
 
-- **Connecting.** Each takes an API key only, so the builder connects one in Settings by pasting a key, which
-  goes into the vault scoped to that provider's host. Which one classifies is a daemon setting. One trait in
-  `x100-gate`, one adapter per provider.
+- **Connecting.** Each provider takes an API key only, so the builder connects one in Settings by pasting a key,
+  which goes into the vault scoped to that provider's host. Which one classifies is a daemon setting. One trait
+  in `x100-gate`, one adapter per provider.
 - **The call.** The daemon makes it, through the vault's proxy with the credential's reference, so no code
-  outside the vault handles the value. One request asks two choice questions about the action: its kind,
-  with a catch-all option, and its risk (low, medium, high). The input is the action as the gate sees it,
-  marked as untrusted.
-- **The answer.** The risk is never below the rule table's floor. Below a confidence threshold, a daemon
-  setting that is 0.7 by default and valid from 0.5 to 0.95, the risk is raised one level. No answer, an error or a refusal holds the action.
+  outside the vault handles the value. One request asks two choice questions about the action: its kind, with a
+  catch-all option, and its risk (low, medium, high). The input is the action as the gate sees it, marked as
+  untrusted.
+- **The answer.** The risk is never below the rule table's floor. Below a confidence threshold, a daemon setting
+  that is 0.7 by default and valid from 0.5 to 0.95, the risk is raised one level. No answer, an error or a
+  refusal holds the action.
 - **No decision model connected.** Nothing is classified. An unruled read goes through at its floor, and an
   unruled write is held. Settings says a decision model is not connected.
-- **Cost.** Input tokens at the provider's price, charged to the acting agent's payer and checked against
-  the budget.
+- **Cost.** Input tokens at the provider's price, charged to the acting agent's payer and checked against the
+  budget.
 
-- **As built.** The key's credential is scoped to the provider's host and to no project, so no driver can
-  use it. The call goes in process through the proxy, which swaps the reference in the headers only. 429 and
-  5xx are retried twice. Gemini's blocked input counts as a refusal. Removing the key disconnects the model.
-  `decision_model.connect` and `decision_model.disconnect` are the protocol's methods.
-
-The one-off call through a harness is deleted. It started a whole terminal program for one label.
+**As built.** The key's credential is scoped to the provider's host and to no project, so no driver can use it.
+The call goes in process through the proxy, which swaps the reference in the headers only. 429 and 5xx are
+retried twice. Gemini's blocked input counts as a refusal. Removing the key disconnects the model.
+`decision_model.connect` and `decision_model.disconnect` are the protocol's methods.
 
 ## Integrations
 
-An integration is a service the builder connects once and projects then use. It is a daemon setting: the
-kind, how it was connected, the credential's reference if there is one, and what was learned at connect. A
-project has a link to something in an integration. Connections and links are events and fields of the folded
-state. `x100-integrations` holds the clients. The daemon makes every call, so no agent holds a credential.
+An integration is a service the builder connects once and projects then use. It is a daemon setting: the kind,
+how it was connected, the credential's reference if there is one, and what was learned at connect. A project has
+a link to something in an integration. Connections and links are events and fields of the folded state.
+`x100-integrations` holds the clients. The daemon makes every call, so no agent holds a credential.
 
-- **Homebox.** Two ways to connect. "Use local", the default when a container named `homebox-admin` is found:
-  after the builder confirms, the daemon runs one fixed command in that container, which mints an edit key
-  named `x100` that goes straight to the vault. Or a host address and a pasted key, checked with
+- **Homebox.** Two ways to connect. "Use local" is the default when a container named `homebox-admin` is found:
+  after the builder confirms, the daemon runs one fixed command in that container, which mints an edit key named
+  `x100` that goes straight to the vault. Otherwise, a host address and a pasted key, checked with
   `GET /api/auth/me`. Plain HTTP is accepted only to loopback. The key's credential is scoped to that host and
   port and to no project. A project links to a Homebox project by `repo_full_name` and an environment.
-- **GitHub.** "Use local", the default when `gh` is installed and logged in: the daemon runs `gh` to create a
+- **GitHub.** "Use local" is the default when `gh` is installed and logged in: the daemon runs `gh` to create a
   private repository and pushes with gh's credential helper, and never reads or stores the token. The OAuth
-  device flow is built behind `X100_GITHUB_CLIENT_ID` and is not usable until an OAuth app is registered; a
+  device flow is built behind `X100_GITHUB_CLIENT_ID` and is not usable until an OAuth app is registered. A
   deploy through it is not built.
 - **Loopback.** The proxy refuses loopback for drivers. `Proxy::open_loopback` adds a port to a set that only
   the daemon's own `Proxy::call` reads, for plain HTTP to a literal loopback address. A driver's route never
   reads it.
 - **The CEO's tools.** `list_integrations` and `link_project` are low risk. `deploy` is rated
-  DeployToProduction, high risk, on two rows: `tool.deploy`, and `tool.deploy.publish_first` when the project
-  has no hosted repository yet, in which case the one request creates the private repository, pushes main,
-  adds it to Homebox and links it. Without GitHub connected a deploy is refused before the gate, with the
-  reason.
-- **A deploy runs in the background.** With `auto_deploy` on, the daemon pushes and waits for the deployment
-  of that commit. With it off, it calls deploy and checks the commit. An instance that keeps restarting counts
-  as failed. The result, the address or the reason, reaches the CEO as the held action's result, or as
-  `InboxItem::Finished` when the action was not held. One deploy per project runs at a time. A deploy cut off
-  by the daemon stopping is failed when it starts again, and the CEO is told.
-- **Environment.** `X100_DOCKER` and `X100_GH` name the programs, `X100_GITHUB_GIT_BASE` the push address.
-  Tests point them at stand-ins, so no test touches the real Docker, gh or GitHub.
-
-**Deploy ships main.** `deploy` is refused while the caller's worktree holds work that is not on main, and
-the refusal says to report first. The reply to a report that merged into main says to call `deploy` now. The
-deploy's result carries an `Address:` line. `x100 integrations` prints what is connected, for scripts.
+  DeployToProduction, high risk, on two rows: `tool.deploy`, and `tool.deploy.publish_first` when the project has
+  no hosted repository yet. In that case the one request creates the private repository, pushes main, adds it to
+  Homebox and links it. Without GitHub connected, a deploy is refused before the gate, with the reason.
+- **Deploy ships main.** `deploy` is refused while the caller's worktree holds work that is not on main, and the
+  refusal says to report first. The reply to a report that merged into main says to call `deploy` now.
+- **A deploy runs in the background.** With `auto_deploy` on, the daemon pushes and waits for the deployment of
+  that commit. With it off, it calls deploy and checks the commit. An instance that keeps restarting counts as
+  failed. The result, the address or the reason, reaches the CEO as the held action's result, or as
+  `InboxItem::Finished` when the action was not held. It carries an `Address:` line. One deploy per project runs
+  at a time. A deploy cut off by the daemon stopping is failed when it starts again, and the CEO is told.
+- **Environment.** `X100_DOCKER` and `X100_GH` name the programs, `X100_GITHUB_GIT_BASE` the push address. Tests
+  point them at stand-ins, so no test touches the real Docker, gh or GitHub.
+- **Scripts.** `x100 integrations` prints what is connected.
 
 ## Memory, skills and reflection
 
@@ -696,32 +759,32 @@ deploy's result carries an `Address:` line. `x100 integrations` prints what is c
   .x100/team.toml                     the team, written from the event log for people to read
 ```
 
-A project's state is apart from its code so a project can exist before it has a code directory. The code
+A project's state is kept apart from its code, so a project can exist before it has a code directory. The code
 directory is made when the CEO sets the project up, as `<projects root>/<slug of the name>`, made unique if
-taken. The projects root is a daemon setting, `~/x100` by default. Renaming a project moves nothing.
-`.x100/` is excluded from the project's own repository.
+taken. The projects root is a daemon setting, `~/x100` by default. Renaming a project moves nothing. `.x100/` is
+excluded from the project's own repository.
 
-Skills use the Agent Skills `SKILL.md` layout so that providers' agents can load them unchanged. Versions are
-git history plus a `version` field. Reflect now gives the CEO a reflection task: the event log for a span of
-work and the repositories, with tools to rewrite memories, edit skills and propose a new `team.toml`. A proposed
-team change is a held action, which the builder approves or denies.
+Skills use the Agent Skills `SKILL.md` layout, so providers' agents can load them unchanged. Versions are git
+history plus a `version` field. Reflect now gives the CEO a reflection task: the event log for a span of work and
+the repositories, with tools to rewrite memories, edit skills and propose a new `team.toml`. A proposed team
+change is a held action, which the builder approves or denies.
 
 **proposed** Memory is layered, after Anthropic's "The components of agent memory" (2026-11-06):
 
-- **The log is the ground truth.** Agents can search the project's event log and transcripts with a tool.
-  Notes sit on top of that search and do not replace it.
-- **Notes cite their source.** A note's front matter names the events it was drawn from, so reflection can
-  check it against what happened.
-- **A small index is what a start pack carries.** Each agent's memory has an index of bounded size that links
-  to its notes. Reflection keeps it small by moving detail down into notes and leaving links.
+- **The log is the ground truth.** Agents can search the project's event log and transcripts with a tool. Notes
+  sit on top of that search and do not replace it.
+- **Notes cite their source.** A note's front matter names the events it was drawn from, so reflection can check
+  it against what happened.
+- **A small index is what a start pack carries.** Each agent's memory has an index of bounded size that links to
+  its notes. Reflection keeps it small by moving detail down into notes and leaving links.
 - **One writer per note.** An agent's notes are its own. Nothing shared is written by two agents at once.
-- **Reads are events.** Which notes a driver opened is recorded, so reflection knows what is used and what
-  is not.
+- **Reads are events.** Which notes a driver opened is recorded, so reflection knows what is used and what is
+  not.
 - **Guidance says what memory is for, not what to record.** Fixed rules such as "record only failures" made
   stronger models worse in that study. Cheaper models are told to read their memory before they act.
-- **Reflection checks before it rewrites.** It tests each note against the log, corrects what is wrong,
-  merges duplicates, prunes what is unused, and quotes decisions and terms word for word instead of
-  summarising them. Its own instructions are a skill, so trials can improve them.
+- **Reflection checks before it rewrites.** It tests each note against the log, corrects what is wrong, merges
+  duplicates, prunes what is unused, and quotes decisions and terms word for word instead of summarising them.
+  Its own instructions are a skill, so trials can improve them.
 
 **decided (owner, 2026-11-11)** Markdown, git and folders are the base engine and stay supported. In V2 there
 will also be a custom storage engine: a special-purpose database, fast in the way DuckDB or SQLite is, that
@@ -737,46 +800,45 @@ machine.
 - The project's skills are one git repository at `.x100/skills/`. Each agent has its own at
   `.x100/agents/<agent-id>/`, holding `memory/INDEX.md`, `memory/<note>.md` and `skills/<name>/SKILL.md`.
 - Agents load from `main`. A change on trial sits on a `trial/...` branch, written with git plumbing so the
-  checkout never shows it. Reads come from commits, never from the checkout, so a hand edit reaches agents
-  only once it is committed.
+  checkout never shows it. Reads come from commits, never from the checkout, so a hand edit reaches agents only
+  once it is committed.
 - Tools: `remember` with the events a note cites, which must be in the log; `read_note`, `search_notes` and
-  `search_log`, one low-risk gate row; `load_skill`. Each note read is a `NoteRead` event and each skill load
-  a `SkillLoaded` event. `search_log` covers messages, tasks, reports, progress notes and specs, not
-  transcripts.
-- A start pack carries the note index, at most 4 KiB with the newest first, and the skills list, at most
-  6 KiB with only the always-loaded skills in full. Note bodies are never in a pack.
+  `search_log`, one low-risk gate row; `load_skill`. Each note read is a `NoteRead` event and each skill load a
+  `SkillLoaded` event. `search_log` covers messages, tasks, reports, progress notes and specs, not transcripts.
+- A start pack carries the note index, at most 4 KiB with the newest first, and the skills list, at most 6 KiB
+  with only the always-loaded skills in full. Note bodies are never in a pack.
 - A skill or memory change committed without a trial has `trial: None` in its event. `skills.write` is the
   builder's way to write a skill to main.
-- Memory needs the project's code directory. Before the project is set up the tools refuse.
+- Memory needs the project's code directory. Before the project is set up, the tools refuse.
 
 ## Evals, trials and the lab
 
 **decided (owner, 2026-11-11)** Reflection is driven by evals. The CEO uses evals, data and checks to decide
 which skills and team arrangements to use. It can test a change before committing it, for example by running a
-lead with and without a skill and comparing what happens. The CEO has its own private environment for this,
-and what it does there is visible to the builder.
+lead with and without a skill and comparing what happens. The CEO has its own private environment for this, and
+what it does there is visible to the builder.
 
-**decided (owner, 2026-11-12)** Whether a trial gates a change is a project setting, "trial before commit",
-off by default. Off, reflection commits its changes directly: each is a git commit and an event the builder
-can see and revert. On, a skill edit, a new skill or a compaction is committed only if its trial supports it.
-A correction, where reflection fixes a note the log shows to be wrong and cites the events, is never put on
-trial under either setting. The default may change after experiments with both.
+**decided (owner, 2026-11-12)** Whether a trial gates a change is a project setting, "trial before commit", off
+by default. Off, reflection commits its changes directly, each as a git commit and an event the builder can see
+and revert. On, a skill edit, a new skill or a compaction is committed only if its trial supports it. A
+correction, where reflection fixes a note the log shows to be wrong and cites the events, is never put on trial
+under either setting. The default may change after experiments with both.
 
 **proposed** How a trial works, when the setting is on or the CEO chooses to run one:
 
-- **Trial.** A trial is a record with a proposed change (a skill edit, a new skill, a memory compaction), an
-  eval set, two arms (as things are, and with the change), the runs of each arm, their scores, a verdict and a
-  decision. Every step is an event.
+- **Trial.** A record with a proposed change (a skill edit, a new skill, a memory compaction), an eval set, two
+  arms (as things are, and with the change), the runs of each arm, their scores, a verdict and a decision. Every
+  step is an event.
 - **Eval set.** Tasks to run and how to score them. Three sources, in order of trust:
-  1. Past tasks from this project's own event log that ended in an accepted result, replayed from the
-     checkpoint they started at, scored by the checks that passed then (tests, builds, the gate's record).
+  1. Past tasks from this project's own event log that ended in an accepted result, replayed from the checkpoint
+     they started at, scored by the checks that passed then (tests, builds, the gate's record).
   2. Checks the CEO writes for the trial: a script, or a short rubric for a judging model when no script can
      decide.
   3. For memory compaction, probe questions whose answers are in the notes before compaction, asked again after.
 - **Lab.** Each run of each arm gets a fresh sandbox made from a checkpoint, and a driver started from the
-  agent's start pack with or without the change. Lab drivers are marked as such. Their sandboxes have no route
-  to credentials and no outbound writes, and nothing in them is ever merged. Their cost goes to a lab line in
-  the ledger with its own cap, inside the project budget, and the router refuses a lab driver past that cap.
+  agent's start pack with or without the change. Lab drivers are marked as such. Their sandboxes have no route to
+  credentials and no outbound writes, and nothing in them is ever merged. Their cost goes to a lab line in the
+  ledger with its own cap, inside the project budget, and the router refuses a lab driver past that cap.
 - **Scoring.** Checks first: did it pass, how many tool errors, how many turns, how long, how much it cost. A
   judged rubric only where no check exists. Each arm runs more than once, because results vary between runs.
 - **Rule.** A change is committed only when the changed arm is no worse on any check and better on at least one
@@ -786,65 +848,68 @@ trial under either setting. The default may change after experiments with both.
 - **Seeing it.** Trials appear in the Log, and each agent's view lists the trials that changed its skills or
   memories, with both arms' scores.
 
-In v1, trials can gate skills and memories. A team change is still proposed to the builder as a held action, now
-with the telemetry that prompted it attached. Trials of team shape come later, since each one means running the
-same work twice with two teams.
+In v1, trials can gate skills and memories. A team change is still proposed to the builder as a held action, with
+the telemetry that prompted it attached. Trials of team shape come later, since each one means running the same
+work twice with two teams.
 
 **As built (M14).** `x100-lab` holds the eval set's checks and the commit rule. `x100-orch` runs the trials.
 
-- **Reflect now** opens a reflection task for the CEO, which gets `read_log` and `propose_change`. It is
-  refused while the CEO holds another task of the builder's. With the setting off each proposal is committed
-  at once with `trial: None`. With it on, a skill edit, a new skill or a compaction becomes a trial. A
-  correction must cite events in the log and is committed directly under either setting.
-- **Eval set.** The daemon checks and completes the CEO's set. At most 5 items, and 3 to 10 runs per arm. A
-  past task must be done and accepted, and its checkpoint is the one the log records for its assignee's first
-  turn on it, not one the CEO names. A skill change needs at least one past task. A compaction needs at least
-  one probe whose answer is in the notes before compaction.
+- **Reflect now** opens a reflection task for the CEO, which gets `read_log` and `propose_change`. It is refused
+  while the CEO holds another task of the builder's. With the setting off, each proposal is committed at once with
+  `trial: None`. With it on, a skill edit, a new skill or a compaction becomes a trial. A correction must cite
+  events in the log and is committed directly under either setting.
+- **Eval set.** The daemon checks and completes the CEO's set. At most 5 items, and 3 to 10 runs per arm. A past
+  task must be done and accepted, and its checkpoint is the one the log records for its assignee's first turn on
+  it, not one the CEO names. A skill change needs at least one past task. A compaction needs at least one probe
+  whose answer is in the notes before compaction.
 - **One run.** Each item is done by its own lab driver in a fresh sandbox. A past task scores one check for a
-  completed report and one per script that exits 0 in that sandbox within 300 seconds. A probe scores one
-  check. A rubric is marked 0 to 100 by a judging lab driver. Tool errors, turns, time and cost are summed.
+  completed report and one per script that exits 0 in that sandbox within 300 seconds. A probe scores one check.
+  A rubric is marked 0 to 100 by a judging lab driver. Tool errors, turns, time and cost are summed.
 - **Rule.** Both arms finish every run. The changed arm is no worse on checks or on the judge's mark. It is
-  better on at least one measure by a tenth of the baseline's total, and every changed run is at least as good
-  on that measure as every baseline run. The last part keeps noise in time from committing a change that did
+  better on at least one measure by a tenth of the baseline's total, and every changed run is at least as good on
+  that measure as every baseline run. The last part keeps noise in time from committing a change that did
   nothing.
-- **Compaction.** Tried only if it leaves the memory smaller and the index within its limit, otherwise
-  discarded with no run. Committed only when every probe is answered in every changed run. It is merged note
-  by note, so a note written meanwhile is kept.
-- **Isolation.** The sandbox is over a copy: the checkpoint's tree exported under the daemon's data directory
-  as a new one-commit repository, destroyed after the run. The project is only read. The lab's proxy route
-  makes the vault refuse every credential. Reads go out under gate row `egress.lab.read` without judging,
-  writes are refused under `egress.lab.write`, and the sandbox has no other way out. Charges go to the lab
-  line. The lab stops a trial before the run that would pass the cap.
+- **Compaction.** Tried only if it leaves the memory smaller and the index within its limit, otherwise discarded
+  with no run. Committed only when every probe is answered in every changed run. It is merged note by note, so a
+  note written meanwhile is kept.
+- **Isolation.** The sandbox is over a copy: the checkpoint's tree exported under the daemon's data directory as
+  a new one-commit repository, destroyed after the run. The project is only read. The lab's proxy route makes the
+  vault refuse every credential. Reads go out under gate row `egress.lab.read` without judging, writes are
+  refused under `egress.lab.write`, and the sandbox has no other way out. Charges go to the lab line. The lab
+  stops a trial before the run that would pass the cap.
 - **One trial per project at a time.** A trial cut off by the daemon stopping is Stopped on the next start and
   its branch deleted. A merge conflict discards the change with the reason.
 - **Team change.** A held action that shows each change and the telemetry behind it. Approving it appends the
   events. An agent at work is not retired.
-- **Seeing it.** `trials.list` gives every trial with both arms' scores. The CEO's page lists them all, since
-  a new shared skill belongs to no agent until one loads it. Lab drivers' transcripts are kept for the builder
-  and left out of work packs.
+- **Seeing it.** `trials.list` gives every trial with both arms' scores. The CEO's page lists them all, since a
+  new shared skill belongs to no agent until one loads it. Lab drivers' transcripts are kept for the builder and
+  left out of work packs.
 - **Limit.** A lab driver on a harness that uses an API key cannot reach its model, because the vault refuses
-  lab drivers every credential, the provider's key included. Login harnesses work. Whether a lab route may
-  use the key for its provider's host alone is the owner's call.
+  lab drivers every credential, the provider's key included. Login harnesses work. Whether a lab route may use
+  the key for its provider's host alone is the owner's call.
 
 ## Store
 
 **proposed** SQLite per project for the event log and the agents' transcripts, under the project's id in the
-daemon's data directory. Attachments and generated files in a content-addressed directory beside it. What belongs to the daemon and not
-to a project (machines, harnesses and their cool-offs, credentials, the list of projects, and the jobs for the
-daemon's own routines) is in a daemon log of the same form in the user's data directory, with the vault and
-the app's own settings.
+daemon's data directory. Attachments and generated files go in a content-addressed directory beside it.
+
+**proposed** What belongs to the daemon and not to a project (machines, harnesses and their cool-offs,
+credentials, the list of projects, and the jobs for the daemon's own routines) is in a daemon log of the same
+form in the user's data directory, with the vault and the app's own settings.
 
 **proposed** A client that finds no daemon on the socket starts one. The daemon keeps running when its clients
 close.
 
 ## Protocol
 
-**proposed** JSON-RPC over a Unix domain socket. One event subscription covers the daemon's log and every
-project's, with a sequence number per log, so the sidebar can show every project live. A client starts by
-asking for a snapshot, then follows the stream after the sequence numbers the snapshot gave. An agent's
-transcript is too large for the event log and is followed by a subscription of its own, opened when its view
-is. The same protocol goes over a network transport later for other devices. The resources it serves are listed in the
-next section.
+**proposed** JSON-RPC over a Unix domain socket.
+
+- One event subscription covers the daemon's log and every project's, with a sequence number per log, so the
+  sidebar can show every project live.
+- A client starts by asking for a snapshot, then follows the stream after the sequence numbers the snapshot gave.
+- An agent's transcript is too large for the event log. It is followed by a subscription of its own, opened when
+  its view is.
+- The same protocol goes over a network transport later, for other devices.
 
 ## API resources
 
@@ -876,15 +941,11 @@ written as paths here. The first four belong to the daemon, the rest to one proj
 | `/skills/` | Shared and per-agent skills, with versions. Read-only in the agent's view. |
 | `/trials/` | Reflection's tests: the proposed change, the eval set, both arms' runs and scores, the verdict and the decision. |
 
-Agents reach the same resources through their tools: `delegate`, `review`, `raise_task`, `update_task` and
-`report` act on `/tasks/`; `message` on `/messages/`; `wait` on an agent's waits; `schedule` and `cancel_job`
-on `/jobs/`; `write_spec` on `/specs/`; `add_file` on `/files/`; `set_preview` on `/projects/`; `start_process` and `stop_process` on an agent's sandbox; `remember` and
-the CEO's `read_memories` on `/memories/`; `load_skill` on `/skills/`; the CEO's `form_team`, `set_effort` and
-`set_budget` on `/agents/`; its `read_log` on `/events`; and its `propose_change` on `/trials/`. Every tool
-call is also an entry in `/actions/`.
+Agents reach the same resources through their tools, as the table in
+[Delegation](#delegation-the-inbox-and-waiting) shows. Every tool call is also an entry in `/actions/`.
 
-Later, not v1: devices, for more than one device on a project; apps and their deployed versions, for the
-Preview selectors; and the Infra map's providers and services.
+Later, not v1: devices, for more than one device on a project; apps and their deployed versions, for the Preview
+selectors; and the Infra map's providers and services.
 
 **Not resources of their own.** Each of these looks like one, and another already covers it:
 
@@ -896,8 +957,8 @@ Preview selectors; and the Infra map's providers and services.
 - The Log: it renders `/events`.
 - Handoffs: a handoff is the new driver naming the one it replaced, and why.
 - Reports: a report is how a task ends.
-- Reflections: Reflect now is a task delegated to the CEO, its changes are commits and events, and a team
-  change it proposes is a held action.
+- Reflections: Reflect now is a task delegated to the CEO, its changes are commits and events, and a team change
+  it proposes is a held action.
 - `team.toml`: it describes the same team as `/agents/`. The event log is the truth. `team.toml` is written from
   it for people to read, and a proposed team change carries a new one.
 - Settings: they are fields of the project. Lead budgets and effort ranges show in the Team, Budget and Settings
@@ -906,77 +967,77 @@ Preview selectors; and the Infra map's providers and services.
   harness.
 - Sandboxes: there is one per agent, so a sandbox is a field of the agent.
 
-Two look redundant and are not. The inbox looks like a view over messages, tasks, jobs and actions, but it
-holds what they do not: which of them an agent has been given and not yet handled. Waits look like jobs, but
-most waits are on something other than time; only a wait's deadline is a job.
+Two look redundant and are not. The inbox looks like a view over messages, tasks, jobs and actions, but it holds
+what they do not: which of them an agent has been given and not yet handled. Waits look like jobs, but most waits
+are on something other than time. Only a wait's deadline is a job.
 
 ## Interface
 
 **decided (owner, 2026-11-11)** GPUI. Target platforms are Linux, macOS, and Windows through WSL. Native Windows
-is not a target. The table below records why.
+is not a target. GPUI was chosen because the product needs many live terminals and a dense, animated layout,
+which is what Zed already does with it.
 
 | Option | For | Against |
 |---|---|---|
 | GPUI (Zed's) | GPU-rendered, proven in a large app with terminals and editors in it, fast | Young API, docs thin |
 | Iced | Mature, simple model | Text and complex layout less proven at this scale |
-| egui | Fastest to build with | Immediate mode fights the polished look on the page |
+| egui | Fastest to build with | Immediate mode fights the polished look the marketing page shows |
 | Slint | Solid, designer-friendly | Own language, licence terms to check |
 
-GPUI was chosen because the product needs many live terminals and a dense, animated layout, which is what Zed
-already does with it. Still verify its state on the three target platforms before building on it, WSL above all,
-since a GPU-rendered window under WSL depends on WSLg.
+Verify GPUI's state on the three target platforms before building on it, WSL above all, since a GPU-rendered
+window under WSL depends on WSLg.
 
-The app needs: a terminal view (for an agent's live output, continuous across a change of driver), Markdown
-rendering (specs, chat), a list that updates in place, images, and the hero-style orb only if wanted.
-
-**proposed** An agent's look is part of the contract: `Appearance` in `x100-core` is an outline and an optional
-colour, both closed enums. It is recorded when the agent is created and changed by `AppearanceSet`, through
-`agents.set_appearance`. A new agent's look is rolled from a `Dice` source that sits beside the clock, so tests
-and scripted runs seed it. Every face in the app is drawn by one widget from the agent's look. Primary buttons
-and toggles are one glass widget each. The first run opens with a short shape morph into the message box.
+The app needs a terminal view (for an agent's live output, continuous across a change of driver), Markdown
+rendering (specs, chat), a list that updates in place, images, and the orb from the marketing page's hero only
+if wanted.
 
 **proposed** What spike S1 found, which the app is built on (`spikes/gpui/REPORT.md`):
 
 - GPUI comes from a pinned git revision of Zed's repository. The crates.io release is a year old and renders
   through Vulkan only.
 - Under WSL the app chooses X11 in code. Over Wayland, WSLg gives GPUI only a software renderer.
-- Zed's terminal, Markdown and widget crates are GPL and x100 cannot depend on them. The app has its own
-  terminal view on `alacritty_terminal` and its own Markdown view on `pulldown-cmark`.
+- Zed's terminal, Markdown and widget crates are GPL and x100 cannot depend on them. The app has its own terminal
+  view on `alacritty_terminal` and its own Markdown view on `pulldown-cmark`.
 - A view that holds often-changing children is not cached. Its rows are.
 
+**proposed** An agent's look is part of the contract. `Appearance` in `x100-core` is an outline and an optional
+colour, both closed enums. It is recorded when the agent is created and changed by `AppearanceSet`, through
+`agents.set_appearance`. A new agent's look is rolled from a `Dice` source that sits beside the clock, so tests
+and scripted runs seed it. Every face in the app is drawn by one widget from the agent's look. Primary buttons
+and toggles are one glass widget each. The first run opens with a short shape morph into the message box.
+
 **proposed** Preview in v1 is a link that opens the builder's own browser. Showing a web app inside the window
-needs a browser engine, which the page says x100 does not contain. After v1 the choice is between embedding the
-operating system's own web view in a separate process for that tab only, and streaming screenshots from a
-headless browser.
+needs a browser engine, which x100 does not contain (see [Constraints](#constraints)). After v1 the choice is
+between embedding the operating system's own web view in a separate process for that tab only, and streaming
+screenshots from a headless browser.
 
 **proposed** The terminal interface is built with ratatui, on the same `x100-client` crate as the desktop app.
 Neither interface holds logic of its own beyond drawing and input.
 
 **As built (M7).** `x100` depends on `x100-client`, `x100-core` and `x100-proto` only.
 
-- The words for log events and an agent's output log live in `x100-client`, so both clients say the same
-  thing. The mapping from state to rows is still written once per client.
-- Tabs: Chat, Held, Team, Specs, Tasks, Files, Budget, Log, Preview, Settings. An agent opens to any depth,
-  with its agents, output, waits and jobs, notes, skills and trials. A terminal driver's screen is drawn
-  through `vt100`. A secret is typed masked and never drawn.
+- The words for log events and an agent's output log live in `x100-client`, so both clients say the same thing.
+  The mapping from state to rows is still written once per client.
+- Tabs: Chat, Held, Team, Specs, Tasks, Files, Budget, Log, Preview, Settings. An agent opens to any depth, with
+  its agents, output, waits and jobs, notes, skills and trials. A terminal driver's screen is drawn through
+  `vt100`. A secret is typed masked and never drawn.
 - The last project and tab are kept in `x100-tui.state` beside the daemon's socket.
-- Single commands print one tab-separated record per line: `projects`, `new`, `send`, `chat`, `log`,
-  `actions`, `approve`, `deny`. `chat` and `log` follow with `-f` and stop at `--until TEXT`. Exit codes:
-  0 done, 1 refused or failed, 2 usage, 3 no daemon, 4 timed out.
-- The Team tree shows each agent's outline as a one-column glyph in its colour: 24-bit when `COLORTERM`
-  says so, the nearest of the 16 named colours otherwise, none with `NO_COLOR`. `l` on an agent's page
-  changes the look.
+- Single commands print one tab-separated record per line: `projects`, `new`, `send`, `chat`, `log`, `actions`,
+  `approve`, `deny`. `chat` and `log` follow with `-f` and stop at `--until TEXT`. Exit codes: 0 done, 1 refused
+  or failed, 2 usage, 3 no daemon, 4 timed out.
+- The Team tree shows each agent's outline as a one-column glyph in its colour: 24-bit when `COLORTERM` says so,
+  the nearest of the 16 named colours otherwise, none with `NO_COLOR`. `l` on an agent's page changes the look.
 - `n` and `e` on an agent's skills page write a skill.
-- Settings has Integrations, the project's Homebox link and Deploy now. The Homebox key is typed masked.
-  GitHub's sign-in by code is offered where the daemon offers it and is untested.
+- Settings has Integrations, the project's Homebox link and Deploy now. The Homebox key is typed masked. GitHub's
+  sign-in by code is offered where the daemon offers it and is untested.
 
 ## Multi-device and remote machines (later)
 
 **proposed** Each machine runs `x100d`. One is the project's home and holds the log. Other machines are runners
 that the home daemon starts drivers and sandboxes on. Choosing a machine becomes part of finding a driver, and a
 takeover can move an agent to another machine: its sandbox is rebuilt there from its last checkpoint, and work
-done since that checkpoint on a machine that is gone is lost. Phones and other computers are clients of the
-home daemon. Transport between machines over the builder's own private network. No x100-operated server.
+done since that checkpoint on a machine that is gone is lost. Phones and other computers are clients of the home
+daemon. Machines talk over the builder's own private network. There is no x100-operated server.
 
 Not decided, and not needed before V2: whether a relay run by the x100 project is acceptable for devices that
 cannot reach each other directly. It contradicts "no server" but is what makes a phone work away from home.
@@ -987,8 +1048,8 @@ cannot reach each other directly. It contradicts "no server" but is what makes a
 
 ## Code from elsewhere
 
-**decided (owner, 2026-11-11)** x100 shares no code with any other project. It may take concepts from prior
-work, and everything it needs is written down in these documents, so they stand on their own.
+**decided (owner, 2026-11-11)** x100 shares no code with any other project. It may take concepts from prior work,
+and everything it needs is written down in these documents, so they stand on their own.
 
 ## Defaults the owner may want to overrule
 
@@ -1003,19 +1064,20 @@ None of these blocks work. Each is built as written unless the owner says otherw
    resume, even on the same harness.
 7. Drivers do not outlive the daemon, so a daemon restart is a takeover for every working agent.
 8. After three driver failures in a row on one task, the task is reported failed to its delegator.
-9. A compatible driver only has to meet the task's effort, so a takeover may run at a lower effort level than
-    the driver it replaces when the task needs no more.
-10. Trial before commit is off for a new project. A trial runs each arm three times, and a change needs to be no worse on every check and at least a tenth
-    better on one measure to be committed.
+9. A compatible driver only has to meet the task's effort, so a takeover may run at a lower effort level than the
+   driver it replaces when the task needs no more.
+10. Trial before commit is off for a new project. A trial runs each arm three times, and a change needs to be no
+    worse on every check and at least a tenth better on one measure to be committed.
 11. The lab's cap is a tenth of the project budget.
 12. Team changes are not put on trial in v1.
-14. Accepting a task merges the assignee's branch into its delegator's, and the CEO's report merges its branch
+13. Accepting a task merges the assignee's branch into its delegator's, and the CEO's report merges its branch
     into the project's main branch.
-15. After the first team, every change to the team is held for the builder in v1.
-16. Budgets count cost at list price, also under a subscription login.
-17. A headless driver's provider login is an API key in the vault. A terminal driver uses the builder's local
+14. After the first team, every change to the team is held for the builder in v1.
+15. Budgets count cost at list price, also under a subscription login.
+16. A headless driver's provider login is an API key in the vault. A terminal driver uses the builder's local
     login, whose file is visible inside that agent's sandbox, read-only. x100 itself never reads it.
-19. Opening an agent shows its terminal for watching. The builder does not type into it.
+17. Opening an agent shows its terminal for watching. The builder does not type into it.
 18. Without an OS keychain the vault's key is a file only the builder's user can read.
 
-One question is left for V2: whether a relay run by the x100 project is acceptable for phones.
+One question is left for V2: whether a relay run by the x100 project is acceptable for phones (see
+[Multi-device and remote machines](#multi-device-and-remote-machines-later)).

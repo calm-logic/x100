@@ -4,3 +4,6 @@
 
 # Rust
 /target/
+
+# Notes for one checkout, loaded by Claude Code beside CLAUDE.md.
+/CLAUDE.local.md

@@ -1,14 +1,18 @@
 # x100 client protocol
 
-How a client (the desktop app, the terminal interface, a command) talks to the daemon. The types are in
-this crate; this document is the reference for the wire. A test (`tests/protocol/document.rs`) fails if a
-method or notification exists here and not in the types or the other way round, if the errors listed for a
-method differ from the types, or if an example here is not accepted by the type it is an example of.
+How a client (the desktop app, the terminal interface, a command) talks to the daemon. The types are in this
+crate; this document is the reference for the wire, for anyone writing a client or changing a method.
+
+A test (`tests/protocol/document.rs`) fails if a method or notification is here and not in the types or the
+other way round, if a method's listed errors differ from the types, or if an example is not accepted by its
+type. The Methods, Notifications and Worked example sections are printed from the types; regenerate them
+after a change with `X100_REFERENCE=<file> cargo test -p x100-proto print_reference -- --ignored` and paste
+them in, rather than editing by hand.
 
 ## Transport and framing
 
-- The transport is a Unix domain socket. Its path is the daemon's business and is decided with the daemon
-  (M5). The same messages go over a network transport later.
+- The transport is a Unix domain socket whose path the daemon owns (M5). The same messages go over a network
+  transport later.
 - The wire is JSON-RPC 2.0, **one JSON object per line**: UTF-8, ended by `\n`, with no newline inside it
   (JSON escapes the newlines in strings). JSON-RPC batches (arrays) are not used and are refused with
   `invalid_request`.
@@ -34,8 +38,8 @@ method differ from the types, or if an example here is not accepted by the type 
   object with one key.
 - Bytes are standard base64 text.
 - A credential's value appears in exactly four requests: `credentials.add` and `credentials.replace`
-  (`value`), `decision_model.connect` (`key`), and `integrations.connect_homebox` with `address` (`key`). A
-  key minted by a local Homebox never crosses the wire at all. No response, event or notification has a field that can
+  (`value`), `decision_model.connect` (`key`), and `integrations.connect_homebox` with `address` (`key`). A key
+  minted by a local Homebox never crosses the wire. No response, event or notification has a field that can
   hold one, and the type that carries it in cannot be serialised by accident (see `secret.rs`).
 
 ## Connecting
@@ -89,10 +93,9 @@ any kind of subscription, and closing the connection ends all of them.
 An entry has `at`, the `driver` it came from, and an `item` whose `type` is one of `start_pack`,
 `turn_started`, `text`, `tool_call`, `tool_output`, `tool_result`, `usage`, `turn_ended` and `driver_changed`.
 Each driver's first entry is its `start_pack`, the `text` it was started from, followed by `driver_changed`.
-A `tool_output` is a
-piece of a running tool's terminal output, `chunk`, paired by `call` with its `tool_call`. It is how the
-Team tab shows a tool live; the `tool_result` that follows carries the whole output. The types are
-`x100_core::transcript::Entry` and `Item`.
+A `tool_output` is a piece of a running tool's terminal output, `chunk`, paired by `call` with its
+`tool_call`. It is how the Team tab shows a tool live; the `tool_result` that follows carries the whole
+output. The types are `x100_core::transcript::Entry` and `Item`.
 
 A **terminal driver** runs its harness's own program in a pseudo-terminal, and the daemon records that
 terminal per driver. `Driver.view` says which view to open: `terminal` for a driver with a terminal of its
