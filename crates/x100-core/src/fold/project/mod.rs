@@ -1,13 +1,15 @@
 //! The fold of one project's log into what its tabs and views show.
 
+mod gate;
 mod team;
 mod work;
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
+use self::gate::GateIndex;
 use super::records::{
     ActionRecord, AgentRecord, ChatEntry, DriverRecord, FileRecord, JobRecord, MessageRecord,
     SkillRecord, SpecRecord, Spent, TaskRecord, TrialRecord,
@@ -79,7 +81,10 @@ impl Project {
 }
 
 /// Everything every tab and view of one project draws, folded from its log.
+// `remote = "Self"` makes the derives inherent functions, so the trait impls below can rebuild
+// the gate's index after reading a snapshot.
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(remote = "Self")]
 pub struct ProjectState {
     pub(super) seq: Option<Seq>,
     pub(super) project: Option<Project>,
@@ -96,6 +101,23 @@ pub struct ProjectState {
     pub(super) skills: Vec<SkillRecord>,
     pub(super) spend: Spend,
     pub(super) usage: Usage,
+    /// Not on the wire, so the protocol's snapshot is unchanged.
+    #[serde(skip)]
+    pub(super) gate: GateIndex,
+}
+
+impl Serialize for ProjectState {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        ProjectState::serialize(self, serializer)
+    }
+}
+
+impl<'de> Deserialize<'de> for ProjectState {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let mut state = ProjectState::deserialize(deserializer)?;
+        state.gate = GateIndex::of(&state.actions, &state.tasks);
+        Ok(state)
+    }
 }
 
 type Ch = Changes<ProjectPart>;

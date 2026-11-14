@@ -9,31 +9,13 @@
 //! A grant is forgotten when its agent's task ends or the agent leaves the team.
 //!
 //! The record is not stored on its own. An approved command or egress action that has not been
-//! carried out is a grant, so [`AllowedOnce::from_state`] rebuilds it from the folded log after a
-//! restart, and using a grant is the action's `CarriedOut` event, which the caller appends.
+//! carried out is a grant, so [`AllowedOnce::for_request`] reads it from the folded log, which a
+//! restart rebuilds, and using a grant is the action's `CarriedOut` event, which the caller
+//! appends.
 
-use x100_core::action::{Action, ActionState, Request};
+use x100_core::action::{Action, Permit, Request};
 use x100_core::fold::ProjectState;
 use x100_core::id::{ActionId, AgentId, TaskId};
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Permit {
-    Command(String),
-    Egress { host: String, method: String },
-}
-
-impl Permit {
-    fn of(request: &Request) -> Option<Permit> {
-        match request {
-            Request::Command { command, .. } => Some(Permit::Command(command.clone())),
-            Request::Egress { host, method, .. } => Some(Permit::Egress {
-                host: host.clone(),
-                method: method.clone(),
-            }),
-            Request::Tool { .. } | Request::Merge { .. } => None,
-        }
-    }
-}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Grant {
@@ -99,27 +81,29 @@ impl AllowedOnce {
         &self.grants
     }
 
-    /// Every approved command and egress action that was not carried out, for an agent that still
-    /// has a task, or that has never had one, such as a CEO before its project is set up: no task
-    /// of its has ended, so nothing has forgotten its grants. The grant's task is the agent's
-    /// current one, which is the nearest the log comes to the one it had when the builder
-    /// approved.
-    pub fn from_state(state: &ProjectState) -> Self {
+    /// The grants `agent` holds for exactly `request`: its approved actions for it that were not
+    /// carried out, if the agent still has a task, or has never had one, such as a CEO before its
+    /// project is set up, since then no task of its has ended and nothing has forgotten its grants.
+    /// The grant's task is the agent's current one, which is the nearest the log comes to the one
+    /// it had when the builder approved.
+    pub fn for_request(state: &ProjectState, agent: AgentId, request: &Request) -> Self {
         let mut once = Self::new();
-        for record in state.actions() {
-            let agent = record.action.agent;
-            let working = state.agent(agent).is_some_and(|a| !a.open_tasks.is_empty());
-            let never_tasked = || {
-                state.agent(agent).is_some()
-                    && !state
-                        .tasks()
-                        .any(|t| t.state.assignment().is_some_and(|a| a.assignee == agent))
-            };
-            if record.state == ActionState::Approved && (working || never_tasked()) {
-                let task = state.current_task(agent).map(|t| t.task.id);
-                once.grant(&record.action, task);
-            }
+        let (Some(permit), Some(record)) = (Permit::of(request), state.agent(agent)) else {
+            return once;
+        };
+        if record.open_tasks.is_empty() && state.ever_assigned(agent) {
+            return once;
         }
+        let task = state.current_task(agent).map(|t| t.task.id);
+        once.grants = state
+            .unused_approvals(agent, &permit)
+            .map(|action| Grant {
+                action,
+                agent,
+                task,
+                permit: permit.clone(),
+            })
+            .collect();
         once
     }
 }

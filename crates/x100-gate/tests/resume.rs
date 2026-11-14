@@ -212,8 +212,14 @@ fn the_record_is_rebuilt_from_the_log() {
     decide(&mut state, &approved, Decision::Approved);
     decide(&mut state, &denied, Decision::Denied);
 
-    let mut once = AllowedOnce::from_state(&state);
-    assert_eq!(once.grants().len(), 1, "a denied action leaves nothing");
+    assert!(
+        AllowedOnce::for_request(&state, agent, &denied.request)
+            .grants()
+            .is_empty(),
+        "a denied action leaves nothing"
+    );
+    let mut once = AllowedOnce::for_request(&state, agent, &approved.request);
+    assert_eq!(once.grants().len(), 1);
     assert_eq!(once.grants()[0].task, Some(task));
     assert_eq!(once.take(agent, &approved.request), Some(approved.id));
 
@@ -226,7 +232,11 @@ fn the_record_is_rebuilt_from_the_log() {
             event: x100_core::action::ActionEvent::CarriedOut,
         },
     );
-    assert!(AllowedOnce::from_state(&state).grants().is_empty());
+    assert!(
+        AllowedOnce::for_request(&state, agent, &approved.request)
+            .grants()
+            .is_empty()
+    );
 }
 
 #[test]
@@ -235,7 +245,7 @@ fn an_agent_that_never_had_a_task_keeps_its_grant_through_a_rebuild() {
     assert!(state.tasks().next().is_none());
     let approved = egress(ceo, "api.vercel.com", "POST");
     decide(&mut state, &approved, Decision::Approved);
-    let mut once = AllowedOnce::from_state(&state);
+    let mut once = AllowedOnce::for_request(&state, ceo, &approved.request);
     assert_eq!(once.take(ceo, &approved.request), Some(approved.id));
 }
 

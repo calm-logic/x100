@@ -7,7 +7,7 @@ use super::records::{
     ActionRecord, AgentRecord, ChatEntry, DriverRecord, FileRecord, JobRecord, MessageRecord,
     SkillRecord, SpecRecord, Spent, TaskRecord, TrialRecord,
 };
-use crate::action::ActionState;
+use crate::action::{ActionState, Permit};
 use crate::agent::{AgentState, Position};
 use crate::driver::Purpose;
 use crate::effort::EffortRange;
@@ -118,6 +118,30 @@ impl ProjectState {
 
     pub fn action(&self, id: ActionId) -> Option<&ActionRecord> {
         self.actions.get(&id)
+    }
+
+    /// The approved actions of `agent` for exactly `permit` that were neither carried out nor
+    /// failed, oldest first. Kept as events are folded, so the gate's lookup on every request does
+    /// not grow with the log.
+    pub fn unused_approvals(
+        &self,
+        agent: AgentId,
+        permit: &Permit,
+    ) -> impl Iterator<Item = ActionId> {
+        self.gate.unused(agent, permit)
+    }
+
+    /// Whether the builder has approved a request out to `host`, given as [`normal_host`] gives
+    /// it. A request the classifier let through does not count.
+    ///
+    /// [`normal_host`]: crate::action::normal_host
+    pub fn host_approved(&self, host: &str) -> bool {
+        self.gate.is_familiar(host)
+    }
+
+    /// Whether `agent` has ever been assigned a task, whatever has become of it since.
+    pub fn ever_assigned(&self, agent: AgentId) -> bool {
+        self.gate.was_assigned(agent)
     }
 
     pub fn specs(&self) -> impl Iterator<Item = &SpecRecord> {

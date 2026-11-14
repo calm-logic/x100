@@ -288,6 +288,21 @@ In the order they were accepted.
   and fmt clean; the failure is in [Known flaky tests](#known-flaky-tests-not-traced). Not checked: the app's Log
   tab drawing a folded run, since no app test produces egress. Choosing the longest message as the request is a
   heuristic: a longer message sent after the request would name the task.
+- **The agent view folds, and the gate's lookups no longer rescan the log, 2026-11-13.** Both came from the
+  owner's first real project.
+  - The Team tab's agent view draws the current driver's session whole. An earlier terminal driver is its marker
+    line until clicked, and memories, skills and trials are a row each until opened. The orchestrator looked at
+    `research-handoff.png`: the three rows are folded with counts. Not seen in a real window: an earlier terminal
+    driver's marker and its opened session, which only `tests/agent_terminal.rs` covers. A headless log folded
+    under a later terminal driver has no test.
+  - The gate read every action in the project on each egress or command request, to find unused approvals and
+    hosts the builder had approved. The fold now keeps both as events arrive. `x100-gate/tests/lookups.rs` keeps
+    the old scans as a reference and compares every ruling against them over random histories with restarts. A
+    core test empties the action and task maps and gets the same answers.
+  - The orchestrator's run with both changes: 682 passed, 0 failed, 15 ignored, clippy and fmt clean.
+  - Left as found: an unused approval lapses while its agent has no open task and returns if the agent takes
+    another, which is not what `once.rs` says ("forgotten when its agent's task ends"). `AllowedOnce::task_ended`
+    and `agent_left` are called only by tests. The owner's call which is meant.
 
 The marketing site at `https://x100.dev` is deployed by hand through Homebox, not through x100.
 

@@ -156,7 +156,7 @@ fn grant(
     request: &Request,
 ) -> Option<ActionId> {
     let in_flight = shared.in_flight.lock().expect("in-flight lock");
-    let mut once = AllowedOnce::from_state(state);
+    let mut once = AllowedOnce::for_request(state, agent, request);
     // Each take uses a grant up, so this ends.
     while let Some(granted) = once.take(agent, request) {
         if !in_flight.contains(&granted) {

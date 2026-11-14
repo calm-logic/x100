@@ -35,6 +35,41 @@ pub enum Request {
     Merge { task: TaskId },
 }
 
+/// What an Approve of a command or a request out lets through once: exactly the same command, or
+/// exactly the same host and method, whichever driver sends it.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum Permit {
+    Command(String),
+    Egress { host: String, method: String },
+}
+
+impl Permit {
+    /// A tool call is carried out by the daemon and a merge is done, so neither leaves a permit.
+    pub fn of(request: &Request) -> Option<Permit> {
+        match request {
+            Request::Command { command, .. } => Some(Permit::Command(command.clone())),
+            Request::Egress { host, method, .. } => Some(Permit::Egress {
+                host: host.clone(),
+                method: method.clone(),
+            }),
+            Request::Tool { .. } | Request::Merge { .. } => None,
+        }
+    }
+}
+
+/// A host as the gate compares it: no port, no trailing dot, lower case.
+pub fn normal_host(host: &str) -> String {
+    let host = host.trim().to_lowercase();
+    let host = host.rsplit_once(':').map_or(host.as_str(), |(h, port)| {
+        if port.chars().all(|c| c.is_ascii_digit()) {
+            h
+        } else {
+            &host
+        }
+    });
+    host.trim_end_matches('.').to_owned()
+}
+
 /// The kinds the gate's rules know. Anything else is `Other`, which the classifier labels.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]

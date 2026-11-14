@@ -686,6 +686,10 @@ decision. On Approve:
 The decision goes to the agent's inbox, so it reaches the agent even if its driver has changed meanwhile. It
 carries the result: the held call's reply, why it failed, or that the same request may be sent once more.
 
+**As built.** The project's fold keeps each agent's unused approvals and the hosts the builder has approved up
+to date as events arrive, so the gate's lookups on each request cost the same however long the log is, and a
+restart rebuilds them by folding the log again.
+
 **decided (owner, 2026-11-12)** The classifier is a decision model, not a language model in a harness: Gemini
 Decision 1, OpenAI's Decisions API, or TypeSafe AI's Jev. A harness would start a whole terminal program for one
 label. `docs/DECISION_MODELS.md` has what each needs.
@@ -1022,6 +1026,10 @@ Neither interface holds logic of its own beyond drawing and input.
 
 **As built (M7).** `x100` depends on `x100-client`, `x100-core` and `x100-proto` only.
 
+- The app's agent view draws only the current driver's session in full. An earlier driver's segment is its marker
+  line, which opens it to a fixed height on click and folds it on a second click, and the segment's terminal and
+  data are kept either way. The memories, skills and trials under it are folded to a row each until opened. Both
+  choices are held by the view of that agent, so they survive refreshes and reset when another agent is opened.
 - The words for log events and an agent's output log live in `x100-client`, so both clients say the same thing.
   The mapping from state to rows is still written once per client.
 - The Log's lines are the exception: they are made in `x100-client::loglines`, which the app's Log tab, the

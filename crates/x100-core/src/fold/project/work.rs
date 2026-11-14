@@ -264,6 +264,9 @@ impl ProjectState {
             return Err((Some(record), Corrupt::Duplicate));
         }
         let state = TaskState::initial(opening);
+        if let Some(a) = state.assignment() {
+            self.gate.assigned(a.assignee);
+        }
         if let TaskState::InProgress(a) = &state {
             self.agent_mut(a.assignee)?.open_tasks.push(task.id);
             ch.part(ProjectPart::Team).record(Record::Agent(a.assignee));
@@ -296,6 +299,9 @@ impl ProjectState {
         let record = Record::Task(id);
         let rec = self.tasks.get(&id).ok_or(unknown(record))?;
         let next = task::next(&rec.state, event).map_err(on(record))?;
+        if let Some(a) = next.assignment() {
+            self.gate.assigned(a.assignee);
+        }
         let before = in_progress(&rec.state);
         let after = in_progress(&next);
         if before != after
@@ -395,7 +401,14 @@ impl ProjectState {
     ) -> Result<(), Fail> {
         let record = Record::Action(id);
         let rec = self.actions.get_mut(&id).ok_or(unknown(record))?;
+        let before = rec.state;
         rec.state = action::next(&rec.state, event).map_err(on(record))?;
+        if before == action::ActionState::Approved {
+            self.gate.left_approved(&rec.action);
+        }
+        if matches!(event, ActionEvent::Approved) {
+            self.gate.approved(&rec.action);
+        }
         match event {
             ActionEvent::Classified(c) => rec.classification = Some(c.clone()),
             ActionEvent::Held => {

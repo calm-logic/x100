@@ -5,7 +5,7 @@
 //! to it. A host nobody has approved is not ruled: the classifier is asked, and its answer cannot
 //! go below the floor given here.
 
-use x100_core::action::{ActionState, Request, Risk};
+use x100_core::action::{Risk, normal_host};
 use x100_core::fold::ProjectState;
 
 use crate::gate::{Ruling, from_rule};
@@ -45,7 +45,7 @@ pub fn settled(how: Settled, host: &str, method: &str) -> Ruling {
         Settled::LabRead => &rule::EGRESS_LAB_READ,
         Settled::LabWrite => &rule::EGRESS_LAB_WRITE,
     };
-    let detail = format!("{} {}", method.to_uppercase(), normal(host));
+    let detail = format!("{} {}", method.to_uppercase(), normal_host(host));
     Ruling::Allow(from_rule(&Matched::because(row, detail)))
 }
 
@@ -200,19 +200,6 @@ pub fn is_read(method: &str) -> bool {
         .any(|m| method.eq_ignore_ascii_case(m))
 }
 
-/// The host as the table compares it: no port, no trailing dot, lower case.
-fn normal(host: &str) -> String {
-    let host = host.trim().to_lowercase();
-    let host = host.rsplit_once(':').map_or(host.as_str(), |(h, port)| {
-        if port.chars().all(|c| c.is_ascii_digit()) {
-            h
-        } else {
-            &host
-        }
-    });
-    host.trim_end_matches('.').to_owned()
-}
-
 fn is_host(host: &str, listed: &str) -> bool {
     host == listed
         || host
@@ -220,22 +207,8 @@ fn is_host(host: &str, listed: &str) -> bool {
             .is_some_and(|rest| rest.ends_with('.'))
 }
 
-/// Hosts the builder has approved a request to. Only a decision of the builder counts: a request
-/// the classifier let through does not make its host familiar, or an agent could make any host
-/// familiar with a harmless read and then send to it.
-fn approved(state: &ProjectState, host: &str) -> bool {
-    state.actions().any(|a| {
-        matches!(&a.action.request, Request::Egress { host: h, .. } if normal(h) == host)
-            && a.decided.is_some()
-            && matches!(
-                a.state,
-                ActionState::Approved | ActionState::CarriedOut | ActionState::Failed
-            )
-    })
-}
-
 pub fn read(state: &ProjectState, host: &str, method: &str) -> Reading {
-    let host = normal(host);
+    let host = normal_host(host);
     let read = is_read(method);
     let hit = ROWS.iter().find(|row| {
         row.hosts.iter().any(|h| is_host(&host, h))
@@ -249,7 +222,7 @@ pub fn read(state: &ProjectState, host: &str, method: &str) -> Reading {
     if let Some(row) = hit {
         return Reading::Matched(Matched::because(row.rule, detail));
     }
-    if approved(state, &host) {
+    if state.host_approved(&host) {
         let rule = if read {
             &rule::EGRESS_SEEN_READ
         } else {
