@@ -119,6 +119,7 @@ fn every_tool_call_round_trips_inside_an_action() {
         ToolCall::StartProcess {
             name: ProcessName("dev".into()),
             command: "npm run dev".into(),
+            port: Some(5173),
         },
         ToolCall::StopProcess {
             name: ProcessName("dev".into()),

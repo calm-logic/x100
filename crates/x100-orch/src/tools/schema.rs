@@ -147,7 +147,16 @@ pub(crate) fn schema(tool: Tool) -> Value {
                 ("name", text("A name for the process, unique among yours.")),
                 ("command", text("The shell command to run.")),
             ],
-            &[],
+            &[(
+                "port",
+                json!({
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 65535,
+                    "description": "For a server the builder should reach: the port it listens \
+                         on in your sandbox. Leave it out for anything else.",
+                }),
+            )],
         ),
         Tool::StopProcess => object(&[("name", text("The process's name."))], &[]),
         Tool::Remember => object(

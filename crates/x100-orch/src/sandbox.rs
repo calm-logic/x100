@@ -13,10 +13,10 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, RwLock};
 
 use x100_core::id::{AgentId, ProjectId};
-use x100_core::process::ProcessName;
+use x100_core::process::{Exposed, ProcessName};
 use x100_core::settings::DaemonSettings;
 use x100_drivers::{CommandLine, CommandWrapper, Expose};
-use x100_sandbox::{Backend, Mount, ProcessId, Sandbox, SandboxSpec};
+use x100_sandbox::{Backend, Exit, Mount, ProcessId, Sandbox, SandboxSpec};
 use x100_vault::{Proxy, Requester, Route};
 
 use crate::processes::ProcessRegistry;
@@ -261,13 +261,15 @@ impl Sandboxes {
     }
 
     /// Starts `command` in the agent's sandbox, owned by the sandbox, its output appended to a
-    /// file inside that the agent can read. Returns that file.
+    /// file inside that the agent can read. With `port`, that port inside is opened on the
+    /// host's loopback while the process runs.
     pub async fn start_process(
         &self,
         requester: Requester,
         name: &ProcessName,
         command: &str,
-    ) -> Result<PathBuf, String> {
+        port: Option<u16>,
+    ) -> Result<StartedProcess, String> {
         let agent_box = self.boxes.lock().await.get(&requester.agent).cloned();
         let Some(agent_box) = agent_box.filter(|b| b.sandbox.is_alive()) else {
             return Err(
@@ -293,16 +295,39 @@ impl Sandboxes {
                 format!("exec >>{} 2>&1; {command}", shell_quote(&log)).into(),
             ],
         };
-        let id = sandbox
-            .start_process(line, env)
+        let started = sandbox
+            .start_process(line, env, port)
             .await
             .map_err(|e| format!("the process could not start: {e}"))?;
         agent_box
             .processes
             .lock()
             .expect("processes lock")
-            .insert(name.clone(), (id, route));
-        Ok(log)
+            .insert(name.clone(), (started.id, route));
+        Ok(StartedProcess {
+            log,
+            id: started.id,
+            exposed: port
+                .zip(started.exposed)
+                .map(|(port, address)| Exposed { port, address }),
+            exit: started.exit,
+        })
+    }
+
+    /// Crosses off a process that has exited, if it is still the one running under `name`: one
+    /// stopped, or gone with its sandbox, was crossed off by what ended it. True if it was.
+    pub async fn exited(&self, agent: AgentId, name: &ProcessName, id: ProcessId) -> bool {
+        let agent_box = self.boxes.lock().await.get(&agent).cloned();
+        agent_box.is_some_and(|b| {
+            let mut processes = b.processes.lock().expect("processes lock");
+            let ours = processes
+                .get(name)
+                .is_some_and(|(running, _)| *running == id);
+            if ours {
+                processes.remove(name);
+            }
+            ours
+        })
     }
 
     /// Stops a process `start_process` started, with everything it started.
@@ -478,6 +503,15 @@ impl Sandboxes {
         let _ = self.registry.forget_named(&name);
         names
     }
+}
+
+/// A process [`Sandboxes::start_process`] started.
+pub(crate) struct StartedProcess {
+    /// Where its output goes, inside the sandbox's home.
+    pub log: PathBuf,
+    pub id: ProcessId,
+    pub exposed: Option<Exposed>,
+    pub exit: Exit,
 }
 
 /// One lab run's place: its driver's, and the sandbox made for it alone.

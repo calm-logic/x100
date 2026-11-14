@@ -202,7 +202,11 @@ pub(crate) fn plan(state: &ProjectState, ctx: &Ctx, call: &ToolCall) -> Result<P
             intent,
             brief,
         } => setup::set_up(&at, name, intent, brief.as_deref()),
-        ToolCall::StartProcess { name, command } => process::start(&at, name, command),
+        ToolCall::StartProcess {
+            name,
+            command,
+            port,
+        } => process::start(&at, name, command, *port),
         ToolCall::StopProcess { name } => process::stop(&at, name),
         ToolCall::ListIntegrations {} => integrate::list(&at),
         ToolCall::LinkProject {

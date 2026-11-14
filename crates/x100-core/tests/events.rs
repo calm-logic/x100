@@ -33,7 +33,7 @@ use x100_core::memory::{NoteName, SkillName, SkillRef, SkillScope, SkillVersion}
 use x100_core::message::{Message, Route};
 use x100_core::money::{LongContext, Money, Percent, Price, Rates, Usage};
 use x100_core::party::{Actor, Party};
-use x100_core::process::{Process, ProcessEnd, ProcessName};
+use x100_core::process::{Exposed, Process, ProcessEnd, ProcessName};
 use x100_core::project::{Identity, SettingChange, Settings};
 use x100_core::settings::DaemonSetting;
 use x100_core::spec::{SpecKind, SpecRevision, SpecStatus};
@@ -197,6 +197,14 @@ fn project_events() -> Vec<ProjectEvent> {
             name: ProcessName("dev".into()),
             command: "npm run dev".into(),
         }),
+        P::PortExposed {
+            agent: agent(1),
+            name: ProcessName("dev".into()),
+            exposed: Exposed {
+                port: 5173,
+                address: "127.0.0.1:41234".parse().unwrap(),
+            },
+        },
         P::ProcessStopped {
             agent: agent(1),
             name: ProcessName("dev".into()),
@@ -545,6 +553,7 @@ fn project_variant(e: &ProjectEvent) -> &'static str {
         P::DriverStarted(_) => "DriverStarted",
         P::Driver { .. } => "Driver",
         P::ProcessStarted(_) => "ProcessStarted",
+        P::PortExposed { .. } => "PortExposed",
         P::ProcessStopped { .. } => "ProcessStopped",
         P::Checkpointed { .. } => "Checkpointed",
         P::BranchRefreshed { .. } => "BranchRefreshed",
@@ -615,7 +624,7 @@ where
 
 #[test]
 fn every_project_event_round_trips() {
-    round_trip(&project_events(), project_variant, 36);
+    round_trip(&project_events(), project_variant, 37);
 }
 
 #[test]

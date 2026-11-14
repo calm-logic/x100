@@ -292,7 +292,11 @@ impl Tool {
                 "Start a long-running command, such as a dev server, in your sandbox, run by \
                  `sh -c` in your working directory. It is owned by the sandbox, so it keeps \
                  running after your turn and for your next driver; commands you start yourself \
-                 end with you. Returns the file its output goes to."
+                 end with you. Returns the file its output goes to. Your sandbox has a network of \
+                 its own, so nobody else can reach a server in it. For a server the builder \
+                 should open, give `port`, the port it listens on in your sandbox: the result's \
+                 `address` is where the builder reaches it, and it becomes the project's \
+                 preview. Tell the builder that address, never your own localhost one."
             }
             Tool::StopProcess => {
                 "Stop a process you started with `start_process`, and everything it started."

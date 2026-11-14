@@ -60,7 +60,16 @@ fn tool(n: &Names, call: &ToolCall) -> String {
             None => "deploy the project through Homebox".into(),
         },
         ToolCall::LoadSkill { skill } => format!("load the skill {}", skill.name.0),
-        ToolCall::StartProcess { command, .. } => format!("start {command}"),
+        ToolCall::StartProcess {
+            command,
+            port: None,
+            ..
+        } => format!("start {command}"),
+        ToolCall::StartProcess {
+            command,
+            port: Some(port),
+            ..
+        } => format!("start {command} and open its port {port} to this machine"),
         ToolCall::StopProcess { name } => format!("stop {}", name.0),
         ToolCall::Remember { note, .. } => format!("write the memory note {}", note.0),
         ToolCall::ReadNote { note } => format!("read the memory note {}", note.0),

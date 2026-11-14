@@ -41,10 +41,17 @@ pub fn rule(
             Schedule::Every { every, .. } if every.get() < FAST => &rule::SCHEDULE_FAST,
             Schedule::Every { .. } => &rule::SCHEDULE_REPEATING,
         },
-        T::StartProcess { command, .. } => {
+        // A command row outranks the port: a deploy is a deploy whether or not it serves.
+        T::StartProcess { command, port, .. } => {
             return match command::read(command, workspace) {
                 Reading::Matched(m) => m,
-                Reading::Unknown | Reading::Ordinary => Matched::of(&rule::START_PROCESS),
+                Reading::Unknown | Reading::Ordinary => match port {
+                    Some(port) => Matched::because(
+                        &rule::START_PROCESS_EXPOSED,
+                        format!("port {port} inside, opened on 127.0.0.1"),
+                    ),
+                    None => Matched::of(&rule::START_PROCESS),
+                },
             };
         }
         T::FormTeam { .. } => {

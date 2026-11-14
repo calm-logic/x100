@@ -150,6 +150,15 @@ table! {
         Low,
         "Runs in the agent's sandbox, which contains it.",
     );
+    START_PROCESS_EXPOSED = row(
+        "tool.start_process.exposed",
+        "start_process with a port to reach from the builder's machine, whose command matches no \
+         command row",
+        Other,
+        Low,
+        "Runs in the agent's sandbox, and its port is opened on this machine's loopback only, so \
+         nothing beyond this machine can reach it.",
+    );
     FORM_FIRST = row(
         "tool.form_team.first",
         "form_team, when the project has no lead yet",

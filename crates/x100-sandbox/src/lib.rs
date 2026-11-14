@@ -8,7 +8,9 @@
 //! Inside: the worktree read-write, a home of the sandbox's own, a private `/tmp`, the system
 //! read-only, the programs the caller lists read-only, and the paths the caller names. Nothing
 //! else of the host. No network: only the endpoints the caller maps appear, each at the same
-//! loopback address it has on the host (see [`tunnel`]). Each command runs in a process
+//! loopback address it has on the host (see [`tunnel`]). The other way, a port a process serves
+//! inside is reachable from the host only where its start asked for it, and only on the host's
+//! loopback. Each command runs in a process
 //! namespace of its own, so stopping it ends everything it started, a process that left its
 //! session included; destroying the sandbox ends everything in it.
 //!
@@ -17,6 +19,7 @@
 
 mod bwrap;
 mod container;
+mod expose;
 mod git;
 pub mod helper;
 mod processes;
@@ -38,7 +41,7 @@ use tokio::task::JoinHandle;
 pub use bwrap::Bubblewrap;
 pub use container::{Container, IMAGE, Runtime};
 pub use git::git_paths;
-pub use processes::{ProcessId, ProcessInfo};
+pub use processes::{Exit, ProcessId, ProcessInfo};
 pub use programs::program_paths;
 pub use x100_drivers::{CommandLine, CommandWrapper};
 
@@ -327,19 +330,31 @@ impl Sandbox {
 
     /// Starts a process that belongs to the sandbox and outlives any driver, with exactly `env`
     /// (plus `HOME`, the sandbox's own, if `env` has none). Its output goes to a log file.
+    ///
+    /// With `expose`, a port the process will serve on the sandbox's loopback, the host listens on
+    /// a free port of its own loopback for as long as the process runs, and carries each
+    /// connection to that port inside.
     pub async fn start_process(
         &self,
         line: CommandLine,
         env: Vec<(String, String)>,
-    ) -> Result<ProcessId, Error> {
+        expose: Option<u16>,
+    ) -> Result<Started, Error> {
         let mut env = env;
         if !env.iter().any(|(k, _)| k == "HOME") {
             env.push(("HOME".into(), self.home.display().to_string()));
         }
+        let exposure = match expose {
+            Some(port) => Some(expose::open(Arc::clone(&self.tunnel), port).await?),
+            None => None,
+        };
+        let exposed = exposure.as_ref().map(|(addr, _)| *addr);
         let wrapped = self.wrap().apply(line.clone());
-        self.processes
-            .start(line, &wrapped, &env, &self.spec.worktree)
-            .await
+        let (id, exit) = self
+            .processes
+            .start(line, &wrapped, &env, &self.spec.worktree, exposure)
+            .await?;
+        Ok(Started { id, exposed, exit })
     }
 
     pub fn processes(&self) -> Vec<ProcessInfo> {
@@ -385,6 +400,16 @@ impl Drop for Sandbox {
         }
         self.processes.kill_all();
     }
+}
+
+/// A process [`Sandbox::start_process`] started.
+#[derive(Debug)]
+pub struct Started {
+    pub id: ProcessId,
+    /// Where the host reaches the port it was asked to expose: an address on 127.0.0.1, open
+    /// until the process ends.
+    pub exposed: Option<SocketAddr>,
+    pub exit: Exit,
 }
 
 /// Maps loopback addresses of the host into one sandbox. Cheap to clone.

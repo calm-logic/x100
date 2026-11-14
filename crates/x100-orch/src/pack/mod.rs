@@ -86,7 +86,16 @@ pub(crate) fn build(
              stop one with stop_process):\n",
         );
         for (name, p) in running {
-            let _ = writeln!(pack, "- {}: {}", name.0, p.command);
+            let _ = write!(pack, "- {}: {}", name.0, p.command);
+            if let Some(exposed) = p.exposed {
+                let _ = write!(
+                    pack,
+                    " (port {} is at {} for the builder)",
+                    exposed.port,
+                    exposed.url()
+                );
+            }
+            pack.push('\n');
         }
     }
     if !history.calls.is_empty() {

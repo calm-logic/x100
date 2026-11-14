@@ -10,7 +10,7 @@ use crate::id::{AgentId, DriverId};
 use crate::ledger::{Charge, ChargeSource, Payer};
 use crate::machine::{MachineKind, Rejected};
 use crate::party::Party;
-use crate::process::{Process, ProcessName};
+use crate::process::{Exposed, Process, ProcessName};
 use crate::team::{TeamError, TeamOp};
 use crate::time::Timestamp;
 use crate::wait::WaitOn;
@@ -93,6 +93,7 @@ impl ProjectState {
         let running = RunningProcess {
             command: p.command.clone(),
             started: s.at,
+            exposed: None,
         };
         let processes = &mut self.agent_mut(p.agent)?.processes;
         if processes.contains_key(&p.name) {
@@ -103,6 +104,29 @@ impl ProjectState {
         Ok(())
     }
 
+    pub(super) fn port_exposed(
+        &mut self,
+        agent: AgentId,
+        name: &ProcessName,
+        exposed: Exposed,
+        ch: &mut Ch,
+    ) -> Result<(), Fail> {
+        let record = Record::Agent(agent);
+        let process = self
+            .agent_mut(agent)?
+            .processes
+            .get_mut(name)
+            .ok_or(unknown(record))?;
+        if process.exposed.is_some() {
+            return Err((Some(record), Corrupt::Duplicate));
+        }
+        process.exposed = Some(exposed);
+        ch.part(ProjectPart::Team).record(record);
+        Ok(())
+    }
+
+    /// The process's end closes its exposed port, so a preview at that address would open
+    /// nothing: it is cleared, whatever ended the process. A preview set elsewhere since stays.
     pub(super) fn process_stopped(
         &mut self,
         agent: &AgentId,
@@ -110,11 +134,19 @@ impl ProjectState {
         ch: &mut Ch,
     ) -> Result<(), Fail> {
         let record = Record::Agent(*agent);
-        self.agent_mut(*agent)?
+        let ended = self
+            .agent_mut(*agent)?
             .processes
             .remove(name)
             .ok_or(unknown(record))?;
         ch.part(ProjectPart::Team).record(record);
+        let project = self.project_mut()?;
+        if let (Some(exposed), Some(preview)) = (ended.exposed, &project.preview)
+            && exposed.serves(preview)
+        {
+            project.preview = None;
+            ch.part(ProjectPart::Preview);
+        }
         Ok(())
     }
 

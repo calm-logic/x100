@@ -154,8 +154,17 @@ fn every_tool(f: &x100_core::testing::Fernleaf) -> Vec<(ToolCall, &'static str)>
             ToolCall::StartProcess {
                 name: ProcessName("dev".into()),
                 command: "npm run dev".into(),
+                port: None,
             },
             "tool.start_process",
+        ),
+        (
+            ToolCall::StartProcess {
+                name: ProcessName("dev".into()),
+                command: "npm run dev".into(),
+                port: Some(5173),
+            },
+            "tool.start_process.exposed",
         ),
         (
             ToolCall::StopProcess {
@@ -284,7 +293,8 @@ fn variant_index(call: &ToolCall) -> usize {
         ToolCall::AddFile { .. } => 10,
         ToolCall::SetPreview { .. } => 11,
         ToolCall::LoadSkill { .. } => 12,
-        ToolCall::StartProcess { .. } => 13,
+        ToolCall::StartProcess { port: None, .. } => 13,
+        ToolCall::StartProcess { port: Some(_), .. } => 31,
         ToolCall::StopProcess { .. } => 14,
         ToolCall::Remember { .. } => 15,
         ToolCall::FormTeam { .. } => 16,
@@ -313,7 +323,7 @@ fn every_tool_variant_has_a_rule() {
     seen.sort_unstable();
     assert_eq!(
         seen,
-        (0..31).collect::<Vec<_>>(),
+        (0..32).collect::<Vec<_>>(),
         "a case per variant and kind of proposal"
     );
     for (call, expected) in calls {
@@ -495,22 +505,47 @@ fn delegating_at_max_effort_is_spend() {
 #[test]
 fn a_started_process_is_read_as_a_command() {
     let (state, f) = fern(AskMeAbout::HighRiskOnly);
-    let start = |command: &str| {
+    let start = |command: &str, port: Option<u16>| {
         tool(
             f.backend,
             ToolCall::StartProcess {
                 name: ProcessName("p".into()),
                 command: command.into(),
+                port,
             },
         )
     };
     assert_eq!(
-        rule_of(&ruling(&state, &start("npm run dev"))).as_deref(),
+        rule_of(&ruling(&state, &start("npm run dev", None))).as_deref(),
         Some("tool.start_process")
     );
-    let r = ruling(&state, &start("sudo npm run dev"));
-    assert_eq!(rule_of(&r).as_deref(), Some("command.sudo"));
-    assert!(r.is_held());
+    for port in [None, Some(3000)] {
+        let r = ruling(&state, &start("sudo npm run dev", port));
+        assert_eq!(rule_of(&r).as_deref(), Some("command.sudo"));
+        assert!(r.is_held());
+    }
+}
+
+/// Opening a served port on the builder's machine is low risk by rule, since it is on the
+/// loopback and nothing beyond the machine reaches it, and it waits like any other action at
+/// "Every decision".
+#[test]
+fn a_port_opened_on_the_builders_machine_is_low_risk_and_waits_only_for_every_decision() {
+    for level in LEVELS {
+        let (state, f) = fern(level);
+        let call = tool(
+            f.backend,
+            ToolCall::StartProcess {
+                name: ProcessName("web".into()),
+                command: "npm run dev".into(),
+                port: Some(5173),
+            },
+        );
+        let r = ruling(&state, &call);
+        assert_eq!(rule_of(&r).as_deref(), Some("tool.start_process.exposed"));
+        assert_eq!(r.classification().risk, x100_core::action::Risk::Low);
+        assert_eq!(r.is_held(), level == AskMeAbout::EveryDecision, "{level:?}");
+    }
 }
 
 #[test]

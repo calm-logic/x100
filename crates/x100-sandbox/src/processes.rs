@@ -2,15 +2,18 @@
 
 use std::collections::BTreeMap;
 use std::fmt;
+use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use nix::sys::signal::{Signal, killpg};
 use nix::unistd::Pid;
-use tokio::process::{Child, Command};
+use tokio::process::Command;
+use tokio::sync::watch;
 
+use crate::expose::Exposure;
 use crate::{CommandLine, Error, io};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -31,16 +34,46 @@ pub struct ProcessInfo {
     pub log: PathBuf,
     /// False once it has exited by itself. A stopped process is no longer listed.
     pub running: bool,
+    /// Where the host reaches the port it was started to serve, while it runs.
+    pub exposed: Option<SocketAddr>,
+}
+
+/// How a process ended: its exit code, or `None` when a signal ended it. `None` in the channel
+/// while it runs.
+type Ended = Option<Option<i32>>;
+
+/// Resolves when a process started with [`crate::Sandbox::start_process`] has exited, whether by
+/// itself, stopped, or with its sandbox.
+#[derive(Debug, Clone)]
+pub struct Exit(watch::Receiver<Ended>);
+
+impl Exit {
+    /// The exit code, or `None` when a signal ended it.
+    pub async fn wait(mut self) -> Option<i32> {
+        match self.0.wait_for(Option::is_some).await {
+            Ok(ended) => ended.flatten(),
+            // The watcher went with the runtime, and the child was killed with it.
+            Err(_) => None,
+        }
+    }
+
+    fn ended(&self) -> bool {
+        self.0.borrow().is_some()
+    }
 }
 
 struct Running {
     info: ProcessInfo,
-    child: Child,
+    /// The leader of the process's group on the host.
+    pid: Option<u32>,
+    exit: Exit,
+    /// Dropping it closes the listener.
+    _exposure: Option<Exposure>,
 }
 
 pub(crate) struct Processes {
     logs: PathBuf,
-    table: Mutex<(u32, BTreeMap<ProcessId, Running>)>,
+    table: Arc<Mutex<(u32, BTreeMap<ProcessId, Running>)>>,
 }
 
 /// How long a process has to end after SIGTERM before it is killed.
@@ -50,17 +83,20 @@ impl Processes {
     pub(crate) fn new(logs: PathBuf) -> Self {
         Self {
             logs,
-            table: Mutex::new((0, BTreeMap::new())),
+            table: Arc::default(),
         }
     }
 
+    /// Starts `wrapped`. The exposure, if any, is already listening; it closes when the process
+    /// ends or is stopped.
     pub(crate) async fn start(
         &self,
         asked: CommandLine,
         wrapped: &CommandLine,
         env: &[(String, String)],
         dir: &Path,
-    ) -> Result<ProcessId, Error> {
+        exposure: Option<(SocketAddr, Exposure)>,
+    ) -> Result<(ProcessId, Exit), Error> {
         let id = {
             let mut table = self.table.lock().expect("process table");
             table.0 += 1;
@@ -71,7 +107,7 @@ impl Processes {
         let err = out
             .try_clone()
             .map_err(io(format!("opening {}", log.display())))?;
-        let child = Command::new(&wrapped.program)
+        let mut child = Command::new(&wrapped.program)
             .args(&wrapped.args)
             .env_clear()
             .envs(env.iter().map(|(k, v)| (k, v)))
@@ -84,28 +120,49 @@ impl Processes {
             .kill_on_drop(true)
             .spawn()
             .map_err(io(format!("starting {}", asked.program.display())))?;
+        let pid = child.id();
+        let (ended, rx) = watch::channel(None);
+        let exit = Exit(rx);
+        let (exposed, exposure) = exposure.unzip();
+        let table = Arc::clone(&self.table);
+        tokio::spawn(async move {
+            let code = child.wait().await.ok().and_then(|s| s.code());
+            // The listener closes as the process ends, not when someone next looks.
+            if let Some(r) = table.lock().expect("process table").1.get_mut(&id) {
+                r._exposure = None;
+                r.info.exposed = None;
+            }
+            let _ = ended.send(Some(code));
+        });
         let info = ProcessInfo {
             id,
             command: asked,
             log,
             running: true,
+            exposed,
+        };
+        let running = Running {
+            info,
+            pid,
+            exit: exit.clone(),
+            _exposure: exposure,
         };
         self.table
             .lock()
             .expect("process table")
             .1
-            .insert(id, Running { info, child });
-        Ok(id)
+            .insert(id, running);
+        Ok((id, exit))
     }
 
     pub(crate) fn list(&self) -> Vec<ProcessInfo> {
-        let mut table = self.table.lock().expect("process table");
+        let table = self.table.lock().expect("process table");
         table
             .1
-            .values_mut()
-            .map(|r| {
-                r.info.running = matches!(r.child.try_wait(), Ok(None));
-                r.info.clone()
+            .values()
+            .map(|r| ProcessInfo {
+                running: !r.exit.ended(),
+                ..r.info.clone()
             })
             .collect()
     }
@@ -118,7 +175,7 @@ impl Processes {
             .1
             .remove(&id)
             .ok_or(Error::NoProcess(id))?;
-        end(running.child).await;
+        end(running).await;
         Ok(())
     }
 
@@ -127,16 +184,15 @@ impl Processes {
             .into_values()
             .collect();
         for r in all {
-            group(&r.child, Signal::SIGKILL);
-            let mut child = r.child;
-            let _ = child.wait().await;
+            group(&r, Signal::SIGKILL);
+            r.exit.wait().await;
         }
     }
 
     pub(crate) fn kill_all(&self) {
         if let Ok(table) = self.table.lock() {
             for r in table.1.values() {
-                group(&r.child, Signal::SIGKILL);
+                group(r, Signal::SIGKILL);
             }
         }
     }
@@ -145,16 +201,23 @@ impl Processes {
 /// SIGTERM, a grace period, then SIGKILL, to the process's whole group on the host. Inside, the
 /// runner ends everything the process started: bubblewrap's process namespace dies with it, and
 /// a container's runner is told to stop its own.
-async fn end(mut child: Child) {
-    group(&child, Signal::SIGTERM);
-    if tokio::time::timeout(GRACE, child.wait()).await.is_err() {
-        group(&child, Signal::SIGKILL);
-        let _ = child.wait().await;
+async fn end(r: Running) {
+    group(&r, Signal::SIGTERM);
+    if tokio::time::timeout(GRACE, r.exit.clone().wait())
+        .await
+        .is_err()
+    {
+        group(&r, Signal::SIGKILL);
+        r.exit.wait().await;
     }
 }
 
-fn group(child: &Child, signal: Signal) {
-    if let Some(pid) = child.id().and_then(|p| i32::try_from(p).ok()) {
+fn group(r: &Running, signal: Signal) {
+    // Once reaped, its id may belong to someone else.
+    if r.exit.ended() {
+        return;
+    }
+    if let Some(pid) = r.pid.and_then(|p| i32::try_from(p).ok()) {
         let _ = killpg(Pid::from_raw(pid), signal);
     }
 }

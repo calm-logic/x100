@@ -2,13 +2,21 @@
 //! set up, each spec as a file for people to read, and a process started or stopped in an
 //! agent's sandbox.
 
+use std::sync::Arc;
+
 use x100_core::event::ProjectEvent;
+use x100_core::id::AgentId;
+use x100_core::party::Actor;
+use x100_core::process::{ProcessEnd, ProcessName};
 use x100_core::spec::SpecKind;
+use x100_sandbox::{Exit, ProcessId};
 use x100_store::Git;
 
 use x100_vault::Requester;
 
+use crate::ctx::ProjectCtx;
 use crate::sandbox::Sandboxes;
+use crate::store::blocking;
 use crate::tools::{NewCodeDir, ProcessPlan};
 
 /// Makes a project's code directory under the projects root, named by its slug, or by the slug and
@@ -54,30 +62,113 @@ pub(crate) fn write_spec_file(git: &Git, kind: SpecKind, body: &str) {
     }
 }
 
+/// What starting or stopping a process adds to the call: its reply, and the events that follow
+/// the plan's own.
+pub(crate) struct Carried {
+    pub reply: Option<String>,
+    pub events: Vec<ProjectEvent>,
+}
+
 /// Starts or stops a process in the agent's sandbox. Blocks: it runs on a blocking thread with the
-/// runtime's handle at hand. A start answers with where the process's output goes.
+/// runtime's handle at hand. A start answers with where the process's output goes, and for a port
+/// opened on the builder's machine, its address, which becomes the project's preview.
 pub(crate) fn carry_out_process(
-    sandboxes: Option<&Sandboxes>,
+    ctx: &Arc<ProjectCtx>,
+    sandboxes: Option<&Arc<Sandboxes>>,
     requester: Requester,
     process: &ProcessPlan,
-) -> Result<Option<String>, String> {
+) -> Result<Carried, String> {
     let sandboxes = sandboxes.ok_or("this daemon runs no sandboxes")?;
     let runtime = tokio::runtime::Handle::current();
+    let agent = requester.agent;
     match process {
-        ProcessPlan::Start { name, command } => {
-            let log = runtime.block_on(sandboxes.start_process(requester, name, command))?;
-            Ok(Some(
-                serde_json::json!({
-                    "process": name,
-                    "running": true,
-                    "output": log.display().to_string(),
-                })
-                .to_string(),
-            ))
+        ProcessPlan::Start {
+            name,
+            command,
+            port,
+        } => {
+            let started =
+                runtime.block_on(sandboxes.start_process(requester, name, command, *port))?;
+            runtime.spawn(record_exit(
+                Arc::clone(ctx),
+                Arc::clone(sandboxes),
+                agent,
+                name.clone(),
+                started.id,
+                started.exit,
+            ));
+            let mut reply = serde_json::json!({
+                "process": name,
+                "running": true,
+                "output": started.log.display().to_string(),
+            });
+            let mut events = Vec::new();
+            if let Some(exposed) = started.exposed {
+                let url = exposed.url();
+                reply["address"] = url.clone().into();
+                reply["note"] = format!(
+                    "The builder reaches port {} of your sandbox at {url}, which is now the \
+                     project's preview, until this process ends. Give them that address: \
+                     localhost in your sandbox is not reachable from their machine.",
+                    exposed.port
+                )
+                .into();
+                events.push(ProjectEvent::PortExposed {
+                    agent,
+                    name: name.clone(),
+                    exposed,
+                });
+                events.push(ProjectEvent::PreviewSet { url });
+            }
+            Ok(Carried {
+                reply: Some(reply.to_string()),
+                events,
+            })
         }
         ProcessPlan::Stop { name } => {
-            runtime.block_on(sandboxes.stop_process(requester.agent, name))?;
-            Ok(None)
+            runtime.block_on(sandboxes.stop_process(agent, name))?;
+            Ok(Carried {
+                reply: None,
+                events: Vec::new(),
+            })
         }
+    }
+}
+
+/// Records a process that ended by itself, which also closed its port. One that was stopped, or
+/// went with its sandbox, is recorded by what ended it. The writer's lock orders this after the
+/// start's own events, which the call appends while it holds the lock.
+async fn record_exit(
+    ctx: Arc<ProjectCtx>,
+    sandboxes: Arc<Sandboxes>,
+    agent: AgentId,
+    name: ProcessName,
+    id: ProcessId,
+    exit: Exit,
+) {
+    let code = exit.wait().await;
+    if !sandboxes.exited(agent, &name, id).await {
+        return;
+    }
+    let recorded = blocking(move || {
+        ctx.commit(|state, _| {
+            // A start whose call failed after the process began was never recorded.
+            let started = state
+                .agent(agent)
+                .is_some_and(|a| a.processes.contains_key(&name));
+            let end = ProcessEnd::Exited { code };
+            let events = match started {
+                true => vec![(
+                    Actor::Daemon,
+                    ProjectEvent::ProcessStopped { agent, name, end },
+                )],
+                false => Vec::new(),
+            };
+            (events, ())
+        })
+    })
+    .await;
+    if let Err(e) = recorded {
+        eprintln!("x100: a process's end is not in the log: {e}");
     }
 }

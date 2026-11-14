@@ -314,6 +314,18 @@ In the order they were accepted.
   - A daemon that stops between letting a routine request out and the proxy's report leaves no record of it.
     Accepted in the design text, not tested.
   - Not run: a real daemon serving a real package install on the new build.
+- **A server an agent starts can be opened by the builder, 2026-11-14.** The owner's request of that day,
+  relayed through a subagent, after a CEO reported a server on its sandbox's own localhost. `start_process`
+  takes a port; the daemon listens on 127.0.0.1 and dials into the sandbox through the tunnel, on bubblewrap and
+  in a container; the address becomes the project's preview and goes when the process ends. The orchestrator's
+  run, with `X100_REQUIRE_SANDBOX=1`: 695 passed, 0 failed, 15 ignored, nothing skipped, clippy and fmt clean.
+  - By the subagent, not repeated by the orchestrator: Windows' own `curl.exe` fetched an exposed server at
+    `127.0.0.1` and `localhost` on both backends. This machine's WSL networking mode is mirrored; NAT mode was
+    not tried.
+  - A driver's end does not close the port, since processes outlive drivers. A daemon restart ends the sandbox,
+    so the address is cleared and not opened again.
+  - Not checked: a real agent using it, macOS, and which browser the app's link opens under WSLg. A project of
+    static files with no server has no preview address.
 
 The marketing site at `https://x100.dev` is deployed by hand through Homebox, not through x100.
 

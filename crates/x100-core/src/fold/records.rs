@@ -19,7 +19,7 @@ use crate::memory::{NoteName, SkillRef, SkillVersion};
 use crate::message::Message;
 use crate::money::{Money, Usage};
 use crate::party::Actor;
-use crate::process::ProcessName;
+use crate::process::{Exposed, ProcessName};
 use crate::spec::SpecRevision;
 use crate::task::{Progress, Report, Task, TaskState};
 use crate::time::Timestamp;
@@ -73,6 +73,8 @@ pub struct AgentRecord {
 pub struct RunningProcess {
     pub command: String,
     pub started: Timestamp,
+    /// Its port reachable on the builder's machine, if it was started for that.
+    pub exposed: Option<Exposed>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

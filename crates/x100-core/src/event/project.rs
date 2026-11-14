@@ -16,7 +16,7 @@ use crate::ledger::{BudgetReached, Charge};
 use crate::memory::{NoteName, SkillRef, SkillVersion};
 use crate::message::Message;
 use crate::party::Party;
-use crate::process::{Process, ProcessEnd, ProcessName};
+use crate::process::{Exposed, Process, ProcessEnd, ProcessName};
 use crate::project::{Identity, SettingChange, Settings};
 use crate::spec::SpecRevision;
 use crate::task::{Opening, Task, TaskEvent};
@@ -69,6 +69,16 @@ pub enum ProjectEvent {
     },
     /// The daemon started a process in the agent's sandbox, from `start_process`.
     ProcessStarted(Process),
+    /// The process's port is reachable on the builder's machine, from `start_process` with a
+    /// port. Recorded after the process's start. It ends with the process's [`ProcessStopped`],
+    /// which also clears the project's preview if it is this address.
+    ///
+    /// [`ProcessStopped`]: ProjectEvent::ProcessStopped
+    PortExposed {
+        agent: AgentId,
+        name: ProcessName,
+        exposed: Exposed,
+    },
     ProcessStopped {
         agent: AgentId,
         name: ProcessName,

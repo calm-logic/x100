@@ -222,6 +222,11 @@ impl ProjectState {
             P::DriverStarted(d) => self.driver_started(s, d, ch),
             P::Driver { driver, event } => self.driver_event(s.at, *driver, event, ch),
             P::ProcessStarted(p) => self.process_started(s, p, ch),
+            P::PortExposed {
+                agent,
+                name,
+                exposed,
+            } => self.port_exposed(*agent, name, *exposed, ch),
             P::ProcessStopped { agent, name, .. } => self.process_stopped(agent, name, ch),
             P::Checkpointed { agent, .. } | P::BranchRefreshed { agent, .. } => {
                 self.agent_mut(*agent).map(|_| ())

@@ -189,6 +189,17 @@ fn text(event: &ProjectEvent, n: &Names) -> String {
             n.agent(p.agent),
             p.command
         ),
+        P::PortExposed {
+            agent,
+            name,
+            exposed,
+        } => format!(
+            "Opened {}'s process {} to this machine: its port {} is at {}",
+            n.agent(*agent),
+            name.0,
+            exposed.port,
+            exposed.url()
+        ),
         P::ProcessStopped { agent, name, end } => format!(
             "{}'s process {} {}",
             n.agent(*agent),

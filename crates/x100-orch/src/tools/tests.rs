@@ -549,6 +549,7 @@ fn a_process_is_started_once_by_name_and_stopped_only_while_it_runs() {
     let start = |name: &str| ToolCall::StartProcess {
         name: ProcessName(name.into()),
         command: "npm run dev".into(),
+        port: Some(5173),
     };
     let stop = ToolCall::StopProcess {
         name: ProcessName("web".into()),
@@ -562,8 +563,15 @@ fn a_process_is_started_once_by_name_and_stopped_only_while_it_runs() {
     let empty = ToolCall::StartProcess {
         name: ProcessName("web".into()),
         command: "  ".into(),
+        port: None,
     };
     assert!(s.refused(s.f.frontend, &empty).contains("empty"));
+    let no_port = ToolCall::StartProcess {
+        name: ProcessName("web".into()),
+        command: "npm run dev".into(),
+        port: Some(0),
+    };
+    assert!(s.refused(s.f.frontend, &no_port).contains("1 to 65535"));
     assert!(s.refused(s.f.frontend, &stop).contains("no process"));
     let plan = s.call(s.f.frontend, &start("web")).unwrap();
     assert_eq!(
@@ -571,6 +579,7 @@ fn a_process_is_started_once_by_name_and_stopped_only_while_it_runs() {
         Some(super::ProcessPlan::Start {
             name: ProcessName("web".into()),
             command: "npm run dev".into(),
+            port: Some(5173),
         })
     );
     let running = Scene {

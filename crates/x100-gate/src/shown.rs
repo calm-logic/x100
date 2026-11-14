@@ -196,9 +196,17 @@ fn describe(state: &ProjectState, call: &ToolCall) -> String {
         T::AddFile { name, .. } => format!("Add the file {}", shorten(name, 120)),
         T::SetPreview { url } => format!("Point the preview at {}", shorten(url, 200)),
         T::LoadSkill { skill } => format!("Load the skill {}", skill.name.0),
-        T::StartProcess { name, command } => {
+        T::StartProcess {
+            name,
+            command,
+            port,
+        } => {
+            let reach = match port {
+                Some(port) => format!(", and open its port {port} to this machine only"),
+                None => String::new(),
+            };
             format!(
-                "Start `{}` in its sandbox as {}",
+                "Start `{}` in its sandbox as {}{reach}",
                 shorten(command, 300),
                 name.0
             )

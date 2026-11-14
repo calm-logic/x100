@@ -208,7 +208,10 @@ Each item is tagged:
 
 ### Preview
 
-- **v1** A link that opens the current development build in the builder's own browser.
+- **v1** A link that opens the current development build in the builder's own browser. An agent that starts a
+  server for the builder makes it reachable on the builder's machine, at an address on 127.0.0.1 that nothing
+  beyond the machine can reach; the link opens that address, and goes when the server stops. Static projects
+  with no server are not covered yet.
 - **later** A view of the running app the project is building, with two selectors: which app (a project may
   hold several, for example a website and a dashboard) and which version (In development, Staging,
   Production). Versions not deployed yet are disabled.

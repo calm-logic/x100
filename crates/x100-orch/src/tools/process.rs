@@ -1,6 +1,7 @@
 //! `start_process` and `stop_process`: a long-running command owned by the agent's sandbox, so it
-//! outlives the driver that started it. The decision is here; the desk starts or stops the process
-//! itself before the events are appended.
+//! outlives the driver that started it, and with a port, reachable from the builder's machine for
+//! as long as it runs. The decision is here; the desk starts or stops the process itself before
+//! the events are appended, and records where the port was opened.
 
 use x100_core::event::ProjectEvent;
 use x100_core::party::Actor;
@@ -11,14 +12,26 @@ use super::{At, Plan, Refusal};
 /// What the desk does in the agent's sandbox for a call that passed.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum ProcessPlan {
-    Start { name: ProcessName, command: String },
-    Stop { name: ProcessName },
+    Start {
+        name: ProcessName,
+        command: String,
+        /// The port inside the sandbox to open on the builder's machine.
+        port: Option<u16>,
+    },
+    Stop {
+        name: ProcessName,
+    },
 }
 
 /// The longest name, which names the file its output goes to.
 const NAME_MAX: usize = 64;
 
-pub(crate) fn start(at: &At, name: &ProcessName, command: &str) -> Result<Plan, Refusal> {
+pub(crate) fn start(
+    at: &At,
+    name: &ProcessName,
+    command: &str,
+    port: Option<u16>,
+) -> Result<Plan, Refusal> {
     let ok = !name.0.is_empty()
         && name.0.len() <= NAME_MAX
         && !name.0.starts_with('.')
@@ -34,6 +47,9 @@ pub(crate) fn start(at: &At, name: &ProcessName, command: &str) -> Result<Plan, 
     }
     if command.trim().is_empty() {
         return Err("the command is empty".into());
+    }
+    if port == Some(0) {
+        return Err("`port` is the port your server listens on in your sandbox, 1 to 65535".into());
     }
     if at.me.processes.contains_key(name) {
         return Err(format!(
@@ -51,6 +67,7 @@ pub(crate) fn start(at: &At, name: &ProcessName, command: &str) -> Result<Plan, 
         process: Some(ProcessPlan::Start {
             name: name.clone(),
             command: command.to_owned(),
+            port,
         }),
         ..Plan::default()
     })

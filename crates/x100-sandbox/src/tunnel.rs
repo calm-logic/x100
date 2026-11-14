@@ -9,9 +9,14 @@
 //! bubblewrap and with a container runtime on any platform, where a socket in a shared directory
 //! does not cross into a virtual machine.
 //!
-//! Frames are `stream: u32, kind: u8, length: u32, payload`, big-endian. There is no flow control
-//! per stream: data waits in memory until its socket takes it, so one slow reader never holds up
-//! the others, at the cost of memory if a reader stops reading.
+//! The other way, the host end can ask the helper to connect to a port on the sandbox's own
+//! loopback ([`Host::dial`]), which is how a server an agent runs is reached from the builder's
+//! machine. Only the host can ask: nothing inside can open a connection out this way.
+//!
+//! Frames are `stream: u32, kind: u8, length: u32, payload`, big-endian. A stream the inside
+//! opens is numbered from 1 and one the host opens has the top bit set, so the two never meet.
+//! There is no flow control per stream: data waits in memory until its socket takes it, so one
+//! slow reader never holds up the others, at the cost of memory if a reader stops reading.
 
 use std::collections::HashMap;
 use std::io;
@@ -30,6 +35,11 @@ const LISTENED: u8 = 3;
 const OPEN: u8 = 4;
 const DATA: u8 = 5;
 const EOF: u8 = 6;
+/// From the host: connect this stream to the port in the payload on the sandbox's loopback.
+const DIAL: u8 = 7;
+
+/// Set on the number of every stream the host opens.
+const HOST_OPENED: u32 = 1 << 31;
 
 /// No frame from either end is near this, so a larger length means the stream is corrupt.
 const MAX_FRAME: usize = 1 << 20;
@@ -133,6 +143,12 @@ impl Mux {
         }
     }
 
+    /// Ends a stream that found nothing to connect to: the other end sees its connection closed.
+    fn refuse(&self, stream: u32) {
+        self.send(Frame::new(stream, EOF, []));
+        self.streams.lock().expect("tunnel lock").remove(&stream);
+    }
+
     /// Carries `socket` both ways until each direction has ended.
     async fn pump(
         self,
@@ -192,11 +208,43 @@ pub async fn inside(
                 };
                 mux.send(Frame::new(frame.stream, LISTENED, answer));
             }
+            DIAL => {
+                // Registered before the next frame is read, so the data that follows it waits.
+                let inbox = mux.register(frame.stream);
+                let port = <[u8; 2]>::try_from(frame.payload.as_slice()).map(u16::from_be_bytes);
+                tokio::spawn(dial(mux.clone(), frame.stream, port.ok(), inbox));
+            }
             DATA | EOF => mux.deliver(frame),
             _ => {}
         }
     }
     Ok(())
+}
+
+/// Connects a stream the host opened to `port` on the sandbox's loopback. A server bound to
+/// `localhost` may be on either address family, so both are tried.
+async fn dial(
+    mux: Mux,
+    stream: u32,
+    port: Option<u16>,
+    inbox: mpsc::UnboundedReceiver<Option<Vec<u8>>>,
+) {
+    let mut socket = None;
+    if let Some(port) = port {
+        for ip in [
+            std::net::IpAddr::from(std::net::Ipv4Addr::LOCALHOST),
+            std::net::Ipv6Addr::LOCALHOST.into(),
+        ] {
+            if let Ok(s) = TcpStream::connect((ip, port)).await {
+                socket = Some(s);
+                break;
+            }
+        }
+    }
+    match socket {
+        Some(socket) => mux.pump(stream, socket, inbox).await,
+        None => mux.refuse(stream),
+    }
 }
 
 async fn listen(payload: &[u8]) -> io::Result<TcpListener> {
@@ -227,6 +275,7 @@ pub(crate) struct Host {
     routes: Arc<Mutex<HashMap<u16, SocketAddr>>>,
     answers: Arc<Mutex<HashMap<u32, oneshot::Sender<String>>>>,
     next_request: std::sync::atomic::AtomicU32,
+    next_dial: std::sync::atomic::AtomicU32,
     tasks: Vec<JoinHandle<()>>,
 }
 
@@ -281,6 +330,7 @@ impl Host {
             routes,
             answers,
             next_request: std::sync::atomic::AtomicU32::new(1),
+            next_dial: std::sync::atomic::AtomicU32::new(0),
             tasks: vec![reader, writer],
         };
         match tokio::time::timeout(wait, ready).await {
@@ -329,6 +379,20 @@ impl Host {
     }
 }
 
+impl Host {
+    /// Carries `socket`, a connection made on the host, to `port` on the sandbox's own loopback,
+    /// until both directions have ended. If nothing listens there the socket is closed.
+    pub(crate) async fn dial(&self, port: u16, socket: TcpStream) {
+        let n = self
+            .next_dial
+            .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let stream = HOST_OPENED | (n & !HOST_OPENED);
+        let inbox = self.mux.register(stream);
+        self.mux.send(Frame::new(stream, DIAL, port.to_be_bytes()));
+        self.mux.clone().pump(stream, socket, inbox).await;
+    }
+}
+
 fn open(mux: &Mux, routes: &Mutex<HashMap<u16, SocketAddr>>, frame: Frame) {
     let stream = frame.stream;
     let inbox = mux.register(stream);
@@ -344,11 +408,7 @@ fn open(mux: &Mux, routes: &Mutex<HashMap<u16, SocketAddr>>, frame: Frame) {
         };
         match socket {
             Some(socket) => mux.pump(stream, socket, inbox).await,
-            None => {
-                // Refused: the inside sees its connection closed.
-                mux.send(Frame::new(stream, EOF, []));
-                mux.streams.lock().expect("tunnel lock").remove(&stream);
-            }
+            None => mux.refuse(stream),
         }
     });
 }

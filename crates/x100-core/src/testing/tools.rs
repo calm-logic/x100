@@ -105,6 +105,7 @@ impl LogBuilder {
                 ToolCall::StartProcess {
                     name: name.clone(),
                     command: command.into(),
+                    port: None,
                 },
                 ProjectEvent::ProcessStarted(Process {
                     agent,

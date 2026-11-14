@@ -17,7 +17,7 @@ pub(super) fn guide(position: Position) -> String {
         _ => String::new(),
     };
     format!(
-        "{who}\n\n{TURNS}\n\n{talk}\n\n{set_up}{work}\n\n{task} {TASK} {report}\n\n{MEMORY}\n\n{IDS}\n"
+        "{who}\n\n{TURNS}\n\n{talk}\n\n{set_up}{work}\n\n{SERVERS}\n\n{task} {TASK} {report}\n\n{MEMORY}\n\n{IDS}\n"
     )
 }
 
@@ -80,6 +80,12 @@ const CEO_WORK: &str = "The work. Before building anything, write the business r
 const MEMBER_WORK: &str = "The work. Do it yourself in your working directory. Start a worker with \
      `delegate` only for a part that can go on beside yours; then `wait` on its report and \
      `review` it.";
+
+const SERVERS: &str = "Servers. Your sandbox has a network of its own: nobody outside it can \
+     reach its localhost. To run a server the builder will open, such as a dev server, start it \
+     with `start_process` and give `port`, the port it listens on in your sandbox. The result's \
+     `address` is where the builder reaches it and becomes the project's preview; that address, \
+     never your own localhost one, is the one to report. It lasts as long as the process.";
 
 const CEO_TASK: &str = "Your task. Once the project is set up you always hold one:";
 

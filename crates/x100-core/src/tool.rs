@@ -91,9 +91,12 @@ pub enum ToolCall {
         skill: SkillRef,
     },
     /// Run a command in the agent's sandbox, owned by the sandbox so it outlives the driver.
+    /// With `port`, the port its server listens on inside the sandbox, that port is made
+    /// reachable on the builder's machine for as long as the process runs.
     StartProcess {
         name: ProcessName,
         command: String,
+        port: Option<u16>,
     },
     StopProcess {
         name: ProcessName,

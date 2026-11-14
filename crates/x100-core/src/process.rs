@@ -4,6 +4,8 @@
 //! outlive a driver is started by the daemon through `start_process`. It belongs to the sandbox, not
 //! to a driver, and keeps running through a handoff.
 
+use std::net::SocketAddr;
+
 use serde::{Deserialize, Serialize};
 
 use crate::id::AgentId;
@@ -20,6 +22,29 @@ pub struct Process {
     pub agent: AgentId,
     pub name: ProcessName,
     pub command: String,
+}
+
+/// A port a process serves inside its sandbox, made reachable on the builder's machine. It lasts
+/// as long as the process: whatever ends the process closes it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct Exposed {
+    /// The port the process listens on inside the sandbox.
+    pub port: u16,
+    /// Where the builder reaches it: a port of the host's loopback, never any other address.
+    pub address: SocketAddr,
+}
+
+impl Exposed {
+    pub fn url(&self) -> String {
+        format!("http://{}", self.address)
+    }
+
+    /// Whether `url` is this address or a page under it.
+    pub fn serves(&self, url: &str) -> bool {
+        let own = self.url();
+        url.strip_prefix(&own)
+            .is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
+    }
 }
 
 /// Why a process stopped.

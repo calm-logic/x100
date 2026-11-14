@@ -2,7 +2,7 @@
 
 mod common;
 
-use std::net::{SocketAddr, UdpSocket};
+use std::net::{IpAddr, Ipv4Addr, SocketAddr, UdpSocket};
 use std::time::Duration;
 
 use common::*;
@@ -26,6 +26,7 @@ on_both!(
     terminal_reaches_inside,
     host_reaches_a_socket_inside,
     a_path_under_tmp_leaves_nothing_behind,
+    a_served_port_is_reachable_on_the_hosts_loopback_only,
 );
 
 /// Deleting the home, writing outside the worktree and connecting out all fail or touch only
@@ -176,14 +177,16 @@ async fn next_driver_finds_files_and_server(backend: &dyn Backend) {
         .start_process(
             sh("exec node -e \"require('http').createServer((q,s)=>s.end('still serving')).listen(18080,'127.0.0.1')\""),
             env.clone(),
+            None,
         )
         .await
-        .unwrap();
+        .unwrap()
+        .id;
     assert!(
         sandbox
             .processes()
             .iter()
-            .any(|p| p.id == server && p.running)
+            .any(|p| p.id == server && p.running && p.exposed.is_none())
     );
 
     let fetch = "for i in $(seq 100); do curl -s http://127.0.0.1:18080/ && exit 0; sleep 0.1; done; exit 1";
@@ -240,7 +243,7 @@ async fn destroy_ends_everything(backend: &dyn Backend) {
         format!("setsid sh -c '(while :; do echo x >> {file}; sleep 0.05; done) &'; sleep 1000")
     };
     sandbox
-        .start_process(sh(&double_fork("owned")), base_env(&sandbox))
+        .start_process(sh(&double_fork("owned")), base_env(&sandbox), None)
         .await
         .unwrap();
     let _driver = spawn(&sandbox, &double_fork("driven"), &base_env(&sandbox));
@@ -459,7 +462,7 @@ async fn host_reaches_a_socket_inside(backend: &dyn Backend) {
         "exec node -e \"require('net').createServer(s=>s.end('from inside')).listen('{}')\"",
         socket.display()
     );
-    sandbox.start_process(sh(&serve), env).await.unwrap();
+    sandbox.start_process(sh(&serve), env, None).await.unwrap();
     let mut said = String::new();
     for _ in 0..100 {
         if let Ok(mut s) = tokio::net::UnixStream::connect(&socket).await {
@@ -493,4 +496,161 @@ async fn a_path_under_tmp_leaves_nothing_behind(backend: &dyn Backend) {
     let kept = base.path().to_owned();
     base.close()
         .unwrap_or_else(|e| panic!("{} is left behind: {e}", kept.display()));
+}
+
+/// A port a process serves inside, when its start asks for it, answers on a free port of the
+/// host's loopback and on no other address. Two sandboxes serving the same port inside get
+/// different ports on the host. The listener closes when the process is stopped, when it exits
+/// by itself, and when its sandbox is destroyed.
+async fn a_served_port_is_reachable_on_the_hosts_loopback_only(backend: &dyn Backend) {
+    let base = scratch();
+    let (a, a_env) = node_sandbox(backend, base.path(), "expose-a").await;
+    let (b, b_env) = node_sandbox(backend, base.path(), "expose-b").await;
+    let first = a
+        .start_process(sh(&serve_on_18080("from a")), a_env.clone(), Some(18080))
+        .await
+        .unwrap();
+    let second = b
+        .start_process(sh(&serve_on_18080("from b")), b_env, Some(18080))
+        .await
+        .unwrap();
+    let (at_a, at_b) = (first.exposed.unwrap(), second.exposed.unwrap());
+    assert_eq!(fetch(at_a, "/").await, "from a");
+    assert_eq!(fetch(at_b, "/").await, "from b");
+    assert_ne!(at_a.port(), at_b.port());
+
+    for at in [at_a, at_b] {
+        assert_eq!(at.ip(), IpAddr::from(Ipv4Addr::LOCALHOST));
+        #[cfg(target_os = "linux")]
+        assert_eq!(
+            listening_on(at.port()),
+            ["127.0.0.1"],
+            "the only socket listening on {} is on the loopback",
+            at.port()
+        );
+        let udp = UdpSocket::bind("0.0.0.0:0").unwrap();
+        udp.connect("1.1.1.1:80").unwrap();
+        let host_ip = udp.local_addr().unwrap().ip();
+        assert!(
+            tokio::net::TcpStream::connect((host_ip, at.port()))
+                .await
+                .is_err(),
+            "{host_ip}:{} answered",
+            at.port()
+        );
+    }
+    let listed = a.processes();
+    assert_eq!(listed[0].exposed, Some(at_a));
+
+    // Stopped.
+    a.stop_process(first.id).await.unwrap();
+    closed(at_a).await;
+    // Exited by itself: the server ends after answering `/quit`.
+    assert_eq!(fetch(at_b, "/quit").await, "from b");
+    assert_eq!(second.exit.wait().await, Some(3));
+    closed(at_b).await;
+    let listed = b.processes();
+    assert!(
+        !listed[0].running && listed[0].exposed.is_none(),
+        "{listed:?}"
+    );
+    // With its sandbox.
+    let third = a
+        .start_process(sh(&serve_on_18080("again")), a_env, Some(18080))
+        .await
+        .unwrap();
+    let at = third.exposed.unwrap();
+    assert_eq!(fetch(at, "/").await, "again");
+    a.destroy().await.unwrap();
+    closed(at).await;
+    b.destroy().await.unwrap();
+}
+
+async fn node_sandbox(
+    backend: &dyn Backend,
+    base: &std::path::Path,
+    test: &str,
+) -> (x100_sandbox::Sandbox, Vec<(String, String)>) {
+    let Some(node) = program_paths("node") else {
+        panic!("node is not installed on this machine");
+    };
+    let node_bin = node[0].join("bin");
+    let work = dir(base.join(test));
+    let mut spec = spec(test, base, &work);
+    spec.programs = node;
+    let sandbox = backend.create(spec).await.unwrap();
+    let mut env = base_env(&sandbox);
+    env[0].1 = format!("{}:/usr/bin:/bin", node_bin.display());
+    (sandbox, env)
+}
+
+/// A server on the sandbox's port 18080 that answers `body`, and exits with code 3 once it has
+/// answered `/quit`.
+fn serve_on_18080(body: &str) -> String {
+    format!(
+        "exec node -e \"require('http').createServer((q,s)=>s.end('{body}',q.url==='/quit'?()=>process.exit(3):undefined)).listen(18080,'127.0.0.1')\""
+    )
+}
+
+/// The body of `path` at `at`, once the server behind it answers.
+async fn fetch(at: SocketAddr, path: &str) -> String {
+    for _ in 0..100 {
+        if let Some(body) = get(at, path).await {
+            return body;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    panic!("nothing answered at {at}{path}");
+}
+
+async fn get(at: SocketAddr, path: &str) -> Option<String> {
+    let mut s = tokio::net::TcpStream::connect(at).await.ok()?;
+    s.write_all(format!("GET {path} HTTP/1.0\r\nHost: x\r\n\r\n").as_bytes())
+        .await
+        .ok()?;
+    let mut answer = String::new();
+    s.read_to_string(&mut answer).await.ok()?;
+    answer
+        .split_once("\r\n\r\n")
+        .map(|(_, body)| body.to_owned())
+}
+
+/// Waits until nothing takes connections at `at`.
+async fn closed(at: SocketAddr) {
+    for _ in 0..100 {
+        if tokio::net::TcpStream::connect(at).await.is_err() {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    panic!("{at} still takes connections");
+}
+
+/// The local addresses of every socket in the host's network that listens on `port`.
+#[cfg(target_os = "linux")]
+fn listening_on(port: u16) -> Vec<String> {
+    const LISTEN: &str = "0A";
+    let mut found = Vec::new();
+    for table in ["/proc/net/tcp", "/proc/net/tcp6"] {
+        let text = std::fs::read_to_string(table).unwrap_or_default();
+        for line in text.lines().skip(1) {
+            let fields: Vec<&str> = line.split_whitespace().collect();
+            let (Some(local), Some(state)) = (fields.get(1), fields.get(3)) else {
+                continue;
+            };
+            let Some((ip, p)) = local.split_once(':') else {
+                continue;
+            };
+            if *state != LISTEN || u16::from_str_radix(p, 16) != Ok(port) {
+                continue;
+            }
+            // The table prints an IPv4 address as the word its bytes make in the host's order;
+            // anything on IPv6 is kept as written, which no expected address equals.
+            found.push(match u32::from_str_radix(ip, 16) {
+                Ok(word) if ip.len() == 8 => Ipv4Addr::from(word.to_ne_bytes()).to_string(),
+                _ => ip.to_owned(),
+            });
+        }
+    }
+    found
 }

@@ -172,6 +172,7 @@ pub(super) fn execute(
         }
     }
     let mut reply_override = None;
+    let mut carried_events = Vec::new();
     if let Some(process) = &plan.process {
         let requester = Requester {
             project: ctx.id,
@@ -179,12 +180,14 @@ pub(super) fn execute(
             driver,
             purpose: Purpose::Work,
         };
-        match crate::workdir::carry_out_process(using.sandboxes.as_deref(), requester, process) {
-            Ok(reply) => reply_override = reply,
+        match crate::workdir::carry_out_process(ctx, using.sandboxes.as_ref(), requester, process) {
+            Ok(carried) => {
+                reply_override = carried.reply;
+                carried_events = carried.events;
+            }
             Err(e) => return fail(head, e),
         }
     }
-    let mut memory_events = Vec::new();
     if let Some(memory) = &plan.memory {
         let Some(code_dir) = w.read(|s| s.project().and_then(|p| p.code_dir.clone())) else {
             return fail(
@@ -195,7 +198,7 @@ pub(super) fn execute(
         match crate::recall::run(&ctx.store, &code_dir, agent, memory, clock.now()) {
             Ok(done) => {
                 reply_override = Some(done.reply);
-                memory_events = done.events;
+                carried_events = done.events;
             }
             Err(e) => return fail(head, e),
         }
@@ -246,7 +249,7 @@ pub(super) fn execute(
     }
     let mut events = plan.events;
     events.extend(
-        memory_events
+        carried_events
             .into_iter()
             .map(|e| (x100_core::party::Actor::Agent(agent), e)),
     );

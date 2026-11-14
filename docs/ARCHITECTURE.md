@@ -551,7 +551,7 @@ acts on one of the [API resources](#api-resources):
 | `/jobs/` | `schedule`, `cancel_job` | |
 | `/specs/` | `write_spec` | |
 | `/files/` | `add_file` | |
-| An agent's sandbox | `start_process`, `stop_process` | |
+| An agent's sandbox | `start_process` (with `port`, reachable from the builder's machine), `stop_process` | |
 | `/memories/` | `remember` | `read_memories` (reflection) |
 | `/skills/` | `load_skill` | |
 | `/agents/` | | `form_team`, `set_effort`, `set_budget` |
@@ -622,9 +622,40 @@ the daemon's `start_process` tool, which runs it in the sandbox outside any driv
 **proposed** A sandbox has no network of its own. Sandboxes reach the outside only through the vault's proxy,
 which is what makes the next section true, and a harness's own traffic to its provider takes the same route. The
 backend maps endpoints into the sandbox: the daemon's tool address, and for each driver its own route on the
-vault's proxy. Neither harness takes a Unix socket for either, so under bubblewrap a forwarder inside the sandbox
-listens on loopback, and containers use a host port. A route carries the driver's token, relays the hosts a
-terminal program's login needs untouched, intercepts every other host, and refuses the host machine's loopback.
+vault's proxy. Neither harness takes a Unix socket for either, so on both backends the helper that anchors the
+sandbox listens inside at each endpoint's own loopback address and carries every connection over its standard
+input and output to the daemon, which connects it on the host. A container runs with no network at all. A route
+carries the driver's token, relays the hosts a terminal program's login needs untouched, intercepts every other
+host, and refuses the host machine's loopback.
+
+**decided (owner, 2026-11-14)** An agent can make a server it runs reachable by the builder on the builder's
+machine. The tunnel then carries connections the other way too, for declared ports only, and only on the host's
+loopback.
+
+**proposed** How:
+
+- **The call.** `start_process` takes an optional `port`, the port the server listens on inside the sandbox. A
+  port belongs to a process rather than to a tool of its own, so that whatever ends the process closes the port,
+  and a port no process serves cannot be opened.
+- **The mechanism.** The daemon listens on a free port of 127.0.0.1, never another address, and for each
+  connection asks the helper over the tunnel to connect to that port on the sandbox's own loopback, IPv4 first,
+  then IPv6. Only the daemon can ask. It is the same on both backends, since both use the tunnel: a container
+  with no network cannot publish a port, and a running container's published ports cannot change. Two sandboxes
+  serving the same port get different ports on the host.
+- **Lifetime.** The listener and its connections close when the process ends by itself, is stopped, or goes
+  with its sandbox. A driver's end does not close it: the process outlives drivers, and so does its port.
+  Sandboxes end with the daemon, so after a restart nothing is re-opened.
+- **The record.** `PortExposed` (the agent, the process, the port inside and the address on the host) follows
+  `ProcessStarted`, with `PreviewSet` to the address, so the Preview tab opens it. The process's
+  `ProcessStopped`, whatever ended it, ends the exposure, and the fold clears a preview at that address. A
+  process that exits by itself is recorded as `Exited` with its code. A daemon that was killed records its
+  processes as ended with their sandboxes when it starts again, which clears the preview the same way.
+- **The gate.** A start with a port is the row `tool.start_process.exposed`: low risk, since nothing beyond the
+  builder's machine can reach the address. A command row still outranks it. At "Every decision" it waits like
+  any other action, and nothing listens until it is approved.
+- **What the agent is told.** The reply carries `address`, and the guide, the tool's description and the start
+  pack's list of running processes say that this address, not the sandbox's own localhost, is the one to give
+  the builder.
 
 **proposed** Inside its sandbox a harness's own permission prompts and its own sandbox are off. A command runs
 without asking, because the sandbox is what contains it. The desk still gates x100's own tools and merges.
@@ -1034,10 +1065,11 @@ colour, both closed enums. It is recorded when the agent is created and changed 
 and scripted runs seed it. Every face in the app is drawn by one widget from the agent's look. Primary buttons
 and toggles are one glass widget each. The first run opens with a short shape morph into the message box.
 
-**proposed** Preview in v1 is a link that opens the builder's own browser. Showing a web app inside the window
-needs a browser engine, which x100 does not contain (see [Constraints](#constraints)). After v1 the choice is
-between embedding the operating system's own web view in a separate process for that tab only, and streaming
-screenshots from a headless browser.
+**proposed** Preview in v1 is a link that opens the builder's own browser, at the address an agent's server was
+made reachable at (see [Sandbox](#sandbox)). Showing a web app inside the window needs a browser engine, which
+x100 does not contain (see [Constraints](#constraints)). After v1 the choice is between embedding the operating
+system's own web view in a separate process for that tab only, and streaming screenshots from a headless
+browser.
 
 **proposed** The terminal interface is built with ratatui, on the same `x100-client` crate as the desktop app.
 Neither interface holds logic of its own beyond drawing and input.

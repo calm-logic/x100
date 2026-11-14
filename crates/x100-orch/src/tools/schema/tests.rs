@@ -283,10 +283,18 @@ fn samples(tool: Tool) -> Vec<ToolCall> {
                 skill: skill(SkillScope::Agent(agent(2))),
             },
         ],
-        Tool::StartProcess => vec![ToolCall::StartProcess {
-            name: ProcessName("dev".into()),
-            command: "npm run dev".into(),
-        }],
+        Tool::StartProcess => vec![
+            ToolCall::StartProcess {
+                name: ProcessName("dev".into()),
+                command: "npm run dev".into(),
+                port: Some(5173),
+            },
+            ToolCall::StartProcess {
+                name: ProcessName("worker".into()),
+                command: "npm run worker".into(),
+                port: None,
+            },
+        ],
         Tool::StopProcess => vec![ToolCall::StopProcess {
             name: ProcessName("dev".into()),
         }],
