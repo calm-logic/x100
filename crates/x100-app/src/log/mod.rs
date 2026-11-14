@@ -3,29 +3,30 @@
 //! It reads the project's log from the daemon a page at a time with `events.read`, newest first,
 //! and follows it by reading what came after the newest event it holds whenever the client's state
 //! says there is more. Lines are made once, as the events arrive, and only the rows in view are
-//! laid out, so a log of tens of thousands of events costs what a screenful does.
+//! laid out, so a log of tens of thousands of events costs what a screenful does. Runs of routine
+//! egress show as one line each, folded by `x100_client::loglines`, which the terminal shares.
 
 use x100_client::wording;
 
-use std::collections::{HashMap, VecDeque};
+use std::collections::HashMap;
 
 use gpui::{
     Context, Entity, ScrollStrategy, Subscription, UniformListScrollHandle, Window, div,
     prelude::*, px, uniform_list,
 };
 use x100_client::Change;
+use x100_client::loglines::{LogLines, Row};
 use x100_core::appearance::Appearance;
 use x100_core::event::{Envelope, ProjectEvent, Seq};
 use x100_core::fold::ProjectPart;
 use x100_core::id::{AgentId, FileId, ProjectId};
-use x100_core::party::Actor;
 
 pub use wording::{Line, Names, kind, line, request};
 
 use crate::face;
 use crate::notice::{self, Outcome};
 use crate::session::{Session, SessionEvent};
-use crate::{theme, words};
+use crate::theme;
 
 pub const ROW_HEIGHT: f32 = 36.;
 /// Events in the page read when the tab opens and when the list is scrolled near its end.
@@ -35,21 +36,10 @@ const CATCH_UP: u32 = 500;
 /// How close to the end of what is loaded the list may scroll before it reads an older page.
 const LOOK_AHEAD: usize = 40;
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct LogLine {
-    pub seq: Seq,
-    pub at: String,
-    /// The agent that acted, whose face the row shows. The builder and x100 have none.
-    pub by: Option<AgentId>,
-    pub who: String,
-    pub text: String,
-}
-
 pub struct LogView {
     session: Entity<Session>,
     project: ProjectId,
-    /// Newest first.
-    lines: VecDeque<LogLine>,
+    lines: LogLines,
     newest: Option<Seq>,
     oldest: Option<Seq>,
     /// There are events older than the oldest loaded.
@@ -76,7 +66,7 @@ impl LogView {
         let mut view = Self {
             session,
             project,
-            lines: VecDeque::new(),
+            lines: LogLines::default(),
             newest: None,
             oldest: None,
             older: false,
@@ -93,7 +83,7 @@ impl LogView {
     }
 
     /// The lines loaded, newest first.
-    pub fn lines(&self) -> &VecDeque<LogLine> {
+    pub fn lines(&self) -> &LogLines {
         &self.lines
     }
 
@@ -134,7 +124,7 @@ impl LogView {
                 self.sync(cx);
             }
             Change::Reset => {
-                self.lines.clear();
+                self.lines = LogLines::default();
                 self.newest = None;
                 self.oldest = None;
                 self.sync(cx);
@@ -225,63 +215,52 @@ impl LogView {
                 self.files.insert(f.id, f.name.clone());
             }
         }
+        let (Some(first), Some(last)) =
+            (events.first().map(|e| e.seq), events.last().map(|e| e.seq))
+        else {
+            return false;
+        };
         let session = self.session.read(cx);
         let mut files = session.file_names().clone();
         files.extend(self.files.iter().map(|(k, v)| (*k, v.clone())));
-        let made: Vec<LogLine> = session
-            .project(self.project, |p, daemon| {
-                let names = Names {
-                    project: p,
-                    daemon,
-                    files: &files,
-                };
-                events
-                    .iter()
-                    .map(|e| {
-                        let l = line(e, &names);
-                        LogLine {
-                            seq: e.seq,
-                            at: words::moment(e.at),
-                            by: match e.by {
-                                Actor::Agent(a) => Some(a),
-                                Actor::Builder | Actor::Daemon => None,
-                            },
-                            who: l.who,
-                            text: l.text,
-                        }
-                    })
-                    .collect()
-            })
-            .unwrap_or_default();
-        let (Some(first), Some(last)) = (made.first(), made.last()) else {
-            return false;
-        };
-        if forward {
-            let added = made.len();
-            self.newest = Some(last.seq);
-            self.oldest.get_or_insert(first.seq);
-            for l in made {
-                self.lines.push_front(l);
+        let before = self.lines.len();
+        let lines = &mut self.lines;
+        session.project(self.project, |p, daemon| {
+            let names = Names {
+                project: p,
+                daemon,
+                files: &files,
+            };
+            if forward {
+                lines.add_newer(&events, &names);
+            } else {
+                lines.add_older(&events, &names);
             }
-            // A reader scrolled down keeps their place while new lines arrive above.
+        });
+        if forward {
+            self.newest = Some(last);
+            self.oldest.get_or_insert(first);
+            // A reader scrolled down keeps their place while new lines arrive above. Folding can
+            // also take lines away above them, when a request joins a run, so the place moves by
+            // the change in the count either way.
+            let after = self.lines.len();
             let top = self.scroll.0.borrow().base_handle.logical_scroll_top().0;
-            if top > 0 {
-                self.scroll
-                    .scroll_to_item_strict(top + added, ScrollStrategy::Top);
+            if top > 0 && after != before {
+                self.scroll.scroll_to_item_strict(
+                    (top + after).saturating_sub(before),
+                    ScrollStrategy::Top,
+                );
             }
         } else {
-            self.oldest = Some(first.seq);
-            self.newest.get_or_insert(last.seq);
+            self.oldest = Some(first);
+            self.newest.get_or_insert(last);
             self.wants_older = false;
-            for l in made.into_iter().rev() {
-                self.lines.push_back(l);
-            }
         }
         true
     }
 }
 
-fn row(l: &LogLine, look: Option<Appearance>) -> gpui::Div {
+fn row(l: &Row, look: Option<Appearance>) -> gpui::Div {
     div()
         .h(px(ROW_HEIGHT))
         .w_full()

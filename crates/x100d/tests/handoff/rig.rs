@@ -3,9 +3,10 @@
 //! Both play the same turns, so a driver that takes over finds its turn whichever it is.
 //!
 //! Each test names its scenario with one word. The builder's message `SCENARIO <word>` has the
-//! CEO set the project up with the brief `<word>: ...`, which opens the CEO's task; the scenario's
-//! own turns match the task's input, `A task for you: <word>`, and a driver that takes over tells
-//! itself apart by its start pack, which says "You take over".
+//! CEO set the project up with the brief `<word>: ...`, which opens the CEO's task, titled in the
+//! builder's words; the scenario's own turns match the task's input,
+//! `A task for you: SCENARIO <word>`, and a driver that takes over tells itself apart by its start
+//! pack, which says "You take over".
 #![allow(dead_code)]
 
 use std::path::{Path, PathBuf};
@@ -54,12 +55,14 @@ steps = [{{ text = "noted" }}]
     )
 }
 
-/// The set-up turn of a scenario: the brief is `<word>: the work`.
+/// The set-up turn of a scenario: the brief is `<word>: the work`. It matches the builder's message,
+/// whose body is on a line of its own, and not the task it opens, whose title follows
+/// "A task for you: ".
 pub fn set_up(word: &str) -> String {
     format!(
         r#"
 [[turn]]
-when = {{ input_contains = "SCENARIO {word}" }}
+when = {{ input_contains = "\nSCENARIO {word}" }}
 repeat = true
 steps = [
   {{ call = {{ set_up_project = {{ name = "Handoff", intent = "Hand work between drivers.", brief = "{word}: the work." }} }} }},
@@ -134,7 +137,7 @@ impl Rig {
             .unwrap();
         self.until("the CEO's task is open", |p| {
             p.tasks()
-                .find(|t| t.task.title.starts_with(word))
+                .find(|t| t.task.title == format!("SCENARIO {word}"))
                 .map(|t| t.task.id)
         })
         .await

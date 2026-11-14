@@ -137,6 +137,7 @@ fn the_first_call_sets_the_project_up_and_opens_the_builders_task() {
     assert_eq!(project.name(), Some("Todo app"));
     let task = after.tasks().next().expect("a task");
     assert_eq!(task.task.ask, brief);
+    assert_eq!(task.task.title, "A todo app, like this sketch");
     assert_eq!(task.task.raised_by, Party::Builder);
     assert_eq!(task.task.attachments, vec![SKETCH]);
     let TaskState::InProgress(a) = &task.state else {
@@ -146,6 +147,64 @@ fn the_first_call_sets_the_project_up_and_opens_the_builders_task() {
     let ceo = after.agent(CEO).unwrap();
     let delivered: Vec<_> = ceo.inbox.waiting().map(|i| ceo.items[&i].clone()).collect();
     assert!(delivered.contains(&InboxItem::Task { task: task.task.id }));
+}
+
+/// The builder's next message, after what `state` holds.
+fn says(state: &mut ProjectState, body: &str) {
+    let seq = Seq(state.seq().unwrap().0 + 1);
+    let event = ProjectEvent::MessageSent(Message {
+        id: MessageId::from_u128(u128::from(seq.0) + 100),
+        route: Route::BuilderToCeo,
+        body: body.into(),
+        attachments: vec![],
+        in_reply_to: None,
+    });
+    let at = Timestamp::from_millis(1_500);
+    state
+        .apply(&Envelope {
+            seq,
+            at,
+            by: Actor::Builder,
+            event,
+        })
+        .unwrap();
+}
+
+/// The CEO's brief wraps the request in its own words, as a real model did: the task's ask keeps
+/// them, and its title is the builder's request, cut on a word when it is long.
+#[test]
+fn the_task_is_titled_in_the_builders_words_not_the_ceos_brief() {
+    let mut short = new_project();
+    says(
+        &mut short,
+        "create an app that helps teach me machine learning",
+    );
+    says(&mut short, "yes");
+    let brief = "The builder asked: \"create an app that helps teach me machine learning\". Build \
+                 an app that teaches machine learning interactively, with quizzes.";
+    let plan = call(&short, CEO, Some("/x"), &set_up("ML Tutor", Some(brief))).unwrap();
+    let after = fold(&short, plan);
+    let task = after.tasks().next().expect("a task");
+    assert_eq!(
+        task.task.title,
+        "Create an app that helps teach me machine learning"
+    );
+    assert_eq!(task.task.ask, brief);
+
+    let mut long = new_project();
+    says(
+        &mut long,
+        "I want a dashboard that pulls our weekly sales from Shopify and emails a summary \
+         to the whole team every Monday morning.\nUse our brand colours.",
+    );
+    let plan = call(&long, CEO, Some("/x"), &set_up("Sales", Some(brief))).unwrap();
+    let after = fold(&long, plan);
+    let title = &after.tasks().next().expect("a task").task.title;
+    assert_eq!(
+        title,
+        "I want a dashboard that pulls our weekly sales from Shopify\u{2026}"
+    );
+    assert!(title.chars().count() <= 61, "{title}");
 }
 
 #[test]

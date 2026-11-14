@@ -344,11 +344,11 @@ async fn log(
             break;
         }
     }
-    for events in pages.iter().rev() {
-        for (_, line) in format(events, &mut files) {
-            if printer.line(&line)? {
-                return Ok(());
-            }
+    // One read of the whole history, so a run of egress across pages folds into one line.
+    let history: Vec<_> = pages.into_iter().rev().flatten().collect();
+    for (_, line) in format(&history, &mut files) {
+        if printer.line(&line)? {
+            return Ok(());
         }
     }
     if !follow.follow {
@@ -358,6 +358,7 @@ async fn log(
             Ok(())
         };
     }
+    // Lines already printed cannot change, so a run folds only within what one read brings.
     loop {
         let held = client.project(id).and_then(|p| p.seq());
         if held > newest {
@@ -402,7 +403,7 @@ async fn chat(client: &Client, id: ProjectId, follow: Follow) -> Result<(), Stop
                                 format!("{}\t{who}\t{}", e.seq.0, field(&m.message.body))
                             }
                             ChatItem::Report { task, report } => format!(
-                                "{}\tceo\tReport on {}: {}",
+                                "{}\tceo\tReport on \u{201c}{}\u{201d}: {}",
                                 e.seq.0,
                                 field(
                                     &p.task(*task)

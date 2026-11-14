@@ -115,6 +115,19 @@ impl Names<'_> {
     }
 }
 
+/// The line for a run of `count` requests out of the sandbox by `agent`, the same method to the
+/// same host, each let through without asking and carried out.
+pub fn egress_run(n: &Names, agent: AgentId, method: &str, host: &str, count: usize) -> Line {
+    let times = match count {
+        2 => "twice".to_owned(),
+        n => format!("{n} times"),
+    };
+    Line {
+        who: n.agent(agent),
+        text: format!("Sent a {method} request to {host} {times}, each let through"),
+    }
+}
+
 /// The line for one event of a project's log.
 pub fn line(e: &Envelope<ProjectEvent>, n: &Names) -> Line {
     let who = match e.by {

@@ -41,7 +41,7 @@ fn finished_after_takeover(word: &str) -> String {
     format!(
         r#"
 [[turn]]
-when = {{ start_pack_contains = "You take over", input_contains = "A task for you: {word}" }}
+when = {{ start_pack_contains = "You take over", input_contains = "A task for you: SCENARIO {word}" }}
 repeat = true
 steps = [
   {{ call = {{ report = {{ task = "{{{{input:Task}}}}", outcome = "completed", summary = "{word} finished after the takeover." }} }} }},
@@ -52,7 +52,7 @@ steps = [
 
 const KILL: &str = r#"
 [[turn]]
-when = { input_contains = "A task for you: KILL" }
+when = { input_contains = "A task for you: SCENARIO KILL" }
 steps = [
   { write = "first.txt", content = "written by the first driver" },
   { call = { delegate = { to = { new_worker = { role = "Helper", charter = "Helps." } }, task = { new = { title = "Help", ask = "Help out.", attachments = [] } }, effort = "low" } } },
@@ -227,7 +227,7 @@ async fn a_killed_driver_is_taken_over_by_the_other_provider_which_finishes_the_
 
 const INFLIGHT: &str = r#"
 [[turn]]
-when = { input_contains = "A task for you: INFLIGHT" }
+when = { input_contains = "A task for you: SCENARIO INFLIGHT" }
 steps = [
   { call = { message = { to = "builder", body = "INFLIGHT-MESSAGE", attachments = [] } }, crash = 9 },
 ]
@@ -298,7 +298,7 @@ async fn a_daemon_call_in_flight_when_its_driver_dies_takes_effect_once() {
 
 const REPLACED: &str = r#"
 [[turn]]
-when = { input_contains = "A task for you: REPLACED" }
+when = { input_contains = "A task for you: SCENARIO REPLACED" }
 steps = [
   { write = ".x100/endpoint", content = "{{tools:url}} {{tools:token}}" },
   { run = "sleep 600" },
@@ -384,7 +384,7 @@ async fn a_call_from_a_replaced_driver_is_refused() {
 
 const STALL: &str = r#"
 [[turn]]
-when = { input_contains = "A task for you: STALL" }
+when = { input_contains = "A task for you: SCENARIO STALL" }
 steps = [{ text = "going quiet" }, { stall = true }]
 "#;
 

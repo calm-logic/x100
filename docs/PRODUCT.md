@@ -171,6 +171,7 @@ Each item is tagged:
   it belongs to, and who raised it.
 - **v1** Statuses, in order: New idea, In progress, In review, Promoting, Done.
 - **v1** Agents and the builder can both raise tasks. A QA worker can raise a bug with a screenshot.
+- **v1** The builder's task is titled in the builder's own words, shortened to fit.
 - **later** Board view, filters, and linking tasks to a map of the product's parts.
 
 ### Files
@@ -196,6 +197,9 @@ Each item is tagged:
 
 - **v1** Every action by every agent, newest first: who, when, what. Includes driver choices and handoffs, jobs
   scheduled and fired, workers started, files added or removed, deploys, and settings the builder changed.
+- **v1** Repeated routine network requests by one agent to the same host, such as package downloads, show as
+  one line with a count. Anything held, approved, denied or failed always shows on its own lines. The record
+  keeps every event.
 
 ### Preview
 

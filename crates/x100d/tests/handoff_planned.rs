@@ -44,7 +44,7 @@ steps = [
 ]
 
 [[turn]]
-when = {{ input_contains = "A task for you: {word}" }}
+when = {{ input_contains = "A task for you: SCENARIO {word}" }}
 steps = [
   {{ call = {{ update_task = {{ task = "{{{{input:Task}}}}", progress = {{ note = "{word}-EARLY-NOTE", done = 20 }} }} }} }},
 {work}

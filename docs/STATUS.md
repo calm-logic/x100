@@ -280,6 +280,14 @@ In the order they were accepted.
   output over its skills.
 - **The real two-part end-to-end run, 2026-11-13: passed.** See [The owner's
   goal](#the-owners-goal-of-2026-11-12-met).
+- **Task titles and the log, after the owner's first real project, 2026-11-13.** The task was titled with the
+  CEO's own wording of the brief, cut mid-sentence, and a package install filled the log: 129 downloads drew 516
+  of 619 lines. The title now comes from the builder's words, and a run of routine egress shows as one counted
+  line. The subagent's run: 679 passed, 0 failed, 15 ignored, and `x100 log --all` on the owner's project
+  printed 96 lines where it had printed 619. The orchestrator's run: 678 passed, 1 failed, 15 ignored, clippy
+  and fmt clean; the failure is in [Known flaky tests](#known-flaky-tests-not-traced). Not checked: the app's Log
+  tab drawing a folded run, since no app test produces egress. Choosing the longest message as the request is a
+  heuristic: a longer message sent after the request would name the task.
 
 The marketing site at `https://x100.dev` is deployed by hand through Homebox, not through x100.
 
@@ -354,6 +362,8 @@ Each failed under heavy load and passed alone.
 
 - `x100d/tests/memory.rs`, the thousand-notes test: the search step got "ok" in place of the note. Once in a
   whole-workspace run on 2026-11-13; five passes alone after.
+- `x100-app/tests/real_e2e.rs`, `the_same_run_goes_through_on_the_fake_provider`: in headless Chromium a todo
+  added before a reload was lost after it. Once in a whole-workspace run on 2026-11-13; three passes alone after.
 - `x100d/tests/terminal.rs`, a Codex test: no chunk reported during a turn. Once, in a subagent's run.
 - `x100-app/tests/window.rs`, `the_first_message_creates_the_project...` at line 254. Once, in a subagent's run.
 

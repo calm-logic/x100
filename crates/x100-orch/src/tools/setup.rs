@@ -8,7 +8,7 @@ use x100_core::party::Actor;
 use x100_core::project::Identity;
 
 use super::{At, NewCodeDir, Plan, Refusal};
-use crate::builder::builder_task;
+use crate::builder::{builder_task, title};
 use crate::settle::deliver;
 
 pub(super) fn set_up(
@@ -55,7 +55,8 @@ pub(super) fn set_up(
         }
     };
     let ceo = at.id();
-    let (task, opened) = builder_task(at.state, at.ctx.clock, ceo, brief, attachments(at));
+    let named = builders_words(at).unwrap_or_else(|| identity.name.clone());
+    let (task, opened) = builder_task(at.state, at.ctx.clock, ceo, named, brief, attachments(at));
     Ok(Plan {
         events: vec![
             (me, ProjectEvent::SetUp(identity)),
@@ -69,6 +70,22 @@ pub(super) fn set_up(
         code_dir,
         ..Plan::default()
     })
+}
+
+/// The task's title, from the builder's messages rather than the CEO's brief, which is the CEO's
+/// wording and may wrap the request in its own. The longest message is taken as the request: a
+/// greeting before it and a short answer after it are both shorter, so neither names the task.
+fn builders_words(at: &At) -> Option<String> {
+    let mut longest: Option<&str> = None;
+    for m in at.state.messages() {
+        let body = m.message.body.trim();
+        if m.message.route == Route::BuilderToCeo
+            && longest.is_none_or(|l| body.chars().count() > l.chars().count())
+        {
+            longest = Some(body);
+        }
+    }
+    title(longest?)
 }
 
 /// Every file the builder attached to a message so far, once each, in the order sent.

@@ -503,6 +503,12 @@ and the brief as it understands it) when it knows enough: at once for a clear br
 said hello. The first call records the name and intent, makes the code directory, and opens the builder's task
 with the files the builder attached. A later call only changes the name or intent.
 
+**proposed** The builder's task is titled in the builder's own words, never the CEO's. When the project is set
+up, the title comes from the longest of the builder's messages so far, so a greeting or a short answer does not
+name it. When a message opens a task, the title comes from that message. A title is the first line with text,
+cut on a word boundary to 60 characters with an ellipsis, with no closing full stop and a capital first letter.
+The task's ask is the CEO's brief, or the message itself.
+
 **proposed** A CEO that began in its scratch directory cannot move, so setting the project up ends its turn and
 retires that driver, and the task starts a new one in the worktree, whose start pack carries the chat so far. A
 project started on an existing folder has its code directory from the start.
@@ -1018,6 +1024,13 @@ Neither interface holds logic of its own beyond drawing and input.
 
 - The words for log events and an agent's output log live in `x100-client`, so both clients say the same thing.
   The mapping from state to rows is still written once per client.
+- The Log's lines are the exception: they are made in `x100-client::loglines`, which the app's Log tab, the
+  terminal's Log tab and `x100 log` share. A run of egress by one agent with one method to one host shows as one
+  line with a count, where the run began. Each request in it was let through without asking and carried out,
+  with no event by that agent and no step of another of its actions in between. A held, approved, denied or
+  failed action never folds and ends its agent's run. A run of one keeps its own lines, and an action still
+  under way shows its lines until it is carried out. The events are unchanged. `x100 log` folds the history it
+  reads at once; with `-f` it folds within each read, since a printed line cannot change.
 - Tabs: Chat, Held, Team, Specs, Tasks, Files, Budget, Log, Preview, Settings. An agent opens to any depth, with
   its agents, output, waits and jobs, notes, skills and trials. A terminal driver's screen is drawn through
   `vt100`. A secret is typed masked and never drawn.

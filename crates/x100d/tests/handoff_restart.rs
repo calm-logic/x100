@@ -37,7 +37,7 @@ fn worker(p: &ProjectState, role: &str) -> Option<(AgentId, TaskId)> {
 
 const THREE: &str = r#"
 [[turn]]
-when = { input_contains = "A task for you: THREE" }
+when = { input_contains = "A task for you: SCENARIO THREE" }
 steps = [
   { call = { delegate = { to = { new_worker = { role = "Crasher", charter = "Crashes." } }, task = { new = { title = "Crash", ask = "Crash every time.", attachments = [] } }, effort = "low" } }, save = "job" },
   { call = { wait = { on = { report = "{{job.task}}" }, task = "{{input:Task}}", progress = { note = "Waiting on the crasher.", done = 10 } } } },
@@ -118,7 +118,7 @@ async fn three_failures_in_a_row_report_the_task_failed_to_its_delegator() {
 
 const RESTART: &str = r#"
 [[turn]]
-when = { input_contains = "A task for you: RESTART" }
+when = { input_contains = "A task for you: SCENARIO RESTART" }
 steps = [
   { call = { delegate = { to = { new_worker = { role = "Part A", charter = "Builds part A." } }, task = { new = { title = "Part A", ask = "Build part A.", attachments = [] } }, effort = "low" } } },
   { call = { delegate = { to = { new_worker = { role = "Part B", charter = "Builds part B." } }, task = { new = { title = "Part B", ask = "Build part B.", attachments = [] } }, effort = "low" } } },

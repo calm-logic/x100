@@ -44,7 +44,7 @@ when = { start_pack_contains = "PROJECT: not set up yet", input_contains = "todo
 steps = [
   { text = "Reading the brief and the sketch." },
   { call = { message = { to = "builder", body = "A todo app: setting it up.", attachments = [], in_reply_to = "{{input:Message}}" } } },
-  { call = { set_up_project = { name = "Todo app", intent = "A todo list in one page.", brief = "Build a todo app\nOne index.html with a list that survives a reload." } } },
+  { call = { set_up_project = { name = "Todo app", intent = "A todo list in one page.", brief = "The builder asked: \"Build me a todo app\". Build a todo app\nOne index.html with a list that survives a reload." } } },
 ]
 
 [[turn]]
@@ -121,7 +121,7 @@ fn replies(s: &ProjectState) -> Vec<String> {
 }
 
 /// Everything after the builder's brief: the project is Todo app in `<root>/todo-app`, the task
-/// carries the CEO's wording and the sketch, the scratch driver retired, and a new driver in the
+/// asks in the CEO's wording, is titled in the builder's and carries the sketch, the scratch driver retired, and a new driver in the
 /// worktree did the work, which is on main.
 fn assert_set_up_and_done(w: &World, sketch: FileId) {
     let s = w.state();
@@ -138,9 +138,14 @@ fn assert_set_up_and_done(w: &World, sketch: FileId) {
     assert_eq!(s.tasks().count(), 1);
     assert_eq!(
         task.task.ask,
-        "Build a todo app\nOne index.html with a list that survives a reload."
+        "The builder asked: \"Build me a todo app\". Build a todo app\nOne index.html with a list \
+         that survives a reload."
     );
-    assert_eq!(task.task.title, "Build a todo app");
+    // The CEO's brief wraps the request in its own words; the title is the builder's.
+    assert_eq!(
+        task.task.title,
+        "Build me a todo app, one page, like the sketch"
+    );
     assert_eq!(task.task.attachments, vec![sketch]);
     assert!(
         matches!(task.state, TaskState::Done(..)),
@@ -292,6 +297,11 @@ async fn a_later_call_renames_the_project_and_moves_nothing() {
     let s = w.state();
     let project = s.project().unwrap();
     assert_eq!(project.name(), Some("Tasks"));
+    let titles: Vec<&str> = s.tasks().map(|t| t.task.title.as_str()).collect();
+    assert!(
+        titles.contains(&"Please call it Tasks"),
+        "a message opens a task titled in its own words: {titles:?}"
+    );
     assert_eq!(project.code_dir.as_deref(), Some(before.as_path()));
     assert!(before.join("index.html").exists());
     let dirs: Vec<_> = std::fs::read_dir(w.projects_root())

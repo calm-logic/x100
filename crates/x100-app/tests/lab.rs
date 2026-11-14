@@ -82,21 +82,21 @@ steps = [
 ]
 
 [[turn]]
-when = {{ input_contains = "BRIEF" }}
+when = {{ input_contains = "\nBRIEF" }}
 repeat = true
 steps = [
   {{ call = {{ set_up_project = {{ name = "Lab", intent = "Try the lab.", brief = "Write the greeting." }} }} }},
 ]
 
 [[turn]]
-when = {{ input_contains = "HOLD" }}
+when = {{ input_contains = "\nHOLD" }}
 repeat = true
 steps = [
   {{ call = {{ set_up_project = {{ name = "Held", intent = "Hold on.", brief = "Hold the line." }} }} }},
 ]
 
 [[turn]]
-when = {{ input_contains = "A task for you: Write the greeting" }}
+when = {{ input_contains = "A task for you: BRIEF" }}
 repeat = true
 steps = [
   {{ write = "greeting.txt", content = "hello" }},
@@ -106,7 +106,7 @@ steps = [
 
 # A job far beyond the fake clock, which never moves here: the CEO waits on its task for good.
 [[turn]]
-when = {{ input_contains = "A task for you: Hold the line" }}
+when = {{ input_contains = "A task for you: HOLD" }}
 repeat = true
 steps = [
   {{ call = {{ schedule = {{ when = {{ once = {{ at = 1894387600000 }} }}, does = {{ wake = {{ agent = "{{{{pack:Your id}}}}", note = "Look again." }} }} }} }}, save = "later" }},
@@ -373,10 +373,9 @@ fn trial_before_commit_and_reflect_now_reach_the_daemon_and_the_trials_show_on_t
 #[test]
 fn reflect_now_shows_the_daemons_refusal_while_the_ceo_is_on_the_builders_task() {
     let held = |p: &ProjectState| {
-        p.tasks().any(|t| {
-            t.task.title.starts_with("Hold the line")
-                && matches!(t.state, TaskState::InProgress(..))
-        }) && p.agents().any(|a| !a.waits.is_empty())
+        p.tasks()
+            .any(|t| t.task.title == "HOLD" && matches!(t.state, TaskState::InProgress(..)))
+            && p.agents().any(|a| !a.waits.is_empty())
     };
     let mut o = Open::start("HOLD", held);
     let part = o.reflection_part();

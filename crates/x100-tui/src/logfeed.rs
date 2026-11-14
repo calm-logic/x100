@@ -1,10 +1,11 @@
 //! The Log tab's lines, and the same lines for the `log` command. The daemon's log is read a page
-//! at a time, newest first, and followed by reading what came after the newest event held.
+//! at a time, newest first, and followed by reading what came after the newest event held. The
+//! lines, runs of routine egress folded, are `x100_client::loglines`, which the app shares.
 
-use std::collections::{HashMap, VecDeque};
+use std::collections::HashMap;
 
-use x100_client::wording::{self, Names};
-use x100_client::words;
+use x100_client::loglines::{LogLines, Row};
+use x100_client::wording::Names;
 use x100_core::event::{Envelope, ProjectEvent, Seq};
 use x100_core::fold::{DaemonState, ProjectState};
 use x100_core::id::FileId;
@@ -12,44 +13,31 @@ use x100_core::id::FileId;
 pub const PAGE: u32 = 200;
 pub const CATCH_UP: u32 = 500;
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct LogRow {
-    pub seq: Seq,
-    pub at: String,
-    pub who: String,
-    pub text: String,
-}
-
-/// Words for `events`, oldest first. `files` learns the name of every file an event adds, so a
-/// removal read later can still name it.
-pub fn rows(
-    events: &[Envelope<ProjectEvent>],
-    p: &ProjectState,
-    d: &DaemonState,
-    files: &mut HashMap<FileId, String>,
-) -> Vec<LogRow> {
+/// Learns the name of every file `events` add, so a removal read later can still name it.
+fn learn(events: &[Envelope<ProjectEvent>], files: &mut HashMap<FileId, String>) {
     for e in events {
         if let ProjectEvent::FileAdded(f) = &e.event {
             files.insert(f.id, f.name.clone());
         }
     }
+}
+
+/// The lines for `events`, oldest first in and out.
+pub fn rows(
+    events: &[Envelope<ProjectEvent>],
+    p: &ProjectState,
+    d: &DaemonState,
+    files: &mut HashMap<FileId, String>,
+) -> Vec<Row> {
+    learn(events, files);
     let names = Names {
         project: p,
         daemon: d,
         files,
     };
-    events
-        .iter()
-        .map(|e| {
-            let l = wording::line(e, &names);
-            LogRow {
-                seq: e.seq,
-                at: words::moment(e.at),
-                who: l.who,
-                text: l.text,
-            }
-        })
-        .collect()
+    let mut lines = LogLines::default();
+    lines.add_newer(events, &names);
+    lines.iter().rev().cloned().collect()
 }
 
 /// What to ask the daemon for next.
@@ -62,8 +50,7 @@ pub enum Read {
 
 #[derive(Debug, Default)]
 pub struct LogFeed {
-    /// Newest first.
-    pub lines: VecDeque<LogRow>,
+    pub lines: LogLines,
     newest: Option<Seq>,
     oldest: Option<Seq>,
     older: bool,
@@ -118,23 +105,103 @@ impl LogFeed {
             let limit = PAGE as usize;
             self.older = events.len() == limit && events.first().is_some_and(|e| e.seq > Seq(1));
         }
-        let made = rows(&events, p, d, &mut self.files);
-        let (Some(first), Some(last)) = (made.first().map(|r| r.seq), made.last().map(|r| r.seq))
+        let (Some(first), Some(last)) =
+            (events.first().map(|e| e.seq), events.last().map(|e| e.seq))
         else {
             return;
+        };
+        learn(&events, &mut self.files);
+        let names = Names {
+            project: p,
+            daemon: d,
+            files: &self.files,
         };
         if forward {
             self.newest = Some(last);
             self.oldest.get_or_insert(first);
-            for r in made {
-                self.lines.push_front(r);
-            }
+            self.lines.add_newer(&events, &names);
         } else {
             self.oldest = Some(first);
             self.newest.get_or_insert(last);
-            for r in made.into_iter().rev() {
-                self.lines.push_back(r);
+            self.lines.add_older(&events, &names);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use x100_core::action::{
+        Action, ActionEvent, ActionKind, Classification, ClassifiedBy, Request, Risk,
+    };
+    use x100_core::id::{ActionId, DriverId};
+    use x100_core::party::Actor;
+    use x100_core::testing::fernleaf;
+    use x100_core::time::Timestamp;
+
+    use super::*;
+
+    /// The Fernleaf run with the CEO fetching three packages after it, each let through.
+    fn fetched() -> (Vec<Envelope<ProjectEvent>>, ProjectState) {
+        let f = fernleaf();
+        let mut log = f.log;
+        let mut state = ProjectState::fold(&log).expect("the scenario folds");
+        for n in 0..3 {
+            let id = ActionId::from_u128(20_000 + n);
+            let request = Request::Egress {
+                driver: DriverId::from_u128(900),
+                host: "registry.npmjs.org".into(),
+                method: "GET".into(),
+            };
+            let rated = Classification {
+                kind: ActionKind::Other,
+                risk: Risk::Low,
+                by: ClassifiedBy::Rules,
+                why: "Downloads packages.".into(),
+            };
+            let on = |event| ProjectEvent::Action { action: id, event };
+            let events = [
+                (
+                    Actor::Agent(f.ceo),
+                    ProjectEvent::ActionProposed(Action {
+                        id,
+                        agent: f.ceo,
+                        request,
+                    }),
+                ),
+                (Actor::Daemon, on(ActionEvent::Classified(rated))),
+                (Actor::Daemon, on(ActionEvent::Allowed)),
+                (Actor::Daemon, on(ActionEvent::CarriedOut)),
+            ];
+            for (by, event) in events {
+                let seq = Seq(log.len() as u64 + 1);
+                let at = Timestamp::from_millis(1_900_000_000_000 + seq.0 * 1_000);
+                let e = Envelope { seq, at, by, event };
+                state.apply(&e).expect("the event folds");
+                log.push(e);
             }
         }
+        (log, state)
+    }
+
+    const RUN: &str = "Sent a GET request to registry.npmjs.org 3 times, each let through";
+
+    #[test]
+    fn the_log_tab_and_the_log_command_show_a_run_of_egress_as_one_line() {
+        let (log, p) = fetched();
+        let d = DaemonState::default();
+
+        let printed = rows(&log, &p, &d, &mut HashMap::new());
+        assert_eq!(printed.len(), log.len() - 11, "twelve events, one line");
+        let last = printed.last().expect("a line");
+        assert_eq!((last.who.as_str(), last.text.as_str()), ("CEO", RUN));
+
+        let mut feed = LogFeed::default();
+        let page: Vec<_> = log.iter().rev().take(PAGE as usize).cloned().collect();
+        feed.ingest(Read::First, page, &p, &d);
+        let shown = crate::views::log::page(&feed, 200).plain();
+        assert_eq!(shown.matches(RUN).count(), 1, "{shown}");
+        assert!(!shown.contains("Carried out: send a GET"), "{shown}");
+        let newest = shown.lines().next().expect("a line");
+        assert!(newest.contains("CEO") && newest.contains(RUN), "{newest}");
     }
 }

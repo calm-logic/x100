@@ -1,5 +1,5 @@
 //! A daemon as a child process on the fake harness, with a project that has done one piece of
-//! work: the builder's brief, "Write the greeting.", which the CEO did and reported, so it ended
+//! work: the builder's task, which the CEO briefed as "Write the greeting." and did and reported, so it ended
 //! accepted and can be replayed. The CEO remembered three notes on the way, one of them wrong.
 //!
 //! The script's lab turns come first. A lab driver's pack begins "LAB RUN", and a skill on trial
@@ -73,14 +73,14 @@ steps = [
 ]
 
 [[turn]]
-when = {{ input_contains = "BRIEF" }}
+when = {{ input_contains = "\nBRIEF" }}
 repeat = true
 steps = [
   {{ call = {{ set_up_project = {{ name = "Lab", intent = "Try the lab.", brief = "Write the greeting." }} }} }},
 ]
 
 [[turn]]
-when = {{ input_contains = "A task for you: Write the greeting" }}
+when = {{ input_contains = "A task for you: BRIEF" }}
 repeat = true
 steps = [
   {{ write = "greeting.txt", content = "hello" }},

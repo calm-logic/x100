@@ -16,6 +16,7 @@ mod manager;
 mod stream;
 
 /// An agent's transcript as log text, and the words for its drivers.
+pub mod loglines;
 pub mod output_log;
 /// How each event reads in the Log.
 pub mod wording;

@@ -63,22 +63,49 @@ fn ceo(state: &ProjectState) -> Result<AgentId, Refused> {
         .ok_or_else(|| Refused::NotFound("the project has no CEO".into()))
 }
 
-/// A task the builder delegates to the CEO, titled by the first line of what it asks.
+/// How long a title made from the builder's words may be, so it fits a row of the Tasks tab and a
+/// line of the log.
+const TITLE: usize = 60;
+
+/// A task title in the builder's own words: the first line of `words` with anything on it, cut on
+/// a word boundary, with no closing full stop and a capital first letter. `None` when `words` is
+/// blank.
+pub(crate) fn title(words: &str) -> Option<String> {
+    let line = words.lines().map(str::trim).find(|l| !l.is_empty())?;
+    let line = match line.strip_suffix('.') {
+        Some(rest) if !rest.ends_with('.') => rest,
+        _ => line,
+    };
+    let cut = match line.char_indices().nth(TITLE) {
+        None => line.to_owned(),
+        Some((end, _)) => {
+            let head = &line[..end];
+            // A word cut in half reads as a typo, so the cut goes back to the last space, unless
+            // that would leave too little to recognise.
+            let head = match head.rfind(char::is_whitespace) {
+                Some(space) if space >= TITLE / 2 => &head[..space],
+                _ => head,
+            };
+            let head = head.trim_end_matches(|c: char| c.is_whitespace() || ",;:-(".contains(c));
+            format!("{head}\u{2026}")
+        }
+    };
+    let mut chars = cut.chars();
+    let first = chars.next()?;
+    Some(first.to_uppercase().chain(chars).collect())
+}
+
+/// A task the builder delegates to the CEO. `title` is what the builder sees it as and `ask` what
+/// the CEO works from, which may be the CEO's own wording of the request.
 pub(crate) fn builder_task(
     state: &ProjectState,
     clock: &dyn Clock,
     ceo: AgentId,
-    body: &str,
+    title: String,
+    ask: &str,
     attachments: Vec<FileId>,
 ) -> (TaskId, (Actor, ProjectEvent)) {
     let id = new_id(clock, TaskId::new);
-    let title: String = body
-        .lines()
-        .next()
-        .unwrap_or("The brief")
-        .chars()
-        .take(80)
-        .collect();
     let range = state
         .project()
         .and_then(|p| p.team.effort(ceo))
@@ -86,7 +113,7 @@ pub(crate) fn builder_task(
     let task = Task {
         id,
         title,
-        ask: body.to_owned(),
+        ask: ask.to_owned(),
         part: None,
         raised_by: Party::Builder,
         attachments,
@@ -142,7 +169,8 @@ pub(crate) fn send_chat(
         let mut events = vec![(Actor::Builder, ProjectEvent::MessageSent(message))];
         let set_up = s.project().is_some_and(|p| p.is_set_up());
         if set_up && builder_task_open(s, ceo).is_none() {
-            let (_, opened) = builder_task(s, clock, ceo, &body, attachments.clone());
+            let named = title(&body).unwrap_or_else(|| "The brief".into());
+            let (_, opened) = builder_task(s, clock, ceo, named, &body, attachments.clone());
             events.push(opened);
         }
         events.push(deliver(clock, ceo, InboxItem::Message { message: id }));

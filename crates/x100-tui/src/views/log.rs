@@ -9,7 +9,7 @@ pub fn page(feed: &LogFeed, width: usize) -> Page {
         page.text("Nothing has happened yet. Every action by every agent is listed here.");
         return page;
     }
-    for r in &feed.lines {
+    for r in feed.lines.iter() {
         let used = 17 + 16;
         page.line(spans(vec![
             span(cell(&r.at, 16), DIM),
