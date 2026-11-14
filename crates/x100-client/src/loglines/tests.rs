@@ -3,7 +3,8 @@
 use std::collections::HashMap;
 
 use x100_core::action::{
-    Action, ActionEvent, ActionKind, Classification, ClassifiedBy, Request, Risk,
+    Action, ActionEvent, ActionKind, Classification, ClassifiedBy, Ended, Request, Risk,
+    RoutineEgress,
 };
 use x100_core::event::{Envelope, ProjectEvent, Seq};
 use x100_core::fold::{DaemonState, ProjectState};
@@ -90,6 +91,22 @@ impl Log {
         self.step(id, Actor::Daemon, ActionEvent::Allowed);
         self.step(id, Actor::Daemon, ActionEvent::CarriedOut);
         id
+    }
+
+    /// A request out the rules let through at low risk, as one event once it ended.
+    fn routine(&mut self, agent: AgentId, method: &str, host: &str, error: Option<&str>) {
+        self.serial += 1;
+        let r = RoutineEgress {
+            action: ActionId::from_u128(10_000 + self.serial),
+            agent,
+            driver: DRIVER,
+            host: host.into(),
+            method: method.into(),
+            kind: ActionKind::Other,
+            why: "Downloads packages.".into(),
+            ended: Ended::of(error.map(str::to_owned)),
+        };
+        self.push(Actor::Agent(agent), ProjectEvent::RoutineEgress(r));
     }
 
     fn reads_a_note(&mut self, agent: AgentId) {
@@ -296,4 +313,78 @@ fn a_run_read_in_two_pages_shows_as_one_line_where_it_began() {
     assert_eq!(first.seq, older[0].seq);
     assert_eq!(first.by, Some(ceo));
     assert_eq!(shown_from(&log.state, older, newer), text(&lines));
+}
+
+fn one(who: &str, method: &str, host: &str) -> String {
+    format!(
+        "{who}: Sent a {method} request to {host}, let through at low risk by rule. Downloads \
+         packages."
+    )
+}
+
+#[test]
+fn a_run_recorded_one_event_a_request_folds_as_the_step_by_step_one_did() {
+    // The same requests, recorded each way, and the way an older log carried on by a newer daemon
+    // mixes them.
+    let mut old = Log::new();
+    let mut new = Log::new();
+    let mut mixed = Log::new();
+    let (ceo, tech) = (old.ceo, old.tech);
+    for n in 0..5 {
+        old.egress(ceo, "GET", NPM);
+        new.routine(ceo, "GET", NPM, None);
+        if n % 2 == 0 {
+            mixed.egress(ceo, "GET", NPM);
+        } else {
+            mixed.routine(ceo, "GET", NPM, None);
+        }
+    }
+    old.egress(tech, "GET", "crates.io");
+    new.routine(tech, "GET", "crates.io", None);
+    mixed.routine(tech, "GET", "crates.io", None);
+    old.egress(ceo, "POST", NPM);
+    new.egress(ceo, "POST", NPM);
+    mixed.egress(ceo, "POST", NPM);
+    for _ in 0..2 {
+        old.egress(ceo, "GET", NPM);
+        new.routine(ceo, "GET", NPM, None);
+    }
+    mixed.routine(ceo, "GET", NPM, None);
+    mixed.egress(ceo, "GET", NPM);
+
+    let run =
+        |n: &str| format!("CEO: Sent a GET request to registry.npmjs.org {n}, each let through");
+    let mut want = vec![run("5 times")];
+    want.extend(four("Tech", "GET", "crates.io"));
+    want.extend(four("CEO", "POST", NPM));
+    want.push(run("twice"));
+    assert_eq!(old.shown(), want, "step by step");
+
+    let mut want = vec![run("5 times"), one("Tech", "GET", "crates.io")];
+    want.extend(four("CEO", "POST", NPM));
+    want.push(run("twice"));
+    assert_eq!(new.shown(), want, "one event a request");
+    assert_eq!(mixed.shown(), want, "both forms in one log");
+}
+
+#[test]
+fn a_routine_request_that_failed_shows_on_its_own_line_and_ends_the_run() {
+    let mut log = Log::new();
+    let ceo = log.ceo;
+    log.routine(ceo, "GET", NPM, None);
+    log.routine(ceo, "GET", NPM, None);
+    log.routine(ceo, "GET", NPM, Some("connection reset"));
+    log.routine(ceo, "GET", NPM, None);
+    log.egress(ceo, "GET", NPM);
+
+    assert_eq!(
+        log.shown(),
+        [
+            "CEO: Sent a GET request to registry.npmjs.org twice, each let through".to_owned(),
+            "CEO: Sent a GET request to registry.npmjs.org, let through at low risk by rule, and \
+             it failed: connection reset. Downloads packages."
+                .to_owned(),
+            "CEO: Sent a GET request to registry.npmjs.org twice, each let through".to_owned(),
+        ]
+    );
 }

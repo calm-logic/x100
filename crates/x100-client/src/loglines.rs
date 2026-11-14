@@ -1,7 +1,7 @@
 //! The Log's lines, shared by the app's Log tab, the terminal's Log tab and `x100 log`: one line
 //! per event, except that a run of routine requests out of the sandbox shows as one line with a
-//! count. Installing packages alone sends hundreds, four lines each, and would bury everything
-//! else. Only the lines fold: every event stays in the log as it was written.
+//! count. Installing packages alone sends hundreds and would bury everything else. Only the lines
+//! fold: every event stays in the log as it was written.
 //!
 //! A run is egress by one agent, with one method to one host, each request let through without
 //! asking and carried out, with nothing else of that agent's in between: no event by the agent and
@@ -9,11 +9,15 @@
 //! action that was held, decided by the builder or failed never folds, nor does one still under
 //! way, and each ends its agent's run. A run of one keeps its own lines. A run shows where it
 //! began, so lines already read do not move as it grows.
+//!
+//! A request the rules let through at low risk is one `RoutineEgress` event. Any other, and every
+//! request in a log written before that event existed, is a proposal and its steps. A run takes
+//! both forms.
 
 use std::collections::hash_map::Entry;
 use std::collections::{HashMap, VecDeque};
 
-use x100_core::action::{ActionEvent, ActionState, Request};
+use x100_core::action::{ActionEvent, ActionState, Ended, Request};
 use x100_core::event::{Envelope, ProjectEvent, Seq};
 use x100_core::id::{ActionId, AgentId};
 use x100_core::party::Actor;
@@ -230,6 +234,13 @@ fn made(e: &Envelope<ProjectEvent>, n: &Names) -> Made {
                 | ActionEvent::Approved
                 | ActionEvent::Denied
                 | ActionEvent::Failed { .. } => Step::NeverFolds,
+            },
+        )),
+        ProjectEvent::RoutineEgress(r) => Some((
+            r.action,
+            match r.ended {
+                Ended::CarriedOut => Step::CarriedOut,
+                Ended::Failed { .. } => Step::NeverFolds,
             },
         )),
         _ => None,

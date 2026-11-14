@@ -7,7 +7,7 @@
 //! project's lock. Egress and commands may need the classifier, a call to a decision model,
 //! which [`crate::admit`] makes outside the lock.
 
-use x100_core::action::{Action, ActionEvent, Request};
+use x100_core::action::{Action, ActionEvent, Ended, Request, RoutineEgress};
 use x100_core::event::ProjectEvent;
 use x100_core::fold::ProjectState;
 use x100_core::id::{ActionId, AgentId};
@@ -73,6 +73,28 @@ pub(crate) fn finished(action: ActionId, error: Option<String>) -> (Actor, Proje
         Some(error) => ActionEvent::Failed { error },
     };
     (Actor::Daemon, ProjectEvent::Action { action, event })
+}
+
+/// A request out the rules let through at low risk, as it is recorded if it is carried out.
+/// `None` for any other action, which is recorded step by step.
+pub(crate) fn routine(action: &Action, ruling: &Ruling) -> Option<RoutineEgress> {
+    match ruling {
+        Ruling::Allow(rated) => RoutineEgress::of(action, rated, Ended::CarriedOut),
+        Ruling::Hold(_) => None,
+    }
+}
+
+/// The one event that records a routine request, once its report says how it ended.
+pub(crate) fn routine_ended(
+    routine: RoutineEgress,
+    error: Option<String>,
+) -> (Actor, ProjectEvent) {
+    let by = Actor::Agent(routine.agent);
+    let ended = Ended::of(error);
+    (
+        by,
+        ProjectEvent::RoutineEgress(RoutineEgress { ended, ..routine }),
+    )
 }
 
 /// What the agent reads when its action is held, whatever carried it: a tool's reply, a

@@ -2,7 +2,7 @@ use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
 
-use crate::action::{Action, ActionEvent};
+use crate::action::{Action, ActionEvent, RoutineEgress};
 use crate::agent::{Agent, AgentEvent};
 use crate::credential::CredentialUse;
 use crate::driver::{Driver, DriverEvent};
@@ -111,6 +111,9 @@ pub enum ProjectEvent {
         action: ActionId,
         event: ActionEvent,
     },
+    /// A request out the rules let through at low risk, recorded whole once it ended, in place of
+    /// the proposal and the steps above. Logs written before it hold such requests step by step.
+    RoutineEgress(RoutineEgress),
 
     SpecWritten(SpecRevision),
     FileAdded(FileRef),

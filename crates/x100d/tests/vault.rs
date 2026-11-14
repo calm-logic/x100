@@ -197,7 +197,7 @@ async fn call(client: &Client, project: ProjectId, reference: CredentialRef, por
         .expect("the driver called");
 }
 
-async fn uses(client: &Client, project: ProjectId) -> Vec<(String, UseOutcome)> {
+async fn events(client: &Client, project: ProjectId) -> Vec<ProjectEvent> {
     let page = client
         .request(ReadLog {
             log: LogId::Project(project),
@@ -211,9 +211,14 @@ async fn uses(client: &Client, project: ProjectId) -> Vec<(String, UseOutcome)> 
     let LogPage::Project { events } = page else {
         panic!("a project's log")
     };
-    events
+    events.into_iter().map(|e| e.event).collect()
+}
+
+async fn uses(client: &Client, project: ProjectId) -> Vec<(String, UseOutcome)> {
+    events(client, project)
+        .await
         .into_iter()
-        .filter_map(|e| match e.event {
+        .filter_map(|e| match e {
             ProjectEvent::CredentialUsed(u) => match u.via {
                 Via::Proxy { host } => Some((host, u.outcome)),
                 Via::Wrapper { .. } => None,
@@ -301,6 +306,22 @@ async fn a_reference_works_only_where_allowed_and_the_value_is_found_nowhere() {
         )),
         "{used:?}"
     );
+    // No rule knows the host and nothing could be asked, so the rules let each read out at low
+    // risk and record it as one event. The credential's use is an event of its own all the same.
+    let log = events(&client, project).await;
+    let reads: Vec<_> = log
+        .iter()
+        .filter_map(|e| match e {
+            ProjectEvent::RoutineEgress(r) if [ALLOWED, OTHER].contains(&r.host.as_str()) => {
+                Some(r.action)
+            }
+            _ => None,
+        })
+        .collect();
+    assert_eq!(reads.len(), 2, "{log:?}");
+    for read in reads {
+        assert_eq!(common::recorded(&log, read), ["routine, carried out"]);
+    }
 
     // The value the server echoed reached the transcript as the reference.
     let items: Vec<Item> = client

@@ -56,7 +56,7 @@ mod tools;
 mod turns;
 mod workdir;
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::sync::{Arc, Mutex, RwLock};
 
 use tokio::sync::{mpsc, oneshot};
@@ -169,8 +169,9 @@ pub(crate) struct Shared {
     pub sandboxes: Arc<sandbox::Sandboxes>,
     pub redactor: Redactor,
     pub serial: bool,
-    /// Approved requests out that a request now going through is using, until its report.
-    pub in_flight: Mutex<HashSet<ActionId>>,
+    /// Requests out the gate let go whose report must do more than end an action already
+    /// recorded: one using an approval, and one recorded only once it has ended.
+    pub in_flight: Mutex<HashMap<ActionId, admit::LetOut>>,
 }
 
 impl Shared {
@@ -242,7 +243,7 @@ impl Orchestrator {
                 sandboxes,
                 redactor: config.redactor,
                 serial: config.serial,
-                in_flight: Mutex::new(HashSet::new()),
+                in_flight: Mutex::new(HashMap::new()),
             }),
             projects: Arc::new(Mutex::new(HashMap::new())),
         };

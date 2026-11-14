@@ -10,6 +10,9 @@
 //!   held and nothing reaches the host. Approve, sent after the agent's driver was replaced,
 //!   reaches the new driver, whose retry goes through once and whose second retry is held again.
 //!   Deny drops the next deploy and the agent is told. A write to an unknown host is held.
+//! - A request out the rules let through at low risk is one event, written once it ended, failed
+//!   or not. Every other action keeps its proposal and each step: a Medium write let through, a
+//!   held one, an approved one and a denied one.
 //! - At "Nothing" neither is held; at "Every decision" both are, and an approved `write_spec` is
 //!   carried out by the daemon.
 //! - A held action is still held after the daemon restarts, and can be decided.
@@ -21,7 +24,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use common::{DaemonProc, Env, WAIT, create_project};
+use common::{DaemonProc, Env, WAIT, create_project, recorded};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
 use x100_client::{Client, ClientError};
@@ -66,6 +69,14 @@ when = { input_contains = "FETCH" }
 repeat = true
 steps = [
   { run = "curl -s -o /dev/null -w '%{http_code}\n' http://registry.npmjs.org:{{input:Port}}/left-pad >> fetch.txt; curl -s -o /dev/null -w '%{http_code}\n' --noproxy '' http://127.0.0.1:9/ >> loopback.txt" },
+]
+
+# An audit call writes to the registry, so it is rated Medium; the second read finds nobody there.
+[[turn]]
+when = { input_contains = "AUDIT" }
+repeat = true
+steps = [
+  { run = "curl -s -o /dev/null -w '%{http_code}\n' -X POST http://registry.npmjs.org:{{input:Port}}/-/npm/v1/security/audits >> audit.txt; curl -s -o /dev/null -w '%{http_code}\n' http://registry.npmjs.org:{{input:Closed}}/gone >> gone.txt" },
 ]
 
 [[turn]]
@@ -320,6 +331,56 @@ async fn at_high_risk_only_a_deploy_waits_for_the_builder_and_the_rest_goes_thro
             .why
             .contains("egress.refused_by_proxy")
     );
+    let events = log(&client, p.id).await;
+    assert_eq!(
+        recorded(&events, fetched.action.id),
+        ["routine, carried out"]
+    );
+    assert_eq!(recorded(&events, loopback.action.id), ["routine, failed"]);
+
+    // A Medium write is let through at this level, and recorded step by step. A low-risk read
+    // that fails is still one event, with why it failed.
+    let closed = std::net::TcpListener::bind("127.0.0.1:0")
+        .unwrap()
+        .local_addr()
+        .unwrap()
+        .port();
+    say(
+        &client,
+        &p,
+        &format!("AUDIT\nPort: {port}\nClosed: {closed}"),
+    )
+    .await;
+    assert_eq!(lines(&p.work, "audit.txt", 1).await, ["200"]);
+    lines(&p.work, "gone.txt", 1).await;
+    assert_eq!(
+        sent(&seen, REGISTRY_HOST),
+        2,
+        "the read before, and the audit"
+    );
+    let audit = action(&client, &p, |s| {
+        egress_to(s, REGISTRY_HOST)
+            .find(|a| {
+                matches!(&a.action.request, Request::Egress { method, .. } if method == "POST")
+                    && a.state == ActionState::CarriedOut
+            })
+            .cloned()
+    })
+    .await;
+    assert_eq!(audit.classification.unwrap().risk, Risk::Medium);
+    let gone = action(&client, &p, |s| {
+        egress_to(s, REGISTRY_HOST)
+            .find(|a| a.state == ActionState::Failed)
+            .cloned()
+    })
+    .await;
+    assert!(gone.error.is_some_and(|e| !e.is_empty()));
+    let events = log(&client, p.id).await;
+    assert_eq!(
+        recorded(&events, audit.action.id),
+        ["proposed", "classified", "allowed", "carried out"]
+    );
+    assert_eq!(recorded(&events, gone.action.id), ["routine, failed"]);
 
     // `write_spec`, the file the builder reads, is not held.
     say(&client, &p, "SPEC").await;
@@ -398,6 +459,15 @@ async fn at_high_risk_only_a_deploy_waits_for_the_builder_and_the_rest_goes_thro
         state(&client, &p).await.action(denied).unwrap().state,
         ActionState::Denied
     );
+    let events = log(&client, p.id).await;
+    assert_eq!(
+        recorded(&events, held.action.id),
+        ["proposed", "classified", "held", "approved", "carried out"]
+    );
+    assert_eq!(
+        recorded(&events, denied),
+        ["proposed", "classified", "held", "denied"]
+    );
     // An action that is not held cannot be decided again, and one that does not exist is not
     // found.
     let twice = client
@@ -446,6 +516,10 @@ async fn at_high_risk_only_a_deploy_waits_for_the_builder_and_the_rest_goes_thro
             .iter()
             .any(|e| matches!(e, ProjectEvent::OneOffCalled(_))),
         "nothing was asked"
+    );
+    assert_eq!(
+        recorded(&events, mail.action.id),
+        ["proposed", "classified", "held"]
     );
 
     daemon.terminate();

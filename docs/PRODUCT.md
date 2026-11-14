@@ -202,6 +202,9 @@ Each item is tagged:
 - **v1** Repeated routine network requests by one agent to the same host, such as package downloads, show as
   one line with a count. Anything held, approved, denied or failed always shows on its own lines. The record
   keeps every event.
+- **v1** A network request that the rules let through at low risk is one event in the record, with how it
+  ended. Every other action is recorded step by step: proposed, rated, allowed or held, decided, and carried out
+  or failed.
 
 ### Preview
 

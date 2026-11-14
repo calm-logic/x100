@@ -22,7 +22,7 @@ use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
 use base64::Engine;
-use common::{DaemonProc, Env, WAIT, create_project};
+use common::{DaemonProc, Env, WAIT, create_project, recorded};
 use standin::{INPUT_TOKENS, Says, StandIn, plain_server};
 use x100_client::Client;
 use x100_core::action::{ActionKind, ActionState, AskMeAbout, ClassifiedBy, Request, Risk};
@@ -557,6 +557,13 @@ async fn with_no_decision_model_a_read_goes_and_a_write_waits_and_nothing_is_sta
     assert!(!events.iter().any(asked));
     let after = drivers(&r.client.project(p.id).unwrap());
     assert_eq!(before, after, "no driver started");
+    // With nothing to ask, the rules let the read out at low risk, so it is one event; the held
+    // write keeps each step.
+    assert_eq!(recorded(&events, read.action.id), ["routine, carried out"]);
+    assert_eq!(
+        recorded(&events, write.action.id),
+        ["proposed", "classified", "held"]
+    );
     let Request::Egress { driver: wrote, .. } = write.action.request else {
         unreachable!()
     };
@@ -606,7 +613,26 @@ async fn the_threshold_decides_which_answers_are_raised_and_survives_a_restart()
     r.standin.say(medium.clone());
     let a = one(&r, &p, "MAIL").await;
     assert_eq!(a.state, ActionState::CarriedOut);
-    assert_eq!(a.classification.unwrap().risk, Risk::Medium);
+    assert_eq!(a.classification.clone().unwrap().risk, Risk::Medium);
+
+    // A read the decision model judged Low is recorded step by step, as is the write: only what
+    // the rules let through at low risk is one event.
+    r.standin.say(Says::Labels {
+        kind: "none_of_these",
+        risk: "low",
+        confidence: 0.95,
+    });
+    let read = act(&r, &p, "READ", READ_HOST, 1).await.remove(0);
+    let c = read.classification.clone().unwrap();
+    assert_eq!((read.state, c.risk), (ActionState::CarriedOut, Risk::Low));
+    assert!(matches!(c.by, ClassifiedBy::Classifier(_)), "{}", c.why);
+    let events = project_events(&r.client, p.id).await;
+    for judged in [&a, &read] {
+        assert_eq!(
+            recorded(&events, judged.action.id),
+            ["proposed", "classified", "allowed", "carried out"]
+        );
+    }
 
     // Out of range is refused and changes nothing.
     for bad in [49, 96, 0, 100] {
@@ -620,6 +646,7 @@ async fn the_threshold_decides_which_answers_are_raised_and_survives_a_restart()
     assert_eq!(threshold(&r.client).await, 70);
 
     // The same answer is not sure enough under 90.
+    r.standin.say(medium.clone());
     set_threshold(&r.client, 90).await.unwrap();
     let raised = |a: &ActionRecord| {
         let c = a.classification.clone().unwrap();

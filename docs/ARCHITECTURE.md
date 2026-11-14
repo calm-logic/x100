@@ -172,7 +172,8 @@ turn and Warm between turns.
 fires. Scheduled → Cancelled.
 
 **Action.** Proposed → Classified → Allowed, or Held → Approved or Denied. Allowed or Approved → Carried out or
-Failed. Only an Allowed or Approved action is ever carried out.
+Failed. Only an Allowed or Approved action is ever carried out. A routine request out is one event that takes it
+from Proposed to Carried out or Failed through the same steps (see [Gate](#gate)).
 
 **Trial.** Proposed → Running → Scored → Committed or Discarded. Running → Stopped when the lab's cap would be
 passed or the daemon stops. A supported change that can no longer be merged is Discarded. Discarded and Stopped
@@ -690,6 +691,23 @@ carries the result: the held call's reply, why it failed, or that the same reque
 to date as events arrive, so the gate's lookups on each request cost the same however long the log is, and a
 restart rebuilds them by folding the log again.
 
+**decided (owner, 2026-11-13)** A request out that the rule table lets through at low risk is recorded as one
+event, not four. The gate still rules on each request. Every other action keeps its proposal and an event for
+each step, and every credential use is still an event of its own.
+
+**As built.** The one event is `RoutineEgress`: the agent, its driver, the method and host, the rule's kind and
+words, and whether the request was carried out or failed, with why. It is written when the proxy reports how the
+request ended, so nothing is written to the log before a routine request goes out. A daemon that stops between
+letting one out and its report leaves no record of that request; every other ruling is recorded before the
+requester is answered. The fold puts the event through the action machine's steps and makes the record the four
+events make, so a log written before the event existed, which holds such requests step by step, folds as before,
+and one log may hold both forms. It covers the requests the gate rules on, a driver's traffic to its own
+provider, and hosts the proxy refuses. A request that uses an approval, one the decision model judged, one rated
+Medium or High, a held one and a lab driver's are recorded step by step. With no decision model connected, a
+request no row covers is settled by the rules at once, as asking would have settled it, so an unruled read is one
+event too. At "Ask me about" Nothing the rules rate whatever no row covers Low without asking, so such a request
+is one event as well.
+
 **decided (owner, 2026-11-12)** The classifier is a decision model, not a language model in a harness: Gemini
 Decision 1, OpenAI's Decisions API, or TypeSafe AI's Jev. A harness would start a whole terminal program for one
 label. `docs/DECISION_MODELS.md` has what each needs.
@@ -1037,8 +1055,9 @@ Neither interface holds logic of its own beyond drawing and input.
   line with a count, where the run began. Each request in it was let through without asking and carried out,
   with no event by that agent and no step of another of its actions in between. A held, approved, denied or
   failed action never folds and ends its agent's run. A run of one keeps its own lines, and an action still
-  under way shows its lines until it is carried out. The events are unchanged. `x100 log` folds the history it
-  reads at once; with `-f` it folds within each read, since a printed line cannot change.
+  under way shows its lines until it is carried out. A request recorded as one `RoutineEgress` event (see
+  [Gate](#gate)) and one recorded step by step join the same run. `x100 log` folds the history it reads at once;
+  with `-f` it folds within each read, since a printed line cannot change.
 - Tabs: Chat, Held, Team, Specs, Tasks, Files, Budget, Log, Preview, Settings. An agent opens to any depth, with
   its agents, output, waits and jobs, notes, skills and trials. A terminal driver's screen is drawn through
   `vt100`. A secret is typed masked and never drawn.

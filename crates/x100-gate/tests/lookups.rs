@@ -1,14 +1,15 @@
 //! The gate's per-request lookups read indexes the fold keeps. These tests hold them to the rulings
 //! the old scan of every action gave, over varied histories with restarts in the middle, and show
-//! that the lookups no longer read the history at all.
+//! that the lookups no longer read the history at all. The histories hold requests recorded both
+//! step by step and as one `RoutineEgress` event.
 
 mod common;
 
 use common::rule_of;
 use proptest::prelude::*;
 use x100_core::action::{
-    Action, ActionEvent, ActionKind, ActionState, AskMeAbout, Classification, ClassifiedBy,
-    Request, Risk,
+    Action, ActionEvent, ActionKind, ActionState, AskMeAbout, Classification, ClassifiedBy, Ended,
+    Request, Risk, RoutineEgress,
 };
 use x100_core::agent::{Agent, Position};
 use x100_core::appearance::Appearance;
@@ -215,6 +216,21 @@ impl Run {
         self.on(action.id, ActionEvent::CarriedOut);
     }
 
+    /// Let through by the rules at low risk, recorded as one event, carried out or failed.
+    fn routine(&mut self, agent: AgentId, request: Request, failed: bool) -> Option<ActionId> {
+        let action = self.action(agent, request);
+        let rated = Classification {
+            kind: ActionKind::Other,
+            risk: Risk::Low,
+            by: ClassifiedBy::Rules,
+            why: "test".into(),
+        };
+        let ended = Ended::of(failed.then(|| "the host did not answer".to_owned()));
+        let routine = RoutineEgress::of(&action, &rated, ended)?;
+        self.push(Actor::Agent(agent), ProjectEvent::RoutineEgress(routine));
+        Some(action.id)
+    }
+
     fn approved(&self) -> Vec<ActionId> {
         self.state
             .actions()
@@ -369,6 +385,11 @@ enum Op {
         agent: u8,
         request: u8,
     },
+    Routine {
+        agent: u8,
+        request: u8,
+        failed: bool,
+    },
     Open {
         agent: u8,
     },
@@ -385,6 +406,8 @@ fn any_op() -> impl Strategy<Value = Op> {
         2 => any::<u8>().prop_map(|pick| Op::Use { pick }),
         1 => any::<u8>().prop_map(|pick| Op::Fail { pick }),
         2 => (any::<u8>(), any::<u8>()).prop_map(|(agent, request)| Op::Allow { agent, request }),
+        2 => (any::<u8>(), any::<u8>(), any::<bool>())
+            .prop_map(|(agent, request, failed)| Op::Routine { agent, request, failed }),
         2 => any::<u8>().prop_map(|agent| Op::Open { agent }),
         2 => any::<u8>().prop_map(|pick| Op::Report { pick }),
         1 => Just(Op::Restart),
@@ -422,6 +445,16 @@ fn apply(run: &mut Run, op: Op) {
             let agent = pick(&run.agents, agent).expect("agents");
             let request = all[usize::from(request) % all.len()].clone();
             run.allow(agent, request);
+        }
+        Op::Routine {
+            agent,
+            request,
+            failed,
+        } => {
+            let agent = pick(&run.agents, agent).expect("agents");
+            // Commands are never recorded this way; `routine` passes them over.
+            let request = all[usize::from(request) % all.len()].clone();
+            run.routine(agent, request, failed);
         }
         Op::Open { agent } => {
             let agent = pick(&run.agents, agent).expect("agents");
@@ -500,10 +533,24 @@ fn a_written_history_gives_the_rulings_the_old_scan_gave() {
     run.on(first, ActionEvent::CarriedOut);
     assert_eq!(grants(&run, newcomer, &publish(retry)), vec![second]);
 
-    // A request the classifier let through does not make its host familiar; an approved one does.
+    // A request the classifier let through does not make its host familiar, nor does one the rules
+    // let through recorded as one event; an approved one does.
     let unknown = post("api.acme.example");
     run.allow(backend, unknown.clone());
     assert_eq!(egress_rule(&run.state, backend, &unknown), None);
+    let read = Request::Egress {
+        driver: DriverId::from_u128(77),
+        host: "api.acme.example".into(),
+        method: "GET".into(),
+    };
+    assert!(run.routine(backend, read.clone(), false).is_some());
+    assert!(run.routine(backend, read.clone(), true).is_some());
+    assert_eq!(egress_rule(&run.state, backend, &unknown), None);
+    assert_eq!(egress_rule(&run.state, backend, &read), None);
+    assert!(
+        grants(&run, backend, &read).is_empty(),
+        "nothing to use once"
+    );
     run.decide(backend, post("API.Acme.Example.:443"), false);
     assert_eq!(egress_rule(&run.state, backend, &unknown), None, "a denial");
     let approved = run.decide(backend, post("API.Acme.Example.:443"), true);

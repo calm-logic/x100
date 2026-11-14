@@ -26,7 +26,7 @@ mod drivers;
 pub use actions::{kind, request};
 
 use crate::words;
-use actions::action_event;
+use actions::{action_event, routine_egress};
 pub(crate) use drivers::unfit;
 use drivers::{driver_event, handoff, incompatible, one_off};
 
@@ -273,6 +273,7 @@ fn text(event: &ProjectEvent, n: &Names) -> String {
         },
         P::ActionProposed(a) => format!("{} wants to {}", n.agent(a.agent), request(n, &a.request)),
         P::Action { action, event } => action_event(n, *action, event),
+        P::RoutineEgress(r) => routine_egress(r),
         P::SpecWritten(s) => format!(
             "{} the {} (revision {}, {})",
             if s.revision > 1 { "Revised" } else { "Wrote" },

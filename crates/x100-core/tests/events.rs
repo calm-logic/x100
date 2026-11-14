@@ -4,8 +4,8 @@ use std::collections::BTreeSet;
 use std::time::Duration;
 
 use x100_core::action::{
-    Action, ActionEvent, ActionKind, AskMeAbout, Classification, ClassifiedBy, Decision, Request,
-    Risk,
+    Action, ActionEvent, ActionKind, AskMeAbout, Classification, ClassifiedBy, Decision, Ended,
+    Request, Risk, RoutineEgress,
 };
 use x100_core::agent::{Agent, AgentEvent, Position};
 use x100_core::appearance::{Appearance, Hue, Outline};
@@ -310,6 +310,18 @@ fn project_events() -> Vec<ProjectEvent> {
                 why: "Routine delegation.".into(),
             }),
         },
+        P::RoutineEgress(RoutineEgress {
+            action: ActionId::from_u128(2),
+            agent: agent(1),
+            driver: DriverId::from_u128(2),
+            host: "registry.npmjs.org".into(),
+            method: "GET".into(),
+            kind: ActionKind::Other,
+            why: "Downloads packages. [egress.registry.read: GET registry.npmjs.org]".into(),
+            ended: Ended::Failed {
+                error: "connection reset".into(),
+            },
+        }),
         P::SpecWritten(SpecRevision {
             kind: SpecKind::Brd,
             author: agent(0),
@@ -545,6 +557,7 @@ fn project_variant(e: &ProjectEvent) -> &'static str {
         P::JobScheduled(_) => "JobScheduled",
         P::Job { .. } => "Job",
         P::ActionProposed(_) => "ActionProposed",
+        P::RoutineEgress(_) => "RoutineEgress",
         P::Action { .. } => "Action",
         P::SpecWritten(_) => "SpecWritten",
         P::FileAdded(_) => "FileAdded",
@@ -602,7 +615,7 @@ where
 
 #[test]
 fn every_project_event_round_trips() {
-    round_trip(&project_events(), project_variant, 35);
+    round_trip(&project_events(), project_variant, 36);
 }
 
 #[test]

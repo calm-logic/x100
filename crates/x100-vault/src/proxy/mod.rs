@@ -75,7 +75,7 @@ impl Default for ProxyConfig {
 /// What the gate says about one request, asked before anything of it goes out.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Admit {
-    /// Send it. The gate recorded it as `action`, which its report names.
+    /// Send it, as the gate's `action`, which its report names so the gate can record how it ended.
     Go { action: ActionId },
     /// Answer it at once with 403 and `why`, which the program that sent it reads. The gate
     /// recorded it as `action`, if it recorded it at all.

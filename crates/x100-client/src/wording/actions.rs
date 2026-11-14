@@ -1,6 +1,6 @@
 //! Wording for actions: what a request is, and each step an action goes through.
 
-use x100_core::action::{ActionEvent, ActionKind, ClassifiedBy, Request};
+use x100_core::action::{ActionEvent, ActionKind, ClassifiedBy, Ended, Request, RoutineEgress};
 use x100_core::id::ActionId;
 use x100_core::task::Verdict;
 use x100_core::tool::{Delegated, Recipient, ToolCall};
@@ -109,6 +109,19 @@ pub(super) fn action_event(n: &Names, action: ActionId, event: &ActionEvent) -> 
         A::Denied => format!("The builder denied: {what}"),
         A::CarriedOut => format!("Carried out: {what}"),
         A::Failed { error } => format!("Failed: {what}. {}", snippet(error)),
+    }
+}
+
+/// One line for a routine request out: what was sent, the rule that let it through and how it
+/// ended, which the step-by-step record says in four.
+pub(super) fn routine_egress(r: &RoutineEgress) -> String {
+    let sent = format!(
+        "Sent a {} request to {}, let through at low risk by rule",
+        r.method, r.host
+    );
+    match &r.ended {
+        Ended::CarriedOut => format!("{sent}. {}", r.why),
+        Ended::Failed { error } => format!("{sent}, and it failed: {}. {}", snippet(error), r.why),
     }
 }
 

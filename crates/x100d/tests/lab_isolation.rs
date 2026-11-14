@@ -177,20 +177,33 @@ async fn a_lab_driver_is_refused_credentials_and_outbound_writes_and_cannot_go_a
             if lab_ids.contains(&u.driver) && u.outcome == UseOutcome::Injected)),
         "no lab driver was given a credential"
     );
-    let writes: Vec<_> = events
-        .iter()
-        .filter_map(|e| match &e.event {
-            ProjectEvent::ActionProposed(a) => match &a.request {
-                Request::Egress { driver, method, .. }
-                    if lab_ids.contains(driver) && method == "POST" =>
-                {
-                    Some(a.id)
-                }
+    let proposed = |want: &'static str| -> Vec<_> {
+        events
+            .iter()
+            .filter_map(|e| match &e.event {
+                ProjectEvent::ActionProposed(a) => match &a.request {
+                    Request::Egress { driver, method, .. }
+                        if lab_ids.contains(driver) && method == want =>
+                    {
+                        Some(a.id)
+                    }
+                    _ => None,
+                },
                 _ => None,
-            },
-            _ => None,
-        })
-        .collect();
+            })
+            .collect()
+    };
+    // A lab driver's read is settled by the lab's own rule, not judged, and keeps each step.
+    let plain: Vec<_> = events.iter().map(|e| e.event.clone()).collect();
+    let reads = proposed("GET");
+    assert_eq!(reads.len(), 6, "each read is an action");
+    for id in reads {
+        assert_eq!(
+            common::recorded(&plain, id),
+            ["proposed", "classified", "allowed", "carried out"]
+        );
+    }
+    let writes = proposed("POST");
     assert_eq!(writes.len(), 6, "each write is an action");
     for id in writes {
         let ended = events.iter().find_map(|e| match &e.event {

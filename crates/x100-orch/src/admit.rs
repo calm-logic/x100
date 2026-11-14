@@ -5,10 +5,15 @@
 //! rules rule on it, or, for what they do not cover, the decision model, asked outside the
 //! project's lock since a call takes its time. Either way the requester is answered at once: a
 //! held action never holds up a driver.
+//!
+//! The gate's ruling is recorded before the requester is answered, except for a request out the
+//! rules let through at low risk. That is recorded whole, as one event, once its report says how
+//! it ended, so a package install's hundreds of reads wait on no write to the log. A daemon that
+//! dies before the report leaves no record of it.
 
 use std::sync::Arc;
 
-use x100_core::action::{Action, Request};
+use x100_core::action::{Action, Request, RoutineEgress};
 use x100_core::id::{ActionId, AgentId, DriverId};
 use x100_drivers::{Decision, PermissionRequest};
 use x100_gate::{AllowedOnce, Asked, Pending, Ruling, Verdict};
@@ -18,6 +23,16 @@ use crate::ctx::ProjectCtx;
 use crate::ids::new_id;
 use crate::store::blocking;
 use crate::{classify, gate};
+
+/// A request out the gate let go, until its report comes back.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum LetOut {
+    /// It uses an approval, which no other request may use meanwhile. The report ends the action.
+    Granted,
+    /// The rules let it through at low risk and nothing of it is recorded yet. The report records
+    /// it whole.
+    Routine(Box<RoutineEgress>),
+}
 
 /// The gate's answer to the requester.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -119,7 +134,7 @@ fn rules(
                 .in_flight
                 .lock()
                 .expect("in-flight lock")
-                .insert(granted);
+                .insert(granted, LetOut::Granted);
         }
         return Ok(First::Done(Admitted::Go(granted)));
     }
@@ -129,8 +144,24 @@ fn rules(
         request,
     };
     let workspace = w.read(|s| gate::workspace(s, agent));
-    match w.read(|s| x100_gate::assess(s, &action, workspace.as_deref())) {
+    let settings = (shared.settings)();
+    let verdict = match w.read(|s| x100_gate::assess(s, &action, workspace.as_deref())) {
+        // With no decision model to ask, the rules settle it here, as asking would at once.
+        Verdict::Ask(pending) if settings.decision_model.is_none() => {
+            Verdict::Ruled(pending.resolve(Asked::NotConnected, settings.decision_threshold))
+        }
+        verdict => verdict,
+    };
+    match verdict {
         Verdict::Ruled(ruling) => {
+            if let Some(routine) = gate::routine(&action, &ruling) {
+                shared
+                    .in_flight
+                    .lock()
+                    .expect("in-flight lock")
+                    .insert(action.id, LetOut::Routine(Box::new(routine)));
+                return Ok(First::Done(Admitted::Go(action.id)));
+            }
             let mut events = gate::proposed(&action, &ruling);
             let admitted = answer_for(&action, &ruling);
             if command && admitted == Admitted::Go(action.id) {
@@ -159,7 +190,7 @@ fn grant(
     let mut once = AllowedOnce::for_request(state, agent, request);
     // Each take uses a grant up, so this ends.
     while let Some(granted) = once.take(agent, request) {
-        if !in_flight.contains(&granted) {
+        if !in_flight.contains_key(&granted) {
             return Some(granted);
         }
     }

@@ -303,6 +303,17 @@ In the order they were accepted.
   - Left as found: an unused approval lapses while its agent has no open task and returns if the agent takes
     another, which is not what `once.rs` says ("forgotten when its agent's task ends"). `AllowedOnce::task_ended`
     and `agent_left` are called only by tests. The owner's call which is meant.
+- **A routine request out is one event, 2026-11-14.** The owner's decision of 2026-11-13, relayed through a
+  subagent. A request the rules let through at low risk is recorded as one `RoutineEgress` event when the proxy
+  reports how it ended; everything else keeps a step per event. `x100d/tests/gate.rs` checks the exact events
+  that record each kind of request. The subagent folded a copy of the owner's real project log with the new code.
+  The orchestrator's run: 686 passed, 1 failed, 15 ignored, clippy and fmt clean; the failure is in
+  [Known flaky tests](#known-flaky-tests-not-traced).
+  - Wider than "low-risk reads": at "Ask me about" Nothing the rules rate whatever no row covers Low, so such a
+    request, a write included, is one event too. The owner has not been asked about that case.
+  - A daemon that stops between letting a routine request out and the proxy's report leaves no record of it.
+    Accepted in the design text, not tested.
+  - Not run: a real daemon serving a real package install on the new build.
 
 The marketing site at `https://x100.dev` is deployed by hand through Homebox, not through x100.
 
@@ -379,6 +390,10 @@ Each failed under heavy load and passed alone.
   whole-workspace run on 2026-11-13; five passes alone after.
 - `x100-app/tests/real_e2e.rs`, `the_same_run_goes_through_on_the_fake_provider`: in headless Chromium a todo
   added before a reload was lost after it. Once in a whole-workspace run on 2026-11-13; three passes alone after.
+- `x100d/tests/sandbox.rs`, `every_driver_runs_contained_in_its_agents_sandbox`: no "fetched" reply within the
+  wait. Once in a whole-workspace run on 2026-11-14, where it took 31 s; six passes alone after, under 2 s each.
+- `x100d/tests/process.rs`, `a_driver_killed_with_the_daemon_during_its_handshake_is_reaped_on_the_next_start`:
+  two processes still running. Once, in a subagent's run.
 - `x100d/tests/terminal.rs`, a Codex test: no chunk reported during a turn. Once, in a subagent's run.
 - `x100-app/tests/window.rs`, `the_first_message_creates_the_project...` at line 254. Once, in a subagent's run.
 

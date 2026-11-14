@@ -394,3 +394,33 @@ pub fn only_driver(s: &Snapshot, project: ProjectId) -> Option<DriverId> {
 pub fn path(p: &str) -> &Path {
     Path::new(p)
 }
+
+/// Every event of `events` that records `action`, oldest first: its proposal and each step, or
+/// its one event if the rules let it out at low risk.
+pub fn recorded(
+    events: &[x100_core::event::ProjectEvent],
+    action: x100_core::id::ActionId,
+) -> Vec<&'static str> {
+    use x100_core::action::{ActionEvent, Ended};
+    use x100_core::event::ProjectEvent;
+    events
+        .iter()
+        .filter_map(|e| match e {
+            ProjectEvent::ActionProposed(a) if a.id == action => Some("proposed"),
+            ProjectEvent::Action { action: a, event } if *a == action => Some(match event {
+                ActionEvent::Classified(_) => "classified",
+                ActionEvent::Allowed => "allowed",
+                ActionEvent::Held => "held",
+                ActionEvent::Approved => "approved",
+                ActionEvent::Denied => "denied",
+                ActionEvent::CarriedOut => "carried out",
+                ActionEvent::Failed { .. } => "failed",
+            }),
+            ProjectEvent::RoutineEgress(r) if r.action == action => Some(match r.ended {
+                Ended::CarriedOut => "routine, carried out",
+                Ended::Failed { .. } => "routine, failed",
+            }),
+            _ => None,
+        })
+        .collect()
+}

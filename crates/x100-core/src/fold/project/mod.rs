@@ -239,6 +239,7 @@ impl ProjectState {
             P::Job { job, event } => self.job_event(job, event, ch),
             P::ActionProposed(a) => self.action_proposed(s, a, ch),
             P::Action { action, event } => self.action_event(s.at, *action, event, ch),
+            P::RoutineEgress(r) => self.routine_egress(s, r, ch),
             P::SpecWritten(spec) => self.spec_written(s, spec, ch),
             P::FileAdded(f) => self.file_added(s, f, ch),
             P::FileRemoved { file } => self.file_removed(file, ch),

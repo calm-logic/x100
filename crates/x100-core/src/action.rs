@@ -196,6 +196,105 @@ impl ActionEvent {
     }
 }
 
+/// How an action that went ahead ended.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Ended {
+    CarriedOut,
+    Failed { error: String },
+}
+
+impl Ended {
+    pub fn of(error: Option<String>) -> Ended {
+        match error {
+            None => Ended::CarriedOut,
+            Some(error) => Ended::Failed { error },
+        }
+    }
+
+    fn event(&self) -> ActionEvent {
+        match self {
+            Ended::CarriedOut => ActionEvent::CarriedOut,
+            Ended::Failed { error } => ActionEvent::Failed {
+                error: error.clone(),
+            },
+        }
+    }
+}
+
+/// A request out of the sandbox that the rule table let through at low risk, recorded as one
+/// event once it ended. Every other action is recorded step by step. Nothing was asked of the
+/// builder or the decision model and no approval was used, so the steps between would say nothing
+/// this does not, and a package install sends hundreds of these.
+///
+/// The risk is Low and the rating the rules', by what this is, so neither is stored.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct RoutineEgress {
+    pub action: ActionId,
+    pub agent: AgentId,
+    pub driver: DriverId,
+    pub host: String,
+    pub method: String,
+    /// The rule's kind of action.
+    pub kind: ActionKind,
+    /// The rule's words, its id and what it matched, as the gate rated it.
+    pub why: String,
+    pub ended: Ended,
+}
+
+impl RoutineEgress {
+    /// The one record of `action`, let through as `rated` and ended as `ended`, if it is routine:
+    /// a request out that the rules rated Low. `None` for anything else.
+    pub fn of(action: &Action, rated: &Classification, ended: Ended) -> Option<Self> {
+        let Request::Egress {
+            driver,
+            host,
+            method,
+        } = &action.request
+        else {
+            return None;
+        };
+        (rated.by == ClassifiedBy::Rules && rated.risk == Risk::Low).then(|| RoutineEgress {
+            action: action.id,
+            agent: action.agent,
+            driver: *driver,
+            host: host.clone(),
+            method: method.clone(),
+            kind: rated.kind,
+            why: rated.why.clone(),
+            ended,
+        })
+    }
+
+    pub fn proposed(&self) -> Action {
+        Action {
+            id: self.action,
+            agent: self.agent,
+            request: Request::Egress {
+                driver: self.driver,
+                host: self.host.clone(),
+                method: self.method.clone(),
+            },
+        }
+    }
+
+    /// The steps the action took after it was proposed, which the fold puts through the action
+    /// machine as it would the separate events.
+    pub fn steps(&self) -> [ActionEvent; 3] {
+        let rated = Classification {
+            kind: self.kind,
+            risk: Risk::Low,
+            by: ClassifiedBy::Rules,
+            why: self.why.clone(),
+        };
+        [
+            ActionEvent::Classified(rated),
+            ActionEvent::Allowed,
+            self.ended.event(),
+        ]
+    }
+}
+
 /// The action machine. Proposed → Classified → Allowed, or Held → Approved or Denied. Allowed or
 /// Approved → Carried out or Failed. Only an Allowed or Approved action is ever carried out.
 pub fn next(state: &ActionState, event: &ActionEvent) -> Result<ActionState, Rejected> {

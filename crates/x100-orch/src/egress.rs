@@ -1,5 +1,6 @@
 //! Requests out through the vault's proxy: the gate asked before each goes, and how each ended
-//! recorded after, with the credential uses it made.
+//! recorded after, with the credential uses it made. A request the rules let through at low risk
+//! is recorded only then, whole.
 
 use std::sync::Arc;
 
@@ -9,6 +10,7 @@ use x100_core::event::ProjectEvent;
 use x100_core::id::{ActionId, AgentId, ProjectId};
 use x100_core::party::Actor;
 
+use crate::admit::LetOut;
 use crate::store::blocking;
 use crate::{Orchestrator, admit, ctx, gate, new_id};
 
@@ -32,13 +34,13 @@ impl Orchestrator {
         uses: Vec<CredentialUse>,
         end: EgressEnd,
     ) {
-        if let Some(id) = action {
+        let let_out = action.and_then(|id| {
             self.shared
                 .in_flight
                 .lock()
                 .expect("in-flight lock")
-                .remove(&id);
-        }
+                .remove(&id)
+        });
         let Ok(ctx) = self.ctx(project) else {
             return;
         };
@@ -59,7 +61,12 @@ impl Orchestrator {
         };
         match (action, &end) {
             (Some(_), EgressEnd::NotAdmitted) => {}
-            (Some(id), _) => events.push(gate::finished(id, error)),
+            (Some(id), _) => match let_out {
+                Some(LetOut::Routine(routine)) => {
+                    events.push(gate::routine_ended(*routine, error));
+                }
+                Some(LetOut::Granted) | None => events.push(gate::finished(id, error)),
+            },
             (None, EgressEnd::NotAdmitted) => {
                 eprintln!("x100: a request to {host} went out before the gate was ready: refused");
             }
@@ -74,8 +81,13 @@ impl Orchestrator {
                     agent,
                     request: request.clone(),
                 };
-                events.extend(gate::proposed(&action, &ruling));
-                events.push(gate::finished(action.id, error));
+                match gate::routine(&action, &ruling) {
+                    Some(routine) => events.push(gate::routine_ended(routine, error)),
+                    None => {
+                        events.extend(gate::proposed(&action, &ruling));
+                        events.push(gate::finished(action.id, error));
+                    }
+                }
             }
         }
         events.extend(

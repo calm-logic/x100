@@ -2,7 +2,7 @@
 //! trials.
 
 use super::{Ch, ProjectPart, ProjectState, Stamp};
-use crate::action::{self, Action, ActionEvent};
+use crate::action::{self, Action, ActionEvent, RoutineEgress};
 use crate::file::FileRef;
 use crate::fold::records::{
     ActionRecord, ChatEntry, ChatItem, FileRecord, JobRecord, LoadedSkill, MessageRecord,
@@ -422,6 +422,21 @@ impl ProjectState {
             _ => {}
         }
         ch.record(record);
+        Ok(())
+    }
+
+    /// One event for the whole of a routine request out, folded as its proposal and steps would
+    /// be, so it makes the same record and the action machine checks it the same way.
+    pub(super) fn routine_egress(
+        &mut self,
+        s: Stamp,
+        r: &RoutineEgress,
+        ch: &mut Ch,
+    ) -> Result<(), Fail> {
+        self.action_proposed(s, &r.proposed(), ch)?;
+        for step in r.steps() {
+            self.action_event(s.at, r.action, &step, ch)?;
+        }
         Ok(())
     }
 
