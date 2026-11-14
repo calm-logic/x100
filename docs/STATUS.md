@@ -476,6 +476,12 @@ invent any role with a charter, and team changes need the builder's agreement.
   - The orchestrator may change Homebox's repository. Its uncommitted static-site support is committed
     locally in `~/code/homebox` (18 tests pass) and not pushed, since a push there starts Homebox's own
     deploys.
+- **2026-11-13. The licence is MIT alone**, in one `LICENSE` file at the root. The owner gave this to the
+  site subagent directly, which made the change and pushed it as 6fe050a. The orchestrator did not hear it
+  first hand; it checked the commit, renumbered ARCHITECTURE's list of defaults and ran the workspace checks.
+  That run: 672 passed, 1 failed, 15 ignored. The failure was `x100d/tests/memory.rs`, the thousand-notes
+  test, whose search step got "ok" back in place of the note. It passed five times in a row alone, so it
+  fails only under load and its cause is not found.
 - **2026-11-12. Build M11 and M12 now**, with what they depend on (M10). Homebox follows in its place in the
   plan, not ahead of it.
 

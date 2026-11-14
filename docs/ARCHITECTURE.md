@@ -999,16 +999,16 @@ None of these blocks work. Each is built as written unless the owner says otherw
 3. Preview in v1 is a link to the builder's browser.
 4. The terminal interface uses ratatui.
 5. An agent has one driver at a time. Work that should run in parallel goes to workers.
-7. A takeover always rebuilds the new driver's context from x100's own records, never from a provider's own
+6. A takeover always rebuilds the new driver's context from x100's own records, never from a provider's own
    resume, even on the same harness.
-8. Drivers do not outlive the daemon, so a daemon restart is a takeover for every working agent.
-9. After three driver failures in a row on one task, the task is reported failed to its delegator.
-10. A compatible driver only has to meet the task's effort, so a takeover may run at a lower effort level than
+7. Drivers do not outlive the daemon, so a daemon restart is a takeover for every working agent.
+8. After three driver failures in a row on one task, the task is reported failed to its delegator.
+9. A compatible driver only has to meet the task's effort, so a takeover may run at a lower effort level than
     the driver it replaces when the task needs no more.
-11. Trial before commit is off for a new project. A trial runs each arm three times, and a change needs to be no worse on every check and at least a tenth
+10. Trial before commit is off for a new project. A trial runs each arm three times, and a change needs to be no worse on every check and at least a tenth
     better on one measure to be committed.
-12. The lab's cap is a tenth of the project budget.
-13. Team changes are not put on trial in v1.
+11. The lab's cap is a tenth of the project budget.
+12. Team changes are not put on trial in v1.
 14. Accepting a task merges the assignee's branch into its delegator's, and the CEO's report merges its branch
     into the project's main branch.
 15. After the first team, every change to the team is held for the builder in v1.
