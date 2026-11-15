@@ -10,8 +10,9 @@ for the session that orchestrates it. The full running log, run by run, is in `g
 - **Proven on real models:** the end-to-end run passed on 2026-11-13, on Codex. A builder's brief became a todo
   app on the project's main branch, and a follow-up edit was deployed through Homebox. The chief worked alone, so no
   team has run on a real model. See [The owner's goal](#the-owners-goal-of-2026-11-12-met).
-- **Latest whole-workspace runs recorded:** after the chief and leads were made to delegate, the orchestrator's
-  run on 2026-11-14 with sandbox tests forced on: 718 passed, 0 failed, 15 ignored (the real-provider and
+- **Latest whole-workspace runs recorded:** after the app's "Raise a task" button was removed, the orchestrator's
+  run on 2026-11-14: 716 passed, 0 failed, 15 ignored, clippy and fmt clean; two tests went with the button.
+  After the chief and leads were made to delegate, the same day with sandbox tests forced on: 718 passed, 0 failed, 15 ignored (the real-provider and
   real-login tests), nothing skipped, clippy and fmt clean. Earlier the same day: 715 passed after the in-panel
   Preview, 710 after the Windows relay and 704 after the glass rework, each with 0 failed, and 694 passed with 1
   failed after the rename to "chief"; that failure was the app's integrations test, which passed three times
@@ -644,6 +645,9 @@ One line each, kept because each changed something.
 - **2026-11-14. The CEO is called the chief; its direct subordinates are leads.** Every label, piece of copy,
   agent prompt and document says "chief" ("Chief" as a label). Code identifiers, protocol field names and stored
   event names keep `ceo`, so the wire format and the stored logs do not change.
+- **2026-11-14. The desktop app has no "Raise a task" button.** "remove the "raise a task" button", given to the
+  orchestrator. The button, its form and their two app tests are gone. The terminal interface's `n` and the
+  protocol's `tasks.raise` are unchanged.
 - **2026-11-14. Windows is a target.** The desktop app and the terminal interface run as native Windows
   programs and reach a daemon inside WSL2 through `x100d relay`. Given to a subagent directly: "I do want an agent
   to work on Windows regardless. we should support Windows, Linux, and Mac eventually, using as much shared code

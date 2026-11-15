@@ -1,5 +1,5 @@
-//! The Tasks tab: every task as a flat list, with a way for the builder to raise one. Each row is
-//! a cached view of its own, so one task changing redraws that row alone.
+//! The Tasks tab: every task as a flat list. Each row is a cached view of its own, so one task
+//! changing redraws that row alone.
 
 use std::collections::HashMap;
 
@@ -12,9 +12,6 @@ use x100_core::id::{ProjectId, TaskId};
 use x100_core::party::Party;
 use x100_core::task::TaskState;
 
-use crate::glass;
-use crate::input::{InputEvent, TextInput};
-use crate::notice::{self, Outcome};
 use crate::session::{Session, SessionEvent};
 use crate::theme;
 use crate::widgets;
@@ -243,23 +240,11 @@ impl Render for TaskRow {
     }
 }
 
-enum Form {
-    Closed,
-    Open {
-        title: Entity<TextInput>,
-        ask: Entity<TextInput>,
-        part: Entity<TextInput>,
-        _submit: Subscription,
-    },
-}
-
 pub struct TasksView {
     session: Entity<Session>,
     project: ProjectId,
     rows: HashMap<TaskId, Entity<TaskRow>>,
     listed: Vec<TaskId>,
-    form: Form,
-    outcome: Option<Outcome>,
     _subscription: Subscription,
 }
 
@@ -285,8 +270,6 @@ impl TasksView {
             project,
             rows: HashMap::new(),
             listed: Vec::new(),
-            form: Form::Closed,
-            outcome: None,
             _subscription: subscription,
         };
         view.refresh(cx);
@@ -296,10 +279,6 @@ impl TasksView {
     /// The rows, in order.
     pub fn rows(&self) -> Vec<Entity<TaskRow>> {
         self.listed.iter().map(|t| self.rows[t].clone()).collect()
-    }
-
-    pub fn outcome(&self) -> Option<&Outcome> {
-        self.outcome.as_ref()
     }
 
     fn refresh(&mut self, cx: &mut Context<Self>) {
@@ -325,125 +304,10 @@ impl TasksView {
             cx.notify();
         }
     }
-
-    fn toggle_form(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if matches!(self.form, Form::Open { .. }) {
-            self.form = Form::Closed;
-        } else {
-            let title = cx.new(|cx| TextInput::new("What should be done", false, cx));
-            let ask = cx.new(|cx| TextInput::new("Details, if the title is not enough", true, cx));
-            let part = cx.new(|cx| TextInput::new("Part of the product, if any", false, cx));
-            let submit = cx.subscribe(&title, |this, _, InputEvent::Submit, cx| this.raise(cx));
-            window.focus(&gpui::Focusable::focus_handle(&title, cx), cx);
-            self.form = Form::Open {
-                title,
-                ask,
-                part,
-                _submit: submit,
-            };
-            self.outcome = None;
-        }
-        cx.notify();
-    }
-
-    /// Raises the task the form describes.
-    pub fn raise(&mut self, cx: &mut Context<Self>) {
-        let Form::Open {
-            title, ask, part, ..
-        } = &self.form
-        else {
-            return;
-        };
-        let (title, ask, part) = (
-            title.read(cx).text().trim().to_owned(),
-            ask.read(cx).text().trim().to_owned(),
-            part.read(cx).text().trim().to_owned(),
-        );
-        if title.is_empty() {
-            self.outcome = Some(Outcome::Failed("Give the task a title.".into()));
-            cx.notify();
-            return;
-        }
-        let client = self.session.read(cx).client().clone();
-        let project = self.project;
-        self.outcome = Some(Outcome::Working);
-        cx.notify();
-        let ask = if ask.is_empty() { title.clone() } else { ask };
-        notice::run(
-            cx,
-            async move {
-                client
-                    .raise_task(project, title, ask, (!part.is_empty()).then_some(part))
-                    .await
-            },
-            |this, result, cx| {
-                match result {
-                    Ok(_) => {
-                        this.form = Form::Closed;
-                        this.outcome = None;
-                    }
-                    Err(outcome) => this.outcome = Some(outcome),
-                }
-                cx.notify();
-            },
-        );
-    }
-
-    fn form(&self, cx: &mut Context<Self>) -> gpui::AnyElement {
-        let Form::Open {
-            title, ask, part, ..
-        } = &self.form
-        else {
-            return div().into_any_element();
-        };
-        let field = |id: &'static str, input: &Entity<TextInput>| {
-            div()
-                .debug_selector(move || id.into())
-                .px(px(10.))
-                .py(px(7.))
-                .rounded(px(8.))
-                .border_1()
-                .border_color(theme::line())
-                .child(input.clone())
-        };
-        div()
-            .mx(px(16.))
-            .mb(px(12.))
-            .p(px(12.))
-            .flex()
-            .flex_col()
-            .gap(px(8.))
-            .rounded(px(12.))
-            .border_1()
-            .border_color(gpui::rgba(0xffffff60))
-            .child(field("raise-title", title))
-            .child(field("raise-ask", ask))
-            .child(field("raise-part", part))
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(px(10.))
-                    .child(
-                        glass::primary("raise-send", "Raise")
-                            .selector("raise-send")
-                            .on_click(cx.listener(|this, _, _, cx| this.raise(cx))),
-                    )
-                    .child(
-                        widgets::button("raise-cancel", "Cancel")
-                            .debug_selector(|| "raise-cancel".into())
-                            .on_click(
-                                cx.listener(|this, _, window, cx| this.toggle_form(window, cx)),
-                            ),
-                    )
-                    .children(self.outcome.as_ref().map(notice::line)),
-            )
-            .into_any_element()
-    }
 }
 
 impl Render for TasksView {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
         let head = |t: &'static str| {
             div()
                 .text_size(px(theme::TINY))
@@ -457,22 +321,6 @@ impl Render for TasksView {
             .overflow_y_scroll()
             .flex()
             .flex_col()
-            .child(
-                div()
-                    .flex_none()
-                    .flex()
-                    .justify_end()
-                    .px(px(16.))
-                    .py(px(10.))
-                    .child(
-                        widgets::button("raise-task", "Raise a task")
-                            .debug_selector(|| "raise-task".into())
-                            .on_click(
-                                cx.listener(|this, _, window, cx| this.toggle_form(window, cx)),
-                            ),
-                    ),
-            )
-            .child(self.form(cx))
             .child(
                 columns(
                     head("Idea"),

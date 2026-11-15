@@ -177,7 +177,9 @@ Each item is tagged:
 - **v1** A flat list: an id, a title with a live dot while an agent is on it, a status, the part of the product
   it belongs to, and who raised it.
 - **v1** Statuses, in order: New idea, In progress, In review, Promoting, Done.
-- **v1** Agents and the builder can both raise tasks. A QA worker can raise a bug with a screenshot.
+- **v1** Agents raise tasks. A QA worker can raise a bug with a screenshot. The builder asks the chief, which
+  organises the work into tasks; the desktop app has no button to raise one (the owner's decision of
+  2026-11-14). The terminal interface still raises one with `n`.
 - **v1** The builder's task is titled in the builder's own words, shortened to fit.
 - **later** Board view, filters, and linking tasks to a map of the product's parts.
 

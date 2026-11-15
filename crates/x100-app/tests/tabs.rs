@@ -22,7 +22,6 @@ use x100_core::action::AskMeAbout;
 use x100_core::event::ProjectEvent;
 use x100_core::fold::ProjectState;
 use x100_core::id::ProjectId;
-use x100_core::party::Party;
 use x100_core::spec::SpecKind;
 
 /// A one-pixel PNG, to hold as an image.
@@ -350,70 +349,6 @@ fn keeping_a_file_leaves_it() {
     // Nothing is removed by the cross alone.
     pump(&mut o.vcx);
     assert_eq!(o.state().files().count(), 2);
-}
-
-#[test]
-fn a_task_raised_in_the_tasks_tab_is_in_the_list() {
-    let mut o = script();
-    let tasks = o.open::<TasksView>(Tab::Tasks);
-    let before = o.state().tasks().count();
-    o.click("raise-task".into());
-    o.click("raise-title".into());
-    o.vcx.simulate_input("Add a pricing FAQ");
-    o.click("raise-ask".into());
-    o.vcx
-        .simulate_input("Answer the questions people ask before they subscribe.");
-    o.click("raise-part".into());
-    o.vcx.simulate_input("Website");
-    o.click("raise-send".into());
-    o.until_state("the daemon holds the task", |p| {
-        p.tasks().count() == before + 1
-    });
-    let p = o.state();
-    let raised = p
-        .tasks()
-        .find(|t| t.task.title == "Add a pricing FAQ")
-        .expect("the task");
-    assert_eq!(raised.task.raised_by, Party::Builder);
-    assert_eq!(raised.task.part.as_deref(), Some("Website"));
-    assert_eq!(Status::of(&raised.state), Status::NewIdea);
-    let want = TaskModel::all(&p);
-    o.pump_until("the Tasks tab lists it", |vcx| {
-        let rows: Vec<_> = vcx.read(|cx| {
-            tasks
-                .read(cx)
-                .rows()
-                .iter()
-                .map(|r| r.read(cx).shown().cloned())
-                .collect()
-        });
-        rows == want.iter().cloned().map(Some).collect::<Vec<_>>()
-    });
-    let mine = want
-        .iter()
-        .find(|t| t.title == "Add a pricing FAQ")
-        .unwrap();
-    assert_eq!(
-        (mine.status, mine.raised_by.as_str(), mine.part.as_str()),
-        (Status::NewIdea, "You", "Website")
-    );
-    // The form closed once the daemon had the task.
-    assert!(bounds(&mut o.vcx, "raise-send").is_none());
-}
-
-#[test]
-fn a_task_without_a_title_is_not_sent() {
-    let mut o = script();
-    let tasks = o.open::<TasksView>(Tab::Tasks);
-    let before = o.state().tasks().count();
-    o.click("raise-task".into());
-    o.click("raise-send".into());
-    pump(&mut o.vcx);
-    assert!(matches!(
-        vcx_read(&o.vcx, |cx| tasks.read(cx).outcome().cloned()),
-        Some(Outcome::Failed(_))
-    ));
-    assert_eq!(o.state().tasks().count(), before);
 }
 
 #[test]
