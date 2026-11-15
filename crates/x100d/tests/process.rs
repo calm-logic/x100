@@ -406,7 +406,7 @@ async fn the_transcript_subscription_delivers_a_turns_entries_in_order() {
         .iter()
         .map(|(_, e)| match &e.item {
             Item::StartPack { text } => {
-                assert!(text.starts_with("ROLE: CEO\n"), "{text}");
+                assert!(text.starts_with("ROLE: Chief\n"), "{text}");
                 "start_pack"
             }
             Item::DriverChanged { from: None } => "driver_changed",

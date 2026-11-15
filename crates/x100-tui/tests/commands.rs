@@ -114,7 +114,10 @@ fn a_pipeline_makes_a_project_talks_to_its_ceo_and_reads_the_log() {
         "{chat}"
     );
     let last = rows.last().unwrap();
-    assert_eq!((last[1], last[2]), ("ceo", "Forest greens or ocean blues?"));
+    assert_eq!(
+        (last[1], last[2]),
+        ("chief", "Forest greens or ocean blues?")
+    );
 
     // The daemon holds what the commands said.
     run.settle(project);
@@ -336,7 +339,7 @@ fn held_actions_are_listed_and_decided_from_the_command_line() {
     let rows: Vec<Vec<&str>> = listed.lines().map(|l| l.split('\t').collect()).collect();
     assert_eq!(rows.len(), 2, "{listed}");
     assert!(
-        rows.iter().all(|r| r.len() == 4 && r[1] == "CEO"),
+        rows.iter().all(|r| r.len() == 4 && r[1] == "Chief"),
         "{listed}"
     );
     let p = run.client.project(project).unwrap();

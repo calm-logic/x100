@@ -28,7 +28,7 @@ x100.dev. Changed with the owner's decisions since.
 ## What x100 is
 
 An agentic management environment: a desktop app that runs teams of coding agents as an organisation. You talk
-to one agent per project, the CEO. The CEO plans the work, forms a team of leads, and reports back. Leads run
+to one agent per project, the chief. The chief plans the work, forms a team of leads, and reports back. Leads run
 their own workers. The name is the goal: one builder in effective control of 100 or more agents.
 
 x100 is free and open source.
@@ -48,12 +48,12 @@ Every client is a view onto the same daemon, so each shows the same projects, ch
 | Word | Meaning |
 |---|---|
 | Builder | The person using x100. Say "builder", not "developer". |
-| Project | One body of work with one CEO. Projects are separate from each other. |
-| Agent | A member of a project's team: the CEO, a lead or a worker. It keeps its role, memories and work while drivers come and go. |
-| CEO | The single agent a builder talks to in a project. It owns the outcome. |
-| Lead | An agent the CEO puts on the project team, for example Tech, Product or Marketing. Not "chief". |
+| Project | One body of work with one chief. Projects are separate from each other. |
+| Agent | A member of a project's team: the chief, a lead or a worker. It keeps its role, memories and work while drivers come and go. |
+| Chief | The project lead: the single agent a builder talks to in a project. It owns the outcome. Not "CEO". |
+| Lead | An agent directly under the chief, for example Tech, Product or Marketing. |
 | Worker | An agent started by a lead or by another worker. The tree can be any depth. |
-| Team | The CEO, its leads and all their workers. The CEO "forms" or "chooses" a team. It does not "hire". |
+| Team | The chief, its leads and all their workers. The chief "forms" or "chooses" a team. It does not "hire". |
 | Effort | How much capability a task needs, and a driver gives: Low, Medium, High or Max. |
 | Driver | What does an agent's work right now: a harness running one model at one effort level on one machine. When a driver fails, another takes over. |
 | Harness | An agent program x100 runs as a driver: Claude Code, Codex, or a custom harness around an LLM. |
@@ -63,8 +63,8 @@ Every client is a view onto the same daemon, so each shows the same projects, ch
 | Delegate | Give a task to an agent below you. It reports back to you. |
 | Job | Something x100 does at a set time or on a repeat: wake an agent, or delegate a task to it. |
 | Skill | A reusable, versioned instruction set an agent can load. |
-| Trial | A test the CEO runs before changing how the team works: the same tasks done with and without the change, compared. |
-| Lab | The CEO's private space for running trials. Nothing in it touches the project. |
+| Trial | A test the chief runs before changing how the team works: the same tasks done with and without the change, compared. |
+| Lab | The chief's private space for running trials. Nothing in it touches the project. |
 | Memory | A note an agent keeps between tasks. |
 
 Agents are "it", never "he" or "she", in the product, the documents and the website.
@@ -73,23 +73,23 @@ Agents are "it", never "he" or "she", in the product, the documents and the webs
 
 These are the product's behaviour, not suggestions. Other documents cite them by number.
 
-1. Every project has exactly one CEO. Creating a project creates its CEO. Starting a conversation creates the
-   project, with no name yet. The CEO sets it up, with a name and what it is for, once it knows enough from
+1. Every project has exactly one chief. Creating a project creates its chief. Starting a conversation creates the
+   project, with no name yet. The chief sets it up, with a name and what it is for, once it knows enough from
    the conversation, and may change either later.
-2. The builder talks to the CEO. The CEO answers first, then delegates.
-3. The CEO works out the team early, while it talks to the builder about the goal. The builder can direct who is
+2. The builder talks to the chief. The chief answers first, then delegates.
+3. The chief works out the team early, while it talks to the builder about the goal. The builder can direct who is
    on it. There is no fixed roster.
-4. The CEO may work alone. A small project may never need a lead.
+4. The chief may work alone. A small project may never need a lead.
 5. A lead is not started until there is work for it.
 6. Each lead is autonomous inside its budget and effort range, and has its own drivers.
 7. Leads and workers delegate to workers of their own, starting them as needed.
-8. Work reports up: worker to its parent, lead to CEO, CEO to builder.
-9. Leads message each other directly. The CEO is not a relay for work between leads.
-10. No agent is tied to a driver or a provider. The CEO gives each agent a minimum and a maximum effort. Each
+8. Work reports up: worker to its parent, lead to chief, chief to builder.
+9. Leads message each other directly. The chief is not a relay for work between leads.
+10. No agent is tied to a driver or a provider. The chief gives each agent a minimum and a maximum effort. Each
     task runs on the cheapest driver the builder allows that meets the effort the task needs. The same lead may
     be driven by Claude Code for one task and Codex for the next. If its driver fails mid-task, another one,
     from any provider, carries on.
-11. The CEO can reshape the team after a piece of work: add a lead, fold one into another, or promote a worker
+11. The chief can reshape the team after a piece of work: add a lead, fold one into another, or promote a worker
     to a lead.
 12. An agent acts when work is delegated to it, a message reaches it, or a job wakes it. It can wait for any of
     these, and spends nothing while it waits.
@@ -104,9 +104,9 @@ Each item is tagged:
 
 ### The app window
 
-- **v1** A native desktop window with three areas: a projects sidebar, a chat with the CEO, and a main panel.
-- **v1** With no project open, the window shows the CEO and a box to write in. There is no form. Sending the
-  first message creates the project and opens the main panel. The project shows as "Untitled" until the CEO
+- **v1** A native desktop window with three areas: a projects sidebar, a chat with the chief, and a main panel.
+- **v1** With no project open, the window shows the chief and a box to write in. There is no form. Sending the
+  first message creates the project and opens the main panel. The project shows as "Untitled" until the chief
   names it. A small control starts a project on a folder that already exists.
 - **v1** A message accepts attached files, added with one "+" button. Attachments show as previews in the chat.
 - **v1** The main panel has tabs, in this order: Team, Specs, Tasks, Files, Budget, Log, Preview, Infra,
@@ -117,19 +117,19 @@ Each item is tagged:
 
 ### Chat
 
-- **v1** Free-form messages to the CEO. The website's canned prompts are a demo device.
-- **v1** The CEO's messages to the builder are an executive summary: what it did and what it needs, with more
+- **v1** Free-form messages to the chief. The website's canned prompts are a demo device.
+- **v1** The chief's messages to the builder are an executive summary: what it did and what it needs, with more
   only when asked or when the builder would clearly need it. This governs its messages to the builder only,
-  never its own work or its driver's output. The chat shows what the CEO sends the builder and its reports,
+  never its own work or its driver's output. The chat shows what the chief sends the builder and its reports,
   not everything its driver writes.
-- **v1** The CEO can ask the builder a question and wait for the answer without stopping other work.
+- **v1** The chief can ask the builder a question and wait for the answer without stopping other work.
 
 ### Team
 
-- **v1** Shows the CEO with its status, and each lead as a row: name, current task, progress, the driver its
+- **v1** Shows the chief with its status, and each lead as a row: name, current task, progress, the driver its
   task is running on (harness, model and effort), and the lead's effort range.
 - **v1** Rows update in place. Nothing blinks when unrelated state changes.
-- **v1** Clicking an agent opens it. The view shows that agent, a trail back to the CEO, and either the agents
+- **v1** Clicking an agent opens it. The view shows that agent, a trail back to the chief, and either the agents
   it runs or, if it has none, what it is working in right now.
 - **v1** What it is working in is the live output of the agent's driver: its terminal and tool output. It fills
   the view at a readable size, with the agent's head and name small in the top-left corner. When the agent
@@ -138,15 +138,15 @@ Each item is tagged:
   and folds it again. Under the output, the agent's memories, skills and trials are folded to a row each, with a
   count, until opened. The agent's waits and jobs show in the Log. (The owner removed the table of drivers, waits, jobs and inbox from this view on
   2026-11-12.)
-- **v1** Every agent has a look: an outline and a colour. The CEO starts as a plain circle. An agent created by
-  the CEO or a lead takes its creator's colour and a different outline. The builder changes any look, the CEO's
-  included, from the agent's page in the Team tab. The CEO's face appears only where it says who acted or whose
+- **v1** Every agent has a look: an outline and a colour. The chief starts as a plain circle. An agent created by
+  the chief or a lead takes its creator's colour and a different outline. The builder changes any look, the chief's
+  included, from the agent's page in the Team tab. The chief's face appears only where it says who acted or whose
   page it is, never on the first screen or in the chat.
 - **v1** An agent's page shows its notes and its skills, read from the files. The builder can write a skill.
 - **v1** The Team tab can list drivers instead of agents: every live and warm driver in the project, with its
   agent, harness, model, effort, machine, state, how full its context is, and what it has cost.
-- **v1** There is one chat per project, with the CEO. The builder does not message leads or workers. A request
-  for one of them goes to the CEO, which passes it on. Opening an agent in the Team tab is for watching only.
+- **v1** There is one chat per project, with the chief. The builder does not message leads or workers. A request
+  for one of them goes to the chief, which passes it on. Opening an agent in the Team tab is for watching only.
 - **later** Richer per-agent views: a live browser view for an agent driving a browser, an editor view with the
   file and line being changed.
 
@@ -155,14 +155,14 @@ Each item is tagged:
 - **v1** An agent can wait for a worker's report, a reply, the builder's answer, a decision on a held action,
   or a set time. A waiting agent spends nothing, and anything new for it wakes it.
 - **v1** Agents schedule jobs: wake themselves or an agent below them at a time or on a repeat, or delegate a
-  task on a repeat ("run the smoke tests every morning"). The builder asks the CEO for one.
-- **v1** Jobs scheduled and fired show in the Log. The builder asks the CEO to cancel one. The cancel button
+  task on a repeat ("run the smoke tests every morning"). The builder asks the chief for one.
+- **v1** Jobs scheduled and fired show in the Log. The builder asks the chief to cancel one. The cancel button
   went with the table removed from the agent's view, and has no home yet.
 
 ### Specs
 
-- **v1** Three documents per project: BRD (business requirements, written by the CEO), PRD (product
-  requirements, by the Product lead or the CEO) and ADD (architecture design, by the Tech lead or the CEO).
+- **v1** Three documents per project: BRD (business requirements, written by the chief), PRD (product
+  requirements, by the Product lead or the chief) and ADD (architecture design, by the Tech lead or the chief).
 - **v1** Each has an author, a revision number and a status of Draft or Approved. Agents revise them as
   decisions change. They are stored as Markdown in the project.
 - **later** The builder edits a spec directly and agents pick up the change.
@@ -184,14 +184,14 @@ Each item is tagged:
 
 ### Budget
 
-- **v1** A budget is a total for one project, not a monthly fee: the most the CEO may spend on models for the
+- **v1** A budget is a total for one project, not a monthly fee: the most the chief may spend on models for the
   whole project.
 - **v1** Shows spend against the project budget, spend per agent, and tokens used.
-- **v1** Nothing new starts once the project budget is reached, and the CEO tells the builder.
-- **v1** Every lead has a budget of its own, taken out of the project's total. The CEO sets it, and the builder
+- **v1** Nothing new starts once the project budget is reached, and the chief tells the builder.
+- **v1** Every lead has a budget of its own, taken out of the project's total. The chief sets it, and the builder
   can set or change it directly. A lead's workers spend from that lead's budget. The tab shows each lead's
   spend against its own budget.
-- **v1** A lead that reaches its budget stops starting work and tells the CEO.
+- **v1** A lead that reaches its budget stops starting work and tells the chief.
 - **later** An estimate of what per-task model choice saved against running everything at maximum effort. The
   website's figure for this is invented.
 
@@ -228,7 +228,7 @@ Each item is tagged:
 - **v1** Project budget, in total, and a budget for each lead.
 - **v1** Harnesses and models x100 may use: a list the builder turns on and off. Turning one off hands the work
   of any driver using it to another driver.
-- **v1** An effort range per lead, set by the CEO and adjustable by the builder.
+- **v1** An effort range per lead, set by the chief and adjustable by the builder.
 - **v1** Credentials: add one, limit the hosts it may reach and the commands that may receive it, and choose
   which projects may use it. A value can be entered and replaced, never read back.
 - **v1** Decision model: connect Gemini Decision 1, OpenAI's Decisions API or TypeSafe AI's Jev with an API
@@ -249,7 +249,7 @@ Each item is tagged:
 ### Drivers and handoff
 
 - **v1** x100 picks the driver for all work itself: the cheapest one the builder allows that meets the effort
-  the work needs. Neither the builder nor the CEO picks one by hand.
+  the work needs. Neither the builder nor the chief picks one by hand.
 - **v1** When a driver fails mid-task (it crashes, hangs, or its provider fails), x100 starts a compatible one,
   from another provider if need be, which carries on from where the work stood. The agent, its task, its files
   and its history are unchanged, and the Log says what happened.
@@ -286,26 +286,26 @@ Each item is tagged:
 
 - **v1** Each agent's memories and skills are stored in a repository of their own, in a documented format.
 - **v1** A skill written once can be loaded by any agent in the project.
-- **v1** Reflect now. On request, the CEO reads the log and telemetry of the last piece of work across all
+- **v1** Reflect now. On request, the chief reads the log and telemetry of the last piece of work across all
   leads and workers, then compacts memories, improves existing skills, writes new ones, and proposes changes to
-  the team. It waits its turn: it is refused while the CEO is still on another task from the builder.
+  the team. It waits its turn: it is refused while the chief is still on another task from the builder.
 - **v1** Reflection checks its notes against the log. A note the log shows to be wrong is corrected, with the
   events that show it.
 - **v1** Trial before commit, a project setting, off by default.
   - Off: reflection commits its changes directly, and the builder can see and revert each one.
-  - On: the CEO runs a trial first, for example the same tasks given to a lead with a skill and without it,
+  - On: the chief runs a trial first, for example the same tasks given to a lead with a skill and without it,
     compared on checks, cost and time. It commits the change only if the trial supports it, and drops it
     otherwise.
   - Corrections are never put on trial.
-- **v1** The CEO has a lab for trials: a private environment where it can try skills, memories and ways of
+- **v1** The chief has a lab for trials: a private environment where it can try skills, memories and ways of
   working against real past tasks from the project. Nothing done in the lab reaches the project's code, files
   or accounts, and lab spend has its own cap inside the project budget.
 - **v1** Trials are visible. For each one the builder can see what was proposed, what it was tested on, how
-  each side scored, and whether it was committed or dropped. The CEO runs trials in the background without
+  each side scored, and whether it was committed or dropped. The chief runs trials in the background without
   asking, but never out of sight.
 - **later** Reflection on a schedule, in the background.
 - **later** Sharing a skill across projects. Who approves a share is open.
-- **later** The CEO applies team changes itself. In v1 it proposes them, with the evidence from its telemetry,
+- **later** The chief applies team changes itself. In v1 it proposes them, with the evidence from its telemetry,
   and the builder accepts.
 - **later** Trials of team shape: the same work run by two different teams and compared.
 
@@ -326,7 +326,7 @@ Each item is tagged:
 The website, x100.dev, has a scripted, interactive demo. Its details illustrate behaviour. The behaviour is
 the requirement. These details are not:
 
-- The Fernleaf scenario, its tasks, file names, costs, timings and CEO wording.
+- The Fernleaf scenario, its tasks, file names, costs, timings and chief wording.
 - File paths such as `agents/tech/memories/`, `shared/skills/` and `ui/theme.rs`, and skill names such as
   `deploy`.
 - The worker names Backend, Frontend, QA, Research, Writer, Designer, Copywriter.
@@ -338,7 +338,7 @@ the requirement. These details are not:
 Product decisions only the owner can make. Technical decisions are in `ARCHITECTURE.md`. Other documents cite
 these by number.
 
-1. **Which roles exist.** Can the CEO invent any lead role, or does it choose from a list the builder can edit?
+1. **Which roles exist.** Can the chief invent any lead role, or does it choose from a list the builder can edit?
    Recommended: any role, described in a short charter the builder can read.
 2. **What reflection may change without asking.** Recommended for v1: memories and skills freely, team shape
    only with the builder's agreement.

@@ -144,7 +144,7 @@ async fn the_fake_replays_a_script_deterministically() {
 
 const BRANCHING: &str = r#"
 [[turn]]
-when = { start_pack_contains = "ROLE: CEO", input_contains = "brief" }
+when = { start_pack_contains = "ROLE: Chief", input_contains = "brief" }
 steps = [{ text = "the CEO read the brief" }]
 
 [[turn]]
@@ -171,7 +171,7 @@ fn texts(outputs: &[DriverOutput]) -> Vec<String> {
 async fn a_script_branches_on_markers_in_the_start_pack_and_the_input() {
     let s = setup(BRANCHING);
     let mut ceo_spec = spec_in(&s.work);
-    ceo_spec.start_pack = "ROLE: CEO of the project".into();
+    ceo_spec.start_pack = "ROLE: Chief of the project".into();
     let mut ceo = s.harness.start(ceo_spec).await.unwrap();
     ceo.turn("the report from a lead").await.unwrap();
     assert_eq!(texts(&until_end(&mut ceo).await), ["a report arrived"]);
@@ -223,7 +223,7 @@ async fn a_script_reads_labelled_lines_of_its_input_and_start_pack() {
     lookup_spec.start_pack = "ROLE: Tech\nYour id: agt_7\n\nCHARTER:\nBuild.\n".into();
     let mut handle = s.harness.start(lookup_spec).await.unwrap();
     handle
-        .turn("A task for you.\n  Task: tsk_3 (Build the site)\nDelegated by: agt_1 (CEO)\nTask: tsk_9")
+        .turn("A task for you.\n  Task: tsk_3 (Build the site)\nDelegated by: agt_1 (Chief)\nTask: tsk_9")
         .await
         .unwrap();
     let seen = until_end(&mut handle).await;

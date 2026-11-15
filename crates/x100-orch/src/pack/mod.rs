@@ -211,12 +211,12 @@ fn head(
         let (position, place) = match team.position(agent) {
             Some(Position::Ceo { .. }) => (
                 guide::Position::Ceo,
-                "You are the CEO, and you answer to the builder.".to_owned(),
+                "You are the chief, and you answer to the builder.".to_owned(),
             ),
             Some(Position::Lead { budget, .. }) => (
                 guide::Position::Lead,
                 format!(
-                    "You are {}, a lead under the CEO, with a budget of {} micro-dollars.",
+                    "You are {}, a lead under the chief, with a budget of {} micro-dollars.",
                     a.role,
                     budget.micros()
                 ),
@@ -407,7 +407,7 @@ fn chat(state: &ProjectState) -> String {
 /// A member of the team as a labelled line: `Lead Tech: agt_...` or `Worker Backend: agt_...`.
 fn member(state: &ProjectState, agent: AgentId) -> String {
     let position = match state.project().and_then(|p| p.team.position(agent)) {
-        Some(Position::Ceo { .. }) => "CEO",
+        Some(Position::Ceo { .. }) => "Chief",
         Some(Position::Lead { .. }) => "Lead",
         _ => "Worker",
     };

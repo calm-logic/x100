@@ -77,7 +77,7 @@ impl App {
                     }
                     Setting::ReflectNow => self.spawn(async move {
                         client.reflect(project).await?;
-                        Ok("The CEO was asked to reflect".into())
+                        Ok("The chief was asked to reflect".into())
                     }),
                     other => self.integration_chosen(project, other),
                 }

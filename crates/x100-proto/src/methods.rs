@@ -220,8 +220,8 @@ methods! {
     /// One project's state as a one-off read.
     GetProject, "projects.get", GetProject => x100_core::fold::ProjectState, [NotFound];
 
-    /// Creates a project, and with it the CEO. A new project has no name, no intent and no code
-    /// directory: the CEO sets it up once the builder's messages say what it is. With `dir`, it
+    /// Creates a project, and with it the chief. A new project has no name, no intent and no code
+    /// directory: the chief sets it up once the builder's messages say what it is. With `dir`, it
     /// starts on that existing folder, which is its code directory from the start, and a git
     /// repository is started there if there is none. `settings` defaults to the daemon's. A client
     /// creates one as the builder sends its first message, then sends that message.
@@ -250,14 +250,14 @@ methods! {
     /// a deploy that fails is `rejected` with why.
     DeployProject, "projects.deploy", DeployProject => ProjectDeployed, [NotFound, WrongState, Rejected];
 
-    /// Reflect now: delegates a reflection task to the CEO over the work since the last one.
-    /// `wrong_state` before the project is set up, and while the CEO holds another task of the
+    /// Reflect now: delegates a reflection task to the chief over the work since the last one.
+    /// `wrong_state` before the project is set up, and while the chief holds another task of the
     /// builder's.
     Reflect, "projects.reflect", Reflect => Reflecting, [NotFound, WrongState, Unavailable];
 
-    /// Sends a message to the CEO, with files already uploaded attached. The builder talks to no
-    /// one else. Once the project is set up, a message opens a task for the CEO when it holds none
-    /// from the builder; before, it is only a message, which the CEO answers.
+    /// Sends a message to the chief, with files already uploaded attached. The builder talks to no
+    /// one else. Once the project is set up, a message opens a task for the chief when it holds none
+    /// from the builder; before, it is only a message, which the chief answers.
     SendChat, "chat.send", SendChat => ChatSent, [NotFound];
 
     /// Raises a task as a new idea.

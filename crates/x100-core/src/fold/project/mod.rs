@@ -296,7 +296,7 @@ impl ProjectState {
         });
         self.agents.insert(
             ceo,
-            AgentRecord::new(ceo, "CEO", charter, at, Appearance::default()),
+            AgentRecord::new(ceo, "Chief", charter, at, Appearance::default()),
         );
         for part in [
             ProjectPart::Team,

@@ -387,7 +387,7 @@ fn recipient() -> Value {
             variant("agent", id(AgentId::PREFIX, "Another agent.")),
             unit(
                 "builder",
-                "The builder. The CEO alone may message the builder.",
+                "The builder. The chief alone may message the builder.",
             ),
         ],
         "Who the message is for.",
@@ -408,7 +408,7 @@ fn delegatee() -> Value {
                     &[(
                         "effort",
                         effort_range(
-                            "The CEO alone sets a worker's range; leave it out to give it yours.",
+                            "The chief alone sets a worker's range; leave it out to give it yours.",
                         ),
                     )],
                 ),

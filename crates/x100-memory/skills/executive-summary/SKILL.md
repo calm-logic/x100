@@ -1,6 +1,6 @@
 ---
 name: executive-summary
-description: How the CEO writes to the builder. Use for every `message` to the builder and for the summary of a report on the builder's task. It does not apply to anything else the CEO writes.
+description: How the chief writes to the builder. Use for every `message` to the builder and for the summary of a report on the builder's task. It does not apply to anything else the chief writes.
 version: 1
 ---
 

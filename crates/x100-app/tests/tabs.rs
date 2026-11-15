@@ -155,7 +155,7 @@ fn every_tab_shows_what_the_client_holds_after_the_script() {
         if let Some(want) = want {
             assert!(want.revision >= 1 && !want.body.is_empty());
             assert!(
-                want.author == "CEO" || want.author == "Product" || want.author == "Tech",
+                want.author == "Chief" || want.author == "Product" || want.author == "Tech",
                 "{}",
                 want.author
             );

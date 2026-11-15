@@ -21,7 +21,7 @@ fn ceo_only(at: &At, what: &str) -> Result<(), Refusal> {
     if at.is_ceo() {
         Ok(())
     } else {
-        Err(format!("only the CEO {what}"))
+        Err(format!("only the chief {what}"))
     }
 }
 
@@ -45,7 +45,7 @@ pub(super) fn form(at: &At, leads: &[LeadSpec]) -> Result<Plan, Refusal> {
         );
     }
     if leads.is_empty() {
-        return Err("a team needs at least one lead; the CEO may also work alone".into());
+        return Err("a team needs at least one lead; the chief may also work alone".into());
     }
     let mut roles = BTreeSet::new();
     for lead in leads {
@@ -138,7 +138,7 @@ pub(super) fn write_spec(
     match kind {
         SpecKind::Brd => ceo_only(at, "writes the BRD")?,
         SpecKind::Prd | SpecKind::Add if !at.is_ceo() && !lead => {
-            return Err("the PRD and the ADD are written by the CEO or a lead".into());
+            return Err("the PRD and the ADD are written by the chief or a lead".into());
         }
         _ => {}
     }

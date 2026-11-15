@@ -25,7 +25,9 @@ pub fn page(c: &Ctx) -> Page {
         ChatItem::Report { .. } => false,
     });
     if !started {
-        page.text("Tell the CEO what you want built. Sending your first message starts the work.");
+        page.text(
+            "Tell the chief what you want built. Sending your first message starts the work.",
+        );
     }
     for entry in c.p.chat() {
         match &entry.item {
@@ -34,7 +36,7 @@ pub fn page(c: &Ctx) -> Page {
                 let (who, style) = match m.message.route {
                     Route::BuilderToCeo => ("You", BOLD),
                     Route::DaemonToBuilder => ("x100", WARN),
-                    _ => ("CEO", ACCENT.patch(BOLD)),
+                    _ => ("Chief", ACCENT.patch(BOLD)),
                 };
                 let mut body = m.message.body.clone();
                 let attached = files(&m.message.attachments);
@@ -57,7 +59,7 @@ pub fn page(c: &Ctx) -> Page {
                     _ => ("failed", BAD),
                 };
                 page.line(spans(vec![
-                    span("CEO report ", ACCENT.patch(BOLD)),
+                    span("Chief report ", ACCENT.patch(BOLD)),
                     span(format!("on \u{201c}{title}\u{201d}, "), Default::default()),
                     span(word, style),
                 ]));
@@ -71,7 +73,7 @@ pub fn page(c: &Ctx) -> Page {
             .and_then(|p| c.p.agent(p.ceo))
             .is_some_and(|a| a.state == AgentState::Working);
     if working {
-        page.styled("CEO is working…", DIM);
+        page.styled("The chief is working…", DIM);
     }
     page
 }

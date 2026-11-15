@@ -430,7 +430,7 @@ impl Render for ChatView {
                                 div()
                                     .font_weight(FontWeight::SEMIBOLD)
                                     .text_color(theme::text())
-                                    .child("CEO"),
+                                    .child("Chief"),
                             )
                             .child(
                                 div()

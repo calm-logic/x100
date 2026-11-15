@@ -303,7 +303,7 @@ fn trial_before_commit_and_reflect_now_reach_the_daemon_and_the_trials_show_on_t
     });
     assert_eq!(
         o.vcx.read(|cx| part.read(cx).opened_line(task, cx)),
-        "Opened \u{201c}Reflect on the last piece of work\u{201d} for the CEO."
+        "Opened \u{201c}Reflect on the last piece of work\u{201d} for the chief."
     );
 
     // The CEO reflects, and the lab tries both skills.
@@ -386,7 +386,8 @@ fn reflect_now_shows_the_daemons_refusal_while_the_ceo_is_on_the_builders_task()
         panic!("Reflect now was not refused: {said:?}");
     };
     assert!(
-        why.starts_with("The CEO is still working on") && why.ends_with("reflect once it is done"),
+        why.starts_with("The chief is still working on")
+            && why.ends_with("reflect once it is done"),
         "{why}"
     );
     assert_eq!(o.state().tasks().count(), before, "no task was opened");

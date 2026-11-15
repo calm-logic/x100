@@ -95,7 +95,7 @@ daemon. Closing the window does not stop the agents.
 | `x100-vault` | Encrypted credential store, references, the egress proxy, redaction. |
 | `x100-gate` | Action classification, risk levels, the pause and resume flow. |
 | `x100-integrations` | Services the builder connects once: Homebox and GitHub. Finding a local one, connecting, and the calls. |
-| `x100-orch` | Agents: the CEO, lead and worker behaviour, delegation, the inbox, waits, the start pack, handoff between drivers, the tools agents are given, messaging, reporting. |
+| `x100-orch` | Agents: the chief, lead and worker behaviour, delegation, the inbox, waits, the start pack, handoff between drivers, the tools agents are given, messaging, reporting. |
 | `x100-memory` | The memory and skill repositories. |
 | `x100-lab` | Reflection: evals, trials, the lab they run in, scoring, and the rule for committing a change. |
 | `x100d` | The daemon binary. Wires the crates together, runs the job clock and serves the protocol. |
@@ -130,7 +130,7 @@ Core entities:
 
 | Entity | What it holds |
 |---|---|
-| `Agent` | Kind (CEO, lead or worker), parent, role, charter, effort range, and a budget for a lead. |
+| `Agent` | Kind (chief, lead or worker), parent, role, charter, effort range, and a budget for a lead. |
 | `Driver` | One harness running one model at one effort level on one machine, for one agent. |
 | `Task` | What is asked, delegator, assignee, effort needed, status, progress note and share done, report. |
 | `Spec` | BRD, PRD or ADD, with revision and status. |
@@ -211,7 +211,7 @@ the interface.
 
 | Term | Meaning |
 |---|---|
-| Agent | A member of a project's team: the CEO, a lead or a worker. The work belongs to it. |
+| Agent | A member of a project's team: the chief, a lead or a worker. The work belongs to it. |
 | Driver | What does an agent's work: an agent harness on a specific machine or VM, running a specific model at a specific effort level. |
 | Harness | The agent program: Claude Code, Codex, or a custom harness around an LLM. |
 | Turn | One round of work. The driver is given input (the start pack, or new inbox items), works with its tools, and ends the turn. |
@@ -358,7 +358,7 @@ work when all of these hold:
 Every turn needs a compatible driver, a further turn on a warm one included, so a budget that is reached stops
 the next turn, not only the next driver.
 
-**proposed** A worker has its parent's effort range unless the CEO sets one for it. A task's effort changes in
+**proposed** A worker has its parent's effort range unless the chief sets one for it. A task's effort changes in
 two ways: its delegator sends it back asking for more, or its assignee says in `update_task` that it needs more.
 Either is clamped into the agent's range.
 
@@ -377,21 +377,21 @@ job. Both harnesses retry a failing provider themselves, so their retry counts a
 what moves the work elsewhere.
 
 **decided (owner, 2026-11-11)** Budgets are per lead inside a project total. The ledger holds the project's
-budget and one budget per lead, set by the CEO or by the builder. A driver's cost is charged to the lead at the
-top of its agent's branch of the tree, and the CEO's own drivers to the project. Before a driver starts, the
+budget and one budget per lead, set by the chief or by the builder. A driver's cost is charged to the lead at the
+top of its agent's branch of the tree, and the chief's own drivers to the project. Before a driver starts, the
 router checks both the lead's budget and the project's. The leads' budgets together never exceed the project's
 total: a `form_team`, `set_budget` or builder's change that would pass it is refused.
 
 **proposed** How charging works:
 
-- A worker the CEO runs directly, with no lead above it, is charged to the project like the CEO.
+- A worker the chief runs directly, with no lead above it, is charged to the project like the chief.
 - The cost of a turn is what its harness reports (Claude Code), or the tokens it reports at the model's listed
   price (Codex). The charge records which.
 - A price covers input, cached input, output, cache writes at two lifetimes, and a higher tier for long prompts.
 - Under a subscription login the figure is what the same work would cost at list price, not what the builder
   pays.
-- When a lead reaches its budget, the daemon puts a notice in the CEO's inbox. When the project reaches its
-  total, the daemon posts the notice in the chat itself, since a CEO turn to say so could not be paid for.
+- When a lead reaches its budget, the daemon puts a notice in the chief's inbox. When the project reaches its
+  total, the daemon posts the notice in the chat itself, since a chief turn to say so could not be paid for.
 
 ## Reuse, compaction and retirement
 
@@ -400,14 +400,14 @@ total: a `form_team`, `set_budget` or builder's change that would pass it is ref
 - **Reuse.** When an agent finishes a task and another arrives soon after, the same driver takes it, so the
   agent keeps its context and the provider's prompt cache stays warm.
 - **Retire.** A driver ends once its context is large and filled with many unrelated tasks.
-- **Compact.** A driver can be compacted after each task is finished and the CEO has verified it.
+- **Compact.** A driver can be compacted after each task is finished and the chief has verified it.
 
 **proposed** How that works:
 
 - A driver whose turn ends goes to Warm instead of ending. A warm driver is kept for its model's prompt cache
   lifetime, which each harness publishes with the model, since it differs by provider. The end of that time is
   a job.
-- After the task's delegator accepts it (the CEO, for a lead's task), the driver is compacted if its harness can
+- After the task's delegator accepts it (the chief, for a lead's task), the driver is compacted if its harness can
   do that. If it cannot, it is retired, and the agent's next driver starts from the start pack, which carries
   the reports of its recent tasks.
 - A driver is retired when its context passes a set share of the model's window, when it has carried more than
@@ -484,7 +484,7 @@ every Working agent is taken over as above.
 **decided (owner, 2026-11-11)** Agents act through delegation as well as on a schedule. Work delegated to an
 agent makes it act, and the agent that delegated it can wait for the result.
 
-**decided** Delegation goes down the tree: the builder to the CEO, the CEO to its leads, and a lead or a worker
+**decided** Delegation goes down the tree: the builder to the chief, the chief to its leads, and a lead or a worker
 to its own workers, starting a new one when needed. A report goes back to whoever delegated the task (rule 8 in
 `PRODUCT.md`). Leads ask each other for help by message, not by delegation (rule 9).
 
@@ -497,27 +497,27 @@ the gate can hold. If it conflicts, the task goes back to the assignee with the 
 delegated to an agent that already exists, the delegator's branch is merged into the agent's first, so it starts
 from current work.
 
-**decided (owner, 2026-11-12)** A project begins uninitialized. Starting a conversation creates it, with its CEO
-and with no name, intent or code directory. Until it is set up, a builder's message opens no task: the CEO
-answers and its turn ends. The CEO sets the project up with `set_up_project` (a name, a line on what it is for,
+**decided (owner, 2026-11-12)** A project begins uninitialized. Starting a conversation creates it, with its chief
+and with no name, intent or code directory. Until it is set up, a builder's message opens no task: the chief
+answers and its turn ends. The chief sets the project up with `set_up_project` (a name, a line on what it is for,
 and the brief as it understands it) when it knows enough: at once for a clear brief, later if the builder only
 said hello. The first call records the name and intent, makes the code directory, and opens the builder's task
 with the files the builder attached. A later call only changes the name or intent.
 
-**proposed** The builder's task is titled in the builder's own words, never the CEO's. When the project is set
+**proposed** The builder's task is titled in the builder's own words, never the chief's. When the project is set
 up, the title comes from the longest of the builder's messages so far, so a greeting or a short answer does not
 name it. When a message opens a task, the title comes from that message. A title is the first line with text,
 cut on a word boundary to 60 characters with an ellipsis, with no closing full stop and a capital first letter.
-The task's ask is the CEO's brief, or the message itself.
+The task's ask is the chief's brief, or the message itself.
 
-**proposed** A CEO that began in its scratch directory cannot move, so setting the project up ends its turn and
+**proposed** A chief that began in its scratch directory cannot move, so setting the project up ends its turn and
 retires that driver, and the task starts a new one in the worktree, whose start pack carries the chat so far. A
 project started on an existing folder has its code directory from the start.
 
-**proposed** The builder delegates to the CEO. Once a project is set up, a message from the builder opens a task
-for the CEO if it has none open from the builder, and so does Reflect now, so the CEO always works under a task
-with a progress note. The builder has no review step. A task the builder delegated is accepted when the CEO
-reports it, the report appears in the chat, and the CEO's branch is merged into the project's main branch, which
+**proposed** The builder delegates to the chief. Once a project is set up, a message from the builder opens a task
+for the chief if it has none open from the builder, and so does Reflect now, so the chief always works under a task
+with a progress note. The builder has no review step. A task the builder delegated is accepted when the chief
+reports it, the report appears in the chat, and the chief's branch is merged into the project's main branch, which
 the gate can hold.
 
 **proposed** Everything that can make an agent act reaches it through its **inbox**: a task delegated to it, a
@@ -542,7 +542,7 @@ number of such turns in a row, the task is reported failed.
 **proposed** Agents act on the organisation through tools the daemon serves to each driver over MCP. Each tool
 acts on one of the [API resources](#api-resources):
 
-| Acts on | Every agent | The CEO as well |
+| Acts on | Every agent | The chief as well |
 |---|---|---|
 | `/projects/` | `set_preview` | `set_up_project` |
 | `/tasks/` | `delegate`, `review`, `raise_task`, `update_task`, `report` | |
@@ -559,7 +559,7 @@ acts on one of the [API resources](#api-resources):
 | `/trials/` | | `propose_change` (reflection) |
 
 `update_task` carries the progress note and, where the agent can say, the share of the task that is done. Only
-the CEO can `message` the builder. Waiting for the builder's answer is a wait on the reply. Every such call is an
+the chief can `message` the builder. Waiting for the builder's answer is a wait on the reply. Every such call is an
 event and an `Action`, an entry in `/actions/`, which is where the gate sits.
 
 **proposed** `form_team` names the leads, each with a role, a charter, an effort range and a budget. A lead it
@@ -579,11 +579,11 @@ delay, or on a repeat), and what it does then, which is one of three things:
 | A job can | What happens |
 |---|---|
 | Wake an agent | A note goes to its inbox. An agent waiting on the job is woken by it, and an idle one starts work. |
-| Delegate a task | A fresh task from the same description at every firing, as if the job's owner had delegated it. "Run the smoke tests every morning" is a repeating job of the CEO that delegates to the QA lead. |
-| Run a daemon routine | End a warm driver's warm period, end a cool-off, end a wait at its deadline. Later, scheduled reflection is a repeating job that delegates a reflection task to the CEO. |
+| Delegate a task | A fresh task from the same description at every firing, as if the job's owner had delegated it. "Run the smoke tests every morning" is a repeating job of the chief that delegates to the QA lead. |
+| Run a daemon routine | End a warm driver's warm period, end a cool-off, end a wait at its deadline. Later, scheduled reflection is a repeating job that delegates a reflection task to the chief. |
 
 **proposed** An agent schedules jobs with `schedule`, for itself and for its own children, the agents it may
-delegate to. The builder asks the CEO for one, and can cancel any job an agent scheduled. The daemon schedules
+delegate to. The builder asks the chief for one, and can cancel any job an agent scheduled. The daemon schedules
 its own routines. A repeat is a fixed interval from a first time, not a calendar rule. A repeat shorter than a
 set minimum is refused, and a repeating job that wakes agents is an action the gate classifies as spend.
 
@@ -610,7 +610,7 @@ command in one, and the overhead on a build, for each backend.
 | MicroVMs | Strongest | Heaviest, Linux-first. Out of scope for v1. |
 
 **proposed** One sandbox per agent, holding a git worktree of the project on its own branch, which starts from
-its parent's branch, or from the project's main branch for the CEO. Work reaches the project by merging branches
+its parent's branch, or from the project's main branch for the chief. Work reaches the project by merging branches
 up the tree as tasks are accepted (see [Delegation](#delegation-the-inbox-and-waiting)).
 
 **proposed** The sandbox belongs to the agent, not to a driver. Every driver the agent has runs in it, so a
@@ -784,7 +784,7 @@ a link to something in an integration. Connections and links are events and fiel
 - **Loopback.** The proxy refuses loopback for drivers. `Proxy::open_loopback` adds a port to a set that only
   the daemon's own `Proxy::call` reads, for plain HTTP to a literal loopback address. A driver's route never
   reads it.
-- **The CEO's tools.** `list_integrations` and `link_project` are low risk. `deploy` is rated
+- **The chief's tools.** `list_integrations` and `link_project` are low risk. `deploy` is rated
   DeployToProduction, high risk, on two rows: `tool.deploy`, and `tool.deploy.publish_first` when the project has
   no hosted repository yet. In that case the one request creates the private repository, pushes main, adds it to
   Homebox and links it. Without GitHub connected, a deploy is refused before the gate, with the reason.
@@ -792,9 +792,9 @@ a link to something in an integration. Connections and links are events and fiel
   refusal says to report first. The reply to a report that merged into main says to call `deploy` now.
 - **A deploy runs in the background.** With `auto_deploy` on, the daemon pushes and waits for the deployment of
   that commit. With it off, it calls deploy and checks the commit. An instance that keeps restarting counts as
-  failed. The result, the address or the reason, reaches the CEO as the held action's result, or as
+  failed. The result, the address or the reason, reaches the chief as the held action's result, or as
   `InboxItem::Finished` when the action was not held. It carries an `Address:` line. One deploy per project runs
-  at a time. A deploy cut off by the daemon stopping is failed when it starts again, and the CEO is told.
+  at a time. A deploy cut off by the daemon stopping is failed when it starts again, and the chief is told.
 - **Environment.** `X100_DOCKER` and `X100_GH` name the programs, `X100_GITHUB_GIT_BASE` the push address. Tests
   point them at stand-ins, so no test touches the real Docker, gh or GitHub.
 - **Scripts.** `x100 integrations` prints what is connected.
@@ -807,7 +807,7 @@ a link to something in an integration. Connections and links are events and fiel
 <data dir>/projects/<project id>/     x100's own state for a project, in the daemon's data directory
   store.sqlite                        the project's event log, transcripts and terminals
   files/                              attachments and generated files, by content hash
-  scratch/                            where the CEO works before the project has code
+  scratch/                            where the chief works before the project has code
 
 <code dir>/                           the project's git repository
   .x100/specs/  BRD.md PRD.md ADD.md  written from the event log for people to read
@@ -819,12 +819,12 @@ a link to something in an integration. Connections and links are events and fiel
 ```
 
 A project's state is kept apart from its code, so a project can exist before it has a code directory. The code
-directory is made when the CEO sets the project up, as `<projects root>/<slug of the name>`, made unique if
+directory is made when the chief sets the project up, as `<projects root>/<slug of the name>`, made unique if
 taken. The projects root is a daemon setting, `~/x100` by default. Renaming a project moves nothing. `.x100/` is
 excluded from the project's own repository.
 
 Skills use the Agent Skills `SKILL.md` layout, so providers' agents can load them unchanged. Versions are git
-history plus a `version` field. Reflect now gives the CEO a reflection task: the event log for a span of work and
+history plus a `version` field. Reflect now gives the chief a reflection task: the event log for a span of work and
 the repositories, with tools to rewrite memories, edit skills and propose a new `team.toml`. A proposed team
 change is a held action, which the builder approves or denies.
 
@@ -872,9 +872,9 @@ machine.
 
 ## Evals, trials and the lab
 
-**decided (owner, 2026-11-11)** Reflection is driven by evals. The CEO uses evals, data and checks to decide
+**decided (owner, 2026-11-11)** Reflection is driven by evals. The chief uses evals, data and checks to decide
 which skills and team arrangements to use. It can test a change before committing it, for example by running a
-lead with and without a skill and comparing what happens. The CEO has its own private environment for this, and
+lead with and without a skill and comparing what happens. The chief has its own private environment for this, and
 what it does there is visible to the builder.
 
 **decided (owner, 2026-11-12)** Whether a trial gates a change is a project setting, "trial before commit", off
@@ -883,7 +883,7 @@ and revert. On, a skill edit, a new skill or a compaction is committed only if i
 correction, where reflection fixes a note the log shows to be wrong and cites the events, is never put on trial
 under either setting. The default may change after experiments with both.
 
-**proposed** How a trial works, when the setting is on or the CEO chooses to run one:
+**proposed** How a trial works, when the setting is on or the chief chooses to run one:
 
 - **Trial.** A record with a proposed change (a skill edit, a new skill, a memory compaction), an eval set, two
   arms (as things are, and with the change), the runs of each arm, their scores, a verdict and a decision. Every
@@ -891,7 +891,7 @@ under either setting. The default may change after experiments with both.
 - **Eval set.** Tasks to run and how to score them. Three sources, in order of trust:
   1. Past tasks from this project's own event log that ended in an accepted result, replayed from the checkpoint
      they started at, scored by the checks that passed then (tests, builds, the gate's record).
-  2. Checks the CEO writes for the trial: a script, or a short rubric for a judging model when no script can
+  2. Checks the chief writes for the trial: a script, or a short rubric for a judging model when no script can
      decide.
   3. For memory compaction, probe questions whose answers are in the notes before compaction, asked again after.
 - **Lab.** Each run of each arm gets a fresh sandbox made from a checkpoint, and a driver started from the
@@ -913,13 +913,13 @@ work twice with two teams.
 
 **As built (M14).** `x100-lab` holds the eval set's checks and the commit rule. `x100-orch` runs the trials.
 
-- **Reflect now** opens a reflection task for the CEO, which gets `read_log` and `propose_change`. It is refused
-  while the CEO holds another task of the builder's. With the setting off, each proposal is committed at once with
+- **Reflect now** opens a reflection task for the chief, which gets `read_log` and `propose_change`. It is refused
+  while the chief holds another task of the builder's. With the setting off, each proposal is committed at once with
   `trial: None`. With it on, a skill edit, a new skill or a compaction becomes a trial. A correction must cite
   events in the log and is committed directly under either setting.
-- **Eval set.** The daemon checks and completes the CEO's set. At most 5 items, and 3 to 10 runs per arm. A past
+- **Eval set.** The daemon checks and completes the chief's set. At most 5 items, and 3 to 10 runs per arm. A past
   task must be done and accepted, and its checkpoint is the one the log records for its assignee's first turn on
-  it, not one the CEO names. A skill change needs at least one past task. A compaction needs at least one probe
+  it, not one the chief names. A skill change needs at least one past task. A compaction needs at least one probe
   whose answer is in the notes before compaction.
 - **One run.** Each item is done by its own lab driver in a fresh sandbox. A past task scores one check for a
   completed report and one per script that exits 0 in that sandbox within 300 seconds. A probe scores one check.
@@ -940,7 +940,7 @@ work twice with two teams.
   its branch deleted. A merge conflict discards the change with the reason.
 - **Team change.** A held action that shows each change and the telemetry behind it. Approving it appends the
   events. An agent at work is not retired.
-- **Seeing it.** `trials.list` gives every trial with both arms' scores. The CEO's page lists them all, since a
+- **Seeing it.** `trials.list` gives every trial with both arms' scores. The chief's page lists them all, since a
   new shared skill belongs to no agent until one loads it. Lab drivers' transcripts are kept for the builder and
   left out of work packs.
 - **Limit.** A lab driver on a harness that uses an API key cannot reach its model, because the vault refuses
@@ -990,7 +990,7 @@ written as paths here. The first four belong to the daemon, the rest to one proj
 | `/drivers/{id}/terminal` | A terminal driver's screen: the bytes its program wrote, recorded and followed live. |
 | `/drivers/` | Every driver, live or ended: agent, harness, model, effort, machine, state, context fill, cost, its start pack, the driver it replaced, and why it ended. Stopping one hands its work on. |
 | `/tasks/` | Raised and delegated work: what is asked, delegator, assignee, effort needed, status, progress note, report. |
-| `/messages/` | Messages between agents, and between the builder and the CEO, which is the chat. |
+| `/messages/` | Messages between agents, and between the builder and the chief, which is the chat. |
 | `/jobs/` | Scheduled jobs: owner, when and how often, what it does, next firing, state. |
 | `/actions/` | Everything agents asked to do, with kind, risk and decision. Held ones take Approve or Deny. |
 | `/specs/` | BRD, PRD and ADD, with author, revision and status. |
@@ -1008,15 +1008,15 @@ selectors; and the Infra map's providers and services.
 
 **Not resources of their own.** Each of these looks like one, and another already covers it:
 
-- Questions to the builder: a question is a message from the CEO, and waiting for the answer is a wait on the
+- Questions to the builder: a question is a message from the chief, and waiting for the answer is a wait on the
   reply.
 - Starting a worker: delegating to a new worker starts it, so there is one `delegate`, not a tool to start a
   worker and another to give it work.
-- The chat: it is the messages between the builder and the CEO.
+- The chat: it is the messages between the builder and the chief.
 - The Log: it renders `/events`.
 - Handoffs: a handoff is the new driver naming the one it replaced, and why.
 - Reports: a report is how a task ends.
-- Reflections: Reflect now is a task delegated to the CEO, its changes are commits and events, and a team change
+- Reflections: Reflect now is a task delegated to the chief, its changes are commits and events, and a team change
   it proposes is a held action.
 - `team.toml`: it describes the same team as `/agents/`. The event log is the truth. `team.toml` is written from
   it for people to read, and a proposed team change carries a new one.
@@ -1142,7 +1142,7 @@ None of these blocks work. Each is built as written unless the owner says otherw
     worse on every check and at least a tenth better on one measure to be committed.
 11. The lab's cap is a tenth of the project budget.
 12. Team changes are not put on trial in v1.
-13. Accepting a task merges the assignee's branch into its delegator's, and the CEO's report merges its branch
+13. Accepting a task merges the assignee's branch into its delegator's, and the chief's report merges its branch
     into the project's main branch.
 14. After the first team, every change to the team is held for the builder in v1.
 15. Budgets count cost at list price, also under a subscription login.

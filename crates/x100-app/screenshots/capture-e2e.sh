@@ -162,9 +162,9 @@ until_true() {
     sleep 2
   done
 }
-ceo_lines() { x100 chat 2>/dev/null | awk -F'\t' '$2 == "ceo"' | wc -l; }
+ceo_lines() { x100 chat 2>/dev/null | awk -F'\t' '$2 == "chief"' | wc -l; }
 # The CEO's lines in the chat after the first $before.
-ceo_since() { x100 chat 2>/dev/null | awk -F'\t' '$2 == "ceo"' | tail -n +$((before + 1)); }
+ceo_since() { x100 chat 2>/dev/null | awk -F'\t' '$2 == "chief"' | tail -n +$((before + 1)); }
 
 # Part one.
 #
@@ -172,7 +172,7 @@ ceo_since() { x100 chat 2>/dev/null | awk -F'\t' '$2 == "ceo"' | tail -n +$((bef
 # a driver of its own, without setting it up.
 shot new-project
 drive click 785 470 sleep 0.5 type "hi" key Return
-until_true "the CEO to answer hi" 600 '(( $(ceo_lines) >= 1 ))'
+until_true "the chief to answer hi" 600 '(( $(ceo_lines) >= 1 ))'
 sleep 3
 shot new-project-hi
 
@@ -181,7 +181,7 @@ shot new-project-hi
 drive click 380 815 sleep 0.5 type "$brief" sleep 0.5
 shot brief
 drive key Return
-until_true "the CEO to set the project up" 600 'compgen -G "$work/projects/*/.git" >/dev/null'
+until_true "the chief to set the project up" 600 'compgen -G "$work/projects/*/.git" >/dev/null'
 project=$(compgen -G "$work/projects/*" | head -1)
 shot named
 
@@ -237,7 +237,7 @@ shot integrations-connected
 # asks for the deploy, which is held for the builder: High risk only is a new project's default.
 before=$(ceo_lines)
 drive click 380 815 sleep 0.5 type "$followup" sleep 0.5 key Return
-until_true "the CEO to ask for the deploy" 1800 'x100 actions | grep -qi deploy'
+until_true "the chief to ask for the deploy" 1800 'x100 actions | grep -qi deploy'
 action=$(x100 actions | grep -i deploy | head -1 | cut -f1)
 sleep 3
 shot held-deploy
@@ -248,7 +248,7 @@ shot approved
 
 # The deploy: x100 publishes the project to GitHub, adds it to Homebox, waits for the deployment,
 # and the CEO tells the builder the address, which must then serve the change.
-until_true "the CEO to tell the address" 1800 'ceo_since | grep -q "https://"'
+until_true "the chief to tell the address" 1800 'ceo_since | grep -q "https://"'
 url=$(ceo_since | grep -o 'https://[^][ ()<>"`*]*' | tail -1 | sed -E 's/[.,;:!?]+$//')
 host=${url#https://}
 host=${host%%/*}

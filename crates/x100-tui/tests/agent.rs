@@ -114,7 +114,7 @@ fn an_agent_three_levels_down_shows_its_output_as_it_arrives() {
         s.contains("── turn ended ──")
     });
     assert!(seen.len() > 1, "the output arrived in one piece: {seen:#?}");
-    shows_trail(&text, &["CEO", "Tech", "Backend", "Migrations"]);
+    shows_trail(&text, &["Chief", "Tech", "Backend", "Migrations"]);
     in_order(
         &text,
         &[
@@ -199,7 +199,7 @@ fn an_agent_that_runs_agents_shows_its_own_output_one_switch_away() {
             .mode,
         AgentMode::Children
     );
-    shows_trail(&text, &["CEO", "Product"]);
+    shows_trail(&text, &["Chief", "Product"]);
     for child in o.state().children(tech) {
         let role = o.state().agent(child).unwrap().role.clone();
         assert!(text.contains(&role), "{role} is not on\n{text}");
@@ -378,17 +378,17 @@ fn notes_skills_and_trials_are_what_the_daemon_reads_for_the_agent() {
     assert!(reflect.is_some());
     o.screen.press(KeyCode::Enter);
     let text = o.wait("the daemon answers", |s| {
-        s.contains("The CEO was asked to reflect")
-            || s.lines()
-                .last()
-                .is_some_and(|l| l.contains("CEO") && !l.contains("Enter changes"))
+        s.contains("The chief was asked to reflect")
+            || s.lines().last().is_some_and(|l| {
+                l.contains("chief is still working") && !l.contains("Enter changes")
+            })
     });
     let held_task = o
         .state()
         .tasks()
         .any(|t| t.task.title.to_lowercase().contains("reflect"));
     assert!(
-        held_task == text.contains("The CEO was asked to reflect"),
+        held_task == text.contains("The chief was asked to reflect"),
         "{text}"
     );
 }

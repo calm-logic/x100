@@ -44,7 +44,7 @@ fn the_team_tab_shows_the_tree_with_each_agents_task_driver_and_range() {
     assert_eq!(s.children(f.marketing), vec![]);
 
     let ceo = s.row(f.ceo).unwrap();
-    assert_eq!(ceo.agent.role, "CEO");
+    assert_eq!(ceo.agent.role, "Chief");
     assert_eq!(ceo.agent.state, AgentState::Waiting(Waiting::OnWaits));
     assert_eq!(ceo.task.unwrap().task.title, "Launch Fernleaf");
     assert_eq!(ceo.progress, Some(Percent::new(60).unwrap()));

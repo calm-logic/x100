@@ -191,7 +191,10 @@ pub(crate) fn no_driver(
         // The CEO answers to the builder, and could not be paid to say so itself.
         None => out.push(notice(
             clock,
-            format!("The CEO is waiting for a driver: {}.", reasons(state, &why)),
+            format!(
+                "The chief is waiting for a driver: {}.",
+                reasons(state, &why)
+            ),
         )),
     }
     if deadlines(state, agent).is_empty() {

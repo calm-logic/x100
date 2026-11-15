@@ -28,7 +28,7 @@ price = { input = 1.0, output = 5.0 }
 
 # The CEO forms a team of one lead, gives it a task and waits on the report.
 [[turn]]
-when = { start_pack_contains = "ROLE: CEO\n", input_contains = "Two at once" }
+when = { start_pack_contains = "ROLE: Chief\n", input_contains = "Two at once" }
 steps = [
   { call = { form_team = { leads = [{ role = "Tech", charter = "Builds it.", effort = { min = "low", max = "max" }, budget = 10000000 }] } }, save = "team" },
   { call = { delegate = { to = { child = "{{team.Tech}}" }, task = { new = { title = "Build it", ask = "Build it.", attachments = [] } }, effort = "low" } }, save = "job" },
@@ -201,7 +201,7 @@ async fn two_drivers_reach_their_own_tools_over_http_at_once() {
         "a wait tells the model its turn is over: {waited}"
     );
     assert!(form.is_error);
-    assert!(form.text.contains("only the CEO"), "{form:?}");
+    assert!(form.text.contains("only the chief"), "{form:?}");
 
     let s = w.state();
     assert_eq!(

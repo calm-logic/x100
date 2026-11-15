@@ -624,7 +624,7 @@ async fn projects_files_tasks_and_settings_work_through_the_protocol() {
     // The CEO's driver started from a start pack, which reads back as it was given.
     let driver = s.agent(ceo).unwrap().drivers[0];
     let pack = c.request(ReadStartPack { project, driver }).await.unwrap();
-    assert!(pack.text.starts_with("ROLE: CEO\n"), "{}", pack.text);
+    assert!(pack.text.starts_with("ROLE: Chief\n"), "{}", pack.text);
     assert!(pack.text.contains("A site for plants."), "{}", pack.text);
     let waits = c
         .request(ReadWaits {

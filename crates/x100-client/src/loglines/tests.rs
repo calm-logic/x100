@@ -190,21 +190,22 @@ fn a_run_of_routine_egress_shows_as_one_line_with_a_count() {
     for _ in 0..3 {
         log.egress(ceo, "GET", NPM);
     }
-    // Another request of the CEO's ends the run.
+    // Another request of the chief's ends the run.
     log.egress(ceo, "POST", NPM);
     log.egress(ceo, "GET", NPM);
     log.egress(ceo, "GET", NPM);
-    // So does anything else the CEO does.
+    // So does anything else the chief does.
     log.reads_a_note(ceo);
     log.egress(ceo, "GET", NPM);
 
-    let mut want =
-        vec!["CEO: Sent a GET request to registry.npmjs.org 5 times, each let through".to_owned()];
+    let mut want = vec![
+        "Chief: Sent a GET request to registry.npmjs.org 5 times, each let through".to_owned(),
+    ];
     want.extend(four("Tech", "GET", "crates.io"));
-    want.extend(four("CEO", "POST", NPM));
-    want.push("CEO: Sent a GET request to registry.npmjs.org twice, each let through".into());
-    want.push("CEO: CEO read the memory note stack".into());
-    want.extend(four("CEO", "GET", NPM));
+    want.extend(four("Chief", "POST", NPM));
+    want.push("Chief: Sent a GET request to registry.npmjs.org twice, each let through".into());
+    want.push("Chief: Chief read the memory note stack".into());
+    want.extend(four("Chief", "GET", NPM));
     assert_eq!(log.shown(), want);
 }
 
@@ -238,25 +239,25 @@ fn held_denied_and_failed_egress_never_folds_and_ends_the_run() {
     );
 
     let what = "send a GET request to registry.npmjs.org";
-    let twice = "CEO: Sent a GET request to registry.npmjs.org twice, each let through";
+    let twice = "Chief: Sent a GET request to registry.npmjs.org twice, each let through";
     let rated =
         format!("x100: Rated as something else (low risk), by rule: {what}. Downloads packages.");
     let mut want = vec![twice.to_owned()];
     want.extend([
-        format!("CEO: CEO wants to {what}"),
+        format!("Chief: Chief wants to {what}"),
         rated.clone(),
         format!("x100: Held for the builder: {what}"),
         format!("You: The builder denied: {what}"),
         twice.to_owned(),
-        format!("CEO: CEO wants to {what}"),
+        format!("Chief: Chief wants to {what}"),
         rated.clone(),
         format!("x100: Held for the builder: {what}"),
         format!("You: The builder approved: {what}"),
         format!("x100: Carried out: {what}"),
     ]);
-    want.extend(four("CEO", "GET", NPM));
+    want.extend(four("Chief", "GET", NPM));
     want.extend([
-        format!("CEO: CEO wants to {what}"),
+        format!("Chief: Chief wants to {what}"),
         rated,
         format!("x100: Let through: {what}"),
         format!("x100: Failed: {what}. connection reset"),
@@ -279,15 +280,15 @@ fn a_request_still_under_way_shows_its_lines_then_joins_the_run_once_carried_out
     let mut lines = LogLines::default();
     add(&mut lines, &then, &log.events[log.from..so_far], true);
     let mut want =
-        vec!["CEO: Sent a GET request to registry.npmjs.org twice, each let through".to_owned()];
-    want.extend(four("CEO", "GET", NPM).into_iter().take(3));
+        vec!["Chief: Sent a GET request to registry.npmjs.org twice, each let through".to_owned()];
+    want.extend(four("Chief", "GET", NPM).into_iter().take(3));
     assert_eq!(text(&lines), want, "while the third is under way");
 
     log.step(late, Actor::Daemon, ActionEvent::CarriedOut);
     add(&mut lines, &log.state, &log.events[so_far..], true);
     assert_eq!(
         text(&lines),
-        ["CEO: Sent a GET request to registry.npmjs.org 3 times, each let through"],
+        ["Chief: Sent a GET request to registry.npmjs.org 3 times, each let through"],
         "once it is carried out"
     );
 }
@@ -307,7 +308,7 @@ fn a_run_read_in_two_pages_shows_as_one_line_where_it_began() {
     add(&mut lines, &log.state, older, false);
     assert_eq!(
         text(&lines),
-        ["CEO: Sent a GET request to registry.npmjs.org 6 times, each let through"]
+        ["Chief: Sent a GET request to registry.npmjs.org 6 times, each let through"]
     );
     let first = lines.front().expect("a line");
     assert_eq!(first.seq, older[0].seq);
@@ -353,15 +354,15 @@ fn a_run_recorded_one_event_a_request_folds_as_the_step_by_step_one_did() {
     mixed.egress(ceo, "GET", NPM);
 
     let run =
-        |n: &str| format!("CEO: Sent a GET request to registry.npmjs.org {n}, each let through");
+        |n: &str| format!("Chief: Sent a GET request to registry.npmjs.org {n}, each let through");
     let mut want = vec![run("5 times")];
     want.extend(four("Tech", "GET", "crates.io"));
-    want.extend(four("CEO", "POST", NPM));
+    want.extend(four("Chief", "POST", NPM));
     want.push(run("twice"));
     assert_eq!(old.shown(), want, "step by step");
 
     let mut want = vec![run("5 times"), one("Tech", "GET", "crates.io")];
-    want.extend(four("CEO", "POST", NPM));
+    want.extend(four("Chief", "POST", NPM));
     want.push(run("twice"));
     assert_eq!(new.shown(), want, "one event a request");
     assert_eq!(mixed.shown(), want, "both forms in one log");
@@ -380,11 +381,11 @@ fn a_routine_request_that_failed_shows_on_its_own_line_and_ends_the_run() {
     assert_eq!(
         log.shown(),
         [
-            "CEO: Sent a GET request to registry.npmjs.org twice, each let through".to_owned(),
-            "CEO: Sent a GET request to registry.npmjs.org, let through at low risk by rule, and \
+            "Chief: Sent a GET request to registry.npmjs.org twice, each let through".to_owned(),
+            "Chief: Sent a GET request to registry.npmjs.org, let through at low risk by rule, and \
              it failed: connection reset. Downloads packages."
                 .to_owned(),
-            "CEO: Sent a GET request to registry.npmjs.org twice, each let through".to_owned(),
+            "Chief: Sent a GET request to registry.npmjs.org twice, each let through".to_owned(),
         ]
     );
 }

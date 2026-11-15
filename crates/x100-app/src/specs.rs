@@ -145,7 +145,7 @@ impl Render for SpecsView {
                 .text_size(px(theme::TEXT))
                 .text_color(theme::dim())
                 .child(format!(
-                    "The {} is not written yet. The CEO writes the business requirements first, then Product and Tech write theirs.",
+                    "The {} is not written yet. The chief writes the business requirements first, then Product and Tech write theirs.",
                     words::spec_name(open).to_lowercase()
                 ))
                 .into_any_element(),

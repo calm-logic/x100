@@ -36,7 +36,7 @@ async fn a_wait_past_its_deadline_wakes_the_agent_and_says_so() {
     let script = script(
         r#"
 [[turn]]
-when = { start_pack_contains = "ROLE: CEO\n", input_contains = "Check the site" }
+when = { start_pack_contains = "ROLE: Chief\n", input_contains = "Check the site" }
 steps = [
   { call = { schedule = { when = { once = { at = 1794423600000 } }, does = { wake = { agent = "{{pack:Your id}}", note = "Look at the site again." } } } }, save = "later" },
   { call = { wait = { on = { job = "{{later.job}}" }, deadline = 1794391200000, task = "{{input:Current task}}", progress = { note = "Waiting for the site to come back.", done = 10 } } } },
@@ -113,7 +113,7 @@ steps = [
 ]
 
 [[turn]]
-when = { start_pack_contains = "ROLE: CEO\n", input_contains = "Morning check" }
+when = { start_pack_contains = "ROLE: Chief\n", input_contains = "Morning check" }
 steps = [
   { call = { schedule = { when = { once = { at = 1794394800000 } }, does = { wake = { agent = "{{pack:Your id}}", note = "Time for the morning check." } } } }, save = "morning" },
   { call = { wait = { on = { job = "{{morning.job}}" }, task = "{{input:Current task}}", progress = { note = "Waiting for the morning check.", done = 25 } } } },
@@ -232,7 +232,7 @@ async fn an_agent_holds_several_waits_and_waits_on_the_rest_when_one_ends() {
     let script = script(
         r#"
 [[turn]]
-when = { start_pack_contains = "ROLE: CEO\n", input_contains = "Watch both" }
+when = { start_pack_contains = "ROLE: Chief\n", input_contains = "Watch both" }
 steps = [
   { call = { schedule = { when = { once = { at = 1794391200000 } }, does = { wake = { agent = "{{pack:Your id}}", note = "The first check is due." } } } }, save = "first" },
   { call = { schedule = { when = { once = { at = 1794394800000 } }, does = { wake = { agent = "{{pack:Your id}}", note = "The second check is due." } } } }, save = "second" },

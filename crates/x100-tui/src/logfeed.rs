@@ -217,7 +217,7 @@ mod tests {
                 "{added} events, one line"
             );
             let last = printed.last().expect("a line");
-            assert_eq!((last.who.as_str(), last.text.as_str()), ("CEO", RUN));
+            assert_eq!((last.who.as_str(), last.text.as_str()), ("Chief", RUN));
 
             let mut feed = LogFeed::default();
             let page: Vec<_> = log.iter().rev().take(PAGE as usize).cloned().collect();
@@ -230,7 +230,7 @@ mod tests {
                 "{shown}"
             );
             let newest = shown.lines().next().expect("a line");
-            assert!(newest.contains("CEO") && newest.contains(RUN), "{newest}");
+            assert!(newest.contains("Chief") && newest.contains(RUN), "{newest}");
         }
     }
 }

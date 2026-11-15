@@ -3,7 +3,7 @@ x100 · Fernleaf · 8 agents
  BRD   PRD   ADD
 Left and right switch document.
 
-Business requirements · by CEO · revision 1 · Draft
+Business requirements · by Chief · revision 1 · Draft
 
 # BRD
 A waitlist page for Fernleaf, a plant shop.

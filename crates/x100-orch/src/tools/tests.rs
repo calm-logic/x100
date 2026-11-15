@@ -122,9 +122,9 @@ fn only_the_ceo_forms_the_team_and_only_the_first_time() {
     };
     assert!(
         s.refused(s.f.tech, &call)
-            .contains("only the CEO calls `form_team`")
+            .contains("only the chief calls `form_team`")
     );
-    assert!(s.refused(s.f.backend, &call).contains("only the CEO"));
+    assert!(s.refused(s.f.backend, &call).contains("only the chief"));
     assert!(s.refused(s.f.ceo, &call).contains("formed already"));
 }
 
@@ -206,7 +206,7 @@ fn only_the_ceo_sets_effort_and_budgets_and_budgets_stay_inside_the_total() {
     };
     assert!(
         s.refused(s.f.tech, &effort)
-            .contains("only the CEO calls `set_effort`")
+            .contains("only the chief calls `set_effort`")
     );
     assert!(s.call(s.f.ceo, &effort).is_ok());
     let budget = |lead, dollars| ToolCall::SetBudget {
@@ -215,7 +215,7 @@ fn only_the_ceo_sets_effort_and_budgets_and_budgets_stay_inside_the_total() {
     };
     assert!(
         s.refused(s.f.tech, &budget(s.f.tech, 1))
-            .contains("only the CEO calls `set_budget`")
+            .contains("only the chief calls `set_budget`")
     );
     assert!(
         s.refused(s.f.ceo, &budget(s.f.tech, 500))
@@ -239,11 +239,11 @@ fn only_the_ceo_messages_the_builder() {
     };
     assert!(
         s.refused(s.f.tech, &to_builder)
-            .contains("only the CEO messages the builder")
+            .contains("only the chief messages the builder")
     );
     assert!(
         s.refused(s.f.research, &to_builder)
-            .contains("only the CEO")
+            .contains("only the chief")
     );
     s.folds(s.f.ceo, &to_builder);
     // Leads message each other directly.
@@ -303,7 +303,7 @@ fn an_agent_delegates_only_to_its_own_agents_or_a_new_worker() {
         s.f.frontend,
         &delegate(worker(Some(EffortRange::FULL)), Effort::Low),
     );
-    assert!(ranged.contains("only the CEO sets a worker's effort range"));
+    assert!(ranged.contains("only the chief sets a worker's effort range"));
     s.folds(
         s.f.ceo,
         &delegate(worker(Some(EffortRange::FULL)), Effort::Low),
@@ -498,11 +498,11 @@ fn specs_files_and_previews_follow_their_rules() {
     };
     assert!(
         s.refused(s.f.tech, &spec(SpecKind::Brd))
-            .contains("only the CEO writes the BRD")
+            .contains("only the chief writes the BRD")
     );
     assert!(
         s.refused(s.f.backend, &spec(SpecKind::Prd))
-            .contains("the CEO or a lead")
+            .contains("the chief or a lead")
     );
     let after = s.folds(s.f.tech, &spec(SpecKind::Add));
     let before = s.state.spec(SpecKind::Add).map_or(0, |r| r.spec.revision);

@@ -8,7 +8,7 @@
 <h3 align="center">The agentic management environment</h3>
 
 <p align="center">
-  Run teams of coding agents as an organisation. You talk to one CEO; it plans the work, forms a team and reports back.
+  Run teams of coding agents as an organisation. You talk to one chief; it plans the work, forms a team and reports back.
 </p>
 
 <p align="center">
@@ -29,7 +29,7 @@
 
 - [Why x100](#why-x100)
 - [Features](#features)
-  - [One CEO per project](#one-ceo-per-project)
+  - [One chief per project](#one-chief-per-project)
   - [A real organisation, live](#a-real-organisation-live)
   - [Everything in one window](#everything-in-one-window)
   - [Bring your own agents](#bring-your-own-agents)
@@ -47,28 +47,28 @@
 ## Why x100
 
 One person can direct one coding agent well. Ten is hard, and a hundred is impossible without structure. x100
-gives agents the structure people use: a CEO who owns the project, leads who own an area, and workers who do
+gives agents the structure people use: a chief who owns the project, leads who own an area, and workers who do
 the work. You hold one conversation and keep control of everything below it.
 
 The name is the goal: one builder in effective control of 100 agents or more.
 
 ## Features
 
-### One CEO per project
+### One chief per project
 
-Write a brief, attach what you have, and send it. The CEO plans the work, writes the business requirements,
+Write a brief, attach what you have, and send it. The chief plans the work, writes the business requirements,
 splits them into tasks and reports back. It asks you only what it cannot decide, and an open question waits
 in the chat until you answer it.
 
-<p align="center"><img src="docs/media/brief.gif" alt="A new project: the builder sends a brief, and the CEO answers and asks one question" width="860"></p>
+<p align="center"><img src="docs/media/brief.gif" alt="A new project: the builder sends a brief, and the chief answers and asks one question" width="860"></p>
 
 ### A real organisation, live
 
-The CEO forms a team of leads, and each lead runs its own workers. The Team tab shows the tree. Open any
+The chief forms a team of leads, and each lead runs its own workers. The Team tab shows the tree. Open any
 agent to see its own agents, or what it is doing right now: every turn, tool call and wait, as it happens.
 When a driver hands its work to another, the log shows one continuous story.
 
-<p align="center"><img src="docs/media/team.gif" alt="The Team tab: the CEO and three leads, then Tech's workers, Tech's live output, and a research agent's work handed from one driver to the next" width="860"></p>
+<p align="center"><img src="docs/media/team.gif" alt="The Team tab: the chief and three leads, then Tech's workers, Tech's live output, and a research agent's work handed from one driver to the next" width="860"></p>
 
 ### Everything in one window
 
@@ -113,7 +113,7 @@ nothing is classified: reads the rules miss go through and writes are held (see 
 ### Memory, skills and reflection
 
 Each agent keeps its memories and skills in a repository of its own, in a documented format, and a skill
-written once can be loaded by any agent in the project. On request the CEO reflects: it reads the log of the
+written once can be loaded by any agent in the project. On request the chief reflects: it reads the log of the
 last piece of work across every lead and worker, corrects notes the log shows to be wrong, compacts memories,
 improves skills and proposes changes to the team. With trial before commit turned on, it is designed to test
 a change first in a private lab against the project's past tasks, and keep it only if the trial supports it.
@@ -121,7 +121,7 @@ So far the lab has run only on the scripted harness (see [Status](#status)).
 
 The memory design follows Anthropic's "The components of agent memory", as `docs/ARCHITECTURE.md` records.
 
-<p align="center"><img src="docs/media/evolve.gif" alt="The CEO's own page in the x100.dev demo: what it remembers from the project, then its skills" width="860"></p>
+<p align="center"><img src="docs/media/evolve.gif" alt="The chief's own page in the x100.dev demo: what it remembers from the project, then its skills" width="860"></p>
 <p align="center"><sub>From the interactive demo at <a href="https://x100.dev">x100.dev</a>.</sub></p>
 
 ### Fast by construction
@@ -139,7 +139,7 @@ the authority where this page and it differ.
 
 What has not been shown yet:
 
-- **Teams on real models.** The real end-to-end run used Codex, and its brief was small enough that the CEO
+- **Teams on real models.** The real end-to-end run used Codex, and its brief was small enough that the chief
   worked alone. Teams of leads and workers have run only on the scripted harness and fake models.
 - **Handoff between real harnesses.** A driver killed mid-task and taken over by another provider's is tested on
   the scripted harness posing as two providers. With the real Claude Code and Codex it has not been run.
@@ -210,7 +210,7 @@ of it, so every client shows the same state. The workspace has one crate per are
 | `x100-sandbox`, `x100-vault` | Sandboxes, and the vault and proxy that keep credentials out of them |
 | `x100-gate` | Classifies every action and holds the ones that need you |
 | `x100-integrations` | Integrations, with Homebox and GitHub first |
-| `x100-memory`, `x100-lab` | Memories and skills, and the lab where the CEO tries changes |
+| `x100-memory`, `x100-lab` | Memories and skills, and the lab where the chief tries changes |
 | `x100-app`, `x100-tui` | The desktop app and the terminal interface |
 
 ## Documents

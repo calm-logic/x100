@@ -488,7 +488,7 @@ async fn a_search_of_the_log_finds_a_past_message_and_not_its_own_query() {
     let found = r.say("STEP-FINDLOG please").await;
     assert!(
         found.contains(
-            "from the builder to the CEO: My lucky orange tractor is parked behind the barn."
+            "from the builder to the chief: My lucky orange tractor is parked behind the barn."
         ),
         "{found}"
     );

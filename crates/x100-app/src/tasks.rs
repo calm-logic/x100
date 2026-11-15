@@ -495,7 +495,7 @@ impl Render for TasksView {
                         .p(px(24.))
                         .text_size(px(theme::TEXT))
                         .text_color(theme::dim())
-                        .child("No tasks yet. The CEO plans them once it has a brief."),
+                        .child("No tasks yet. The chief plans them once it has a brief."),
                 )
             })
     }

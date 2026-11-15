@@ -257,7 +257,7 @@ fn team(at: &At, changes: &[TeamChange], telemetry: &str) -> Result<Plan, Refusa
 fn retirable(at: &At, agent: AgentId) -> Result<(), Refusal> {
     let a = at.live_agent(agent)?;
     if at.project.team.ceo() == agent {
-        return Err("the CEO is not retired".into());
+        return Err("the chief is not retired".into());
     }
     if !a.open_tasks.is_empty() || !matches!(a.state, AgentState::Idle | AgentState::Planned) {
         return Err(format!(

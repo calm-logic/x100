@@ -47,7 +47,7 @@ steps = [{ call = { message = { to = "builder", body = "Hello! What would you li
 
 # The CEO answers, writes the BRD, forms the team, delegates to two leads and asks the builder.
 [[turn]]
-when = { start_pack_contains = "ROLE: CEO\n", input_contains = "Launch Fernleaf" }
+when = { start_pack_contains = "ROLE: Chief\n", input_contains = "Launch Fernleaf" }
 steps = [
   { text = "Reading the brief: the BRD first, then a team." },
   { call = { write_spec = { spec = "brd", status = "draft", body = "# BRD\nA waitlist page for Fernleaf, a plant shop." } } },
@@ -171,7 +171,7 @@ steps = [
 
 # The CEO accepts the site while its question to the builder is still open.
 [[turn]]
-when = { start_pack_contains = "ROLE: CEO\n", input_contains = "The site is built." }
+when = { start_pack_contains = "ROLE: Chief\n", input_contains = "The site is built." }
 steps = [
   { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
   { usage = { input = 1000, output = 100, cost_micros = 10000 } },
@@ -179,7 +179,7 @@ steps = [
 
 # The builder's answer: the BRD is approved, Marketing gets its first work, smoke tests go daily.
 [[turn]]
-when = { start_pack_contains = "ROLE: CEO\n", input_contains = "Forest greens." }
+when = { start_pack_contains = "ROLE: Chief\n", input_contains = "Forest greens." }
 steps = [
   { call = { write_spec = { spec = "brd", status = "approved", body = "# BRD\nForest greens." } } },
   { call = { delegate = { to = { child = "{{team.Marketing}}" }, task = { new = { title = "Write the launch copy", ask = "Short and warm.", attachments = [] } }, effort = "low" } }, save = "copy" },
@@ -197,7 +197,7 @@ steps = [
 ]
 
 [[turn]]
-when = { start_pack_contains = "ROLE: CEO\n", input_contains = "Launch copy written." }
+when = { start_pack_contains = "ROLE: Chief\n", input_contains = "Launch copy written." }
 steps = [
   { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
   { call = { wait = { on = { report = "{{prd.task}}" }, task = "{{input:Current task}}", progress = { note = "Copy in; waiting on the PRD.", done = 60 } } } },
@@ -224,7 +224,7 @@ steps = [
 
 # The final report, which merges the CEO's branch into the project's main branch.
 [[turn]]
-when = { start_pack_contains = "ROLE: CEO\n", input_contains = "PRD approved." }
+when = { start_pack_contains = "ROLE: Chief\n", input_contains = "PRD approved." }
 steps = [
   { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
   { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "Fernleaf is ready: the site, the copy and the PRD are in." } } },
@@ -241,7 +241,7 @@ steps = [
 ]
 
 [[turn]]
-when = { start_pack_contains = "ROLE: CEO\n", input_contains = "Smoke tests pass." }
+when = { start_pack_contains = "ROLE: Chief\n", input_contains = "Smoke tests pass." }
 repeat = true
 steps = [
   { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },

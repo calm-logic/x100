@@ -361,7 +361,7 @@ fn the_first_message_creates_the_project_and_the_team_tab_follows_the_organisati
     );
     assert_eq!(
         p.trail(role(&p, "Backend")),
-        [role(&p, "CEO"), role(&p, "Tech"), role(&p, "Backend")]
+        [role(&p, "Chief"), role(&p, "Tech"), role(&p, "Backend")]
     );
     assert!(bounds(&mut vcx, "crumb-1").is_some() && bounds(&mut vcx, "crumb-2").is_none());
     click(&mut vcx, "agent-Migrations");
@@ -576,7 +576,7 @@ fn a_new_project_is_named_when_its_ceo_sets_it_up_and_another_waits_for_its_mess
         )
     });
     assert_eq!((focus, drilled, output), (None, true, Some(ceo)));
-    assert_eq!(corner_name(&vcx, &team), "CEO");
+    assert_eq!(corner_name(&vcx, &team), "Chief");
     assert!(
         bounds(&mut vcx, "crumb-0").is_none(),
         "nothing above the CEO"

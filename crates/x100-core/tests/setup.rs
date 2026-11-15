@@ -79,7 +79,7 @@ fn a_new_project_has_its_ceo_and_no_name_intent_or_code_directory() {
     assert_eq!(project.identity, None);
     assert_eq!(project.code_dir, None);
     assert_eq!(project.ceo, CEO);
-    assert_eq!(state.agent(CEO).unwrap().role, "CEO");
+    assert_eq!(state.agent(CEO).unwrap().role, "Chief");
     assert_eq!(state.tasks().count(), 0);
     assert_eq!(state.chat().len(), 1);
 }

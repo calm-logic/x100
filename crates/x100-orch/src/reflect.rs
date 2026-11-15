@@ -207,7 +207,7 @@ pub(crate) fn reflect(ctx: &crate::ctx::ProjectCtx) -> Result<x100_core::id::Tas
         let decided = || -> Result<(TaskId, Vec<(Actor, ProjectEvent)>), Refused> {
             let p = s
                 .project()
-                .ok_or_else(|| Refused::NotFound("the project has no CEO".into()))?;
+                .ok_or_else(|| Refused::NotFound("the project has no chief".into()))?;
             if !p.is_set_up() || p.code_dir.is_none() {
                 return Err(Refused::WrongState(
                     "the project is not set up yet, so there is no work to reflect on".into(),
@@ -215,7 +215,7 @@ pub(crate) fn reflect(ctx: &crate::ctx::ProjectCtx) -> Result<x100_core::id::Tas
             }
             if let Some(task) = crate::builder::builder_task_open(s, p.ceo) {
                 return Err(Refused::WrongState(format!(
-                    "the CEO is still working on {task}: reflect once it is done"
+                    "the chief is still working on {task}: reflect once it is done"
                 )));
             }
             let to = s.seq().map_or(1, |q| q.0);

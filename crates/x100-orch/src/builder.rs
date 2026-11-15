@@ -60,7 +60,7 @@ fn ceo(state: &ProjectState) -> Result<AgentId, Refused> {
     state
         .project()
         .map(|p| p.ceo)
-        .ok_or_else(|| Refused::NotFound("the project has no CEO".into()))
+        .ok_or_else(|| Refused::NotFound("the project has no chief".into()))
 }
 
 /// How long a title made from the builder's words may be, so it fits a row of the Tasks tab and a
@@ -188,7 +188,7 @@ pub(crate) fn rename(ctx: &ProjectCtx, name: String) -> Result<(), Refused> {
         }
         let Some(identity) = s.project().and_then(|p| p.identity.clone()) else {
             return refused(Refused::WrongState(
-                "the project is not set up yet: its CEO names it first".into(),
+                "the project is not set up yet: its chief names it first".into(),
             ));
         };
         let renamed = Identity {

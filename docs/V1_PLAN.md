@@ -9,13 +9,13 @@ Revised 2026-11-11 with the owner's answers. Builds on `docs/PRODUCT.md` (what) 
 
 ## What v1 is
 
-One builder, on one machine, gives a brief to a CEO and watches a real team of agents carry it out safely,
+One builder, on one machine, gives a brief to a chief and watches a real team of agents carry it out safely,
 from the desktop app or from the terminal.
 
 v1 is done when all of this is true on a clean machine, on Linux, on macOS and under WSL:
 
 1. Create a project, write a brief with an attachment, and send it.
-2. The CEO replies, writes a BRD, forms a team, and leads delegate to workers. At least two different
+2. The chief replies, writes a BRD, forms a team, and leads delegate to workers. At least two different
    providers' harnesses do real work in the same project.
 3. The Team tab shows the tree live, and lists every driver with its harness, model, effort and machine.
    Opening any agent shows its own agents or its live output.
@@ -28,7 +28,7 @@ v1 is done when all of this is true on a clean machine, on Linux, on macOS and u
 10. A driver killed mid-task is replaced by a compatible driver from another provider, which finishes the
     task from where the work stood. The agent's view shows one continuous output with the handoff marked. The
     same holds when the daemon is killed mid-task.
-11. An agent schedules a job and waits on it, a lead waits on its worker's report, and the CEO waits on the
+11. An agent schedules a job and waits on it, a lead waits on its worker's report, and the chief waits on the
     builder's answer. Each is woken when its wait ends, and the ledger shows nothing spent while it waited.
 12. Reflect now tests before it changes anything. It tries a changed skill on past tasks with and without the
     change, commits it only when the trial shows it helps, drops one that does not, and shows both trials with
@@ -201,15 +201,15 @@ Check:
 
 ### M6. Orchestration: agents, delegation and waiting
 
-- The CEO, lead and worker behaviour, and the tools the daemon serves to agents.
+- The chief, lead and worker behaviour, and the tools the daemon serves to agents.
 - Delegation down the tree, with each report going back to the delegator.
 - The inbox, where an item counts as handled only when its turn completes.
 - Waits with deadlines, on jobs, reports, replies and decisions. `schedule`, and jobs that wake an agent or
   delegate a task.
 - The start pack, from which every driver starts. An agent with work and no running driver gets one.
 - Lazy leads. Lead to lead messages.
-- The CEO messaging the builder and waiting for the answer without blocking other work.
-- One chat per project: a builder's message goes to the CEO only.
+- The chief messaging the builder and waiting for the answer without blocking other work.
+- One chat per project: a builder's message goes to the chief only.
 
 Check, with the fake harness and a script modelled on the Fernleaf demo from the website:
 - The event log shows a BRD written, three leads formed, workers started under two of them, one worker with its
@@ -225,7 +225,7 @@ Check, with the fake harness and a script modelled on the Fernleaf demo from the
 
 ### M7. Terminal interface
 
-A full client in the terminal: projects, the first-run brief, chat with the CEO, all the tabs, the drivers
+A full client in the terminal: projects, the first-run brief, chat with the chief, all the tabs, the drivers
 list, opening an agent to watch its live output, its waits and jobs, its memories, skills and trials, held
 actions with approve and deny, settings and credentials. It also runs single commands without the full screen,
 for scripts and tests: create a project, send a message, follow the log.
@@ -351,7 +351,7 @@ Check, with a stand-in server for each of the three APIs:
   with one way to connect each: OAuth where the service offers it, a pasted key only where it does not. The
   credential stays in the vault and the daemon makes every call to the service, so no agent holds it.
 - A project setting links the project to something in an integration.
-- CEO tools do what the builder can: list integrations, link the project ("connect this to the Homebox project
+- Chief tools do what the builder can: list integrations, link the project ("connect this to the Homebox project
   called foobar"), and deploy.
 - Homebox, a self-hostable platform with no OAuth yet, is first. "Use local" is the default when a Homebox
   server is found on the builder's machine. It uses Homebox's own direct local access and needs no key.
@@ -368,7 +368,7 @@ Check, with a stand-in for Homebox's API:
 - "Use local" is offered first when a local server is found and connects with no key. Without one, the builder
   gives a host and a key.
 - Connecting with a key stores it in the vault, and the key is in no event, transcript or reply.
-- The builder links a project from Settings, and the CEO links one by name from the chat.
+- The builder links a project from Settings, and the chief links one by name from the chat.
 - A deploy asked for in the chat is held at "High risk only", runs on Approve, and reports the deployed
   address. A deploy that fails says why.
 - When asked to, the second part of the end-to-end run, on the builder's logins and the builder's own Homebox:
@@ -394,7 +394,7 @@ Check:
 ### M14. Lab: evals and trials
 
 - Reflect now, with the project's "trial before commit" setting, off by default.
-- Eval sets built from the project's own accepted past tasks, from checks the CEO writes, and from probe
+- Eval sets built from the project's own accepted past tasks, from checks the chief writes, and from probe
   questions for memories.
 - The lab: a fresh sandbox from a checkpoint for each run, lab drivers with no credentials and no outbound
   writes, and a lab line in the ledger with its own cap.
@@ -419,7 +419,7 @@ not:
 ### M15. Desktop app: shell, chat and Team
 
 Built on `x100-client`, like the terminal interface. The window, the projects sidebar, the first-run state with
-the CEO and the brief box, chat with attachments, and the tab bar with change dots. The Team tab: rows with
+the chief and the brief box, chat with attachments, and the tab bar with change dots. The Team tab: rows with
 task, progress, driver, effort and range, the drivers list, opening an agent, the trail back, and an agent's own
 agents or its live output.
 
@@ -454,7 +454,7 @@ Check: the fifteen points in [What v1 is](#what-v1-is), each with evidence.
 
 Rough order, each with its own plan when it comes up:
 
-1. Scheduled reflection, as a repeating job, and the CEO applying team changes itself.
+1. Scheduled reflection, as a repeating job, and the chief applying team changes itself.
 2. Preview inside the window.
 3. Remote machines as runners for drivers, handoff between machines, and the Machines list.
 4. A second device on the same project, and the mobile app.

@@ -12,8 +12,8 @@ With no command, x100 opens the full screen.
 
 commands:
   projects                         list projects: id, name, agents, live or idle
-  new [--dir DIR] [MESSAGE|-]      make a project, send MESSAGE to its CEO if given, print its id
-  send [--project ID] MESSAGE|-    send a message to the project's CEO, print its id
+  new [--dir DIR] [MESSAGE|-]      make a project, send MESSAGE to its chief if given, print its id
+  send [--project ID] MESSAGE|-    send a message to the project's chief, print its id
   chat [--project ID] [-f] [--until TEXT] [--timeout SECS]
                                    print the chat: seq, who, text
   log [--project ID] [-n N | --all] [-f] [--until TEXT] [--timeout SECS]

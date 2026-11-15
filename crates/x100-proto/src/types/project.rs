@@ -24,7 +24,7 @@ pub struct ListProjects {}
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ProjectSummary {
     pub project: ProjectId,
-    /// `None` until the CEO sets the project up.
+    /// `None` until the chief sets the project up.
     pub name: Option<String>,
     /// The code directory, once it has one.
     pub dir: Option<String>,
@@ -47,13 +47,13 @@ pub struct GetProject {
 pub struct CreateProject {
     /// An existing folder to start the project on, as an absolute path: its code directory from
     /// the start, where a git repository is started if it has none. Without it the project has
-    /// no code until its CEO sets it up.
+    /// no code until its chief sets it up.
     pub dir: Option<String>,
     /// Defaults to the daemon's.
     pub settings: Option<Settings>,
 }
 
-/// The builder renames a project its CEO has set up. The intent and the code directory stay.
+/// The builder renames a project its chief has set up. The intent and the code directory stay.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RenameProject {
     pub project: ProjectId,
@@ -79,7 +79,7 @@ pub struct Reflect {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Reflecting {
-    /// The reflection task the builder delegated to the CEO.
+    /// The reflection task the builder delegated to the chief.
     pub task: TaskId,
 }
 
@@ -88,7 +88,7 @@ pub struct SendChat {
     pub project: ProjectId,
     pub body: String,
     pub attachments: Vec<FileId>,
-    /// Set when answering a question the CEO asked.
+    /// Set when answering a question the chief asked.
     pub in_reply_to: Option<MessageId>,
 }
 

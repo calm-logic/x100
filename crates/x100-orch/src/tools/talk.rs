@@ -34,7 +34,7 @@ pub(super) fn message(
         Recipient::Builder if at.is_ceo() => Route::CeoToBuilder,
         Recipient::Builder => {
             return Err(
-                "only the CEO messages the builder: tell your parent, who passes it up".into(),
+                "only the chief messages the builder: tell your parent, who passes it up".into(),
             );
         }
         Recipient::Agent(a) if a == me => return Err("an agent does not message itself".into()),

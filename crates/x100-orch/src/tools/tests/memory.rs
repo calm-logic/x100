@@ -72,7 +72,7 @@ fn memory_calls_refuse_what_the_state_alone_rules_out() {
     };
     assert!(s.refused(s.f.tech, &other).contains("belongs to"));
     let read = ToolCall::ReadMemories { agent: s.f.tech };
-    assert!(s.refused(s.f.backend, &read).contains("only the CEO"));
+    assert!(s.refused(s.f.backend, &read).contains("only the chief"));
     assert!(s.call(s.f.ceo, &read).is_ok());
 }
 

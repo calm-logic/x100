@@ -244,7 +244,7 @@ table! {
 
     MERGE_MAIN = row(
         "merge.main",
-        "the CEO's branch into the project's main branch (a task the builder delegated)",
+        "the chief's branch into the project's main branch (a task the builder delegated)",
         Merge,
         Medium,
         "Puts work into the main branch, which is the product.",

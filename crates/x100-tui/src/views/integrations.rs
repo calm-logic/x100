@@ -158,7 +158,7 @@ fn homebox_project(page: &mut Page, c: &Ctx, ig: &Integrations) {
             l.project_name, l.repo_full_name, l.environment
         ),
         (None, false) => "Not linked. Connect Homebox under Integrations to deploy there.".into(),
-        (None, true) => "Not linked. Pick the Homebox project it deploys to, or ask the CEO to \
+        (None, true) => "Not linked. Pick the Homebox project it deploys to, or ask the chief to \
                          deploy it and x100 makes one."
             .into(),
     };

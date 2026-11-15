@@ -52,8 +52,11 @@ fn only_the_ceo_reflects_and_reads_within_the_log() {
         from: Seq(from),
         to: to.map(Seq),
     };
-    assert!(s.refused(s.f.tech, &read(1, None)).contains("only the CEO"));
-    assert!(s.refused(s.f.tech, &edit()).contains("only the CEO"));
+    assert!(
+        s.refused(s.f.tech, &read(1, None))
+            .contains("only the chief")
+    );
+    assert!(s.refused(s.f.tech, &edit()).contains("only the chief"));
     let plan = s.call(s.f.ceo, &read(5, Some(last + 50))).unwrap();
     assert_eq!(
         plan.memory,

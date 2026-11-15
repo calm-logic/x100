@@ -55,7 +55,7 @@ pub struct Composer {
 
 impl Composer {
     pub fn new(session: Entity<Session>, target: Target, cx: &mut Context<Self>) -> Self {
-        let input = cx.new(|cx| TextInput::new("Write to the CEO", true, cx));
+        let input = cx.new(|cx| TextInput::new("Write to the chief", true, cx));
         let subscription = cx.subscribe(&input, |this, _, InputEvent::Submit, cx| this.send(cx));
         Self {
             session,

@@ -237,7 +237,7 @@ impl Tool {
                  the turn. Returns the task's id."
             }
             Tool::Message => {
-                "Send a message to another agent, or, for the CEO alone, to the builder. Use it to \
+                "Send a message to another agent, or, for the chief alone, to the builder. Use it to \
                  ask or to tell; to hand work over use `delegate`. Returns the message's id. To \
                  stop until the answer comes, `wait` on a reply to it."
             }
@@ -271,8 +271,8 @@ impl Tool {
             }
             Tool::WriteSpec => {
                 "Write a new revision of one of the project's specs, the whole document in \
-                 Markdown: the BRD (business requirements, the CEO's), the PRD (product \
-                 requirements) or the ADD (architecture design, a lead's or the CEO's). Returns \
+                 Markdown: the BRD (business requirements, the chief's), the PRD (product \
+                 requirements) or the ADD (architecture design, a lead's or the chief's). Returns \
                  the revision's number."
             }
             Tool::AddFile => {
@@ -326,32 +326,32 @@ impl Tool {
                  first, each with its number, which `remember` takes as a source."
             }
             Tool::FormTeam => {
-                "CEO only. Form the first team: each lead with a role, a charter, an effort range \
+                "Chief only. Form the first team: each lead with a role, a charter, an effort range \
                  and a budget in millionths of a dollar. The leads' budgets together must fit the \
                  project's. Allowed once: later changes go to the builder. Returns each lead's id \
                  by role."
             }
             Tool::SetEffort => {
-                "CEO only. Set the range of effort an agent's drivers may run at. Returns the \
+                "Chief only. Set the range of effort an agent's drivers may run at. Returns the \
                  agent's id."
             }
             Tool::SetBudget => {
-                "CEO only. Set a lead's budget in millionths of a dollar. The leads' budgets \
+                "Chief only. Set a lead's budget in millionths of a dollar. The leads' budgets \
                  together must fit the project's. Returns the lead's id."
             }
             Tool::ReadLog => {
-                "CEO only, for reflection. Read the project's log from event `from` (its number, \
+                "Chief only, for reflection. Read the project's log from event `from` (its number, \
                  as `search_log` shows it) to `to` or the end, at most 200 events a call: \
                  messages, tasks and reports in words, every other event as its record, with \
                  drivers, failures, charges and trials among them. This is the ground truth \
                  notes are checked against."
             }
             Tool::ReadMemories => {
-                "CEO only, for reflection. Read all of an agent's notes, with the events each cites. \
+                "Chief only, for reflection. Read all of an agent's notes, with the events each cites. \
                  This does not count as the agent reading them."
             }
             Tool::ProposeChange => {
-                "CEO only, for reflection. One of three. `trial`: a change to a skill (an edit or \
+                "Chief only, for reflection. One of three. `trial`: a change to a skill (an edit or \
                  a new one) or a compaction of an agent's memory, with an eval set: past tasks \
                  that ended accepted, script or rubric checks to run on them, and for a \
                  compaction, probe questions whose answers are in the notes now. If the \
@@ -363,7 +363,7 @@ impl Tool {
                  telemetry that prompted it; it waits for the builder's approval."
             }
             Tool::SetUpProject => {
-                "CEO only. Name a new project and say what it is for, once the builder has told \
+                "Chief only. Name a new project and say what it is for, once the builder has told \
                  you enough to know. The first call sets the project up: it records the name and \
                  the intent, makes the project's code directory, and opens the builder's task \
                  with `brief` as what is asked, carrying the files the builder attached. Your \
@@ -373,19 +373,19 @@ impl Tool {
                  changes nothing else. Returns the task's id the first time."
             }
             Tool::ListIntegrations => {
-                "CEO only. What the builder connected (Homebox, where projects are deployed, and \
+                "Chief only. What the builder connected (Homebox, where projects are deployed, and \
                  GitHub, where their code is hosted), what this project is linked to, and the \
                  Homebox projects it could be linked to, by name and repository."
             }
             Tool::LinkProject => {
-                "CEO only. Link this project to a Homebox project that already exists, and only \
+                "Chief only. Link this project to a Homebox project that already exists, and only \
                  when the builder named one: by that name or by its repository, owner/name, so \
                  `deploy` deploys there. If the name fits none or several, the answer lists the \
                  choices; ask the builder which. A project the builder did not name an existing \
                  Homebox project for needs no link: `deploy` makes a new one. Returns the link."
             }
             Tool::Deploy => {
-                "CEO only. Deploy the project's main branch through Homebox, to its linked \
+                "Chief only. Deploy the project's main branch through Homebox, to its linked \
                  project and environment (production unless named). A project not linked yet is \
                  put in a new private GitHub repository, added to Homebox and linked first, all \
                  in this one call. Main has your work only once you report your task, so report \

@@ -57,14 +57,14 @@ price = { input = 5.0, output = 25.0 }
 
 const TURNS: &str = r#"
 [[turn]]
-when = { start_pack_contains = "ROLE: CEO\n", input_contains = "Start: " }
+when = { start_pack_contains = "ROLE: Chief\n", input_contains = "Start: " }
 steps = [
   { call = { delegate = { to = { new_worker = { role = "Dev", charter = "Does the work." } }, task = { new = { title = "{{input:Start}}", ask = "As named.", attachments = [] } }, effort = "{{input:Level}}" } } },
   { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "Handed to Dev." } } },
 ]
 
 [[turn]]
-when = { start_pack_contains = "ROLE: CEO\n", input_contains = "Next: " }
+when = { start_pack_contains = "ROLE: Chief\n", input_contains = "Next: " }
 repeat = true
 steps = [
   { call = { delegate = { to = { child = "{{pack:Worker Dev}}" }, task = { new = { title = "{{input:Next}}", ask = "As named.", attachments = [] } }, effort = "{{input:Level}}" } } },
@@ -72,7 +72,7 @@ steps = [
 ]
 
 [[turn]]
-when = { start_pack_contains = "ROLE: CEO\n", input_contains = "Team: " }
+when = { start_pack_contains = "ROLE: Chief\n", input_contains = "Team: " }
 steps = [
   { call = { form_team = { leads = [
       { role = "Tech", charter = "Tech.", effort = { min = "low", max = "max" }, budget = 1000000 },
@@ -83,7 +83,7 @@ steps = [
 ]
 
 [[turn]]
-when = { start_pack_contains = "ROLE: CEO\n", input_contains = "Both: " }
+when = { start_pack_contains = "ROLE: Chief\n", input_contains = "Both: " }
 steps = [
   { call = { delegate = { to = { child = "{{pack:Lead Tech}}" }, task = { new = { title = "costly-b", ask = "b", attachments = [] } }, effort = "low" } } },
   { call = { delegate = { to = { child = "{{pack:Lead Product}}" }, task = { new = { title = "spec-b", ask = "b", attachments = [] } }, effort = "low" } } },
@@ -91,13 +91,13 @@ steps = [
 ]
 
 [[turn]]
-when = { start_pack_contains = "ROLE: CEO\n", input_contains = "Report on: " }
+when = { start_pack_contains = "ROLE: Chief\n", input_contains = "Report on: " }
 repeat = true
 steps = [{ call = { review = { task = "{{input:Report on}}", verdict = "accept" } } }]
 
 # Anything else the CEO is told, such as an agent waiting for a driver, it notes.
 [[turn]]
-when = { start_pack_contains = "ROLE: CEO\n" }
+when = { start_pack_contains = "ROLE: Chief\n" }
 repeat = true
 steps = [{ text = "Noted." }]
 

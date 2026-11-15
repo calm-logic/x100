@@ -250,7 +250,7 @@ fn only_the_ceo_sets_a_project_up() {
     let f = fernleaf();
     let state = ProjectState::fold(&f.log).unwrap();
     let e = call(&state, f.tech, Some("/x"), &set_up("Mine", Some("b"))).unwrap_err();
-    assert_eq!(e, "only the CEO calls `set_up_project`");
+    assert_eq!(e, "only the chief calls `set_up_project`");
 }
 
 #[test]

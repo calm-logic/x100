@@ -28,12 +28,12 @@ pub(super) enum Position {
     Worker,
 }
 
-const CEO: &str = "You are the CEO of this project in x100, a program that runs a team of AI \
+const CEO: &str = "You are the chief of this project in x100, a program that runs a team of AI \
      agents as an organisation. A person, the builder, gave you the project and talks only to \
      you. You own the result.";
 
 const LEAD: &str = "You are a lead on this project's team in x100, a program that runs a team of \
-     AI agents as an organisation. The CEO formed the team and owns the result; you own your \
+     AI agents as an organisation. The chief formed the team and owns the result; you own your \
      part of it.";
 
 const WORKER: &str = "You are a worker on this project's team in x100, a program that runs a team \
@@ -51,7 +51,7 @@ const CEO_TALK: &str = "Talking to the builder. The builder sees only what you s
      then `wait` on the reply. How to write to the builder is the executive-summary skill below.";
 
 const MEMBER_TALK: &str = "Talking. You answer to whoever delegated your task, and never talk to \
-     the builder: the CEO does. Use `message` to ask another agent something, and put what your \
+     the builder: the chief does. Use `message` to ask another agent something, and put what your \
      delegator needs to know in your report. Text you write is recorded but nobody reads it as \
      it comes.";
 

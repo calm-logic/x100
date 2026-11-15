@@ -4,7 +4,7 @@ Guidance for anyone changing this repository, people and coding agents alike. `C
 propose a change.
 
 x100 is an agentic management environment: a Rust desktop app and terminal interface that run teams of coding
-agents as an organisation. You talk to one CEO agent per project; the CEO forms a team of leads, and leads run
+agents as an organisation. You talk to one chief agent per project; the chief forms a team of leads, and leads run
 workers. A local daemon owns the projects and runs the agents; the app and the terminal interface are its
 clients.
 

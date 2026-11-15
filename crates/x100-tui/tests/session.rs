@@ -25,7 +25,7 @@ fn the_first_message_makes_the_project_and_the_next_run_reopens_it() {
     let text = first.text();
     assert!(matches!(first.tui.app.at, Where::New), "{text}");
     assert!(
-        text.contains("Tell the CEO what you want to build."),
+        text.contains("Tell the chief what you want to build."),
         "{text}"
     );
     type_brief(&mut first);
@@ -68,7 +68,7 @@ fn the_first_message_makes_the_project_and_the_next_run_reopens_it() {
     assert!(
         second
             .text()
-            .contains("Tell the CEO what you want to build.")
+            .contains("Tell the chief what you want to build.")
     );
 }
 

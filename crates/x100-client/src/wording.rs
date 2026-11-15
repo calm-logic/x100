@@ -151,7 +151,7 @@ fn text(event: &ProjectEvent, n: &Names) -> String {
         P::SettingChanged(change) => setting(n, change),
         P::PreviewSet { url } => format!("Set the preview address to {url}"),
         P::AgentAdded(a) => match &a.position {
-            Position::Ceo { .. } => "Started the CEO".into(),
+            Position::Ceo { .. } => "Started the chief".into(),
             Position::Lead { effort, budget } => format!(
                 "Brought in a {} lead, effort {} to {}, budget {}",
                 a.role,
@@ -246,7 +246,7 @@ fn text(event: &ProjectEvent, n: &Names) -> String {
         P::Task { task, event } => task_event(n, *task, event),
         P::MessageSent(m) => match m.route {
             x100_core::message::Route::BuilderToCeo => {
-                format!("Wrote to the CEO: {}", snippet(&m.body))
+                format!("Wrote to the chief: {}", snippet(&m.body))
             }
             x100_core::message::Route::CeoToBuilder => {
                 format!("Wrote to the builder: {}", snippet(&m.body))

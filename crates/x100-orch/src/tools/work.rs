@@ -60,7 +60,7 @@ pub(super) fn delegate(
             }
             if own.is_some() && !at.is_ceo() {
                 return Err(
-                    "only the CEO sets a worker's effort range: leave it out and the worker \
+                    "only the chief sets a worker's effort range: leave it out and the worker \
                      has yours"
                         .into(),
                 );

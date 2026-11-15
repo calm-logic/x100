@@ -151,7 +151,7 @@ pub(crate) fn plan(state: &ProjectState, ctx: &Ctx, call: &ToolCall) -> Result<P
         ctx,
     };
     if tool.ceo_only() && !at.is_ceo() {
-        return Err(format!("only the CEO calls `{}`", tool.name()));
+        return Err(format!("only the chief calls `{}`", tool.name()));
     }
     match call {
         ToolCall::Delegate { to, task, effort } => work::delegate(&at, to, task, *effort),

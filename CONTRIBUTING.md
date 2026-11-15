@@ -42,7 +42,7 @@ Follow [Getting started](README.md#getting-started) in the README: rustup, a few
 
 ## Commits and pull requests
 
-- Write commit subjects as a plain sentence about what is now true, for example "The CEO deploys without linking
+- Write commit subjects as a plain sentence about what is now true, for example "The chief deploys without linking
   when no existing Homebox project is named".
 - In the pull request, say why the change is needed, what changed, and how you checked it. Paste what you
   observed. If a check could not run on your machine, say so.

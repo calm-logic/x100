@@ -14,7 +14,7 @@ fn driver(n: u128) -> DriverId {
 fn items() -> Vec<Item> {
     vec![
         Item::StartPack {
-            text: "ROLE: CEO\nYour id: agt_1\n".into(),
+            text: "ROLE: Chief\nYour id: agt_1\n".into(),
         },
         Item::TurnStarted,
         Item::Text {

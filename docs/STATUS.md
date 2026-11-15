@@ -8,13 +8,16 @@ for the session that orchestrates it. The full running log, run by run, is in `g
 - **Built:** every milestone that runs on the fake harness, M0 to M16 with S1, M3T, M12D and M12I. See [Accepted
   milestones](#accepted-milestones).
 - **Proven on real models:** the end-to-end run passed on 2026-11-13, on Codex. A builder's brief became a todo
-  app on the project's main branch, and a follow-up edit was deployed through Homebox. The CEO worked alone, so no
+  app on the project's main branch, and a follow-up edit was deployed through Homebox. The chief worked alone, so no
   team has run on a real model. See [The owner's goal](#the-owners-goal-of-2026-11-12-met).
-- **Latest whole-workspace runs recorded:** after the last code change, the orchestrator's run: 673 passed, 0
-  failed, 15 ignored (the real-provider and real-login tests). After the licence change, the orchestrator's run:
-  672 passed, 1 failed under load, 15 ignored (see [Known flaky tests](#known-flaky-tests-not-traced)). The message
-  of the documentation commit 1b47aae reports 673 passed, 0 failed, 15 ignored.
-- **In progress:** nothing.
+- **Latest whole-workspace runs recorded:** after the rename to "chief", the orchestrator's run on 2026-11-14:
+  694 passed, 1 failed, 15 ignored (the real-provider and real-login tests), clippy and fmt clean. The failure was
+  the app's integrations test, which passed three times alone after; a second agent's build was running beside
+  it. See [Known flaky tests](#known-flaky-tests-not-traced).
+- **In progress:** six branches from the owner's requests of 2026-11-14, each in its own worktree and none
+  verified yet: glass buttons that match the mock, the in-panel Preview, Windows clients over a relay to the
+  daemon in WSL, a chief and leads that always delegate, evidence for shipped work, and nested tasks with comments.
+  A machine restart cut their agents off mid-run; each branch was saved as it stood.
 - **Next:** M17, hardening and release. It needs real providers.
 - **Waiting on the owner:** nothing blocks. See [Open questions](#open-questions).
 
@@ -73,7 +76,7 @@ In the order they were accepted.
   clean. No harness process left running.
 - **M5, daemon and client library.** The orchestrator's run, three times: 219 tests, 0 failed, clippy and fmt
   clean, no daemon or harness process left. With the daemon as a real child process and the client library the
-  only way in, a brief to the CEO is answered as events on the fake harness. A daemon killed with SIGKILL while one
+  only way in, a brief to the chief is answered as events on the fake harness. A daemon killed with SIGKILL while one
   driver is mid-turn and another is warm restarts with the first Failed (DaemonRestarted), the second Ended, none
   live and the leftover process group gone, and new messages get replies on new drivers. Two clients agree, a
   reconnect resumes with no gap or repeat, closing every client stops nothing, a second message reuses the warm
@@ -82,7 +85,7 @@ In the order they were accepted.
 - **M6a, the organisation's behaviour.** The orchestrator's run, three times: 246 tests, 0 failed, clippy and fmt
   clean, no process left. The plan's M6 check passes on fake-harness child processes, real stores and git, the
   orchestrator in process and the fake clock: a BRD, three leads, workers under two, a worker with its own worker,
-  a lead-to-lead message, a question to the builder answered while the CEO kept working, tasks through every
+  a lead-to-lead message, a question to the builder answered while the chief kept working, tasks through every
   status, a final report, the workers' files on main. No lead's driver starts before its first inbox item. A worker
   waits on its own job and is woken on a new driver whose start pack holds its progress note. A lead resumes on its
   worker's report. A repeating job delegates a fresh task at each firing. A wait past its deadline wakes the agent
@@ -92,10 +95,10 @@ In the order they were accepted.
   through a test adapter. Commit e83f5cf replaced it with labelled lines, which
   `crates/x100-orch/tests/scripts/fernleaf.toml` uses.
 - **M6b, the tools over MCP.** The orchestrator's run, twice, with the in-progress `x100-app` excluded: 270 tests,
-  0 failed, clippy and fmt clean. Against the fake provider, the real Claude Code and Codex, each as the CEO's
+  0 failed, clippy and fmt clean. Against the fake provider, the real Claude Code and Codex, each as the chief's
   driver, call `write_spec` and `report` over MCP, and the log shows the BRD and the report. Each driver has its
   own address and token. A call is accepted only from the agent's current live driver, judged on the folded log
-  under the writer's lock; a replaced driver's call and a made-up token are refused and change nothing. A CEO-only
+  under the writer's lock; a replaced driver's call and a made-up token are refused and change nothing. A chief-only
   tool is not in a lead's list, and later milestones' tools are not listed. Every tool's schema is held to its
   serde form by tests. Shutdown waits for every driver task, which fixed a race CI found on macOS, with a test that
   fails without the fix. The MCP server is `rmcp` 3.9.0.
@@ -107,10 +110,10 @@ In the order they were accepted.
   process left. Window tests run with no display against a real daemon on the fake clock with the Fernleaf
   script: a brief with two attachments is typed and sent and the main panel opens; the three leads' rows match the
   client's state; tab dots appear and clear; the drivers list matches; clicking down three levels shows each
-  agent's own agents and the trail; an answer to the CEO redraws one row and not the others; a new client shows
+  agent's own agents and the trail; an answer to the chief redraws one row and not the others; a new client shows
   the same project. The subagent drove the real window under X11 through the X server's test extension and
   captured it in `crates/x100-app/screenshots/`. The orchestrator compared `first-run.png` and `team.png` with a
-  render of the site's mock: same three areas, proportions, colours, tab bar with dots, CEO orb, lead rows with
+  render of the site's mock: same three areas, proportions, colours, tab bar with dots, chief orb, lead rows with
   meter, driver pill and effort pips. Differs from the mock: no animations, Lato not Manrope, no provider logo in
   the driver pill, no drawn window bar, a real composer with Attach and "By path".
 - **M8, router, budgets and driver reuse.** The orchestrator's run, twice, in a clean copy of HEAD with only M8's
@@ -152,14 +155,14 @@ In the order they were accepted.
   task reported over MCP. `terminal.subscribe` delivers chunks during the turn, a late subscriber gets every chunk
   from the first, then live, none twice, and a replay matches `terminal.read`. With the cap at 1, a second agent
   waits with `LoginFull` (in process, fake harness). A killed daemon's Codex terminal driver, both its processes,
-  is gone after restart. In the app with no display, the CEO's view equals a bare replay. This completes M3T's "a
+  is gone after restart. In the app with no display, the chief's view equals a bare replay. This completes M3T's "a
   client following the terminal sees output as it arrives".
 - **The real end-to-end run** (first part). The orchestrator's run of the whole workspace: 365 tests, 0 failed, 6
   ignored, clippy and fmt clean. See [The owner's goal](#the-owners-goal-of-2026-11-12-met) for the real run.
 - **How a project begins** (the owner's change of 2026-11-12). The orchestrator's run of the whole workspace: 496
   tests, 0 failed, 9 ignored, clippy and fmt clean. Starting a conversation creates an uninitialized project. "hi"
-  gets an answer and opens no task. A brief leads the CEO to call `set_up_project`: the code directory appears
-  under the projects root with the slugged name, the task opens with the CEO's wording and the attachments, the
+  gets an answer and opens no task. A brief leads the chief to call `set_up_project`: the code directory appears
+  under the projects root with the slugged name, the task opens with the chief's wording and the attachments, the
   scratch driver retires and a new driver in the worktree does the work. Two projects with one name get different
   directories. The Fernleaf script runs from the new beginning in process and through the daemon, and the real
   `claude` and `codex` do the same against the fake provider. The app shows the message box with no projects and
@@ -172,9 +175,9 @@ In the order they were accepted.
   and never shrunk: a viewer sends its pane size (`terminal.resize`, once the size has held 250 ms; with two
   viewers the last wins) and the program redraws. Through the daemon, a resize reaches the real `claude` and
   `codex` (fake provider) and is recorded among the chunks. A driver starts at 100 by 40. An ended driver's screen
-  keeps its recorded size and scrolls. Opening an agent fills the view with its output, and a CEO with no leads
+  keeps its recorded size and scrolls. Opening an agent fills the view with its output, and a chief with no leads
   opens straight to it. One "+" button for files, a path field under WSL. The `executive-summary` skill
-  (`crates/x100-memory/skills/executive-summary/SKILL.md`) is in the CEO's start pack only and governs only its
+  (`crates/x100-memory/skills/executive-summary/SKILL.md`) is in the chief's start pack only and governs only its
   messages to the builder and its report's summary. The chat shows only `message` calls and reports on a
   builder's task; a turn that ends with no message shows nothing there. An unnamed project shows as "Untitled".
 - **The sandbox and vault, wired in (M10 and M11 complete).** The orchestrator's run: 509 tests, 0 failed, 10
@@ -213,16 +216,16 @@ In the order they were accepted.
   fmt clean. All on stand-ins: a Homebox server, `docker`, `gh`, and a bare git remote.
   `x100d/tests/integrations.rs`, daemon as a child process: "Use local" is offered first and connects with no key
   typed, and a byte search finds the minted key nowhere outside the vault. Without a local Homebox the builder gives a host and a key; a wrong
-  key, a read key and plain HTTP to another host are refused. A project is linked from the protocol and by the CEO
+  key, a read key and plain HTTP to another host are refused. A project is linked from the protocol and by the chief
   by name, and the link survives a restart. Without GitHub a deploy is refused with the reason. A deploy from the
-  chat is held at "High risk only", runs on Approve, and the CEO is told the address or why it failed. A project
+  chat is held at "High risk only", runs on Approve, and the chief is told the address or why it failed. A project
   with no repository is created, pushed, added, linked and deployed in one request. Both `auto_deploy` settings
   deploy once. A deploy cut off by the daemon stopping fails on restart. The app's Settings has Integrations and
   the project's Homebox project. A driver's route to an opened loopback port is still refused.
 - **Agent looks, the first-run opening, glass buttons and the threshold setting.** The orchestrator's run: 564
   tests, 0 failed, 13 ignored, clippy and fmt clean, nothing left running. The orchestrator looked at
   `look-color.png`, `glass-states.png` and `opening-2.png`. Every agent has a look: one of eight outlines, and no
-  colour or one of eight. The CEO starts as a plain circle. A new agent takes its creator's colour and an outline
+  colour or one of eight. The chief starts as a plain circle. A new agent takes its creator's colour and an outline
   that is not its creator's and, while unused ones remain, not a sibling's. The look is rolled once and recorded in
   the creating event; seeded in tests with `x100d --seed`, the Fernleaf run gives the same looks over ten runs.
   `agents.set_appearance` and a popover with Outline and Color change it, and a look survives a restart. The first
@@ -251,7 +254,7 @@ In the order they were accepted.
   with its telemetry shown. Each lab driver is contained: a read carries the credential's reference and never its
   value, a POST gets 403 and never reaches the server, and going around the proxy reaches nothing. A trial cut off
   by the daemon stopping is Stopped on restart and its branch deleted. In the app: the Trial before commit switch,
-  Reflect now and its refusal, and the CEO's page listing trials.
+  Reflect now and its refusal, and the chief's page listing trials.
 - **M9, handoff.** The orchestrator's run: 633 tests, 0 failed, 15 ignored, clippy and fmt clean.
   `x100d/tests/handoff*.rs`, daemon as a child process, the fake harness posing as two providers, fake clock. A
   driver killed mid-task is taken over by the other provider's, which finishes: the worktree keeps the first
@@ -276,12 +279,12 @@ In the order they were accepted.
   and fmt clean. `capture-e2e.sh` connects Homebox and GitHub, asks for an edit and its deploy, approves it, waits
   for the live page and records video. `--dry-run` runs it all on the fake harness and stand-ins.
   `cleanup-e2e.sh` undoes a real run's Homebox changes and prints the command for the repository. Deploy now
-  refuses unmerged work, the report's reply tells the CEO to deploy, and the Team tab no longer draws the CEO's
+  refuses unmerged work, the report's reply tells the chief to deploy, and the Team tab no longer draws the chief's
   output over its skills.
 - **The real two-part end-to-end run, 2026-11-13: passed.** See [The owner's
   goal](#the-owners-goal-of-2026-11-12-met).
 - **Task titles and the log, after the owner's first real project, 2026-11-13.** The task was titled with the
-  CEO's own wording of the brief, cut mid-sentence, and a package install filled the log: 129 downloads drew 516
+  chief's own wording of the brief, cut mid-sentence, and a package install filled the log: 129 downloads drew 516
   of 619 lines. The title now comes from the builder's words, and a run of routine egress shows as one counted
   line. The subagent's run: 679 passed, 0 failed, 15 ignored, and `x100 log --all` on the owner's project
   printed 96 lines where it had printed 619. The orchestrator's run: 678 passed, 1 failed, 15 ignored, clippy
@@ -315,7 +318,7 @@ In the order they were accepted.
     Accepted in the design text, not tested.
   - Not run: a real daemon serving a real package install on the new build.
 - **A server an agent starts can be opened by the builder, 2026-11-14.** The owner's request of that day,
-  relayed through a subagent, after a CEO reported a server on its sandbox's own localhost. `start_process`
+  relayed through a subagent, after a chief reported a server on its sandbox's own localhost. `start_process`
   takes a port; the daemon listens on 127.0.0.1 and dials into the sandbox through the tunnel, on bubblewrap and
   in a container; the address becomes the project's preview and goes when the process ends. The orchestrator's
   run, with `X100_REQUIRE_SANDBOX=1`: 695 passed, 0 failed, 15 ignored, nothing skipped, clippy and fmt clean.
@@ -335,13 +338,13 @@ The marketing site at `https://x100.dev` is deployed by hand through Homebox, no
 
 - **The test:** `X100_REAL_LOGINS=1 cargo test -p x100-app --test real_e2e -- --ignored --nocapture`. The app with
   no display, a real `x100d` on the real clock with default settings, the builder's local logins. It types "Create
-  a todo app as a proof of concept: one index.html ..." into the first-run box and waits for the CEO's final
+  a todo app as a proof of concept: one index.html ..." into the first-run box and waits for the chief's final
   report. It checks: a reply in the chat, a BRD, the task Done, `index.html` on main with an input, a list and
-  `localStorage`, the CEO on a terminal driver with recorded chunks, spend in Budget, the driver choice and report
+  `localStorage`, the chief on a terminal driver with recorded chunks, spend in Budget, the driver choice and report
   in the Log, nothing left running, and in headless Chromium a todo that survives a reload.
 - **The orchestrator's run**, on the Codex login only (`claude` taken off the path, since the Claude login was at
   91% of its five-hour window): passed in 60 seconds. One turn on gpt-6-luna at Medium, 21,594 input and 2,258
-  output tokens, 0.0042 dollars at list price. The CEO worked alone. `index.html` (5,326 bytes) and the BRD are on
+  output tokens, 0.0042 dollars at list price. The chief worked alone. `index.html` (5,326 bytes) and the BRD are on
   main. No process left.
 - **The subagent's runs:** a full pass on Claude Code (claude-haiku-5-5, 21 seconds, one turn), and two runs of the
   real window on Codex for `crates/x100-app/screenshots/e2e/`. A further Claude Code run was stopped by the usage
@@ -350,25 +353,25 @@ The marketing site at `https://x100.dev` is deployed by hand through Homebox, no
   turns. Part two came after this count.
 - **Part two, 2026-11-13,** with `capture-e2e.sh` on a maintainer's logins, about four minutes, all on Codex
   (gpt-6-luna). "hi", the todo brief, `index.html` on main. Then Homebox connected by "Use local" and GitHub by the
-  local `gh`, and "Add a 'Clear completed' button, then deploy it with Homebox.": the CEO made the edit, reported,
+  local `gh`, and "Add a 'Clear completed' button, then deploy it with Homebox.": the chief made the edit, reported,
   asked for the deploy, the held action was approved, and the deployed page answered 200 with the button. The run
-  created a private GitHub repository, a Homebox project and a Homebox key. The first attempt stalled when the CEO
+  created a private GitHub repository, a Homebox project and a Homebox key. The first attempt stalled when the chief
   looked for an existing Homebox project to link; the guide and `link_project` now say a deploy with none named
   needs no link. The orchestrator's run after that change: 673 passed, 0 failed, 15 ignored. A Homebox key from
   the first attempt also remains. The capture shows personal account details, so it is kept outside the
   repository.
-- **Not shown:** a team. The brief is small, so the CEO worked alone, as rule 4 allows. Leads and workers have met
+- **Not shown:** a team. The brief is small, so the chief worked alone, as rule 4 allows. Leads and workers have met
   only scripted and fake models. The final code was not confirmed end to end on Claude Code, and Claude Code did no
   work in part two. `cleanup-e2e.sh` has not been run against a real Homebox.
 - **Rough in the real window at the time:** a terminal driver's screen was scaled down and hard to read at 1400 by
-  900 (since changed: the terminal is never shrunk). On Codex the CEO's first chat line arrives only when the turn
+  900 (since changed: the terminal is never shrunk). On Codex the chief's first chat line arrives only when the turn
   ends, after the report card.
 
 ## Open questions
 
-- Open questions 1 and 2 in `PRODUCT.md` are built on their recommended answers: the CEO may invent any role with a
+- Open questions 1 and 2 in `PRODUCT.md` are built on their recommended answers: the chief may invent any role with a
   charter, and team changes need the builder's agreement.
-- Which program the CEO gets is decided by a price tie between Haiku and luna, broken by harness id, so it differs
+- Which program the chief gets is decided by a price tie between Haiku and luna, broken by harness id, so it differs
   per machine.
 - Claude Code on a subscription wrote the one-hour cache, while the model table assumes five minutes for price and
   warm period.
@@ -408,6 +411,12 @@ Each failed under heavy load and passed alone.
   two processes still running. Once, in a subagent's run.
 - `x100d/tests/terminal.rs`, a Codex test: no chunk reported during a turn. Once, in a subagent's run.
 - `x100-app/tests/window.rs`, `the_first_message_creates_the_project...` at line 254. Once, in a subagent's run.
+- `x100d/tests/expose.rs`, `at_every_decision_nothing_listens_until_the_builder_approves`: the fetch of the
+  exposed page at line 424 did not return the page. Once in a whole-workspace run on 2026-11-14, with a second
+  agent's build running beside it; three passes alone after.
+- `x100-app/tests/integrations.rs`, `homebox_and_github_connect_from_settings_and_a_project_is_linked`: a control
+  moved between mouse down and up (line 75), the case its earlier fix reports at once. Once in a whole-workspace
+  run on 2026-11-14, with a second agent's build running beside it; three passes alone after.
 
 ## Resolved incidents
 
@@ -510,14 +519,14 @@ One line each, kept because each changed something.
 - **2026-11-12. Build M11 and M12 now**, with M10, which they depend on. Homebox follows in its place in the plan,
   not ahead of it.
 - **2026-11-12. How a project begins.** No form. Starting a conversation creates an uninitialized project, and the
-  CEO initializes it with a name and intent once it has context, which may be deferred ("hi").
+  chief initializes it with a name and intent once it has context, which may be deferred ("hi").
 - **2026-11-12. The agent view.** The terminal must be readable, not shrunk. A drilldown is the terminal filling
   the view, with the head and label in the top-left corner. No drivers, waiting, jobs and inbox table. Memories and
   skills hidden until M13. One "+" button for files.
-- **2026-11-12. The CEO's messages to the builder** are an executive summary: the minimum, unless more is asked for
+- **2026-11-12. The chief's messages to the builder** are an executive summary: the minimum, unless more is asked for
   or likely to be useful. This applies to its messages only, not to the driver's own output.
 - **2026-11-12. Integrations.** Homebox is the first supported integration, with a project setting that links a
-  project to a Homebox project, and CEO tools for x100's own actions such as that link. OAuth as much as possible,
+  project to a Homebox project, and chief tools for x100's own actions such as that link. OAuth as much as possible,
   a pasted token as a last resort. Homebox uses an API key for now, since it has no OAuth yet. The end-to-end run
   gains a second part: a follow-up edit, then a deploy through Homebox.
 - **2026-11-12. Homebox connects locally by default.** When a Homebox server runs on the builder's machine, "use
@@ -537,6 +546,9 @@ One line each, kept because each changed something.
 - **2026-11-13. The licence is MIT alone**, in one `LICENSE` file at the root (6fe050a). Given to the site subagent
   directly; the orchestrator checked the commit, renumbered ARCHITECTURE's list of defaults and ran the workspace
   checks (672 passed, 1 failed under load, 15 ignored; see [Known flaky tests](#known-flaky-tests-not-traced)).
+- **2026-11-14. The CEO is called the chief; its direct subordinates are leads.** Every label, piece of copy,
+  agent prompt and document says "chief" ("Chief" as a label). Code identifiers, protocol field names and stored
+  event names keep `ceo`, so the wire format and the stored logs do not change.
 
 ## Decisions that changed a document
 
@@ -549,10 +561,10 @@ One line each, kept because each changed something.
   restart fails mid-turn drivers and ends warm ones.
 - **Action** gained Carried out and Failed, so "a held action never runs before it is approved" can be stated.
 - **Budget invariant.** Cost is known only after a turn, so: no turn starts once its budget is reached. The daemon,
-  not a CEO turn, posts budget notices.
-- **Missing tools added:** `review`, `set_budget`, `set_preview`, and the CEO's `read_log`, `read_memories` and
+  not a chief turn, posts budget notices.
+- **Missing tools added:** `review`, `set_budget`, `set_preview`, and the chief's `read_log`, `read_memories` and
   `propose_change`. `form_team` is defined, and later team changes are always held.
-- **Merging.** Accepting a task merges the assignee's branch into the delegator's. The CEO's report merges into
+- **Merging.** Accepting a task merges the assignee's branch into the delegator's. The chief's report merges into
   main. This is what Promoting means.
 - **The builder's tasks.** The brief and Reflect now are tasks delegated by the builder. Other messages are
   messages.
@@ -592,20 +604,20 @@ One line each, kept because each changed something.
   deadline routine for an agent's wait for a driver, and an event when a machine's harness list changes, with the
   harnesses passed over and why (which is how a missing login shows to a client).
 - **Defaults** in `crates/x100d/src/defaults.rs`: a new project allows each terminal harness's cheapest model
-  (claude-haiku-5-5, gpt-6-luna) and no headless model, since a key can only come through the vault. The CEO's
+  (claude-haiku-5-5, gpt-6-luna) and no headless model, since a key can only come through the vault. The chief's
   range is Low to Medium. Budget 50 dollars at list price.
 - **What a real driver may do** is one setting in `x100-orch/src/spec.rs`, now allow-all inside the sandbox.
 
 **From the real end-to-end run:**
 
-- **A guide at the head of every start pack** (`x100-orch/src/pack/guide.rs`), one each for the CEO, a lead and a
+- **A guide at the head of every start pack** (`x100-orch/src/pack/guide.rs`), one each for the chief, a lead and a
   worker: answer first, write the BRD before building, a small project needs no team, keep the progress note, end
   every turn with `report` or `wait`, use only ids you were given. Nothing had told a real model how x100 works;
   with it, both programs did the brief in one turn.
 - **Workspace rules are told up front,** and a refused command reads as an instruction to write the files directly,
   not as an error to retry.
 - **Tool schemas carry no example ids** a model could copy. "Share done" is a percentage from 0 to 100.
-- **The Team tab** switches between an agent's own agents and its output, so the CEO's terminal stays reachable
+- **The Team tab** switches between an agent's own agents and its output, so the chief's terminal stays reachable
   once it has leads.
 - **Spend under a cent** shows as "<$0.01". The daemon prints driver warnings, the usage-window warning among them.
 

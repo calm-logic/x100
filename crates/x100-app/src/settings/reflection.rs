@@ -141,8 +141,8 @@ impl ReflectionPart {
             })
             .flatten();
         match title {
-            Some(title) => format!("Opened \u{201c}{title}\u{201d} for the CEO."),
-            None => "Opened a reflection task for the CEO.".into(),
+            Some(title) => format!("Opened \u{201c}{title}\u{201d} for the chief."),
+            None => "Opened a reflection task for the chief.".into(),
         }
     }
 }
@@ -217,7 +217,7 @@ impl Render for ReflectionPart {
             )
             .child(widgets::row(
                 "Reflect now",
-                Some("The CEO looks back on the work since it last reflected.".into()),
+                Some("The chief looks back on the work since it last reflected.".into()),
                 div()
                     .flex()
                     .items_center()

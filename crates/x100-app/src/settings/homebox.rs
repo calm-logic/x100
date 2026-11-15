@@ -165,7 +165,7 @@ impl Render for HomeboxPart {
                 l.project_name, l.repo_full_name, l.environment
             ),
             (Some(_), None) => "Not linked. Pick the Homebox project it deploys to, or ask the \
-                                CEO to deploy it and x100 makes one."
+                                chief to deploy it and x100 makes one."
                 .into(),
         };
         let linked = m.link.as_ref().map(|l| l.repo_full_name.clone());

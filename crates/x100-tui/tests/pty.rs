@@ -146,7 +146,7 @@ fn the_full_screen_runs_in_a_terminal_and_the_next_run_opens_the_same_project() 
 
     // The first run: a box to write in, no form.
     let text = x.wait_for("the first screen", |s| {
-        s.contains("Tell the CEO what you want to build.")
+        s.contains("Tell the chief what you want to build.")
     });
     capture("first-run", &text);
     x.send("Launch Fernleaf\nA landing page for Fernleaf, a plant shop, with a waitlist.\r");
@@ -200,14 +200,14 @@ fn the_full_screen_runs_in_a_terminal_and_the_next_run_opens_the_same_project() 
     let text = x.wait_for("the CEO's page", |s| {
         s.contains("c agents") && s.contains("Marketing")
     });
-    capture("agent-ceo", &text);
+    capture("agent-chief", &text);
     open_row(&mut x, "Tech");
-    x.wait_for("Tech's page", |s| s.contains("CEO > Tech"));
+    x.wait_for("Tech's page", |s| s.contains("Chief > Tech"));
     open_row(&mut x, "Backend");
-    x.wait_for("Backend's page", |s| s.contains("CEO > Tech > Backend"));
+    x.wait_for("Backend's page", |s| s.contains("Chief > Tech > Backend"));
     open_row(&mut x, "Migrations");
     let text = x.wait_for("Migrations' output", |s| {
-        s.contains("CEO > Tech > Backend > Migrations") && s.contains("── turn ended ──")
+        s.contains("Chief > Tech > Backend > Migrations") && s.contains("── turn ended ──")
     });
     assert!(text.contains("▸ write migrations/0001.sql"), "{text}");
     capture("agent-output", &text);
@@ -231,7 +231,7 @@ fn the_full_screen_runs_in_a_terminal_and_the_next_run_opens_the_same_project() 
     let mut again = Pty::spawn(&run);
     let text = again.wait_for("the same project", |s| s.contains("x100 · Fernleaf"));
     assert!(
-        !text.contains("Tell the CEO what you want to build."),
+        !text.contains("Tell the chief what you want to build."),
         "{text}"
     );
     assert!(

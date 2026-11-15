@@ -210,7 +210,7 @@ mod tests {
             .waits
             .values()
             .find(|w| matches!(w.on, WaitOn::Reply { .. }))
-            .expect("the CEO waits on the builder's answer")
+            .expect("the chief waits on the builder's answer")
             .clone();
         (state, f.ceo, wait)
     }

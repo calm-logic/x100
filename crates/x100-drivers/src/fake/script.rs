@@ -21,7 +21,7 @@
 //! # Turns. Each turn input is played by the first entry not yet used whose `when` matches;
 //! # `repeat = true` lets an entry be used again. No match fails the driver, saying why.
 //! [[turn]]
-//! when = { start_pack_contains = "ROLE: CEO", input_contains = "brief" }   # both optional
+//! when = { start_pack_contains = "ROLE: Chief", input_contains = "brief" }   # both optional
 //! steps = [
 //!   { text = "Forming the team." },
 //!   # A daemon tool call: a core ToolCall in its serde form. The reply is saved as {{task}}.

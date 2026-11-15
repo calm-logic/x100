@@ -26,14 +26,14 @@ price = { input = 1.0, output = 5.0 }
 
 # The CEO hands each kind of trouble to a new worker and waits on its report.
 [[turn]]
-when = { start_pack_contains = "ROLE: CEO\n", input_contains = "Trouble: " }
+when = { start_pack_contains = "ROLE: Chief\n", input_contains = "Trouble: " }
 steps = [
   { call = { delegate = { to = { new_worker = { role = "Worker", charter = "Does what it is given." } }, task = { new = { title = "{{input:Trouble}}", ask = "As the brief says.", attachments = [] } }, effort = "low" } }, save = "job" },
   { call = { wait = { on = { report = "{{job.task}}" }, task = "{{input:Current task}}", progress = { note = "Delegated; waiting on the worker.", done = 10 } } } },
 ]
 
 [[turn]]
-when = { start_pack_contains = "ROLE: CEO\n", input_contains = "Report on: " }
+when = { start_pack_contains = "ROLE: Chief\n", input_contains = "Report on: " }
 steps = [
   { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
   { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "The worker's report is in." } } },

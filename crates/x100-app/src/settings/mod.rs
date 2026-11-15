@@ -464,7 +464,7 @@ impl Render for SettingsView {
                 None,
                 text(
                     None,
-                    "None yet: the CEO names the project once it knows what it is",
+                    "None yet: the chief names the project once it knows what it is",
                 ),
             ),
         };
@@ -619,7 +619,7 @@ impl Render for SettingsView {
                     .pt(px(10.))
                     .text_size(px(theme::TINY))
                     .text_color(theme::dim())
-                    .child("The CEO sets each lead's effort range. For every task x100 picks the cheapest allowed model that meets the effort the task needs."),
+                    .child("The chief sets each lead's effort range. For every task x100 picks the cheapest allowed model that meets the effort the task needs."),
             )
             .child(self.reflection.clone())
             .child(self.homebox.clone())
