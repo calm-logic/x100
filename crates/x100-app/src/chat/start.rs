@@ -82,7 +82,7 @@ impl StartView {
             &field,
             window,
             |this, field, InputEvent::Submit, window, cx| {
-                let path = crate::platform::expand_home(field.read(cx).text().trim());
+                let path = crate::platform::project_folder(field.read(cx).text().trim());
                 if !path.is_empty() {
                     this.folder = None;
                     // Back to the box, for the first message.

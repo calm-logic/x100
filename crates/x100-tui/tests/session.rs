@@ -19,7 +19,7 @@ fn type_brief(screen: &mut Screen) {
 fn the_first_message_makes_the_project_and_the_next_run_reopens_it() {
     let run = Run::start();
     run.long_waits();
-    let remember = || Remember::beside(&run.daemon.socket());
+    let remember = || Remember::in_dir(run.daemon.socket().parent().map(Into::into));
 
     let mut first = run.tui(remember());
     let text = first.text();

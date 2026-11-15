@@ -1,12 +1,18 @@
 //! `x100d [--data-dir DIR] [--scripts-dir DIR] [--fake-harness PROGRAM] [--fake-clock MILLIS]
-//! [--seed N]`
+//! [--seed N]`, or `x100d relay [the same]` to reach that daemon over standard input and output.
 
+use std::ffi::OsString;
 use std::process::ExitCode;
 
 use x100d::{Config, Daemon};
 
 fn main() -> ExitCode {
-    let config = match Config::from_args(std::env::args_os().skip(1), |k| std::env::var_os(k)) {
+    let mut args: Vec<OsString> = std::env::args_os().skip(1).collect();
+    if args.first().is_some_and(|a| a == "relay") {
+        args.remove(0);
+        return relay(args);
+    }
+    let config = match Config::from_args(args, |k| std::env::var_os(k)) {
         Ok(c) => c,
         Err(e) => {
             eprintln!("x100d: {e}");
@@ -38,4 +44,21 @@ fn main() -> ExitCode {
         daemon.run().await;
         ExitCode::SUCCESS
     })
+}
+
+fn relay(args: Vec<OsString>) -> ExitCode {
+    let runtime = tokio::runtime::Builder::new_multi_thread()
+        .enable_all()
+        .build()
+        .expect("a runtime");
+    let relayed = runtime.block_on(x100d::relay(args));
+    // Reading standard input blocks a thread, which must not hold the exit up.
+    runtime.shutdown_background();
+    match relayed {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(e) => {
+            eprintln!("x100d relay: {e}");
+            ExitCode::FAILURE
+        }
+    }
 }

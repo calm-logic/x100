@@ -957,7 +957,7 @@ credentials, the list of projects, and the jobs for the daemon's own routines) i
 form in the user's data directory, with the vault and the app's own settings.
 
 **proposed** A client that finds no daemon on the socket starts one. The daemon keeps running when its clients
-close.
+close. On Windows the relay (see Protocol) starts it inside WSL in the same way.
 
 ## Protocol
 
@@ -969,6 +969,31 @@ close.
 - An agent's transcript is too large for the event log. It is followed by a subscription of its own, opened when
   its view is.
 - The same protocol goes over a network transport later, for other devices.
+
+**decided (owner, 2026-11-14)** A client on Windows reaches a daemon inside WSL2 through a relay. The daemon,
+the sandboxes and the drivers stay Linux programs. A Windows process cannot connect to a Unix socket inside the
+WSL2 virtual machine, so the client starts `wsl.exe -e x100d relay [ARGS]`, and the relay carries the protocol
+between its standard input and output and the daemon's socket. `ARGS` are the daemon's own: the relay reaches
+the daemon that `x100d ARGS` would run, and if nothing answers it starts that daemon, which outlives it. The
+relay ends when either side closes.
+
+| Option | For | Against |
+|---|---|---|
+| Relay over `wsl.exe`'s pipes (chosen) | No listener: only someone who can already run programs as the WSL user can connect, which is who can reach the socket today. Nothing to authenticate. Starting the daemon stays in one place. | One `wsl.exe` process per connection. Works only within one machine. |
+| Loopback TCP with a per-user token | One connection path for a later network transport | Every local process can reach the port, so the token is the only boundary: it needs a file only the user can read on both sides, on two file systems, and rotation. |
+
+**proposed** How a client connects is one type in `x100-client`, `Transport`: the socket
+on Linux and macOS, the relay on Windows. `Options::from_flags` picks it for the platform, so an interface
+names no platform. `--socket` and `--daemon` are paths on the daemon's machine, so on Windows they are WSL
+paths. Without `--daemon` a login shell inside WSL finds `x100d` on its `PATH`. The relay runs as WSL's
+default user unless `X100_WSL_USER` names another, and it refuses to run as root: a root daemon would keep
+projects apart from the builder's own and run agents as root.
+
+**As built.** Everything that holds state (core's folds, the protocol, the client library) is the same code on
+every platform. What differs is in two small modules: `x100-client`'s `platform` and `transport`, and the
+desktop app's `platform`. On Windows a project's folder is a WSL path everywhere in the app; a path pasted
+from Windows (`C:\code`, `\\wsl.localhost\Ubuntu\home\ada`) is turned into its WSL form when typed. Turning a
+WSL path into a `\\wsl$` one is needed only to open a file in a Windows program, and nothing does that yet.
 
 ## API resources
 
@@ -1032,9 +1057,10 @@ are on something other than time. Only a wait's deadline is a job.
 
 ## Interface
 
-**decided (owner, 2026-11-11)** GPUI. Target platforms are Linux, macOS, and Windows through WSL. Native Windows
-is not a target. GPUI was chosen because the product needs many live terminals and a dense, animated layout,
-which is what Zed already does with it.
+**decided (owner, 2026-11-11)** GPUI. It was chosen because the product needs many live terminals and a dense,
+animated layout, which is what Zed already does with it. **decided (owner, 2026-11-14)** Target platforms are
+Linux, macOS and Windows. On Windows the desktop app and the terminal interface run as native Windows programs,
+and the daemon runs inside WSL2 (see Protocol). Running the app itself inside WSL, through WSLg, still works.
 
 | Option | For | Against |
 |---|---|---|
@@ -1096,7 +1122,8 @@ Neither interface holds logic of its own beyond drawing and input.
 - Tabs: Chat, Held, Team, Specs, Tasks, Files, Budget, Log, Preview, Settings. An agent opens to any depth, with
   its agents, output, waits and jobs, notes, skills and trials. A terminal driver's screen is drawn through
   `vt100`. A secret is typed masked and never drawn.
-- The last project and tab are kept in `x100-tui.state` beside the daemon's socket.
+- The last project and tab are kept in `x100-tui.state` beside the daemon's socket, and on Windows in
+  `%LOCALAPPDATA%\x100`.
 - Single commands print one tab-separated record per line: `projects`, `new`, `send`, `chat`, `log`, `actions`,
   `approve`, `deny`. `chat` and `log` follow with `-f` and stop at `--until TEXT`. Exit codes: 0 done, 1 refused
   or failed, 2 usage, 3 no daemon, 4 timed out.

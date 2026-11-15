@@ -651,13 +651,17 @@ async fn stopping_a_driver_ends_it_and_its_message_goes_to_the_next() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_client_that_finds_no_daemon_starts_one() {
     let env = Env::new();
-    let mut options = x100_client::Options::new(env.socket(), "test");
-    options.launch = Some(x100_client::Launch {
+    let launch = x100_client::Launch {
         program: env!("CARGO_BIN_EXE_x100d").into(),
         args: env.daemon_args(std::path::Path::new(env!(
             "CARGO_BIN_EXE_x100d-fake-harness"
         ))),
-    });
+    };
+    let transport = x100_client::Transport::Socket {
+        path: env.socket(),
+        launch: Some(launch),
+    };
+    let mut options = x100_client::Options::with_transport(transport, "test");
     options.startup_timeout = WAIT;
     let client = x100_client::Client::connect(options)
         .await

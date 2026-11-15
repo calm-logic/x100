@@ -1,8 +1,8 @@
 //! What every interface shares: the connection to the daemon, and the state each tab draws from.
 //!
-//! A [`Client`] connects to the daemon's socket (starting the daemon if nothing answers and it was
-//! told how), says hello, takes a snapshot of every log, and then applies each event to that
-//! snapshot with core's own `apply`, so it holds exactly what the daemon's folds hold. It keeps
+//! A [`Client`] connects to the daemon over its [`Transport`] (starting the daemon if nothing
+//! answers and it was told how), says hello, takes a snapshot of every log, and then applies each
+//! event to that snapshot with core's own `apply`, so it holds exactly what the daemon's folds hold. It keeps
 //! the connection: when it drops, the client connects again and resumes from the sequence number
 //! of each log it had reached, so no event is lost or repeated. What changed is announced on a
 //! [`Change`] stream, in core's [`Changes`] terms, so an interface redraws only that.
@@ -13,7 +13,9 @@
 mod calls;
 mod integrations;
 mod manager;
+mod platform;
 mod stream;
+mod transport;
 
 /// An agent's transcript as log text, and the words for its drivers.
 pub mod loglines;
@@ -23,7 +25,6 @@ pub mod wording;
 /// Plain words for the state's values, shared so both interfaces say the same thing.
 pub mod words;
 
-use std::ffi::OsString;
 use std::path::PathBuf;
 use std::sync::{Arc, RwLock};
 use std::time::Duration;
@@ -39,84 +40,62 @@ use x100_proto::{
 };
 
 pub use stream::{Follow, TerminalStream, TranscriptStream};
-
-/// How to start the daemon when nothing answers on the socket.
-#[derive(Debug, Clone)]
-pub struct Launch {
-    pub program: PathBuf,
-    pub args: Vec<OsString>,
-}
+pub use transport::{Launch, Transport, wsl_relay};
 
 #[derive(Debug, Clone)]
 pub struct Options {
-    pub socket: PathBuf,
+    pub transport: Transport,
     /// Who is connecting, for the daemon's log.
     pub name: String,
-    /// Run when nothing answers. The daemon outlives the client that started it.
-    pub launch: Option<Launch>,
     /// How long [`Client::connect`] tries before it gives up.
     pub startup_timeout: Duration,
 }
 
 impl Options {
-    pub fn new(socket: impl Into<PathBuf>, name: impl Into<String>) -> Self {
+    pub fn with_transport(transport: Transport, name: impl Into<String>) -> Self {
+        let startup_timeout = match transport {
+            #[cfg(unix)]
+            Transport::Socket { .. } => Duration::from_secs(10),
+            // `wsl.exe` may first have to start WSL's virtual machine, which takes seconds.
+            Transport::Relay(_) => Duration::from_secs(30),
+        };
         Self {
-            socket: socket.into(),
+            transport,
             name: name.into(),
-            launch: None,
-            startup_timeout: Duration::from_secs(10),
+            startup_timeout,
         }
     }
-}
 
-impl Options {
-    /// Options for an interface started with an optional `--socket` and `--daemon`. Without a
-    /// socket the default one is used, and an `x100d` beside the running program is started if
-    /// nothing answers there. With one, a daemon is started only if `daemon` names one, with the
-    /// socket's directory as its data directory.
+    /// The daemon's socket, with nothing to start if nothing answers there.
+    #[cfg(unix)]
+    pub fn new(socket: impl Into<PathBuf>, name: impl Into<String>) -> Self {
+        let transport = Transport::Socket {
+            path: socket.into(),
+            launch: None,
+        };
+        Self::with_transport(transport, name)
+    }
+
+    /// Options for an interface started with an optional `--socket` and `--daemon`, each a path
+    /// on the daemon's machine: the socket on Linux and macOS, the relay into WSL on Windows.
     pub fn from_flags(
         name: impl Into<String>,
         socket: Option<PathBuf>,
         daemon: Option<PathBuf>,
     ) -> Result<Options, String> {
-        let launch = match socket {
-            None => daemon
-                .or_else(|| {
-                    let exe = std::env::current_exe().ok()?;
-                    Some(exe.parent()?.join("x100d")).filter(|p| p.exists())
-                })
-                .map(|program| Launch {
-                    program,
-                    args: Vec::new(),
-                }),
-            Some(ref socket) => daemon.zip(socket.parent()).map(|(program, dir)| Launch {
-                program,
-                args: vec!["--data-dir".into(), dir.into()],
-            }),
-        };
-        let socket = socket
-            .or_else(default_socket)
-            .ok_or("no socket: pass --socket, or set X100_DATA_DIR or HOME")?;
-        let mut options = Options::new(socket, name);
-        options.launch = launch;
-        Ok(options)
+        let transport = platform::transport(socket, daemon)?;
+        Ok(Options::with_transport(transport, name))
     }
-}
 
-/// `$X100_DATA_DIR/x100d.sock`, or under `$XDG_DATA_HOME/x100`, or `~/.local/share/x100`: the
-/// socket of a daemon started without a data directory of its own.
-pub fn default_socket() -> Option<PathBuf> {
-    let dir = std::env::var_os("X100_DATA_DIR")
-        .map(PathBuf::from)
-        .or_else(|| {
-            let base = std::env::var_os("XDG_DATA_HOME")
-                .map(PathBuf::from)
-                .or_else(|| {
-                    std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".local/share"))
-                })?;
-            Some(base.join("x100"))
-        })?;
-    Some(dir.join("x100d.sock"))
+    /// A folder on this machine for an interface's own files, such as the terminal's last tab:
+    /// beside the socket when there is one.
+    pub fn local_dir(&self) -> Option<PathBuf> {
+        match &self.transport {
+            #[cfg(unix)]
+            Transport::Socket { path, .. } => path.parent().map(PathBuf::from),
+            Transport::Relay(_) => platform::data_dir(),
+        }
+    }
 }
 
 #[derive(Debug, thiserror::Error)]

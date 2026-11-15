@@ -1,5 +1,6 @@
 //! The daemon. It owns the data directory, opens the logs, runs each project's turn loop and job
-//! clock, and serves the client protocol on a Unix socket. It is a library so that a test can
+//! clock, and serves the client protocol on a Unix socket, which `x100d relay` carries to a
+//! client that cannot reach the socket itself. It is a library so that a test can
 //! start one in its own process; the `x100d` program is a few lines around it.
 //!
 //! Clients come and go without stopping anything: a closed connection ends only its own
@@ -18,6 +19,7 @@ mod discover;
 mod error;
 mod hub;
 mod methods;
+mod relay;
 mod vault;
 
 use std::path::{Path, PathBuf};
@@ -39,6 +41,7 @@ pub use config::{
     SandboxKind, default_data_dir,
 };
 pub use error::Error;
+pub use relay::relay;
 
 use hub::Hub;
 

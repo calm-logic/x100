@@ -1,4 +1,5 @@
-//! The project and tab last open, kept beside the daemon's socket so the next run opens on them.
+//! The project and tab last open, kept beside the daemon's socket (on Windows, in the app's local
+//! data folder) so the next run opens on them.
 
 use std::path::PathBuf;
 use std::str::FromStr;
@@ -17,9 +18,9 @@ pub struct Remembered {
 }
 
 impl Remember {
-    pub fn beside(socket: &std::path::Path) -> Remember {
+    pub fn in_dir(dir: Option<std::path::PathBuf>) -> Remember {
         Remember {
-            file: socket.parent().map(|d| d.join("x100-tui.state")),
+            file: dir.map(|d| d.join("x100-tui.state")),
         }
     }
 

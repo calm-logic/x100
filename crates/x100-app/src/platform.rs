@@ -29,13 +29,51 @@ pub fn has_file_chooser(cx: &App) -> bool {
     cx.try_global::<FileChooser>().is_none_or(|c| c.0)
 }
 
-/// A path with a leading `~` made the home directory.
+/// A path on this machine with a leading `~` made the home directory, for a file the app reads.
 pub fn expand_home(path: &str) -> String {
-    match (path.strip_prefix('~'), std::env::var("HOME")) {
-        (Some(rest), Ok(home)) if rest.is_empty() || rest.starts_with('/') => {
-            format!("{home}{rest}")
+    match (path.strip_prefix('~'), std::env::home_dir()) {
+        (Some(rest), Some(home)) if rest.is_empty() || rest.starts_with(['/', '\\']) => {
+            format!("{}{rest}", home.display())
         }
         _ => path.to_owned(),
+    }
+}
+
+/// A folder typed for a project to start on, as a path on the daemon's machine, which the daemon
+/// checks. On Windows the daemon is inside WSL, so a project's paths are WSL paths everywhere in
+/// the app.
+pub fn project_folder(typed: &str) -> String {
+    if cfg!(windows) {
+        wsl_path(typed)
+    } else {
+        expand_home(typed)
+    }
+}
+
+/// A path pasted from Windows, made the path WSL knows it by: `\\wsl$\Ubuntu\home\ada` or
+/// `\\wsl.localhost\Ubuntu\home\ada` is `/home/ada`, and `C:\code` is `/mnt/c/code`. Anything else
+/// is taken as a WSL path already.
+fn wsl_path(typed: &str) -> String {
+    let slashed = typed.replace('\\', "/");
+    let in_distro = ["//wsl$/", "//wsl.localhost/"]
+        .iter()
+        .find_map(|share| slashed.strip_prefix(share));
+    if let Some(rest) = in_distro {
+        let path = rest.find('/').map_or("", |i| &rest[i..]);
+        return if path.is_empty() {
+            "/".into()
+        } else {
+            path.into()
+        };
+    }
+    let mut chars = slashed.chars();
+    match (chars.next(), chars.next(), chars.as_str()) {
+        (Some(drive), Some(':'), rest)
+            if drive.is_ascii_alphabetic() && (rest.is_empty() || rest.starts_with('/')) =>
+        {
+            format!("/mnt/{}{rest}", drive.to_ascii_lowercase())
+        }
+        _ => typed.to_owned(),
     }
 }
 
@@ -165,4 +203,27 @@ pub fn display_named() -> Result<(), String> {
 fn application() -> Result<gpui::Application, String> {
     display_named()?;
     Ok(gpui_platform::linux(modes()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::wsl_path;
+
+    #[test]
+    fn a_windows_path_becomes_the_path_wsl_knows_it_by() {
+        let cases = [
+            (r"\\wsl$\Ubuntu\home\ada\fernleaf", "/home/ada/fernleaf"),
+            (r"\\wsl.localhost\Ubuntu\home\ada", "/home/ada"),
+            (r"\\wsl.localhost\Ubuntu", "/"),
+            (r"C:\Users\Ada\code", "/mnt/c/Users/Ada/code"),
+            ("d:/work", "/mnt/d/work"),
+            ("C:", "/mnt/c"),
+            ("/home/ada/fernleaf", "/home/ada/fernleaf"),
+            ("~/fernleaf", "~/fernleaf"),
+            ("C:relative", "C:relative"),
+        ];
+        for (typed, wsl) in cases {
+            assert_eq!(wsl_path(typed), wsl, "{typed}");
+        }
+    }
 }

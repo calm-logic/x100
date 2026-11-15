@@ -7,8 +7,6 @@ use std::time::{Duration, Instant};
 
 use serde_json::Value;
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader, Lines};
-use tokio::net::UnixStream;
-use tokio::net::unix::OwnedReadHalf;
 use tokio::sync::{mpsc, oneshot};
 use x100_proto::{
     Call, ClosedBecause, ErrorCode, EventNotice, Hello, Id, Message, Method, Notice,
@@ -16,6 +14,7 @@ use x100_proto::{
     Subscribed, SubscriptionId, Welcome,
 };
 
+use crate::transport::{Connection, Reader};
 use crate::{Change, ClientError, Cmd, Options, Shared, Target};
 
 type Reply = oneshot::Sender<Result<Value, ClientError>>;
@@ -26,11 +25,13 @@ struct Manager {
     cmds: mpsc::UnboundedReceiver<Cmd>,
     followers: HashMap<u64, Target>,
     next_follower: u64,
+    /// When the first connection must be up by.
+    deadline: Instant,
 }
 
 /// One connection.
 struct Conn {
-    lines: Lines<BufReader<OwnedReadHalf>>,
+    lines: Lines<BufReader<Reader>>,
     writer: mpsc::UnboundedSender<String>,
     pending: HashMap<u64, Reply>,
     next_id: u64,
@@ -49,6 +50,8 @@ struct Conn {
 enum End {
     Closed,
     Lost,
+    /// The connection opened but the daemon never said welcome.
+    Refused,
 }
 
 pub(crate) async fn run(
@@ -57,14 +60,17 @@ pub(crate) async fn run(
     cmds: mpsc::UnboundedReceiver<Cmd>,
     ready: oneshot::Sender<Result<(), ClientError>>,
 ) {
+    let deadline = Instant::now() + options.startup_timeout;
     let mut m = Manager {
         options,
         shared,
         cmds,
         followers: HashMap::new(),
         next_follower: 0,
+        deadline,
     };
     let mut ready = Some(ready);
+    let mut pause = Duration::from_millis(25);
     loop {
         let Some(stream) = m.connect(&mut ready).await else {
             if let Some(r) = ready.take() {
@@ -74,9 +80,14 @@ pub(crate) async fn run(
         };
         match m.session(stream, &mut ready).await {
             End::Closed => return,
-            End::Lost => m.announce(Change::Connection { connected: false }),
+            End::Lost => {
+                m.announce(Change::Connection { connected: false });
+                pause = Duration::from_millis(25);
+            }
+            // A relay that starts and at once gives up would otherwise be started again and again.
+            End::Refused => pause = (pause * 2).min(Duration::from_secs(2)),
         }
-        tokio::time::sleep(Duration::from_millis(25)).await;
+        tokio::time::sleep(pause).await;
     }
 }
 
@@ -88,40 +99,28 @@ impl Manager {
     async fn connect(
         &mut self,
         ready: &mut Option<oneshot::Sender<Result<(), ClientError>>>,
-    ) -> Option<UnixStream> {
-        let started = Instant::now();
+    ) -> Option<Connection> {
         let mut backoff = Duration::from_millis(25);
         let mut launched: Option<Instant> = None;
         loop {
-            match UnixStream::connect(&self.options.socket).await {
+            match self.options.transport.open().await {
                 Ok(stream) => return Some(stream),
                 Err(e) => {
                     use std::io::ErrorKind::{ConnectionRefused, NotFound};
                     let nothing_there = matches!(e.kind(), NotFound | ConnectionRefused);
                     if nothing_there
-                        && let Some(launch) = &self.options.launch
                         && launched.is_none_or(|t| t.elapsed() > Duration::from_secs(3))
+                        && let Some(started) = self.options.transport.start_daemon()
                     {
                         launched = Some(Instant::now());
-                        // A process group of its own, so the client's Ctrl-C and exit leave it be.
-                        let spawned = tokio::process::Command::new(&launch.program)
-                            .args(&launch.args)
-                            .stdin(std::process::Stdio::null())
-                            .stdout(std::process::Stdio::null())
-                            .stderr(std::process::Stdio::null())
-                            .process_group(0)
-                            .spawn();
-                        if let Err(e) = spawned {
+                        if let Err(e) = started {
                             if let Some(r) = ready.take() {
-                                let _ = r.send(Err(ClientError::NoDaemon(format!(
-                                    "could not start {}: {e}",
-                                    launch.program.display()
-                                ))));
+                                let _ = r.send(Err(ClientError::NoDaemon(e)));
                             }
                             return None;
                         }
                     }
-                    if ready.is_some() && started.elapsed() > self.options.startup_timeout {
+                    if ready.is_some() && Instant::now() > self.deadline {
                         if let Some(r) = ready.take() {
                             let _ = r.send(Err(ClientError::NoDaemon(e.to_string())));
                         }
@@ -170,10 +169,14 @@ impl Manager {
 
     async fn session(
         &mut self,
-        stream: UnixStream,
+        stream: Connection,
         ready: &mut Option<oneshot::Sender<Result<(), ClientError>>>,
     ) -> End {
-        let (read, mut write) = stream.into_split();
+        let Connection {
+            read,
+            mut write,
+            relay,
+        } = stream;
         // Writing has a task of its own: if the daemon is writing to us while we are writing to
         // it, neither side may wait for the other to read.
         let (writer, mut to_write) = mpsc::unbounded_channel::<String>();
@@ -197,12 +200,29 @@ impl Manager {
             shutdown: false,
             lagged_follows: Vec::new(),
         };
-        if let Err(e) = self.handshake(&mut conn).await {
+        let shaken = match ready {
+            // The first connection is bounded, so a relay that never answers is not waited on
+            // forever.
+            Some(_) => tokio::time::timeout_at(self.deadline.into(), self.handshake(&mut conn))
+                .await
+                .unwrap_or(Err(ClientError::Timeout)),
+            None => self.handshake(&mut conn).await,
+        };
+        if let Err(e) = shaken {
             if let Some(r) = ready.take() {
+                let e = match (e, relay) {
+                    (e @ (ClientError::Disconnected | ClientError::Timeout), Some(relay)) => {
+                        let said = relay.said().await;
+                        ClientError::NoDaemon(
+                            said.unwrap_or_else(|| format!("through the relay: {e}")),
+                        )
+                    }
+                    (e, _) => e,
+                };
                 let _ = r.send(Err(e));
                 return End::Closed;
             }
-            return End::Lost;
+            return End::Refused;
         }
         if let Some(r) = ready.take() {
             let _ = r.send(Ok(()));

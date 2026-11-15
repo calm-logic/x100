@@ -4,7 +4,8 @@
 //! Usage: `x100-app [--socket PATH] [--daemon PATH]`. Without `--socket` the daemon's default
 //! socket is used, and an `x100d` beside this program is started if nothing answers there. With
 //! `--socket`, a daemon is started only if `--daemon` names one, with the socket's directory as
-//! its data directory.
+//! its data directory. On Windows both are paths inside WSL, where `x100d relay` reaches the daemon
+//! and starts it.
 
 use std::path::PathBuf;
 use std::process::ExitCode;

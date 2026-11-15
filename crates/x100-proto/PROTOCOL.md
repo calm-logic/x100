@@ -11,8 +11,9 @@ them in, rather than editing by hand.
 
 ## Transport and framing
 
-- The transport is a Unix domain socket whose path the daemon owns (M5). The same messages go over a network
-  transport later.
+- The transport is a Unix domain socket whose path the daemon owns (M5). A client that cannot reach the socket,
+  such as a Windows program with the daemon inside WSL, runs `x100d relay`, which carries the same bytes between
+  its standard input and output and the socket. The same messages go over a network transport later.
 - The wire is JSON-RPC 2.0, **one JSON object per line**: UTF-8, ended by `\n`, with no newline inside it
   (JSON escapes the newlines in strings). JSON-RPC batches (arrays) are not used and are refused with
   `invalid_request`.

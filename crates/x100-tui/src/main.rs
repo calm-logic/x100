@@ -33,7 +33,7 @@ fn main() -> ExitCode {
             return ExitCode::from(cli::USAGE_ERROR);
         }
     };
-    let remember = Remember::beside(&options.socket);
+    let remember = Remember::in_dir(options.local_dir());
     let runtime = match tokio::runtime::Runtime::new() {
         Ok(r) => r,
         Err(e) => {

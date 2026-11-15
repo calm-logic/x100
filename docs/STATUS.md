@@ -10,14 +10,14 @@ for the session that orchestrates it. The full running log, run by run, is in `g
 - **Proven on real models:** the end-to-end run passed on 2026-11-13, on Codex. A builder's brief became a todo
   app on the project's main branch, and a follow-up edit was deployed through Homebox. The chief worked alone, so no
   team has run on a real model. See [The owner's goal](#the-owners-goal-of-2026-11-12-met).
-- **Latest whole-workspace runs recorded:** after the glass rework, the orchestrator's run on 2026-11-14: 704
-  passed, 0 failed, 15 ignored (the real-provider and real-login tests), clippy and fmt clean. After the rename to
-  "chief", the same day: 694 passed, 1 failed, 15 ignored; the failure was the app's integrations test, which
-  passed three times alone after. See [Known flaky tests](#known-flaky-tests-not-traced).
-- **In progress:** five branches from the owner's requests of 2026-11-14, each in its own worktree and none
-  verified yet: the in-panel Preview, Windows clients over a relay to the daemon in WSL, a chief and leads that
-  always delegate, evidence for shipped work, and nested tasks with comments. A machine restart cut their agents
-  off mid-run; each branch was saved as it stood.
+- **Latest whole-workspace runs recorded:** after the Windows relay, the orchestrator's run on 2026-11-14: 710
+  passed, 0 failed, 15 ignored (the real-provider and real-login tests), clippy and fmt clean. After the glass
+  rework, the same day: 704 passed, 0 failed, 15 ignored. After the rename to "chief": 694 passed, 1 failed, 15
+  ignored; the failure was the app's integrations test, which passed three times alone after. See [Known flaky
+  tests](#known-flaky-tests-not-traced).
+- **In progress:** four branches from the owner's requests of 2026-11-14, each in its own worktree and none
+  verified yet: the in-panel Preview, a chief and leads that always delegate, evidence for shipped work, and
+  nested tasks with comments. A machine restart cut their agents off mid-run; each branch was saved as it stood.
 - **Next:** M17, hardening and release. It needs real providers.
 - **Waiting on the owner:** nothing blocks. See [Open questions](#open-questions).
 
@@ -337,6 +337,21 @@ In the order they were accepted.
     so the address is cleared and not opened again.
   - Not checked: a real agent using it, macOS, and which browser the app's link opens under WSLg. A project of
     static files with no server has no preview address.
+- **The clients reach a daemon in WSL from Windows, 2026-11-14.** The owner's request of that day: "we should
+  support Windows, Linux, and Mac eventually, using as much shared code as possible for state". `x100d relay`
+  carries the protocol between its standard input and output and the daemon's socket, starts the daemon when
+  nothing answers, and refuses to run as root. The client library's connection is one `Transport`: the socket on
+  Linux and macOS, `wsl.exe -e x100d relay` on Windows. The platform code is `x100-client`'s `platform` and
+  `transport` and the app's `platform`; the state is the same code everywhere. A subagent built it and a machine
+  restart cut its run off before it reported. The orchestrator's run on Linux: 710 passed, 0 failed, 15 ignored,
+  clippy and fmt clean. `x100d/tests/relay.rs` runs the real relay as a child process: a client reaches a daemon
+  the relay started, and the relay carries lines both ways and ends when its input does.
+  - For Windows, from WSL: `cargo check -p x100-client -p x100-tui --target x86_64-pc-windows-msvc` passes on
+    the orchestrator's run. That compiles and does not link.
+  - **Not verified:** the desktop app for Windows. GPUI's build script needs a resource compiler (`llvm-rc`),
+    which is not installed here, so `x100-app` could not be checked for that target. Nothing has been built,
+    linked or run on Windows: there is no Rust toolchain on this machine's Windows side. The CI job
+    `windows-clients` has not run, since nothing is pushed. macOS is not verified either.
 
 The marketing site at `https://x100.dev` is deployed by hand through Homebox, not through x100.
 
@@ -557,6 +572,10 @@ One line each, kept because each changed something.
 - **2026-11-14. The CEO is called the chief; its direct subordinates are leads.** Every label, piece of copy,
   agent prompt and document says "chief" ("Chief" as a label). Code identifiers, protocol field names and stored
   event names keep `ceo`, so the wire format and the stored logs do not change.
+- **2026-11-14. Windows is a target.** The desktop app and the terminal interface run as native Windows
+  programs and reach a daemon inside WSL2 through `x100d relay`. Given to a subagent directly: "I do want an agent
+  to work on Windows regardless. we should support Windows, Linux, and Mac eventually, using as much shared code
+  as possible for state". This changed ARCHITECTURE's Interface and Protocol sections.
 
 ## Decisions that changed a document
 

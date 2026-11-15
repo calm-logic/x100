@@ -37,6 +37,20 @@ jobs:
       - run: cargo clippy --workspace --all-targets -- -D warnings
       - run: cargo fmt --check
 
+  # The desktop app and the terminal interface as native Windows programs, which reach a daemon in WSL
+  # through `x100d relay`. The daemon is Linux only, so the workspace is not built here. The runner's
+  # Visual Studio provides MSVC and the Windows SDK, whose resource compiler GPUI's build needs.
+  windows-clients:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install the pinned toolchain
+        run: rustup show active-toolchain || rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo build -p x100-client -p x100-app -p x100-tui
+      - run: cargo test -p x100-client --lib
+      - run: cargo clippy -p x100-client -p x100-app -p x100-tui -- -D warnings
+
   licences:
     runs-on: ubuntu-latest
     steps:
