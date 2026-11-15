@@ -1211,6 +1211,27 @@ do. Until then, and wherever the helper cannot run, the tab is a link that opens
 - The app finds the helper at `X100_PREVIEW_HELPER`, or as `x100-preview` beside its own executable. It embeds
   only in an X11 window: on Wayland and macOS the tab is the link.
 
+**decided (owner, 2026-11-14)** A terminal driver's screen is shown without its program's own input box and the
+hint lines under it, in both interfaces, live or ended. Nobody types into a driver's terminal from x100, so they
+only take room. There is no setting to show them.
+
+**proposed** How it is decided and drawn:
+
+- One rule, `x100-client::chrome`, says how many rows at the bottom of a screen are the box and its hints, from
+  the screen's rows as text and the driver's harness kind. Each known program's box is matched by its shape,
+  anchored at the bottom of the screen. Claude Code's is a rule of `─`, the `❯` prompt, a second rule and the
+  hints under it, with its right-aligned effort hint above the box when shown. Codex's is the `›` prompt between
+  two blank rows, then the model's line and the key hints. The rule was written against Claude Code 2.1.325 and
+  Codex 0.167.1, from screens recorded on the fake provider at several sizes and moments, kept in
+  `x100-client/tests/data/screens`.
+- When the bottom does not have that shape, nothing is hidden, so a version that draws its box differently
+  shows its whole screen rather than losing output. A harness without a known layout hides nothing. A line above
+  the box, such as the "working" line, is output and stays.
+- The pane shows the screen as if it ended above the box: the desktop app paints, places the cursor, selects
+  and scrolls only that far, and the terminal interface shows only those rows. The size asked of a live driver
+  (`terminal.resize`) is what the pane holds plus the box's rows, so the conversation fills the pane. The box's
+  height is worked out again whenever the screen changes, and a change in it asks again once it settles.
+
 **proposed** The terminal interface is built with ratatui, on the same `x100-client` crate as the desktop app.
 Neither interface holds logic of its own beyond drawing and input.
 
@@ -1232,7 +1253,7 @@ Neither interface holds logic of its own beyond drawing and input.
   with `-f` it folds within each read, since a printed line cannot change.
 - Tabs: Chat, Held, Team, Specs, Tasks, Files, Budget, Log, Preview, Settings. An agent opens to any depth, with
   its agents, output, waits and jobs, notes, skills and trials. A terminal driver's screen is drawn through
-  `vt100`. A secret is typed masked and never drawn.
+  `vt100`, without its program's input box. A secret is typed masked and never drawn.
 - The last project and tab are kept in `x100-tui.state` beside the daemon's socket, and on Windows in
   `%LOCALAPPDATA%\x100`.
 - Single commands print one tab-separated record per line: `projects`, `new`, `send`, `chat`, `log`, `actions`,

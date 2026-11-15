@@ -10,10 +10,12 @@
 //! it. Each change says which driver took over (harness, model, effort), why, and why the last
 //! one ended, so it waits until the client's state holds the new driver.
 //!
-//! A terminal driver's screen is drawn at the app's font size and never scaled. While its driver
-//! is live, the screen's pane size in cells goes to the daemon (`terminal.resize`) whenever it
-//! changes and settles, and the program redraws at that size; that is the only thing the view
-//! sends. A driver that has ended cannot redraw, so its screen stays at its recorded size, moved
+//! A terminal driver's screen is drawn at the app's font size and never scaled, without the
+//! program's own input box and the hints under it, which the driver's harness says how to find
+//! (`x100_client::chrome`). While its driver is live, the screen's pane size in cells, with the
+//! box's rows added, goes to the daemon (`terminal.resize`) whenever it changes and settles, and
+//! the program redraws at that size; that is the only thing the view sends. A driver that has
+//! ended cannot redraw, so its screen stays at its recorded size, its box still left out, moved
 //! with the wheel where it is bigger than its pane.
 //!
 //! Output arriving redraws only the screen it lands in: each segment's terminal is a cached view
@@ -26,6 +28,7 @@ use gpui::{
     Context, Entity, ScrollHandle, SharedString, StyleRefinement, Subscription, Task, Window, div,
     prelude::*, px,
 };
+use x100_client::chrome::Chrome;
 use x100_client::{Change, ClientError};
 use x100_core::driver::{Purpose, StartReason, View};
 use x100_core::fold::ProjectState;
@@ -87,7 +90,8 @@ enum Read {
     Pending,
     /// A lab driver, which runs a trial and does not act for the agent.
     NotTheAgents,
-    Change(log::Change, View),
+    /// With the known layout of the driver's program, for a terminal driver.
+    Change(log::Change, View, Option<Chrome>),
 }
 
 /// A segment as tests see it.
@@ -97,6 +101,8 @@ pub struct SegmentShown {
     pub marker: Option<String>,
     pub text: String,
     pub screen: Vec<String>,
+    /// The rows the pane draws: the screen without its program's box.
+    pub painted: Vec<String>,
     /// Drawn whole: the newest segment, or an earlier one a builder opened.
     pub open: bool,
 }
@@ -184,7 +190,8 @@ impl AgentOutput {
             .iter()
             .enumerate()
             .map(|(i, s)| {
-                let grid = s.view.read(cx).grid();
+                let view = s.view.read(cx);
+                let grid = view.grid();
                 SegmentShown {
                     terminal_of: match &s.kind {
                         Kind::Screen { driver, .. } => Some(*driver),
@@ -193,6 +200,7 @@ impl AgentOutput {
                     marker: s.marker.as_ref().map(|m| m.to_string()),
                     text: grid.all_text(),
                     screen: grid.screen_text(),
+                    painted: view.shown_text(),
                     open: i == last || s.open,
                 }
             })
@@ -231,7 +239,9 @@ impl AgentOutput {
                         self.packs.remove(&driver);
                         self.hidden.insert(driver);
                     }
-                    Read::Change(change, view) => self.begin(driver, change, view, cx),
+                    Read::Change(change, view, chrome) => {
+                        self.begin(driver, change, view, chrome, cx)
+                    }
                 },
                 _ if self.hidden.contains(&driver) => {}
                 item => {
@@ -286,12 +296,22 @@ impl AgentOutput {
                     started_for: log::started_for(p, &record.driver.why),
                     previous,
                 };
-                Read::Change(change, record.driver.view)
+                let chrome = daemon
+                    .harness(record.driver.harness)
+                    .and_then(|h| Chrome::of(&h.kind));
+                Read::Change(change, record.driver.view, chrome)
             })
             .unwrap_or(Read::Pending)
     }
 
-    fn begin(&mut self, driver: DriverId, change: log::Change, view: View, cx: &mut Context<Self>) {
+    fn begin(
+        &mut self,
+        driver: DriverId,
+        change: log::Change,
+        view: View,
+        chrome: Option<Chrome>,
+        cx: &mut Context<Self>,
+    ) {
         let pack = self
             .packs
             .remove(&driver)
@@ -305,7 +325,7 @@ impl AgentOutput {
             }
             View::Terminal => {
                 let (cols, rows) = DEFAULT_SIZE;
-                let view = cx.new(|cx| TerminalView::new(Sizing::Recorded, cols, rows, cx));
+                let view = cx.new(|cx| TerminalView::new(Sizing::Recorded(chrome), cols, rows, cx));
                 let follow = self.follow(driver, cx);
                 let pane = cx.subscribe(&view, move |this, _, cells: &PaneCells, cx| {
                     this.pane(driver, *cells, cx)

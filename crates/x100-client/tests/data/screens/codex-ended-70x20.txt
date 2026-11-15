@@ -1,0 +1,21 @@
+70x20
+  Worked for 8s • 19:50
+
+
+› A message from the builder.
+  Message: msg_01M7EEBJAG6T8ED8D7DNNVQJW9
+  From: builder
+  Write the BRD for a todo app.
+
+
+• Called x100.set_up_project
+  └ {"name":"Todo app","next":"The project is set up and the builder'…
+    + Show details
+
+• Setting it up.
+
+
+› Ask Codex to do anything
+
+  GPT-6-Luna low · /home/builder/code/todo-app/.x100/worktrees/chief/…
+  ← for agents · ? for shortcuts

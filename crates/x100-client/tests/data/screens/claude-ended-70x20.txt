@@ -1,0 +1,21 @@
+70x20
+
+
+✻ Crunched for 8s · done 7:49 PM
+
+❯ A message from the builder.
+  Message: msg_01M7EE9X28HH6N1F66D5C0HW4Y
+  From: builder
+  Write the BRD for a todo app.
+
+  Called x100
+
+● Setting it up.
+
+✻ Churned for 0s · done 7:49 PM
+
+──────────────────────────────────────────────────────────────────────
+❯
+──────────────────────────────────────────────────────────────────────
+
+  paste again to expand

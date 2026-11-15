@@ -1,0 +1,15 @@
+100x14
+
+● Waiting a while · 3s
+  ⎿  $ sleep 8; echo waited (3s)
+     (ctrl+b to run in background)
+
+* Sautéing… (3s · ↓ 16 tokens)
+  ⎿  Tip: Start with small features or bug fixes, tell Claude to propose a plan, and verify its
+     suggested edits
+
+────────────────────────────────────────────────────────────────────────────────────────────────────
+❯
+────────────────────────────────────────────────────────────────────────────────────────────────────
+
+  paste again to expand

@@ -8,8 +8,13 @@
 //! ([`PaneCells`]) once that has held for [`SETTLE`], and whoever owns the view asks the daemon to
 //! resize the program's terminal. Until the program redraws, or for good once its driver has
 //! ended, a screen bigger than the pane is cut off and moved with the wheel, starting at its
-//! bottom, where both programs keep their input box and status line. A log the app writes itself
-//! takes the pane's size and rewraps.
+//! bottom. A log the app writes itself takes the pane's size and rewraps.
+//!
+//! **The program's own input box is not drawn.** Nobody types into a driver's terminal from here,
+//! so the rows at the bottom of a known program's screen that hold its box and the hints under it
+//! ([`Chrome`]) are left out, and the screen is shown as if it ended above them: painting, the
+//! cursor, selection and the wheel all stop there. The program is asked to draw that many rows
+//! more than the pane holds, so the rows it shows fill the pane.
 
 use std::rc::Rc;
 use std::time::{Duration, Instant};
@@ -20,6 +25,8 @@ use gpui::{
     MouseDownEvent, MouseMoveEvent, Pixels, Point, Render, ScrollEvent, Task, Window, canvas, div,
     prelude::*, px,
 };
+
+use x100_client::chrome::Chrome;
 
 use super::paint::{self, Fonts, Frame, Metrics, RowPaint, Shapes};
 use super::palette;
@@ -40,12 +47,14 @@ pub enum Sizing {
     /// The grid takes the pane's size: a log the app writes, rewrapped when the pane changes.
     Fit,
     /// The grid keeps the size the program drew at, at [`FONT`], and the pane's size in cells is
-    /// announced so the program can be asked to draw at it.
-    Recorded,
+    /// announced so the program can be asked to draw at it. With the program's [`Chrome`], its
+    /// input box and hints are not drawn.
+    Recorded(Option<Chrome>),
 }
 
-/// How many cells the pane of a [`Sizing::Recorded`] view holds, announced when that changes and
-/// has held for [`SETTLE`].
+/// The size a [`Sizing::Recorded`] view's program is asked to draw at: the cells its pane holds,
+/// with the rows of the program's own box added, since those are not shown. Announced when it
+/// changes and has held for [`SETTLE`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct PaneCells {
     pub cols: u16,
@@ -85,11 +94,14 @@ pub struct TerminalView {
     /// How far a grid bigger than its pane is moved, from its top left. It starts past the bottom
     /// and is held inside the grid when drawn, so the bottom shows until the wheel moves it.
     pan: Point<Pixels>,
-    /// What the pane holds now, and what was last announced.
+    /// What the pane asks for now, and what was last announced.
     pane: Option<PaneCells>,
     announced: Option<PaneCells>,
     announce: Option<Task<()>>,
     stats: TerminalStats,
+    /// Rows at the bottom of the screen that are the program's box: worked out again whenever
+    /// the screen changes, and never drawn.
+    chrome: usize,
     scroll_lines: f32,
     selecting: bool,
     focus: FocusHandle,
@@ -113,6 +125,7 @@ impl TerminalView {
             announced: None,
             announce: None,
             stats: TerminalStats::default(),
+            chrome: 0,
             scroll_lines: 0.,
             selecting: false,
             focus: cx.focus_handle(),
@@ -191,9 +204,26 @@ impl TerminalView {
         }));
     }
 
-    /// What the pane held when the last frame was drawn, in cells, for a recorded grid.
+    /// What the pane asked for when the last frame was drawn, in cells, for a recorded grid.
     pub fn pane(&self) -> Option<PaneCells> {
         self.pane
+    }
+
+    /// How many rows at the bottom of the screen are the program's box, and not drawn.
+    pub fn chrome_rows(&self) -> usize {
+        self.chrome
+    }
+
+    /// The screen's rows above the program's box: all that is drawn of it.
+    fn shown_rows(&self) -> usize {
+        self.grid.size().rows.saturating_sub(self.chrome)
+    }
+
+    /// The rows on view as the pane draws them, without the program's box.
+    pub fn shown_text(&self) -> Vec<String> {
+        let mut rows = self.grid.visible_text();
+        rows.truncate(self.shown_rows());
+        rows
     }
 
     /// Where the grid's top left is drawn, from the pane's: zero unless it is moved within a pane
@@ -202,13 +232,15 @@ impl TerminalView {
         Some(held(self.pan, self.placed?.overflow))
     }
 
-    /// Notes the cells `room` holds, and announces them once they have held for [`SETTLE`]. A size
-    /// that changes and changes back before then is not announced at all.
+    /// Notes the cells `room` holds, with the program's box under them, and announces them once
+    /// they have held for [`SETTLE`]. A size that changes and changes back before then is not
+    /// announced at all.
     fn measure_pane(&mut self, room: gpui::Size<Pixels>, cell: Metrics, cx: &mut Context<Self>) {
         let fit = |room: Pixels, cell: Pixels| (room / cell).floor().clamp(0., f32::from(u16::MAX));
+        let chrome = u16::try_from(self.chrome).unwrap_or(u16::MAX);
         let cells = PaneCells {
             cols: fit(room.width, cell.cell_width) as u16,
-            rows: fit(room.height, cell.line_height) as u16,
+            rows: (fit(room.height, cell.line_height) as u16).saturating_add(chrome),
         };
         if self.pane == Some(cells) {
             return;
@@ -241,34 +273,33 @@ impl TerminalView {
                 (bounds.size.height - px(2. * PAD)).max(px(0.)),
             ),
         };
-        let base = *self
+        let metrics = *self
             .base
             .get_or_insert_with(|| Metrics::measure(&self.fonts, px(FONT), window));
-        let metrics = match self.sizing {
-            Sizing::Fit => {
-                let cols = (inner.size.width / base.cell_width).floor() as usize;
-                let rows = (inner.size.height / base.line_height).floor() as usize;
-                let (cols, rows) = (cols.max(10), rows.max(2));
-                if self.grid.size() != (Size { cols, rows }) {
-                    // Written again rather than resized: alacritty's rewrap pushes the lines
-                    // it adds into the scrollback, which would hide the top of a short log.
-                    self.grid = TermGrid::new(cols, rows);
-                    self.grid.feed(&self.written);
-                }
-                base
+        if self.sizing == Sizing::Fit {
+            let cols = (inner.size.width / metrics.cell_width).floor() as usize;
+            let rows = (inner.size.height / metrics.line_height).floor() as usize;
+            let (cols, rows) = (cols.max(10), rows.max(2));
+            if self.grid.size() != (Size { cols, rows }) {
+                // Written again rather than resized: alacritty's rewrap pushes the lines it
+                // adds into the scrollback, which would hide the top of a short log.
+                self.grid = TermGrid::new(cols, rows);
+                self.grid.feed(&self.written);
             }
-            Sizing::Recorded => {
-                self.measure_pane(inner.size, base, cx);
-                base
+        }
+        let mut dirty = self.grid.take_dirty();
+        if let Sizing::Recorded(chrome) = self.sizing {
+            if !dirty.is_empty() {
+                self.chrome = chrome.map_or(0, |c| c.rows(&self.grid.screen_text()));
             }
-        };
-        let size = self.grid.size();
+            self.measure_pane(inner.size, metrics, cx);
+        }
+        let shown = self.shown_rows();
         let overflow = gpui::point(
-            (metrics.cell_width * size.cols as f32 - inner.size.width).max(px(0.)),
-            (metrics.line_height * size.rows as f32 - inner.size.height).max(px(0.)),
+            (metrics.cell_width * self.grid.size().cols as f32 - inner.size.width).max(px(0.)),
+            (metrics.line_height * shown as f32 - inner.size.height).max(px(0.)),
         );
         let origin = inner.origin - held(self.pan, overflow);
-        let mut dirty = self.grid.take_dirty();
         if self.placed.is_none_or(|p| p.metrics != metrics) {
             self.shapes.clear();
             dirty = Dirty::All;
@@ -304,10 +335,13 @@ impl TerminalView {
             clip: bounds,
             content: inner,
             metrics,
-            rows: self.rows.clone(),
+            rows: self.rows[..shown].to_vec(),
             background: palette::hex(palette::BACKGROUND),
-            cursor: paint::cursor(term),
-            selected: paint::selection(term, term.renderable_content().selection),
+            cursor: paint::cursor(term).filter(|c| c.row < shown),
+            selected: paint::selection(term, term.renderable_content().selection)
+                .into_iter()
+                .filter(|(row, _)| *row < shown)
+                .collect(),
         }
     }
 
@@ -318,7 +352,7 @@ impl TerminalView {
         let x = (at.x - p.origin.x) / p.metrics.cell_width;
         let y = (at.y - p.origin.y) / p.metrics.line_height;
         let col = (x.max(0.) as usize).min(size.cols - 1);
-        let row = (y.max(0.) as usize).min(size.rows - 1);
+        let row = (y.max(0.) as usize).min(self.shown_rows().max(1) - 1);
         let side = if x.fract() < 0.5 {
             Side::Left
         } else {

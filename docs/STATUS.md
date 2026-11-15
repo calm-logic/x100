@@ -10,16 +10,18 @@ for the session that orchestrates it. The full running log, run by run, is in `g
 - **Proven on real models:** the end-to-end run passed on 2026-11-13, on Codex. A builder's brief became a todo
   app on the project's main branch, and a follow-up edit was deployed through Homebox. The chief worked alone, so no
   team has run on a real model. See [The owner's goal](#the-owners-goal-of-2026-11-12-met).
-- **Latest whole-workspace runs recorded:** after evidence for finished work, the orchestrator's run on
-  2026-11-14 with browser and sandbox tests forced on: 735 passed, 0 failed, 15 ignored (the real-provider and
+- **Latest whole-workspace runs recorded:** after the harness's input box was hidden, the orchestrator's run on
+  2026-11-14 with browser and sandbox tests forced on: 743 passed, 0 failed, 15 ignored, clippy and fmt clean.
+  After evidence for finished work, the same way: 735 passed, 0 failed, 15 ignored (the real-provider and
   real-login tests), clippy and fmt clean. Earlier the same day, each with 0 failed: 716 after the app's "Raise a
   task" button went (two tests went with it), 718 after the chief and leads were made to delegate, 715 after the
   in-panel Preview, 710 after the Windows relay and 704 after the glass rework. After the rename to "chief": 694
   passed, 1 failed; that was the app's integrations test, which passed three times alone after. See [Known flaky
   tests](#known-flaky-tests-not-traced).
-- **In progress:** three things from the owner's requests of 2026-11-14, none verified yet: a terminal driver's
-  screen shown without the program's own input box, a chief that always works through at least one lead, and
-  nested tasks with comments. The last is a branch a machine restart cut off mid-run, saved as it stood.
+- **In progress:** four things from the owner's requests of 2026-11-14, none verified yet: a chief that always
+  works through at least one lead, a file dialog and drag and drop for the message box, a classifier that picks
+  the chief's model and effort from the first message, and nested tasks with comments. The last is a branch a
+  machine restart cut off mid-run, saved as it stood.
 - **Next:** M17, hardening and release. It needs real providers.
 - **Waiting on the owner:** two decisions on the Preview tab's page inside the panel (see
   [Open questions](#open-questions)). Nothing else blocks.
@@ -441,6 +443,34 @@ In the order they were accepted.
     that the steps show the feature, and that a `no_evidence` reason is true. Not caught: a feature that changes
     only a page's script.
   - Not run: a real model under the rule. Not verified on macOS.
+- **A terminal driver's screen without its program's input box, 2026-11-14.** The owner's decision of that day.
+  Built by a subagent. The orchestrator's run, with browser and sandbox tests forced on: 743 passed, 0 failed, 15
+  ignored, clippy and fmt clean; it looked at the subagent's before and after captures of the real window and did
+  not take its own. `x100-client::chrome`
+  says how many rows at the bottom of a Claude Code or Codex screen are the program's box and the hints under it,
+  matched by shape and anchored at the bottom, and nothing when the shape is not there or the harness is not one
+  of the two. The desktop app does not paint, select or scroll to those rows, the terminal interface does not
+  show them, and both ask a live driver's program for that many rows more than the pane holds. Ended drivers'
+  screens leave the box out too.
+  - The rule was written from screens of the real `claude` 2.1.325 and `codex` 0.167.1, run by the daemon on the
+    fake provider (as `x100d/tests/terminal.rs` runs them) and recorded mid-turn and idle, at 100x40, 120x50,
+    100x14, 48x30 and 70x20, and after the driver ended. Sixteen of them, and two whole recordings, are in
+    `x100-client/tests/data/screens`, with the checkout's path replaced by one of the same length.
+  - The subagent's run: the rule's tests find the box at every moment and size of both programs, keep the
+    "working" line, and hide nothing on a screen without the box or with rules, dashes, `>` or `›` in its
+    output. `x100-app/tests/terminal.rs` replays both recordings into the view: the box is not drawn, the row
+    above it is the bottom one in view, a drag below it does not select the box, and the size asked is the
+    pane's rows plus five. Undoing the selection clamp and the added rows each failed it.
+    `x100-app/tests/agent_terminal.rs` shows the agent view picks the rule by the driver's harness and that an
+    unknown harness keeps the whole screen. `x100-app/tests/real_terminal.rs`, on the real `claude` and the fake
+    provider, now also checks the pane stops above the prompt. The terminal interface's test replays both
+    recordings. The subagent's workspace run: 724 passed, 0 failed, 15 ignored, nothing skipped, clippy and
+    fmt clean.
+  - The real window: the app built from `main` and from the branch, each started on the same daemon running the
+    real `claude` on the fake provider after two turns, captured with `xwd -id` on WSLg. Before, the pane ends
+    with the box and "bypass permissions on (shift+tab to cycle)"; after, it ends with the conversation.
+  - Not verified: macOS; any other harness, which hides nothing; and Claude Code or Codex versions other than
+    those above, which hide nothing if they draw the box differently.
 
 The marketing site at `https://x100.dev` is deployed by hand through Homebox, not through x100.
 
@@ -683,6 +713,11 @@ One line each, kept because each changed something.
 - **2026-11-14. The desktop app has no "Raise a task" button.** "remove the "raise a task" button", given to the
   orchestrator. The button, its form and their two app tests are gone. The terminal interface's `n` and the
   protocol's `tasks.raise` are unchanged.
+- **2026-11-14. A terminal driver's screen hides its program's input box.** "are you able to hide the text input
+  and the "bypass permissions on (shift tab tp cycle)" text in the in-app claude / codex / other agent
+  windows?", given to the orchestrator. Both interfaces leave out Claude Code's and Codex's box and the hints
+  under it, live or ended; a harness or layout that is not known shows its whole screen. There is no setting.
+  This changed PRODUCT's Team section and ARCHITECTURE's Interface section.
 - **2026-11-14. Windows is a target.** The desktop app and the terminal interface run as native Windows
   programs and reach a daemon inside WSL2 through `x100d relay`. Given to a subagent directly: "I do want an agent
   to work on Windows regardless. we should support Windows, Linux, and Mac eventually, using as much shared code

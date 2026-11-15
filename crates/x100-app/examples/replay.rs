@@ -79,7 +79,7 @@ fn main() {
                     }),
                     ..Default::default()
                 },
-                |_, cx| cx.new(|cx| TerminalView::new(Sizing::Recorded, 120, 40, cx)),
+                |_, cx| cx.new(|cx| TerminalView::new(Sizing::Recorded(None), 120, 40, cx)),
             )
             .expect("a window");
         x100_app::platform::started();

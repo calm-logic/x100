@@ -289,6 +289,18 @@ fn the_ceos_view_shows_its_terminal_drivers_screen_as_recorded() {
     };
     assert_eq!(shown[1].terminal_of, Some(driver));
     assert!(want.iter().any(|line| !line.trim().is_empty()), "{want:#?}");
+    // Its pane draws the screen down to the program's input box and no further.
+    let painted = &shown[1].painted;
+    assert!(painted.len() < want.len(), "{painted:#?}");
+    assert_eq!(painted[..], want[..painted.len()]);
+    assert!(
+        !painted.iter().any(|l| l.contains("bypass permissions")),
+        "{painted:#?}"
+    );
+    assert!(
+        want[painted.len()..].iter().any(|l| l.starts_with('❯')),
+        "the prompt is among the rows left out: {want:#?}"
+    );
     assert!(
         vcx.read(|cx| team.read(cx).reflection().is_some()),
         "an agent's page shows its memories and skills"

@@ -152,7 +152,7 @@ fn replay(
 #[gpui::test]
 fn real_recordings_replay_as_a_bare_terminal_shows_them(cx: &mut TestAppContext) {
     for rec in recordings() {
-        let (view, mut vcx) = window(cx, Sizing::Recorded);
+        let (view, mut vcx) = window(cx, Sizing::Recorded(None));
         replay(&view, &mut vcx, &rec.bytes, &rec.reads);
         let (want, replies) = bare(&rec.bytes);
         vcx.read(|cx| {
@@ -175,7 +175,7 @@ fn the_same_bytes_in_other_pieces_give_the_same_grid(cx: &mut TestAppContext) {
     for rec in recordings().into_iter().take(2) {
         let mut seen = Vec::new();
         for pieces in [vec![1], vec![3, 7], vec![64], vec![4096], rec.reads.clone()] {
-            let (view, mut vcx) = window(cx, Sizing::Recorded);
+            let (view, mut vcx) = window(cx, Sizing::Recorded(None));
             replay(&view, &mut vcx, &rec.bytes, &pieces);
             seen.push(vcx.read(|cx| cells(view.read(cx).grid().term())));
         }
@@ -186,7 +186,7 @@ fn the_same_bytes_in_other_pieces_give_the_same_grid(cx: &mut TestAppContext) {
 #[gpui::test]
 fn a_change_rebuilds_only_its_lines(cx: &mut TestAppContext) {
     let rec = recordings().remove(0);
-    let (view, mut vcx) = window(cx, Sizing::Recorded);
+    let (view, mut vcx) = window(cx, Sizing::Recorded(None));
     replay(&view, &mut vcx, &rec.bytes, &rec.reads);
     let before = vcx.read(|cx| view.read(cx).stats());
     assert!(before.frames > 0 && before.rows_built >= 40, "{before:?}");
@@ -264,7 +264,7 @@ fn settle(vcx: &mut VisualTestContext) {
 fn the_view_asks_for_its_panes_size_in_cells_once_and_again_only_when_it_changes(
     cx: &mut TestAppContext,
 ) {
-    let (view, mut vcx) = window(cx, Sizing::Recorded);
+    let (view, mut vcx) = window(cx, Sizing::Recorded(None));
     let (seen, _keep) = announced(&view, &mut vcx);
     vcx.simulate_resize(size(px(1000.), px(600.)));
     vcx.run_until_parked();
@@ -324,7 +324,7 @@ fn a_recorded_screen_bigger_than_its_pane_is_shown_unshrunk_from_its_bottom(
     cx: &mut TestAppContext,
 ) {
     // A driver that has ended cannot redraw at the pane's size: its screen stays as recorded.
-    let (view, mut vcx) = window(cx, Sizing::Recorded);
+    let (view, mut vcx) = window(cx, Sizing::Recorded(None));
     let rec = recordings().remove(0);
     replay(&view, &mut vcx, &rec.bytes, &rec.reads);
     vcx.simulate_resize(size(px(500.), px(300.)));
@@ -437,4 +437,119 @@ fn a_log_rewraps_to_the_pane_and_keeps_its_top(cx: &mut TestAppContext) {
             "{all}"
         );
     }
+}
+
+/// A real program's terminal as the daemon recorded it, each resize included: Claude Code 2.1.325
+/// or Codex 0.167.1 on the fake provider, over three turns at several sizes, ending at 70x20 with
+/// its box at the bottom. The client's rule is checked on the same programs' screens.
+fn recorded_terminal(program: &str) -> Vec<x100_core::terminal::Chunk> {
+    let path = format!(
+        "{}/../x100-client/tests/data/screens/{program}-ended-70x20.jsonl",
+        env!("CARGO_MANIFEST_DIR")
+    );
+    std::fs::read_to_string(&path)
+        .expect("a recorded terminal")
+        .lines()
+        .map(|l| serde_json::from_str(l).expect("a chunk"))
+        .collect()
+}
+
+#[gpui::test]
+fn a_programs_input_box_is_not_drawn_and_its_rows_are_asked_for_on_top_of_the_pane(
+    cx: &mut TestAppContext,
+) {
+    use x100_client::chrome::Chrome;
+    use x100_core::terminal::ChunkKind;
+    for (program, chrome, hint) in [
+        ("claude", Chrome::ClaudeCode, "paste again to expand"),
+        ("codex", Chrome::Codex, "for shortcuts"),
+    ] {
+        let (view, vcx) = cx.add_window_view(|_, cx| {
+            TerminalView::new(Sizing::Recorded(Some(chrome)), 100, 40, cx)
+        });
+        let mut vcx = vcx.clone();
+        let (seen, _keep) = announced(&view, &mut vcx);
+        for chunk in recorded_terminal(program) {
+            vcx.update(|_, cx| {
+                view.update(cx, |v, cx| match chunk.what {
+                    ChunkKind::Resize { cols, rows } => v.resize(cols.into(), rows.into(), cx),
+                    ChunkKind::Output { bytes } => v.feed(&bytes.0, cx),
+                })
+            });
+        }
+        vcx.simulate_resize(size(px(800.), px(500.)));
+        vcx.executor().advance_clock(Duration::from_secs(1));
+        settle(&mut vcx);
+
+        // The screen holds the box; the pane draws the 15 rows above it.
+        let screen = vcx.read(|cx| view.read(cx).grid().screen_text());
+        assert_eq!(screen.len(), 20, "{program}");
+        assert!(screen.iter().any(|r| r.contains(hint)), "{program}");
+        let shown = vcx.read(|cx| view.read(cx).shown_text());
+        assert_eq!(vcx.read(|cx| view.read(cx).chrome_rows()), 5, "{program}");
+        assert_eq!(shown, screen[..15], "{program}");
+        assert!(!shown.iter().any(|r| r.contains(hint)), "{program}");
+
+        // The program is asked for the rows the pane holds and its box's rows under them.
+        let cell = vcx.read(|cx| {
+            let v = view.read(cx);
+            v.cell_center(1, 0).unwrap().y - v.cell_center(0, 0).unwrap().y
+        });
+        let pane = vcx.read(|cx| view.read(cx).pane()).unwrap();
+        assert_eq!(pane.rows, (px(500. - 16.) / cell).floor() as u16 + 5);
+        assert_eq!(*seen.borrow(), [pane], "{program}");
+
+        // In a pane shorter than the screen, the row above the box is the bottom one in view.
+        vcx.simulate_resize(size(px(800.), px(160.)));
+        vcx.run_until_parked();
+        let height = vcx.update(|window, _| window.viewport_size()).height;
+        let last = vcx.read(|cx| view.read(cx).cell_center(14, 0)).unwrap();
+        let first_hidden = vcx.read(|cx| view.read(cx).cell_center(15, 0)).unwrap();
+        assert!(
+            last.y < height && last.y > height - px(16.) - cell,
+            "{program}: {last:?} in {height:?}"
+        );
+        assert!(
+            first_hidden.y > height - px(8.),
+            "{program}: {first_hidden:?}"
+        );
+
+        // A selection dragged into the padding under the last row, where the box's first row
+        // would be, stops at that row: the box is never copied.
+        let from = vcx.read(|cx| view.read(cx).cell_center(13, 0)).unwrap() - point(px(2.), px(0.));
+        let below = point(px(400.), height - px(1.));
+        assert!(
+            below.y > last.y + cell / 2.,
+            "{program}: below the last row"
+        );
+        vcx.simulate_mouse_down(from, MouseButton::Left, Modifiers::none());
+        vcx.simulate_mouse_move(below, Some(MouseButton::Left), Modifiers::none());
+        vcx.simulate_mouse_up(below, MouseButton::Left, Modifiers::none());
+        let selected = vcx
+            .read(|cx| view.read(cx).selected_text())
+            .unwrap_or_default();
+        let expected = screen[13..15]
+            .iter()
+            .map(|r| r.trim_end())
+            .collect::<Vec<_>>()
+            .join("\n");
+        assert_eq!(selected.trim_end(), expected.trim_end(), "{program}");
+    }
+}
+
+#[gpui::test]
+fn a_screen_whose_bottom_is_not_the_box_is_drawn_whole(cx: &mut TestAppContext) {
+    use x100_client::chrome::Chrome;
+    let (view, vcx) = cx.add_window_view(|_, cx| {
+        TerminalView::new(Sizing::Recorded(Some(Chrome::ClaudeCode)), 60, 8, cx)
+    });
+    let mut vcx = vcx.clone();
+    let rule = "─".repeat(60);
+    let text = format!(
+        "{rule}\r\n❯ quoted\r\n{rule}\r\n\r\n● output\r\n  more\r\n  and more\r\n  the end"
+    );
+    replay(&view, &mut vcx, text.as_bytes(), &[4096]);
+    let screen = vcx.read(|cx| view.read(cx).grid().screen_text());
+    assert_eq!(vcx.read(|cx| view.read(cx).chrome_rows()), 0);
+    assert_eq!(vcx.read(|cx| view.read(cx).shown_text()), screen);
 }

@@ -7,11 +7,16 @@
 //! from its first chunk at the sizes the daemon recorded and then followed live; its transcript is
 //! not shown, since the screen shows that work. A change says which driver took over, why, and why
 //! the last one ended, so it waits until the client's state holds the new driver.
+//!
+//! A screen is shown without its program's own input box and the hints under it, found by the
+//! rule the desktop app uses too (`x100_client::chrome`), whether its driver is live or ended. A
+//! live driver's program is asked to draw that many rows more than the page holds.
 
 use std::collections::{HashMap, HashSet, VecDeque};
 
 use tokio::sync::mpsc::UnboundedSender;
 use tokio::task::JoinHandle;
+use x100_client::chrome::Chrome;
 use x100_client::output_log::{self, Change, LogWriter};
 use x100_client::{Client, ClientError};
 use x100_core::driver::{Purpose, StartReason, View};
@@ -36,6 +41,8 @@ pub struct Screen {
     pub driver: DriverId,
     pub marker: String,
     pub parser: vt100::Parser,
+    /// The known layout of the driver's program, whose box is not shown.
+    chrome: Option<Chrome>,
     state: ScreenState,
 }
 
@@ -49,23 +56,38 @@ enum ScreenState {
 }
 
 impl Screen {
-    /// The rows of the screen as text.
+    /// The rows shown: the screen's down to its program's box, or the transcript in its place.
     pub fn rows(&self) -> Vec<String> {
         match &self.state {
             ScreenState::Transcript(log) => log.text().lines().map(str::to_owned).collect(),
-            _ => self
-                .parser
-                .screen()
-                .rows(0, self.parser.screen().size().1)
-                .collect(),
+            _ => {
+                let mut rows = self.screen_rows();
+                rows.truncate(rows.len() - self.chrome_rows());
+                rows
+            }
         }
+    }
+
+    fn screen_rows(&self) -> Vec<String> {
+        let screen = self.parser.screen();
+        screen.rows(0, screen.size().1).collect()
+    }
+
+    /// How many rows at the bottom of the screen are the program's box.
+    fn chrome_rows(&self) -> usize {
+        self.chrome.map_or(0, |c| c.rows(&self.screen_rows()))
+    }
+
+    /// The rows the program is asked to draw for a page `rows` high: its box's rows under them.
+    fn rows_for(&self, rows: u16) -> u16 {
+        rows.saturating_add(u16::try_from(self.chrome_rows()).unwrap_or(u16::MAX))
     }
 }
 
 enum Read {
     Pending,
     NotTheAgents,
-    Change(Change, View),
+    Change(Change, View, Option<Chrome>),
 }
 
 pub struct Output {
@@ -156,7 +178,7 @@ impl Output {
                         self.packs.remove(&driver);
                         self.hidden.insert(driver);
                     }
-                    Read::Change(change, view) => self.begin(driver, change, view),
+                    Read::Change(change, view, chrome) => self.begin(driver, change, view, chrome),
                 },
                 _ if self.hidden.contains(&driver) => {}
                 item => {
@@ -209,10 +231,12 @@ impl Output {
                 previous,
             },
             record.driver.view,
+            d.harness(record.driver.harness)
+                .and_then(|h| Chrome::of(&h.kind)),
         )
     }
 
-    fn begin(&mut self, driver: DriverId, change: Change, view: View) {
+    fn begin(&mut self, driver: DriverId, change: Change, view: View, chrome: Option<Chrome>) {
         let pack = self.packs.remove(&driver).map(|n| {
             output_log::notice(&format!(
                 "  started from a start pack of {}",
@@ -231,6 +255,7 @@ impl Output {
                     driver,
                     marker: change.text(),
                     parser: vt100::Parser::new(rows, cols, 0),
+                    chrome,
                     state: ScreenState::Opening(Vec::new()),
                 })));
                 self.follow_terminal(driver);
@@ -351,24 +376,25 @@ impl Output {
         s.state = ScreenState::Transcript(log);
     }
 
-    /// Asks a live terminal driver's program to draw at the pane's size, once per size.
+    /// Asks a live terminal driver's program to draw at the pane's size, with its box's rows
+    /// under it, once per size.
     pub fn resize(&mut self, p: &ProjectState, cols: u16, rows: u16) {
         let (min, max) = (
             x100_proto::ResizeTerminal::MIN,
             x100_proto::ResizeTerminal::MAX,
         );
-        let (cols, rows) = (cols.clamp(min.0, max.0), rows.clamp(min.1, max.1));
-        let live: Vec<DriverId> = self
+        let cols = cols.clamp(min.0, max.0);
+        let live: Vec<(DriverId, u16)> = self
             .segments
             .iter()
             .filter_map(|s| match s {
                 Segment::Screen(s) if p.driver(s.driver).is_some_and(|d| d.state.is_live()) => {
-                    Some(s.driver)
+                    Some((s.driver, s.rows_for(rows).clamp(min.1, max.1)))
                 }
                 _ => None,
             })
             .collect();
-        for driver in live {
+        for (driver, rows) in live {
             if self.sized.get(&driver) == Some(&(cols, rows)) {
                 continue;
             }
@@ -410,6 +436,7 @@ mod tests {
             driver: DriverId::from_u128(1),
             marker: String::new(),
             parser: vt100::Parser::new(40, 120, 0),
+            chrome: Some(Chrome::ClaudeCode),
             state: ScreenState::Following,
         };
         screen.parser.process(&raw);
@@ -418,5 +445,51 @@ mod tests {
         // The program ends by leaving its full-screen mode and saying how to resume.
         assert!(rows.iter().any(|r| r.contains("Resume this session with:")));
         assert!(rows.iter().any(|r| r.contains("claude --resume ")));
+    }
+
+    /// A real program's terminal as the daemon recorded it, each resize included: Claude Code
+    /// 2.1.325 or Codex 0.167.1 on the fake provider, ending at 70x20 with its box at the bottom.
+    fn recorded(program: &str, chrome: Option<Chrome>) -> Screen {
+        let path = format!(
+            "{}/../x100-client/tests/data/screens/{program}-ended-70x20.jsonl",
+            env!("CARGO_MANIFEST_DIR")
+        );
+        let mut screen = Screen {
+            driver: DriverId::from_u128(1),
+            marker: String::new(),
+            parser: vt100::Parser::new(40, 100, 0),
+            chrome,
+            state: ScreenState::Following,
+        };
+        for line in std::fs::read_to_string(path).expect("a recording").lines() {
+            let chunk: Chunk = serde_json::from_str(line).expect("a chunk");
+            match chunk.what {
+                ChunkKind::Resize { cols, rows } => screen.parser.set_size(rows, cols),
+                ChunkKind::Output { bytes } => screen.parser.process(&bytes.0),
+            }
+        }
+        screen
+    }
+
+    #[test]
+    fn a_programs_input_box_is_not_shown_and_its_rows_are_asked_for_on_top_of_the_page() {
+        for (program, chrome, hint) in [
+            ("claude", Chrome::ClaudeCode, "paste again to expand"),
+            ("codex", Chrome::Codex, "for shortcuts"),
+        ] {
+            let screen = recorded(program, Some(chrome));
+            let whole = screen.screen_rows();
+            assert_eq!(whole.len(), 20, "{program}");
+            assert!(whole.iter().any(|r| r.contains(hint)), "{program}");
+            let rows = screen.rows();
+            assert_eq!(rows, whole[..15], "{program}");
+            assert!(!rows.iter().any(|r| r.contains(hint)), "{program}");
+            assert_eq!(screen.rows_for(30), 35, "{program}");
+
+            // Without a known layout, the whole screen shows and the page's size is asked.
+            let unknown = recorded(program, None);
+            assert_eq!(unknown.rows(), whole, "{program}");
+            assert_eq!(unknown.rows_for(30), 30, "{program}");
+        }
     }
 }

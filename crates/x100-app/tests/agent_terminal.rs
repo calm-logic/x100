@@ -19,8 +19,9 @@ use x100_app::team::AgentOutput;
 use x100_app::term::{FONT, SETTLE, Size, screen_text};
 use x100_client::{Client, Options};
 use x100_core::driver::{Purpose, View};
-use x100_core::event::ProjectEvent;
+use x100_core::event::{DaemonEvent, ProjectEvent};
 use x100_core::fold::{DaemonState, ProjectState};
+use x100_core::harness::HarnessKind;
 use x100_core::id::{AgentId, DriverId};
 use x100_core::terminal::{Chunk, ChunkKind, TermPos};
 use x100_core::testing::{FERNLEAF, START, daemon_log, fernleaf};
@@ -42,6 +43,8 @@ struct World {
     drivers: [DriverId; 2],
     /// An agent whose driver is still live, and that driver.
     live: (AgentId, DriverId),
+    /// What the terminals of driver 1 and the live driver hold.
+    recording: Vec<Chunk>,
 }
 
 fn bounds(vcx: &mut VisualTestContext, selector: &'static str) -> Option<Bounds<Pixels>> {
@@ -87,6 +90,7 @@ fn world() -> World {
         research: f.research,
         drivers: [had[0], had[1]],
         live,
+        recording: chunks(),
     }
 }
 
@@ -272,7 +276,7 @@ async fn serve(listener: UnixListener, w: Arc<World>, asked: Asked, more: More) 
                 }
                 Call::SubscribeTerminal(s) if s.driver == w.drivers[0] || s.driver == w.live.1 => {
                     send(ok(id, serde_json::json!({"subscription": 7})));
-                    for (i, chunk) in chunks().into_iter().enumerate() {
+                    for (i, chunk) in w.recording.iter().cloned().enumerate() {
                         send(
                             Message::Notice(Notice::TerminalChunk(TerminalNotice {
                                 subscription: SubscriptionId(7),
@@ -553,4 +557,107 @@ fn a_live_drivers_terminal_is_asked_to_take_the_panes_size_once_and_again_when_i
     std::thread::sleep(Duration::from_millis(20));
     assert_eq!(asked.resized().len(), 2);
     drop(rt);
+}
+
+/// The live driver's harness made `kind`, and its terminal a real program's as the daemon
+/// recorded it: Claude Code 2.1.325 or Codex 0.167.1 on the fake provider, ending at 70x20 with
+/// the program's box at its bottom.
+fn live_on(kind: &HarnessKind, program: &str) -> World {
+    let mut w = world();
+    let harness = w.snapshot.projects[&FERNLEAF]
+        .driver(w.live.1)
+        .unwrap()
+        .driver
+        .harness;
+    let mut log = daemon_log(START);
+    for e in &mut log {
+        if let DaemonEvent::HarnessAdded(h) = &mut e.event
+            && h.id == harness
+        {
+            h.kind = kind.clone();
+        }
+    }
+    w.snapshot.daemon = DaemonState::fold(&log).expect("the daemon's log folds");
+    let path = format!(
+        "{}/../x100-client/tests/data/screens/{program}-ended-70x20.jsonl",
+        env!("CARGO_MANIFEST_DIR")
+    );
+    w.recording = std::fs::read_to_string(path)
+        .expect("a recorded terminal")
+        .lines()
+        .map(|l| serde_json::from_str(l).expect("a chunk"))
+        .collect();
+    w
+}
+
+#[test]
+fn a_terminal_drivers_pane_leaves_out_its_programs_input_box() {
+    let unknown = HarnessKind::Custom {
+        name: "my-harness".into(),
+    };
+    for (kind, program, hint, hidden) in [
+        (
+            HarnessKind::ClaudeCodeTerminal,
+            "claude",
+            "paste again to expand",
+            5,
+        ),
+        (HarnessKind::CodexTerminal, "codex", "for shortcuts", 5),
+        // A harness whose layout is not known keeps its whole screen.
+        (unknown, "claude", "paste again to expand", 0),
+    ] {
+        let mut cx = TestAppContext::single();
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        let w = Arc::new(live_on(&kind, program));
+        let asked = Asked::default();
+        let more: More = Arc::new(Mutex::new(None));
+        let dir = tempfile::tempdir().unwrap();
+        let client = connect(&rt, &dir, &w, &asked, more);
+        let (agent, driver) = w.live;
+        let (output, vcx) = cx.add_window_view(move |_, cx| {
+            let session = cx.new(|cx| Session::new(client, cx));
+            AgentOutput::new(session, FERNLEAF, agent, cx)
+        });
+        let vcx = vcx.clone();
+        vcx.simulate_resize(gpui::size(gpui::px(900.), gpui::px(700.)));
+        let until = Instant::now() + WAIT;
+        let shown = loop {
+            vcx.run_until_parked();
+            std::thread::sleep(Duration::from_millis(5));
+            let shown = vcx.read(|cx| output.read(cx).shown(cx));
+            if shown.len() == 1 && shown[0].screen.iter().any(|r| r.contains(hint)) {
+                break shown.into_iter().next().unwrap();
+            }
+            assert!(Instant::now() < until, "{kind:?}: {shown:#?}");
+        };
+        assert_eq!(shown.screen.len(), 20, "{kind:?}");
+        assert_eq!(
+            shown.painted,
+            shown.screen[..20 - hidden],
+            "{kind:?}: the pane draws the screen down to the program's box"
+        );
+        let painted_hint = shown.painted.iter().any(|r| r.contains(hint));
+        assert_eq!(painted_hint, hidden == 0, "{kind:?}");
+
+        // The program is asked to draw its box's rows on top of what the pane holds.
+        let view = vcx.read(|cx| output.read(cx).terminals()[0].clone());
+        let until = Instant::now() + WAIT;
+        let resized = loop {
+            vcx.executor().advance_clock(SETTLE);
+            vcx.run_until_parked();
+            std::thread::sleep(Duration::from_millis(5));
+            if let Some(r) = asked.resized().first().copied() {
+                break r;
+            }
+            assert!(Instant::now() < until, "{kind:?}: never asked");
+        };
+        let pane = vcx.read(|cx| view.read(cx).pane()).unwrap();
+        assert_eq!(resized, (driver, pane.cols, pane.rows), "{kind:?}");
+        assert_eq!(
+            vcx.read(|cx| view.read(cx).chrome_rows()),
+            hidden,
+            "{kind:?}"
+        );
+        drop(rt);
+    }
 }

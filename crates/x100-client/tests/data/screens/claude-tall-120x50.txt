@@ -1,0 +1,51 @@
+120x50
+
+ ▐▛███▛█   Claude Code v2.1.325
+▝▜██████▀  Haiku 5.5 with low effort · Claude Max
+ ▝▝   ▝▝   /…/worktrees/hide-chrome/target/tmp/.tmp7CEgxj/data/projects/prj_01M7EE8RA9XVQB47K405TWEJN6/scratch
+
+
+❯ A message from the builder.
+  Message: msg_01M7EE8RATEBCTPTZZCHZDEQ5C
+  From: builder
+  hi
+
+  Called x100, ran 1 shell command
+
+● Said hello.
+
+✻ Brewed for 8s · done 7:48 PM
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+❯
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+  ⏵⏵ bypass permissions on (shift+tab to cycle)

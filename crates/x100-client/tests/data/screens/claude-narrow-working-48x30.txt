@@ -1,0 +1,31 @@
+48x30
+  From: builder
+  Anything else?
+
+  Ran 1 shell command
+
+● Nothing else for now. A longer closing line of
+  text, so that it wraps in a narrow pane and
+  shows how the program lays out its answer.
+
+✻ Churned for 8s · done 7:48 PM
+
+❯ A message from the builder.
+  Message: msg_01M7EE9JJD1QHJ8M00K9AVPP5N
+  From: builder
+  Anything else?
+
+  Waiting a while · 3s
+  ⎿  $ sleep 8; echo waited (3s)
+     (ctrl+b to run in background)
+
+✻ Befuddling… (3s · ↓ 16 tokens)
+  ⎿  Tip: Use Plan Mode to prepare for a complex
+     request before making changes. Press
+     shift+tab twice to enable.
+
+────────────────────────────────────────────────
+❯
+────────────────────────────────────────────────
+
+  paste again to expand

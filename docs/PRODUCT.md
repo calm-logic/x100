@@ -137,7 +137,10 @@ Each item is tagged:
 - **v1** Clicking an agent opens it. The view shows that agent, a trail back to the chief, and either the agents
   it runs or, if it has none, what it is working in right now.
 - **v1** What it is working in is the live output of the agent's driver: its terminal and tool output. It fills
-  the view at a readable size, with the agent's head and name small in the top-left corner. When the agent
+  the view at a readable size, with the agent's head and name small in the top-left corner. A terminal driver's
+  screen leaves out the program's own input box and the hint lines under it, such as "bypass permissions on
+  (shift+tab to cycle)", since nobody types there: the daemon starts every turn. A "working" line above the box
+  stays, and a program whose box is not recognised shows its whole screen. (The owner's decision of 2026-11-14.) When the agent
   changes driver, the output carries on in the same view, marked where each driver took over. Only the current
   driver's session is shown whole: each earlier driver is folded to its marker line, and a click opens its session
   and folds it again. Under the output, the agent's memories, skills and trials are folded to a row each, with a

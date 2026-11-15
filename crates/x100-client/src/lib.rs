@@ -17,6 +17,8 @@ mod platform;
 mod stream;
 mod transport;
 
+/// Which rows of a terminal driver's screen are its program's own input box and hints.
+pub mod chrome;
 /// An agent's transcript as log text, and the words for its drivers.
 pub mod loglines;
 pub mod output_log;

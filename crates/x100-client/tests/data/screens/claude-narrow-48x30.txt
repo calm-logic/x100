@@ -1,0 +1,31 @@
+48x30
+  Message: msg_01M7EE95QP97MJNNRMGHCK85P0
+  From: builder
+  Anything else?
+
+  Ran 1 shell command
+
+● Nothing else for now. A longer closing line of
+  text, so that it wraps in a narrow pane and
+  shows how the program lays out its answer.
+
+✻ Churned for 8s · done 7:48 PM
+
+❯ A message from the builder.
+  Message: msg_01M7EE9JJD1QHJ8M00K9AVPP5N
+  From: builder
+  Anything else?
+
+  Ran 1 shell command
+
+● Nothing else for now. A longer closing line of
+  text, so that it wraps in a narrow pane and
+  shows how the program lays out its answer.
+
+✻ Crunched for 8s · done 7:49 PM
+
+────────────────────────────────────────────────
+❯
+────────────────────────────────────────────────
+
+  ⏵⏵ bypass permissions on (shift+tab to
