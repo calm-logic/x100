@@ -10,8 +10,9 @@ for the session that orchestrates it. The full running log, run by run, is in `g
 - **Proven on real models:** the end-to-end run passed on 2026-11-13, on Codex. A builder's brief became a todo
   app on the project's main branch, and a follow-up edit was deployed through Homebox. The chief worked alone, so no
   team has run on a real model. See [The owner's goal](#the-owners-goal-of-2026-11-12-met).
-- **Latest whole-workspace runs recorded:** after the harness's input box was hidden, the orchestrator's run on
-  2026-11-14 with browser and sandbox tests forced on: 743 passed, 0 failed, 15 ignored, clippy and fmt clean.
+- **Latest whole-workspace runs recorded:** after older reports were made readable again and the app was fixed
+  to build on Windows, the orchestrator's run on 2026-11-14 with browser and sandbox tests forced on: 744 passed, 0
+  failed, 15 ignored, clippy and fmt clean. After the harness's input box was hidden, the same way: 743 passed.
   After evidence for finished work, the same way: 735 passed, 0 failed, 15 ignored (the real-provider and
   real-login tests), clippy and fmt clean. Earlier the same day, each with 0 failed: 716 after the app's "Raise a
   task" button went (two tests went with it), 718 after the chief and leads were made to delegate, 715 after the
@@ -357,6 +358,14 @@ In the order they were accepted.
     which is not installed here, so `x100-app` could not be checked for that target. Nothing has been built,
     linked or run on Windows: there is no Rust toolchain on this machine's Windows side. The CI job
     `windows-clients` has not run, since nothing is pushed. macOS is not verified either.
+  - **Built and started on Windows, 2026-11-14,** after the owner had Rust 1.99.1, MSVC 14.44 and the Windows SDK
+    10.0.22621 installed. The orchestrator built `x100-client`, `x100-tui` and, after one fix (an Xlib window id
+    is 32 bits there), `x100-app` natively, as debug builds from a clone of `main`. It started `x100-app.exe`
+    against a daemon the relay started in WSL on an empty data directory: the process stayed up with a window
+    titled "x100" and the daemon ran as the builder's user. It did not look at the window. Seen: `wsl.exe` runs
+    as root on this machine, so the relay refused until `X100_WSL_USER` named the user (`/etc/wsl.conf` now has
+    the user as default, from the next WSL start); the app's font, Lato, is not on Windows, so GPUI falls back.
+    Not done: a project opened or a message sent from Windows, a release build, the terminal interface run.
 - **The Preview tab shows the page inside the panel, 2026-11-14.** The owner's request of that day: "preview:
   live browser view, clickable!". Spike S2 (`spikes/preview/REPORT.md`, a subagent's run that the orchestrator
   has not repeated) found that a WebKitGTK window reparented into the app's X11 window works under WSLg, at about
@@ -718,6 +727,12 @@ One line each, kept because each changed something.
   windows?", given to the orchestrator. Both interfaces leave out Claude Code's and Codex's box and the hints
   under it, live or ended; a harness or layout that is not known shows its whole screen. There is no setting.
   This changed PRODUCT's Team section and ARCHITECTURE's Interface section.
+- **2026-11-14. A project's stored log stays readable by later builds.** "go with the recommendation", given to
+  the orchestrator, after it found that the evidence change had left a real project's log unreadable: a report
+  stored before that day has no `shown`, and the fold failed at row 600 of 712. `shown` now defaults to nothing
+  shown. The orchestrator replayed a copy of that log with the fix through `ProjectStore::open`, and it folded.
+  A test that replays saved logs from earlier builds is not built yet. This changed AGENTS.md's first rule and
+  ARCHITECTURE's Store section.
 - **2026-11-14. Windows is a target.** The desktop app and the terminal interface run as native Windows
   programs and reach a daemon inside WSL2 through `x100d relay`. Given to a subagent directly: "I do want an agent
   to work on Windows regardless. we should support Windows, Linux, and Mac eventually, using as much shared code

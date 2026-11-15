@@ -63,7 +63,9 @@ fn embedder(window: &Window, cx: &App) -> Result<(PathBuf, u64), &'static str> {
 fn x11_window(window: &Window) -> Option<u64> {
     match HasWindowHandle::window_handle(window).ok()?.as_raw() {
         RawWindowHandle::Xcb(h) => Some(h.window.get().into()),
-        RawWindowHandle::Xlib(h) => Some(h.window),
+        // Xlib's window id is a C `unsigned long`, which is 32 bits where the target is Windows.
+        #[allow(clippy::useless_conversion)]
+        RawWindowHandle::Xlib(h) => Some(h.window.into()),
         _ => None,
     }
 }
