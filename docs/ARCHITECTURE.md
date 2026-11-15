@@ -1041,6 +1041,13 @@ work twice with two teams.
 
 ## Store
 
+**decided (owner, 2026-11-14)** A project's stored log stays readable. The log is the ground truth of real
+projects and outlives the build that wrote it, so every later build must fold what an earlier one stored. A
+field added to a stored event has a default that means what its absence meant, an event kind or a field is not
+removed or given a new meaning, and a test replays saved logs from earlier builds. This is the one exception to
+"nothing is kept for compatibility". It came from the evidence work, which added a required field to a report
+and left a real project's log unreadable until the field was given a default.
+
 **proposed** SQLite per project for the event log and the agents' transcripts, under the project's id in the
 daemon's data directory. Attachments and generated files go in a content-addressed directory beside it.
 

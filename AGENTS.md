@@ -43,7 +43,9 @@ a real model provider are marked `#[ignore]`: they spend money, so run them only
 ## Rules
 
 - Nothing is kept for compatibility. When a design changes, change the code and the document together and
-  delete the old form.
+  delete the old form. The one exception is what a project has stored: an event log written by an earlier build
+  must still be read by every later one, so a new field of a stored event has a default, and a test replays
+  saved logs.
 - Report what you observed. If a check was not run, or could not run on your machine, say so.
 - Never claim a platform you did not check. Without a Mac, say "not verified on macOS"; hosted CI shows only
   what its jobs run.

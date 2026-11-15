@@ -54,7 +54,9 @@ pub struct Progress {
 pub struct Report {
     pub outcome: Outcome,
     pub summary: String,
-    /// The recordings of the work, or why a page it changed has none.
+    /// The recordings of the work, or why a page it changed has none. A report stored before
+    /// recordings existed says nothing of them, and reads as having none.
+    #[serde(default)]
     pub shown: Shown,
 }
 

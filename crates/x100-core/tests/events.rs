@@ -676,3 +676,13 @@ fn every_project_event_round_trips() {
 fn every_daemon_event_round_trips() {
     round_trip(&daemon_events(), daemon_variant, 15);
 }
+
+/// A project's log outlives the build that wrote it: a report recorded before recordings existed
+/// has no `shown`, and must still fold.
+#[test]
+fn a_report_stored_without_recordings_still_reads() {
+    let stored = r#"{"outcome":"completed","summary":"Built the page."}"#;
+    let report: x100_core::task::Report = serde_json::from_str(stored).expect("an older report");
+    assert_eq!(report.shown, x100_core::evidence::Shown::Nothing);
+    assert_eq!(report.summary, "Built the page.");
+}

@@ -92,10 +92,11 @@ impl Step {
 }
 
 /// What a report says about the recordings of its work, as the daemon found them.
-#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Shown {
     /// No recording, and the work changed no pages, so none was needed.
+    #[default]
     Nothing,
     /// Recordings of the work, by the reporter or the agents under it, since the task opened.
     Recorded(Vec<FileId>),
