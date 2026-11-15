@@ -45,7 +45,11 @@ pub(super) fn form(at: &At, leads: &[LeadSpec]) -> Result<Plan, Refusal> {
         );
     }
     if leads.is_empty() {
-        return Err("a team needs at least one lead; the chief may also work alone".into());
+        return Err(
+            "a team needs at least one lead; for a small project, start workers with `delegate` \
+             instead"
+                .into(),
+        );
     }
     let mut roles = BTreeSet::new();
     for lead in leads {

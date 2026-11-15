@@ -95,13 +95,30 @@ steps = [
   {{ call = {{ set_up_project = {{ name = "Held", intent = "Hold on.", brief = "Hold the line." }} }} }},
 ]
 
+# The chief hands the greeting to a worker, under the same title, and reports once it accepts it.
+[[turn]]
+when = {{ start_pack_contains = "ROLE: Greeter\n", input_contains = "A task for you: Write the greeting" }}
+repeat = true
+steps = [
+  {{ write = "greeting.txt", content = "hello" }},
+  {{ call = {{ report = {{ task = "{{{{input:Task}}}}", outcome = "completed", summary = "Greeting written." }} }} }},
+]
+
 [[turn]]
 when = {{ input_contains = "A task for you: BRIEF" }}
 repeat = true
 steps = [
-  {{ write = "greeting.txt", content = "hello" }},
+  {{ call = {{ delegate = {{ to = {{ new_worker = {{ role = "Greeter", charter = "Writes greetings." }} }}, task = {{ new = {{ title = "Write the greeting", ask = "greeting.txt, saying hello.", attachments = [] }} }}, effort = "low" }} }}, save = "greet" }},
   {{ usage = {{ input = 100, output = 20, cost_micros = 1234 }} }},
-  {{ call = {{ report = {{ task = "{{{{input:Task}}}}", outcome = "completed", summary = "Wrote the greeting." }} }} }},
+  {{ call = {{ wait = {{ on = {{ report = "{{{{greet.task}}}}" }}, task = "{{{{input:Task}}}}", progress = {{ note = "The greeting is with a worker.", done = 20 }} }} }} }},
+]
+
+[[turn]]
+when = {{ input_contains = "Greeting written." }}
+repeat = true
+steps = [
+  {{ call = {{ review = {{ task = "{{{{input:Report on}}}}", verdict = "accept" }} }} }},
+  {{ call = {{ report = {{ task = "{{{{input:Current task}}}}", outcome = "completed", summary = "Wrote the greeting." }} }} }},
 ]
 
 # A job far beyond the fake clock, which never moves here: the CEO waits on its task for good.
@@ -321,13 +338,22 @@ fn trial_before_commit_and_reflect_now_reach_the_daemon_and_the_trials_show_on_t
         .expect("the reflection is done and its trials have ended");
     idle(&o.run, &o.client, o.project, o.ceo);
 
-    // The CEO has no agents under it, so its page is the Team tab's first.
+    // The chief's page: its head, over the worker it handed the greeting to, and then its
+    // output, which an agent with agents under it shows when asked.
     click(&mut o.vcx, "tab-Team");
+    pump_until(&mut o.vcx, "the chief's head is drawn", |vcx| {
+        bounds(vcx, "head").is_some()
+    });
+    click(&mut o.vcx, "head");
+    pump_until(&mut o.vcx, "the chief's page offers its output", |vcx| {
+        bounds(vcx, "shown-Output").is_some()
+    });
+    click(&mut o.vcx, "shown-Output");
     let team = o.vcx.read(|cx| o.main().read(cx).team().clone());
     let reflection: Entity<Reflection> = o
         .vcx
         .read(|cx| team.read(cx).reflection())
-        .expect("the CEO's page");
+        .expect("the chief's page");
     let mut trials: Vec<TrialCard> = Vec::new();
     pump_until(&mut o.vcx, "the CEO's page lists both trials", |vcx| {
         trials = vcx.read(|cx| reflection.read(cx).listed(cx).trials);

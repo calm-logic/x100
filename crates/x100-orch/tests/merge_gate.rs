@@ -23,11 +23,28 @@ cache_lifetime_secs = 604800
 efforts = ["low", "medium", "high", "max"]
 price = { input = 1.0, output = 5.0 }
 
+# The chief has a worker write the site, accepts it, and reports.
+[[turn]]
+when = { input_contains = "A task for you: Write the site" }
+repeat = true
+steps = [
+  { write = "site.html", content = "<p>Fernleaf</p>" },
+  { call = { report = { task = "{{input:Task}}", outcome = "completed", summary = "Site written." } } },
+]
+
 [[turn]]
 when = { input_contains = "Ship it" }
 repeat = true
 steps = [
-  { write = "site.html", content = "<p>Fernleaf</p>" },
+  { call = { delegate = { to = { new_worker = { role = "Site", charter = "Writes the site." } }, task = { new = { title = "Write the site", ask = "One page.", attachments = [] } }, effort = "low" } }, save = "site" },
+  { call = { wait = { on = { report = "{{site.task}}" }, task = "{{input:Current task}}", progress = { note = "The site is delegated.", done = 10 } } } },
+]
+
+[[turn]]
+when = { input_contains = "Site written." }
+repeat = true
+steps = [
+  { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
   { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "Shipped." } } },
 ]
 

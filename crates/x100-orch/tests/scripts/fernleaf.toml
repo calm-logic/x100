@@ -1,7 +1,8 @@
 # Fernleaf, modelled on the demo: the builder's first message to a new project, which the CEO sets
-# up from it, a BRD, three leads, workers under two of them and a
+# up from it, a BRD, three leads, workers under each of them and a
 # worker with a worker of its own, a lead asking another lead, a question to the builder, a worker
-# waiting on a job of its own, a daily job delegating smoke tests, and the final report.
+# waiting on a job of its own, a daily job delegating smoke tests, and the final report. Only
+# workers write files: the chief and the leads hand the work out.
 #
 # Every agent plays this one script; a turn is picked by the role in its start pack and by what its
 # input says. Ids come from labelled lines, as a model would read them: `{{pack:Your id}}` and
@@ -188,12 +189,29 @@ steps = [
   { usage = { input = 2000, output = 400, cost_micros = 20000 } },
 ]
 
+# Marketing, a lead, writes nothing itself: a copywriter drafts the copy, and Marketing accepts it.
 [[turn]]
 when = { start_pack_contains = "ROLE: Marketing\n", input_contains = "Write the launch copy" }
 steps = [
+  { call = { delegate = { to = { new_worker = { role = "Copywriter", charter = "Writes the launch copy." } }, task = { new = { title = "Draft the launch copy", ask = "Two warm lines.", attachments = [] } }, effort = "low" } }, save = "draft" },
+  { call = { wait = { on = { report = "{{draft.task}}" }, task = "{{input:Current task}}", progress = { note = "The copy is with the copywriter.", done = 20 } } } },
+  { usage = { input = 500, output = 150, cost_micros = 1500 } },
+]
+
+[[turn]]
+when = { start_pack_contains = "ROLE: Copywriter\n", input_contains = "Draft the launch copy" }
+steps = [
   { write = "copy/launch.md", content = "Grow something.\n" },
-  { call = { report = { task = "{{input:Task}}", outcome = "completed", summary = "Launch copy written." } } },
+  { call = { report = { task = "{{input:Task}}", outcome = "completed", summary = "Two lines drafted." } } },
   { usage = { input = 600, output = 300, cost_micros = 2000 } },
+]
+
+[[turn]]
+when = { start_pack_contains = "ROLE: Marketing\n", input_contains = "Two lines drafted." }
+steps = [
+  { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
+  { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "Launch copy written." } } },
+  { usage = { input = 400, output = 100, cost_micros = 1000 } },
 ]
 
 [[turn]]

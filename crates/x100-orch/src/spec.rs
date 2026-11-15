@@ -27,11 +27,17 @@ use crate::sandbox::Placed;
 pub(crate) const PERMISSIONS: Permissions = Permissions::AllowAll;
 
 /// What a model is told about where it works, before it plans work it could not carry out. A
-/// driver started before the project has code works in a scratch directory, and is told so.
-pub(crate) fn workspace(scratch: bool, contained: bool) -> String {
+/// driver started before the project has code works in a scratch directory, and is told so. One
+/// that `hands_out` its work, the chief's or a lead's, is told its copy is for checking work.
+pub(crate) fn workspace(scratch: bool, hands_out: bool, contained: bool) -> String {
     let place = if scratch {
         "Your working directory is a scratch directory: the project is not set up yet and has no \
          code. Nothing you write there is kept, so do not start work in it."
+    } else if hands_out {
+        "Your working directory is your own copy of the project, on a git branch of its own, for \
+         checking the work your workers send up: read it, run its tests, start it. Do not change \
+         its files. Work reaches your branch only when you accept a report, and while the copy \
+         holds changes of your own, x100 refuses your `report` and your accepts."
     } else {
         "Your working directory is your own copy of the project, on a git branch of its own. \
          Change files only there; they are committed when you report."

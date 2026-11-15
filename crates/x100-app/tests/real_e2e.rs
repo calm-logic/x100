@@ -1,8 +1,8 @@
 //! The owner's goal end to end: the desktop app, with no display, against a real `x100d` child
 //! process on the real clock with a new project's default settings. With no project, it says "hi"
-//! from the box the window opens on, which creates the project, then sends a small brief, which
-//! the CEO sets the project up from. It waits for the CEO's final report and checks what a
-//! builder would.
+//! from the box the window opens on, which creates the project, then sends a small brief, a todo
+//! app with an API, which the chief sets the project up from. The chief hands the work to workers.
+//! It waits for the chief's final report and checks what a builder would.
 //!
 //! On the builder's own logins, the work runs on the cheapest terminal models of their local
 //! Claude Code and Codex. That spends their subscription, so it is ignored by default and runs
@@ -41,15 +41,19 @@ use x100_app::team::{Shown, TeamView};
 use x100_client::{Client, Options};
 use x100_core::agent::AgentState;
 use x100_core::driver::{DriverState, EndReason, RetireReason};
-use x100_core::id::{AgentId, ProjectId, TaskId};
+use x100_core::id::{ProjectId, TaskId};
 use x100_core::message::Route;
 use x100_core::spec::SpecKind;
 use x100_core::task::{Outcome, TaskState};
 use x100_drivers::testing::{FakeProvider, Reply};
 
-const BRIEF: &str = "Create a todo app as a proof of concept: one index.html with inline CSS and \
-                     JavaScript, no build step and no dependencies. I can add a todo, tick it \
-                     done, and delete it, and the list survives a reload.";
+const BRIEF: &str = "Create a todo app as a proof of concept, with a small backend API that \
+                     stores the todos and a UI that uses it. The API is server.js, run with \
+                     node server.js on Node's built-in modules only: it listens on the port in \
+                     PORT (3000 if unset), serves index.html, and keeps the todos in todos.json, \
+                     which .gitignore leaves out. The UI is index.html with inline CSS and \
+                     JavaScript and no build step. I can add a todo, tick it done, and delete \
+                     it, and the list survives a reload.";
 
 struct Daemon(Option<Child>);
 
@@ -171,9 +175,11 @@ impl Models {
         provider.reply(Reply::Text("A todo app: setting it up now.".into()));
     }
 
-    /// What the fake model does with the brief, as a model told what the start pack says would:
-    /// answer first, write the BRD, build the page, keep its note, report, and reply.
-    fn script(&self, task: TaskId, worktree: &Path) {
+    /// What the fake models do with the brief, as models told what the start pack says would. The
+    /// chief answers first, writes the BRD, and hands the UI and then the API to a worker each,
+    /// accepting each report, then reports. Each worker writes its part with a shell command and
+    /// reports. Ids are read from each request as a model would.
+    fn script(&self) {
         let Models::Fake { provider, .. } = self else {
             return;
         };
@@ -181,31 +187,95 @@ impl Models {
             name: format!("mcp__x100__{name}"),
             input,
         };
+        let delegate = |role: &str, title: &str, ask: &str| {
+            tool(
+                "delegate",
+                json!({
+                    "to": { "new_worker": { "role": role, "charter": format!("Writes the todo app's {role}.") } },
+                    "task": { "new": { "title": title, "ask": ask, "attachments": [] } },
+                    "effort": "low",
+                }),
+            )
+        };
+        let wait_on_it = |note: &str| {
+            tool(
+                "wait",
+                json!({
+                    "on": { "report": "{{last:\"task\":\"}}" },
+                    "task": "{{last:Current task: }}",
+                    "progress": { "note": note, "done": 30 },
+                }),
+            )
+        };
+        let accept = || {
+            tool(
+                "review",
+                json!({ "task": "{{last:Report on: }}", "verdict": "accept" }),
+            )
+        };
         for reply in [
             tool(
                 "message",
-                json!({ "to": "builder", "body": "A one-page todo app. Building it now.", "attachments": [] }),
+                json!({ "to": "builder", "body": "A todo app with an API. A worker each for the UI and the API.", "attachments": [] }),
             ),
             tool(
                 "write_spec",
-                json!({ "spec": "brd", "status": "draft", "body": "# Todo\n\nAdd, tick and delete todos; they survive a reload.\n" }),
+                json!({ "spec": "brd", "status": "draft", "body": "# Todo\n\nAdd, tick and delete todos, kept by an API; they survive a reload.\n" }),
             ),
-            Reply::Tool {
-                name: "Write".into(),
-                input: json!({ "file_path": worktree.join("index.html"), "content": e2e::TODO_PAGE }),
-            },
-            tool(
-                "update_task",
-                json!({ "task": task, "progress": { "note": "index.html written.", "done": 90 } }),
+            delegate(
+                "UI",
+                "Write the UI",
+                "index.html, which keeps the todos through /api/todos.",
             ),
+            wait_on_it("The UI is with its worker."),
+            Reply::Text("Waiting on the UI.".into()),
+            accept(),
+            delegate(
+                "API",
+                "Write the API",
+                "server.js, serving index.html and /api/todos.",
+            ),
+            wait_on_it("The UI is in; the API is with its worker."),
+            Reply::Text("Waiting on the API.".into()),
+            accept(),
             tool(
                 "report",
-                json!({ "task": task, "outcome": "completed", "summary": "index.html is a todo app." }),
+                json!({ "task": "{{last:Current task: }}", "outcome": "completed", "summary": "The todo app is built: index.html and its API, server.js." }),
             ),
-            Reply::Text("Done: index.html is on main. Open it in a browser.".into()),
+            Reply::Text("Done: the todo app is on main. Run node server.js.".into()),
         ] {
             provider.reply(reply);
         }
+        let work = |role: &str, files: &[(&str, &str)], summary: &str| {
+            let command: String = files
+                .iter()
+                .map(|(name, body)| format!("cat > {name} <<'X100_EOF'\n{body}X100_EOF\n"))
+                .collect();
+            let marker = format!("ROLE: {role}\n");
+            for reply in [
+                Reply::Tool {
+                    name: "Bash".into(),
+                    input: json!({ "command": command, "description": "Write the files" }),
+                },
+                tool(
+                    "report",
+                    json!({ "task": "{{last:Task: }}", "outcome": "completed", "summary": summary }),
+                ),
+                Reply::Text("Reported.".into()),
+            ] {
+                provider.reply_for(&marker, reply);
+            }
+        };
+        work(
+            "UI",
+            &[("index.html", e2e::TODO_UI)],
+            "index.html is the UI.",
+        );
+        work(
+            "API",
+            &[("server.js", e2e::TODO_API), (".gitignore", "todos.json\n")],
+            "server.js is the API.",
+        );
     }
 }
 
@@ -332,7 +402,7 @@ fn build_from_the_brief(rt: &tokio::runtime::Runtime, models: Models) {
             Some((task, pr.ceo, pr.code_dir.clone()?))
         },
     );
-    models.script(task, &worktree(&project_dir, ceo));
+    models.script();
     common::pump_until(&mut vcx, "the main panel opens", |vcx| {
         bounds(vcx, "tab-Team").is_some()
     });
@@ -364,13 +434,23 @@ fn build_from_the_brief(rt: &tokio::runtime::Runtime, models: Models) {
     assert_eq!(report.outcome, Outcome::Completed);
     let html = git(&project_dir, &["show", "main:index.html"]).expect("index.html is on main");
     let lower = html.to_lowercase();
-    for part in ["<input", "localstorage"] {
+    for part in ["<input", "fetch("] {
         assert!(lower.contains(part), "index.html has no {part}");
     }
     assert!(
         lower.contains("<ul") || lower.contains("<ol") || lower.contains("<li"),
         "index.html has no list"
     );
+    let api = git(&project_dir, &["show", "main:server.js"]).expect("server.js is on main");
+    assert!(api.contains("todos.json"), "server.js keeps no todos.json");
+    // The chief handed the work out, and only its agents' work is on main.
+    let handed = p.children(ceo);
+    assert!(!handed.is_empty(), "the chief started no workers or leads");
+    let names: Vec<_> = handed
+        .iter()
+        .map(|a| p.agent(*a).unwrap().role.clone())
+        .collect();
+    eprintln!("The chief started: {}", names.join(", "));
     let seen_on = seen
         .ceo_working_on
         .expect("the Team tab never showed the CEO working on a driver");
@@ -392,7 +472,7 @@ fn build_from_the_brief(rt: &tokio::runtime::Runtime, models: Models) {
     });
     let log_view = open_tab::<LogView>(&mut vcx, window, project, Tab::Log);
     log_has(&mut vcx, &log_view, &["Chose ", "Reported on "]);
-    match browser_check(&html, scratch.path()) {
+    match browser_check(&project_dir, scratch.path()) {
         Ok(said) => eprintln!("In headless Chromium: {said}"),
         Err(e2e::Browser::Missing(why)) => eprintln!("Not checked in a browser: {why}"),
         Err(e2e::Browser::Failed(why)) => panic!("in headless Chromium: {why}"),
@@ -427,13 +507,6 @@ fn say(vcx: &mut VisualTestContext, text: &str) {
     vcx.simulate_input(text);
     vcx.simulate_keystrokes("enter");
     pump(vcx);
-}
-
-fn worktree(project_dir: &Path, agent: AgentId) -> PathBuf {
-    project_dir
-        .join(".x100")
-        .join("worktrees")
-        .join(agent.to_string())
 }
 
 /// Pumps the window until the brief's task is done and nothing more is running, keeping what the

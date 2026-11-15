@@ -41,16 +41,31 @@ when = { input_contains = "LINK" }
 repeat = true
 steps = [{ call = { link_project = { homebox_project = "{{input:Homebox}}" } } }]
 
-# A change and its deploy, asked together as the project's brief: the deploy is tried before the
-# report, as a model might, and again after it.
+# A change and its deploy, asked together as the project's brief. The chief has a worker make the
+# change and accepts it; the deploy is tried before the report, as a model might, and again after
+# it.
 [[turn]]
 when = { start_pack_contains = "PROJECT: not set up yet", input_contains = "CHANGE AND DEPLOY" }
 steps = [{ call = { set_up_project = { name = "changed", intent = "A page.", brief = "CHANGE AND DEPLOY" } } }]
 
 [[turn]]
-when = { input_contains = "CHANGE AND DEPLOY" }
+when = { input_contains = "A task for you: Make the change" }
 steps = [
   { write = "index.html", content = "<h1>changed</h1>" },
+  { call = { report = { task = "{{input:Task}}", outcome = "completed", summary = "The page is changed." } } },
+]
+
+[[turn]]
+when = { input_contains = "CHANGE AND DEPLOY" }
+steps = [
+  { call = { delegate = { to = { new_worker = { role = "Page", charter = "Changes the page." } }, task = { new = { title = "Make the change", ask = "A new heading.", attachments = [] } }, effort = "low" } }, save = "change" },
+  { call = { wait = { on = { report = "{{change.task}}" }, task = "{{input:Current task}}", progress = { note = "The change is with a worker.", done = 20 } } } },
+]
+
+[[turn]]
+when = { input_contains = "The page is changed." }
+steps = [
+  { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
   { call = { deploy = {} } },
   { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "Changed." } } },
   { call = { deploy = {} } },

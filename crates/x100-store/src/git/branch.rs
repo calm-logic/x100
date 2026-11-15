@@ -70,6 +70,13 @@ impl Git {
         out(worktree, ["rev-parse", "HEAD"], &[]).map(|c| Some(CommitId(c)))
     }
 
+    /// Points the ref `name` at `commit`, making it if it is missing.
+    pub fn set_ref(&self, name: &str, commit: &CommitId) -> Result<()> {
+        name_ok(name)?;
+        name_ok(&commit.0)?;
+        run(&self.project, ["update-ref", name, &commit.0], &[]).map(drop)
+    }
+
     /// Merges branch `from` into whatever branch `into` (a worktree, or the project directory) has
     /// checked out. A merge needs a checked-out target, and x100 keeps every branch in one.
     pub fn merge(&self, into: &Path, from: &str) -> Result<MergeOutcome> {

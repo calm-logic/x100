@@ -184,6 +184,7 @@ carry the reason.
 ### Invariants worth proving
 
 - Every delegated task ends in a report to its delegator, even when the assignee's drivers fail.
+- Nothing the chief or a lead writes itself reaches the project's main branch.
 - A Held action never runs before it is Approved.
 - No turn starts once the budget that pays for it is reached, so spend passes a budget by at most the turns
   already running.
@@ -489,6 +490,40 @@ agent makes it act, and the agent that delegated it can wait for the result.
 **decided** Delegation goes down the tree: the builder to the chief, the chief to its leads, and a lead or a worker
 to its own workers, starting a new one when needed. A report goes back to whoever delegated the task (rule 8 in
 `PRODUCT.md`). Leads ask each other for help by message, not by delegation (rule 9).
+
+**decided (owner, 2026-11-14)** The chief and the leads always delegate the work. They plan, route, delegate
+and verify, and workers do the work. For a small project the chief splits the work among workers it starts
+itself, for example one for the interface and one for the API. For a large one it forms a team of leads, such
+as a CTO and a CMO, and they start workers of their own. The owner's word for these workers is "builders";
+x100 keeps "builder" for the person, so the documents and prompts say "workers".
+
+**decided (owner, 2026-11-14)** Git enforces it, and the prompts only explain it. The reason is what x100 can
+restrict for each harness. A terminal harness brings its own tools: Claude Code and Codex both write files
+through their edit tools and through any shell command, so a list of tools or a permission hook cannot stop
+a write. A read-only worktree in the sandbox would stop it, but then the chief could not run tests, a build
+or a dev server to check work. An overlay that throws writes away is not in the bubblewrap 0.6.1 that
+Ubuntu 22.04 ships under WSL, and the Docker backend would need one of its own. A rule kept in the sandbox
+would also be gone on a daemon with `run_without_sandbox` on. Git covers every harness and both sandbox
+backends:
+
+- Each chief and lead has a settled ref, `refs/x100/settled/<agent>`, which says where the daemon last left
+  its branch. The daemon sets it when it makes the worktree and moves it only with its own merges into that
+  branch. The sandbox mounts the project's git directory read-only except for the objects, the worktree's
+  own directory and the directory of the agents' branches, so the agent cannot move its settled ref.
+- The daemon never commits a chief's or a lead's worktree. Others take its work from the settled ref, never
+  from its branch: the merge into main or into its delegator's branch, and every worker that starts under it.
+- Whatever its worktree has that the settled ref does not, committed or not, is the agent's own change. While
+  it has any, `report` and an accepting `review` are refused with the files named and the git command that
+  undoes them, and its branch takes no refresh from its delegator.
+
+So nothing a chief or a lead writes itself reaches the project, and it can still read, run and start what
+it checks. The rule holds against an agent that writes files or commits them, not one that sets out to
+defeat it. The directory of the agents' branches is writable from every sandbox, so a chief could put a
+commit of its own on a worker's branch and then accept that worker's report. With `run_without_sandbox` on
+it could also move its own settled ref. What git does not enforce at all is that the chief splits the work
+well: whether it starts one worker or several, and leads or none, is up to its model, guided by its prompt.
+The chief's and leads' guides, the descriptions of `delegate`, `review` and `report`, and the start pack's line
+on the working directory say the same, so a model seldom meets a refusal.
 
 **proposed** `delegate` gives a task to one of the agent's children, or starts a new worker to take it. The
 assignee owns the task until it reports. The delegator then calls `review` to accept the report or send the task

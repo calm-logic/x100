@@ -16,7 +16,7 @@ use x100_core::time::Clock;
 use x100_core::tool::{AgentOutcome, Delegated, Delegatee};
 
 use super::{At, MergePlan, Plan, Refusal, who};
-use crate::branches::{Merged, Target};
+use crate::branches::{Merged, Target, own_changes_words};
 use crate::ctx::Events;
 use crate::gate;
 use crate::ids::new_id;
@@ -174,6 +174,9 @@ pub(super) fn review(at: &At, task: TaskId, verdict: &Verdict) -> Result<Plan, R
         TaskEvent::Reviewed(verdict.clone()),
     )];
     match verdict {
+        Verdict::Accept if !at.ctx.own_changes.is_empty() => {
+            Err(own_changes_words(me, at.ctx.own_changes))
+        }
         Verdict::Accept => Ok(Plan {
             commit: Vec::new(),
             events,
@@ -223,6 +226,9 @@ pub(super) fn report(
 ) -> Result<Plan, Refusal> {
     let me = at.id();
     let assignment = at.held_task(task)?;
+    if !at.ctx.own_changes.is_empty() {
+        return Err(own_changes_words(me, at.ctx.own_changes));
+    }
     let outcome = match outcome {
         AgentOutcome::Completed => Outcome::Completed,
         AgentOutcome::Failed { reason } => Outcome::Failed(TaskFailure::Assignee {

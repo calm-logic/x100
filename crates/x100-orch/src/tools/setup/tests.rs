@@ -98,6 +98,7 @@ fn call(
         file_stored: false,
         homebox: None,
         unmerged: false,
+        own_changes: &[],
     };
     plan(state, &ctx, c)
 }

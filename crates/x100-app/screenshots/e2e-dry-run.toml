@@ -1,8 +1,10 @@
-# The CEO of capture-e2e.sh's dry run, played by the fake harness: what a model told what the
-# start pack says would do with the run's three messages, at no cost. It greets "hi", sets the
-# project up from the brief, builds the todo page and reports it; then, on the follow-up, adds the
-# button, reports so the change is on main, and asks for the deploy; once the deploy's result
-# arrives it tells the builder the address.
+# capture-e2e.sh's dry run, played by the fake harness: what the chief and its workers, told what
+# their start packs say, would do with the run's three messages, at no cost. The chief greets
+# "hi" and sets the project up from the brief. It writes nothing itself: it hands the API to one
+# worker and then the UI, written against that API, to another, accepts each report, and reports
+# the brief. On the follow-up a third worker adds the button; the chief accepts it, reports so the
+# change is on main, and asks for the deploy. Once the deploy's result arrives it tells the
+# builder the address.
 
 [harness]
 name = "fake-e2e"
@@ -16,8 +18,8 @@ price = { input = 1.0, output = 5.0, cache_read = 0.1 }
 [[turn]]
 when = { start_pack_contains = "PROJECT: not set up yet", input_contains = "todo app" }
 steps = [
-  { call = { message = { to = "builder", body = "A todo app in one page. Setting it up now.", attachments = [], in_reply_to = "{{input:Message}}" } } },
-  { call = { set_up_project = { name = "Todo app", intent = "A todo list in one page.", brief = "Create a todo app as a proof of concept: one index.html with inline CSS and JavaScript, no build step and no dependencies. I can add a todo, tick it done, and delete it, and the list survives a reload." } } },
+  { call = { message = { to = "builder", body = "A todo app with an API. Setting it up now.", attachments = [], in_reply_to = "{{input:Message}}" } } },
+  { call = { set_up_project = { name = "Todo app", intent = "A todo list with a small API.", brief = "Create a todo app as a proof of concept, with a small backend API that stores the todos and a UI that uses it. The API is server.js, run with node server.js on Node's built-in modules only: it listens on the port in PORT (3000 if unset), serves index.html, and keeps the todos in todos.json, which .gitignore leaves out. The UI is index.html with inline CSS and JavaScript and no build step. I can add a todo, tick it done, and delete it, and the list survives a reload." } } },
   { usage = { input = 900, output = 120, cost_micros = 1200 } },
 ]
 
@@ -29,11 +31,74 @@ steps = [
   { usage = { input = 600, output = 40, cost_micros = 700 } },
 ]
 
+# The chief splits the brief: the API first, then the UI against it.
 [[turn]]
 when = { input_contains = "Create a todo app" }
 steps = [
-  { call = { message = { to = "builder", body = "A one-page todo app. Building it now.", attachments = [] } } },
-  { call = { write_spec = { spec = "brd", status = "draft", body = "# Todo\n\nAdd, tick and delete todos; they survive a reload.\n" } } },
+  { call = { message = { to = "builder", body = "A todo app with an API. One worker writes the API, then another the UI.", attachments = [] } } },
+  { call = { write_spec = { spec = "brd", status = "draft", body = "# Todo\n\nAdd, tick and delete todos, kept by a small API; they survive a reload.\n" } } },
+  { call = { delegate = { to = { new_worker = { role = "API", charter = "Writes the todo app's API." } }, task = { new = { title = "Write the API", ask = "server.js on Node's built-in modules: GET and POST /api/todos, PUT and DELETE /api/todos/<id>, todos kept in todos.json (left out by .gitignore), and index.html served at /.", attachments = [] } }, effort = "low" } }, save = "api" },
+  { call = { wait = { on = { report = "{{api.task}}" }, task = "{{input:Current task}}", progress = { note = "The API is with its worker; the UI follows.", done = 10 } } } },
+  { usage = { input = 3000, output = 600, cost_micros = 6000 } },
+]
+
+[[turn]]
+when = { start_pack_contains = "ROLE: API\n", input_contains = "Write the API" }
+steps = [
+  { write = ".gitignore", content = "todos.json\n" },
+  { write = "server.js", content = '''
+const http = require('http');
+const fs = require('fs');
+const path = require('path');
+
+const file = path.join(__dirname, 'todos.json');
+const load = () => { try { return JSON.parse(fs.readFileSync(file, 'utf8')); } catch { return []; } };
+const save = todos => fs.writeFileSync(file, JSON.stringify(todos));
+const send = (res, status, body) => {
+  res.writeHead(status, { 'Content-Type': 'application/json' });
+  res.end(JSON.stringify(body));
+};
+
+http.createServer((req, res) => {
+  let data = '';
+  req.on('data', chunk => { data += chunk; });
+  req.on('end', () => {
+    if (req.method === 'GET' && (req.url === '/' || req.url === '/index.html')) {
+      res.writeHead(200, { 'Content-Type': 'text/html' });
+      return res.end(fs.readFileSync(path.join(__dirname, 'index.html')));
+    }
+    const todos = load();
+    if (req.url === '/api/todos' && req.method === 'GET') return send(res, 200, todos);
+    if (req.url === '/api/todos' && req.method === 'POST') {
+      const todo = { id: todos.reduce((n, t) => Math.max(n, t.id), 0) + 1, text: JSON.parse(data).text, done: false };
+      save([...todos, todo]);
+      return send(res, 201, todo);
+    }
+    const id = Number(req.url.split('/')[3]);
+    const todo = todos.find(t => t.id === id);
+    if (!todo) return send(res, 404, { error: 'no such todo' });
+    if (req.method === 'PUT') { todo.done = Boolean(JSON.parse(data).done); save(todos); return send(res, 200, todo); }
+    if (req.method === 'DELETE') { save(todos.filter(t => t !== todo)); return send(res, 200, todo); }
+    send(res, 405, { error: 'method not allowed' });
+  });
+}).listen(Number(process.env.PORT) || 3000);
+''' },
+  { call = { report = { task = "{{input:Task}}", outcome = "completed", summary = "The API is written: server.js serves index.html and /api/todos." } } },
+  { usage = { input = 2500, output = 1400, cost_micros = 9000 } },
+]
+
+[[turn]]
+when = { input_contains = "The API is written" }
+steps = [
+  { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
+  { call = { delegate = { to = { new_worker = { role = "UI", charter = "Writes the todo app's UI." } }, task = { new = { title = "Write the UI", ask = "index.html, inline CSS and JavaScript, keeping the todos through /api/todos as server.js serves it.", attachments = [] } }, effort = "low" } }, save = "ui" },
+  { call = { wait = { on = { report = "{{ui.task}}" }, task = "{{input:Current task}}", progress = { note = "The API is in; the UI is with its worker.", done = 50 } } } },
+  { usage = { input = 2000, output = 400, cost_micros = 4000 } },
+]
+
+[[turn]]
+when = { start_pack_contains = "ROLE: UI\n", input_contains = "Write the UI" }
+steps = [
   { write = "index.html", content = '''
 <!doctype html>
 <html><head><meta charset="utf-8"><title>Todo</title>
@@ -42,46 +107,66 @@ steps = [
 <form id="add"><input id="text" placeholder="What needs doing?"><button>Add</button></form>
 <ul id="list"></ul>
 <script>
-const key = 'todos';
-let todos = JSON.parse(localStorage.getItem(key) || '[]');
 const list = document.getElementById('list');
-function save() { localStorage.setItem(key, JSON.stringify(todos)); draw(); }
-function draw() {
+async function api(method, path, body) {
+  const r = await fetch('/api/todos' + path, { method, headers: { 'Content-Type': 'application/json' }, body: body && JSON.stringify(body) });
+  return r.json();
+}
+async function draw() {
+  const todos = await api('GET', '');
   list.innerHTML = '';
-  todos.forEach((t, i) => {
+  for (const t of todos) {
     const li = document.createElement('li');
     li.className = t.done ? 'done' : '';
     const box = document.createElement('input');
     box.type = 'checkbox';
     box.checked = t.done;
-    box.onchange = () => { todos[i].done = box.checked; save(); };
+    box.onchange = async () => { await api('PUT', '/' + t.id, { done: box.checked }); draw(); };
     const span = document.createElement('span');
     span.textContent = t.text;
     const del = document.createElement('button');
     del.textContent = 'Delete';
-    del.onclick = () => { todos.splice(i, 1); save(); };
+    del.onclick = async () => { await api('DELETE', '/' + t.id); draw(); };
     li.append(box, span, del);
     list.append(li);
-  });
+  }
 }
-document.getElementById('add').onsubmit = e => {
+document.getElementById('add').onsubmit = async e => {
   e.preventDefault();
   const input = document.getElementById('text');
-  if (input.value.trim()) { todos.push({ text: input.value.trim(), done: false }); input.value = ''; save(); }
+  const text = input.value.trim();
+  if (text) { input.value = ''; await api('POST', '', { text }); draw(); }
 };
 draw();
 </script>
 </body></html>
 ''' },
-  { call = { update_task = { task = "{{input:Current task}}", progress = { note = "index.html written.", done = 90 } } } },
-  { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "index.html is a todo app: add, tick and delete todos, kept across a reload." } } },
-  { usage = { input = 4200, output = 1900, cost_micros = 14000 } },
+  { call = { report = { task = "{{input:Task}}", outcome = "completed", summary = "The UI is written: index.html keeps the todos through the API." } } },
+  { usage = { input = 2800, output = 1700, cost_micros = 11000 } },
 ]
 
 [[turn]]
-when = { input_contains = "Clear completed" }
+when = { input_contains = "The UI is written" }
+steps = [
+  { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
+  { call = { update_task = { task = "{{input:Current task}}", progress = { note = "The API and the UI are in.", done = 95 } } } },
+  { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "The todo app is built: server.js keeps the todos and serves index.html, which uses it. Run node server.js." } } },
+  { usage = { input = 2200, output = 300, cost_micros = 4000 } },
+]
+
+# The follow-up: a worker adds the button, and the chief deploys once it is on main.
+[[turn]]
+when = { input_contains = "then deploy it with Homebox" }
 steps = [
   { call = { message = { to = "builder", body = "Adding a Clear completed button, then deploying it with Homebox.", attachments = [] } } },
+  { call = { delegate = { to = { new_worker = { role = "Button", charter = "Adds to the todo app's UI." } }, task = { new = { title = "Add the button", ask = "A Clear completed button in index.html that deletes the done todos through the API.", attachments = [] } }, effort = "low" } }, save = "button" },
+  { call = { wait = { on = { report = "{{button.task}}" }, task = "{{input:Current task}}", progress = { note = "The button is with its worker; then the deploy.", done = 20 } } } },
+  { usage = { input = 2400, output = 300, cost_micros = 4000 } },
+]
+
+[[turn]]
+when = { start_pack_contains = "ROLE: Button\n", input_contains = "Add the button" }
+steps = [
   { write = "index.html", content = '''
 <!doctype html>
 <html><head><meta charset="utf-8"><title>Todo</title>
@@ -91,42 +176,56 @@ steps = [
 <ul id="list"></ul>
 <button id="clear">Clear completed</button>
 <script>
-const key = 'todos';
-let todos = JSON.parse(localStorage.getItem(key) || '[]');
 const list = document.getElementById('list');
-function save() { localStorage.setItem(key, JSON.stringify(todos)); draw(); }
-function draw() {
+async function api(method, path, body) {
+  const r = await fetch('/api/todos' + path, { method, headers: { 'Content-Type': 'application/json' }, body: body && JSON.stringify(body) });
+  return r.json();
+}
+async function draw() {
+  const todos = await api('GET', '');
   list.innerHTML = '';
-  todos.forEach((t, i) => {
+  for (const t of todos) {
     const li = document.createElement('li');
     li.className = t.done ? 'done' : '';
     const box = document.createElement('input');
     box.type = 'checkbox';
     box.checked = t.done;
-    box.onchange = () => { todos[i].done = box.checked; save(); };
+    box.onchange = async () => { await api('PUT', '/' + t.id, { done: box.checked }); draw(); };
     const span = document.createElement('span');
     span.textContent = t.text;
     const del = document.createElement('button');
     del.textContent = 'Delete';
-    del.onclick = () => { todos.splice(i, 1); save(); };
+    del.onclick = async () => { await api('DELETE', '/' + t.id); draw(); };
     li.append(box, span, del);
     list.append(li);
-  });
+  }
 }
-document.getElementById('add').onsubmit = e => {
+document.getElementById('add').onsubmit = async e => {
   e.preventDefault();
   const input = document.getElementById('text');
-  if (input.value.trim()) { todos.push({ text: input.value.trim(), done: false }); input.value = ''; save(); }
+  const text = input.value.trim();
+  if (text) { input.value = ''; await api('POST', '', { text }); draw(); }
 };
-document.getElementById('clear').onclick = () => { todos = todos.filter(t => !t.done); save(); };
+document.getElementById('clear').onclick = async () => {
+  for (const t of await api('GET', '')) if (t.done) await api('DELETE', '/' + t.id);
+  draw();
+};
 draw();
 </script>
 </body></html>
 ''' },
-  { call = { update_task = { task = "{{input:Current task}}", progress = { note = "Clear completed added.", done = 90 } } } },
+  { call = { report = { task = "{{input:Task}}", outcome = "completed", summary = "Clear completed is in: it deletes the done todos through the API." } } },
+  { usage = { input = 3100, output = 1800, cost_micros = 12000 } },
+]
+
+[[turn]]
+when = { input_contains = "Clear completed is in" }
+steps = [
+  { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
+  { call = { update_task = { task = "{{input:Current task}}", progress = { note = "Clear completed accepted.", done = 90 } } } },
   { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "Added a Clear completed button. Deploying it now." } } },
   { call = { deploy = {} } },
-  { usage = { input = 5100, output = 2100, cost_micros = 16000 } },
+  { usage = { input = 2600, output = 200, cost_micros = 4000 } },
 ]
 
 [[turn]]

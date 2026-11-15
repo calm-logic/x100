@@ -120,7 +120,7 @@ async fn fernleaf_runs_as_an_organisation() {
         under(role("Backend")),
         ["Migrations"].map(String::from).into()
     );
-    assert!(under(marketing).is_empty());
+    assert_eq!(under(marketing), ["Copywriter"].map(String::from).into());
 
     // No lead is started before work reaches it.
     for lead in [tech, product, marketing] {
@@ -239,6 +239,17 @@ async fn fernleaf_runs_as_an_organisation() {
         "copy/launch.md",
     ] {
         assert!(w.project_dir().join(file).exists(), "{file} is not on main");
+    }
+    // Only workers wrote it: the chief and every lead started agents of their own and wrote
+    // nothing into the project themselves.
+    for a in [ceo, tech, product, marketing] {
+        assert!(!s.children(a).is_empty(), "{a} started nobody");
+        assert_eq!(
+            written_by_itself(&w.project_dir(), &s, a),
+            Vec::<String>::new(),
+            "{} wrote into the project itself",
+            s.agent(a).unwrap().role
+        );
     }
 
     // A worker waits on a job it scheduled and is woken when it fires, on a new driver, since

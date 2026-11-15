@@ -217,23 +217,27 @@ impl Tool {
     pub fn description(self) -> &'static str {
         match self {
             Tool::Delegate => {
-                "Give a task to one of your own agents, or start a new worker to take it. Use it \
-                 for work that should go on beside yours or needs another role. Leads ask each \
+                "Give a task to one of your own agents, or start a new worker to take it. The \
+                 chief and the leads hand out all of their work this way; a worker uses it for \
+                 work that should go on beside its own or needs another role. Leads ask each \
                  other for help with `message`, not with this. The task's effort is clamped into \
                  the assignee's range. Returns the task's id and the assignee's id. The report \
                  comes to your inbox; `wait` on it when you have nothing else to do."
             }
             Tool::Review => {
                 "Accept the report on a task you delegated, or send the task back with a note \
-                 saying what is missing. Accepting merges the assignee's work into your branch. \
-                 Returns the task's id, and the merge's commit or the conflict that stopped it, in \
-                 which case the task goes back to the assignee."
+                 saying what is missing. Accepting merges the assignee's work into your branch; \
+                 for the chief or a lead it is refused while your working directory holds \
+                 changes of your own. Returns the task's id, and the merge's commit or the \
+                 conflict that stopped it, in which case the task goes back to the assignee."
             }
             Tool::Report => {
                 "End a task you were given, as completed or failed, with a summary for whoever \
                  delegated it. Your working directory is committed with the report, so there is \
                  no need to commit first. For the builder's task, the summary goes to the builder \
-                 and your work is merged into the project's main branch. This ends your part in \
+                 and your work is merged into the project's main branch. The chief's and a \
+                 lead's work is what they accepted from their agents: while their working \
+                 directory holds changes of their own, this is refused. This ends your part in \
                  the turn. Returns the task's id."
             }
             Tool::Message => {

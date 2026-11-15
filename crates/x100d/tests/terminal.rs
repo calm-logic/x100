@@ -448,6 +448,13 @@ fn patch(name: &str) -> Reply {
     }
 }
 
+fn delete(name: &str) -> Reply {
+    Reply::Freeform {
+        name: "apply_patch".into(),
+        input: format!("*** Begin Patch\n*** Delete File: {name}\n*** End Patch\n"),
+    }
+}
+
 /// On gpt-6-luna Codex gives the model one JavaScript `exec` tool, through which it calls MCP
 /// tools as functions of `tools`.
 fn exec(code: String) -> Reply {
@@ -477,17 +484,21 @@ fn codex_set_up() -> Reply {
 fn codex_replies(task: TaskId) -> Vec<Reply> {
     let spec = json!({ "spec": "brd", "status": "draft", "body": BRD });
     let report = json!({ "task": task, "outcome": "completed", "summary": "The BRD is written." });
+    let report = exec(format!(
+        "const r = await tools.mcp__x100__report({report}); text(JSON.stringify(r));"
+    ));
     vec![
         // A file outside the worktree, which x100's sandbox lets nobody write, and one in it,
-        // which the model writes without asking.
+        // which the model writes without asking with Codex's own tool. The chief's own file
+        // stops its report until it deletes it.
         patch("../escaped.md"),
         patch("todo.md"),
         exec(format!(
             "const r = await tools.mcp__x100__write_spec({spec}); text(JSON.stringify(r));"
         )),
-        exec(format!(
-            "const r = await tools.mcp__x100__report({report}); text(JSON.stringify(r));"
-        )),
+        report.clone(),
+        delete("todo.md"),
+        report,
         Reply::Text("Done: the BRD is written and the task reported.".into()),
     ]
 }
@@ -499,18 +510,22 @@ async fn a_brief_runs_on_codexs_terminal_and_is_followed_live() {
     };
     let ran = run_brief(&r, codex_greet(), codex_set_up(), codex_replies).await;
     let worktree = x100_store::Git::new(r.projects_root().join(NAME.1)).worktree_path(ran.ceo);
-    assert_eq!(
-        std::fs::read_to_string(worktree.join("todo.md")).unwrap(),
-        "- buy milk\n"
-    );
     assert!(
         !worktree.join("../escaped.md").exists(),
         "a write left the worktree"
     );
-    // The CEO's report on the builder's task merged its work into the project's main branch.
-    assert_eq!(
-        std::fs::read_to_string(r.projects_root().join(NAME.1).join("todo.md")).unwrap(),
-        "- buy milk\n"
+    // The chief wrote todo.md itself with Codex's patch tool, so its first report was refused
+    // and the file never reached the project's main branch.
+    let refused = r.provider.requests().iter().any(|q| {
+        q.body["input"]
+            .to_string()
+            .contains("you changed these files yourself: todo.md")
+    });
+    assert!(refused, "the chief was told its own file stops its report");
+    assert!(!worktree.join("todo.md").exists(), "the chief deleted it");
+    assert!(
+        !r.projects_root().join(NAME.1).join("todo.md").exists(),
+        "the chief's own file is on main"
     );
     // Codex's own sandbox is off, so it tries; x100's lets nothing outside the worktree be
     // written, and the model is told the write failed.

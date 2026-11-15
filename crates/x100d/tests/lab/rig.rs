@@ -79,16 +79,33 @@ steps = [
   {{ call = {{ set_up_project = {{ name = "Lab", intent = "Try the lab.", brief = "Write the greeting." }} }} }},
 ]
 
+# The chief hands the greeting to a worker, under the same title, and reports once it accepts it.
+[[turn]]
+when = {{ start_pack_contains = "ROLE: Greeter\n", input_contains = "A task for you: Write the greeting" }}
+repeat = true
+steps = [
+  {{ write = "greeting.txt", content = "hello" }},
+  {{ call = {{ report = {{ task = "{{{{input:Task}}}}", outcome = "completed", summary = "Greeting written." }} }} }},
+]
+
 [[turn]]
 when = {{ input_contains = "A task for you: BRIEF" }}
 repeat = true
 steps = [
-  {{ write = "greeting.txt", content = "hello" }},
+  {{ call = {{ delegate = {{ to = {{ new_worker = {{ role = "Greeter", charter = "Writes greetings." }} }}, task = {{ new = {{ title = "Write the greeting", ask = "greeting.txt, saying hello.", attachments = [] }} }}, effort = "low" }} }}, save = "greet" }},
   {{ call = {{ remember = {{ note = "deploys", body = "Deploys go by hand.", sources = [1] }} }} }},
   {{ call = {{ remember = {{ note = "host", body = "The host is box-7, in the north rack of the second room on the left.", sources = [1] }} }} }},
   {{ call = {{ remember = {{ note = "lunch", body = "The builder eats lunch at noon every day, at the cafe on the corner by the station.", sources = [1] }} }} }},
   {{ usage = {{ input = 100, output = 20, cost_micros = 1234 }} }},
-  {{ call = {{ report = {{ task = "{{{{input:Task}}}}", outcome = "completed", summary = "Wrote the greeting." }} }} }},
+  {{ call = {{ wait = {{ on = {{ report = "{{{{greet.task}}}}" }}, task = "{{{{input:Task}}}}", progress = {{ note = "The greeting is with a worker.", done = 20 }} }} }} }},
+]
+
+[[turn]]
+when = {{ input_contains = "Greeting written." }}
+repeat = true
+steps = [
+  {{ call = {{ review = {{ task = "{{{{input:Report on}}}}", verdict = "accept" }} }} }},
+  {{ call = {{ report = {{ task = "{{{{input:Current task}}}}", outcome = "completed", summary = "Wrote the greeting." }} }} }},
 ]
 
 [[turn]]

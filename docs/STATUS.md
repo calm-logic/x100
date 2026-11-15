@@ -10,14 +10,15 @@ for the session that orchestrates it. The full running log, run by run, is in `g
 - **Proven on real models:** the end-to-end run passed on 2026-11-13, on Codex. A builder's brief became a todo
   app on the project's main branch, and a follow-up edit was deployed through Homebox. The chief worked alone, so no
   team has run on a real model. See [The owner's goal](#the-owners-goal-of-2026-11-12-met).
-- **Latest whole-workspace runs recorded:** after the in-panel Preview, the orchestrator's run on 2026-11-14: 715
-  passed, 0 failed, 15 ignored (the real-provider and real-login tests), clippy and fmt clean. Earlier the same
-  day: 710 passed after the Windows relay and 704 after the glass rework, both with 0 failed, and 694 passed with
-  1 failed after the rename to "chief"; that failure was the app's integrations test, which passed three times
+- **Latest whole-workspace runs recorded:** after the chief and leads were made to delegate, the orchestrator's
+  run on 2026-11-14 with sandbox tests forced on: 718 passed, 0 failed, 15 ignored (the real-provider and
+  real-login tests), nothing skipped, clippy and fmt clean. Earlier the same day: 715 passed after the in-panel
+  Preview, 710 after the Windows relay and 704 after the glass rework, each with 0 failed, and 694 passed with 1
+  failed after the rename to "chief"; that failure was the app's integrations test, which passed three times
   alone after. See [Known flaky tests](#known-flaky-tests-not-traced).
-- **In progress:** three branches from the owner's requests of 2026-11-14, each in its own worktree and none
-  verified yet: a chief and leads that always delegate, evidence for shipped work, and nested tasks with
-  comments. A machine restart cut their agents off mid-run; each branch was saved as it stood.
+- **In progress:** two branches from the owner's requests of 2026-11-14, each in its own worktree and neither
+  verified yet: evidence for shipped work, and nested tasks with comments. A machine restart cut their agents off
+  mid-run; each branch was saved as it stood.
 - **Next:** M17, hardening and release. It needs real providers.
 - **Waiting on the owner:** two decisions on the Preview tab's page inside the panel (see
   [Open questions](#open-questions)). Nothing else blocks.
@@ -368,6 +369,45 @@ In the order they were accepted.
   - **Not verified:** the real helper running. It has never run, here or anywhere: no page in the panel, click,
     keystroke, move or resize has been seen with it. The CI job `preview-helper` has not run, since nothing is
     pushed. Wayland, macOS and Windows have no helper.
+- **The chief and the leads always delegate, 2026-11-14.** The owner's decision of that day, relayed through a
+  subagent, after an ML Tutor run where the chief wrote all the code and started no agents. Git enforces it, as
+  ARCHITECTURE's "Delegation, the inbox and waiting" says. A chief's or lead's branch takes work only from the
+  daemon's merges, recorded in a settled ref the sandbox mounts read-only. Its work goes up and down from that
+  ref, the daemon never commits its worktree, and while its worktree differs from that ref its `report` and its
+  accepts are refused with the files named and the command that undoes them. The guides, the tool descriptions
+  and the start pack say the same. The end-to-end brief gained a small API: the dry run hands the API to one
+  worker and the UI to another, and a third adds the follow-up's button.
+  - The orchestrator's run, with `X100_REQUIRE_SANDBOX=1`: 718 passed, 0 failed, 15 ignored, nothing skipped,
+    clippy and fmt clean. It removed `report`'s refusal and both tests in `x100-orch/tests/hands_out.rs` failed,
+    then passed again with it restored. Its own `capture-e2e.sh --dry-run` exited 0 in about two minutes: main
+    ended as the API, UI and button workers' three commits holding `server.js`, `index.html` and `.gitignore`,
+    and `team-after.png` shows the chief over an API and a UI worker.
+  - By the subagent that finished the branch, not repeated by the orchestrator beyond the above:
+    `x100-orch/tests/hands_out.rs` has a chief that writes and commits a file and a lead that writes one. Their
+    reports and accepts are refused until they undo the change, the chief's worker starts without the chief's
+    commit, and main gets only the workers' files. Both tests failed within seconds with the refusal removed, and
+    the chief's failed with work taken from the branch tip instead of the settled ref. `x100d/tests/sandbox.rs`
+    has the chief commit its own files inside bubblewrap and try `git update-ref` on its settled ref: it is
+    refused, and with the project's `refs` directory made writable the test failed. Each mutation was undone.
+    In `x100d/tests/terminal.rs` the real Codex program, on the fake provider, has the chief write `todo.md`
+    with Codex's own patch tool: its report is refused with the file named, it deletes the file, and its
+    second report goes through with nothing of its own on main. `capture-e2e.sh --dry-run` passed in about two
+    minutes: main ended as three commits, by the API, UI and button workers, the chief's branch and settled ref
+    equal to main, and the stand-in Homebox served the follow-up's change. `x100-app/tests/real_e2e.rs` on the
+    fake provider ran the real Claude Code program as the chief and its workers: the chief started a UI and an
+    API worker, and in headless Chromium the app from main, run with `node server.js`, kept a todo across a
+    restart of the server. The subagent's workspace run: 698 passed, 0 failed, 15 ignored, nothing skipped,
+    clippy and fmt clean.
+  - Fernleaf, in process and through the daemon, asserts that the chief and each lead started agents and wrote
+    nothing into the project. Its script never has them write, so those assertions show the organisation's
+    shape and would pass without the rule.
+  - Only prompted: how the chief splits the work, into workers or leads, and that it splits it at all rather
+    than giving everything to one worker.
+  - Not enforced: every sandbox can write the agents' branch refs (see [Known limits](#known-limits)), so a chief
+    set on it could put its own commit on a worker's branch and accept it. With `run_without_sandbox` on it could
+    move its settled ref.
+  - Not run: a real model under the rule, and the container backend, which gets the same git mounts. Not
+    verified on macOS.
 
 The marketing site at `https://x100.dev` is deployed by hand through Homebox, not through x100.
 
@@ -377,10 +417,12 @@ The marketing site at `https://x100.dev` is deployed by hand through Homebox, no
 
 - **The test:** `X100_REAL_LOGINS=1 cargo test -p x100-app --test real_e2e -- --ignored --nocapture`. The app with
   no display, a real `x100d` on the real clock with default settings, the builder's local logins. It types "Create
-  a todo app as a proof of concept: one index.html ..." into the first-run box and waits for the chief's final
-  report. It checks: a reply in the chat, a BRD, the task Done, `index.html` on main with an input, a list and
-  `localStorage`, the chief on a terminal driver with recorded chunks, spend in Budget, the driver choice and report
-  in the Log, nothing left running, and in headless Chromium a todo that survives a reload.
+  a todo app as a proof of concept, with a small backend API ..." into the first-run box and waits for the chief's
+  final report. It checks: a reply in the chat, a BRD, the task Done, `index.html` on main with an input, a list
+  and a `fetch(`, `server.js` on main keeping `todos.json`, agents the chief started, the chief on a terminal driver
+  with recorded chunks, spend in Budget, the driver choice and report in the Log, nothing left running, and in
+  headless Chromium, against `node server.js`, a todo that survives a restart of the server. The runs below used
+  the brief before 2026-11-14: one `index.html` keeping its todos in `localStorage`.
 - **The orchestrator's run**, on the Codex login only (`claude` taken off the path, since the Claude login was at
   91% of its five-hour window): passed in 60 seconds. One turn on gpt-6-luna at Medium, 21,594 input and 2,258
   output tokens, 0.0042 dollars at list price. The chief worked alone. `index.html` (5,326 bytes) and the BRD are on
@@ -399,7 +441,7 @@ The marketing site at `https://x100.dev` is deployed by hand through Homebox, no
   needs no link. The orchestrator's run after that change: 673 passed, 0 failed, 15 ignored. A Homebox key from
   the first attempt also remains. The capture shows personal account details, so it is kept outside the
   repository.
-- **Not shown:** a team. The brief is small, so the chief worked alone, as rule 4 allows. Leads and workers have met
+- **Not shown:** a team. The brief is small, so the chief worked alone, as rule 4 allowed until 2026-11-14. Leads and workers have met
   only scripted and fake models. The final code was not confirmed end to end on Claude Code, and Claude Code did no
   work in part two. `cleanup-e2e.sh` has not been run against a real Homebox.
 - **Rough in the real window at the time:** a terminal driver's screen was scaled down and hard to read at 1400 by
@@ -427,7 +469,8 @@ The marketing site at `https://x100.dev` is deployed by hand through Homebox, no
 ## Known limits
 
 - **Sandbox (M10, M11):** every login directory is visible to every driver. A driver can read every committed
-  object of its project and write sibling branch refs. The proxy refuses literal loopback but not a name that
+  object of its project and write sibling branch refs, so a chief or a lead could put its own work on a
+  worker's branch and get it past the delegation rule. The proxy refuses literal loopback but not a name that
   resolves to it, so a driver could reach a local Homebox port (where it holds no key). Process logs inside a
   sandbox and bytes given to `add_file` are not redacted. A process that exits by itself is not recorded as exited.
 - **Gate (M12):** at "Every decision" every tool call is held, `wait` and `report` included.
@@ -605,6 +648,11 @@ One line each, kept because each changed something.
   programs and reach a daemon inside WSL2 through `x100d relay`. Given to a subagent directly: "I do want an agent
   to work on Windows regardless. we should support Windows, Linux, and Mac eventually, using as much shared code
   as possible for state". This changed ARCHITECTURE's Interface and Protocol sections.
+- **2026-11-14. The chief and the leads always delegate.** They plan, route, delegate and verify, and
+  workers do the work: a small project's chief splits it among workers, a large one forms leads. After an
+  ML Tutor run where the chief wrote all the code and started nobody. Enforced by git, as ARCHITECTURE's
+  "Delegation, the inbox and waiting" says: a chief's or lead's own changes stop its report and accepts and
+  never reach main. The end-to-end brief gained a small API, and the dry run splits it between two workers.
 
 ## Decisions that changed a document
 
@@ -667,9 +715,9 @@ One line each, kept because each changed something.
 **From the real end-to-end run:**
 
 - **A guide at the head of every start pack** (`x100-orch/src/pack/guide.rs`), one each for the chief, a lead and a
-  worker: answer first, write the BRD before building, a small project needs no team, keep the progress note, end
-  every turn with `report` or `wait`, use only ids you were given. Nothing had told a real model how x100 works;
-  with it, both programs did the brief in one turn.
+  worker: answer first, write the BRD before building, a small project needs no team (since 2026-11-14 the chief
+  hands all work out), keep the progress note, end every turn with `report` or `wait`, use only ids you were
+  given. Nothing had told a real model how x100 works; with it, both programs did the brief in one turn.
 - **Workspace rules are told up front,** and a refused command reads as an instruction to write the files directly,
   not as an error to retry.
 - **Tool schemas carry no example ids** a model could copy. "Share done" is a percentage from 0 to 100.

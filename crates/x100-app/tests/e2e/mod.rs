@@ -246,30 +246,91 @@ pub fn git(dir: &Path, args: &[&str]) -> Option<String> {
         .then(|| String::from_utf8_lossy(&out.stdout).into_owned())
 }
 
-/// Opens the page in headless Chromium twice on one profile: once adding a todo through the page's
-/// own input, once fresh, as a reload. Says what each saw, or why it could not look.
-/// Why the page was not seen to work in a browser.
+/// Why the app was not seen to work in a browser.
 pub enum Browser {
-    /// There is no browser to look with.
+    /// There is no browser, or no Node, to look with.
     Missing(String),
     Failed(String),
 }
 
-pub fn browser_check(html: &str, scratch: &Path) -> Result<String, Browser> {
+/// Runs the project's main branch as the brief says, `node server.js` on a free port, and opens
+/// its page in headless Chromium twice on one profile, restarting the server between: once adding
+/// a todo through the page's own input, once fresh, as a reload. So the todo must be kept by the
+/// API, not the browser. Says what each saw, or why it could not look.
+pub fn browser_check(project: &Path, scratch: &Path) -> Result<String, Browser> {
     if !Path::new(CHROMIUM).exists() {
         return Err(Browser::Missing(format!("{CHROMIUM} is not installed")));
     }
+    if !installed("node") {
+        return Err(Browser::Missing("node is not installed".into()));
+    }
     // Under the home directory, which the snap can read; its own /tmp is private.
     let dir = scratch.join("browser");
+    let app = dir.join("app");
     std::fs::create_dir_all(&dir).map_err(|e| Browser::Missing(e.to_string()))?;
-    let page = dir.join("index.html");
-    let added = run_page(&page, &dir, html, ADD).map_err(Browser::Missing)?;
-    let reloaded = run_page(&page, &dir, html, CHECK).map_err(Browser::Missing)?;
-    let said = format!("adding a todo gave \"{added}\", a reload gave \"{reloaded}\"");
-    if added == "x100:added" && reloaded == "x100:kept" {
+    git(&dir, &["clone", "-q", &project.to_string_lossy(), "app"])
+        .ok_or_else(|| Browser::Failed("main could not be cloned".into()))?;
+    let page = app.join("index.html");
+    let html = std::fs::read_to_string(&page)
+        .map_err(|e| Browser::Failed(format!("main has no index.html: {e}")))?;
+    let mut seen = Vec::new();
+    for script in [ADD, CHECK] {
+        std::fs::write(&page, format!("{html}\n<script>{SHOWN}{script}</script>\n"))
+            .map_err(|e| Browser::Missing(e.to_string()))?;
+        let server = Server::start(&app).map_err(Browser::Failed)?;
+        seen.push(run_page(&dir, &server.url).map_err(Browser::Missing)?);
+    }
+    let said = format!(
+        "adding a todo gave \"{}\", a reload gave \"{}\"",
+        seen[0], seen[1]
+    );
+    if seen == ["x100:added", "x100:kept"] {
         Ok(said)
     } else {
         Err(Browser::Failed(said))
+    }
+}
+
+/// The app's `node server.js`, stopped when dropped.
+struct Server {
+    child: std::process::Child,
+    url: String,
+}
+
+impl Server {
+    fn start(app: &Path) -> Result<Server, String> {
+        let port = std::net::TcpListener::bind("127.0.0.1:0")
+            .and_then(|l| l.local_addr())
+            .map_err(|e| e.to_string())?
+            .port();
+        let child = Command::new("node")
+            .arg("server.js")
+            .current_dir(app)
+            .env("PORT", port.to_string())
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .map_err(|e| format!("node server.js could not start: {e}"))?;
+        let server = Server {
+            child,
+            url: format!("http://127.0.0.1:{port}/"),
+        };
+        let until = Instant::now() + Duration::from_secs(10);
+        while std::net::TcpStream::connect(("127.0.0.1", port)).is_err() {
+            if Instant::now() > until {
+                return Err(format!("node server.js did not listen on port {port}"));
+            }
+            std::thread::sleep(Duration::from_millis(100));
+        }
+        Ok(server)
+    }
+}
+
+impl Drop for Server {
+    fn drop(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
     }
 }
 
@@ -316,9 +377,8 @@ window.addEventListener('load', () => setTimeout(() => {
 }, 400));
 "#;
 
-fn run_page(page: &Path, dir: &Path, html: &str, script: &str) -> Result<String, String> {
-    std::fs::write(page, format!("{html}\n<script>{SHOWN}{script}</script>\n"))
-        .map_err(|e| e.to_string())?;
+/// The title the page at `url` ends with, on the browser profile kept in `dir`.
+fn run_page(dir: &Path, url: &str) -> Result<String, String> {
     // Chromium's sockets go under TMPDIR, whose path here is otherwise too long for one.
     let tmp = Path::new("/tmp/c");
     std::fs::create_dir_all(tmp).map_err(|e| e.to_string())?;
@@ -332,7 +392,7 @@ fn run_page(page: &Path, dir: &Path, html: &str, script: &str) -> Result<String,
         ])
         .arg(format!("--user-data-dir={}", dir.join("profile").display()))
         .arg("--dump-dom")
-        .arg(format!("file://{}", page.display()))
+        .arg(url)
         .stdin(Stdio::null())
         .output()
         .map_err(|e| e.to_string())?;
@@ -403,42 +463,84 @@ pub fn dummy_login(dir: &Path) {
     std::fs::write(dir.join(".credentials.json"), credentials.to_string()).unwrap();
 }
 
-/// What the fake model writes: a todo page that does what the brief asks.
-pub const TODO_PAGE: &str = r#"<!doctype html>
+/// What the fake UI worker writes: a todo page that keeps its todos through the API.
+pub const TODO_UI: &str = r#"<!doctype html>
 <html><head><meta charset="utf-8"><title>Todo</title>
 <style>body { font-family: sans-serif; max-width: 30em; margin: 2em auto; } .done span { text-decoration: line-through; }</style>
 </head><body>
 <form id="add"><input id="text" placeholder="What needs doing?"><button>Add</button></form>
 <ul id="list"></ul>
 <script>
-const key = 'todos';
-let todos = JSON.parse(localStorage.getItem(key) || '[]');
 const list = document.getElementById('list');
-function save() { localStorage.setItem(key, JSON.stringify(todos)); draw(); }
-function draw() {
+async function api(method, path, body) {
+  const r = await fetch('/api/todos' + path, { method, headers: { 'Content-Type': 'application/json' }, body: body && JSON.stringify(body) });
+  return r.json();
+}
+async function draw() {
+  const todos = await api('GET', '');
   list.innerHTML = '';
-  todos.forEach((t, i) => {
+  for (const t of todos) {
     const li = document.createElement('li');
     li.className = t.done ? 'done' : '';
     const box = document.createElement('input');
     box.type = 'checkbox';
     box.checked = t.done;
-    box.onchange = () => { todos[i].done = box.checked; save(); };
+    box.onchange = async () => { await api('PUT', '/' + t.id, { done: box.checked }); draw(); };
     const span = document.createElement('span');
     span.textContent = t.text;
     const del = document.createElement('button');
     del.textContent = 'Delete';
-    del.onclick = () => { todos.splice(i, 1); save(); };
+    del.onclick = async () => { await api('DELETE', '/' + t.id); draw(); };
     li.append(box, span, del);
     list.append(li);
-  });
+  }
 }
-document.getElementById('add').onsubmit = e => {
+document.getElementById('add').onsubmit = async e => {
   e.preventDefault();
   const input = document.getElementById('text');
-  if (input.value.trim()) { todos.push({ text: input.value.trim(), done: false }); input.value = ''; save(); }
+  const text = input.value.trim();
+  if (text) { input.value = ''; await api('POST', '', { text }); draw(); }
 };
 draw();
 </script>
 </body></html>
+"#;
+
+/// What the fake API worker writes: the API the brief asks for, which also serves the page and
+/// keeps the todos in todos.json.
+pub const TODO_API: &str = r#"const http = require('http');
+const fs = require('fs');
+const path = require('path');
+
+const file = path.join(__dirname, 'todos.json');
+const load = () => { try { return JSON.parse(fs.readFileSync(file, 'utf8')); } catch { return []; } };
+const save = todos => fs.writeFileSync(file, JSON.stringify(todos));
+const send = (res, status, body) => {
+  res.writeHead(status, { 'Content-Type': 'application/json' });
+  res.end(JSON.stringify(body));
+};
+
+http.createServer((req, res) => {
+  let data = '';
+  req.on('data', chunk => { data += chunk; });
+  req.on('end', () => {
+    if (req.method === 'GET' && (req.url === '/' || req.url === '/index.html')) {
+      res.writeHead(200, { 'Content-Type': 'text/html' });
+      return res.end(fs.readFileSync(path.join(__dirname, 'index.html')));
+    }
+    const todos = load();
+    if (req.url === '/api/todos' && req.method === 'GET') return send(res, 200, todos);
+    if (req.url === '/api/todos' && req.method === 'POST') {
+      const todo = { id: todos.reduce((n, t) => Math.max(n, t.id), 0) + 1, text: JSON.parse(data).text, done: false };
+      save([...todos, todo]);
+      return send(res, 201, todo);
+    }
+    const id = Number(req.url.split('/')[3]);
+    const todo = todos.find(t => t.id === id);
+    if (!todo) return send(res, 404, { error: 'no such todo' });
+    if (req.method === 'PUT') { todo.done = Boolean(JSON.parse(data).done); save(todos); return send(res, 200, todo); }
+    if (req.method === 'DELETE') { save(todos.filter(t => t !== todo)); return send(res, 200, todo); }
+    send(res, 405, { error: 'method not allowed' });
+  });
+}).listen(Number(process.env.PORT) || 3000);
 "#;

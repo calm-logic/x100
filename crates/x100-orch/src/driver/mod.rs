@@ -223,8 +223,11 @@ impl Actor_ {
             Ok(r) => r,
             Err(detail) => return self.fail(error(detail)).await,
         };
-        let dir = self
-            .read(move |s| git_of(s).map(|g| g.worktree_path(agent)))
+        let (dir, hands_out) = self
+            .read(move |s| {
+                let dir = git_of(s).map(|g| g.worktree_path(agent));
+                (dir, branches::hands_out(s, agent))
+            })
             .await;
         self.scratch = dir.is_none();
         let dir = dir.unwrap_or_else(|| self.ctx.store.scratch());
@@ -234,7 +237,7 @@ impl Actor_ {
                 Ok(p) => p,
                 Err(detail) => return self.fail(error(detail)).await,
             };
-        let workspace = spec::workspace(self.scratch, placed.contained);
+        let workspace = spec::workspace(self.scratch, hands_out, placed.contained);
         let start_pack = self.start_pack(why, workspace).await;
         // The pack is the driver's first entry, so it is on record before the driver can act.
         self.transcript(Item::StartPack {
@@ -349,14 +352,27 @@ impl Actor_ {
     async fn ready(&self, items: &[InboxItemId]) -> Result<Ready, String> {
         let (ctx, agent, items) = (Arc::clone(&self.ctx), self.agent, items.to_vec());
         blocking(move || {
-            let (git, home, delegators) = ctx.store.log.with_state(|s| {
+            let (git, hands_out, home, delegators) = ctx.store.log.with_state(|s| {
                 let home = match s.project().and_then(|p| p.team.parent(agent)) {
                     Some(parent) => Party::Agent(parent),
                     None => Party::Builder,
                 };
-                (git_of(s), home, branches::delegators(s, agent, &items))
+                let hands_out = branches::hands_out(s, agent);
+                (
+                    git_of(s),
+                    hands_out,
+                    home,
+                    branches::delegators(s, agent, &items),
+                )
             });
-            branches::ready(git.as_ref(), &ctx.store.scratch(), agent, home, &delegators)
+            branches::ready(
+                git.as_ref(),
+                &ctx.store.scratch(),
+                agent,
+                hands_out,
+                home,
+                &delegators,
+            )
         })
         .await
     }

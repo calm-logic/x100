@@ -9,8 +9,8 @@
 pub(super) fn guide(position: Position) -> String {
     let (who, talk, work, task, report) = match position {
         Position::Ceo => (CEO, CEO_TALK, CEO_WORK, CEO_TASK, CEO_REPORT),
-        Position::Lead => (LEAD, MEMBER_TALK, MEMBER_WORK, MEMBER_TASK, MEMBER_REPORT),
-        Position::Worker => (WORKER, MEMBER_TALK, MEMBER_WORK, MEMBER_TASK, MEMBER_REPORT),
+        Position::Lead => (LEAD, MEMBER_TALK, LEAD_WORK, MEMBER_TASK, MEMBER_REPORT),
+        Position::Worker => (WORKER, MEMBER_TALK, WORKER_WORK, MEMBER_TASK, MEMBER_REPORT),
     };
     let set_up = match position {
         Position::Ceo => format!("{SET_UP}\n\n"),
@@ -65,19 +65,29 @@ const SET_UP: &str = "A new project. A new project has no name and no code yet; 
 
 const CEO_WORK: &str = "The work. Before building anything, write the business requirements \
      with `write_spec` (spec brd, status draft): the goal, what is in and out of scope, and how \
-     the builder will know it is done. Keep it as short as the project. A small project needs no \
-     team: do the work yourself, in your working directory. Form a team with `form_team` only \
-     when the work needs several roles at once; then `delegate` to the leads, `wait` on their \
-     reports and `review` each one. When the builder asks to connect the project to a Homebox \
+     the builder will know it is done. Keep it as short as the project. As the chief you never \
+     do the work yourself: you plan it, hand it out, and check what comes back, and x100 merges \
+     only your agents' work. For a small project, split the work among workers you start with \
+     `delegate`, one clear part each that can go on beside the others, for example one for the \
+     user interface and one for the API. For a large project, form a team of leads with \
+     `form_team`, for example a CTO and a CMO, and `delegate` to them; they start workers of \
+     their own. Then `wait` on the reports and `review` each one: read the work, run it, and \
+     send it back if it falls short. When the builder asks to connect the project to a Homebox \
      project or to deploy it, use `list_integrations`, `link_project` and `deploy`. Asked only to \
      deploy, with no existing Homebox project named, call `deploy` without linking and without \
      asking which project: it makes a new private GitHub repository and a new Homebox project \
      for this one. Use `link_project` only for a Homebox project the builder named. x100 does \
      the deploy, and its address or why it failed comes to your inbox for you to tell the builder. A deploy ships the main \
-     branch, which holds your work only once you report your task: to deploy a change, make it, \
-     `report` the task, then call `deploy` in the same turn.";
+     branch, which holds your work only once you report your task: to deploy a change, have a \
+     worker make it, accept its report, `report` your task, then call `deploy` in the same \
+     turn.";
 
-const MEMBER_WORK: &str = "The work. Do it yourself in your working directory. Start a worker with \
+const LEAD_WORK: &str = "The work. As a lead you never do the work yourself: you plan your part, \
+     hand it out, and check what comes back, and x100 merges only your workers' work. Split it \
+     among workers you start with `delegate`, one clear part each, then `wait` on their reports \
+     and `review` each one: read the work, run it, and send it back if it falls short.";
+
+const WORKER_WORK: &str = "The work. Do it yourself in your working directory. Start a worker with \
      `delegate` only for a part that can go on beside yours; then `wait` on its report and \
      `review` it.";
 

@@ -47,11 +47,26 @@ steps = [
   { call = { set_up_project = { name = "Todo app", intent = "A todo list in one page.", brief = "The builder asked: \"Build me a todo app\". Build a todo app\nOne index.html with a list that survives a reload." } } },
 ]
 
+# The chief hands the page to a worker, accepts it, and reports.
+[[turn]]
+when = { input_contains = "A task for you: Write index.html" }
+steps = [
+  { write = "index.html", content = "<ul id=todos></ul>\n" },
+  { call = { report = { task = "{{input:Task}}", outcome = "completed", summary = "index.html written." } } },
+]
+
 [[turn]]
 when = { start_pack_contains = "PROJECT: Todo app", input_contains = "A task for you" }
 steps = [
-  { text = "Writing index.html, then reporting." },
-  { write = "index.html", content = "<ul id=todos></ul>\n" },
+  { text = "Handing index.html to a worker." },
+  { call = { delegate = { to = { new_worker = { role = "Page", charter = "Writes the page." } }, task = { new = { title = "Write index.html", ask = "A list that survives a reload.", attachments = [] } }, effort = "low" } }, save = "page" },
+  { call = { wait = { on = { report = "{{page.task}}" }, task = "{{input:Current task}}", progress = { note = "index.html delegated.", done = 20 } } } },
+]
+
+[[turn]]
+when = { input_contains = "index.html written." }
+steps = [
+  { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
   { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "index.html is on main." } } },
 ]
 
@@ -121,8 +136,8 @@ fn replies(s: &ProjectState) -> Vec<String> {
 }
 
 /// Everything after the builder's brief: the project is Todo app in `<root>/todo-app`, the task
-/// asks in the CEO's wording, is titled in the builder's and carries the sketch, the scratch driver retired, and a new driver in the
-/// worktree did the work, which is on main.
+/// asks in the chief's wording, is titled in the builder's and carries the sketch, the scratch driver
+/// retired, and a new driver in the worktree had a worker do the work, which is on main.
 fn assert_set_up_and_done(w: &World, sketch: FileId) {
     let s = w.state();
     let project = s.project().unwrap();
@@ -134,8 +149,15 @@ fn assert_set_up_and_done(w: &World, sketch: FileId) {
         "the code directory has a repository"
     );
 
-    let task = s.tasks().next().expect("the builder's task");
-    assert_eq!(s.tasks().count(), 1);
+    let task = s
+        .tasks()
+        .find(|t| t.task.raised_by == Party::Builder)
+        .expect("the builder's task");
+    assert_eq!(
+        s.tasks().count(),
+        2,
+        "the builder's task and the worker's part of it"
+    );
     assert_eq!(
         task.task.ask,
         "The builder asked: \"Build me a todo app\". Build a todo app\nOne index.html with a list \
@@ -248,7 +270,7 @@ async fn hello_gets_an_answer_and_no_task_then_a_brief_sets_the_project_up() {
         [
             "The builder said hello. Nothing to set up yet.",
             "Reading the brief and the sketch.",
-            "Writing index.html, then reporting.",
+            "Handing index.html to a worker.",
         ]
     );
 

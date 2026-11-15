@@ -547,6 +547,52 @@ pub fn read(path: &Path) -> Option<String> {
     std::fs::read_to_string(path).ok()
 }
 
+/// What `agent` wrote into the project itself, as git sees it: files changed in its worktree,
+/// and commits on its branch that are not merges and are on no worker's branch. Empty for an
+/// agent that handed all of its work out.
+pub fn written_by_itself(project: &Path, s: &ProjectState, agent: AgentId) -> Vec<String> {
+    let git = |dir: &Path, args: &[&str]| {
+        let out = std::process::Command::new("git")
+            .arg("-C")
+            .arg(dir)
+            .args(args)
+            .output()
+            .expect("git runs");
+        assert!(out.status.success(), "git {args:?}: {out:?}");
+        String::from_utf8(out.stdout).unwrap()
+    };
+    let worktree = project.join(".x100/worktrees").join(agent.to_string());
+    let mut own: Vec<String> = git(&worktree, &["status", "--porcelain"])
+        .lines()
+        .map(|l| format!("in its worktree: {l}"))
+        .collect();
+    let workers: Vec<String> = s
+        .project()
+        .unwrap()
+        .team
+        .members()
+        .filter(|(_, p)| matches!(p, x100_core::agent::Position::Worker { .. }))
+        .map(|(id, _)| format!("x100/{id}"))
+        .collect();
+    let mut args = vec![
+        "log".to_owned(),
+        "--no-merges".into(),
+        "--format=committed: %s".into(),
+        format!("x100/{agent}"),
+        "--not".into(),
+    ];
+    args.extend(workers);
+    // The commit the project began from, which no agent wrote.
+    args.extend(
+        git(project, &["rev-list", "--max-parents=0", "HEAD"])
+            .lines()
+            .map(str::to_owned),
+    );
+    let args: Vec<&str> = args.iter().map(String::as_str).collect();
+    own.extend(git(project, &args).lines().map(str::to_owned));
+    own
+}
+
 /// A harness that notes the tools endpoint each driver is started with, as a test reading the
 /// harness's side of the wire would.
 /// No sandbox and no proxy: the in-process tests run their drivers with the daemon's

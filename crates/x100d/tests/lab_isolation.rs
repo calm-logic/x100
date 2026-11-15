@@ -11,6 +11,7 @@ mod common;
 #[path = "lab/rig.rs"]
 mod rig;
 
+use std::collections::BTreeSet;
 use std::sync::{Arc, Mutex};
 
 use common::available::skip_without_sandbox;
@@ -21,6 +22,7 @@ use x100_core::action::{ActionEvent, Request};
 use x100_core::credential::{CredentialScope, Projects, Refusal, UseOutcome, Via};
 use x100_core::driver::Purpose;
 use x100_core::event::ProjectEvent;
+use x100_core::id::AgentId;
 use x100_core::transcript::Item;
 use x100_proto::{AddCredential, ReadTranscript, Secret};
 
@@ -220,22 +222,28 @@ async fn a_lab_driver_is_refused_credentials_and_outbound_writes_and_cannot_go_a
     }
 
     // What the lab drivers saw: their read answered, their write refused by the proxy, and no
-    // way around it.
-    let items: Vec<Item> = r
-        .client
-        .request(ReadTranscript {
-            project: r.project,
-            agent: r.ceo,
-            after: None,
-            limit: 1000,
-        })
-        .await
-        .unwrap()
-        .entries
-        .into_iter()
-        .filter(|e| lab_ids.contains(&e.entry.driver))
-        .map(|e| e.entry.item)
-        .collect();
+    // way around it. They replay the accepted task, which is the chief's worker's.
+    let agents: BTreeSet<AgentId> = lab.iter().map(|d| d.driver.agent).collect();
+    let mut items: Vec<Item> = Vec::new();
+    for agent in agents {
+        let entries = r
+            .client
+            .request(ReadTranscript {
+                project: r.project,
+                agent,
+                after: None,
+                limit: 1000,
+            })
+            .await
+            .unwrap()
+            .entries;
+        items.extend(
+            entries
+                .into_iter()
+                .filter(|e| lab_ids.contains(&e.entry.driver))
+                .map(|e| e.entry.item),
+        );
+    }
     let outputs: Vec<&str> = items
         .iter()
         .filter_map(|i| match i {

@@ -8,7 +8,7 @@ use x100_core::driver::Purpose;
 use x100_core::event::ProjectEvent;
 use x100_core::id::{ActionId, DriverId};
 use x100_core::settings::DaemonSettings;
-use x100_core::task::TaskEvent;
+use x100_core::task::{TaskEvent, Verdict};
 use x100_core::tool::ToolCall;
 use x100_gate::Ruling;
 use x100_integrations::Integrations;
@@ -110,6 +110,19 @@ pub(super) fn plan(
             .unwrap_or(false),
         _ => false,
     };
+    // The calls that move a chief's or a lead's work, which its own changes must not ride on.
+    let own_changes = match call {
+        ToolCall::Report { .. }
+        | ToolCall::Review {
+            verdict: Verdict::Accept,
+            ..
+        } => w
+            .read(git_of)
+            .map(|git| branches::own_changes(&git, action.agent))
+            .transpose()?
+            .unwrap_or_default(),
+        _ => Vec::new(),
+    };
     let (clock, dice) = (w.clock(), w.dice());
     w.read(|s| {
         let ctx = Ctx {
@@ -121,6 +134,7 @@ pub(super) fn plan(
             file_stored,
             homebox: using.homebox.as_ref(),
             unmerged,
+            own_changes: &own_changes,
         };
         tools::plan(s, &ctx, call)
     })

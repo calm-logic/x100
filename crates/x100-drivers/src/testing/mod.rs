@@ -5,6 +5,11 @@
 //! model request, and records every request. It also serves a minimal MCP endpoint at `/mcp` with
 //! one tool, `ping`, standing in for the daemon's tools, and refuses and records any `CONNECT`, so
 //! a harness pointed at it as its proxy cannot reach anything else.
+//!
+//! One provider can play several agents at once: [`FakeProvider::reply_for`] queues replies for
+//! the requests whose system prompt holds a marker, such as a worker's charter. And since ids are
+//! made while the run goes, a string `{{last:PREFIX}}` in a tool's input becomes the id that follows
+//! the last `PREFIX` in the request, as a model reads an id from its input or a tool's result.
 
 use std::collections::VecDeque;
 use std::net::SocketAddr;
@@ -72,6 +77,8 @@ pub struct McpCall {
 #[derive(Default)]
 struct Shared {
     replies: VecDeque<Reply>,
+    /// Queues for the requests whose system prompt holds the marker, tried before `replies`.
+    routed: Vec<(String, VecDeque<Reply>)>,
     requests: Vec<Recorded>,
     mcp: Vec<McpCall>,
     connects: Vec<String>,
@@ -125,9 +132,22 @@ impl FakeProvider {
         self.shared.lock().expect("lock").replies.push_back(reply);
     }
 
-    /// Replies queued and not yet used.
+    /// Queues the answer to a later model request whose system prompt holds `marker`, in order.
+    /// Such a request takes only from this queue.
+    pub fn reply_for(&self, marker: &str, reply: Reply) {
+        let mut shared = self.shared.lock().expect("lock");
+        match shared.routed.iter_mut().find(|(m, _)| m == marker) {
+            Some((_, queue)) => queue.push_back(reply),
+            None => shared
+                .routed
+                .push((marker.to_owned(), VecDeque::from([reply]))),
+        }
+    }
+
+    /// Replies queued and not yet used, routed ones included.
     pub fn unused(&self) -> usize {
-        self.shared.lock().expect("lock").replies.len()
+        let shared = self.shared.lock().expect("lock");
+        shared.replies.len() + shared.routed.iter().map(|(_, q)| q.len()).sum::<usize>()
     }
 
     pub fn requests(&self) -> Vec<Recorded> {
@@ -204,16 +224,81 @@ fn answer(request: &http::Request, shared: &Mutex<Shared>) -> (u16, &'static str
     });
     shared.next_id += 1;
     let n = shared.next_id;
-    let Some(reply) = shared.replies.pop_front() else {
+    let mut system = String::new();
+    strings(&body["system"], &mut system);
+    strings(&body["instructions"], &mut system);
+    let queue = match shared
+        .routed
+        .iter_mut()
+        .find(|(marker, _)| system.contains(marker.as_str()))
+    {
+        Some((_, queue)) => queue,
+        None => &mut shared.replies,
+    };
+    let Some(reply) = queue.pop_front() else {
         let error = json!({ "error": { "type": "x100_fake", "message": "the fake provider has no reply queued" } });
         return (400, JSON, error.to_string().into_bytes());
     };
+    let reply = fill(reply, &body);
     let model = body["model"].clone();
     match (reply, anthropic) {
         (Reply::Status(status), true) => (status, JSON, anthropic_error(status)),
         (Reply::Status(status), false) => (status, JSON, openai_error(status)),
         (reply, true) => (200, SSE, anthropic_stream(&reply, &model, n)),
         (reply, false) => (200, SSE, openai_stream(&reply, &model, n)),
+    }
+}
+
+/// Every string in `value`, in order and decoded, so a tool's result reads as the model sees it.
+fn strings(value: &Value, out: &mut String) {
+    match value {
+        Value::String(s) => {
+            out.push_str(s);
+            out.push('\n');
+        }
+        Value::Array(a) => a.iter().for_each(|v| strings(v, out)),
+        Value::Object(m) => m.values().for_each(|v| strings(v, out)),
+        _ => {}
+    }
+}
+
+/// `reply` with each `{{last:PREFIX}}` in a tool's input replaced by the id after the last
+/// `PREFIX` in the request.
+fn fill(reply: Reply, body: &Value) -> Reply {
+    let Reply::Tool { name, input } = reply else {
+        return reply;
+    };
+    let mut said = String::new();
+    for part in ["system", "instructions", "messages", "input"] {
+        strings(&body[part], &mut said);
+    }
+    Reply::Tool {
+        name,
+        input: fill_value(input, &said),
+    }
+}
+
+fn fill_value(value: Value, said: &str) -> Value {
+    match value {
+        Value::String(s) => match s.strip_prefix("{{last:").and_then(|p| p.strip_suffix("}}")) {
+            Some(prefix) => {
+                let id = said.rfind(prefix).map_or(String::new(), |at| {
+                    said[at + prefix.len()..]
+                        .chars()
+                        .take_while(|c| c.is_ascii_alphanumeric() || *c == '_')
+                        .collect()
+                });
+                Value::String(id)
+            }
+            None => Value::String(s),
+        },
+        Value::Array(a) => Value::Array(a.into_iter().map(|v| fill_value(v, said)).collect()),
+        Value::Object(m) => Value::Object(
+            m.into_iter()
+                .map(|(k, v)| (k, fill_value(v, said)))
+                .collect(),
+        ),
+        other => other,
     }
 }
 

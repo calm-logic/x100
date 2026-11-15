@@ -3,9 +3,10 @@
 # logins: x100d on the real clock with a new project's default settings, x100-app on an X11
 # display, driven through the X server (xtest.py), captured with xwd and recorded as a video.
 #
-# Part one says "hi" to a new project, then sends the todo brief that tests/real_e2e.rs sends, and
-# waits for index.html on main. Part two connects Homebox ("Use local") and GitHub (the local gh)
-# in Settings, asks the CEO for a small change and its deploy, approves the held deploy, and
+# Part one says "hi" to a new project, then sends the todo brief that tests/real_e2e.rs sends, a
+# todo app with a small API, and waits for index.html and server.js on main, written by the
+# workers the chief hands them to. Part two connects Homebox ("Use local") and GitHub (the local gh)
+# in Settings, asks the chief for a small change and its deploy, approves the held deploy, and
 # waits until the project's Homebox address serves the change.
 #
 # The real run spends the builder's subscription and leaves the machine: it mints an edit key
@@ -13,8 +14,8 @@
 # logged in as, and deploys it publicly on Homebox. Run it only when asked to. It ends by printing
 # what it created, kept in WORK_DIR/created.txt for cleanup-e2e.sh.
 #
-# --dry-run plays the same script at no cost and touching nothing real: the CEO is the fake
-# harness playing e2e-dry-run.toml, Homebox is the tests' stand-in (x100d's example
+# --dry-run plays the same script at no cost and touching nothing real: the chief and its workers
+# are the fake harness playing e2e-dry-run.toml, Homebox is the tests' stand-in (x100d's example
 # homebox_standin), and docker, gh and GitHub are its stand-ins.
 #
 # Builds nothing. First run:
@@ -80,7 +81,7 @@ else
   until xwininfo -root >/dev/null 2>&1; do sleep 0.2; done
 fi
 
-brief="Create a todo app as a proof of concept: one index.html with inline CSS and JavaScript, no build step and no dependencies. I can add a todo, tick it done, and delete it, and the list survives a reload."
+brief="Create a todo app as a proof of concept, with a small backend API that stores the todos and a UI that uses it. The API is server.js, run with node server.js on Node's built-in modules only: it listens on the port in PORT (3000 if unset), serves index.html, and keeps the todos in todos.json, which .gitignore leaves out. The UI is index.html with inline CSS and JavaScript and no build step. I can add a todo, tick it done, and delete it, and the list survives a reload."
 followup="Add a 'Clear completed' button, then deploy it with Homebox."
 
 # Anything that would point the daemon at other programs or another place goes; the dry run then
@@ -163,12 +164,12 @@ until_true() {
   done
 }
 ceo_lines() { x100 chat 2>/dev/null | awk -F'\t' '$2 == "chief"' | wc -l; }
-# The CEO's lines in the chat after the first $before.
+# The chief's lines in the chat after the first $before.
 ceo_since() { x100 chat 2>/dev/null | awk -F'\t' '$2 == "chief"' | tail -n +$((before + 1)); }
 
 # Part one.
 #
-# No project: the box for the first message. "hi" creates the project, which the CEO answers on
+# No project: the box for the first message. "hi" creates the project, which the chief answers on
 # a driver of its own, without setting it up.
 shot new-project
 drive click 785 470 sleep 0.5 type "hi" key Return
@@ -176,7 +177,7 @@ until_true "the chief to answer hi" 600 '(( $(ceo_lines) >= 1 ))'
 sleep 3
 shot new-project-hi
 
-# The brief, in the chat's box. The CEO sets the project up from it, which makes its code
+# The brief, in the chat's box. The chief sets the project up from it, which makes its code
 # directory, and goes on in its worktree on a new driver.
 drive click 380 815 sleep 0.5 type "$brief" sleep 0.5
 shot brief
@@ -185,7 +186,7 @@ until_true "the chief to set the project up" 600 'compgen -G "$work/projects/*/.
 project=$(compgen -G "$work/projects/*" | head -1)
 shot named
 
-# The CEO at work, once a driver is on the brief's task: the Team tab opened on it, then its live
+# The chief at work, once a driver is on the brief's task: the Team tab opened on it, then its live
 # terminal a little later. A small brief can be done in under half a minute.
 until_true "a driver for the brief" 300 'x100 log --all 2>/dev/null | grep -q "Chose "'
 sleep 6
@@ -193,8 +194,10 @@ shot team
 sleep 6
 shot terminal
 
-# The final report: index.html reaches main when the CEO reports the brief.
-until_true "index.html on main" 2400 'git -C "$project" cat-file -e main:index.html 2>/dev/null'
+# The final report: the workers' index.html and server.js reach main when the chief reports the
+# brief.
+until_true "index.html and server.js on main" 2400 \
+  'git -C "$project" cat-file -e main:index.html 2>/dev/null && git -C "$project" cat-file -e main:server.js 2>/dev/null'
 sleep 20
 shot chat
 
@@ -233,8 +236,8 @@ sleep 3
 to_end
 shot integrations-connected
 
-# The follow-up, in the chat's box. The CEO makes the change, reports it so it is on main, and
-# asks for the deploy, which is held for the builder: High risk only is a new project's default.
+# The follow-up, in the chat's box. The chief has a worker make the change, accepts it, reports it
+# so it is on main, and asks for the deploy, which is held for the builder: High risk only is a new project's default.
 before=$(ceo_lines)
 drive click 380 815 sleep 0.5 type "$followup" sleep 0.5 key Return
 until_true "the chief to ask for the deploy" 1800 'x100 actions | grep -qi deploy'
@@ -247,7 +250,7 @@ sleep 2
 shot approved
 
 # The deploy: x100 publishes the project to GitHub, adds it to Homebox, waits for the deployment,
-# and the CEO tells the builder the address, which must then serve the change.
+# and the chief tells the builder the address, which must then serve the change.
 until_true "the chief to tell the address" 1800 'ceo_since | grep -q "https://"'
 url=$(ceo_since | grep -o 'https://[^][ ()<>"`*]*' | tail -1 | sed -E 's/[.,;:!?]+$//')
 host=${url#https://}

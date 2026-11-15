@@ -52,7 +52,7 @@ Every client is a view onto the same daemon, so each shows the same projects, ch
 | Agent | A member of a project's team: the chief, a lead or a worker. It keeps its role, memories and work while drivers come and go. |
 | Chief | The project lead: the single agent a builder talks to in a project. It owns the outcome. Not "CEO". |
 | Lead | An agent directly under the chief, for example Tech, Product or Marketing. |
-| Worker | An agent started by a lead or by another worker. The tree can be any depth. |
+| Worker | An agent started by the chief, a lead or another worker. Workers do the work. The tree can be any depth. |
 | Team | The chief, its leads and all their workers. The chief "forms" or "chooses" a team. It does not "hire". |
 | Effort | How much capability a task needs, and a driver gives: Low, Medium, High or Max. |
 | Driver | What does an agent's work right now: a harness running one model at one effort level on one machine. When a driver fails, another takes over. |
@@ -79,10 +79,15 @@ These are the product's behaviour, not suggestions. Other documents cite them by
 2. The builder talks to the chief. The chief answers first, then delegates.
 3. The chief works out the team early, while it talks to the builder about the goal. The builder can direct who is
    on it. There is no fixed roster.
-4. The chief may work alone. A small project may never need a lead.
+4. The chief never does the work itself: it plans, routes, delegates and checks. A small project may never
+   need a lead: the chief splits the work among workers it starts, for example one for the interface and one
+   for the API. A large project gets leads, such as a CTO and a CMO. x100 enforces this: what the chief
+   writes itself is never merged.
 5. A lead is not started until there is work for it.
 6. Each lead is autonomous inside its budget and effort range, and has its own drivers.
-7. Leads and workers delegate to workers of their own, starting them as needed.
+7. Leads never do the work themselves either: they hand it to workers of their own, starting them as needed,
+   and what a lead writes itself is never merged. Workers do the work, and may start workers of their own
+   for parts that can go on beside theirs.
 8. Work reports up: worker to its parent, lead to chief, chief to builder.
 9. Leads message each other directly. The chief is not a relay for work between leads.
 10. No agent is tied to a driver or a provider. The chief gives each agent a minimum and a maximum effort. Each

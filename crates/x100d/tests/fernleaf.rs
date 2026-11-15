@@ -290,7 +290,7 @@ async fn fernleaf_runs_through_the_daemon() {
         under(role("Backend")),
         ["Migrations"].map(String::from).into()
     );
-    assert!(under(marketing).is_empty());
+    assert_eq!(under(marketing), ["Copywriter"].map(String::from).into());
 
     // The BRD, written by the CEO and approved once the builder answered.
     let brd = s.spec(SpecKind::Brd).expect("a BRD");

@@ -56,6 +56,9 @@ pub(crate) struct Ctx<'a> {
     pub homebox: Option<&'a Result<Vec<HomeboxProject>, String>>,
     /// For `deploy`: the caller's worktree holds work the project's main branch does not have yet.
     pub unmerged: bool,
+    /// For `report` and an accepting `review`: the files a chief or a lead changed itself, which
+    /// stop both until it undoes them.
+    pub own_changes: &'a [String],
 }
 
 pub(crate) use x100_integrations::homebox::Project as HomeboxProject;

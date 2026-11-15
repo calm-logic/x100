@@ -4,10 +4,19 @@
 //! CEO's report on the builder's task merges the CEO's branch into main. Work moves down when a task
 //! reaches an agent: its delegator's branch is merged into the agent's first.
 //!
+//! The chief and the leads hand all of their work out, so their branches take work only by the
+//! daemon's merges. Each has a settled ref, `refs/x100/settled/<agent>`, where the daemon last left
+//! its branch, which its sandbox cannot write. Their worktrees are never committed, others take
+//! their work from the settled ref and never from the branch, and whatever the worktree has that
+//! the settled ref does not is the agent's own change, which stops its report or accept until it
+//! is undone. So nothing a chief or a lead writes itself reaches the project, whatever its harness
+//! lets it run.
+//!
 //! These block on git, so they run on a blocking thread.
 
 use std::path::Path;
 
+use x100_core::agent::Position;
 use x100_core::event::ProjectEvent;
 use x100_core::fold::ProjectState;
 use x100_core::git::CommitId;
@@ -20,6 +29,64 @@ use x100_store::git::MergeOutcome;
 
 pub(crate) fn branch(agent: AgentId) -> String {
     format!("x100/{agent}")
+}
+
+fn settled_ref(agent: AgentId) -> String {
+    format!("refs/x100/settled/{agent}")
+}
+
+/// Where the daemon last left the branch of an agent that hands its work out. Only such agents
+/// have one.
+fn settled(git: &Git, agent: AgentId) -> Option<CommitId> {
+    git.resolve(&settled_ref(agent)).ok()
+}
+
+fn settle(git: &Git, agent: AgentId) -> Result<(), String> {
+    let head = head_of(git, &branch(agent))?;
+    git.set_ref(&settled_ref(agent), &head)
+        .map_err(|e| format!("could not record where {agent}'s branch is: {e}"))
+}
+
+/// Whether the agent hands all of its work out to agents below it: the chief and the leads do.
+pub(crate) fn hands_out(state: &ProjectState, agent: AgentId) -> bool {
+    state
+        .project()
+        .and_then(|p| p.team.position(agent))
+        .is_some_and(|p| !matches!(p, Position::Worker { .. }))
+}
+
+/// The files an agent that hands its work out changed itself: what its worktree, committed or
+/// not, has that its settled ref does not. Empty for a worker. Only reads.
+pub(crate) fn own_changes(git: &Git, agent: AgentId) -> Result<Vec<String>, String> {
+    let Some(base) = settled(git, agent) else {
+        return Ok(Vec::new());
+    };
+    git.diff_since(&git.worktree_path(agent), &base)
+        .map(|d| d.files.into_iter().map(|c| c.path).collect())
+        .map_err(|e| format!("could not read {agent}'s worktree: {e}"))
+}
+
+/// Why an agent that hands its work out may not go on while it has changes of its own, and how
+/// to undo them.
+pub(crate) fn own_changes_words(agent: AgentId, files: &[String]) -> String {
+    const SHOWN: usize = 10;
+    let mut named = files
+        .iter()
+        .take(SHOWN)
+        .map(String::as_str)
+        .collect::<Vec<_>>()
+        .join(", ");
+    if files.len() > SHOWN {
+        named.push_str(&format!(" and {} more", files.len() - SHOWN));
+    }
+    format!(
+        "you changed these files yourself: {named}. The chief and the leads do not change the \
+         project's files: workers do, and only their work is merged. Give this work to a worker \
+         with `delegate`. Then put your working directory back as x100 left it, with \
+         `git reset --hard {} && git clean -fd`, and try again. A file that running the project \
+         makes, such as data or build output, belongs in .gitignore: have a worker add it.",
+        settled_ref(agent)
+    )
 }
 
 /// Where accepted work is merged.
@@ -41,10 +108,11 @@ pub(crate) enum Merged {
 
 /// Commits everything in the agent's worktree to its branch, if it has a worktree and anything to
 /// commit. Called when the agent is between turns or blocked on the tool call that needs it, so
-/// nothing writes to the worktree meanwhile.
+/// nothing writes to the worktree meanwhile. An agent that hands its work out has nothing of its
+/// own to commit.
 pub(crate) fn commit(git: &Git, agent: AgentId) -> Result<(), String> {
     let dir = git.worktree_path(agent);
-    if !dir.exists() {
+    if !dir.exists() || settled(git, agent).is_some() {
         return Ok(());
     }
     git.commit(&dir, &format!("x100: work of {agent}"))
@@ -57,24 +125,50 @@ pub(crate) fn commit(git: &Git, agent: AgentId) -> Result<(), String> {
 pub(crate) fn merge(git: &Git, from: AgentId, into: Target) -> Result<Merged, String> {
     let (dir, head) = match into {
         Target::Agent(a) => {
+            // The accept was refused for these when it was planned; this catches changes made
+            // while the builder was deciding a held merge, which would otherwise settle with it.
+            let own = own_changes(git, a)?;
+            if !own.is_empty() {
+                return Err(format!(
+                    "the delegator {a} cannot take it yet: {}",
+                    own_changes_words(a, &own)
+                ));
+            }
             commit(git, a)?;
             (git.worktree_path(a), branch(a))
         }
         // The project's checkout, on whatever branch the builder has it.
         Target::Main => (git.project_dir().to_path_buf(), "HEAD".to_owned()),
     };
-    let from_branch = branch(from);
+    let from_branch = work_of(git, from);
     let outcome = git
         .merge(&dir, &from_branch)
         .map_err(|e| format!("merging {from_branch} could not run: {e}"))?;
-    Ok(match outcome {
+    let merged = match outcome {
         MergeOutcome::Merged { commit } => Merged::Into(commit),
         MergeOutcome::UpToDate => Merged::Into(head_of(git, &head)?),
-        MergeOutcome::Conflict { files, detail } => Merged::Conflict(format!(
-            "merging {from_branch} conflicts in {}: {detail}",
-            files.join(", ")
-        )),
-    })
+        MergeOutcome::Conflict { files, detail } => {
+            return Ok(Merged::Conflict(format!(
+                "merging {from_branch} conflicts in {}: {detail}",
+                files.join(", ")
+            )));
+        }
+    };
+    if let Target::Agent(a) = into
+        && settled(git, a).is_some()
+    {
+        settle(git, a)?;
+    }
+    Ok(merged)
+}
+
+/// Where others take an agent's work from: the settled ref of one that hands its work out, so
+/// nothing it changed itself goes with it, and the branch of any other.
+fn work_of(git: &Git, agent: AgentId) -> String {
+    match settled(git, agent) {
+        Some(_) => settled_ref(agent),
+        None => branch(agent),
+    }
 }
 
 /// What getting an agent's worktree ready for a turn did.
@@ -89,11 +183,13 @@ pub(crate) struct Ready {
 /// Makes sure the agent has a worktree, and brings its branch up to date with each party that
 /// delegated it a task in this turn. A new worktree starts from the first of them, or from `home`:
 /// the agent's parent, or the builder for the CEO. A project with no code directory yet has only
-/// `scratch`, which is made if it is missing.
+/// `scratch`, which is made if it is missing. An agent that `hands_out` its work gets its settled
+/// ref here, and its branch is not refreshed while it has changes of its own.
 pub(crate) fn ready(
     git: Option<&Git>,
     scratch: &Path,
     agent: AgentId,
+    hands_out: bool,
     home: Party,
     delegators: &[Party],
 ) -> Result<Ready, String> {
@@ -115,16 +211,33 @@ pub(crate) fn ready(
             refresh.remove(0);
         }
     }
+    // A promoted worker's own work, on its branch, is settled with it.
+    if hands_out && settled(git, agent).is_none() {
+        settle(git, agent)?;
+    }
     for from in refresh {
-        commit(git, agent)?;
         let base = branch_of(git, from)?;
+        let own = own_changes(git, agent)?;
+        if !own.is_empty() {
+            ready.notes.push(format!(
+                "Your branch did not take the latest work from {base}, because {}",
+                own_changes_words(agent, &own)
+            ));
+            continue;
+        }
+        commit(git, agent)?;
         match git.merge(&path, &base) {
             Ok(MergeOutcome::Conflict { files, .. }) => ready.notes.push(format!(
                 "Your branch could not take the latest work from {base}: it conflicts in {}. \
                  Work from what you have.",
                 files.join(", ")
             )),
-            Ok(_) => ready.events.push(refreshed(git, agent, from)?),
+            Ok(_) => {
+                if hands_out {
+                    settle(git, agent)?;
+                }
+                ready.events.push(refreshed(git, agent, from)?);
+            }
             Err(e) => ready.notes.push(format!(
                 "Your branch could not take {base}'s latest work: {e}"
             )),
@@ -141,9 +254,9 @@ fn refreshed(git: &Git, agent: AgentId, from: Party) -> Result<ProjectEvent, Str
     })
 }
 
-/// The branch a party's work is on: an agent's own, or for the builder, the project's main branch
-/// (whatever the project's checkout has). An agent that never had a worktree has no work of its
-/// own, so its delegatee starts from main.
+/// Where a party's work is: an agent's, as [`work_of`] says, or for the builder, the project's
+/// main branch (whatever the project's checkout has). An agent that never had a worktree has no
+/// work of its own, so its delegatee starts from main.
 fn branch_of(git: &Git, party: Party) -> Result<String, String> {
     let main = || {
         git.current_branch(git.project_dir())
@@ -151,7 +264,7 @@ fn branch_of(git: &Git, party: Party) -> Result<String, String> {
     };
     match party {
         Party::Builder => main(),
-        Party::Agent(a) if git.resolve(&branch(a)).is_ok() => Ok(branch(a)),
+        Party::Agent(a) if git.resolve(&branch(a)).is_ok() => Ok(work_of(git, a)),
         Party::Agent(_) => main(),
     }
 }

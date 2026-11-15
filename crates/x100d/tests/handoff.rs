@@ -36,7 +36,8 @@ use x100_core::tool::ToolCall;
 use x100_core::transcript::Item;
 use x100_proto::{ErrorCode, ReplaceDriver};
 
-/// The CEO's task done by a driver that took over, as the scenario's word says.
+/// The chief's task done by a driver that took over, as the scenario's word says. A file the first
+/// driver wrote is the chief's own change, which would stop the report, so it is undone first.
 fn finished_after_takeover(word: &str) -> String {
     format!(
         r#"
@@ -44,6 +45,7 @@ fn finished_after_takeover(word: &str) -> String {
 when = {{ start_pack_contains = "You take over", input_contains = "A task for you: SCENARIO {word}" }}
 repeat = true
 steps = [
+  {{ run = "git reset -q --hard refs/x100/settled/{{{{pack:Your id}}}} && git clean -qfd" }},
   {{ call = {{ report = {{ task = "{{{{input:Task}}}}", outcome = "completed", summary = "{word} finished after the takeover." }} }} }},
 ]
 "#
@@ -143,12 +145,9 @@ async fn a_killed_driver_is_taken_over_by_the_other_provider_which_finishes_the_
         }
     );
 
-    // The worktree holds the first driver's work, checkpointed once it could change it no more.
-    let file = rig.worktree(ceo).join("first.txt");
-    assert_eq!(
-        std::fs::read_to_string(&file).unwrap(),
-        "written by the first driver"
-    );
+    // The first driver's work is checkpointed once it could change it no more, between the
+    // failure and the new driver. The new driver then undid it, since the chief's own change cannot
+    // be reported.
     let log = rig.log().await;
     let at = |f: &dyn Fn(&ProjectEvent) -> bool| log.iter().position(|e| f(&e.event));
     let failed = at(&|e| {
@@ -157,10 +156,22 @@ async fn a_killed_driver_is_taken_over_by_the_other_provider_which_finishes_the_
     .expect("the failure is in the log");
     let started = at(&|e| matches!(e, ProjectEvent::DriverStarted(d) if d.id == new.driver.id))
         .expect("the new driver is in the log");
-    assert!(
-        log[failed..started].iter().any(|e| matches!(&e.event,
-            ProjectEvent::Checkpointed { agent, .. } if *agent == ceo)),
-        "the worktree is checkpointed between the failure and the new driver"
+    let checkpoint = log[failed..started]
+        .iter()
+        .find_map(|e| match &e.event {
+            ProjectEvent::Checkpointed { agent, commit } if *agent == ceo => Some(commit.0.clone()),
+            _ => None,
+        })
+        .expect("the worktree is checkpointed between the failure and the new driver");
+    let kept = std::process::Command::new("git")
+        .arg("-C")
+        .arg(rig.worktree(ceo))
+        .args(["show", &format!("{checkpoint}:first.txt")])
+        .output()
+        .unwrap();
+    assert_eq!(
+        String::from_utf8_lossy(&kept.stdout),
+        "written by the first driver"
     );
 
     // The start pack lists every daemon call the first driver made in the task, and what it was
