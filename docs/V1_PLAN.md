@@ -37,9 +37,9 @@ v1 is done when all of this is true on a clean machine, on Linux, on macOS and u
 14. Points 1 to 13 hold in the desktop app and in the terminal interface.
 15. Published memory and CPU figures for a stated workload, and sandbox timings for both backends.
 
-Not in v1: Preview inside the window, the Infra map, the mobile app, more than one device, remote machines
-(so no handoff between machines), scheduled reflection, sharing skills across projects, the database storage
-engine, theming.
+Not in v1: the Infra map, the mobile app, more than one device, remote machines (so no handoff between
+machines), scheduled reflection, sharing skills across projects, the database storage engine, theming. Preview
+inside the window joined v1 by the owner's decision of 2026-11-14; its helper's build waits on the owner.
 
 ## How the work is run
 
@@ -455,10 +455,9 @@ Check: the fifteen points in [What v1 is](#what-v1-is), each with evidence.
 Rough order, each with its own plan when it comes up:
 
 1. Scheduled reflection, as a repeating job, and the chief applying team changes itself.
-2. Preview inside the window.
-3. Remote machines as runners for drivers, handoff between machines, and the Machines list.
-4. A second device on the same project, and the mobile app.
-5. The database storage engine, with several writers.
-6. The Infra map.
-7. Sharing skills across projects.
-8. Theming.
+2. Remote machines as runners for drivers, handoff between machines, and the Machines list.
+3. A second device on the same project, and the mobile app.
+4. The database storage engine, with several writers.
+5. The Infra map.
+6. Sharing skills across projects.
+7. Theming.

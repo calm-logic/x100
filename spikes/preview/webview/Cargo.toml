@@ -1,0 +1,14 @@
+[package]
+name = "webview"
+version = "0.0.0"
+edition = "2024"
+license = "MIT"
+publish = false
+
+[dependencies]
+webkit2gtk = "0.18"
+gtk = "0.15"
+gdk = "0.15"
+gdkx11 = "0.15"
+glib = "0.15"
+x11rb = "0.13"

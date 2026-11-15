@@ -1,0 +1,10 @@
+[package]
+name = "drive"
+version = "0.0.0"
+edition = "2024"
+license = "MIT"
+publish = false
+
+[dependencies]
+x11rb = { version = "0.13", features = ["xtest"] }
+png = "0.17"

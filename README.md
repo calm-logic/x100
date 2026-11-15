@@ -184,6 +184,16 @@ cargo build --workspace --release
 
 Either client starts the daemon, `x100d`, if it is not already running.
 
+The Preview tab shows the project's page inside the app through a helper, `x100-preview`, that the workspace
+build leaves out. On Linux it needs WebKitGTK; the app finds it beside its own executable:
+
+```sh
+sudo apt-get install libwebkit2gtk-4.1-dev
+cargo build --release -p x100-preview --features webkit
+```
+
+Without it the tab is a link that opens the page in your browser.
+
 The checks CI runs on Linux and macOS runners (on macOS the sandbox's containment tests skip):
 
 ```sh
@@ -212,6 +222,7 @@ of it, so every client shows the same state. The workspace has one crate per are
 | `x100-integrations` | Integrations, with Homebox and GitHub first |
 | `x100-memory`, `x100-lab` | Memories and skills, and the lab where the chief tries changes |
 | `x100-app`, `x100-tui` | The desktop app and the terminal interface |
+| `x100-preview` | The helper that shows the project's page inside the app's Preview tab |
 
 ## Documents
 

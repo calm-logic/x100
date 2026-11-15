@@ -127,9 +127,20 @@ impl MainPanel {
     }
 
     pub fn open(&mut self, tab: Tab, cx: &mut Context<Self>) {
+        if tab != Tab::Preview {
+            self.hidden(cx);
+        }
         self.open = tab;
         self.unseen.remove(&tab);
         cx.notify();
+    }
+
+    /// The panel is no longer drawn, or its Preview tab is not. The preview's page is a window
+    /// of its own over the panel, so it must be told.
+    pub fn hidden(&mut self, cx: &mut Context<Self>) {
+        if let Some(preview) = self.tab_view::<PreviewView>(Tab::Preview) {
+            preview.update(cx, |p, _| p.hide());
+        }
     }
 
     /// The view of a tab that has been opened, as its own type.

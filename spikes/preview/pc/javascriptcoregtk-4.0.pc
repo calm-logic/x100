@@ -1,0 +1,7 @@
+libdir=${pcfiledir}/lib
+
+Name: javascriptcoregtk-4.0
+Description: runtime library only, no headers (see REPORT.md)
+Version: 2.50.4
+Libs: -L${libdir} -ljavascriptcoregtk-4.0
+Cflags:

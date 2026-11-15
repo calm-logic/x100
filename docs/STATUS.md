@@ -10,16 +10,17 @@ for the session that orchestrates it. The full running log, run by run, is in `g
 - **Proven on real models:** the end-to-end run passed on 2026-11-13, on Codex. A builder's brief became a todo
   app on the project's main branch, and a follow-up edit was deployed through Homebox. The chief worked alone, so no
   team has run on a real model. See [The owner's goal](#the-owners-goal-of-2026-11-12-met).
-- **Latest whole-workspace runs recorded:** after the Windows relay, the orchestrator's run on 2026-11-14: 710
-  passed, 0 failed, 15 ignored (the real-provider and real-login tests), clippy and fmt clean. After the glass
-  rework, the same day: 704 passed, 0 failed, 15 ignored. After the rename to "chief": 694 passed, 1 failed, 15
-  ignored; the failure was the app's integrations test, which passed three times alone after. See [Known flaky
-  tests](#known-flaky-tests-not-traced).
-- **In progress:** four branches from the owner's requests of 2026-11-14, each in its own worktree and none
-  verified yet: the in-panel Preview, a chief and leads that always delegate, evidence for shipped work, and
-  nested tasks with comments. A machine restart cut their agents off mid-run; each branch was saved as it stood.
+- **Latest whole-workspace runs recorded:** after the in-panel Preview, the orchestrator's run on 2026-11-14: 715
+  passed, 0 failed, 15 ignored (the real-provider and real-login tests), clippy and fmt clean. Earlier the same
+  day: 710 passed after the Windows relay and 704 after the glass rework, both with 0 failed, and 694 passed with
+  1 failed after the rename to "chief"; that failure was the app's integrations test, which passed three times
+  alone after. See [Known flaky tests](#known-flaky-tests-not-traced).
+- **In progress:** three branches from the owner's requests of 2026-11-14, each in its own worktree and none
+  verified yet: a chief and leads that always delegate, evidence for shipped work, and nested tasks with
+  comments. A machine restart cut their agents off mid-run; each branch was saved as it stood.
 - **Next:** M17, hardening and release. It needs real providers.
-- **Waiting on the owner:** nothing blocks. See [Open questions](#open-questions).
+- **Waiting on the owner:** two decisions on the Preview tab's page inside the panel (see
+  [Open questions](#open-questions)). Nothing else blocks.
 
 ## How a milestone is accepted
 
@@ -352,6 +353,21 @@ In the order they were accepted.
     which is not installed here, so `x100-app` could not be checked for that target. Nothing has been built,
     linked or run on Windows: there is no Rust toolchain on this machine's Windows side. The CI job
     `windows-clients` has not run, since nothing is pushed. macOS is not verified either.
+- **The Preview tab shows the page inside the panel, 2026-11-14.** The owner's request of that day: "preview:
+  live browser view, clickable!". Spike S2 (`spikes/preview/REPORT.md`, a subagent's run that the orchestrator
+  has not repeated) found that a WebKitGTK window reparented into the app's X11 window works under WSLg, at about
+  260 MiB while it runs. The app starts a helper, `x100-preview`, the first time the tab shows a page, places it
+  over the panel, hides it when the panel is not drawn and stops it when the address goes or the window closes.
+  The tab has Back, Reload and the address, and offers a static build when the project has no address. Without
+  the helper, or off X11, the tab is the link it was and says why. A subagent built it and a machine restart cut
+  its run off before it reported. The orchestrator's run: 715 passed, 0 failed, 15 ignored, clippy and fmt clean.
+  `x100-app/tests/preview.rs` and `x100-preview/tests/helper.rs` drive a scripted stand-in for the helper.
+  - The helper is left out of the workspace build, since it links WebKitGTK. The orchestrator built and linted
+    it in a container with `libwebkit2gtk-4.1-dev` 2.50.4: `cargo build` and `cargo clippy --all-targets -- -D
+    warnings`, both with `-p x100-preview --features webkit`, were clean.
+  - **Not verified:** the real helper running. It has never run, here or anywhere: no page in the panel, click,
+    keystroke, move or resize has been seen with it. The CI job `preview-helper` has not run, since nothing is
+    pushed. Wayland, macOS and Windows have no helper.
 
 The marketing site at `https://x100.dev` is deployed by hand through Homebox, not through x100.
 
@@ -391,6 +407,15 @@ The marketing site at `https://x100.dev` is deployed by hand through Homebox, no
   ends, after the report card.
 
 ## Open questions
+
+- **Pending, the owner's: the preview helper's system package.** The helper needs WebKitGTK 4.1, whose
+  development package needs `sudo`: `sudo apt-get install libwebkit2gtk-4.1-dev`. This machine has only the 4.0
+  runtime. Until the package is installed the helper is not built or run on this machine, and the Preview tab is
+  a link.
+- **Pending, the owner's: the helper's memory.** Spike S2's subagent measured about 260 MiB PSS (160 MiB
+  private) while the helper runs. As built, it runs from the first time the Preview tab shows a page until the
+  address goes or the window closes, hidden but loaded while other tabs show. Stopping it whenever the tab is
+  left would free that memory at the cost of reloading the page on each return.
 
 - Open questions 1 and 2 in `PRODUCT.md` are built on their recommended answers: the chief may invent any role with a
   charter, and team changes need the builder's agreement.
@@ -566,6 +591,10 @@ One line each, kept because each changed something.
     GitHub account through Homebox's API, and that GitHub account is the one to connect to x100.
   - The orchestrator may change Homebox's repository. Its static-site support is committed locally there (18 tests
     pass) and not pushed, since a push there starts Homebox's own deploys.
+- **2026-11-14. Preview inside the panel is v1.** The owner overruled the default that made Preview a link in
+  v1: the page shows in the tab and is clickable. It is built on the operating system's web view in a separate
+  process, and on Linux waits on WebKitGTK's development package (see [Open questions](#open-questions)). This
+  changed PRODUCT's Preview, ARCHITECTURE's Preview paragraph and list of defaults, and V1_PLAN's scope.
 - **2026-11-13. The licence is MIT alone**, in one `LICENSE` file at the root (6fe050a). Given to the site subagent
   directly; the orchestrator checked the commit, renumbered ARCHITECTURE's list of defaults and ran the workspace
   checks (672 passed, 1 failed under load, 15 ignored; see [Known flaky tests](#known-flaky-tests-not-traced)).

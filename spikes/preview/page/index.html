@@ -1,0 +1,56 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>preview spike page</title>
+<style>
+  body { margin: 0; font: 16px sans-serif; background: #e8f4ff; }
+  header { background: #1f6feb; color: white; padding: 12px; font-size: 20px; }
+  main { padding: 16px; }
+  button { font-size: 18px; padding: 8px 16px; }
+  input { font-size: 18px; width: 260px; }
+  .tall { height: 3000px; background: linear-gradient(#e8f4ff, #2da44e); }
+  #size { font-family: monospace; }
+</style>
+</head>
+<body>
+<header>Preview spike page <span id="size"></span></header>
+<main>
+  <p><button id="btn">Press me</button> clicked <b id="count">0</b> times</p>
+  <p><input id="field" placeholder="type here"></p>
+  <p id="echo">typed: </p>
+  <div class="tall"></div>
+</main>
+<script>
+  function post(kind, data) {
+    fetch('/event', { method: 'POST', body: JSON.stringify(Object.assign({ kind, t: Date.now() }, data)) });
+  }
+  function size() {
+    const s = { w: innerWidth, h: innerHeight, dpr: devicePixelRatio };
+    document.getElementById('size').textContent = `${s.w}x${s.h} dpr=${s.dpr}`;
+    return s;
+  }
+  let count = 0;
+  document.getElementById('btn').onclick = () => {
+    count += 1;
+    document.getElementById('count').textContent = count;
+    post('click', { count });
+  };
+  const field = document.getElementById('field');
+  field.oninput = () => {
+    document.getElementById('echo').textContent = 'typed: ' + field.value;
+    post('input', { value: field.value });
+  };
+  let lastScroll = 0;
+  addEventListener('scroll', () => {
+    if (Date.now() - lastScroll > 100) { lastScroll = Date.now(); post('scroll', { y: scrollY }); }
+  });
+  addEventListener('mousedown', e => post('mousedown', { x: e.clientX, y: e.clientY, target: e.target.tagName }));
+  addEventListener('keydown', e => post('keydown', { key: e.key }));
+  addEventListener('resize', () => post('resize', size()));
+  addEventListener('focus', () => post('focus', {}));
+  addEventListener('blur', () => post('blur', {}));
+  post('load', size());
+</script>
+</body>
+</html>

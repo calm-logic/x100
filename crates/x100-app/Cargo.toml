@@ -20,6 +20,10 @@ path = "src/main.rs"
 x100-client = { path = "../x100-client" }
 x100-core = { path = "../x100-core" }
 x100-proto = { path = "../x100-proto" }
+x100-preview = { path = "../x100-preview" }
+# The window's X11 id, which the preview helper puts its page inside.
+raw-window-handle = "0.6"
+url = "2"
 # Zed's main branch, pinned (spike S1). The crates.io release renders through Vulkan only, which
 # under WSL is a software renderer. Zed's terminal, markdown, ui and theme crates are GPL and are
 # not used: `deny.toml` refuses them.

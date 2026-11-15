@@ -1,0 +1,4 @@
+# WebKitGTK's runtime library is installed on the test machine but its -dev package is not, so
+# pkg-config is pointed at files that name the runtime library. See REPORT.md.
+[env]
+PKG_CONFIG_PATH = { value = "pc", relative = true }

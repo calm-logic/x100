@@ -30,6 +30,8 @@ pub struct Shell {
     start: Option<Entity<StartView>>,
     /// Whether the selected project had its first message when last drawn.
     started: bool,
+    /// The project whose main panel was last drawn.
+    drawn: Option<ProjectId>,
     title: String,
     _subscription: Subscription,
 }
@@ -57,6 +59,7 @@ impl Shell {
             projects: HashMap::new(),
             start: None,
             started: false,
+            drawn: None,
             title: String::new(),
             _subscription: subscription,
         }
@@ -130,6 +133,15 @@ impl Render for Shell {
                 });
             (views.chat.clone(), views.main.clone())
         });
+
+        // A main panel that stops being drawn is told, for the preview's page over it.
+        let drawn = selected.filter(|_| self.started);
+        if drawn != self.drawn {
+            if let Some(views) = self.drawn.and_then(|p| self.projects.get(&p)) {
+                views.main.update(cx, |m, cx| m.hidden(cx));
+            }
+            self.drawn = drawn;
+        }
 
         let body = div().flex_1().min_w_0().h_full().flex();
         let body = match views {

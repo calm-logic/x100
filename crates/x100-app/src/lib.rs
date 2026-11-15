@@ -58,6 +58,9 @@ use crate::shell::Shell;
 pub fn init(cx: &mut App) {
     input::bind_keys(cx);
     cx.set_global(platform::FileChooser::here());
+    if let Some(helper) = preview::PageHelper::here() {
+        cx.set_global(helper);
+    }
 }
 
 /// Opens the main window on a connected client.

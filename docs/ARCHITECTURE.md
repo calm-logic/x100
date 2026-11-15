@@ -101,10 +101,11 @@ daemon. Closing the window does not stop the agents.
 | `x100d` | The daemon binary. Wires the crates together, runs the job clock and serves the protocol. |
 | `x100-client` | What every interface shares: the connection to the daemon and the state each tab draws from. |
 | `x100-app` | The desktop interface, in GPUI. |
+| `x100-preview` | The Preview tab's helper process, which shows the project's page in an OS web view, and the protocol the app talks to it in. |
 | `x100-tui` | The terminal interface. |
 
 **proposed** Three binaries: `x100d` (the daemon), `x100` (the terminal interface and its single commands, from
-`x100-tui`) and `x100-app` (the desktop app).
+`x100-tui`) and `x100-app` (the desktop app). A fourth, `x100-preview`, builds only with its `webkit` feature.
 
 **proposed** Dependencies point one way:
 
@@ -114,6 +115,7 @@ daemon. Closing the window does not stop the agents.
 - `x100-orch` sits on all of those, `x100-lab` on `x100-orch`, and `x100d` on everything. The daemon routes the
   reflection tools to `x100-lab`, so `x100-orch` never depends on it.
 - `x100-client` depends on `x100-core` and `x100-proto` only. The two interfaces depend on `x100-client`.
+- `x100-preview` depends on no other crate of the workspace. `x100-app` depends on it.
 
 ## Domain model
 
@@ -1094,11 +1096,30 @@ and toggles are one glass widget each. GPUI has no radial gradient, blur or roun
 draw it and painted as one image clipped to the pill, again only when what it shows changes; the rim and glows
 are GPUI shadows. The first run opens with a short shape morph into the message box.
 
-**proposed** Preview in v1 is a link that opens the builder's own browser, at the address an agent's server was
-made reachable at (see [Sandbox](#sandbox)). Showing a web app inside the window needs a browser engine, which
-x100 does not contain (see [Constraints](#constraints)). After v1 the choice is between embedding the operating
-system's own web view in a separate process for that tab only, and streaming screenshots from a headless
-browser.
+**decided (owner, 2026-11-14)** The Preview tab shows the project's page inside the panel in v1, at the address
+an agent's server was made reachable at (see [Sandbox](#sandbox)). The operating system's own web view does it,
+in a separate process for that tab only, so no browser engine renders the app's own interface (see
+[Constraints](#constraints)). It waits on installing WebKitGTK's development package, which only the owner can
+do. Until then, and wherever the helper cannot run, the tab is a link that opens the builder's own browser.
+
+**proposed** How it is built:
+
+- `x100-preview` holds the helper, a binary built only with its `webkit` feature, and the library the app
+  uses to run it. The default workspace build leaves the binary out, so the workspace needs no WebKit to build.
+- The helper owns one WebKitGTK 4.1 view. It reparents its GTK window into the app's X11 window, so the X server
+  moves, clips and hides the page with the app. Spike S2 under WSLg showed clicks and typing reach the page this
+  way, and a window placed over the app instead does not stay with it. Its subagent measured about 260 MiB PSS
+  (160 MiB private) while the helper runs.
+- The two talk in JSON lines: the app sends `load`, `place` (a rectangle in the window's device pixels),
+  `hide`, `blur`, `back` and `reload` on the helper's standard input, and the helper sends `page` (address,
+  whether it can go back, whether it is loading) and `focused` on its standard output.
+- A click on the page takes keyboard focus, since X sends keys to the pointer's window only inside the focused
+  one. The helper says `focused`, and the app's next mouse-down anywhere sends `blur` to hand it back.
+- The app starts the helper the first time the tab shows a page, places it on every frame the page area is
+  drawn when its rectangle changed, hides it when another tab or another project is drawn instead, and stops it
+  when the address goes or the view does. The helper quits when its input closes, so it never outlives the app.
+- The app finds the helper at `X100_PREVIEW_HELPER`, or as `x100-preview` beside its own executable. It embeds
+  only in an X11 window: on Wayland and macOS the tab is the link.
 
 **proposed** The terminal interface is built with ratatui, on the same `x100-client` crate as the desktop app.
 Neither interface holds logic of its own beyond drawing and input.
@@ -1159,27 +1180,26 @@ None of these blocks work. Each is built as written unless the owner says otherw
 
 1. The gate does not ask about every shell command inside a sandbox.
 2. The delegator, not a classifier, states the effort a task needs.
-3. Preview in v1 is a link to the builder's browser.
-4. The terminal interface uses ratatui.
-5. An agent has one driver at a time. Work that should run in parallel goes to workers.
-6. A takeover always rebuilds the new driver's context from x100's own records, never from a provider's own
+3. The terminal interface uses ratatui.
+4. An agent has one driver at a time. Work that should run in parallel goes to workers.
+5. A takeover always rebuilds the new driver's context from x100's own records, never from a provider's own
    resume, even on the same harness.
-7. Drivers do not outlive the daemon, so a daemon restart is a takeover for every working agent.
-8. After three driver failures in a row on one task, the task is reported failed to its delegator.
-9. A compatible driver only has to meet the task's effort, so a takeover may run at a lower effort level than the
+6. Drivers do not outlive the daemon, so a daemon restart is a takeover for every working agent.
+7. After three driver failures in a row on one task, the task is reported failed to its delegator.
+8. A compatible driver only has to meet the task's effort, so a takeover may run at a lower effort level than the
    driver it replaces when the task needs no more.
-10. Trial before commit is off for a new project. A trial runs each arm three times, and a change needs to be no
-    worse on every check and at least a tenth better on one measure to be committed.
-11. The lab's cap is a tenth of the project budget.
-12. Team changes are not put on trial in v1.
-13. Accepting a task merges the assignee's branch into its delegator's, and the chief's report merges its branch
+9. Trial before commit is off for a new project. A trial runs each arm three times, and a change needs to be no
+   worse on every check and at least a tenth better on one measure to be committed.
+10. The lab's cap is a tenth of the project budget.
+11. Team changes are not put on trial in v1.
+12. Accepting a task merges the assignee's branch into its delegator's, and the chief's report merges its branch
     into the project's main branch.
-14. After the first team, every change to the team is held for the builder in v1.
-15. Budgets count cost at list price, also under a subscription login.
-16. A headless driver's provider login is an API key in the vault. A terminal driver uses the builder's local
+13. After the first team, every change to the team is held for the builder in v1.
+14. Budgets count cost at list price, also under a subscription login.
+15. A headless driver's provider login is an API key in the vault. A terminal driver uses the builder's local
     login, whose file is visible inside that agent's sandbox, read-only. x100 itself never reads it.
-17. Opening an agent shows its terminal for watching. The builder does not type into it.
-18. Without an OS keychain the vault's key is a file only the builder's user can read.
+16. Opening an agent shows its terminal for watching. The builder does not type into it.
+17. Without an OS keychain the vault's key is a file only the builder's user can read.
 
 One question is left for V2: whether a relay run by the x100 project is acceptable for phones (see
 [Multi-device and remote machines](#multi-device-and-remote-machines-later)).

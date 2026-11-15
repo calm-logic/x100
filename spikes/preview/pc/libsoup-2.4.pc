@@ -1,0 +1,7 @@
+libdir=${pcfiledir}/lib
+
+Name: libsoup-2.4
+Description: runtime library only, no headers (see REPORT.md)
+Version: 2.74.2
+Libs: -L${libdir} -lsoup-2.4
+Cflags:

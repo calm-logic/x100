@@ -208,10 +208,15 @@ Each item is tagged:
 
 ### Preview
 
-- **v1** A link that opens the current development build in the builder's own browser. An agent that starts a
-  server for the builder makes it reachable on the builder's machine, at an address on 127.0.0.1 that nothing
-  beyond the machine can reach; the link opens that address, and goes when the server stops. Static projects
-  with no server are not covered yet.
+- **v1** An agent that starts a server for the builder makes it reachable on the builder's machine, at an address
+  on 127.0.0.1 that nothing beyond the machine can reach. The address goes when the server stops.
+- **v1 (owner, 2026-11-14)** The development build shows inside the Preview tab, and the builder can click,
+  type and scroll in it. Above it are Back, Reload, the page's address and "Open in your browser". Another tab
+  or another project hides it. This needs the preview helper, which on Linux needs WebKitGTK. Without the
+  helper, or on a system it does not run on yet, the tab is a link that opens the build in the builder's own
+  browser and says why. The helper's build waits on the owner (see `docs/STATUS.md`).
+- **v1** With no server, a static build in the project's folder (`index.html` at its root, or in `dist`,
+  `build` or `out`) is offered, and opens in the tab.
 - **later** A view of the running app the project is building, with two selectors: which app (a project may
   hold several, for example a website and a dashboard) and which version (In development, Staging,
   Production). Versions not deployed yet are disabled.
