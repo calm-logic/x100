@@ -4,6 +4,7 @@
 use x100_core::agent::{Agent, Position};
 use x100_core::effort::Effort;
 use x100_core::event::ProjectEvent;
+use x100_core::evidence::Shown;
 use x100_core::fold::ProjectState;
 use x100_core::id::{ActionId, AgentId, FileId, TaskId};
 use x100_core::inbox::InboxItem;
@@ -223,6 +224,7 @@ pub(super) fn report(
     task: TaskId,
     outcome: &AgentOutcome,
     summary: &str,
+    no_evidence: Option<&str>,
 ) -> Result<Plan, Refusal> {
     let me = at.id();
     let assignment = at.held_task(task)?;
@@ -236,9 +238,11 @@ pub(super) fn report(
         }),
     };
     let completed = outcome == Outcome::Completed;
+    let shown = super::evidence::shown(at, task, &outcome, at.ctx.pages, no_evidence)?;
     let report = Report {
         outcome,
         summary: summary.to_owned(),
+        shown,
     };
     let mut events = vec![task_event(
         Actor::Agent(me),
@@ -388,6 +392,7 @@ pub(crate) fn report_failed(
     let report = Report {
         outcome: Outcome::Failed(failure),
         summary,
+        shown: Shown::Nothing,
     };
     let mut events = vec![task_event(Actor::Daemon, task, TaskEvent::Reported(report))];
     if let Party::Agent(d) = a.delegator {

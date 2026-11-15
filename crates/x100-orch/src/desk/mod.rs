@@ -46,7 +46,7 @@ use crate::store::blocking;
 use crate::tools::Tool;
 use crate::{Settings, Shared};
 
-use carry::{Outcome, Using, carry_out, execute, plan};
+use carry::{Done, Outcome, Using, carry_out, execute, plan};
 
 /// How many refusals [`Desk::refusals`] keeps, newest last.
 const REFUSALS_KEPT: usize = 256;
@@ -92,6 +92,8 @@ pub struct Desk {
     /// The orchestrator's shared parts, which a trial's lab runs on. Weak, since they hold the
     /// desk.
     shared: OnceLock<Weak<Shared>>,
+    /// What `record_evidence` records with, set once by the daemon. Without it the tool fails.
+    recorder: OnceLock<Arc<dyn x100_recorder::Record>>,
 }
 
 /// An admitted call, counted in flight while it lives.
@@ -129,12 +131,18 @@ impl Desk {
             sandboxes: OnceLock::new(),
             integrations: OnceLock::new(),
             shared: OnceLock::new(),
+            recorder: OnceLock::new(),
         })
     }
 
     /// Gives the integration tools their way to Homebox and GitHub. Set once.
     pub fn attach_integrations(&self, integrations: Arc<Integrations>) {
         let _ = self.integrations.set(integrations);
+    }
+
+    /// Gives `record_evidence` its browser. Set once.
+    pub fn attach_recorder(&self, recorder: Arc<dyn x100_recorder::Record>) {
+        let _ = self.recorder.set(recorder);
     }
 
     /// What carrying out `call` may use, read now: the settings, and what Homebox says if the
@@ -149,6 +157,7 @@ impl Desk {
             settings,
             homebox,
             shared: self.shared.get().and_then(Weak::upgrade),
+            recorder: self.recorder.get().cloned(),
         }
     }
 
@@ -272,6 +281,7 @@ impl Desk {
             return blocking(move || lab.answer(&call)).await;
         }
         let using = self.using(&call).await;
+        let recorder = using.recorder.clone();
         let ctx = Arc::clone(&ticket.ctx);
         let (action, done) = blocking(move || carry_out(&ctx, &using, driver, call)).await;
         if let Some(action) = action
@@ -282,7 +292,11 @@ impl Desk {
         match done {
             Err(Outcome::Fenced(why)) => Err(self.refuse(driver, Some(tool), why)),
             Err(Outcome::Refused(why)) => Err(why),
-            Ok(reply) => Ok(reply),
+            Ok(Done::Reply(reply)) => Ok(reply),
+            // The ticket is held until it is done, so a driver that ends meanwhile waits for it.
+            Ok(Done::Recording(pending)) => {
+                crate::evidence::finish(Arc::clone(&ticket.ctx), recorder, pending).await
+            }
         }
     }
 
@@ -370,10 +384,17 @@ impl Desk {
         };
         // Homebox is asked only for a read held at "Every decision", which takes seconds at most.
         let using = tokio::runtime::Handle::current().block_on(self.using(call));
+        let recorder = using.recorder.clone();
         let planned = plan(ctx, w, &using, action);
-        execute(ctx, w, &using, action, head, planned, true).map_err(|o| match o {
-            Outcome::Fenced(why) | Outcome::Refused(why) => why,
-        })
+        match execute(ctx, w, &using, action, head, planned, true) {
+            Ok(Done::Reply(reply)) => Ok(reply),
+            // Made after the lock `w` holds is let go; the agent is told through its inbox.
+            Ok(Done::Recording(pending)) => {
+                tokio::spawn(crate::evidence::finish(Arc::clone(ctx), recorder, pending));
+                Ok(crate::evidence::UNDER_WAY.into())
+            }
+            Err(Outcome::Fenced(why) | Outcome::Refused(why)) => Err(why),
+        }
     }
 
     fn refuse(&self, driver: DriverId, tool: Option<Tool>, why: String) -> String {

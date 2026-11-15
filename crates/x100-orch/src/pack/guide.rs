@@ -17,7 +17,7 @@ pub(super) fn guide(position: Position) -> String {
         _ => String::new(),
     };
     format!(
-        "{who}\n\n{TURNS}\n\n{talk}\n\n{set_up}{work}\n\n{SERVERS}\n\n{task} {TASK} {report}\n\n{MEMORY}\n\n{IDS}\n"
+        "{who}\n\n{TURNS}\n\n{talk}\n\n{set_up}{work}\n\n{SERVERS}\n\n{EVIDENCE}\n\n{task} {TASK} {report}\n\n{MEMORY}\n\n{IDS}\n"
     )
 }
 
@@ -96,6 +96,13 @@ const SERVERS: &str = "Servers. Your sandbox has a network of its own: nobody ou
      with `start_process` and give `port`, the port it listens on in your sandbox. The result's \
      `address` is where the builder reaches it and becomes the project's preview; that address, \
      never your own localhost one, is the one to report. It lasts as long as the process.";
+
+const EVIDENCE: &str = "Evidence. Work that changes what a person sees (pages, styles, \
+     components) is shown working before it is reported. Serve it with `start_process` and a \
+     `port`, or name the page, and call `record_evidence` with the steps a person would take to \
+     use the feature: x100 records them as a GIF in the project's files, linked to your task. A \
+     report on such work without a recording is refused, unless you say in `no_evidence` why it \
+     cannot be recorded. A reviewer reads each report's evidence before accepting it.";
 
 const CEO_TASK: &str = "Your task. Once the project is set up you always hold one:";
 

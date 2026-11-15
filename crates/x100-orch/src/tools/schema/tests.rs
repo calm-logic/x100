@@ -8,6 +8,7 @@ use std::time::Duration;
 use serde_json::{Value, json};
 use x100_core::effort::{Effort, EffortRange};
 use x100_core::event::Seq;
+use x100_core::evidence::{Step, Target};
 use x100_core::file::ContentHash;
 use x100_core::git::CommitId;
 use x100_core::id::{ActionId, AgentId, FileId, JobId, MessageId, TaskId};
@@ -115,6 +116,7 @@ fn samples(tool: Tool) -> Vec<ToolCall> {
                 task,
                 outcome: AgentOutcome::Completed,
                 summary: "Done.".into(),
+                no_evidence: None,
             },
             ToolCall::Report {
                 task,
@@ -122,6 +124,7 @@ fn samples(tool: Tool) -> Vec<ToolCall> {
                     reason: "No access.".into(),
                 },
                 summary: "Stuck.".into(),
+                no_evidence: Some("No browser here.".into()),
             },
         ],
         Tool::Message => vec![
@@ -293,6 +296,27 @@ fn samples(tool: Tool) -> Vec<ToolCall> {
                 name: ProcessName("worker".into()),
                 command: "npm run worker".into(),
                 port: None,
+            },
+        ],
+        Tool::RecordEvidence => vec![
+            ToolCall::RecordEvidence {
+                task,
+                target: Target::Url("http://127.0.0.1:40123/".into()),
+                steps: vec![
+                    Step::Type {
+                        into: "#text".into(),
+                        text: "buy milk".into(),
+                    },
+                    Step::Click("#add".into()),
+                    Step::Press("Enter".into()),
+                    Step::Wait(500),
+                    Step::Visit("/".into()),
+                ],
+            },
+            ToolCall::RecordEvidence {
+                task,
+                target: Target::Page("index.html".into()),
+                steps: vec![],
             },
         ],
         Tool::StopProcess => vec![ToolCall::StopProcess {

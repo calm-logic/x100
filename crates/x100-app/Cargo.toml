@@ -46,3 +46,5 @@ gpui = { git = "https://github.com/zed-industries/zed", rev = "3e23a0c48201a9cc3
 tempfile = "3"
 x100-core = { path = "../x100-core", features = ["testing"] }
 x100-drivers = { path = "../x100-drivers", features = ["testing"] }
+# Only to know whether this machine has a browser to record evidence with.
+x100-recorder = { path = "../x100-recorder" }

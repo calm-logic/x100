@@ -274,6 +274,7 @@ impl Run {
         let report = Report {
             outcome: Outcome::Completed,
             summary: "Done.".into(),
+            shown: x100_core::evidence::Shown::Nothing,
         };
         self.push(
             by,

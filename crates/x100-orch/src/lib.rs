@@ -32,6 +32,7 @@ mod decide;
 mod desk;
 mod driver;
 mod egress;
+mod evidence;
 mod fleet;
 mod gate;
 mod ids;

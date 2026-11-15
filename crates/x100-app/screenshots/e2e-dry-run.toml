@@ -2,8 +2,10 @@
 # their start packs say, would do with the run's three messages, at no cost. The chief greets
 # "hi" and sets the project up from the brief. It writes nothing itself: it hands the API to one
 # worker and then the UI, written against that API, to another, accepts each report, and reports
-# the brief. On the follow-up a third worker adds the button; the chief accepts it, reports so the
-# change is on main, and asks for the deploy. Once the deploy's result arrives it tells the
+# the brief. The UI worker serves the app and records it working with `record_evidence` before
+# it reports, since its work changed a page. On the follow-up a third worker adds the button and
+# records it the same way; the chief accepts it, reports so the change is on main, and asks for
+# the deploy. Once the deploy's result arrives it tells the
 # builder the address.
 
 [harness]
@@ -141,6 +143,9 @@ draw();
 </script>
 </body></html>
 ''' },
+  { call = { start_process = { name = "app", command = "node server.js", port = 3000 } }, save = "app" },
+  { call = { record_evidence = { task = "{{input:Task}}", target = { url = "{{app.address}}" }, steps = [{ type = { into = "#text", text = "Buy milk" } }, { press = "Enter" }, { type = { into = "#text", text = "Water the plants" } }, { press = "Enter" }, { click = "#list li input" }, { visit = "/" }] } } },
+  { call = { stop_process = { name = "app" } } },
   { call = { report = { task = "{{input:Task}}", outcome = "completed", summary = "The UI is written: index.html keeps the todos through the API." } } },
   { usage = { input = 2800, output = 1700, cost_micros = 11000 } },
 ]
@@ -214,6 +219,9 @@ draw();
 </script>
 </body></html>
 ''' },
+  { call = { start_process = { name = "app", command = "node server.js", port = 3000 } }, save = "app" },
+  { call = { record_evidence = { task = "{{input:Task}}", target = { url = "{{app.address}}" }, steps = [{ type = { into = "#text", text = "Call mum" } }, { press = "Enter" }, { click = "#list li input" }, { click = "#clear" }] } } },
+  { call = { stop_process = { name = "app" } } },
   { call = { report = { task = "{{input:Task}}", outcome = "completed", summary = "Clear completed is in: it deletes the done todos through the API." } } },
   { usage = { input = 3100, output = 1800, cost_micros = 12000 } },
 ]

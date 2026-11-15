@@ -212,6 +212,11 @@ fn describe(state: &ProjectState, call: &ToolCall) -> String {
             )
         }
         T::StopProcess { name } => format!("Stop the process {}", name.0),
+        T::RecordEvidence { task, target, .. } => format!(
+            "Record {} running at {} in a browser on this machine",
+            title(state, *task),
+            shorten(target.shown(), 200)
+        ),
         T::Remember { note, .. } => format!("Save the memory note {}", note.0),
         T::ReadNote { note } => format!("Read the memory note {}", note.0),
         T::SearchNotes { query } => format!("Search its notes for \"{}\"", shorten(query, 120)),

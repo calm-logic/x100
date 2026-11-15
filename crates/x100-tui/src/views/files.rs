@@ -20,7 +20,7 @@ pub fn page(c: &Ctx) -> Page {
         DIM,
     );
     let mut files: Vec<_> = c.p.files().collect();
-    files.sort_by_key(|f| (f.added, f.file.id));
+    files.sort_by_key(|f| (f.file.evidence.is_none(), f.added, f.file.id));
     for f in files {
         let by = match f.file.added_by {
             Party::Builder => "You".to_owned(),
@@ -35,6 +35,12 @@ pub fn page(c: &Ctx) -> Page {
             ]),
             Target::File(f.file.id),
         );
+        if let Some(e) = &f.file.evidence {
+            let task =
+                c.p.task(e.task)
+                    .map_or(e.task.to_string(), |t| t.task.title.clone());
+            page.styled(format!("  Evidence of \"{task}\", played at {}", e.of), DIM);
+        }
     }
     if page.targets().is_empty() {
         page.text("The project holds no files.");

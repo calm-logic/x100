@@ -52,7 +52,7 @@ steps = [{ call = { set_up_project = { name = "changed", intent = "A page.", bri
 when = { input_contains = "A task for you: Make the change" }
 steps = [
   { write = "index.html", content = "<h1>changed</h1>" },
-  { call = { report = { task = "{{input:Task}}", outcome = "completed", summary = "The page is changed." } } },
+  { call = { report = { task = "{{input:Task}}", outcome = "completed", summary = "The page is changed.", no_evidence = "This test has no browser." } } },
 ]
 
 [[turn]]

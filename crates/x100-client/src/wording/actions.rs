@@ -71,6 +71,9 @@ fn tool(n: &Names, call: &ToolCall) -> String {
             ..
         } => format!("start {command} and open its port {port} to this machine"),
         ToolCall::StopProcess { name } => format!("stop {}", name.0),
+        ToolCall::RecordEvidence { task, target, .. } => {
+            format!("record {} running at {}", n.task(*task), target.shown())
+        }
         ToolCall::Remember { note, .. } => format!("write the memory note {}", note.0),
         ToolCall::ReadNote { note } => format!("read the memory note {}", note.0),
         ToolCall::SearchNotes { query } => format!("search its notes for {}", quote(query)),

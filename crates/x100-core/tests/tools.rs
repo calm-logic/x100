@@ -64,6 +64,7 @@ fn every_tool_call_round_trips_inside_an_action() {
                 reason: "Blocked.".into(),
             },
             summary: "s".into(),
+            no_evidence: None,
         },
         ToolCall::Message {
             to: Recipient::Builder,

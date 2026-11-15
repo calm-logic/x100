@@ -23,6 +23,7 @@ pub(crate) enum Tool {
     LoadSkill,
     StartProcess,
     StopProcess,
+    RecordEvidence,
     Remember,
     ReadNote,
     SearchNotes,
@@ -58,7 +59,7 @@ pub(crate) const ON_MAIN: &str = "Your work is on the project's main branch now.
      inbox.";
 
 impl Tool {
-    pub const ALL: [Tool; 29] = [
+    pub const ALL: [Tool; 30] = [
         Tool::Delegate,
         Tool::Review,
         Tool::Report,
@@ -74,6 +75,7 @@ impl Tool {
         Tool::LoadSkill,
         Tool::StartProcess,
         Tool::StopProcess,
+        Tool::RecordEvidence,
         Tool::Remember,
         Tool::ReadNote,
         Tool::SearchNotes,
@@ -107,6 +109,7 @@ impl Tool {
             ToolCall::LoadSkill { .. } => Tool::LoadSkill,
             ToolCall::StartProcess { .. } => Tool::StartProcess,
             ToolCall::StopProcess { .. } => Tool::StopProcess,
+            ToolCall::RecordEvidence { .. } => Tool::RecordEvidence,
             ToolCall::Remember { .. } => Tool::Remember,
             ToolCall::ReadNote { .. } => Tool::ReadNote,
             ToolCall::SearchNotes { .. } => Tool::SearchNotes,
@@ -146,6 +149,7 @@ impl Tool {
             Tool::LoadSkill => "load_skill",
             Tool::StartProcess => "start_process",
             Tool::StopProcess => "stop_process",
+            Tool::RecordEvidence => "record_evidence",
             Tool::Remember => "remember",
             Tool::ReadNote => "read_note",
             Tool::SearchNotes => "search_notes",
@@ -234,11 +238,14 @@ impl Tool {
             Tool::Report => {
                 "End a task you were given, as completed or failed, with a summary for whoever \
                  delegated it. Your working directory is committed with the report, so there is \
-                 no need to commit first. For the builder's task, the summary goes to the builder \
-                 and your work is merged into the project's main branch. The chief's and a \
-                 lead's work is what they accepted from their agents: while their working \
-                 directory holds changes of their own, this is refused. This ends your part in \
-                 the turn. Returns the task's id."
+                 no need to commit first. Completed work that changed the app's pages (HTML, CSS, \
+                 components) is refused until it has a recording from `record_evidence` by the \
+                 worker that did it, or by an agent under you; if it truly cannot be recorded, \
+                 the worker gives `no_evidence` saying why, and its delegator is told. For the \
+                 builder's task, the summary goes to the builder and your work is merged into \
+                 the project's main branch. The chief's and a lead's work is what they accepted \
+                 from their agents: while their working directory holds changes of their own, \
+                 this is refused. This ends your part in the turn. Returns the task's id."
             }
             Tool::Message => {
                 "Send a message to another agent, or, for the chief alone, to the builder. Use it to \
@@ -304,6 +311,17 @@ impl Tool {
             }
             Tool::StopProcess => {
                 "Stop a process you started with `start_process`, and everything it started."
+            }
+            Tool::RecordEvidence => {
+                "Record a short GIF of your task's work running, as proof for whoever reviews it \
+                 and for the builder, who sees it in Files beside the task. x100 opens `target` \
+                 in a headless browser on the builder's machine and plays `steps` as a person \
+                 would: typing, clicking, pressing keys, opening another path. The target is the \
+                 `address` a `start_process` with a `port` returned (a page under it too), or a \
+                 file in your working directory, such as index.html, served as it is. The \
+                 browser reaches nothing but that address. Show the feature working: for a todo \
+                 app, type a todo, add it, and open / again to show it was kept. Takes seconds; \
+                 returns the file's id and name, or which step failed and why."
             }
             Tool::Remember => {
                 "Write a note to your memory, which every later driver of yours can read. Memory \

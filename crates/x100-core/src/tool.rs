@@ -5,6 +5,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::effort::{Effort, EffortRange};
 use crate::event::Seq;
+use crate::evidence::{Step, Target};
 use crate::file::ContentHash;
 use crate::id::{AgentId, FileId, JobId, MessageId, TaskId};
 use crate::job::Schedule;
@@ -32,11 +33,21 @@ pub enum ToolCall {
         task: TaskId,
         verdict: Verdict,
     },
-    /// End a task the agent was given.
+    /// End a task the agent was given. Completed work that changed the app's pages needs a
+    /// recording from `record_evidence`, or `no_evidence` saying why there is none.
     Report {
         task: TaskId,
         outcome: AgentOutcome,
         summary: String,
+        no_evidence: Option<String>,
+    },
+    /// Record a short GIF of the task's work running: the daemon opens `target` in a headless
+    /// browser on the builder's machine, plays `steps`, and keeps the recording in the project's
+    /// files, linked to `task`.
+    RecordEvidence {
+        task: TaskId,
+        target: Target,
+        steps: Vec<Step>,
     },
     Message {
         to: Recipient,

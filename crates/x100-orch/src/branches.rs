@@ -25,7 +25,7 @@ use x100_core::inbox::InboxItem;
 use x100_core::party::Party;
 use x100_core::task::TaskState;
 use x100_store::Git;
-use x100_store::git::MergeOutcome;
+use x100_store::git::{ChangeKind, MergeOutcome};
 
 pub(crate) fn branch(agent: AgentId) -> String {
     format!("x100/{agent}")
@@ -289,6 +289,29 @@ pub(crate) fn unmerged(git: &Git, agent: AgentId) -> Result<bool, String> {
     git.diff_since(&dir, &base)
         .map(|d| !d.files.is_empty())
         .map_err(|e| format!("could not read {agent}'s worktree: {e}"))
+}
+
+/// The pages, in the sense of [`x100_core::evidence::is_page`], that the agent's work adds or
+/// changes against `delegator`'s branch: committed or still only in its files. Only reads. For a
+/// chief or a lead the worktree is its settled work, since a report is refused while it differs.
+pub(crate) fn pages(git: &Git, agent: AgentId, delegator: Party) -> Result<Vec<String>, String> {
+    let dir = git.worktree_path(agent);
+    if !dir.exists() {
+        return Ok(Vec::new());
+    }
+    let theirs = branch_of(git, delegator)?;
+    let base = git
+        .merge_base(&theirs, &work_of(git, agent))
+        .map_err(|e| format!("could not compare {agent}'s branch with {theirs}: {e}"))?;
+    let diff = git
+        .diff_since(&dir, &base)
+        .map_err(|e| format!("could not read {agent}'s worktree: {e}"))?;
+    Ok(diff
+        .files
+        .into_iter()
+        .filter(|c| c.kind != ChangeKind::Deleted && x100_core::evidence::is_page(&c.path))
+        .map(|c| c.path)
+        .collect())
 }
 
 /// What the agent's worktree has changed since `base`, for its start pack.

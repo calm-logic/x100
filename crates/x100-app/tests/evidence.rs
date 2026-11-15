@@ -1,0 +1,164 @@
+//! Evidence through the whole product, on a real daemon with the machine's own Chrome or Chromium
+//! and no model: the chief of a scripted project hands a page to a worker, which builds it,
+//! records it and reports, and the chief accepts it and reports. The Files tab shows the recording
+//! first, tagged as evidence with the worker's task, and it is a GIF the app can play.
+//!
+//! A machine with no browser passes over this test and says so. With `X100_REQUIRE_BROWSER` set, a
+//! missing browser is a failure.
+
+mod common;
+
+use common::*;
+use gpui::Entity;
+use x100_app::files::FilesView;
+use x100_app::tabs::{MainPanel, Tab};
+use x100_core::evidence::Shown;
+use x100_core::task::TaskState;
+use x100_proto::CreateProject;
+
+const SCRIPT: &str = r##"
+[harness]
+name = "fake-anthropic"
+
+[[model]]
+model = "fake-small"
+context_window = 200000
+efforts = ["low", "medium", "high"]
+price = { input = 1.0, output = 5.0 }
+
+[[turn]]
+when = { start_pack_contains = "PROJECT: not set up yet" }
+steps = [
+  { call = { set_up_project = { name = "Todo", intent = "A todo page.", brief = "Build the todo page." } } },
+]
+
+[[turn]]
+when = { start_pack_contains = "ROLE: Chief\n", input_contains = "A task for you" }
+steps = [
+  { call = { delegate = { to = { new_worker = { role = "Page", charter = "Builds pages." } }, task = { new = { title = "Build the todo page", ask = "One page to add todos.", attachments = [] } }, effort = "low" } }, save = "job" },
+  { call = { wait = { on = { report = "{{job.task}}" }, task = "{{input:Current task}}", progress = { note = "Delegated.", done = 10 } } } },
+]
+
+[[turn]]
+when = { start_pack_contains = "ROLE: Page\n", input_contains = "Build the todo page" }
+steps = [
+  { write = "index.html", content = "<!doctype html><title>Todo</title><form id=add onsubmit=\"event.preventDefault(); const li = document.createElement('li'); li.textContent = text.value; list.appendChild(li); text.value = ''\"><input id=text><button>Add</button></form><ul id=list></ul>\n" },
+  { call = { record_evidence = { task = "{{input:Task}}", target = { page = "index.html" }, steps = [{ type = { into = "#text", text = "Buy milk" } }, { click = "#add button" }] } } },
+  { call = { report = { task = "{{input:Task}}", outcome = "completed", summary = "The todo page is built." } } },
+]
+
+[[turn]]
+when = { start_pack_contains = "ROLE: Chief\n", input_contains = "Evidence: " }
+steps = [
+  { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
+  { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "The todo page is built." } } },
+]
+
+[[turn]]
+repeat = true
+steps = [{ text = "noted" }]
+"##;
+
+#[test]
+fn a_recorded_page_shows_in_files_as_evidence_of_its_task() {
+    if let Err(why) = x100_recorder::Chromium::default().find() {
+        assert!(
+            std::env::var_os("X100_REQUIRE_BROWSER").is_none(),
+            "a browser is required here: {why}"
+        );
+        eprintln!("SKIPPED: no Chrome or Chromium on this machine: {why}");
+        return;
+    }
+    let mut run = Run::scripted(SCRIPT);
+    let client = run.client();
+    let dir = run.daemon.dir.path().join("todo");
+    std::fs::create_dir_all(&dir).expect("the project's folder");
+    let project = run.rt.block_on(async {
+        let project = client
+            .request(CreateProject {
+                dir: Some(dir.to_string_lossy().into_owned()),
+                settings: None,
+            })
+            .await
+            .expect("the project is created")
+            .project;
+        client
+            .wait_for(WAIT, |s| s.projects.get(&project)?.project().map(|_| ()))
+            .await
+            .expect("the client holds it");
+        client
+            .send_chat(project, "Make a todo page.", vec![], None)
+            .await
+            .expect("the first message is sent");
+        project
+    });
+    let brief = run
+        .rt
+        .block_on(client.wait_for(WAIT, |s| {
+            let p = s.projects.get(&project)?;
+            p.tasks()
+                .find(|t| {
+                    t.task.title != "Build the todo page" && matches!(t.state, TaskState::Done(..))
+                })
+                .map(|t| t.task.id)
+        }))
+        .expect("the builder's task is done");
+
+    let state = client.project(project).unwrap();
+    let task = state
+        .tasks()
+        .find(|t| t.task.title == "Build the todo page")
+        .expect("the worker's task")
+        .task
+        .id;
+    let file = state
+        .files()
+        .find(|f| f.file.evidence.is_some())
+        .expect("the recording is a file");
+    assert_eq!(file.file.evidence.as_ref().unwrap().task, task);
+    for reported in [task, brief] {
+        match &state.task(reported).unwrap().state {
+            TaskState::Done(_, r) => assert_eq!(r.shown, Shown::Recorded(vec![file.file.id])),
+            other => panic!("{other:?}"),
+        }
+    }
+    let (_, bytes) = run
+        .rt
+        .block_on(client.read_file(project, file.file.id))
+        .expect("the recording's bytes");
+    assert!(bytes.starts_with(b"GIF89a"), "a GIF");
+
+    let (window, mut vcx) = run.open(client.clone());
+    pump_until(&mut vcx, "the main panel opens", |vcx| {
+        bounds(vcx, "tab-Files").is_some()
+    });
+    click(&mut vcx, "tab-Files");
+    let main: Entity<MainPanel> = vcx.read(|cx| {
+        window
+            .read(cx)
+            .unwrap()
+            .project(project)
+            .unwrap()
+            .main
+            .clone()
+    });
+    let files: Entity<FilesView> = vcx
+        .read(|cx| main.read(cx).tab_view(Tab::Files))
+        .expect("the Files tab");
+    let name = file.file.name.clone();
+    pump_until(&mut vcx, "the recording is shown as evidence", |vcx| {
+        let first = vcx.read(|cx| files.read(cx).shown().first().cloned());
+        first.is_some_and(|f| {
+            f.name == name && f.evidence.as_ref().is_some_and(|e| {
+                e.task == task
+                    && e.title == state.task(task).unwrap().task.title
+                    && e.how
+                        == "Opened index.html, then type \"Buy milk\" into #text, click #add button"
+            })
+        })
+    });
+    let tag: &'static str = Box::leak(format!("evidence-{name}").into_boxed_str());
+    pump_until(&mut vcx, "the card is tagged Evidence", |vcx| {
+        bounds(vcx, tag).is_some()
+    });
+}

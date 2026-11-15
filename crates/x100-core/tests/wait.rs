@@ -65,6 +65,7 @@ fn a_wait_on_a_report_ends_when_the_task_is_reported() {
         event: TaskEvent::Reported(Report {
             outcome: Outcome::Completed,
             summary: String::new(),
+            shown: x100_core::evidence::Shown::Nothing,
         }),
     };
     assert_eq!(w.ended_by(&reported(1)), Some(WaitEnd::Satisfied));

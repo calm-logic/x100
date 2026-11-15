@@ -1,12 +1,14 @@
 //! The Files tab: every file the project holds outside the code, each with a preview, its kind,
-//! who added it and its size. A file is removed with a confirm, and the removal is logged.
+//! who added it and its size. Evidence comes first: each recording plays in its card, tagged
+//! with the task it shows. A file is removed with a confirm, and the removal is logged.
 
 use gpui::{
     Context, Entity, FontWeight, ObjectFit, Subscription, Window, div, img, prelude::*, px,
 };
 use x100_client::Change;
+use x100_core::evidence::Step;
 use x100_core::fold::{ProjectPart, ProjectState};
-use x100_core::id::{FileId, ProjectId};
+use x100_core::id::{FileId, ProjectId, TaskId};
 use x100_core::party::Party;
 
 use crate::notice::{self, Outcome};
@@ -15,6 +17,9 @@ use crate::{theme, words};
 
 const CARD_WIDTH: f32 = 168.;
 const PREVIEW_HEIGHT: f32 = 84.;
+/// A recording is read, not glanced at: two cards wide, at the page's own shape.
+const EVIDENCE_WIDTH: f32 = 2. * CARD_WIDTH + 12.;
+const EVIDENCE_HEIGHT: f32 = (EVIDENCE_WIDTH - 18.) * 640. / 1024.;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FileModel {
@@ -24,13 +29,25 @@ pub struct FileModel {
     pub kind: String,
     pub by: String,
     pub size: u64,
+    /// For a recording, the task it shows.
+    pub evidence: Option<Shows>,
+}
+
+/// What a recording shows.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Shows {
+    pub task: TaskId,
+    pub title: String,
+    /// Where it was played from and what was done, in words.
+    pub how: String,
 }
 
 impl FileModel {
-    /// Every file the project holds, in the order they were added.
+    /// Every file the project holds: recordings first, then the rest, each in the order they were
+    /// added.
     pub fn all(p: &ProjectState) -> Vec<FileModel> {
         let mut files: Vec<_> = p.files().collect();
-        files.sort_by_key(|f| (f.added, f.file.id));
+        files.sort_by_key(|f| (f.file.evidence.is_none(), f.added, f.file.id));
         files
             .into_iter()
             .map(|f| FileModel {
@@ -45,6 +62,20 @@ impl FileModel {
                         .map_or_else(|| "an agent".into(), |a| a.role.clone()),
                 },
                 size: f.file.size,
+                evidence: f.file.evidence.as_ref().map(|e| Shows {
+                    task: e.task,
+                    title: p
+                        .task(e.task)
+                        .map_or_else(|| e.task.to_string(), |t| t.task.title.clone()),
+                    how: {
+                        let steps: Vec<String> = e.steps.iter().map(Step::describe).collect();
+                        if steps.is_empty() {
+                            format!("Opened {}", e.of)
+                        } else {
+                            format!("Opened {}, then {}", e.of, steps.join(", "))
+                        }
+                    },
+                }),
             })
             .collect()
     }
@@ -139,9 +170,14 @@ impl FilesView {
         let image = self
             .session
             .update(cx, |s, cx| s.image(self.project, f.id, &f.media_type, cx));
+        let shows = f.evidence.as_ref();
+        let (width, height) = match shows {
+            Some(_) => (EVIDENCE_WIDTH, EVIDENCE_HEIGHT),
+            None => (CARD_WIDTH, PREVIEW_HEIGHT),
+        };
         let preview = div()
             .w_full()
-            .h(px(PREVIEW_HEIGHT))
+            .h(px(height))
             .rounded(px(8.))
             .overflow_hidden()
             .bg(gpui::rgb(0x0a0a0b))
@@ -149,7 +185,13 @@ impl FilesView {
             .items_center()
             .justify_center();
         let preview = match image {
-            Some(image) => preview.child(img(image).size_full().object_fit(ObjectFit::Contain)),
+            // An id keeps a GIF's frame between paints, so a recording plays.
+            Some(image) => preview.child(
+                img(image)
+                    .id(("file-image", id.ulid().0 as u64))
+                    .size_full()
+                    .object_fit(ObjectFit::Contain),
+            ),
             None => preview.child(
                 div()
                     .text_size(px(15.))
@@ -163,7 +205,7 @@ impl FilesView {
         div()
             .relative()
             .flex_none()
-            .w(px(CARD_WIDTH))
+            .w(px(width))
             .p(px(9.))
             .flex()
             .flex_col()
@@ -172,6 +214,7 @@ impl FilesView {
             .border_1()
             .border_color(theme::line())
             .child(preview)
+            .children(shows.map(|s| evidence_lines(f, s)))
             .child(
                 div()
                     .text_size(px(theme::TEXT))
@@ -192,6 +235,8 @@ impl FilesView {
                         words::size(f.size)
                     )),
             )
+            // Comments on a file belong here, keyed by its `FileId`, so a recording's discussion sits
+            // under what it shows and above Remove.
             .child(if confirming {
                 div()
                     .flex()
@@ -264,6 +309,52 @@ impl FilesView {
     }
 }
 
+/// The tag and the task a recording shows, and how it was made.
+fn evidence_lines(f: &FileModel, s: &Shows) -> gpui::AnyElement {
+    let name = f.name.clone();
+    div()
+        .flex()
+        .flex_col()
+        .gap(px(3.))
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .gap(px(6.))
+                .text_size(px(theme::TINY))
+                .child(
+                    div()
+                        .debug_selector(move || format!("evidence-{name}"))
+                        .px(px(7.))
+                        .py(px(1.))
+                        .rounded_full()
+                        .border_1()
+                        .border_color(theme::live())
+                        .text_color(theme::live())
+                        .font_weight(FontWeight::MEDIUM)
+                        .child("Evidence"),
+                )
+                .child(
+                    div()
+                        .text_color(theme::text())
+                        .whitespace_nowrap()
+                        .overflow_hidden()
+                        .text_ellipsis()
+                        .child(s.title.clone()),
+                ),
+        )
+        .child(
+            div()
+                .text_size(px(theme::TINY))
+                .text_color(theme::dim())
+                .whitespace_nowrap()
+                .overflow_hidden()
+                .text_ellipsis()
+                .child(s.how.clone()),
+        )
+        .into_any_element()
+}
+
 impl Render for FilesView {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let files = self.files.clone();
@@ -301,7 +392,7 @@ impl Render for FilesView {
                     div()
                         .text_size(px(theme::TEXT))
                         .text_color(theme::dim())
-                        .child("No files yet. Reference images, bug screenshots and anything you attach are kept here."),
+                        .child("No files yet. Reference images, bug screenshots, recordings of finished work and anything you attach are kept here."),
                 )
             })
     }

@@ -180,6 +180,13 @@ Each item is tagged:
 - **v1** Agents raise tasks. A QA worker can raise a bug with a screenshot. The builder asks the chief, which
   organises the work into tasks; the desktop app has no button to raise one (the owner's decision of
   2026-11-14). The terminal interface still raises one with `n`.
+- **v1** Finished work comes with evidence. **Decided (owner, 2026-11-14).** When a worker reports a new app or a
+  feature for one as done, x100 has a short recording of it working on the builder's machine, made with a headless
+  browser, and keeps it with the task. A report on work that changed what a person sees is refused until it has
+  one, unless the agent says why it cannot be recorded. The chief or the lead that reviews the report is told which
+  recording it has, or why there is none, and the chief's report on the builder's task carries the same.
+  Recording needs Google Chrome or Chromium on the builder's machine; without one the agent is told what to
+  install and reports why there is no recording.
 - **v1** The builder's task is titled in the builder's own words, shortened to fit.
 - **later** Board view, filters, and linking tasks to a map of the product's parts.
 
@@ -187,6 +194,10 @@ Each item is tagged:
 
 - **v1** Every file the project holds outside the code: what the builder attached, reference images agents made
   or found, bug screenshots, generated assets. Each shows a preview, its kind, who added it and its size.
+- **v1** Evidence comes first. **Decided (owner, 2026-11-14).** Each recording plays in its card as a looping
+  GIF, tagged "Evidence" with the title of the task it shows and what was done on the page.
+- **later** Evidence is deleted after a number of days the builder picks (the page's mock offers 7, 30 or 90).
+  Until then it is kept like any file and removed by hand.
 - **v1** The builder can remove a file to save space. Removal is logged.
 
 ### Budget

@@ -29,7 +29,7 @@ when = { input_contains = "A task for you: Write the site" }
 repeat = true
 steps = [
   { write = "site.html", content = "<p>Fernleaf</p>" },
-  { call = { report = { task = "{{input:Task}}", outcome = "completed", summary = "Site written." } } },
+  { call = { report = { task = "{{input:Task}}", outcome = "completed", summary = "Site written.", no_evidence = "This test has no browser." } } },
 ]
 
 [[turn]]

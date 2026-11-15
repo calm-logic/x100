@@ -33,6 +33,7 @@ pub async fn upload(hub: &Hub, p: UploadFile) -> Result<FileUploaded, RpcError> 
         added_by: Party::Builder,
         // The message it goes with does not exist yet: the message lists it.
         attached_to: None,
+        evidence: None,
     };
     let event = ProjectEvent::FileAdded(file.clone());
     blocking(move || store.log.append(Actor::Builder, event))

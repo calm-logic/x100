@@ -8,6 +8,7 @@
 //! pack can rebuild a call's result from the log.
 
 mod catalogue;
+mod evidence;
 mod integrate;
 mod memory;
 mod process;
@@ -35,6 +36,7 @@ use crate::branches::Target;
 use crate::ctx::Events;
 
 pub(crate) use catalogue::{END_THE_TURN, ON_MAIN, SET_UP, Tool};
+pub(crate) use evidence::RecordJob;
 pub(crate) use memory::{MemoryPlan, QUERY_WORDS};
 pub(crate) use process::ProcessPlan;
 pub(crate) use reflect::{READ_LOG_MAX, TrialPlan};
@@ -59,6 +61,8 @@ pub(crate) struct Ctx<'a> {
     /// For `report` and an accepting `review`: the files a chief or a lead changed itself, which
     /// stop both until it undoes them.
     pub own_changes: &'a [String],
+    /// For `report`: the page files the caller's work changed against its delegator's branch.
+    pub pages: &'a [String],
 }
 
 pub(crate) use x100_integrations::homebox::Project as HomeboxProject;
@@ -86,6 +90,8 @@ pub(crate) struct Plan {
     /// A change to try in the lab, which also runs after the call returns; its verdict reaches the
     /// agent's inbox.
     pub trial: Option<TrialPlan>,
+    /// A recording to make outside the project's lock, whose file is appended when it is done.
+    pub record: Option<RecordJob>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -163,7 +169,13 @@ pub(crate) fn plan(state: &ProjectState, ctx: &Ctx, call: &ToolCall) -> Result<P
             task,
             outcome,
             summary,
-        } => work::report(&at, *task, outcome, summary),
+            no_evidence,
+        } => work::report(&at, *task, outcome, summary, no_evidence.as_deref()),
+        ToolCall::RecordEvidence {
+            task,
+            target,
+            steps,
+        } => evidence::record(&at, *task, target, steps),
         ToolCall::RaiseTask {
             title,
             ask,

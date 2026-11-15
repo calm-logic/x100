@@ -4,6 +4,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::driver::{Failure, Incompatible};
 use crate::effort::Effort;
+use crate::evidence::Shown;
 use crate::git::CommitId;
 use crate::id::{AgentId, FileId, TaskId};
 use crate::machine::{MachineKind, Rejected};
@@ -53,6 +54,8 @@ pub struct Progress {
 pub struct Report {
     pub outcome: Outcome,
     pub summary: String,
+    /// The recordings of the work, or why a page it changed has none.
+    pub shown: Shown,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]

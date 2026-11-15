@@ -349,6 +349,7 @@ fn task_transitions() {
     let done = Report {
         outcome: Outcome::Completed,
         summary: "done".into(),
+        shown: x100_core::evidence::Shown::Nothing,
     };
     let states = [
         S::NewIdea,

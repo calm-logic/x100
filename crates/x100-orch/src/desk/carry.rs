@@ -9,7 +9,7 @@ use x100_core::event::ProjectEvent;
 use x100_core::id::{ActionId, DriverId};
 use x100_core::settings::DaemonSettings;
 use x100_core::task::{TaskEvent, Verdict};
-use x100_core::tool::ToolCall;
+use x100_core::tool::{AgentOutcome, ToolCall};
 use x100_gate::Ruling;
 use x100_integrations::Integrations;
 use x100_vault::Requester;
@@ -30,6 +30,13 @@ pub(super) enum Outcome {
     Refused(String),
 }
 
+/// How a carried-out call answers: at once, or once its recording, made outside the project's
+/// lock, is done.
+pub(super) enum Done {
+    Reply(String),
+    Recording(Box<crate::evidence::Pending>),
+}
+
 /// What carrying out a call may use besides the project.
 pub(super) struct Using {
     pub sandboxes: Option<Arc<Sandboxes>>,
@@ -37,6 +44,7 @@ pub(super) struct Using {
     pub settings: DaemonSettings,
     pub homebox: crate::integrate::Prefetched,
     pub shared: Option<Arc<Shared>>,
+    pub recorder: Option<Arc<dyn x100_recorder::Record>>,
 }
 
 /// The call's action, once it is in the log, and how the call ended.
@@ -45,7 +53,7 @@ pub(super) fn carry_out(
     using: &Using,
     driver: DriverId,
     call: ToolCall,
-) -> (Option<ActionId>, Result<String, Outcome>) {
+) -> (Option<ActionId>, Result<Done, Outcome>) {
     // Fenced under the lock, so the driver cannot end between the check and the append.
     let w = ctx.writer();
     let agent = match w.read(|s| fence(s, driver)) {
@@ -70,6 +78,7 @@ pub(super) fn carry_out(
             refusal,
             None,
         )
+        .map(Done::Reply)
     } else if ruling.is_held() {
         let head = gate::proposed(&action, &ruling);
         append(&w, head).map(|()| {
@@ -78,7 +87,7 @@ pub(super) fn carry_out(
                 &ruling.classification().why,
                 gate::on_approve(&action.request),
             );
-            serde_json::json!({ "held": action.id, "message": words }).to_string()
+            Done::Reply(serde_json::json!({ "held": action.id, "message": words }).to_string())
         })
     } else {
         let head = gate::proposed(&action, &ruling);
@@ -100,6 +109,24 @@ pub(super) fn plan(
     let file_stored = match call {
         ToolCall::AddFile { hash, .. } => ctx.store.files.contains(hash).unwrap_or(false),
         _ => true,
+    };
+    // A report's work that changed pages needs a recording; the pages are read before the plan.
+    let pages = match call {
+        ToolCall::Report {
+            task,
+            outcome: AgentOutcome::Completed,
+            ..
+        } => {
+            let found = w.read(|s| {
+                let delegator = s.task(*task)?.state.assignment()?.delegator;
+                Some((git_of(s)?, delegator))
+            });
+            match found {
+                Some((git, delegator)) => branches::pages(&git, action.agent, delegator)?,
+                None => Vec::new(),
+            }
+        }
+        _ => Vec::new(),
     };
     // A deploy ships main, so work of the caller's that is not on main yet would not go out.
     let unmerged = match call {
@@ -135,6 +162,7 @@ pub(super) fn plan(
             homebox: using.homebox.as_ref(),
             unmerged,
             own_changes: &own_changes,
+            pages: &pages,
         };
         tools::plan(s, &ctx, call)
     })
@@ -152,7 +180,7 @@ pub(super) fn execute(
     mut head: Events,
     planned: Result<tools::Plan, String>,
     tell: bool,
-) -> Result<String, Outcome> {
+) -> Result<Done, Outcome> {
     let Request::Tool { driver, call } = &action.request else {
         unreachable!("only a tool call is carried out by the desk")
     };
@@ -173,12 +201,21 @@ pub(super) fn execute(
     };
     let fail = |head: Events, refusal: String| {
         let tell = told(Err(&refusal));
-        refuse(w, head, action.id, refusal, tell)
+        refuse(w, head, action.id, refusal, tell).map(Done::Reply)
     };
     let plan = match planned {
         Ok(plan) => plan,
         Err(refusal) => return fail(head, refusal),
     };
+    if let Some(job) = plan.record {
+        // The action stays open while the recording is made, outside the lock.
+        append(w, head)?;
+        return Ok(Done::Recording(Box::new(crate::evidence::Pending {
+            action: action.clone(),
+            job,
+            tell,
+        })));
+    }
     let git = w.read(git_of);
     for agent in &plan.commit {
         if let Some(e) = git.as_ref().and_then(|g| branches::commit(g, *agent).err()) {
@@ -232,7 +269,7 @@ pub(super) fn execute(
             job,
             tell,
         );
-        return Ok(reply);
+        return Ok(Done::Reply(reply));
     }
     if let Some(trial) = &plan.trial {
         let Some(shared) = using.shared.clone() else {
@@ -256,7 +293,7 @@ pub(super) fn execute(
                 append(w, head)?;
             }
         }
-        return Ok(reply);
+        return Ok(Done::Reply(reply));
     }
     if let Some(reply) = plan.reply {
         reply_override = Some(reply);
@@ -296,7 +333,7 @@ pub(super) fn execute(
                 head.push(gate::finished(action.id, None));
                 head.extend(told(Ok(&reply)));
                 append(w, head)?;
-                return Ok(reply);
+                return Ok(Done::Reply(reply));
             }
             // Appended before the merge runs, so the task is Promoting while it does.
             append(w, head)?;
@@ -316,7 +353,7 @@ pub(super) fn execute(
     if let (ToolCall::WriteSpec { spec, body, .. }, Some(git)) = (call, &git) {
         crate::workdir::write_spec_file(git, *spec, body);
     }
-    Ok(reply)
+    Ok(Done::Reply(reply))
 }
 
 /// The reply to a call that was carried out. After `wait` or `report`, or the call that sets the

@@ -173,6 +173,10 @@ sudo apt-get install pkg-config libxkbcommon-dev libxkbcommon-x11-dev libxcb1-de
 On macOS agents' sandboxes are designed to be containers, so Docker or a compatible runtime would be needed
 instead of bubblewrap. That backend has not been checked on macOS.
 
+Agents record their finished work as a GIF with Google Chrome or Chromium, which x100 looks for on the path, in
+the usual places and in `CHROME`. Without one, a recording fails and says what to install, and the tests that need
+a browser are passed over. Checked with Chromium 156 under WSL2; not verified on macOS.
+
 ```sh
 git clone https://github.com/calm-logic/x100.git
 cd x100
@@ -220,6 +224,7 @@ of it, so every client shows the same state. The workspace has one crate per are
 | `x100-sandbox`, `x100-vault` | Sandboxes, and the vault and proxy that keep credentials out of them |
 | `x100-gate` | Classifies every action and holds the ones that need you |
 | `x100-integrations` | Integrations, with Homebox and GitHub first |
+| `x100-recorder` | Records finished work as a GIF with a headless Chrome or Chromium on your machine |
 | `x100-memory`, `x100-lab` | Memories and skills, and the lab where the chief tries changes |
 | `x100-app`, `x100-tui` | The desktop app and the terminal interface |
 | `x100-preview` | The helper that shows the project's page inside the app's Preview tab |

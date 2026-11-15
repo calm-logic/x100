@@ -16,6 +16,7 @@ pub mod dice;
 pub mod driver;
 pub mod effort;
 pub mod event;
+pub mod evidence;
 pub mod file;
 pub mod fold;
 pub mod git;

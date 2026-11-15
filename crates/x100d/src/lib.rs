@@ -141,6 +141,7 @@ impl Daemon {
             config.github_client_id.clone(),
         ));
         desk.attach_integrations(Arc::clone(&integrations));
+        desk.attach_recorder(Arc::new(x100_recorder::Chromium::default()));
         let tools = ToolServer::start(Arc::clone(&desk)).await?;
         let found = discover::discover(&config, &log, desk.clone(), no_sandbox.as_deref())?;
         // A rescan makes harnesses again, which reach the tools through the same desk.

@@ -159,6 +159,14 @@ table! {
         "Runs in the agent's sandbox, and its port is opened on this machine's loopback only, so \
          nothing beyond this machine can reach it.",
     );
+    RECORD_EVIDENCE = row(
+        "tool.record_evidence",
+        "record_evidence",
+        Other,
+        Low,
+        "A headless browser on this machine opens the team's own page and reaches nothing else; \
+         the recording is kept in the project's files.",
+    );
     FORM_FIRST = row(
         "tool.form_team.first",
         "form_team, when the project has no lead yet",

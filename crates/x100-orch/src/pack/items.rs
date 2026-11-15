@@ -3,6 +3,7 @@
 //! Every id an agent needs to act on an item is on a labelled line, `Task: tsk_...`, ahead of any
 //! text someone else wrote, so a model reads it as prose and a script can look it up.
 
+use x100_core::evidence::{Shown, Step};
 use x100_core::fold::ProjectState;
 use x100_core::id::{AgentId, FileId, InboxItemId};
 use x100_core::inbox::InboxItem;
@@ -123,9 +124,11 @@ pub fn describe(state: &ProjectState, item: &InboxItem) -> String {
                     text.push_str(&format!("\nFrom: {}", party(state, from)));
                 }
                 let summary = report.map(|r| r.summary.as_str()).unwrap_or_default();
-                text.push_str(&format!(
-                    "\n{summary}\nAccept it or send it back with `review`."
-                ));
+                text.push_str(&format!("\n{summary}"));
+                if let Some(r) = report {
+                    text.push_str(&shown(state, &r.shown));
+                }
+                text.push_str("\nAccept it or send it back with `review`.");
                 text
             }
             None => format!("A report on a task that is not in the log.\nReport on: {task}"),
@@ -195,6 +198,32 @@ pub(crate) fn failure(f: &TaskFailure) -> String {
         TaskFailure::NoProgress { turns } => {
             format!("{turns} turns in a row ended with it neither reported nor waited on")
         }
+    }
+}
+
+/// What a report's recordings are, for its reviewer: each file and what it shows, or that pages
+/// changed with none, and why.
+fn shown(state: &ProjectState, shown: &Shown) -> String {
+    match shown {
+        Shown::Nothing => String::new(),
+        Shown::Recorded(files) => {
+            let each: Vec<String> = files
+                .iter()
+                .filter_map(|f| state.file(*f))
+                .map(|f| {
+                    let what = f.file.evidence.as_ref().map_or(String::new(), |e| {
+                        let steps: Vec<String> = e.steps.iter().map(Step::describe).collect();
+                        format!(", of {} ({})", e.of, steps.join(", "))
+                    });
+                    format!("{} ({}{what})", f.file.name, f.file.id)
+                })
+                .collect();
+            format!("\nEvidence: {}", each.join("; "))
+        }
+        Shown::Missing { pages, why } => format!(
+            "\nNo evidence: it changed {} and has no recording, because: {why}",
+            pages.join(", ")
+        ),
     }
 }
 

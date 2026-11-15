@@ -65,6 +65,7 @@ fn every_tool(f: &x100_core::testing::Fernleaf) -> Vec<(ToolCall, &'static str)>
                 task: t,
                 outcome: AgentOutcome::Completed,
                 summary: "s".into(),
+                no_evidence: None,
             },
             "tool.routine",
         ),
@@ -171,6 +172,14 @@ fn every_tool(f: &x100_core::testing::Fernleaf) -> Vec<(ToolCall, &'static str)>
                 name: ProcessName("dev".into()),
             },
             "tool.routine",
+        ),
+        (
+            ToolCall::RecordEvidence {
+                task: f.api,
+                target: x100_core::evidence::Target::Page("index.html".into()),
+                steps: vec![x100_core::evidence::Step::Click("#add".into())],
+            },
+            "tool.record_evidence",
         ),
         (
             ToolCall::Remember {
@@ -312,6 +321,7 @@ fn variant_index(call: &ToolCall) -> usize {
         ToolCall::ReadNote { .. } => 26,
         ToolCall::SearchNotes { .. } => 27,
         ToolCall::SearchLog { .. } => 28,
+        ToolCall::RecordEvidence { .. } => 32,
     }
 }
 
@@ -323,7 +333,7 @@ fn every_tool_variant_has_a_rule() {
     seen.sort_unstable();
     assert_eq!(
         seen,
-        (0..32).collect::<Vec<_>>(),
+        (0..33).collect::<Vec<_>>(),
         "a case per variant and kind of proposal"
     );
     for (call, expected) in calls {

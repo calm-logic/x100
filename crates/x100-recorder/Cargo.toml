@@ -1,0 +1,29 @@
+[package]
+name = "x100-recorder"
+version = "0.0.0"
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+x100-core = { path = "../x100-core" }
+async-trait = "0.1"
+# Drives Chrome or Chromium over the DevTools protocol. Without its default features it neither
+# downloads a browser nor brings a TLS stack: it uses the one the builder has.
+chromiumoxide = { version = "0.9", default-features = false }
+futures = "0.3"
+gif = "0.14"
+http = "1"
+http-body-util = "0.1"
+hyper = { version = "1", features = ["http1", "server"] }
+hyper-util = { version = "0.1", features = ["tokio"] }
+image = { version = "0.25", default-features = false, features = ["png"] }
+bytes = "1"
+tempfile = "3"
+tokio = { version = "1", features = ["fs", "io-util", "macros", "net", "rt", "time"] }
+
+[dev-dependencies]
+tokio = { version = "1", features = ["fs", "io-util", "macros", "net", "rt-multi-thread", "time"] }

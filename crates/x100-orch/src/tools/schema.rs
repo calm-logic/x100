@@ -45,7 +45,13 @@ pub(crate) fn schema(tool: Tool) -> Value {
                     text("What was done, for whoever delegated the task."),
                 ),
             ],
-            &[],
+            &[(
+                "no_evidence",
+                text(
+                    "Only when completed work that changed pages cannot be recorded: why, in a \
+                     sentence. Whoever reviews the task is told.",
+                ),
+            )],
         ),
         Tool::Message => object(
             &[
@@ -159,6 +165,23 @@ pub(crate) fn schema(tool: Tool) -> Value {
             )],
         ),
         Tool::StopProcess => object(&[("name", text("The process's name."))], &[]),
+        Tool::RecordEvidence => object(
+            &[
+                (
+                    "task",
+                    id(TaskId::PREFIX, "The task you hold whose work it shows."),
+                ),
+                ("target", evidence_target()),
+                (
+                    "steps",
+                    array(
+                        evidence_step(),
+                        "What to do on the page, in order, each followed by a frame.",
+                    ),
+                ),
+            ],
+            &[],
+        ),
         Tool::Remember => object(
             &[
                 ("note", text("The note's name.")),
@@ -234,6 +257,64 @@ pub(crate) fn schema(tool: Tool) -> Value {
         ),
         Tool::Deploy => object(&[], &[("environment", environment())]),
     }
+}
+
+fn evidence_target() -> Value {
+    one_of(
+        vec![
+            variant(
+                "url",
+                text(
+                    "The `address` `start_process` returned for your server, or a page under \
+                     it, such as http://127.0.0.1:40123/.",
+                ),
+            ),
+            variant(
+                "page",
+                text("A file in your working directory, such as index.html."),
+            ),
+        ],
+        "Where the recording starts.",
+    )
+}
+
+fn evidence_step() -> Value {
+    one_of(
+        vec![
+            variant(
+                "click",
+                text("Click the first element this CSS selector finds."),
+            ),
+            variant(
+                "type",
+                object(
+                    &[
+                        ("into", text("The CSS selector of the field to type into.")),
+                        ("text", text("What to type, at most 200 characters.")),
+                    ],
+                    &[],
+                ),
+            ),
+            variant(
+                "press",
+                text("A key to press on what has focus, such as Enter or Tab."),
+            ),
+            variant(
+                "wait",
+                json!({
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": x100_core::evidence::MAX_WAIT_MS,
+                    "description": "Milliseconds to pause.",
+                }),
+            ),
+            variant(
+                "visit",
+                text("A path of the same address to open, starting with /, such as / to reload."),
+            ),
+        ],
+        "One step.",
+    )
 }
 
 fn environment() -> Value {

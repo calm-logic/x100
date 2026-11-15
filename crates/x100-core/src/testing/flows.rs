@@ -209,10 +209,12 @@ impl LogBuilder {
             task,
             outcome: crate::tool::AgentOutcome::Completed,
             summary: summary.into(),
+            no_evidence: None,
         };
         let report = Report {
             outcome: Outcome::Completed,
             summary: summary.into(),
+            shown: crate::evidence::Shown::Nothing,
         };
         self.tool(driver, call, |b| {
             b.task_event(Actor::Agent(agent), task, TaskEvent::Reported(report));

@@ -178,7 +178,8 @@ impl Models {
     /// What the fake models do with the brief, as models told what the start pack says would. The
     /// chief answers first, writes the BRD, and hands the UI and then the API to a worker each,
     /// accepting each report, then reports. Each worker writes its part with a shell command and
-    /// reports. Ids are read from each request as a model would.
+    /// reports; the UI's worker says why its page has no recording. Ids are read from each request
+    /// as a model would.
     fn script(&self) {
         let Models::Fake { provider, .. } = self else {
             return;
@@ -246,21 +247,27 @@ impl Models {
         ] {
             provider.reply(reply);
         }
-        let work = |role: &str, files: &[(&str, &str)], summary: &str| {
+        // The UI comes first, so its worker cannot run it against the API and says so.
+        let work = |role: &str,
+                    files: &[(&str, &str)],
+                    summary: &str,
+                    no_evidence: Option<&str>| {
             let command: String = files
                 .iter()
                 .map(|(name, body)| format!("cat > {name} <<'X100_EOF'\n{body}X100_EOF\n"))
                 .collect();
             let marker = format!("ROLE: {role}\n");
+            let mut report =
+                json!({ "task": "{{last:Task: }}", "outcome": "completed", "summary": summary });
+            if let Some(why) = no_evidence {
+                report["no_evidence"] = why.into();
+            }
             for reply in [
                 Reply::Tool {
                     name: "Bash".into(),
                     input: json!({ "command": command, "description": "Write the files" }),
                 },
-                tool(
-                    "report",
-                    json!({ "task": "{{last:Task: }}", "outcome": "completed", "summary": summary }),
-                ),
+                tool("report", report.clone()),
                 Reply::Text("Reported.".into()),
             ] {
                 provider.reply_for(&marker, reply);
@@ -270,11 +277,13 @@ impl Models {
             "UI",
             &[("index.html", e2e::TODO_UI)],
             "index.html is the UI.",
+            Some("The API is not written yet, so the UI cannot run to be recorded."),
         );
         work(
             "API",
             &[("server.js", e2e::TODO_API), (".gitignore", "todos.json\n")],
             "server.js is the API.",
+            None,
         );
     }
 }

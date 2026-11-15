@@ -32,6 +32,8 @@ struct Scene {
     settings: DaemonSettings,
     /// What the desk found the caller changed itself.
     own_changes: Vec<String>,
+    /// The page files a report's work changed, as the desk would have read them.
+    pages: Vec<String>,
 }
 
 fn scene() -> Scene {
@@ -45,6 +47,7 @@ fn scene() -> Scene {
         dice: SeededDice::new(7),
         settings: DaemonSettings::default(),
         own_changes: Vec::new(),
+        pages: Vec::new(),
     }
 }
 
@@ -60,6 +63,7 @@ impl Scene {
             homebox: None,
             unmerged: false,
             own_changes: &self.own_changes,
+            pages: &self.pages,
         };
         plan(&self.state, &ctx, call)
     }
@@ -457,6 +461,7 @@ fn changes_of_its_own_stop_a_report_and_an_accept_but_not_a_send_back() {
         task: held(s.f.ceo),
         outcome: AgentOutcome::Completed,
         summary: "Done.".into(),
+        no_evidence: None,
     };
     let refusal = s.refused(s.f.ceo, &report);
     assert!(refusal.contains("you changed these files yourself: index.html"));
@@ -495,6 +500,7 @@ fn only_the_assignee_reports_updates_or_waits_on_its_task() {
         task,
         outcome: AgentOutcome::Completed,
         summary: "Done.".into(),
+        no_evidence: None,
     };
     assert!(
         s.refused(s.f.product, &report(s.f.api))
@@ -639,6 +645,7 @@ fn a_process_is_started_once_by_name_and_stopped_only_while_it_runs() {
         dice: s.dice.clone(),
         settings: DaemonSettings::default(),
         own_changes: Vec::new(),
+        pages: Vec::new(),
     };
     assert!(
         running
@@ -657,5 +664,6 @@ fn a_process_is_started_once_by_name_and_stopped_only_while_it_runs() {
     assert!(!processes.contains_key(&ProcessName("web".into())));
 }
 
+mod evidence;
 mod memory;
 mod reflect;

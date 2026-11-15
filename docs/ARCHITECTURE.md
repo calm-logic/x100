@@ -34,6 +34,7 @@ Two rules hold throughout:
 | [Delegation, the inbox and waiting](#delegation-the-inbox-and-waiting) | How work moves through the tree, and the agents' tools. |
 | [Scheduled jobs](#scheduled-jobs) | The one clock that fires everything time-based. |
 | [Sandbox](#sandbox), [Vault and auth proxy](#vault-and-auth-proxy), [Gate](#gate) | Containment, credentials and approval. |
+| [Evidence](#evidence) | Recordings of finished work, and the rule a report keeps. |
 | [Integrations](#integrations) | Homebox and GitHub, and deploying. |
 | [Memory, skills and reflection](#memory-skills-and-reflection) | Per-agent memory, skills and the files on disk. |
 | [Evals, trials and the lab](#evals-trials-and-the-lab) | Testing a change before committing it. |
@@ -95,6 +96,7 @@ daemon. Closing the window does not stop the agents.
 | `x100-vault` | Encrypted credential store, references, the egress proxy, redaction. |
 | `x100-gate` | Action classification, risk levels, the pause and resume flow. |
 | `x100-integrations` | Services the builder connects once: Homebox and GitHub. Finding a local one, connecting, and the calls. |
+| `x100-recorder` | Evidence recordings: a headless Chrome or Chromium on the builder's machine plays steps on a page and the frames become a GIF. |
 | `x100-orch` | Agents: the chief, lead and worker behaviour, delegation, the inbox, waits, the start pack, handoff between drivers, the tools agents are given, messaging, reporting. |
 | `x100-memory` | The memory and skill repositories. |
 | `x100-lab` | Reflection: evals, trials, the lab they run in, scoring, and the rule for committing a change. |
@@ -110,8 +112,8 @@ daemon. Closing the window does not stop the agents.
 **proposed** Dependencies point one way:
 
 - `x100-core` is at the bottom. `x100-store` and `x100-proto` sit on it.
-- `x100-drivers`, `x100-jobs`, `x100-router`, `x100-sandbox`, `x100-vault`, `x100-gate` and `x100-memory` sit on
-  `x100-core`, use `x100-store` where they persist anything, and do not depend on each other.
+- `x100-drivers`, `x100-jobs`, `x100-router`, `x100-sandbox`, `x100-vault`, `x100-gate`, `x100-memory` and
+  `x100-recorder` sit on `x100-core`, use `x100-store` where they persist anything, and do not depend on each other.
 - `x100-orch` sits on all of those, `x100-lab` on `x100-orch`, and `x100d` on everything. The daemon routes the
   reflection tools to `x100-lab`, so `x100-orch` never depends on it.
 - `x100-client` depends on `x100-core` and `x100-proto` only. The two interfaces depend on `x100-client`.
@@ -587,7 +589,7 @@ acts on one of the [API resources](#api-resources):
 | An agent's waits | `wait` | |
 | `/jobs/` | `schedule`, `cancel_job` | |
 | `/specs/` | `write_spec` | |
-| `/files/` | `add_file` | |
+| `/files/` | `add_file`, `record_evidence` (a recording of its task's work, see [Evidence](#evidence)) | |
 | An agent's sandbox | `start_process` (with `port`, reachable from the builder's machine), `stop_process` | |
 | `/memories/` | `remember` | `read_memories` (reflection) |
 | `/skills/` | `load_skill` | |
@@ -700,6 +702,59 @@ without asking, because the sandbox is what contains it. The desk still gates x1
 **proposed** At start the daemon makes and destroys one sandbox to prove it can. If it cannot, every harness is
 passed over with the reason and no driver starts. The daemon setting `run_without_sandbox`, off by default and
 marked unsafe in Settings, lets drivers run uncontained as the builder. Sandboxes end with the daemon.
+
+## Evidence
+
+**decided (owner, 2026-11-14)** When an agent submits finished work, a new app or a feature for one, a short
+recording of it working, at least on the builder's machine, is made and kept with its task. It shows in Files,
+playable, tagged as evidence and linked to the task. This is enforced, not only asked for.
+
+**decided (owner, 2026-11-14)** The daemon records, not the agent. An agent calls `record_evidence` with its task,
+a target and steps. The daemon opens the target in a headless Chrome or Chromium on the builder's machine, plays
+the steps as a person would, and encodes the frames as a GIF. The agent's own sandbox has no network and no browser,
+so a recording made there would need both. A recording the daemon makes is also one the agent cannot fake, and it
+is linked to its task by construction.
+
+- **Who records.** The worker that did the work, since only workers change the project's files (see
+  [Delegation, the inbox and waiting](#delegation-the-inbox-and-waiting)). A chief or a lead checks the
+  recordings when it reviews, and may record the work it has accepted from several workers together, but its
+  own report is covered by its workers' recordings.
+- **Target.** Either an address the project exposed with `start_process` and a port, or a page under it, or a
+  file in the agent's own worktree, which the recorder serves read-only on a loopback port of its own for that
+  recording only. It refuses `..` and links that lead out of the worktree. Any other address is refused. An
+  exposed server is given up to 15 seconds to answer its first request, since an agent records right after it
+  starts one.
+- **Steps.** `click` a selector, `type` text into a selector a key at a time, `press` a key, `wait` up to 5
+  seconds, `visit` another path of the same address. At most 30. A frame follows each step, and a ring marks where
+  a click lands. Identical frames merge. The page is 1024 by 640, the GIF loops, and the whole recording has 90
+  seconds.
+- **Containment.** The page is the agent's work running outside its sandbox, so the browser reaches nothing but
+  the target's address. Every other request, loopback and WebSockets included, goes to a proxy the recorder runs
+  that closes each connection. Chrome keeps its own sandbox on, and each recording has a fresh profile.
+- **Off the lock.** The gate rules on the call as on any other (`tool.record_evidence`, low). The action is
+  appended open, the recording runs outside the project's writer lock, and the file is appended with the action's
+  end. The caller's tool call waits for it and reads the file's id and name. A call the builder approved after a
+  hold is told through its inbox.
+- **The file.** A `FileRef` whose `evidence` names the task, the target and the steps, named after the task's
+  title, of type `image/gif`, added by the agent.
+- **The rule at `report`.** Before a completed report is planned, the desk reads which files the reporter's
+  work adds or changes against its delegator's branch: a worker's worktree, or a chief's or lead's settled work.
+  If any is a page (HTML, CSS and its preprocessors, JSX, TSX, Vue, Svelte, Astro), the report needs a recording
+  made since the task opened, by the reporter or an agent under it. Without one it is refused, saying what to do,
+  unless the agent gives `no_evidence` with a reason. A reason given by an agent under the reporter holds for the
+  reporter too, so a chief whose UI worker could not record passes that worker's reason on to the builder. A
+  chief's or lead's own changes are refused first, as that section says. The report records what was found:
+  `Shown::Recorded` with the files, `Shown::Missing` with the pages and the reason, or `Shown::Nothing`. A plain
+  script is not a page, since a server's code is a script too, so a feature that changes only a page's script is
+  not caught.
+- **The reviewer.** The delegator reads the evidence in the report: each file, where it was played and its steps,
+  or "No evidence" with the pages and the reason. The builder sees the chief's report in the chat and the recordings
+  in Files.
+- **What the builder installs.** Google Chrome or Chromium. Nothing else: no ffmpeg, Node or Playwright. The
+  browser is looked for at each recording, in `CHROME`, then by name on the path, then in the usual places,
+  including `/Applications` on a Mac. Without one, `record_evidence` fails with what to install, and the agent
+  reports with `no_evidence` quoting it.
+- **Not built.** Video other than GIF; retention (see PRODUCT's Files); a recording of anything but a web page.
 
 ## Vault and auth proxy
 
@@ -1056,7 +1111,7 @@ written as paths here. The first four belong to the daemon, the rest to one proj
 | `/jobs/` | Scheduled jobs: owner, when and how often, what it does, next firing, state. |
 | `/actions/` | Everything agents asked to do, with kind, risk and decision. Held ones take Approve or Deny. |
 | `/specs/` | BRD, PRD and ADD, with author, revision and status. |
-| `/files/` | Files the project holds outside the code, chat attachments included. |
+| `/files/` | Files the project holds outside the code, chat attachments included, and evidence: a recording that names the task it shows. |
 | `/ledger/` | Every charge: driver, agent, lead, tokens, cost. With the budgets on projects and leads, it makes the Budget tab. |
 | `/memories/` | Each agent's notes. Read-only in the agent's view. |
 | `/skills/` | Shared and per-agent skills, with versions. Read-only in the agent's view. |

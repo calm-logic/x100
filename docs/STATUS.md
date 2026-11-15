@@ -10,16 +10,16 @@ for the session that orchestrates it. The full running log, run by run, is in `g
 - **Proven on real models:** the end-to-end run passed on 2026-11-13, on Codex. A builder's brief became a todo
   app on the project's main branch, and a follow-up edit was deployed through Homebox. The chief worked alone, so no
   team has run on a real model. See [The owner's goal](#the-owners-goal-of-2026-11-12-met).
-- **Latest whole-workspace runs recorded:** after the app's "Raise a task" button was removed, the orchestrator's
-  run on 2026-11-14: 716 passed, 0 failed, 15 ignored, clippy and fmt clean; two tests went with the button.
-  After the chief and leads were made to delegate, the same day with sandbox tests forced on: 718 passed, 0 failed, 15 ignored (the real-provider and
-  real-login tests), nothing skipped, clippy and fmt clean. Earlier the same day: 715 passed after the in-panel
-  Preview, 710 after the Windows relay and 704 after the glass rework, each with 0 failed, and 694 passed with 1
-  failed after the rename to "chief"; that failure was the app's integrations test, which passed three times
-  alone after. See [Known flaky tests](#known-flaky-tests-not-traced).
-- **In progress:** two branches from the owner's requests of 2026-11-14, each in its own worktree and neither
-  verified yet: evidence for shipped work, and nested tasks with comments. A machine restart cut their agents off
-  mid-run; each branch was saved as it stood.
+- **Latest whole-workspace runs recorded:** after evidence for finished work, the orchestrator's run on
+  2026-11-14 with browser and sandbox tests forced on: 735 passed, 0 failed, 15 ignored (the real-provider and
+  real-login tests), clippy and fmt clean. Earlier the same day, each with 0 failed: 716 after the app's "Raise a
+  task" button went (two tests went with it), 718 after the chief and leads were made to delegate, 715 after the
+  in-panel Preview, 710 after the Windows relay and 704 after the glass rework. After the rename to "chief": 694
+  passed, 1 failed; that was the app's integrations test, which passed three times alone after. See [Known flaky
+  tests](#known-flaky-tests-not-traced).
+- **In progress:** three things from the owner's requests of 2026-11-14, none verified yet: a terminal driver's
+  screen shown without the program's own input box, a chief that always works through at least one lead, and
+  nested tasks with comments. The last is a branch a machine restart cut off mid-run, saved as it stood.
 - **Next:** M17, hardening and release. It needs real providers.
 - **Waiting on the owner:** two decisions on the Preview tab's page inside the panel (see
   [Open questions](#open-questions)). Nothing else blocks.
@@ -409,6 +409,38 @@ In the order they were accepted.
     move its settled ref.
   - Not run: a real model under the rule, and the container backend, which gets the same git mounts. Not
     verified on macOS.
+- **Evidence for finished work, 2026-11-14.** The owner's request of that day, as ARCHITECTURE's Evidence
+  section says. A worker calls `record_evidence` with its task, a target and steps; the daemon plays them in a
+  headless Chrome or Chromium on the builder's machine, keeps the GIF as a file of the project linked to the task,
+  and `report` on completed work that changed a page is refused until a recording by the reporter or an agent
+  under it exists, or `no_evidence` gives a reason. The reviewer's inbox item names each recording or the reason,
+  and Files shows recordings first, tagged Evidence with their task.
+  - The orchestrator's run, with `X100_REQUIRE_BROWSER=1` and `X100_REQUIRE_SANDBOX=1`: 735 passed, 0 failed, 15
+    ignored, clippy and fmt clean. With `report`'s refusal replaced by `Ok(Shown::Nothing)`, the first test of
+    `x100-orch/tests/evidence.rs` failed, and passed again with it restored. Its own `capture-e2e.sh --dry-run`
+    exited 0, and `files.png` lists `write-the-ui.gif` tagged Evidence with "Write the UI". In that capture, taken
+    two seconds after the tab opens, the card's picture is still dark; the orchestrator has not seen it play in the
+    app. It looked at frames of the subagent's two recordings: a todo typed, added and ticked.
+  - By the subagent that finished the branch, rebased on 9edcaf5, not repeated by the orchestrator: the four workspace
+    checks, with `X100_REQUIRE_BROWSER=1`: 737 passed, 0 failed, 15 ignored, clippy and fmt clean. With `report`'s
+    refusal replaced by `Ok(Shown::Nothing)`, `x100-orch/tests/evidence.rs`'s first test failed (the chief never got a
+    report naming the recording, and it timed out) and two unit tests in `x100-orch/src/tools/tests/evidence.rs`
+    failed; with it restored all passed. `x100-recorder/tests/record.rs` with `X100_REQUIRE_BROWSER=1` on snap
+    Chromium recorded a page served by the test: a 1024 by 640 looping GIF of 42 KB, 11 frames, 6.6 seconds a loop,
+    whose frames show the load, "buy milk" typed a key at a time, the click ring on Add and the added todo. The page
+    reached no other loopback port. `x100-app/tests/evidence.rs`, with a real daemon and Chromium, shows the recording
+    first in Files with its tag and the worker's task. `capture-e2e.sh --dry-run` exited 0: the UI worker started
+    `node server.js` with a port in its sandbox and recorded the app through the exposed address, a GIF of 113 KB in
+    Files. The same script played again by a scratch script that kept the file store gave a GIF of 29 frames, 11.5
+    seconds a loop, whose frames show two todos added through the API and one ticked.
+  - Seen in a real window, by the same subagent, on Xvfb with a debug build: the evidence card stays dark for
+    two to four seconds while the GIF decodes, which is why the dry run's `files.png`, taken two seconds after
+    the click, shows it dark. It then shows the recording, and plays only once the window has input focus:
+    GPUI animates an image only in an active window and not when the system asks for reduced motion.
+  - Enforced: the refusal at `report`, and that only the daemon makes a file tagged as evidence. Only prompted:
+    that the steps show the feature, and that a `no_evidence` reason is true. Not caught: a feature that changes
+    only a page's script.
+  - Not run: a real model under the rule. Not verified on macOS.
 
 The marketing site at `https://x100.dev` is deployed by hand through Homebox, not through x100.
 
@@ -486,6 +518,9 @@ The marketing site at `https://x100.dev` is deployed by hand through Homebox, no
 - **App (M15, M16):** the held strip, a preview address and the memories view were never seen in a real window,
   since the script produces none. The log wraps mid-word. Facts truncate. A live terminal driver in the drilldown
   and a resize from the real window are covered by tests only.
+- **Evidence:** a feature that changes only a page's script, not its markup or styles, needs no recording. A
+  recording of an app split over two exposed addresses reaches only the one it starts at. A recording's card in
+  Files is dark for a few seconds while a debug build decodes the GIF. Not verified on macOS.
 - **Files over 600 lines:** `desk.rs`, `pack/mod.rs`, `team/mod.rs`, `settings/mod.rs`, `driver/mod.rs` (613) and
   two integration test files.
 
@@ -657,6 +692,12 @@ One line each, kept because each changed something.
   ML Tutor run where the chief wrote all the code and started nobody. Enforced by git, as ARCHITECTURE's
   "Delegation, the inbox and waiting" says: a chief's or lead's own changes stop its report and accepts and
   never reach main. The end-to-end brief gained a small API, and the dry run splits it between two workers.
+- **2026-11-14. Evidence for finished work.** The owner: "when a new app has been built or a new feature shipped
+  for existing app, a video/gif of the feature working (at least on a local environment) should be provided after
+  the submission, this should be visible in Files". Built as ARCHITECTURE's Evidence section: the daemon records a
+  GIF with a headless Chrome or Chromium when a worker calls `record_evidence`, a report on work that changed pages
+  is refused without one or a stated reason, the chief or lead reviewing it is told which, and Files plays each
+  recording tagged with its task. Retention is left for later.
 
 ## Decisions that changed a document
 

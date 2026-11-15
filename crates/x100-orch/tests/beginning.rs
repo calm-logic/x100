@@ -52,7 +52,7 @@ steps = [
 when = { input_contains = "A task for you: Write index.html" }
 steps = [
   { write = "index.html", content = "<ul id=todos></ul>\n" },
-  { call = { report = { task = "{{input:Task}}", outcome = "completed", summary = "index.html written." } } },
+  { call = { report = { task = "{{input:Task}}", outcome = "completed", summary = "index.html written.", no_evidence = "This test has no browser." } } },
 ]
 
 [[turn]]
@@ -99,6 +99,7 @@ fn upload(w: &World) -> FileId {
         hash: ContentHash("sha256:sketch".into()),
         added_by: Party::Builder,
         attached_to: None,
+        evidence: None,
     });
     w.store.log.append(Actor::Builder, added).unwrap();
     file

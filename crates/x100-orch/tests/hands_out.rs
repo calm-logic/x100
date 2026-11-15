@@ -40,7 +40,7 @@ when = { input_contains = "A task for you: Write the page" }
 steps = [
   { run = "ls > seen.txt" },
   { write = "page.html", content = "<h1>Page</h1>" },
-  { call = { report = { task = "{{input:Task}}", outcome = "completed", summary = "Page written." } } },
+  { call = { report = { task = "{{input:Task}}", outcome = "completed", summary = "Page written.", no_evidence = "This test has no browser." } } },
 ]
 
 # It undoes its own change as the refusal said, then accepts and reports.
