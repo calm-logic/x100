@@ -1,121 +1,145 @@
-//! Liquid glass, as on the marketing page's mock: the primary action button and the piece of glass
-//! a toggle's chosen option sits on.
+//! Liquid glass, as the mock's `.pab` on the marketing page: the primary action button and the
+//! piece of glass a toggle's chosen option sits on.
 //!
-//! GPUI paints quads, linear gradients, drop and inset shadows and paths, clipped to rectangles. It
-//! has no radial gradient, no blur filter and no transform of laid-out elements, so the glass is
-//! painted on a canvas behind its label: the radial highlight is a linear gradient with a soft
-//! inset glow, the blurred light drifting inside is inset glows pushed off centre, the ripple is a
-//! ring kept to the straight middle of the pill, and a press squashes the glass while the label
-//! holds still.
+//! The glass is a dark pill with a bright rim, a radial highlight from above its top left, light
+//! drifting slowly inside, a glow that follows the pointer, rings spreading from where the pointer
+//! moves, and a squeeze like a drop on a press. GPUI has no radial gradient, blur or rounded clip,
+//! so [`fill`] works the inside out pixel by pixel and it is painted as one image clipped to the
+//! pill; the rim and the soft inner and outer glows are GPUI's shadows. A lift or a squeeze moves
+//! and scales the glass. The label is laid out as text and GPUI cannot scale it, so it lifts with
+//! a hover but holds still through a squeeze.
 //!
-//! Motion costs nothing when nothing happens: hover, press and slide run frame by frame only while
-//! they last, and the light inside a button drifts only while the pointer is on it, a few frames a
-//! second, in the active window, and not under reduced motion. On the mock it drifts always; here
-//! that redrew the window a dozen times a second for as long as a button was on screen, which
-//! measured at 40% of a core in a debug build.
+//! Motion costs nothing when nothing happens. The inside is painted again only when something it
+//! shows has changed, and frames run only while a hover, ring, press or slide lasts. The light
+//! drifts only while the pointer is on the glass, a few frames a second, in the active window, and
+//! not under reduced motion. On the mock it drifts always; here that redrew the window a dozen
+//! times a second for as long as a button was on screen, which measured at 40% of a core in a
+//! debug build. Reduced motion also stops the rings and the squeeze, as on the mock.
 
-use std::cell::RefCell;
+mod fill;
+
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use gpui::{
-    AnyElement, App, Bounds, BoxShadow, ClickEvent, ContentMask, Corners, ElementId, Hsla,
-    MouseButton, Pixels, Point, SharedString, Window, canvas, div, hsla, linear_color_stop,
-    linear_gradient, point, prelude::*, px, quad, size,
+    AnyElement, App, Bounds, BoxShadow, ClickEvent, Corners, ElementId, Hsla, MouseButton, Pixels,
+    Point, RenderImage, SharedString, Window, canvas, div, hsla, point, prelude::*, px, quad, size,
 };
 
 use crate::theme;
+use fill::{Fill, Ring};
 
 fn white(a: f32) -> Hsla {
     hsla(0., 0., 1., a)
 }
 
-/// How long a hover takes to brighten the glass, and a press to squash and settle.
+/// How long a hover takes to brighten the glass, and a press to squeeze and settle.
 const HOVER: f32 = 0.5;
 const PRESS: f32 = 0.6;
-const RIPPLE: f32 = 0.9;
+/// The pointer leaves at most one ring per this many seconds as it moves, as on the mock.
+const RING_EVERY: f32 = 0.18;
 /// One turn of the light inside, as `pab-flow` on the mock.
 const FLOW: f32 = 11.;
 /// The light inside moves slowly, so a few frames a second keep it smooth.
 const FLOW_FPS: f32 = 12.;
+/// The primary button's padding, which is also where its label sits.
+const PAD: (f32, f32) = (15., 6.);
 
-#[derive(Clone, Copy, PartialEq)]
-pub struct Look {
-    /// 0 at rest to 1 hovered.
-    pub hover: f32,
-    /// The glow around the outside, as its blur. A button inside a card that glows has none.
-    pub outer_glow: Option<f32>,
+/// The glass's box shadows, as the mock's, with blurs as CSS gives them.
+#[derive(Clone, Copy)]
+struct Shadows {
+    /// `inset 0 0 0 1px`: the rim.
+    rim: f32,
+    /// `inset 0 Ypx 0`: the bright line along the top.
+    top: f32,
+    top_y: f32,
+    /// `inset 0 -12px B`: light pooled at the bottom, as alpha and blur.
+    pool: Option<(f32, f32)>,
+    /// `inset 0 0 B`: the soft glow all round inside.
+    inner: (f32, f32),
+    /// `0 0 B`: the glow around the outside.
+    outer: Option<(f32, f32)>,
 }
 
-/// Paints a pill of glass filling `rect`.
-pub fn paint_glass(window: &mut Window, rect: Bounds<Pixels>, look: Look) {
-    let h = look.hover;
-    let r = Corners::all(rect.size.height.min(rect.size.width) / 2.);
-    if let Some(blur) = look.outer_glow {
-        window.paint_drop_shadows(
-            rect,
-            r,
-            &[shadow(white(0.15 + 0.14 * h), 0., blur + 16. * h, false)],
-        );
-    }
-    // The mock's highlight is radial from above the top left; a diagonal fade over the dark body,
-    // lightest where that light falls, is the nearest GPUI paints.
-    let top = hsla(0., 0., 0.17 + 0.05 * h, 1.);
-    let bottom = hsla(0., 0., 0.06, 1.);
-    let fill = linear_gradient(
-        160.,
-        linear_color_stop(top, 0.),
-        linear_color_stop(bottom, 0.6),
-    );
-    window.paint_quad(quad(
-        rect,
-        r,
-        fill,
-        px(0.),
-        theme::transparent(),
-        Default::default(),
-    ));
-    window.paint_inset_shadows(
-        rect,
-        r,
-        &[
-            // Light pooled at the bottom of the glass.
-            shadow_at(white(0.1 + 0.06 * h), point(px(0.), px(-12.)), 20. + 2. * h),
-            // The soft glow all round inside.
-            shadow(white(0.14 + 0.08 * h), 0., 24. + 6. * h, true),
-            // The bright top edge.
-            shadow_at(white(0.95 + 0.05 * h), point(px(0.), px(1.5)), 0.),
-        ],
-    );
-    window.paint_quad(quad(
-        rect,
-        r,
-        theme::transparent(),
-        px(1.),
-        white(0.6 + 0.25 * h),
-        Default::default(),
-    ));
-}
-
-fn shadow(color: Hsla, offset: f32, blur: f32, inset: bool) -> BoxShadow {
-    BoxShadow {
-        color,
-        offset: point(px(offset), px(offset)),
-        blur_radius: px(blur),
-        spread_radius: px(0.),
-        inset,
+impl Shadows {
+    fn lerp(self, to: Self, t: f32) -> Self {
+        let mix = |a: f32, b: f32| a + (b - a) * t;
+        let pair = |a: (f32, f32), b: (f32, f32)| (mix(a.0, b.0), mix(a.1, b.1));
+        Self {
+            rim: mix(self.rim, to.rim),
+            top: mix(self.top, to.top),
+            top_y: mix(self.top_y, to.top_y),
+            pool: self.pool.zip(to.pool).map(|(a, b)| pair(a, b)),
+            inner: pair(self.inner, to.inner),
+            outer: self.outer.zip(to.outer).map(|(a, b)| pair(a, b)),
+        }
     }
 }
 
-fn shadow_at(color: Hsla, offset: Point<Pixels>, blur: f32) -> BoxShadow {
-    BoxShadow {
-        color,
-        offset,
-        blur_radius: px(blur),
-        spread_radius: px(0.),
-        inset: true,
-    }
+/// What a piece of glass does besides catch the light.
+#[derive(Clone, Copy)]
+struct Kind {
+    /// Its shadows at rest and hovered.
+    shadows: [Shadows; 2],
+    /// Hovered, it lifts a pixel and grows a little, as `.pab:hover`.
+    lifts: bool,
+    /// Hovered, it glows under the pointer, as `.pab:hover::after`.
+    glows: bool,
 }
+
+/// `.pab` and `.pab:hover`.
+const PRIMARY: Kind = Kind {
+    shadows: [
+        Shadows {
+            rim: 0.6,
+            top: 0.95,
+            top_y: 1.5,
+            pool: Some((0.1, 20.)),
+            inner: (0.14, 24.),
+            outer: Some((0.16, 28.)),
+        },
+        Shadows {
+            rim: 0.85,
+            top: 1.,
+            top_y: 1.5,
+            pool: Some((0.16, 22.)),
+            inner: (0.22, 30.),
+            outer: Some((0.3, 44.)),
+        },
+    ],
+    lifts: true,
+    glows: true,
+};
+
+/// `.prompt b.pab`: inside a card that glows itself, the rim only, hovered or not.
+const RIM_ONLY: Shadows = Shadows {
+    rim: 0.6,
+    top: 0.95,
+    top_y: 1.,
+    pool: None,
+    inner: (0.14, 14.),
+    outer: None,
+};
+
+/// `.seg > .seg__glass`. The options lie over it, so it is never hovered itself: no lift and no
+/// glow, but rings, a squeeze and drifting light, as the mock sends them to it.
+const TOGGLE: Kind = {
+    let rest = Shadows {
+        rim: 0.6,
+        top: 0.95,
+        top_y: 1.,
+        pool: None,
+        inner: (0.16, 14.),
+        outer: Some((0.14, 14.)),
+    };
+    Kind {
+        shadows: [rest, rest],
+        lifts: false,
+        glows: false,
+    }
+};
 
 /// A CSS `cubic-bezier` easing at `t`.
 pub fn bezier(x1: f32, y1: f32, x2: f32, y2: f32, t: f32) -> f32 {
@@ -134,6 +158,16 @@ pub fn bezier(x1: f32, y1: f32, x2: f32, y2: f32, t: f32) -> f32 {
         }
     }
     curve(y1, y2, (lo + hi) / 2.)
+}
+
+/// CSS's `ease`, which the mock's shadow and glow transitions use.
+fn ease(t: f32) -> f32 {
+    bezier(0.25, 0.1, 0.25, 1., t)
+}
+
+/// The springy curve of the mock's hover lift.
+fn spring(t: f32) -> f32 {
+    bezier(0.2, 1.5, 0.4, 1., t)
 }
 
 /// The mock's `pab-press`: wide and short, then narrow and tall, then settled.
@@ -157,54 +191,232 @@ fn squash(t: f32) -> (f32, f32) {
     (1., 1.)
 }
 
-/// Asks for another frame now, or for a redraw of the current view after `after`.
-fn again(window: &mut Window, cx: &mut App, after: Option<Duration>, pending: &Rc<RefCell<bool>>) {
-    match after {
-        None => window.request_animation_frame(),
-        Some(after) if !*pending.borrow() => {
-            *pending.borrow_mut() = true;
+fn shadow(color: Hsla, x: f32, y: f32, css_blur: f32, inset: bool) -> BoxShadow {
+    BoxShadow {
+        color,
+        offset: point(px(x), px(y)),
+        // GPUI's blur radius is the Gaussian's spread, which is half of CSS's.
+        blur_radius: px(css_blur / 2.),
+        spread_radius: px(0.),
+        inset,
+    }
+}
+
+/// What a piece of glass needs next.
+enum Motion {
+    /// Something moves: every frame.
+    Frames,
+    /// Only the light inside drifts: a few frames a second.
+    Drift,
+    Still,
+}
+
+/// One piece of glass: what the pointer has done to it, and the inside last painted.
+#[derive(Default)]
+struct Glass {
+    hovered: bool,
+    /// When the hover last changed, and how far through its transition it was then, 0 to 1.
+    hover_changed: Option<(Instant, f32)>,
+    /// The glass as last laid out, before any lift or squeeze. Pointer positions are kept
+    /// relative to it, as the mock's are to the button's box.
+    bounds: Bounds<Pixels>,
+    pointer: Point<Pixels>,
+    /// Each ring's start, centre and whether a press sent it.
+    rings: Vec<(Instant, Point<Pixels>, bool)>,
+    last_ring: Option<Instant>,
+    press: Option<Instant>,
+    /// How far the light inside has turned while hovered before, and since when it is turning.
+    turned: f32,
+    turning_since: Option<Instant>,
+    drawn: Option<(Fill, Arc<RenderImage>)>,
+    drift_pending: Rc<Cell<bool>>,
+}
+
+impl Glass {
+    /// How far through the hover transition, 0 at rest to 1 hovered.
+    fn progress(&self, now: Instant) -> f32 {
+        let Some((at, from)) = self.hover_changed else {
+            return if self.hovered { 1. } else { 0. };
+        };
+        let step = (now - at).as_secs_f32() / HOVER;
+        if self.hovered {
+            (from + step).min(1.)
+        } else {
+            (from - step).max(0.)
+        }
+    }
+
+    /// The hover transition through `curve`, run backwards when leaving, as CSS reverses it.
+    fn hover_by(&self, now: Instant, curve: fn(f32) -> f32) -> f32 {
+        let p = self.progress(now);
+        if self.hovered {
+            curve(p)
+        } else {
+            1. - curve(1. - p)
+        }
+    }
+
+    fn lift(&self, now: Instant) -> f32 {
+        self.hover_by(now, spring)
+    }
+
+    fn hover(&mut self, hovered: bool, still: bool, now: Instant) {
+        if hovered == self.hovered {
+            return;
+        }
+        self.hover_changed = Some((now, self.progress(now)));
+        self.hovered = hovered;
+        if let Some(at) = self.turning_since.take() {
+            self.turned += (now - at).as_secs_f32();
+        }
+        if hovered && !still {
+            self.turning_since = Some(now);
+        }
+    }
+
+    /// The pointer moved to `at`, in window coordinates: the glow follows and, now and then, a
+    /// ring spreads from there.
+    fn moved(&mut self, at: Point<Pixels>, still: bool, now: Instant) {
+        self.pointer = at - self.bounds.origin;
+        let due = self
+            .last_ring
+            .is_none_or(|t| (now - t).as_secs_f32() > RING_EVERY);
+        if due && !still {
+            self.last_ring = Some(now);
+            self.rings.push((now, self.pointer, false));
+        }
+    }
+
+    /// A press at `at`: a big ring from there, and the squeeze.
+    fn pressed(&mut self, at: Point<Pixels>, still: bool, now: Instant) {
+        self.pointer = at - self.bounds.origin;
+        if !still {
+            self.rings.push((now, self.pointer, true));
+            self.press = Some(now);
+        }
+    }
+
+    /// Paints the glass laid out at `bounds`, and says what it needs next.
+    fn paint(
+        &mut self,
+        window: &mut Window,
+        bounds: Bounds<Pixels>,
+        kind: Kind,
+        label: bool,
+        now: Instant,
+    ) -> Motion {
+        let since = |at: Instant| (now - at).as_secs_f32();
+        self.bounds = bounds;
+        self.rings
+            .retain(|(at, _, big)| since(*at) < Ring::lasts(*big));
+        self.press = self.press.filter(|at| since(*at) < PRESS);
+        let shade = self.hover_by(now, ease);
+        let lift = if kind.lifts { self.lift(now) } else { 0. };
+        let (sx, sy) = self.press.map_or((1., 1.), |at| squash(since(at) / PRESS));
+        let grow = 1. + 0.02 * lift;
+        let (w, h) = (
+            bounds.size.width * sx * grow,
+            bounds.size.height * sy * grow,
+        );
+        let centre = bounds.center() - point(px(0.), px(lift));
+        let rect = Bounds::new(centre - point(w / 2., h / 2.), size(w, h));
+        let corners = Corners::all(w.min(h) / 2.);
+        let s = kind.shadows[0].lerp(kind.shadows[1], shade);
+
+        if let Some((a, blur)) = s.outer {
+            window.paint_drop_shadows(rect, corners, &[shadow(white(a), 0., 0., blur, false)]);
+        }
+        let (fw, fh) = (f32::from(bounds.size.width), f32::from(bounds.size.height));
+        let fill = Fill {
+            width: fw,
+            height: fh,
+            scale: window.scale_factor(),
+            glow: if kind.glows { shade } else { 0. },
+            pointer: (f32::from(self.pointer.x), f32::from(self.pointer.y)),
+            turn: (self.turned + self.turning_since.map_or(0., since)) / FLOW
+                * std::f32::consts::TAU,
+            rings: self
+                .rings
+                .iter()
+                .map(|(at, c, big)| Ring {
+                    x: f32::from(c.x),
+                    y: f32::from(c.y),
+                    age: since(*at),
+                    big: *big,
+                })
+                .collect(),
+            label: label.then_some([PAD.0, PAD.1, fw - 2. * PAD.0, fh - 2. * PAD.1]),
+        };
+        let image = self.image(window, fill);
+        if let Err(e) = window.paint_image(rect, rect, corners, image, 0, false) {
+            log::warn!("could not paint the glass: {e}");
+        }
+        let mut inset = vec![
+            shadow(white(s.top), 0., s.top_y, 0., true),
+            shadow(white(s.inner.0), 0., 0., s.inner.1, true),
+        ];
+        if let Some((a, blur)) = s.pool {
+            inset.push(shadow(white(a), 0., -12., blur, true));
+        }
+        window.paint_inset_shadows(rect, corners, &inset);
+        window.paint_quad(quad(
+            rect,
+            corners,
+            theme::transparent(),
+            px(1.),
+            white(s.rim),
+            Default::default(),
+        ));
+
+        let hovering = self.hover_changed.is_some_and(|(at, _)| since(at) < HOVER);
+        if hovering || self.press.is_some() || !self.rings.is_empty() {
+            Motion::Frames
+        } else if self.turning_since.is_some() {
+            Motion::Drift
+        } else {
+            Motion::Still
+        }
+    }
+
+    /// The inside as an image, painted again only when what it shows has changed. The image it
+    /// replaces leaves the window's atlas.
+    fn image(&mut self, window: &mut Window, fill: Fill) -> Arc<RenderImage> {
+        if let Some((drawn, image)) = &self.drawn
+            && *drawn == fill
+        {
+            return Arc::clone(image);
+        }
+        let (w, h) = fill.pixels();
+        let pixels = image::RgbaImage::from_raw(w, h, fill.paint())
+            .expect("the fill paints four bytes for every pixel");
+        let image = Arc::new(RenderImage::new([image::Frame::new(pixels)]));
+        if let Some((_, old)) = self.drawn.replace((fill, Arc::clone(&image)))
+            && let Err(e) = window.drop_image(old)
+        {
+            log::warn!("could not release the glass's last frame: {e}");
+        }
+        image
+    }
+}
+
+/// Asks for what `motion` needs: the next frame, or a redraw of the current view a little later.
+fn schedule(window: &mut Window, cx: &mut App, motion: Motion, pending: &Rc<Cell<bool>>) {
+    match motion {
+        Motion::Frames => window.request_animation_frame(),
+        Motion::Drift if window.is_window_active() && !pending.get() => {
+            pending.set(true);
             let pending = Rc::clone(pending);
             let view = window.current_view();
             window
                 .spawn(cx, async move |cx| {
+                    let after = Duration::from_secs_f32(1. / FLOW_FPS);
                     cx.background_executor().timer(after).await;
-                    *pending.borrow_mut() = false;
+                    pending.set(false);
                     cx.update(move |_, cx| cx.notify(view)).ok();
                 })
                 .detach();
         }
-        Some(_) => {}
-    }
-}
-
-/// Whether slow, decorative motion may run now.
-fn may_drift(window: &Window, cx: &App) -> bool {
-    !cx.reduce_motion() && window.is_window_active()
-}
-
-#[derive(Default)]
-struct Pab {
-    hovered: bool,
-    /// When the hover last changed, and the glass's brightness then.
-    hover_changed: Option<(Instant, f32)>,
-    pointer: Option<Point<Pixels>>,
-    press: Option<(Instant, Point<Pixels>)>,
-    /// How far the light inside has turned while hovered before, and since when it is turning.
-    turned: f32,
-    turning_since: Option<Instant>,
-    drift_pending: Rc<RefCell<bool>>,
-}
-
-impl Pab {
-    fn hover(&self, now: Instant) -> f32 {
-        let target = if self.hovered { 1. } else { 0. };
-        match self.hover_changed {
-            None => target,
-            Some((at, from)) => {
-                let t = (now - at).as_secs_f32() / HOVER;
-                from + (target - from) * bezier(0.2, 1., 0.4, 1., t)
-            }
-        }
+        Motion::Drift | Motion::Still => {}
     }
 }
 
@@ -251,102 +463,26 @@ impl Primary {
 
 impl RenderOnce for Primary {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let state = window.use_keyed_state(self.id.clone(), cx, |_, _| Pab::default());
-        let outer_glow = self.outer_glow;
+        let state = window.use_keyed_state(self.id.clone(), cx, |_, _| Glass::default());
+        let kind = if self.outer_glow {
+            PRIMARY
+        } else {
+            Kind {
+                shadows: [RIM_ONLY, RIM_ONLY],
+                ..PRIMARY
+            }
+        };
+        let lift = state.read(cx).lift(Instant::now());
         let glass = {
             let state = state.clone();
             canvas(
                 |_, _, _| (),
                 move |bounds, (), window, cx| {
-                    let now = Instant::now();
-                    let (hover, press, pointer, turned, pending, hovering) = {
-                        let s = state.read(cx);
-                        (
-                            s.hover(now),
-                            s.press,
-                            s.pointer,
-                            s.turned + s.turning_since.map_or(0., |at| (now - at).as_secs_f32()),
-                            Rc::clone(&s.drift_pending),
-                            s.hovered,
-                        )
-                    };
-                    let since = |at: Instant| (now - at).as_secs_f32();
-                    let pressed = press.filter(|(at, _)| since(*at) < RIPPLE);
-                    let (sx, sy) = match pressed {
-                        Some((at, _)) if !cx.reduce_motion() => squash(since(at) / PRESS),
-                        _ => (1., 1.),
-                    };
-                    // Hovered, it lifts a pixel and grows a little, as `.pab:hover` does.
-                    let grow = 1. + 0.02 * hover;
-                    let (w, h) = (
-                        bounds.size.width * sx * grow,
-                        bounds.size.height * sy * grow,
-                    );
-                    let centre = bounds.center() - point(px(0.), px(hover));
-                    let rect = Bounds::new(centre - point(w / 2., h / 2.), size(w, h));
-                    let outer_glow = outer_glow.then_some(28.);
-                    paint_glass(window, rect, Look { hover, outer_glow });
-                    let drift = hovering && may_drift(window, cx);
-                    // Three lights turning slowly inside the glass, as `pab::before`. Each is an
-                    // inset glow pushed off centre, which GPUI clips to the pill's own curve, where
-                    // a soft blob would show the square of a rectangular clip at the ends.
-                    let turn = 0.6 + turned / FLOW * std::f32::consts::TAU;
-                    let (fw, fh) = (f32::from(w), f32::from(h));
-                    let mut lights: Vec<BoxShadow> = [(0., 0.12), (2.3, 0.08), (4.1, 0.06)]
-                        .iter()
-                        .map(|(phase, alpha)| {
-                            let a = turn + phase;
-                            let off = point(px(a.cos() * fw * 0.12), px(a.sin() * fh * 0.3));
-                            shadow_at(white(*alpha), off, fh * 0.7)
-                        })
-                        .collect();
-                    // A glow on the side the pointer is, while hovered.
-                    if let Some(p) = pointer.filter(|_| hover > 0.01) {
-                        let toward = rect.center() - p;
-                        let off = point(toward.x * 0.35, toward.y * 0.5);
-                        lights.push(shadow_at(white(0.2 * hover), off, fh * 0.8));
-                    }
-                    window.paint_inset_shadows(rect, Corners::all(h / 2.), &lights);
-                    // The ripple from the press, kept off the round ends, where a rectangular
-                    // clip would show past the curve.
-                    if let Some((at, from)) = pressed.filter(|_| !cx.reduce_motion()) {
-                        let t = since(at) / RIPPLE;
-                        let grown = bezier(0.16, 0.7, 0.3, 1., t);
-                        let radius = px(6. + 120. * grown);
-                        let ring = Bounds::new(
-                            from - point(radius, radius),
-                            size(radius * 2., radius * 2.),
-                        );
-                        let middle = Bounds::from_corners(
-                            point(rect.left() + h / 2., rect.top()),
-                            point(rect.right() - h / 2., rect.bottom()),
-                        );
-                        window.with_content_mask(Some(ContentMask { bounds: middle }), |window| {
-                            window.paint_quad(quad(
-                                ring,
-                                Corners::all(radius),
-                                theme::transparent(),
-                                px(2.5),
-                                white(0.6 * (1. - t)),
-                                Default::default(),
-                            ));
-                        });
-                    }
-                    let moving = pressed.is_some()
-                        || state
-                            .read(cx)
-                            .hover_changed
-                            .is_some_and(|(at, _)| since(at) < HOVER);
-                    if moving {
-                        again(window, cx, None, &pending);
-                    } else if drift {
-                        again(
-                            window,
-                            cx,
-                            Some(Duration::from_secs_f32(1. / FLOW_FPS)),
-                            &pending,
-                        );
-                    }
+                    let pending = Rc::clone(&state.read(cx).drift_pending);
+                    let motion = state.update(cx, |g, _| {
+                        g.paint(window, bounds, kind, true, Instant::now())
+                    });
+                    schedule(window, cx, motion, &pending);
                 },
             )
             .absolute()
@@ -358,6 +494,7 @@ impl RenderOnce for Primary {
         // The label carries a second selector, so a test can tell this widget drew the action.
         let label = div()
             .relative()
+            .top(px(-lift))
             .whitespace_nowrap()
             .when_some(selector.clone(), |d, s| {
                 d.debug_selector(move || format!("primary-{s}"))
@@ -368,39 +505,34 @@ impl RenderOnce for Primary {
             .when_some(selector, |d, s| d.debug_selector(move || s.clone()))
             .relative()
             .flex_none()
-            .px(px(15.))
-            .py(px(6.))
+            .px(px(PAD.0))
+            .py(px(PAD.1))
             .rounded_full()
             .cursor_pointer()
             .text_size(px(theme::SMALL))
+            // The browser's normal line for 12px text, so the pill is the mock's 26px tall.
+            .line_height(px(14.))
             .font_weight(gpui::FontWeight::MEDIUM)
             .text_color(theme::text())
             .child(glass)
             .child(label)
             .on_hover(move |hovered, window, cx| {
-                let now = Instant::now();
-                hover_state.update(cx, |s, cx| {
-                    let from = s.hover(now);
-                    if let Some(at) = s.turning_since.take() {
-                        s.turned += (now - at).as_secs_f32();
-                    }
-                    if *hovered {
-                        s.turning_since = Some(now);
-                    }
-                    s.hovered = *hovered;
-                    s.hover_changed = Some((now, from));
+                hover_state.update(cx, |g, cx| {
+                    g.hover(*hovered, cx.reduce_motion(), Instant::now());
                     cx.notify();
                 });
                 window.refresh();
             })
             .on_mouse_move(move |e, _, cx| {
-                move_state.update(cx, |s, cx| {
-                    s.pointer = Some(e.position);
+                move_state.update(cx, |g, cx| {
+                    g.moved(e.position, cx.reduce_motion(), Instant::now());
                     cx.notify();
                 });
             })
             .on_mouse_down(MouseButton::Left, move |e, window, cx| {
-                press_state.update(cx, |s, _| s.press = Some((Instant::now(), e.position)));
+                press_state.update(cx, |g, cx| {
+                    g.pressed(e.position, cx.reduce_motion(), Instant::now());
+                });
                 window.refresh();
             })
             .when_some(on_click, |d, f| d.on_click(move |e, w, cx| f(e, w, cx)))
@@ -413,6 +545,7 @@ struct Glide {
     from: Option<Bounds<Pixels>>,
     to: Option<Bounds<Pixels>>,
     since: Option<Instant>,
+    glass: Glass,
 }
 
 /// The mock's `.seg__glass`: the edge moving toward the new choice leads and the one behind it
@@ -459,6 +592,7 @@ impl RenderOnce for Segments {
             Rc::new(RefCell::new(vec![None; self.items.len()]));
         let on = self.on;
         let read = Rc::clone(&spots);
+        let paint_state = state.clone();
         let glass = canvas(
             |_, _, _| (),
             move |_, (), window, cx| {
@@ -467,7 +601,8 @@ impl RenderOnce for Segments {
                 };
                 let now = Instant::now();
                 let still = cx.reduce_motion();
-                let rect = state.update(cx, |g, _| {
+                let pending = Rc::clone(&paint_state.read(cx).glass.drift_pending);
+                let motion = paint_state.update(cx, |g, _| {
                     let moved = g.on.is_some() && g.on != on;
                     let shown = match (g.from, g.to, g.since) {
                         (Some(f), Some(t), Some(at)) => glide(f, t, (now - at).as_secs_f32()),
@@ -483,24 +618,19 @@ impl RenderOnce for Segments {
                     }
                     g.on = on;
                     g.to = Some(target);
-                    match (g.from, g.since) {
+                    g.since = g.since.filter(|at| (now - *at).as_secs_f32() < 0.6);
+                    let rect = match (g.from, g.since) {
                         (Some(f), Some(at)) => glide(f, target, (now - at).as_secs_f32()),
                         _ => target,
+                    };
+                    let motion = g.glass.paint(window, rect, TOGGLE, false, now);
+                    if g.since.is_some() {
+                        Motion::Frames
+                    } else {
+                        motion
                     }
                 });
-                let sliding = state
-                    .read(cx)
-                    .since
-                    .is_some_and(|at| (now - at).as_secs_f32() < 0.6);
-                // A toggle's glass glows less than a button's, as `.seg .pab` on the mock.
-                let look = Look {
-                    hover: 0.,
-                    outer_glow: Some(14.),
-                };
-                paint_glass(window, rect, look);
-                if sliding {
-                    window.request_animation_frame();
-                }
+                schedule(window, cx, motion, &pending);
             },
         )
         .absolute()
@@ -523,6 +653,9 @@ impl RenderOnce for Segments {
                 )
                 .child(item)
         });
+        // The pointer's rings and press go to the glass while the pointer is on it, as the mock
+        // sends a toggle's effects to the glass behind its chosen option.
+        let (move_state, leave_state, press_state) = (state.clone(), state.clone(), state);
         div()
             .id(self.id)
             .relative()
@@ -534,6 +667,34 @@ impl RenderOnce for Segments {
             .border_color(theme::line())
             .child(glass)
             .children(items)
+            .on_mouse_move(move |e, _, cx| {
+                move_state.update(cx, |g, cx| {
+                    let (still, now) = (cx.reduce_motion(), Instant::now());
+                    let on = g.glass.bounds.contains(&e.position);
+                    g.glass.hover(on, still, now);
+                    if on {
+                        g.glass.moved(e.position, still, now);
+                    }
+                    cx.notify();
+                });
+            })
+            .on_hover(move |hovered, _, cx| {
+                if !*hovered {
+                    leave_state.update(cx, |g, cx| {
+                        g.glass.hover(false, cx.reduce_motion(), Instant::now());
+                        cx.notify();
+                    });
+                }
+            })
+            .on_mouse_down(MouseButton::Left, move |e, window, cx| {
+                press_state.update(cx, |g, cx| {
+                    if g.glass.bounds.contains(&e.position) {
+                        g.glass
+                            .pressed(e.position, cx.reduce_motion(), Instant::now());
+                    }
+                });
+                window.refresh();
+            })
     }
 }
 
@@ -553,5 +714,41 @@ mod tests {
             sx > 1. && sy < 1.,
             "wide and short early in a press: {sx} {sy}"
         );
+    }
+
+    #[test]
+    fn moving_leaves_rings_no_closer_than_the_mock_does() {
+        let mut g = Glass::default();
+        let t0 = Instant::now();
+        let at = |ms: u64| t0 + Duration::from_millis(ms);
+        for ms in [0, 50, 100, 150, 200, 250, 400] {
+            g.moved(point(px(10.), px(10.)), false, at(ms));
+        }
+        assert_eq!(g.rings.len(), 3, "rings at 0, 200 and 400 ms");
+        g.moved(point(px(10.), px(10.)), true, at(1000));
+        assert_eq!(g.rings.len(), 3, "no rings under reduced motion");
+    }
+
+    #[test]
+    fn a_press_squeezes_and_sends_a_big_ring_unless_motion_is_reduced() {
+        let mut g = Glass::default();
+        let now = Instant::now();
+        g.pressed(point(px(5.), px(5.)), true, now);
+        assert!(g.press.is_none() && g.rings.is_empty());
+        g.pressed(point(px(5.), px(5.)), false, now);
+        assert!(g.press.is_some());
+        assert!(g.rings.iter().any(|(_, _, big)| *big));
+    }
+
+    #[test]
+    fn the_light_turns_only_while_hovered() {
+        let mut g = Glass::default();
+        let t0 = Instant::now();
+        g.hover(true, false, t0);
+        g.hover(false, false, t0 + Duration::from_secs(2));
+        assert!((g.turned - 2.).abs() < 1e-3);
+        assert!(g.turning_since.is_none());
+        g.hover(true, true, t0 + Duration::from_secs(3));
+        assert!(g.turning_since.is_none(), "still under reduced motion");
     }
 }

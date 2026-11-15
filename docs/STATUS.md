@@ -10,14 +10,14 @@ for the session that orchestrates it. The full running log, run by run, is in `g
 - **Proven on real models:** the end-to-end run passed on 2026-11-13, on Codex. A builder's brief became a todo
   app on the project's main branch, and a follow-up edit was deployed through Homebox. The chief worked alone, so no
   team has run on a real model. See [The owner's goal](#the-owners-goal-of-2026-11-12-met).
-- **Latest whole-workspace runs recorded:** after the rename to "chief", the orchestrator's run on 2026-11-14:
-  694 passed, 1 failed, 15 ignored (the real-provider and real-login tests), clippy and fmt clean. The failure was
-  the app's integrations test, which passed three times alone after; a second agent's build was running beside
-  it. See [Known flaky tests](#known-flaky-tests-not-traced).
-- **In progress:** six branches from the owner's requests of 2026-11-14, each in its own worktree and none
-  verified yet: glass buttons that match the mock, the in-panel Preview, Windows clients over a relay to the
-  daemon in WSL, a chief and leads that always delegate, evidence for shipped work, and nested tasks with comments.
-  A machine restart cut their agents off mid-run; each branch was saved as it stood.
+- **Latest whole-workspace runs recorded:** after the glass rework, the orchestrator's run on 2026-11-14: 704
+  passed, 0 failed, 15 ignored (the real-provider and real-login tests), clippy and fmt clean. After the rename to
+  "chief", the same day: 694 passed, 1 failed, 15 ignored; the failure was the app's integrations test, which
+  passed three times alone after. See [Known flaky tests](#known-flaky-tests-not-traced).
+- **In progress:** five branches from the owner's requests of 2026-11-14, each in its own worktree and none
+  verified yet: the in-panel Preview, Windows clients over a relay to the daemon in WSL, a chief and leads that
+  always delegate, evidence for shipped work, and nested tasks with comments. A machine restart cut their agents
+  off mid-run; each branch was saved as it stood.
 - **Next:** M17, hardening and release. It needs real providers.
 - **Waiting on the owner:** nothing blocks. See [Open questions](#open-questions).
 
@@ -232,9 +232,17 @@ In the order they were accepted.
   run opens with a glass shape that squares off into the message box while a rim grows to the window's edges,
   about 750 ms, skipped by any click or key, by reduced motion, and once a project exists. It is a shape morph, not
   liquid: GPUI has no custom shaders, blur or radial gradient. Glass buttons and toggles follow the mock's PAB.
-  Differs from the mock: a linear highlight, not radial; the inner light drifts only under the pointer (always-on
-  cost 43% of a core idle against 1.1%, debug build); only the glass squashes on a press, not the label; at rest
-  the buttons are a little greyer. The classifier threshold is a daemon setting, 70 by default, valid from 50 to
+  **Reworked on 2026-11-14** after the owner said the buttons did not look good: the glass's inside (radial
+  highlight, drifting light, a glow under the pointer, a ring from the pointer at most every 180 ms, a bigger
+  ring and a squeeze on a press) is painted pixel by pixel from the mock's CSS as one image, and the rim and
+  glows are GPUI shadows. The orchestrator's run: 704 passed, 0 failed, 15 ignored, clippy and fmt clean; it
+  looked at `glass-states.png` (rest, hovered, with a ring, pressed) and did not compare frames with the mock
+  itself. The subagent reports a frame by frame comparison with the mock in headless Chromium on a real X11
+  window at scale 2, and these costs in a debug build: 1% of a core with the pointer away, 19% hovered and
+  still, 43% while the pointer moves over a button. Differs from the mock: the light drifts only under the
+  pointer; the label holds still through a squeeze, since GPUI cannot scale laid-out text; the label's shadow is
+  a soft box, not one per letter. `held-glass.png` and `settings-glass.png` were captured before the rename to
+  "chief". The classifier threshold is a daemon setting, 70 by default, valid from 50 to
   95.
 - **M13, memory and skills.** The orchestrator's run: 587 tests, 0 failed, 13 ignored, clippy and fmt clean,
   nothing left running. `x100d/tests/memory.rs`, daemon as a child process on the fake harness: `remember`,

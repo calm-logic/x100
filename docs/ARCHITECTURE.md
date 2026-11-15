@@ -1063,7 +1063,10 @@ if wanted.
 colour, both closed enums. It is recorded when the agent is created and changed by `AppearanceSet`, through
 `agents.set_appearance`. A new agent's look is rolled from a `Dice` source that sits beside the clock, so tests
 and scripted runs seed it. Every face in the app is drawn by one widget from the agent's look. Primary buttons
-and toggles are one glass widget each. The first run opens with a short shape morph into the message box.
+and toggles are one glass widget each. GPUI has no radial gradient, blur or rounded clip, so the glass's inside
+(its highlight, drifting light, pointer glow and ripples) is worked out pixel by pixel as the mock's CSS would
+draw it and painted as one image clipped to the pill, again only when what it shows changes; the rim and glows
+are GPUI shadows. The first run opens with a short shape morph into the message box.
 
 **proposed** Preview in v1 is a link that opens the builder's own browser, at the address an agent's server was
 made reachable at (see [Sandbox](#sandbox)). Showing a web app inside the window needs a browser engine, which
