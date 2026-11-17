@@ -22,11 +22,10 @@ for the session that orchestrates it. The full running log, run by run, is in `g
   in-panel Preview, 710 after the Windows relay and 704 after the glass rework. After the rename to "chief": 694
   passed, 1 failed; that was the app's integrations test, which passed three times alone after. See [Known flaky
   tests](#known-flaky-tests-not-traced).
-- **In progress:** a test that replays saved logs, with a plain message when a client and daemon come from
-  different builds, in a subagent's hands. On hold while the owner reviews whether the design meets x100's
-  mission: a classifier that picks the chief's model and effort from the first message, and nested tasks with
-  comments, a branch a machine restart cut off mid-run and saved as it stood.
-- **Next:** M17, hardening and release. It needs real providers.
+- **In progress:** the roadmap to the mission in `docs/V1_PLAN.md`, R0 to R14, by the owner's decision of
+  2026-11-17, run as a loop of Opus builders and Sonnet verifiers. R0 (saved logs replay) is in a subagent's
+  hands. Nothing of R1 to R14 is built.
+- **Next:** R1, a project objective scored in rounds, then the rest in the plan's order.
 - **Waiting on the owner:** two decisions on the Preview tab's page inside the panel (see
   [Open questions](#open-questions)). Nothing else blocks.
 
@@ -832,6 +831,11 @@ One line each, kept because each changed something.
   shown. The orchestrator replayed a copy of that log with the fix through `ProjectStore::open`, and it folded.
   A test that replays saved logs from earlier builds is not built yet. This changed AGENTS.md's first rule and
   ARCHITECTURE's Store section.
+- **2026-11-17. The roadmap to the mission, and x100 as the place its own work is done.** After the
+  orchestrator's review of the design against the mission and its benchmark recommendation, the owner said
+  "yes. run a loop with opus (builder), sonnet (verifier) agents to complete every part of the roadmap", and
+  "the other subgoal for us - is to transition into x100 itself for work instead of this session". This added
+  "Roadmap to the mission" to V1_PLAN and accepts `docs/BENCHMARK.md` as the benchmark.
 - **2026-11-14. Windows is a target.** The desktop app and the terminal interface run as native Windows
   programs and reach a daemon inside WSL2 through `x100d relay`. Given to a subagent directly: "I do want an agent
   to work on Windows regardless. we should support Windows, Linux, and Mac eventually, using as much shared code

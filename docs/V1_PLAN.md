@@ -450,6 +450,133 @@ including WSL.
 
 Check: the fifteen points in [What v1 is](#what-v1-is), each with evidence.
 
+## Roadmap to the mission
+
+**decided (owner, 2026-11-17)** After a review of the design against x100's mission (`docs/BENCHMARK.md` states
+it), the owner asked for every part below to be built, and for x100 to become the place its own work is done,
+in place of an outside coding session. The order and the checks are the orchestrator's and are **proposed**.
+
+**How it is run.** A loop: an Opus subagent builds one milestone in its own worktree, a Sonnet subagent
+verifies it without the builder's help, and the orchestrator lands it. The verifier reruns the milestone's
+check and the four workspace checks, breaks the feature to watch its test fail, reads the diff for tests that
+assert nothing and checks weakened to pass, and looks at the real window where there is one. What it finds
+goes back to the builder. The orchestrator then runs the four checks on `main` itself before the commit. At
+most two builders run at once, on disjoint crates. Three failed rounds send a milestone to the owner. A run on
+a real provider waits for the owner's yes.
+
+| # | Milestone | Mostly in | Needs |
+|---|---|---|---|
+| R0 | Saved logs replay, and builds that differ say so | `x100-store`, `x100-proto`, `x100-client` | |
+| R1 | A project objective, scored in rounds | `x100-core`, `x100-orch`, `x100d`, clients | R0 |
+| R2 | Outcome signals, and reflection without a button | `x100-core`, `x100-orch`, `x100-memory` | R1 |
+| R3 | The chief reshapes the team itself where allowed | `x100-orch`, `x100-gate`, clients | R2 |
+| R4 | The benchmark runner and the climb, end to end | new `x100-bench` | R3 |
+| R5 | A classifier picks the chief's model and effort | `x100-router`, `x100-gate`, `x100-orch` | |
+| R6 | Nested tasks and comments | `x100-core`, `x100-orch`, clients | R0 |
+| R7 | Review before merge | `x100-orch`, `x100-store`, clients | R6 |
+| R8 | What needs the builder, and stop and pause | `x100-orch`, `x100d`, clients | |
+| R9 | Capacity: usage windows and queueing | `x100-router`, `x100-drivers` | |
+| R10 | Routing that uses recorded outcomes | `x100-router` | R2 |
+| R11 | The builder's own memory, across projects | `x100-memory`, `x100-orch` | R2 |
+| R12 | x100 builds x100 | all | R7, R8, R9 |
+| R13 | Benchmark tracks Operate and Learn | `x100-bench` | R4, R7, R8 |
+| R14 | Hardening and release (M17) | all | everything |
+
+**R0. Saved logs replay, and builds that differ say so.** Check: a test folds logs saved from earlier builds
+and asserts facts of the folded state, and fails with the default taken off `Report.shown`. A client and a
+daemon from different builds end the connection with a message naming both and what to do, shown by the app
+and printed by the terminal interface.
+
+**R1. A project objective, scored in rounds.** A project may have an objective: a command the daemon runs
+outside every sandbox on the project's main branch, which prints one number. Work goes in rounds. At a round's
+end the daemon merges what was accepted, runs the command, records the score and the money spent so far as an
+event, and wakes the chief with the result. A round has a budget of its own. Check: on the fake harness, a
+scripted project runs three rounds and the log holds three scores with their spend; an agent cannot read or
+change the command or its hidden files from its sandbox; a round stops starting work at its budget; the app
+and the terminal interface show the curve of best score against spend.
+
+**R2. Outcome signals, and reflection without a button.** What reflection learns from is named and recorded:
+a report sent back, work redone, an action denied, a correction or steering comment from the builder, a
+score that fell or stalled, cost against the effort stated. Reflection starts by itself at a round's end, when
+a score has stalled for two rounds, and after the builder's task is accepted, and on a schedule the builder
+sets. Check: each signal is an event with a test that produces it; a scripted run with a stalled score opens
+a reflection task with no "Reflect now", and its start pack carries the signals since the last one; turning
+the triggers off in Settings stops them.
+
+**R3. The chief reshapes the team itself where allowed.** A project setting lets the chief apply team changes
+without asking: add a lead or a role, fold one into another, retire one, rewrite a charter. Each change is an
+event with the signals that prompted it, can be reverted, and shows in a history of the team. With the
+setting off, changes are held for the builder as today. Check: with it on, a scripted chief adds a role after
+a stalled round and the next round runs with it; with it off the same change waits for Approve; a revert
+restores the earlier team; the lab's rules still gate skills and memory.
+
+**R4. The benchmark runner and the climb, end to end.** `x100-bench` drives an arm from an operator script,
+meters spend, and collects the curve. The first task is the product build of `docs/BENCHMARK.md` with a
+hidden acceptance suite. Check: on the fake harness, the three arms (solo, fixed team, evolving) each run to
+their budget and the runner writes each arm's curve and area under it, with the evolving arm's team changing
+between rounds; the suite's files are never visible to an agent; a report of the run is written. The same
+runs on a real provider are the pilot and wait for the owner's yes.
+
+**R5. A classifier picks the chief's model and effort.** The owner's request of 2026-11-14. The first message
+of a project is rated for difficulty, and the chief's model is chosen from those the builder allows: the mid
+tier (Sonnet's class) at least, the top tier (Opus's or Fable's class) only for hard and very hard work. The
+rating also sets the chief's effort. With no decision model connected, the chief gets the mid tier at a
+default effort. Check: scripted ratings of easy, hard and very hard give the stated model and effort; a
+harness with other model names maps onto the same tiers; the choice and its reason are in the Log.
+
+**R6. Nested tasks and comments.** The owner's requests of 2026-11-14, on the saved branch
+`worktree-agent-a0102811f80ad5633`. Tasks form a tree the chief organises, with status rolling up. A short
+answer to the builder opens no task. A comment on a task at any level, or on a file, reaches the agent that
+owns it and shows wherever its target is in focus; an agent may reply in the thread. A recording's card shows
+its first frame at once. Check: a request becomes an epic with stories and its status rolls up; a question
+answered in a line leaves the task list unchanged; a comment on a story and one on a file each wake the
+owner, and both show on focus; logs saved before it still fold.
+
+**R7. Review before merge.** The builder can see what a task changed before it reaches the project's main
+branch: the diff, the checks that ran and the evidence. A line comment goes back to the worker that wrote
+the line. A project setting says which merges wait for the builder: none, the chief's report on the
+builder's task, or all. A project may name a check command that must pass before any merge. Check: a held
+merge shows its diff and merges on Approve; a line comment reaches the worker and its next report carries
+the change; a failing check command stops a merge and the worker is told why.
+
+**R8. What needs the builder, and stop and pause.** One view, across projects, lists what waits for the
+builder: held actions, questions, merges to review, budgets reached, agents stuck. The desktop notifies when
+something is added. The builder can pause and resume a project, and stop an agent, a task or everything, and
+nothing is lost by either. Check: each kind of item appears in the view and leaves when handled; a paused
+project starts no turn and resumes where it was; stopping a task ends its drivers, keeps its work on its
+branch and tells its delegator.
+
+**R9. Capacity: usage windows and queueing.** x100 knows each login's limits where the harness reports
+them, slows before a window is spent, queues work by priority when capacity is short, and says when it will
+resume. A machine's cap covers memory and disk as well as drivers. Check: a fake harness that reports a
+window nearly spent makes the router queue new work and wake it when the window resets; twenty agents on the
+fake harness run a scripted project to the end within the caps, with figures for memory and disk written
+down.
+
+**R10. Routing that uses recorded outcomes.** For each kind of task the router keeps what each model and
+effort cost and how often its work was accepted first time, and uses it to choose, within what the builder
+allows. Check: after scripted history in which a cheaper model is sent back on one kind of task, the router
+picks the dearer one for that kind and the cheaper one elsewhere, and the Log says why.
+
+**R11. The builder's own memory, across projects.** Notes about the builder (how they like work done, what
+they corrected) live outside any project, are written by reflection with the events they came from, and are
+in every chief's start pack. A skill can be shared to other projects with the builder's approval. Check: a
+correction in one project is in a new project's first start pack; the builder can read, edit and remove
+every such note; a shared skill loads in a second project.
+
+**R12. x100 builds x100.** The owner's goal of 2026-11-17: x100's own repository is a project in x100, and
+its chief, leads and workers do the roadmap's work under the rules in `AGENTS.md`. Check, first on the fake
+harness: the repository opens as a project on its existing folder, a worker builds and tests the workspace
+inside its sandbox, and a change reaches a branch with its checks' output as evidence. Then, with the
+owner's yes for real providers: one small milestone is built, verified and reviewed in x100 from brief to
+merge, and what the builder had to do by hand is written down.
+
+**R13. Benchmark tracks Operate and Learn.** The scripted working day and the learning curve of
+`docs/BENCHMARK.md`, run by `x100-bench`. Check: both run to the end on the fake harness and write their
+measures.
+
+**R14. Hardening and release.** M17, as written above.
+
 ## After v1
 
 Rough order, each with its own plan when it comes up:

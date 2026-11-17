@@ -2,7 +2,8 @@
 
 How to show, with numbers anyone can reproduce, whether x100 meets its mission better than other orchestration
 platforms. This is the orchestrator's recommendation of 2026-11-17, written at the owner's request. Every part is
-**proposed** until the owner decides. Nothing here is built.
+**proposed** in its details. The owner accepted it as the benchmark the same day, and `docs/V1_PLAN.md` has the
+milestones that build it. Nothing here is built yet.
 
 The mission, in the owner's words, has two parts:
 
