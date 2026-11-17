@@ -11,7 +11,7 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 
 use gpui::App;
-use x100_client::{Client, Options};
+use x100_client::{Client, ClientError, Options};
 
 struct Args {
     socket: Option<PathBuf>,
@@ -69,6 +69,7 @@ fn main() -> ExitCode {
     };
     let client = match runtime.block_on(Client::connect(options)) {
         Ok(client) => client,
+        Err(ClientError::Mismatch(m)) => return other_build(runtime, &m),
         Err(e) => {
             eprintln!("x100-app: could not reach the daemon: {e}");
             return ExitCode::FAILURE;
@@ -99,4 +100,27 @@ fn main() -> ExitCode {
     } else {
         ExitCode::SUCCESS
     }
+}
+
+/// The daemon is another build: says so in a window of its own, and on standard error for a
+/// script, and fails once the window is closed.
+fn other_build(runtime: tokio::runtime::Runtime, m: &x100_proto::Mismatch) -> ExitCode {
+    eprintln!("x100-app: {m}");
+    runtime.shutdown_background();
+    let m = m.clone();
+    let ran = x100_app::platform::run(move |cx: &mut App| {
+        x100_app::init(cx);
+        if let Err(e) = x100_app::other_build::open(cx, &m) {
+            eprintln!("x100-app: could not open a window: {e:#}");
+            cx.quit();
+            return;
+        }
+        x100_app::platform::started();
+        cx.on_window_closed(|cx, _| cx.quit()).detach();
+        cx.activate(true);
+    });
+    if let Err(e) = ran {
+        eprintln!("x100-app: {e}");
+    }
+    ExitCode::FAILURE
 }

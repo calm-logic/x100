@@ -113,7 +113,10 @@ impl Render for Shell {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let session = self.session.read(cx);
         let selected = session.selected();
-        let connected = session.connected();
+        let down = (!session.connected()).then(|| match session.client().mismatch() {
+            Some(m) => crate::other_build::says(&m),
+            None => "Reconnecting to the daemon…".into(),
+        });
         self.started = self.selected_started(cx);
         let title = self.title_of(cx);
         // Told to the platform only when it changes: this runs on every frame.
@@ -182,7 +185,7 @@ impl Render for Shell {
             .bg(theme::bg())
             .text_color(theme::text())
             .font_family(theme::FONT)
-            .when(!connected, |d| {
+            .when_some(down, |d, down| {
                 d.child(
                     div()
                         .flex_none()
@@ -191,7 +194,7 @@ impl Render for Shell {
                         .bg(gpui::rgb(0x2a1f10))
                         .text_size(px(theme::SMALL))
                         .text_color(theme::ask())
-                        .child("Reconnecting to the daemon…"),
+                        .child(down),
                 )
             })
             .child(

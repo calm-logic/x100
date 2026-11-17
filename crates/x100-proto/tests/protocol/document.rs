@@ -299,7 +299,7 @@ fn worked_example() -> String {
     let sample = |name: &str| samples().into_iter().find(|s| s.name == name).unwrap();
     let steps: Vec<(&str, &str, Message)> = vec![
         (
-            "The client says hello. The daemon answers with the version both will use.",
+            "The client says hello with its protocol version and build. The daemon is the same build, so it welcomes it with its own.",
             "client",
             req(1, Call::parse("hello", sample("hello").params).unwrap()),
         ),

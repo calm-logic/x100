@@ -1,0 +1,325 @@
+{
+  "daemon": {
+    "cool_offs": 0,
+    "credentials": {},
+    "events": 4,
+    "harnesses": {
+      "hns_01M7MZB5RSTZ425FBQDZE0HPPF": {
+        "kind": {
+          "custom": {
+            "name": "fake-anthropic"
+          }
+        },
+        "models": [
+          "fake-small"
+        ]
+      }
+    },
+    "jobs": {},
+    "machines": {
+      "mch_01M7MZB5RS2K50N8CRCSJHJV9W": {
+        "cap": 16,
+        "harnesses": 1,
+        "name": "local"
+      }
+    },
+    "projects": [
+      "prj_01M7MZB65KSHZ8TB42ZDBJKKGC"
+    ],
+    "settings": {
+      "cool_off": {
+        "nanos": 0,
+        "secs": 600
+      },
+      "decision_model": null,
+      "decision_threshold": 70,
+      "default_wait_deadline": {
+        "nanos": 0,
+        "secs": 86400
+      },
+      "github": null,
+      "homebox": null,
+      "last_turn_limit": {
+        "nanos": 0,
+        "secs": 180
+      },
+      "minimum_repeat": {
+        "nanos": 0,
+        "secs": 300
+      },
+      "projects_root": null,
+      "retire_after_age": {
+        "nanos": 0,
+        "secs": 14400
+      },
+      "retire_after_tasks": 10,
+      "retire_at_context": 70,
+      "run_without_sandbox": false,
+      "sandbox_programs": [],
+      "stall_timeout": {
+        "nanos": 0,
+        "secs": 300
+      },
+      "start_pack_share": 50,
+      "terminal_drivers_per_login": 4,
+      "turns_without_progress": 1
+    }
+  },
+  "projects": {
+    "prj_01M7MZB65KSHZ8TB42ZDBJKKGC": {
+      "actions": {
+        "act_01M7MZB6SM50R7KQB5TNG783F5": {
+          "agent": "agt_01M7MZB6EG7BBP26YAMHKBQGQW",
+          "error": null,
+          "request": "tool",
+          "state": "CarriedOut"
+        },
+        "act_01M7MZB70A0JJYDYK6819VN3C5": {
+          "agent": "agt_01M7MZB6EG7BBP26YAMHKBQGQW",
+          "error": null,
+          "request": "tool",
+          "state": "CarriedOut"
+        },
+        "act_01M7MZB7343HJQA7A6ZXGMRZMD": {
+          "agent": "agt_01M7MZB6EG7BBP26YAMHKBQGQW",
+          "error": null,
+          "request": "tool",
+          "state": "CarriedOut"
+        },
+        "act_01M7MZB78SW07M560RTZA4GTDD": {
+          "agent": "agt_01M7MZB6EG7BBP26YAMHKBQGQW",
+          "error": null,
+          "request": "tool",
+          "state": "CarriedOut"
+        },
+        "act_01M7MZB79YKSFJCXGZFPDWH5FN": {
+          "agent": "agt_01M7MZB6EG7BBP26YAMHKBQGQW",
+          "error": null,
+          "request": "tool",
+          "state": "CarriedOut"
+        },
+        "act_01M7MZB7EM9FY2FNTKJN4WG2GT": {
+          "agent": "agt_01M7MZB6EG7BBP26YAMHKBQGQW",
+          "error": null,
+          "request": "tool",
+          "state": "CarriedOut"
+        },
+        "act_01M7MZB7FST202XM0MC5T8NCJ4": {
+          "agent": "agt_01M7MZB6EG7BBP26YAMHKBQGQW",
+          "error": null,
+          "request": "tool",
+          "state": "CarriedOut"
+        },
+        "act_01M7MZB7NCTFGGJKKAKY8J81EZ": {
+          "agent": "agt_01M7MZB6EG7BBP26YAMHKBQGQW",
+          "error": "event 999999 is not in the log, so a note cannot cite it: use the numbers `search_log` shows",
+          "request": "tool",
+          "state": "Failed"
+        },
+        "act_01M7MZB7PGX7YHT7K48SS55P4E": {
+          "agent": "agt_01M7MZB6EG7BBP26YAMHKBQGQW",
+          "error": null,
+          "request": "tool",
+          "state": "CarriedOut"
+        }
+      },
+      "agents": {
+        "agt_01M7MZB6EG7BBP26YAMHKBQGQW": {
+          "cost": 0,
+          "drivers": 1,
+          "memories": [
+            "deploys.md"
+          ],
+          "open_tasks": 0,
+          "parent": null,
+          "position": "ceo",
+          "processes": [],
+          "retired": false,
+          "role": null,
+          "skills": 1,
+          "state": "Idle",
+          "waits": 0
+        }
+      },
+      "chat": [
+        "message",
+        "message",
+        "message",
+        "message",
+        "message",
+        "message",
+        "message",
+        "message",
+        "message",
+        "message"
+      ],
+      "chief": "agt_01M7MZB6EG7BBP26YAMHKBQGQW",
+      "code_dir": "/work/test/roundtrip",
+      "drivers": {
+        "drv_01M7MZB6GQ7MEY578N61GK0EZE": {
+          "agent": "agt_01M7MZB6EG7BBP26YAMHKBQGQW",
+          "cost": 0,
+          "ended": true,
+          "harness": "hns_01M7MZB5RSTZ425FBQDZE0HPPF",
+          "model": "fake-small",
+          "purpose": "work",
+          "state": "Ended",
+          "turns": 5,
+          "why": "wake"
+        }
+      },
+      "events": 88,
+      "files": {},
+      "homebox": false,
+      "intent": null,
+      "jobs": {
+        "job_01M7MZB6X0HG9BC1E7BR507GT3": {
+          "does": "routine",
+          "fired": 0,
+          "state": "Cancelled"
+        },
+        "job_01M7MZB76JG9GZWGFCAPDHZSAW": {
+          "does": "routine",
+          "fired": 0,
+          "state": "Cancelled"
+        },
+        "job_01M7MZB7C9988KPB913VTQ0ZJA": {
+          "does": "routine",
+          "fired": 0,
+          "state": "Cancelled"
+        },
+        "job_01M7MZB7K4PXYEH3SP0CSD1F5H": {
+          "does": "routine",
+          "fired": 0,
+          "state": "Cancelled"
+        },
+        "job_01M7MZB7RCM642Z9SMNBDDF146": {
+          "does": "routine",
+          "fired": 0,
+          "state": "Cancelled"
+        }
+      },
+      "messages": {
+        "msg_01M7MZB6FPS60G1QK0DBNF1M0X": {
+          "attachments": 0,
+          "awaited": false,
+          "body": "hello, to start a driver",
+          "in_reply_to": null,
+          "reply": null,
+          "route": "builder_to_ceo"
+        },
+        "msg_01M7MZB6SMHTTFT4A2P4T48AWE": {
+          "attachments": 0,
+          "awaited": false,
+          "body": "ok",
+          "in_reply_to": null,
+          "reply": null,
+          "route": "ceo_to_builder"
+        },
+        "msg_01M7MZB6Y2YDSYF744KSBVCEGN": {
+          "attachments": 0,
+          "awaited": false,
+          "body": "STEP-REMEMBER please",
+          "in_reply_to": null,
+          "reply": null,
+          "route": "builder_to_ceo"
+        },
+        "msg_01M7MZB734XGHBKZ0ZNPEGENTF": {
+          "attachments": 0,
+          "awaited": false,
+          "body": "remembered: {\"commit\":\"5fb547f7d367e8e7904fd54e8a071dd2568467d8\",\"note\":\"deploys.md\"}",
+          "in_reply_to": null,
+          "reply": null,
+          "route": "ceo_to_builder"
+        },
+        "msg_01M7MZB74MZN7P7HTK8EBRHVG4": {
+          "attachments": 0,
+          "awaited": false,
+          "body": "STEP-READ please",
+          "in_reply_to": null,
+          "reply": null,
+          "route": "builder_to_ceo"
+        },
+        "msg_01M7MZB79ZR4NA63Z3N1M8XKQ4": {
+          "attachments": 0,
+          "awaited": false,
+          "body": "read: Note deploys.md (written at 1794926550026, drawn from log events 1):\n\nDeploys go through `make ship`, never by hand.\n\nThe builder said so in the first message.",
+          "in_reply_to": null,
+          "reply": null,
+          "route": "ceo_to_builder"
+        },
+        "msg_01M7MZB7B77TTJNRCRA26J4A1Q": {
+          "attachments": 0,
+          "awaited": false,
+          "body": "STEP-LOAD please",
+          "in_reply_to": null,
+          "reply": null,
+          "route": "builder_to_ceo"
+        },
+        "msg_01M7MZB7FSFV6837VBCGSMSVRK": {
+          "attachments": 0,
+          "awaited": false,
+          "body": "loaded: ---\nname: deploy\ndescription: How to deploy this project.\nversion: 1\n---\n\nRun `make ship`.\n",
+          "in_reply_to": null,
+          "reply": null,
+          "route": "ceo_to_builder"
+        },
+        "msg_01M7MZB7H0ZFJC5M4NDC01DKCH": {
+          "attachments": 0,
+          "awaited": false,
+          "body": "STEP-BADSOURCE",
+          "in_reply_to": null,
+          "reply": null,
+          "route": "builder_to_ceo"
+        },
+        "msg_01M7MZB7PGE7RF4F4T0QMJXZEZ": {
+          "attachments": 0,
+          "awaited": false,
+          "body": "ghost: event 999999 is not in the log, so a note cannot cite it: use the numbers `search_log` shows",
+          "in_reply_to": null,
+          "reply": null,
+          "route": "ceo_to_builder"
+        }
+      },
+      "name": null,
+      "preview": null,
+      "repository": null,
+      "settings": {
+        "allowed": [
+          {
+            "harness": "hns_01M7MZB5RSTZ425FBQDZE0HPPF",
+            "model": "fake-small"
+          }
+        ],
+        "ask_me_about": "high_risk_only",
+        "budget": 50000000,
+        "lab_share": 10,
+        "trial_before_commit": false
+      },
+      "skills": [
+        {
+          "name": "deploy",
+          "scope": "shared"
+        },
+        {
+          "name": "executive-summary",
+          "scope": "shared"
+        }
+      ],
+      "specs": {},
+      "tasks": {},
+      "terminals": {},
+      "transcripts": {
+        "agt_01M7MZB6EG7BBP26YAMHKBQGQW": {
+          "driver_changed": 1,
+          "start_pack": 1,
+          "tool_call": 9,
+          "tool_result": 9,
+          "turn_ended": 5,
+          "turn_started": 5
+        }
+      },
+      "trials": {}
+    }
+  }
+}

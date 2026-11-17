@@ -21,4 +21,6 @@ tokio = { version = "1", default-features = false, features = ["sync"] }
 
 [dev-dependencies]
 x100-core = { path = "../x100-core", features = ["testing"] }
+# `raw_value` so a stored-log fixture holds each row's stored text exactly as it was.
+serde_json = { version = "1", features = ["raw_value"] }
 tempfile = "3"

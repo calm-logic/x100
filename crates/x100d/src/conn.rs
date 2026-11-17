@@ -17,10 +17,10 @@ use tokio::net::unix::OwnedWriteHalf;
 use tokio::sync::{OwnedSemaphorePermit, Semaphore, mpsc, watch};
 use tokio::task::{JoinHandle, JoinSet};
 use x100_proto::{
-    BadLine, Call, ClosedBecause, ErrorCode, EventNotice, Hello, Message, Notice, PROTOCOL_VERSION,
-    Request, Response, RpcError, Subscribe, SubscribeTerminal, SubscribeTranscript, Subscribed,
+    BadLine, Call, ClosedBecause, ErrorCode, EventNotice, Hello, Message, Method, Notice, Request,
+    Response, RpcError, Subscribe, SubscribeTerminal, SubscribeTranscript, Subscribed,
     SubscriptionClosed, SubscriptionId, TerminalNotice, TerminalSubscribed, TranscriptNotice,
-    TranscriptSubscribed, Unsubscribe, Welcome,
+    TranscriptSubscribed, Unsubscribe, handshake,
 };
 
 use crate::hub::{Hub, NewProject, Registered};
@@ -96,6 +96,8 @@ struct Conn {
     gates: Vec<watch::Sender<bool>>,
     next_sub: u64,
     said_hello: bool,
+    /// The client is another build, and was told so: the connection ends.
+    other_build: bool,
     events: Option<SubscriptionId>,
 }
 
@@ -118,6 +120,7 @@ pub(crate) async fn serve(hub: Arc<Hub>, stream: UnixStream, mut shutdown: watch
         gates: Vec::new(),
         next_sub: 0,
         said_hello: false,
+        other_build: false,
         events: None,
     };
     let mut reader = BufReader::new(read);
@@ -133,7 +136,12 @@ pub(crate) async fn serve(hub: Arc<Hub>, stream: UnixStream, mut shutdown: watch
             line = read_line(&mut reader, &mut buf, max_line) => line,
         };
         match line {
-            Ok(Read::Line) => conn.handle(&buf).await,
+            Ok(Read::Line) => {
+                conn.handle(&buf).await;
+                if conn.other_build {
+                    break;
+                }
+            }
             Ok(Read::TooLong) => {
                 // The next line cannot be found, so the connection ends after the refusal.
                 let error = RpcError::new(
@@ -225,7 +233,10 @@ impl Conn {
 
     async fn handle(&mut self, line: &[u8]) {
         let parsed = match std::str::from_utf8(line) {
-            Ok(text) => Message::parse(text),
+            Ok(text) => match self.refuse_other_build(text) {
+                Some(refused) => Err(refused),
+                None => Message::parse(text),
+            },
             Err(e) => Err(BadLine {
                 id: None,
                 error: RpcError::new(ErrorCode::ParseError, e.to_string()),
@@ -275,22 +286,25 @@ impl Conn {
         }
     }
 
-    fn hello(&mut self, h: Hello) -> Result<Value, RpcError> {
-        if h.protocol < PROTOCOL_VERSION {
-            return Err(RpcError::new(
-                ErrorCode::UnsupportedProtocol,
-                format!(
-                    "this daemon speaks protocol {PROTOCOL_VERSION}, not {}",
-                    h.protocol
-                ),
-            ));
+    /// A hello from another build, refused before it is read as this build's, which it may not
+    /// fit. The connection ends after the refusal.
+    fn refuse_other_build(&mut self, line: &str) -> Option<BadLine> {
+        if self.said_hello {
+            return None;
         }
+        let v: Value = serde_json::from_str(line).ok()?;
+        if v["method"] != Hello::NAME {
+            return None;
+        }
+        let error = handshake::check_hello(&v["params"]).err()?;
+        self.other_build = true;
+        let id = serde_json::from_value(v["id"].clone()).ok();
+        Some(BadLine { id, error })
+    }
+
+    fn hello(&mut self, _: Hello) -> Result<Value, RpcError> {
         self.said_hello = true;
-        let welcome = Welcome {
-            protocol: PROTOCOL_VERSION,
-            daemon: env!("CARGO_PKG_VERSION").to_owned(),
-        };
-        Ok(serde_json::to_value(welcome).expect("results serialise"))
+        Ok(serde_json::to_value(handshake::welcome()).expect("results serialise"))
     }
 
     fn new_subscription(&mut self) -> (SubscriptionId, watch::Receiver<bool>) {

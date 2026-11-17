@@ -62,9 +62,10 @@ async fn serve(listener: UnixListener, asked: Asked) {
             let mut out = Vec::new();
             let mut hang_up = false;
             match request.call {
-                Call::Hello(_) => {
-                    out.push(ok(id, serde_json::json!({"daemon": "fake", "protocol": 1})))
-                }
+                Call::Hello(_) => out.push(ok(
+                    id,
+                    serde_json::to_value(x100_proto::handshake::welcome()).unwrap(),
+                )),
                 Call::Subscribe(s) => {
                     let snapshot = s.resume.is_none().then(Snapshot::default);
                     out.push(ok(

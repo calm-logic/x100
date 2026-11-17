@@ -26,7 +26,8 @@ commands:
 Output is one record per line, fields separated by a tab. The project defaults to $X100_PROJECT,
 then the one last open in the full screen, then the only one.
 
-exit codes: 0 done, 1 refused or failed, 2 wrong usage, 3 no daemon answered, 4 timed out
+exit codes: 0 done, 1 refused or failed, 2 wrong usage, 3 no daemon answered, 4 timed out,
+5 the daemon is another build
 ";
 
 #[derive(Debug, PartialEq, Eq)]

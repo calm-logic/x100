@@ -9,21 +9,24 @@ use x100_core::time::Timestamp;
 
 use crate::secret::{self, Secret};
 
-/// The first request on a connection.
+/// The first request on a connection. See [`crate::handshake`].
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Hello {
     /// Who is connecting, for the daemon's log: `x100-app`, `x100`.
     pub client: String,
-    /// The highest [`crate::PROTOCOL_VERSION`] the client speaks.
+    /// The client's [`crate::PROTOCOL_VERSION`].
     pub protocol: u32,
+    /// The client's [`crate::BUILD`].
+    pub build: String,
 }
 
+/// The daemon's answer to a hello from its own build, and the data of its refusal of any other.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Welcome {
-    /// The version both sides will use.
     pub protocol: u32,
-    /// The daemon's own version.
-    pub daemon: String,
+    pub build: String,
+    /// The daemon's process, for a client to say which process to stop.
+    pub pid: u32,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

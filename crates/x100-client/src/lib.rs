@@ -28,7 +28,7 @@ pub mod wording;
 pub mod words;
 
 use std::path::PathBuf;
-use std::sync::{Arc, RwLock};
+use std::sync::{Arc, Mutex, RwLock};
 use std::time::Duration;
 
 use tokio::sync::{broadcast, mpsc, oneshot};
@@ -38,7 +38,8 @@ use x100_core::id::{AgentId, DriverId, FileId, MessageId, ProjectId};
 use x100_core::terminal::{Chunk, TermPos};
 use x100_core::transcript::{Entry, Pos};
 use x100_proto::{
-    Bytes, Call, CreateProject, Method, ReadFile, RpcError, SendChat, Snapshot, UploadFile,
+    Bytes, Call, CreateProject, Method, Mismatch, ReadFile, RpcError, SendChat, Snapshot,
+    UploadFile,
 };
 
 pub use stream::{Follow, TerminalStream, TranscriptStream};
@@ -117,6 +118,9 @@ pub enum ClientError {
     /// The daemon said something this client does not understand.
     #[error("protocol error: {0}")]
     Protocol(String),
+    /// The daemon is another build, and the connection ended.
+    #[error(transparent)]
+    Mismatch(#[from] Mismatch),
     #[error("timed out")]
     Timeout,
 }
@@ -141,6 +145,8 @@ pub(crate) struct Shared {
     /// Whether `state` has ever been filled by a snapshot, so a reconnect knows to resume.
     pub have_snapshot: std::sync::atomic::AtomicBool,
     pub changes: broadcast::Sender<Change>,
+    /// Why the last attempt to reconnect was refused, while the daemon is another build.
+    pub mismatch: Mutex<Option<Mismatch>>,
 }
 
 pub(crate) enum Cmd {
@@ -199,6 +205,7 @@ impl Client {
             state: RwLock::new(Snapshot::default()),
             have_snapshot: false.into(),
             changes,
+            mismatch: Mutex::new(None),
         });
         let (cmds, rx) = mpsc::unbounded_channel();
         let (ready_tx, ready) = oneshot::channel();
@@ -222,6 +229,17 @@ impl Client {
         let value = rx.await.map_err(|_| ClientError::Closed)??;
         serde_json::from_value(value)
             .map_err(|e| ClientError::Protocol(format!("a malformed result of {}: {e}", M::NAME)))
+    }
+
+    /// While the connection is down because the daemon is now another build, why. A view that
+    /// says the connection is down says this instead.
+    pub fn mismatch(&self) -> Option<Mismatch> {
+        self.inner
+            .shared
+            .mismatch
+            .lock()
+            .expect("mismatch lock")
+            .clone()
     }
 
     /// Reads the held state: the daemon's and every project's.

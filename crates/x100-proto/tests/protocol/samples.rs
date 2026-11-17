@@ -174,11 +174,13 @@ pub fn samples() -> Vec<Sample> {
         s(
             Hello {
                 client: "x100-app".into(),
-                protocol: 1,
+                protocol: 2,
+                build: "3f9a1c2e5d4b".into(),
             },
             Welcome {
-                protocol: 1,
-                daemon: "0.1.0".into(),
+                protocol: 2,
+                build: "3f9a1c2e5d4b".into(),
+                pid: 4242,
             },
         ),
         s(

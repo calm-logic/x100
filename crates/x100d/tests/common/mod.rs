@@ -90,6 +90,9 @@ steps = [
 ]
 "#;
 
+/// Set by `scripts/save-stored-log` to keep each test's databases when its [`Env`] is dropped.
+const KEEP_STORES: &str = "X100_KEEP_STORES";
+
 pub struct Env {
     pub dir: tempfile::TempDir,
     pub data: PathBuf,
@@ -109,6 +112,37 @@ impl Env {
 
     pub fn socket(&self) -> PathBuf {
         self.data.join("x100d.sock")
+    }
+
+    /// Copies what the daemon stored to `$X100_KEEP_STORES/<test>`, for `scripts/save-stored-log`
+    /// to make a replay fixture of. The databases only: code directories and files are not part of
+    /// a stored log, and `env_dir` says which paths in it belong to this test's temporary folder.
+    fn keep_stores(&self) {
+        let Some(to) = std::env::var_os(KEEP_STORES) else {
+            return;
+        };
+        let test = std::thread::current()
+            .name()
+            .unwrap_or("main")
+            .replace("::", "-");
+        let to = Path::new(&to).join(test);
+        let mut dbs = vec![(self.data.clone(), to.clone())];
+        if let Ok(projects) = std::fs::read_dir(self.data.join("projects")) {
+            dbs.extend(projects.flatten().map(|p| {
+                let rel = Path::new("projects").join(p.file_name());
+                (p.path(), to.join(rel))
+            }));
+        }
+        for (from, to) in dbs {
+            for f in std::fs::read_dir(&from).into_iter().flatten().flatten() {
+                if f.file_name().to_string_lossy().contains(".sqlite") {
+                    std::fs::create_dir_all(&to).unwrap();
+                    std::fs::copy(f.path(), to.join(f.file_name())).unwrap();
+                }
+            }
+        }
+        let roots = serde_json::json!({ "env_dir": self.dir.path() });
+        std::fs::write(to.join("kept.json"), roots.to_string()).unwrap();
     }
 
     pub fn project_dir(&self, name: &str) -> String {
@@ -198,6 +232,12 @@ impl Env {
                     .collect()
             })
             .unwrap_or_default()
+    }
+}
+
+impl Drop for Env {
+    fn drop(&mut self) {
+        self.keep_stores();
     }
 }
 

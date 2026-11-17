@@ -26,7 +26,7 @@ pub enum ErrorCode {
     /// which.
     Rejected,
     TooLarge,
-    /// The client speaks a protocol version the daemon does not.
+    /// The client is another build than the daemon. The data is the daemon's welcome.
     UnsupportedProtocol,
     UnknownSubscription,
     /// The daemon cannot do it now: it is shutting down, or nothing on this machine can serve the
@@ -96,6 +96,9 @@ impl ErrorCode {
 pub struct RpcError {
     pub code: ErrorCode,
     pub message: String,
+    /// What a client may act on beyond the message: for `unsupported_protocol`, the daemon's
+    /// welcome. Boxed, since every result of every request carries room for an error.
+    pub data: Option<Box<serde_json::Value>>,
 }
 
 impl RpcError {
@@ -103,6 +106,7 @@ impl RpcError {
         Self {
             code,
             message: message.into(),
+            data: None,
         }
     }
 }
@@ -111,6 +115,8 @@ impl RpcError {
 struct Wire {
     code: i64,
     message: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    data: Option<Box<serde_json::Value>>,
 }
 
 impl Serialize for RpcError {
@@ -118,6 +124,7 @@ impl Serialize for RpcError {
         Wire {
             code: self.code.number(),
             message: self.message.clone(),
+            data: self.data.clone(),
         }
         .serialize(s)
     }
@@ -131,6 +138,7 @@ impl<'de> Deserialize<'de> for RpcError {
         Ok(RpcError {
             code,
             message: w.message,
+            data: w.data,
         })
     }
 }

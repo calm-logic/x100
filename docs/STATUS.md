@@ -10,22 +10,13 @@ for the session that orchestrates it. The full running log, run by run, is in `g
 - **Proven on real models:** the end-to-end run passed on 2026-11-13, on Codex. A builder's brief became a todo
   app on the project's main branch, and a follow-up edit was deployed through Homebox. The chief worked alone, so no
   team has run on a real model. See [The owner's goal](#the-owners-goal-of-2026-11-12-met).
-- **Latest whole-workspace runs recorded:** after the file dialog and drag and drop, the orchestrator's run on
-  2026-11-17 with browser and sandbox tests forced on: 747 passed, 1 failed, 15 ignored, clippy and fmt clean; the
-  failure, in `x100d/tests/sandbox_real.rs`, passed three times alone after. After the chief was made to work
-  through leads, the orchestrator's run on 2026-11-15 with browser and sandbox tests forced on: 744 passed, 2 failed, 15 ignored, clippy and fmt
-  clean; both failures passed three times alone after. After older reports were made readable again and the
-  app was fixed to build on Windows, on 2026-11-14 the same way: 744 passed, 0 failed, 15 ignored. After the harness's input box was hidden, the same way: 743 passed.
-  After evidence for finished work, the same way: 735 passed, 0 failed, 15 ignored (the real-provider and
-  real-login tests), clippy and fmt clean. Earlier the same day, each with 0 failed: 716 after the app's "Raise a
-  task" button went (two tests went with it), 718 after the chief and leads were made to delegate, 715 after the
-  in-panel Preview, 710 after the Windows relay and 704 after the glass rework. After the rename to "chief": 694
-  passed, 1 failed; that was the app's integrations test, which passed three times alone after. See [Known flaky
-  tests](#known-flaky-tests-not-traced).
-- **In progress:** the roadmap to the mission in `docs/V1_PLAN.md`, R0 to R14, by the owner's decision of
-  2026-11-17, run as a loop of Opus builders and Sonnet verifiers. R0 (saved logs replay) is in a subagent's
-  hands. Nothing of R1 to R14 is built.
-- **Next:** R1, a project objective scored in rounds, then the rest in the plan's order.
+- **Latest whole-workspace runs recorded:** after R0, the orchestrator's run on 2026-11-17 with browser and
+  sandbox tests forced on, from an empty build cache: 759 passed, 0 failed, 15 ignored (the real-provider and
+  real-login tests), clippy and fmt clean. Earlier runs are in each milestone's entry below.
+- **In progress:** the roadmap to the mission in `docs/V1_PLAN.md`, by the owner's decision of 2026-11-17, run as
+  a loop of Opus builders and Sonnet verifiers. R0 is landed. R1 (a project objective scored in rounds) and R9
+  (capacity) are in builders' hands. R2 to R8 and R10 to R14 are not started.
+- **Next:** R2 to R4, the rest of the path to the climb running end to end, then the plan's order.
 - **Waiting on the owner:** two decisions on the Preview tab's page inside the panel (see
   [Open questions](#open-questions)). Nothing else blocks.
 
@@ -562,6 +553,49 @@ In the order they were accepted.
     Disconnect), which passed three times alone and in the full rerun; this change does not touch the daemon.
   - Not verified: macOS, native Windows (`cargo check --target x86_64-pc-windows-msvc` stops in GPUI's build
     script for want of `llvm-rc`), and a Linux desktop with a working portal.
+- **R0. Saved logs replay, and builds that differ say so, 2026-11-17.** Built by a subagent on branch
+  `stored-logs-readable`; everything below is that subagent's run, not yet the orchestrator's.
+  - Verified by a Sonnet subagent that did not build it, then by the orchestrator. The verifier's run: 759 passed,
+    0 failed, 15 ignored, clippy and fmt clean. With the default off `Report.shown` the replay test failed on the
+    two older builds' fixtures. Two breaks of its own (a wrong parent for workers, progress notes dropped by the
+    fold) each failed the facts comparison. A changed exit code and an emptied message failed the terminal
+    interface's and the app's tests. The installed older `x100` against the branch's daemon was refused with a
+    message naming both builds. Its scan of the fixtures found no path of this machine, user name, host name or
+    key. Not exercised by it: the handshake's shape test, a corrupted stored row, the app's real window. The
+    orchestrator's run on `main` from an empty build cache: 759 passed, 0 failed, 15 ignored, clippy and fmt
+    clean.
+  - Fixtures: 44, in `crates/x100-store/tests/stored_logs/`, from three builds: `6fe050a` (before 2026-11-14),
+    `9edcaf5` (the build the owner's daemon ran) and `6288e5d` (main on 2026-11-17). Each was built from its own
+    clean checkout with one target directory, wiped between builds, by `scripts/save-stored-log.sh` playing
+    fifteen of x100d's tests on the fake harness (`expose` does not exist at `6fe050a`). Between them: 5,549
+    events of 68 kinds (41 of the 49 top-level kinds; not covered are `budget_reached`, the cool-offs,
+    `credential_replaced`, `credential_scope_set`, `harness_updated`, `machine_harnesses_set` and `renamed`, for
+    which no daemon test exists) and 2,321 transcript entries. No terminal chunks: the tests that make them run
+    the real `claude` and `codex` programs. 5.0 MB. The script's scan and a hand scan found no home path, host
+    name, account id or key.
+  - `cargo test -p x100-store --test stored_logs` passes on all 44. With `#[serde(default)]` taken off
+    `Report.shown` it fails on eight fixtures from the two older builds, row 41 to 162 of their events,
+    "missing field `shown`". With `Message.attachments` skipped it fails on 165 rows ("stored [], dropped").
+    The facts check caught one real difference while it was built: the chief's role read "CEO" in old logs and
+    "Chief" now, a label the fold gives and the log does not store, so it is left out of the facts.
+  - Other breaks looked for: every row of the older builds read into today's types and written again keeps
+    everything it stored. The fields today adds to them are three, and each means what its absence meant:
+    `shown` (nothing shown), a `report` call's `no_evidence` (none given) and a file's `evidence` (not evidence).
+    Nothing else had to be made readable.
+  - The handshake: `PROTOCOL_VERSION` is 2 and hello and welcome carry the build id; see ARCHITECTURE's Protocol.
+    Today's `x100` against the real `9edcaf5` daemon printed "this x100 is build 29f9176ffd05 and the daemon is
+    a build of protocol 1, from before builds were compared, and they must be the same build: stop the daemon
+    (x100d) and start x100 again, which starts the daemon built with it" and exited 5. The `9edcaf5` `x100`
+    against today's daemon printed "could not reach the daemon: unsupported_protocol: this daemon is build
+    29f9176ffd05 and the client is a build of protocol 1, ..." and exited 1. Each against its own daemon exited 0.
+    Tests: `x100-proto/tests/protocol/handshake.rs`, `x100d/tests/protocol.rs`, `relay.rs` and
+    `other_build.rs`, `x100-tui/tests/other_build.rs` and `x100-app/tests/other_build.rs`.
+  - The subagent's workspace run on `0927693`, rebased on `6288e5d`: 759 passed, 0 failed, 15 ignored, clippy
+    and fmt clean. `X100_REQUIRE_SANDBOX` and `X100_REQUIRE_BROWSER` were not set. A first run failed one test,
+    the handshake's shape, because the workspace builds serde_json with `preserve_order`; fixed.
+  - Not verified: macOS, Windows (the relay was run on Linux only, and the build id's line endings rule was not
+    tried on a Windows checkout), and the app's window under a real display: its test opens it in GPUI's test
+    context.
 
 The marketing site at `https://x100.dev` is deployed by hand through Homebox, not through x100.
 
@@ -829,8 +863,8 @@ One line each, kept because each changed something.
   the orchestrator, after it found that the evidence change had left a real project's log unreadable: a report
   stored before that day has no `shown`, and the fold failed at row 600 of 712. `shown` now defaults to nothing
   shown. The orchestrator replayed a copy of that log with the fix through `ProjectStore::open`, and it folded.
-  A test that replays saved logs from earlier builds is not built yet. This changed AGENTS.md's first rule and
-  ARCHITECTURE's Store section.
+  The test that replays saved logs from earlier builds came with R0 on 2026-11-17 (see Accepted milestones). This
+  changed AGENTS.md's first rule and ARCHITECTURE's Store section.
 - **2026-11-17. The roadmap to the mission, and x100 as the place its own work is done.** After the
   orchestrator's review of the design against the mission and its benchmark recommendation, the owner said
   "yes. run a loop with opus (builder), sonnet (verifier) agents to complete every part of the roadmap", and

@@ -124,35 +124,46 @@ impl Raw {
     async fn hello(&mut self) {
         self.call(Hello {
             client: "raw".into(),
-            protocol: 1,
+            protocol: PROTOCOL_VERSION,
+            build: BUILD.into(),
         })
         .await
         .unwrap();
     }
+
+    /// Sends a hello as another build would, whatever its shape, and reads the answer.
+    async fn hello_as(&mut self, params: serde_json::Value) -> Response {
+        let line =
+            serde_json::json!({"jsonrpc": "2.0", "id": 1, "method": "hello", "params": params});
+        self.write
+            .write_all(format!("{line}\n").as_bytes())
+            .await
+            .unwrap();
+        match self.read().await.expect("an answer") {
+            Message::Response(r) => r,
+            other => panic!("{other:?}"),
+        }
+    }
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn hello_comes_first_and_names_a_version_the_daemon_speaks() {
+async fn hello_comes_first_and_the_same_build_is_welcomed() {
     let d = Local::start(|_| {}).await;
     let mut raw = Raw::connect(&d.env).await;
     let early = raw.call(GetDaemon {}).await.unwrap_err();
     assert_eq!(early.code, ErrorCode::InvalidRequest);
-    let old = raw
+    let welcome = raw
         .call(Hello {
             client: "raw".into(),
-            protocol: 0,
-        })
-        .await
-        .unwrap_err();
-    assert_eq!(old.code, ErrorCode::UnsupportedProtocol);
-    let newer = raw
-        .call(Hello {
-            client: "raw".into(),
-            protocol: 9,
+            protocol: PROTOCOL_VERSION,
+            build: BUILD.into(),
         })
         .await
         .unwrap();
-    assert_eq!(newer.protocol, 1, "the version both speak");
+    assert_eq!(
+        (welcome.protocol, welcome.build, welcome.pid),
+        (PROTOCOL_VERSION, BUILD.into(), std::process::id())
+    );
     raw.write.write_all(b"not json\n").await.unwrap();
     match raw.read().await.unwrap() {
         Message::Response(r) => assert_eq!(r.outcome.unwrap_err().code, ErrorCode::ParseError),
@@ -162,6 +173,36 @@ async fn hello_comes_first_and_names_a_version_the_daemon_speaks() {
     match raw.read().await.unwrap() {
         Message::Response(r) => assert_eq!(r.outcome.unwrap_err().code, ErrorCode::InvalidRequest),
         other => panic!("{other:?}"),
+    }
+    d.finish().await;
+}
+
+/// A client of another build, the owner's of 2026-11-14 among them, is refused with the daemon's
+/// welcome, which names its build, and the connection ends. Nothing else is read from it.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_client_of_another_build_is_told_this_daemons_build_and_the_connection_ends() {
+    let d = Local::start(|_| {}).await;
+    for theirs in [
+        serde_json::json!({"client": "x100-app", "protocol": 1}),
+        serde_json::json!({"client": "x100", "protocol": PROTOCOL_VERSION, "build": "000000000000"}),
+        serde_json::json!({"protocol": PROTOCOL_VERSION + 1, "build": BUILD, "shape": "new"}),
+    ] {
+        let mut raw = Raw::connect(&d.env).await;
+        let refused = raw.hello_as(theirs.clone()).await.outcome.unwrap_err();
+        assert_eq!(refused.code, ErrorCode::UnsupportedProtocol, "{theirs}");
+        assert!(
+            refused
+                .message
+                .starts_with(&format!("this daemon is build {BUILD} and the client is")),
+            "{}",
+            refused.message
+        );
+        let welcome: Welcome = serde_json::from_value(*refused.data.unwrap()).unwrap();
+        assert_eq!(
+            (welcome.protocol, welcome.build.as_str()),
+            (PROTOCOL_VERSION, BUILD)
+        );
+        assert!(raw.read().await.is_none(), "the connection is closed");
     }
     d.finish().await;
 }

@@ -12,7 +12,9 @@ use common::*;
 use x100_client::{Change, Client, Launch, Options, Transport};
 use x100_core::id::ProjectId;
 use x100_core::message::Route;
-use x100_proto::{Hello, Id, Message, PROTOCOL_VERSION, Request, Response, SendChat};
+use x100_proto::{
+    BUILD, ErrorCode, Hello, Id, Message, PROTOCOL_VERSION, Request, Response, SendChat,
+};
 
 /// The relay as the client starts it, with the test's environment given through `env`, which the
 /// daemon it starts inherits.
@@ -117,6 +119,7 @@ async fn the_relay_carries_lines_both_ways_and_ends_when_its_input_does() {
         call: Hello {
             client: "raw".into(),
             protocol: PROTOCOL_VERSION,
+            build: BUILD.into(),
         }
         .into(),
     });
@@ -145,5 +148,65 @@ async fn the_relay_carries_lines_both_ways_and_ends_when_its_input_does() {
         tokio::time::sleep(std::time::Duration::from_millis(20)).await;
     };
     assert!(status.success(), "the relay exited with {status}");
+    daemon.terminate();
+}
+
+/// The relay carries a refusal of another build like any other line, and ends with the
+/// connection the daemon closes.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_client_of_another_build_is_refused_through_the_relay() {
+    let env = Env::new();
+    let mut daemon = env.spawn();
+    drop(env.client().await);
+    let mut relay = Command::new(env!("CARGO_BIN_EXE_x100d"))
+        .arg("relay")
+        .args(env.daemon_args(path(env!("CARGO_BIN_EXE_x100d-fake-harness"))))
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .expect("the relay starts");
+    let mut input = relay.stdin.take().unwrap();
+    // The hello of the build the owner's daemon ran on 2026-11-14.
+    writeln!(
+        input,
+        r#"{{"jsonrpc":"2.0","id":7,"method":"hello","params":{{"client":"x100-app","protocol":1}}}}"#
+    )
+    .unwrap();
+    let mut output = BufReader::new(relay.stdout.take().unwrap());
+    let mut line = String::new();
+    output.read_line(&mut line).unwrap();
+    let Ok(Message::Response(Response {
+        id: Some(Id::Number(7)),
+        outcome: Err(refused),
+    })) = Message::parse(line.trim_end())
+    else {
+        panic!("not a refusal: {line}");
+    };
+    assert_eq!(refused.code, ErrorCode::UnsupportedProtocol);
+    assert_eq!(refused.data.unwrap()["build"], BUILD);
+    assert!(
+        refused
+            .message
+            .contains("the client is a build of protocol 1"),
+        "{}",
+        refused.message
+    );
+    line.clear();
+    assert_eq!(
+        output.read_line(&mut line).unwrap(),
+        0,
+        "the daemon ended it"
+    );
+
+    let until = Instant::now() + WAIT;
+    let status = loop {
+        if let Some(status) = relay.try_wait().unwrap() {
+            break status;
+        }
+        assert!(Instant::now() < until, "the relay is still running");
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    };
+    assert!(status.success(), "the relay exited with {status}");
+    drop(input);
     daemon.terminate();
 }

@@ -1,0 +1,3 @@
+{"seq":1,"at":1794928446642,"by":"builder","event":{"created":{"ceo":"agt_01M7N1535JW6XEFHFA2038M7W6","charter":"Own this project, from what the builder asks for to a result the builder accepts.","effort":{"min":"low","max":"medium"},"settings":{"ask_me_about":"high_risk_only","budget":50000000,"lab_share":10,"trial_before_commit":false,"allowed":[{"harness":"hns_01M7N152WJ23R6W12EFETEGBCV","model":"fake-small"}]}}}}
+{"seq":2,"at":1794928446642,"by":"builder","event":{"code_dir_set":{"dir":"/work/test/plants"}}}
+{"seq":3,"at":1794928446650,"by":"builder","event":{"agent":{"agent":"agt_01M7N1535JW6XEFHFA2038M7W6","event":{"effort_set":{"min":"low","max":"high"}}}}}

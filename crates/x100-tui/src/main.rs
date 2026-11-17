@@ -44,6 +44,10 @@ fn main() -> ExitCode {
     let code = runtime.block_on(async {
         let client = match Client::connect(options).await {
             Ok(c) => c,
+            Err(ClientError::Mismatch(m)) => {
+                eprintln!("x100: {m}");
+                return cli::OTHER_BUILD;
+            }
             Err(e) => {
                 eprintln!("x100: could not reach the daemon: {e}");
                 return match e {
@@ -54,13 +58,19 @@ fn main() -> ExitCode {
         };
         match args.command {
             Some(command) => cli::exit_code(cli::run(client, command, &remember).await),
-            None => match x100_tui::run::run(client, remember).await {
-                Ok(()) => cli::DONE,
-                Err(e) => {
-                    eprintln!("x100: {e}");
-                    cli::FAILED
+            None => {
+                let watched = client.clone();
+                match x100_tui::run::run(client, remember).await {
+                    Ok(()) => cli::DONE,
+                    Err(e) => {
+                        eprintln!("x100: {e}");
+                        match watched.mismatch() {
+                            Some(_) => cli::OTHER_BUILD,
+                            None => cli::FAILED,
+                        }
+                    }
                 }
-            },
+            }
         }
     });
     // The input thread may still be blocked reading the terminal.

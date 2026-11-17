@@ -1067,6 +1067,16 @@ removed or given a new meaning, and a test replays saved logs from earlier build
 "nothing is kept for compatibility". It came from the evidence work, which added a required field to a report
 and left a real project's log unreadable until the field was given a default.
 
+**As built.** The saved logs are fixtures in `crates/x100-store/tests/stored_logs/<build>/<scenario>/`: each
+table's rows as JSON lines, the stored text unparsed, with the paths of the machine that made them replaced by
+neutral ones, and `facts.json`, what the writing build folded from them (each project's name, agents, drivers,
+tasks and their reports, messages, actions, specs, jobs, trials, and every transcript read whole). The
+`stored_logs` test puts each fixture into a new data directory as it was stored, opens it as the daemon does,
+and requires that every row read into today's types without losing a field, and that the fold give the writing
+build's facts. `scripts/save-stored-log.sh` makes a build's fixtures by playing fifteen of x100d's tests on the
+fake harness, so between them they hold about 65 kinds of event. A build that changes the shape of a stored
+event, a transcript entry, a terminal chunk or the daemon's log adds its fixtures in the same change.
+
 **proposed** SQLite per project for the event log and the agents' transcripts, under the project's id in the
 daemon's data directory. Attachments and generated files go in a content-addressed directory beside it.
 
@@ -1099,6 +1109,26 @@ relay ends when either side closes.
 |---|---|---|
 | Relay over `wsl.exe`'s pipes (chosen) | No listener: only someone who can already run programs as the WSL user can connect, which is who can reach the socket today. Nothing to authenticate. Starting the daemon stays in one place. | One `wsl.exe` process per connection. Works only within one machine. |
 | Loopback TCP with a per-user token | One connection path for a later network transport | Every local process can reach the port, so the token is the only boundary: it needs a file only the user can read on both sides, on two file systems, and rotation. |
+
+**proposed** The wire carries no promise between builds: a client and a daemon talk only when they are the same
+build, and a mismatch is refused, never bridged. `hello` carries the client's protocol version and build id, and
+the daemon answers with its own in `welcome`, or refuses with `unsupported_protocol` whose data is its welcome,
+and ends the connection. The build id is 12 hex digits of a hash of `x100-proto`'s and `x100-core`'s sources,
+which decide every shape on the wire and in a snapshot; `x100-proto`'s `build.rs` makes it, ignoring line
+endings so a Windows checkout of a commit matches its WSL one. The protocol version is the version of the
+handshake itself, and is raised only when `hello` or `welcome` changes shape. Each side reads only `protocol`
+and `build` from the other's message before anything else, so even a build whose handshake is shaped otherwise is
+told apart. Tests keep both honest without anyone remembering: one checks the baked-in id against the sources,
+and one fails when the handshake's shape changes until the version is raised. The client names both builds and
+what to do: stop the daemon and start x100 again, which starts the daemon built with it, or use the x100 built
+with the daemon. The terminal interface prints that and exits 5. The desktop app shows it in a window of its own
+at the start, and in place of "Reconnecting to the daemon" if a daemon of another build takes the socket later.
+
+| Option | For | Against |
+|---|---|---|
+| Build id and handshake version (chosen) | Nobody has to remember to raise anything: any change to a shape changes the id. Two builds whose shapes are the same still talk. | A change to a comment in those crates also makes the builds differ, so the daemon is started again more often than strictly needed. |
+| Raise `PROTOCOL_VERSION` when a shape changes | One number | Every change to an event, a record or a fold changes a shape, so it would be forgotten, which is how 2026-11-14 happened. |
+| Compare the git commit | Names a build a person can find | Any commit, even one to a document, makes them differ; a build from a copy without git has none. |
 
 **proposed** How a client connects is one type in `x100-client`, `Transport`: the socket
 on Linux and macOS, the relay on Windows. `Options::from_flags` picks it for the platform, so an interface
@@ -1304,7 +1334,7 @@ Neither interface holds logic of its own beyond drawing and input.
   `%LOCALAPPDATA%\x100`.
 - Single commands print one tab-separated record per line: `projects`, `new`, `send`, `chat`, `log`, `actions`,
   `approve`, `deny`. `chat` and `log` follow with `-f` and stop at `--until TEXT`. Exit codes: 0 done, 1 refused
-  or failed, 2 usage, 3 no daemon, 4 timed out.
+  or failed, 2 usage, 3 no daemon, 4 timed out, 5 the daemon is another build.
 - The Team tree shows each agent's outline as a one-column glyph in its colour: 24-bit when `COLORTERM` says so,
   the nearest of the 16 named colours otherwise, none with `NO_COLOR`. `l` on an agent's page changes the look.
 - `n` and `e` on an agent's skills page write a skill.

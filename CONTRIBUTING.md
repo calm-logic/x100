@@ -27,6 +27,15 @@ Follow [Getting started](README.md#getting-started) in the README: rustup, a few
   after an issue where a maintainer agrees.
 - **Change the code and its document together.** If your change makes a document wrong, fix the document in the
   same pull request. Nothing is kept for compatibility: replace the old form rather than leaving both.
+- **Keep what projects have stored readable.** This is the one exception to the rule above. A log written by an
+  earlier build must fold in every later one, so a new field of a stored event has a default that means what
+  its absence meant, and no event kind or field is removed or given a new meaning. `cargo test -p x100-store
+  --test stored_logs` replays fixtures saved from earlier builds. When your change alters the shape of a stored
+  event, a transcript entry, a terminal chunk or the daemon's log, commit it, then run
+  `scripts/save-stored-log.sh` on that commit with a clean tree and add the new
+  `crates/x100-store/tests/stored_logs/<commit>/` directory in a follow-up commit of the same pull request. The
+  script replaces this machine's paths and stops if anything in the fixtures still names it; read the fixtures
+  before you commit them all the same.
 - **Test what users can observe.** Tests run on a scripted fake harness and a fake clock, so they are free and
   repeat exactly. Never make a default test call a real model provider; such tests are marked `#[ignore]`.
 - **Run the four checks** before you open the pull request. CI runs the same on Linux and macOS:

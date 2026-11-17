@@ -17,7 +17,8 @@
 //!
 //! [`face`] draws every agent's face and [`glass`] the primary button and toggles.
 //!
-//! [`session`] is the one connection, shared by all of them.
+//! [`session`] is the one connection, shared by all of them. [`other_build`] is what shows instead
+//! when the daemon is another build.
 
 pub mod budget;
 pub mod chat;
@@ -30,6 +31,7 @@ pub mod input;
 pub mod log;
 pub mod markdown;
 pub mod notice;
+pub mod other_build;
 pub mod platform;
 pub mod preview;
 pub mod reflection;

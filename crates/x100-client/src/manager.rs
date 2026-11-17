@@ -9,9 +9,9 @@ use serde_json::Value;
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader, Lines};
 use tokio::sync::{mpsc, oneshot};
 use x100_proto::{
-    Call, ClosedBecause, ErrorCode, EventNotice, Hello, Id, Message, Method, Notice,
-    PROTOCOL_VERSION, Request, Response, Subscribe, SubscribeTerminal, SubscribeTranscript,
-    Subscribed, SubscriptionId, Welcome,
+    BUILD, Call, ClosedBecause, ErrorCode, EventNotice, Hello, Id, Message, Method, Mismatch,
+    Notice, PROTOCOL_VERSION, Request, Response, Subscribe, SubscribeTerminal, SubscribeTranscript,
+    Subscribed, SubscriptionId,
 };
 
 use crate::transport::{Connection, Reader};
@@ -285,13 +285,20 @@ impl Manager {
         let hello = Hello {
             client: self.options.name.clone(),
             protocol: PROTOCOL_VERSION,
+            build: BUILD.into(),
         };
-        let welcome: Welcome = self.rpc(conn, hello).await?;
-        if welcome.protocol != PROTOCOL_VERSION {
-            return Err(ClientError::Protocol(format!(
-                "the daemon speaks protocol {}",
-                welcome.protocol
-            )));
+        // Read as any build's welcome first: one from another build may not fit this build's.
+        let welcome = match self.rpc_value(conn, hello.into()).await {
+            Err(ClientError::Rpc(e)) if e.code == ErrorCode::UnsupportedProtocol => {
+                e.data.map(|d| *d).unwrap_or_default()
+            }
+            other => other?,
+        };
+        let mismatch = Mismatch::of_daemon(&welcome);
+        *self.shared.mismatch.lock().expect("mismatch lock") = mismatch.clone();
+        if let Some(m) = mismatch {
+            self.announce(Change::Connection { connected: false });
+            return Err(ClientError::Mismatch(m));
         }
         self.subscribe_events(conn).await?;
         let ids: Vec<u64> = self.followers.keys().copied().collect();
@@ -392,8 +399,15 @@ impl Manager {
         conn: &mut Conn,
         params: M,
     ) -> Result<M::Result, ClientError> {
+        let value = self.rpc_value(conn, params.into()).await?;
+        serde_json::from_value(value)
+            .map_err(|e| ClientError::Protocol(format!("a malformed result of {}: {e}", M::NAME)))
+    }
+
+    /// The answer as sent, for a caller that must read it before it is read as this build's type.
+    async fn rpc_value(&mut self, conn: &mut Conn, call: Call) -> Result<Value, ClientError> {
         let (tx, mut rx) = oneshot::channel();
-        conn.send(params.into(), tx);
+        conn.send(call, tx);
         let value = loop {
             // The answer first: notices for a subscription follow its result closely, and must not
             // be read before the caller has recorded the subscription they belong to.
@@ -406,8 +420,7 @@ impl Manager {
                 },
             }
         };
-        serde_json::from_value(value)
-            .map_err(|e| ClientError::Protocol(format!("a malformed result of {}: {e}", M::NAME)))
+        Ok(value)
     }
 
     fn on_command(&mut self, conn: &mut Conn, cmd: Cmd) {

@@ -133,9 +133,10 @@ async fn serve(listener: UnixListener, w: Arc<World>, asked: Arc<Mutex<Vec<Strin
             let id = request.id.clone();
             let send = |line: String| out.send(line).unwrap();
             match request.call {
-                Call::Hello(_) => {
-                    send(ok(id, serde_json::json!({"daemon": "fake", "protocol": 1})))
-                }
+                Call::Hello(_) => send(ok(
+                    id,
+                    serde_json::to_value(x100_proto::handshake::welcome()).unwrap(),
+                )),
                 Call::Subscribe(_) => send(ok(
                     id,
                     serde_json::json!({"subscription": 1, "snapshot": w.snapshot}),

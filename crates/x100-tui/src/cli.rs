@@ -19,6 +19,8 @@ pub const FAILED: u8 = 1;
 pub const USAGE_ERROR: u8 = 2;
 pub const NO_DAEMON: u8 = 3;
 pub const TIMED_OUT: u8 = 4;
+/// The daemon is another build. Unlike no daemon, waiting or retrying cannot help.
+pub const OTHER_BUILD: u8 = 5;
 
 /// What ended a command early.
 #[derive(Debug)]

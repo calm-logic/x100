@@ -45,9 +45,24 @@ them in, rather than editing by hand.
 
 ## Connecting
 
-The first request is `hello`. The client sends the highest protocol version it speaks and the daemon answers
-with the version both use (this document describes version 1). A daemon that cannot speak any version at or
-below the client's answers `unsupported_protocol`.
+The first request is `hello`. The wire carries no promise between builds: a client and a daemon talk only when
+they are the same build, and anything else is refused, never bridged. So a hello carries two things besides
+the client's name:
+
+- `protocol`, the version of the handshake itself: the shape of `hello` and `welcome`. This document describes
+  version 2. It is raised whenever either changes shape, and a test (`tests/protocol/handshake.rs`) fails
+  until it is.
+- `build`, the client's build id: 12 hex digits of a hash of the sources that decide what crosses the wire,
+  which are this crate's and `x100-core`'s (see `build_id.rs`). `build.rs` makes it, a test checks it against
+  the sources, and line endings do not count, so a Windows checkout of a commit has the WSL checkout's id.
+
+Each side reads only `protocol` and `build` from the other's hello or welcome before anything else, so a build
+whose handshake is shaped otherwise is still told apart. If both match, the daemon answers with its `welcome`:
+its own `protocol`, `build` and process id. If not, it answers `unsupported_protocol` with that welcome as the
+error's `data`, and the client ends the connection and names both builds: "this x100 is build 3f9a1c2e5d4b and
+the daemon is build 77b0e1d40c2a, and they must be the same build: stop the daemon (kill 4242) and start x100
+again, which starts the daemon built with it, or use the x100 built with the daemon". A daemon from before
+builds were compared answers protocol 1 with no build, and the client names it so.
 
 ## Following the logs
 
@@ -138,14 +153,14 @@ size, which reaches every follower as a `resize` chunk and the output after it. 
 
 ## Worked example
 
-The client says hello. The daemon answers with the version both will use.
+The client says hello with its protocol version and build. The daemon is the same build, so it welcomes it with its own.
 
 ```json client
-{"jsonrpc":"2.0","id":1,"method":"hello","params":{"client":"x100-app","protocol":1}}
+{"jsonrpc":"2.0","id":1,"method":"hello","params":{"build":"3f9a1c2e5d4b","client":"x100-app","protocol":2}}
 ```
 
 ```json daemon
-{"jsonrpc":"2.0","id":1,"result":{"daemon":"0.1.0","protocol":1}}
+{"jsonrpc":"2.0","id":1,"result":{"build":"3f9a1c2e5d4b","pid":4242,"protocol":2}}
 ```
 
 The client subscribes with no cursor. The result carries the snapshot: the daemon's state and each project's, here a project at its first event.
@@ -206,7 +221,7 @@ The view closes, and the client ends the transcript subscription.
 
 ### `hello`
 
-The first request on a connection. `protocol` is the highest version the client speaks; the reply carries the version both sides use.
+The first request on a connection. The client gives its protocol version and build; the daemon answers with its own if they are the same, and refuses with its welcome as the error's data if not.
 
 Params type `Hello`, result type `Welcome`.
 
@@ -214,15 +229,17 @@ Errors: unsupported_protocol
 
 ```json params
 {
+  "build": "3f9a1c2e5d4b",
   "client": "x100-app",
-  "protocol": 1
+  "protocol": 2
 }
 ```
 
 ```json result
 {
-  "daemon": "0.1.0",
-  "protocol": 1
+  "build": "3f9a1c2e5d4b",
+  "pid": 4242,
+  "protocol": 2
 }
 ```
 
@@ -1920,7 +1937,8 @@ The daemon ended a subscription itself.
 
 ## Errors
 
-An error is `{"code": n, "message": "..."}`. The `message` is for people. The codes are:
+An error is `{"code": n, "message": "...", "data": ...}`. The `message` is for people. `data` is there only where
+a code says what it holds. The codes are:
 
 | Name | Code | Meaning |
 |---|---|---|
@@ -1933,7 +1951,7 @@ An error is `{"code": n, "message": "..."}`. The `message` is for people. The co
 | `wrong_state` | -32002 | The record exists but is in a state that does not allow this: deciding an action that is not held, cancelling a job that has fired. |
 | `rejected` | -32003 | The request is well formed but breaks a rule: a lead's budgets would pass the project's total, a directory is not usable as a project. The message says which. |
 | `too_large` | -32004 | A line or a file over the limit. |
-| `unsupported_protocol` | -32005 | The client's protocol version is not one the daemon speaks. |
+| `unsupported_protocol` | -32005 | The client is another build than the daemon. `data` is the daemon's welcome. |
 | `unknown_subscription` | -32006 | The subscription id is not open on this connection. |
 | `unavailable` | -32007 | The daemon cannot do it now: it is shutting down, or nothing on this machine can serve the request. |
 

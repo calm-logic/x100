@@ -105,8 +105,9 @@ macro_rules! methods {
 }
 
 methods! {
-    /// The first request on a connection. `protocol` is the highest version the client speaks; the
-    /// reply carries the version both sides use.
+    /// The first request on a connection. The client gives its protocol version and build; the
+    /// daemon answers with its own if they are the same, and refuses with its welcome as the
+    /// error's data if not.
     Hello, "hello", Hello => Welcome, [UnsupportedProtocol];
 
     /// Subscribes to the daemon's log and every project's. Without `resume` the result carries a
