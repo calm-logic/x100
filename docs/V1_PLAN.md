@@ -487,13 +487,16 @@ and asserts facts of the folded state, and fails with the default taken off `Rep
 daemon from different builds end the connection with a message naming both and what to do, shown by the app
 and printed by the terminal interface.
 
-**R1. A project objective, scored in rounds.** A project may have an objective: a command the daemon runs
-outside every sandbox on the project's main branch, which prints one number. Work goes in rounds. At a round's
-end the daemon merges what was accepted, runs the command, records the score and the money spent so far as an
-event, and wakes the chief with the result. A round has a budget of its own. Check: on the fake harness, a
-scripted project runs three rounds and the log holds three scores with their spend; an agent cannot read or
-change the command or its hidden files from its sandbox; a round stops starting work at its budget; the app
-and the terminal interface show the curve of best score against spend.
+**R1. A project objective, scored in rounds.** A project may have an objective: a command the daemon runs on a
+clean copy of the project's main branch, in a sandbox of its own that no agent can reach, which prints one
+number. The copy is code that agents wrote, so the command is contained as a driver is: no credentials, and no
+network unless the builder allows it for the objective. Work goes in rounds. At a round's end the daemon merges
+what was accepted, runs the command, records the score and the money spent so far as an event, and wakes the
+chief with the result. A round has a budget of its own. Check: on the fake harness, a scripted project runs
+three rounds and the log holds three scores with their spend; an agent cannot read or change the command or its
+hidden files from its sandbox; the command cannot read the builder's home, write outside its own scratch space
+or reach the network unless allowed; a round stops starting work at its budget; the app and the terminal
+interface show the curve of best score against spend.
 
 **R2. Outcome signals, and reflection without a button.** What reflection learns from is named and recorded:
 a report sent back, work redone, an action denied, a correction or steering comment from the builder, a
