@@ -524,13 +524,24 @@ rating also sets the chief's effort. With no decision model connected, the chief
 default effort. Check: scripted ratings of easy, hard and very hard give the stated model and effort; a
 harness with other model names maps onto the same tiers; the choice and its reason are in the Log.
 
-**R6. Nested tasks and comments.** The owner's requests of 2026-11-14, on the saved branch
+**R6. Nested tasks and comments.** The owner's requests of 2026-11-14 and 2026-11-17, on the saved branch
 `worktree-agent-a0102811f80ad5633`. Tasks form a tree the chief organises, with status rolling up. A short
 answer to the builder opens no task. A comment on a task at any level, or on a file, reaches the agent that
 owns it and shows wherever its target is in focus; an agent may reply in the thread. A recording's card shows
-its first frame at once. Check: a request becomes an epic with stories and its status rolls up; a question
-answered in a line leaves the task list unchanged; a comment on a story and one on a file each wake the
-owner, and both show on focus; logs saved before it still fold.
+its first frame at once.
+
+The Tasks tab is a living roadmap, in the owner's words of 2026-11-17: "old / fully completed tasks are out
+of sight while currently-working and next-planning status tasks are visible, collapsable, and drillable (to
+see the thread/leave comments)". So the tab opens on what is being worked on now and what is planned next.
+Finished work is folded away behind one control that says how much there is, and a finished branch of the
+tree folds with it once everything under it is done. Any task opens to its thread, where the builder reads
+what was said and leaves a comment.
+
+Check: a request becomes an epic with stories and its status rolls up; a question answered in a line leaves
+the task list unchanged; a comment on a story and one on a file each wake the owner, and both show on focus;
+with tasks in every status the tab shows those in progress and those planned, and none that are done, until
+the finished ones are opened; a branch can be collapsed and opened; opening a task shows its thread and a
+comment left there reaches its owner; logs saved before it still fold.
 
 **R7. Review before merge.** The builder can see what a task changed before it reaches the project's main
 branch: the diff, the checks that ran and the evidence. A line comment goes back to the worker that wrote

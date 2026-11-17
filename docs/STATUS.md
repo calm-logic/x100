@@ -870,6 +870,10 @@ One line each, kept because each changed something.
   "yes. run a loop with opus (builder), sonnet (verifier) agents to complete every part of the roadmap", and
   "the other subgoal for us - is to transition into x100 itself for work instead of this session". This added
   "Roadmap to the mission" to V1_PLAN and accepts `docs/BENCHMARK.md` as the benchmark.
+- **2026-11-17. The Tasks tab is a living roadmap.** "the tasks list should function as a living roadmap - old
+  / fully completed tasks are out of sight while currently-working and next-planning status tasks are visible,
+  collapsable, and drillable (to see the thread/leave comments)", given to the orchestrator. It is part of R6
+  in V1_PLAN, which is not built.
 - **2026-11-14. Windows is a target.** The desktop app and the terminal interface run as native Windows
   programs and reach a daemon inside WSL2 through `x100d relay`. Given to a subagent directly: "I do want an agent
   to work on Windows regardless. we should support Windows, Linux, and Mac eventually, using as much shared code
