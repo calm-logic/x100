@@ -502,7 +502,8 @@ interface show the curve of best score against spend.
 a report sent back, work redone, an action denied, a correction or steering comment from the builder, a
 score that fell or stalled, cost against the effort stated. Reflection starts by itself at a round's end, when
 a score has stalled for two rounds, and after the builder's task is accepted, and on a schedule the builder
-sets. Check: each signal is an event with a test that produces it; a scripted run with a stalled score opens
+sets. Check: each signal is recorded in the log or derived from it by the fold, so that logs written before it
+have signals too, with a test that produces it and one that shows a near miss does not; a scripted run with a stalled score opens
 a reflection task with no "Reflect now", and its start pack carries the signals since the last one; turning
 the triggers off in Settings stops them.
 
