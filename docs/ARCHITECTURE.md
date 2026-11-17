@@ -1258,6 +1258,26 @@ only take room. There is no setting to show them.
   (`terminal.resize`) is what the pane holds plus the box's rows, so the conversation fills the pane. The box's
   height is worked out again whenever the screen changes, and a change in it asks again once it settles.
 
+**decided (owner, 2026-11-14)** "+" in the message box opens a real file dialog, not a field for a path, and
+files can be dragged and dropped onto the box.
+
+**proposed** How each platform picks and drops files:
+
+- `x100-app`'s `platform::FileDialog` is chosen once at start-up. On macOS and Windows it is GPUI's dialog, the
+  system's own. On Linux it is GPUI's too, which asks the XDG desktop portal. Inside WSL it is Windows' own dialog
+  (`System.Windows.Forms.OpenFileDialog`, several files at once), started through `powershell.exe` off the UI
+  thread. Each Windows path it prints is read at its WSL path: `C:\x` at `/mnt/c/x`, `\\wsl.localhost\<distro>\x`
+  at `/x`. WSLg's own portal does not work: its GTK backend is started by systemd, which has no display, so a
+  request fails after about a minute.
+- A cancelled dialog adds nothing and says nothing. Where no dialog can be opened at all (PowerShell missing or
+  WSL's Windows interop off, or a Linux desktop with no portal), the box says why and shows a field for a file's
+  path in its place.
+- A drop on the box takes the files GPUI hands over from the desktop (XDND on X11). While a drag is in the window
+  the box says it takes files, and lights up while the pointer is over it. GPUI ignores hover while the last input
+  was a key and counts a desktop drag as no input, so the box sends GPUI a pointer move where the drag is.
+- Under WSLg, files cannot be dropped from Windows Explorer: the window Windows shows for a Linux app accepts no
+  drops. A drop from a Linux program, such as Thunar under WSLg, works.
+
 **proposed** The terminal interface is built with ratatui, on the same `x100-client` crate as the desktop app.
 Neither interface holds logic of its own beyond drawing and input.
 

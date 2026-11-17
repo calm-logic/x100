@@ -5,8 +5,9 @@
 use std::path::PathBuf;
 
 use gpui::{
-    AnyElement, BoxShadow, Context, Entity, ExternalPaths, Focusable, PathPromptOptions,
-    Subscription, Window, div, hsla, point, prelude::*, px,
+    AnyElement, BoxShadow, Context, DispatchPhase, Entity, ExternalPaths, Focusable, Modifiers,
+    MouseButton, MouseMoveEvent, PlatformInput, Subscription, Window, canvas, div, hsla, point,
+    prelude::*, px,
 };
 use x100_core::file::FileRef;
 use x100_core::id::{MessageId, ProjectId};
@@ -25,6 +26,18 @@ enum Reply {
     /// None: the builder dismissed the question for this message.
     Nothing,
     To(MessageId),
+}
+
+/// Where "+" is in adding files.
+enum Adding {
+    Idle,
+    /// The desktop's file dialog is open.
+    Choosing,
+    /// No file dialog could be opened, so a field for a file's path is.
+    ByPath {
+        field: Entity<TextInput>,
+        _submit: Subscription,
+    },
 }
 
 /// Where a message goes.
@@ -48,8 +61,7 @@ pub struct Composer {
     reply: Reply,
     sending: bool,
     error: Option<String>,
-    /// A field for a file's path, in place of the file chooser on a desktop without one.
-    by_path: Option<(Entity<TextInput>, Subscription)>,
+    adding: Adding,
     _subscription: Subscription,
 }
 
@@ -67,7 +79,7 @@ impl Composer {
             reply: Reply::Latest,
             sending: false,
             error: None,
-            by_path: None,
+            adding: Adding::Idle,
             _subscription: subscription,
         }
     }
@@ -102,35 +114,53 @@ impl Composer {
 
     /// Whether the field for a file's path is open.
     pub fn typing_path(&self) -> bool {
-        self.by_path.is_some()
+        matches!(self.adding, Adding::ByPath { .. })
     }
 
-    /// "+": the platform's file chooser where there is one, or the field for a file's path.
+    /// "+": the desktop's file dialog. Where none can be opened, a field for a file's path
+    /// instead, which "+" closes again.
     pub fn add_files(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if crate::platform::has_file_chooser(cx) {
-            self.choose_files(cx);
-        } else {
-            self.toggle_by_path(window, cx);
+        match self.adding {
+            Adding::Choosing => return,
+            Adding::ByPath { .. } => self.adding = Adding::Idle,
+            Adding::Idle => {
+                self.adding = Adding::Choosing;
+                let chosen = crate::platform::choose_files(cx);
+                cx.spawn_in(window, async move |this, cx| {
+                    let chosen = chosen.await;
+                    let _ = this.update_in(cx, |c, window, cx| {
+                        c.adding = Adding::Idle;
+                        match chosen {
+                            Ok(Some(paths)) => c.attach(paths, cx),
+                            Ok(None) => {}
+                            Err(e) => {
+                                c.error = Some(format!("Could not open a file dialog: {e}"));
+                                c.type_path(window, cx);
+                            }
+                        }
+                        cx.notify();
+                    });
+                })
+                .detach();
+            }
         }
+        cx.notify();
     }
 
-    /// Shows or hides the field for a file's path.
-    fn toggle_by_path(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.by_path.take().is_some() {
-            cx.notify();
-            return;
-        }
+    fn type_path(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let field = cx.new(|cx| TextInput::new("Path to a file, then Enter", false, cx));
         let submit = cx.subscribe(&field, |this, field, InputEvent::Submit, cx| {
             let path = crate::platform::expand_home(field.read(cx).text().trim());
             if !path.is_empty() {
-                this.by_path = None;
+                this.adding = Adding::Idle;
                 this.attach(vec![PathBuf::from(path)], cx);
             }
         });
         window.focus(&field.focus_handle(cx), cx);
-        self.by_path = Some((field, submit));
-        cx.notify();
+        self.adding = Adding::ByPath {
+            field,
+            _submit: submit,
+        };
     }
 
     pub fn focus(&self, window: &mut Window, cx: &mut Context<Self>) {
@@ -159,31 +189,6 @@ impl Composer {
                 Some((question.message.id, question.message.body.clone()))
             })
             .flatten()
-    }
-
-    /// Opens the platform's file chooser.
-    fn choose_files(&mut self, cx: &mut Context<Self>) {
-        let chosen = cx.prompt_for_paths(PathPromptOptions {
-            files: true,
-            directories: false,
-            multiple: true,
-            prompt: Some("Attach".into()),
-        });
-        cx.spawn(async move |this, cx| {
-            let paths = match chosen.await {
-                Ok(Ok(Some(paths))) => paths,
-                Ok(Err(e)) => {
-                    let _ = this.update(cx, |c, cx| {
-                        c.error = Some(format!("Could not open a file chooser: {e}"));
-                        cx.notify();
-                    });
-                    return;
-                }
-                _ => return,
-            };
-            let _ = this.update(cx, |c, cx| c.attach(paths, cx));
-        })
-        .detach();
     }
 
     /// Uploads each file and attaches it once the daemon has it, one after another, so they are
@@ -341,6 +346,34 @@ impl Composer {
     }
 }
 
+/// GPUI ignores hover while the last input was a key, and counts a drag from the desktop as
+/// neither keys nor pointer, so files dragged in straight after typing would never land. A pointer
+/// move where the drag already is, sent once the drag moves, ends that.
+fn pointing_while_dragging() -> impl IntoElement {
+    canvas(
+        |_, _, _| {},
+        |_, _, window, _| {
+            window.on_mouse_event(|_: &MouseMoveEvent, phase, window, cx| {
+                if phase == DispatchPhase::Bubble && window.last_input_was_keyboard() {
+                    let position = window.mouse_position();
+                    window.defer(cx, move |window, cx| {
+                        window.dispatch_event(
+                            PlatformInput::MouseMove(MouseMoveEvent {
+                                position,
+                                pressed_button: Some(MouseButton::Left),
+                                modifiers: Modifiers::default(),
+                            }),
+                            cx,
+                        );
+                    });
+                }
+            })
+        },
+    )
+    .absolute()
+    .size_0()
+}
+
 impl Render for Composer {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         // Before a project's first message the box draws the eye.
@@ -377,6 +410,9 @@ impl Render for Composer {
                         spread_radius: px(0.),
                         inset: false,
                     }])
+            })
+            .drag_over::<ExternalPaths>(|style, _, _, _| {
+                style.border_color(theme::live()).bg(gpui::rgb(0x14241b))
             })
             .on_drop(cx.listener(|this, paths: &ExternalPaths, _, cx| {
                 this.attach(paths.paths().to_vec(), cx)
@@ -423,9 +459,21 @@ impl Render for Composer {
                     .child(self.input.clone()),
             )
             .child(attachments)
+            // The app starts no drags of its own, so any drag is files from the desktop.
+            .when(cx.has_active_drag(), |d| {
+                d.child(
+                    div()
+                        .debug_selector(|| "drop-files".into())
+                        .text_size(px(theme::TINY))
+                        .text_color(theme::live())
+                        .child("Drop files here to attach them"),
+                )
+                .child(pointing_while_dragging())
+            })
             .when_some(self.error.clone(), |d, e| {
                 d.child(
                     div()
+                        .debug_selector(|| "composer-error".into())
                         .text_size(px(theme::TINY))
                         .text_color(theme::error())
                         .child(e),
@@ -443,11 +491,16 @@ impl Render for Composer {
                                 cx.listener(|this, _, window, cx| this.add_files(window, cx)),
                             ),
                     )
-                    // The path field opens in place, beside the button that opened it.
-                    .child(div().flex_1().min_w_0().when_some(
-                        self.by_path.as_ref(),
-                        |d, (field, _)| {
-                            d.child(
+                    // What "+" is doing shows beside it.
+                    .child(div().flex_1().min_w_0().map(|d| {
+                        match &self.adding {
+                            Adding::Idle => d,
+                            Adding::Choosing => d
+                                .debug_selector(|| "choosing-files".into())
+                                .text_size(px(theme::TINY))
+                                .text_color(theme::muted())
+                                .child("Choosing files…"),
+                            Adding::ByPath { field, .. } => d.child(
                                 div()
                                     .debug_selector(|| "attach-path".into())
                                     .px(px(8.))
@@ -456,9 +509,9 @@ impl Render for Composer {
                                     .border_1()
                                     .border_color(theme::line())
                                     .child(field.clone()),
-                            )
-                        },
-                    ))
+                            ),
+                        }
+                    }))
                     .child(
                         glass::primary("send", if self.sending { "Sending…" } else { "Send" })
                             .rim_only()

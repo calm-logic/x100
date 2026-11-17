@@ -117,6 +117,10 @@ Each item is tagged:
   first message creates the project and opens the main panel. The project shows as "Untitled" until the chief
   names it. A small control starts a project on a folder that already exists.
 - **v1** A message accepts attached files, added with one "+" button. Attachments show as previews in the chat.
+  "+" opens the desktop's own file dialog, choosing several files at once: Windows' dialog on Windows and when the
+  app runs inside WSL, the system's own on macOS, and the desktop portal's on Linux. Files dragged onto the message
+  box from a file manager are attached too, and the box lights up while they are over it. Only where no dialog
+  opens does "+" show a field to type a file's path instead.
 - **v1** The main panel has tabs, in this order: Team, Specs, Tasks, Files, Budget, Log, Preview, Infra,
   Settings. A tab shows a dot when something in it changed while it was not open.
 - **v1** Multiple projects, listed in the sidebar with a live indicator and an agent count. The website's demo

@@ -1,9 +1,10 @@
 //! Choosing the display protocol, and failing with a message rather than a panic when there is
-//! no display to reach.
+//! no display to reach. Which file dialog the desktop has.
 
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use gpui::{App, Global};
+use gpui::{App, Global, PathPromptOptions, Task};
 
 pub fn under_wsl() -> bool {
     std::env::var_os("WSL_DISTRO_NAME").is_some()
@@ -11,22 +12,88 @@ pub fn under_wsl() -> bool {
             .is_ok_and(|r| r.to_ascii_lowercase().contains("microsoft"))
 }
 
-/// Whether the desktop has a file chooser the app can open. Under WSL it has none: GPUI's call to
-/// open one never returns, so files are added by typing their path instead. Set once by
-/// [`crate::init`], and by a test for the desktop it stands for.
-pub struct FileChooser(pub bool);
+/// The file dialog "+" opens. Set once by [`crate::init`], and by a test for the desktop it
+/// stands for.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum FileDialog {
+    /// GPUI's: the system's own on macOS and Windows, the desktop portal's on Linux.
+    System,
+    /// Windows' own, opened through PowerShell from inside WSL, so the builder gets the dialog of
+    /// the desktop they are on. WSLg has no working portal: its GTK backend is started by systemd,
+    /// which is given no display, and a request fails only after a minute.
+    Windows { powershell: PathBuf },
+}
 
-impl Global for FileChooser {}
+impl Global for FileDialog {}
 
-impl FileChooser {
+impl FileDialog {
     /// This desktop's.
     pub fn here() -> Self {
-        Self(!under_wsl())
+        if under_wsl() {
+            Self::Windows {
+                powershell: "powershell.exe".into(),
+            }
+        } else {
+            Self::System
+        }
     }
 }
 
-pub fn has_file_chooser(cx: &App) -> bool {
-    cx.try_global::<FileChooser>().is_none_or(|c| c.0)
+/// The files chosen in the desktop's file dialog, in its order, or none when it was cancelled. An
+/// error says why no dialog could be opened.
+pub fn choose_files(cx: &mut App) -> Task<Result<Option<Vec<PathBuf>>, String>> {
+    match cx.try_global::<FileDialog>().cloned() {
+        None | Some(FileDialog::System) => {
+            let chosen = cx.prompt_for_paths(PathPromptOptions {
+                files: true,
+                directories: false,
+                multiple: true,
+                prompt: Some("Attach".into()),
+            });
+            cx.spawn(async move |_| match chosen.await {
+                Ok(chosen) => chosen.map_err(|e| e.to_string()),
+                Err(_) => Err("the file dialog gave no answer".into()),
+            })
+        }
+        Some(FileDialog::Windows { powershell }) => cx
+            .background_executor()
+            .spawn(async move { windows_dialog(&powershell) }),
+    }
+}
+
+/// Single quotes only: WSL passes the script to Windows on a command line it quotes itself. The
+/// hidden topmost form owns the dialog so it opens in front of the app's window.
+const WINDOWS_DIALOG: &str = "[Console]::OutputEncoding = [Text.Encoding]::UTF8; \
+    Add-Type -AssemblyName System.Windows.Forms; \
+    $owner = New-Object Windows.Forms.Form -Property @{ TopMost = $true }; \
+    $dialog = New-Object Windows.Forms.OpenFileDialog -Property @{ Multiselect = $true; Title = 'Attach files' }; \
+    if ($dialog.ShowDialog($owner) -eq 'OK') { $dialog.FileNames }";
+
+/// Runs until the builder closes the dialog, so it is called off the UI thread.
+fn windows_dialog(powershell: &Path) -> Result<Option<Vec<PathBuf>>, String> {
+    let out = std::process::Command::new(powershell)
+        .args(["-NoProfile", "-NonInteractive", "-STA", "-Command"])
+        .arg(WINDOWS_DIALOG)
+        .stdin(std::process::Stdio::null())
+        .output()
+        .map_err(|e| format!("could not start {}: {e}", powershell.display()))?;
+    if !out.status.success() {
+        let said = String::from_utf8_lossy(&out.stderr);
+        return Err(format!("{} failed: {}", powershell.display(), said.trim()));
+    }
+    Ok(chosen_in_windows(&String::from_utf8_lossy(&out.stdout)))
+}
+
+/// The dialog's answer, one Windows path a line, as the WSL paths the app reads: none for a
+/// cancelled dialog, which prints nothing.
+fn chosen_in_windows(printed: &str) -> Option<Vec<PathBuf>> {
+    let paths: Vec<PathBuf> = printed
+        .lines()
+        .map(|line| line.trim_end_matches('\r'))
+        .filter(|line| !line.is_empty())
+        .map(|line| PathBuf::from(wsl_path(line)))
+        .collect();
+    (!paths.is_empty()).then_some(paths)
 }
 
 /// A path on this machine with a leading `~` made the home directory, for a file the app reads.
@@ -50,7 +117,7 @@ pub fn project_folder(typed: &str) -> String {
     }
 }
 
-/// A path pasted from Windows, made the path WSL knows it by: `\\wsl$\Ubuntu\home\ada` or
+/// A path from Windows, made the path WSL knows it by: `\\wsl$\Ubuntu\home\ada` or
 /// `\\wsl.localhost\Ubuntu\home\ada` is `/home/ada`, and `C:\code` is `/mnt/c/code`. Anything else
 /// is taken as a WSL path already.
 fn wsl_path(typed: &str) -> String {
@@ -207,7 +274,34 @@ fn application() -> Result<gpui::Application, String> {
 
 #[cfg(test)]
 mod tests {
-    use super::wsl_path;
+    use std::path::PathBuf;
+
+    use super::{chosen_in_windows, wsl_path};
+
+    #[test]
+    fn the_windows_dialogs_files_are_read_at_their_wsl_paths_in_its_order() {
+        let printed = "C:\\Users\\Ada Lovelace\\My Pictures\\sketch 2.png\r\n\
+            \\\\wsl.localhost\\Ubuntu\\home\\ada\\fernleaf\\notes.md\r\n\
+            \\\\wsl$\\Ubuntu\\tmp\\a b\\c.txt\r\n";
+        assert_eq!(
+            chosen_in_windows(printed),
+            Some(
+                [
+                    "/mnt/c/Users/Ada Lovelace/My Pictures/sketch 2.png",
+                    "/home/ada/fernleaf/notes.md",
+                    "/tmp/a b/c.txt",
+                ]
+                .map(PathBuf::from)
+                .to_vec()
+            )
+        );
+    }
+
+    #[test]
+    fn a_cancelled_windows_dialog_chose_nothing() {
+        assert_eq!(chosen_in_windows(""), None);
+        assert_eq!(chosen_in_windows("\r\n"), None);
+    }
 
     #[test]
     fn a_windows_path_becomes_the_path_wsl_knows_it_by() {
@@ -216,6 +310,11 @@ mod tests {
             (r"\\wsl.localhost\Ubuntu\home\ada", "/home/ada"),
             (r"\\wsl.localhost\Ubuntu", "/"),
             (r"C:\Users\Ada\code", "/mnt/c/Users/Ada/code"),
+            (r"C:\Users\Ada\My Code\a b", "/mnt/c/Users/Ada/My Code/a b"),
+            (
+                r"\\wsl.localhost\Ubuntu\home\ada\my notes.md",
+                "/home/ada/my notes.md",
+            ),
             ("d:/work", "/mnt/d/work"),
             ("C:", "/mnt/c"),
             ("/home/ada/fernleaf", "/home/ada/fernleaf"),

@@ -7,10 +7,11 @@
 mod common;
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::path::Path;
 
 use common::*;
-use gpui::{Entity, VisualTestContext, WindowHandle, px};
-use x100_app::platform::FileChooser;
+use gpui::{Entity, ExternalPaths, FileDropEvent, VisualTestContext, WindowHandle, px};
+use x100_app::platform::FileDialog;
 use x100_app::shell::Shell;
 use x100_app::tabs::{MainPanel, Tab};
 use x100_app::team::{AgentModel, DriverModel, Listing, TeamView};
@@ -119,22 +120,12 @@ fn the_first_message_creates_the_project_and_the_team_tab_follows_the_organisati
     );
     assert!(bounds(&mut vcx, "new-project-path").is_none(), "no form");
 
-    // Two files chosen through the platform's file chooser, which "+" opens on a desktop that has
-    // one, kept until the project exists.
+    // "+" opens the system's file dialog. Cancelled, it adds nothing and says nothing.
     let files = run.daemon.dir.path().join("attach");
     std::fs::create_dir_all(&files).unwrap();
     std::fs::write(files.join("sketch.png"), PNG).unwrap();
     std::fs::write(files.join("notes.md"), "# Notes\nForest greens, maybe.\n").unwrap();
-    run.cx.update(|cx| cx.set_global(FileChooser(true)));
-    click(&mut vcx, "add-files");
-    assert!(run.cx.did_prompt_for_paths(), "the file chooser opened");
-    assert!(
-        bounds(&mut vcx, "attach-path").is_none(),
-        "and no path field"
-    );
-    let chosen = vec![files.join("sketch.png"), files.join("notes.md")];
-    run.cx
-        .simulate_path_prompt_response(move |_| Some(chosen.clone()));
+    run.cx.update(|cx| cx.set_global(FileDialog::System));
     let composer = vcx.read(|cx| {
         window
             .read(cx)
@@ -145,8 +136,27 @@ fn the_first_message_creates_the_project_and_the_team_tab_follows_the_organisati
             .composer()
             .clone()
     });
+    click(&mut vcx, "add-files");
+    assert!(run.cx.did_prompt_for_paths(), "the file dialog opened");
+    run.cx.simulate_path_prompt_response(|_| None);
+    pump(&mut vcx);
+    assert!(vcx.read(|cx| composer.read(cx).pending().is_empty()));
+    assert!(bounds(&mut vcx, "composer-error").is_none(), "no error");
+    assert!(bounds(&mut vcx, "attach-path").is_none(), "no path field");
+
+    // Two files chosen there, kept in the dialog's order until the project exists.
+    click(&mut vcx, "add-files");
+    assert!(
+        run.cx.did_prompt_for_paths(),
+        "the file dialog opened again"
+    );
+    let chosen = vec![files.join("sketch.png"), files.join("notes.md")];
+    run.cx.simulate_path_prompt_response({
+        let chosen = chosen.clone();
+        move |_| Some(chosen)
+    });
     pump_until(&mut vcx, "both files are chosen", |vcx| {
-        vcx.read(|cx| composer.read(cx).pending().len() == 2)
+        vcx.read(|cx| composer.read(cx).pending() == chosen.as_slice())
     });
     assert!(
         client.with_state(|s| s.projects.is_empty()),
@@ -488,6 +498,16 @@ fn listed(window: WindowHandle<Shell>, vcx: &VisualTestContext) -> (Vec<String>,
     })
 }
 
+/// A stand-in for PowerShell running Windows' file dialog, answering as it does: one Windows path
+/// a line for the files chosen, nothing when cancelled, and failing where there is no dialog.
+fn powershell(dir: &Path, name: &str, script: &str) -> FileDialog {
+    use std::os::unix::fs::PermissionsExt;
+    let path = dir.join(name);
+    std::fs::write(&path, format!("#!/bin/sh\n{script}\n")).unwrap();
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+    FileDialog::Windows { powershell: path }
+}
+
 fn send(vcx: &mut VisualTestContext, text: &str) {
     click(vcx, "composer-input");
     vcx.simulate_input(text);
@@ -505,11 +525,7 @@ fn a_new_project_is_named_when_its_ceo_sets_it_up_and_another_waits_for_its_mess
         bounds(vcx, "composer-input").is_some()
     });
 
-    // Under WSL there is no file chooser, so "+" opens a field for a file's path in its place,
-    // and Enter adds the file.
-    run.cx.update(|cx| cx.set_global(FileChooser(false)));
-    let note = run.daemon.dir.path().join("note.md");
-    std::fs::write(&note, "# A note\n").unwrap();
+    let dir = run.daemon.dir.path().to_path_buf();
     let composer = vcx.read(|cx| {
         window
             .read(cx)
@@ -520,26 +536,84 @@ fn a_new_project_is_named_when_its_ceo_sets_it_up_and_another_waits_for_its_mess
             .composer()
             .clone()
     });
-    assert!(bounds(&mut vcx, "attach-path").is_none());
+    let pending = |vcx: &mut VisualTestContext| vcx.read(|cx| composer.read(cx).pending().to_vec());
+    let dialog_closes = |vcx: &mut VisualTestContext| {
+        pump_until(vcx, "the dialog closes", |vcx| {
+            bounds(vcx, "choosing-files").is_none()
+        })
+    };
+
+    // Under WSL "+" opens Windows' file dialog through PowerShell. Cancelled, it adds nothing and
+    // says nothing.
+    run.cx
+        .update(|cx| cx.set_global(powershell(&dir, "cancelled", "exit 0")));
     click(&mut vcx, "add-files");
-    assert!(
-        bounds(&mut vcx, "attach-path").is_some(),
-        "the path field opened"
+    dialog_closes(&mut vcx);
+    assert!(!run.cx.did_prompt_for_paths(), "not the system's dialog");
+    assert!(pending(&mut vcx).is_empty(), "nothing added");
+    assert!(bounds(&mut vcx, "composer-error").is_none(), "no error");
+    assert!(bounds(&mut vcx, "attach-path").is_none(), "no path field");
+
+    // The files it gives, as Windows paths, are read at their WSL paths, in its order.
+    let (note, sketch) = (dir.join("my note.md"), dir.join("sketch.png"));
+    std::fs::write(&note, "# A note\n").unwrap();
+    std::fs::write(&sketch, PNG).unwrap();
+    let in_windows =
+        |p: &Path| format!(r"\\wsl.localhost\Ubuntu{}", p.display()).replace('/', r"\");
+    let answer = format!(
+        r"printf '%s\r\n' '{}' '{}'",
+        in_windows(&note),
+        in_windows(&sketch)
     );
-    assert!(
-        !run.cx.did_prompt_for_paths(),
-        "no file chooser was asked for"
-    );
-    vcx.simulate_input(&note.display().to_string());
+    run.cx
+        .update(|cx| cx.set_global(powershell(&dir, "chose", &answer)));
+    click(&mut vcx, "add-files");
+    dialog_closes(&mut vcx);
+    assert_eq!(pending(&mut vcx), [note.clone(), sketch.clone()]);
+
+    // With no dialog to open, "+" opens a field for a file's path in its place, saying why, and
+    // Enter adds the file.
+    let broken = powershell(&dir, "broken", "echo 'no interop' >&2; exit 1");
+    run.cx.update(|cx| cx.set_global(broken));
+    let typed = dir.join("typed.md");
+    std::fs::write(&typed, "# Typed\n").unwrap();
+    click(&mut vcx, "add-files");
+    pump_until(&mut vcx, "the path field opens", |vcx| {
+        bounds(vcx, "attach-path").is_some()
+    });
+    assert!(bounds(&mut vcx, "composer-error").is_some(), "saying why");
+    vcx.simulate_input(&typed.display().to_string());
     vcx.simulate_keystrokes("enter");
     pump_until(&mut vcx, "the file is added", |vcx| {
-        vcx.read(|cx| composer.read(cx).pending() == [note.clone()])
+        pending(vcx).last() == Some(&typed)
     });
     assert!(
         bounds(&mut vcx, "attach-path").is_none(),
         "and the field closed"
     );
     assert!(!vcx.read(|cx| composer.read(cx).typing_path()));
+
+    // Files dragged in from the desktop: the box says it takes them, and a drop on it adds them.
+    let dropped = dir.join("dropped.txt");
+    std::fs::write(&dropped, "dropped\n").unwrap();
+    let on_box = bounds(&mut vcx, "composer-input").unwrap().center();
+    assert!(bounds(&mut vcx, "drop-files").is_none());
+    // Straight after typing the path, which GPUI alone would not let a drop follow.
+    vcx.simulate_event(FileDropEvent::Entered {
+        position: on_box,
+        paths: ExternalPaths(vec![dropped.clone()].into()),
+    });
+    vcx.simulate_event(FileDropEvent::Pending { position: on_box });
+    pump(&mut vcx);
+    assert!(bounds(&mut vcx, "drop-files").is_some(), "the drop target");
+    vcx.simulate_event(FileDropEvent::Submit { position: on_box });
+    pump_until(&mut vcx, "the dropped file is added", |vcx| {
+        pending(vcx) == [note.clone(), sketch.clone(), typed.clone(), dropped.clone()]
+    });
+    assert!(
+        bounds(&mut vcx, "drop-files").is_none(),
+        "gone after the drop"
+    );
 
     // "hi" creates a project, shown as "Untitled" while the CEO only answers: not "New project",
     // which is what the control under the list says.

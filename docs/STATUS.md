@@ -10,8 +10,10 @@ for the session that orchestrates it. The full running log, run by run, is in `g
 - **Proven on real models:** the end-to-end run passed on 2026-11-13, on Codex. A builder's brief became a todo
   app on the project's main branch, and a follow-up edit was deployed through Homebox. The chief worked alone, so no
   team has run on a real model. See [The owner's goal](#the-owners-goal-of-2026-11-12-met).
-- **Latest whole-workspace runs recorded:** after the chief was made to work through leads, the orchestrator's
-  run on 2026-11-15 with browser and sandbox tests forced on: 744 passed, 2 failed, 15 ignored, clippy and fmt
+- **Latest whole-workspace runs recorded:** after the file dialog and drag and drop, the orchestrator's run on
+  2026-11-17 with browser and sandbox tests forced on: 747 passed, 1 failed, 15 ignored, clippy and fmt clean; the
+  failure, in `x100d/tests/sandbox_real.rs`, passed three times alone after. After the chief was made to work
+  through leads, the orchestrator's run on 2026-11-15 with browser and sandbox tests forced on: 744 passed, 2 failed, 15 ignored, clippy and fmt
   clean; both failures passed three times alone after. After older reports were made readable again and the
   app was fixed to build on Windows, on 2026-11-14 the same way: 744 passed, 0 failed, 15 ignored. After the harness's input box was hidden, the same way: 743 passed.
   After evidence for finished work, the same way: 735 passed, 0 failed, 15 ignored (the real-provider and
@@ -20,11 +22,10 @@ for the session that orchestrates it. The full running log, run by run, is in `g
   in-panel Preview, 710 after the Windows relay and 704 after the glass rework. After the rename to "chief": 694
   passed, 1 failed; that was the app's integrations test, which passed three times alone after. See [Known flaky
   tests](#known-flaky-tests-not-traced).
-- **In progress:** four things from the owner's requests of 2026-11-14, none verified by the orchestrator yet: a
-  file dialog and drag and drop for the message box, a test that replays saved logs with a plain message when a
-  client and daemon come from different builds, a classifier that picks the chief's model and effort from the
-  first message, and nested tasks with comments. The last is a branch a machine restart cut off mid-run, saved
-  as it stood.
+- **In progress:** a test that replays saved logs, with a plain message when a client and daemon come from
+  different builds, in a subagent's hands. On hold while the owner reviews whether the design meets x100's
+  mission: a classifier that picks the chief's model and effort from the first message, and nested tasks with
+  comments, a branch a machine restart cut off mid-run and saved as it stood.
 - **Next:** M17, hardening and release. It needs real providers.
 - **Waiting on the owner:** two decisions on the Preview tab's page inside the panel (see
   [Open questions](#open-questions)). Nothing else blocks.
@@ -526,6 +527,43 @@ In the order they were accepted.
     under the chief, which can only come from a log written before this change.
   - Not run: a real model under the rule. Not verified on macOS.
 
+- **A file dialog and drag and drop for the message box, 2026-11-14.** The owner's decision
+  of that day. Built by a subagent; the points below are the subagent's run unless they say otherwise. The
+  orchestrator's run: 747 passed, 1 failed, 15 ignored, clippy and fmt clean, the failure being a flaky test in
+  `sandbox_real.rs`. It ran the dialog's PowerShell command from WSL itself: a visible window titled "Attach
+  files" opened, and closing it ended the command with nothing printed, which the app reads as a cancel. It did
+  not click "+" in the real window or try a drop. "+" opens the
+  desktop's file dialog through `platform::FileDialog`: GPUI's on macOS, Windows and Linux, and Windows' own
+  through `powershell.exe` when the app runs inside WSL, its paths read at their WSL paths. Files dropped on the
+  box are attached, and the box says so and lights up while they are over it. The path field shows only when no
+  dialog opens.
+  - Why the owner saw the path field: the app chose it on purpose under WSL. WSLg's portal is installed but does
+    not run. Its journal shows `xdg-desktop-portal-gtk` exiting with "cannot open display" (systemd's user
+    session has no `DISPLAY`), and a direct `org.freedesktop.portal.FileChooser.OpenFile` call failed after 67
+    seconds with "Failed to activate service". No `zenity` or `kdialog` is installed.
+  - Tests: `x100-app/tests/window.rs` drives "+" through GPUI's dialog and through a stand-in for PowerShell that
+    prints Windows paths as the real dialog does. A cancelled dialog adds nothing and shows no error; the chosen
+    files are attached in the dialog's order, one from a `\\wsl.localhost\...` path with a space in it; a failing
+    PowerShell opens the path field with the reason; and a drop of `ExternalPaths` right after typing attaches the
+    file, which timed out before the pointer fix below. Unit tests turn Windows paths into WSL paths.
+  - The real window under WSLg, the app started on a private data directory and found by its pid: "+" started
+    `powershell.exe` as the app's child and a visible top-level window "Attach files" of that process, closed
+    unchosen with `WM_CLOSE`, after which the box showed no error and nothing attached. The Windows session was
+    locked, so a screen capture shows the lock screen, not the dialog. Filling the dialog's file name through
+    window messages with a folder at `\\wsl.localhost\main\...\my files` and two names attached both files, in
+    order. `capture.sh` now attaches its two files the same way, through `screenshots/dialog.ps1`.
+  - Drag and drop: from Thunar under WSLg (X11, driven with XTEST), the drop target showed and the file attached.
+    Before the fix, a drag straight after typing in the box showed the "Drop files" line but no highlight, and the
+    drop was lost: GPUI ignores hover while the last input was a key and treats a desktop drag as no input. From
+    Windows Explorer it cannot work: the WSLg window (`RAIL_WINDOW` of `msrdc.exe`) registers no OLE drop target
+    and has no `WS_EX_ACCEPTFILES`, while a control form in the same check did register one. No drag from
+    Explorer was attempted, since the session was locked.
+  - The subagent's workspace run, rebased on `37c00d4`: 746 passed, 0 failed, 15 ignored, clippy and fmt clean.
+    A first run stopped at one failure in `x100d/tests/integrations.rs` (a Homebox key still counted after
+    Disconnect), which passed three times alone and in the full rerun; this change does not touch the daemon.
+  - Not verified: macOS, native Windows (`cargo check --target x86_64-pc-windows-msvc` stops in GPUI's build
+    script for want of `llvm-rc`), and a Linux desktop with a working portal.
+
 The marketing site at `https://x100.dev` is deployed by hand through Homebox, not through x100.
 
 ## The owner's goal of 2026-11-12: met
@@ -625,6 +663,9 @@ Each failed under heavy load and passed alone.
 - `x100d/tests/expose.rs`, `at_every_decision_nothing_listens_until_the_builder_approves`: the fetch of the
   exposed page at line 424 did not return the page. Once in a whole-workspace run on 2026-11-14, with a second
   agent's build running beside it; three passes alone after.
+- `x100d/tests/sandbox_real.rs`, `a_codex_driver_is_contained_and_its_server_outlives_it`: the next driver's
+  fetch of the first driver's server was not in its results (line 178). Once in a whole-workspace run on
+  2026-11-17, with another agent's builds running beside it; three passes alone after.
 - `x100-preview/tests/helper.rs`, `a_helper_that_ignores_its_closed_input_is_killed`: the stand-in helper did
   not start (line 120). Once in a whole-workspace run on 2026-11-15, with another agent's build running beside
   it; three passes alone after. `expose.rs` above failed in the same run, its third time under load.
@@ -703,7 +744,8 @@ One line each, kept because each changed something.
   covers it); time as a lab measure in daemon tests, since the fake clock never advances it (the rule's own test
   covers it); a token refresh on a real login.
 - **App visuals:** a release build (the debug build's captured opening frames start at the rim stage); a toggle
-  mid-slide; a real file chooser (WSL has no portal); a terminal driver followed live in the terminal interface
+  mid-slide; the file dialog seen on screen (the Windows session was locked; its window was found and closed
+  through Windows' own calls instead); a terminal driver followed live in the terminal interface
   (only a recorded screen is replayed).
 - **Licence check:** `cargo-deny` is not run locally, including on the terminal interface's new dependencies
   (ratatui, vt100, portable-pty). CI runs it.
@@ -811,6 +853,10 @@ One line each, kept because each changed something.
   GIF with a headless Chrome or Chromium when a worker calls `record_evidence`, a report on work that changed pages
   is refused without one or a stated reason, the chief or lead reviewing it is told which, and Files plays each
   recording tagged with its task. Retention is left for later.
+
+- **2026-11-14. A real file dialog and drag and drop.** The owner: "when you click + for a file it should not
+  say "path to a file" it should show a file dialog. you shoudl also support drag and drop into the field". This
+  added a decided line to ARCHITECTURE's Interface section and the platforms to PRODUCT's chat attachments.
 
 ## Decisions that changed a document
 

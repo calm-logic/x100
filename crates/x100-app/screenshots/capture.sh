@@ -2,6 +2,7 @@
 # The real-window check: x100d on the fake clock with the Fernleaf script, x100-app on the X11
 # display, driven through the X server (xtest.py) and captured with xwd. Builds nothing: run
 # `cargo build -p x100d -p x100-app --bins` first. Coordinates assume the app's 1400x900 window.
+# Under WSL only: files are added through Windows' file dialog, driven by dialog.ps1.
 #
 # Usage: capture.sh [OUT_DIR]   (default: this directory)
 set -euo pipefail
@@ -13,8 +14,11 @@ bin=$root/target/debug
 work=$(mktemp -d)
 daemon= app=
 
+dialog() { powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$(wslpath -w "$here/dialog.ps1")" "$@" | tr -d '\r'; }
+
 stop() {
-  # Only the processes this script started.
+  # Only the processes this script started, and never a file dialog left open on the desktop.
+  dialog -Action close >/dev/null 2>&1 || true
   [[ -n $app ]] && kill "$app" 2>/dev/null || true
   [[ -n $daemon ]] && kill "$daemon" 2>/dev/null || true
   wait 2>/dev/null || true
@@ -29,7 +33,12 @@ until [[ -S $work/data/x100d.sock ]]; do sleep 0.2; done
 RUST_LOG=info "$bin/x100-app" --socket "$work/data/x100d.sock" >"$work/app.log" 2>&1 &
 app=$!
 
-window() { xwininfo -root -tree | grep '"x100' | head -1 | awk '{print $1}'; }
+# This run's window, by its process: the builder may have an x100 window of their own open.
+window() {
+  for w in $(xwininfo -root -tree | grep '"x100' | awk '{print $1}'); do
+    if [[ $(xprop -id "$w" _NET_WM_PID | awk '{print $3}') == "$app" ]]; then echo "$w"; fi
+  done
+}
 until [[ -n $(window) ]]; do sleep 0.2; done
 sleep 6
 id=$(window)
@@ -53,13 +62,13 @@ shot new-project
 drive click 785 470 sleep 0.5 type "hi" key Return sleep 5
 shot new-project-hi
 
-# The brief, in the chat's box, with both files added through "+". WSL has no file chooser portal,
-# so "+" opens a field for a path in its place, and Enter adds the file and closes it.
-drive click 211 858 sleep 0.5 type "$work/sketch.png" key Return sleep 1.5
-drive click 211 858 sleep 0.5 type "$work/notes.md" key Return sleep 1.5
-drive click 211 858 sleep 0.7
+# The brief, in the chat's box, with both files chosen in the file dialog "+" opens.
+drive click 211 858
+until dialog -Action find; do sleep 0.5; done
+dialog -Action choose -Folder "$(wslpath -w "$work")" -Names '"sketch.png" "notes.md"'
+sleep 6
 shot composer
-drive click 211 858 sleep 0.5 click 380 759 type "Launch Fernleaf" key shift+Return \
+drive click 380 759 type "Launch Fernleaf" key shift+Return \
   type "A landing page for Fernleaf, a plant shop, with a waitlist." sleep 0.5
 shot brief
 # The CEO sets the project up as Fernleaf, and its team forms.

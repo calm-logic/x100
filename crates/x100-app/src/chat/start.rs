@@ -1,7 +1,7 @@
 //! The start of a new project: the box for the first message, with no form. On the first run it
 //! opens with [`super::opening`]. Sending
 //! creates the project. A small control under the box names an existing folder for the project
-//! to start on instead; a path field is enough, since WSL has no file chooser.
+//! to start on instead, typed as a path: the file dialog "+" opens chooses files, not folders.
 
 use std::time::Instant;
 

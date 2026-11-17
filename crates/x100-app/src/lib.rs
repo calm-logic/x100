@@ -57,7 +57,7 @@ use crate::shell::Shell;
 /// What the app sets up once, before any window.
 pub fn init(cx: &mut App) {
     input::bind_keys(cx);
-    cx.set_global(platform::FileChooser::here());
+    cx.set_global(platform::FileDialog::here());
     if let Some(helper) = preview::PageHelper::here() {
         cx.set_global(helper);
     }
