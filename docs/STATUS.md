@@ -605,6 +605,10 @@ The marketing site at `https://x100.dev` is deployed by hand through Homebox, no
 
 ## Open questions
 
+- **Pending, the owner's: the benchmark.** `docs/BENCHMARK.md` is the orchestrator's recommendation of
+  2026-11-17 for showing whether x100 meets its mission: a hill-climbing track after Evolving Agent Teams, with
+  x100 against itself with evolution off as the first comparison, and two smaller tracks for running the fleet
+  and for learning across tasks. All of it is proposed and none of it is built.
 - **Pending, the owner's: the preview helper's system package.** The helper needs WebKitGTK 4.1, whose
   development package needs `sudo`: `sudo apt-get install libwebkit2gtk-4.1-dev`. This machine has only the 4.0
   runtime. Until the package is installed the helper is not built or run on this machine, and the Preview tab is
