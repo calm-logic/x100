@@ -472,7 +472,7 @@ a real provider waits for the owner's yes.
 | R3 | The chief reshapes the team itself where allowed | `x100-orch`, `x100-gate`, clients | R2 |
 | R4 | The benchmark runner and the climb, end to end | new `x100-bench` | R3 |
 | R5 | A classifier picks the chief's model and effort | `x100-router`, `x100-gate`, `x100-orch` | |
-| R6 | Nested tasks and comments | `x100-core`, `x100-orch`, clients | R0 |
+| R6 | Nested tasks and comments, in two parts | `x100-core`, `x100-orch`, then clients | R0 |
 | R7 | Review before merge | `x100-orch`, `x100-store`, clients | R6 |
 | R8 | What needs the builder, and stop and pause | `x100-orch`, `x100d`, clients | |
 | R9 | Capacity: usage windows and queueing | `x100-router`, `x100-drivers` | |
@@ -527,24 +527,49 @@ rating also sets the chief's effort. With no decision model connected, the chief
 default effort. Check: scripted ratings of easy, hard and very hard give the stated model and effort; a
 harness with other model names maps onto the same tiers; the choice and its reason are in the Log.
 
-**R6. Nested tasks and comments.** The owner's requests of 2026-11-14 and 2026-11-17, on the saved branch
-`worktree-agent-a0102811f80ad5633`. Tasks form a tree the chief organises, with status rolling up. A short
-answer to the builder opens no task. A comment on a task at any level, or on a file, reaches the agent that
-owns it and shows wherever its target is in focus; an agent may reply in the thread. A recording's card shows
-its first frame at once.
+**R6. Nested tasks and comments.** The owner's requests of 2026-11-14 and 2026-11-17. An unfinished first
+attempt is on the branch `worktree-agent-a0102811f80ad5633`, from before most of this roadmap; it is a
+reference, not a base. R6 is built in two parts, R6a then R6b, and its check holds for the whole.
 
-The Tasks tab is a living roadmap, in the owner's words of 2026-11-17: "old / fully completed tasks are out
-of sight while currently-working and next-planning status tasks are visible, collapsable, and drillable (to
-see the thread/leave comments)". So the tab opens on what is being worked on now and what is planned next.
-Finished work is folded away behind one control that says how much there is, and a finished branch of the
-tree folds with it once everything under it is done. Any task opens to its thread, where the builder reads
-what was said and leaves a comment.
+What the owner asked for, in their words:
 
-Check: a request becomes an epic with stories and its status rolls up; a question answered in a line leaves
-the task list unchanged; a comment on a story and one on a file each wake the owner, and both show on focus;
-with tasks in every status the tab shows those in progress and those planned, and none that are done, until
-the finished ones are opened; a branch can be collapsed and opened; opening a task shows its thread and a
-comment left there reaches its owner; logs saved before it still fold.
+- 2026-11-14: "lets improve the Task list to be nested, with e.g. high-level epic size task like new product
+  surfaces consisting of multiple story/flow size tasks. it shouldnt be one task per user message, there
+  should be a task organization that happens internally. ensure that you can provide steerign comments against
+  tasks at any level just like against evidence. ensure that such comments/feedback notes can be seen when
+  focusing on the corresponding evidence or task." And: "lets allow agents themselves to optionally leave
+  comments directly against feedback (addressing user comment threads)". And: "things like "answering the
+  users question" arent necessarily tasks if its a short answer (dont pollute task space)".
+- 2026-11-17: "the tasks list should function as a living roadmap - old / fully completed tasks are out of
+  sight while currently-working and next-planning status tasks are visible, collapsable, and drillable (to see
+  the thread/leave comments)".
+- 2026-11-17, to a builder while watching it work: "it seems like it is filled with minutia. I want tasks to
+  represent meaningful work that is either directly related to a spec or is a subtask or descendant of a task
+  that is related to specs. tasks should have comment threads and media/evidence (all evidence that is
+  produced by agents should live in these threads)".
+
+**R6a. The task tree, its threads and their rules** (`x100-core`, `x100-orch`, `x100-memory` where a start pack
+reads them). Tasks form a tree the chief organises. A task at the top of the tree names the part of a spec it
+serves, and every other task descends from one that does, so nothing in the list is detached from what the
+project is for. Small steps of an agent's own work are progress on its task, not tasks. A short answer to
+the builder opens no task. Every task has a thread: comments from the builder and from agents, and every
+piece of evidence agents produce for it. A comment on a task at any level, or on a file, reaches the agent
+that owns it and wakes it, and an agent may reply in the thread. Status rolls up the tree. Check: a request
+becomes an epic tied to a spec with stories under it, and a task that names no spec and has no parent is
+refused; a question answered in a line leaves the task list unchanged; a scripted run that used to open a
+task per small step opens none for them; a recording made for a task is in that task's thread; a comment on
+a story and one on a file each wake the owner, and an agent's reply joins the thread; status rolls up; logs
+saved before it still fold, with their old tasks shown.
+
+**R6b. The Tasks tab as a living roadmap** (`x100-app`, `x100-tui`, `x100-client`). The tab opens on what is
+being worked on now and what is planned next. Finished work is folded away behind one control that says how
+much there is, and a finished branch folds with it once everything under it is done. Any branch collapses and
+opens. Any task opens to its thread, where the builder sees the comments and the evidence in order, and
+leaves a comment. A file in Files shows its comments too, and a recording's card shows its first frame at
+once. Check: with tasks in every status the tab shows those in progress and those planned, and none that are
+done, until the finished ones are opened; a branch can be collapsed and opened; opening a task shows its
+thread with its evidence, and a comment left there reaches its owner; the same in the terminal interface; the
+real window is looked at.
 
 **R7. Review before merge.** The builder can see what a task changed before it reaches the project's main
 branch: the diff, the checks that ran and the evidence. A line comment goes back to the worker that wrote

@@ -874,6 +874,12 @@ One line each, kept because each changed something.
   / fully completed tasks are out of sight while currently-working and next-planning status tasks are visible,
   collapsable, and drillable (to see the thread/leave comments)", given to the orchestrator. It is part of R6
   in V1_PLAN, which is not built.
+- **2026-11-17. Tasks are meaningful work tied to specs, and evidence lives in their threads.** Typed to the
+  R9 builder while the owner watched it work, and read by the orchestrator in that builder's record: "it seems
+  like it is filled with minutia. I want tasks to represent meaningful work that is either directly related to
+  a spec or is a subtask or descendant of a task that is related to specs. tasks should have comment threads
+  and media/evidence (all evidence that is produced by agents should live in these threads)". It is part of
+  R6a in V1_PLAN, which is not built.
 - **2026-11-14. Windows is a target.** The desktop app and the terminal interface run as native Windows
   programs and reach a daemon inside WSL2 through `x100d relay`. Given to a subagent directly: "I do want an agent
   to work on Windows regardless. we should support Windows, Linux, and Mac eventually, using as much shared code
