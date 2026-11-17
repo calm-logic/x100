@@ -39,7 +39,8 @@ const THREE: &str = r#"
 [[turn]]
 when = { input_contains = "A task for you: SCENARIO THREE" }
 steps = [
-  { call = { delegate = { to = { new_worker = { role = "Crasher", charter = "Crashes." } }, task = { new = { title = "Crash", ask = "Crash every time.", attachments = [] } }, effort = "low" } }, save = "job" },
+  { call = { form_team = { leads = [{ role = "Crasher", charter = "Crashes.", effort = { min = "low", max = "high" }, budget = 5000000 }] } }, save = "team" },
+  { call = { delegate = { to = { child = "{{team.Crasher}}" }, task = { new = { title = "Crash", ask = "Crash every time.", attachments = [] } }, effort = "low" } }, save = "job" },
   { call = { wait = { on = { report = "{{job.task}}" }, task = "{{input:Task}}", progress = { note = "Waiting on the crasher.", done = 10 } } } },
 ]
 
@@ -94,7 +95,8 @@ async fn three_failures_in_a_row_report_the_task_failed_to_its_delegator() {
         ));
     }
 
-    // The report reached the CEO, who delegated it, and the CEO carried on.
+    // The report reached the chief, which delegated it to its lead Crasher, and the chief carried
+    // on.
     let log = rig.log().await;
     assert!(log.iter().any(|e| matches!(&e.event,
         ProjectEvent::Agent { agent, event: AgentEvent::Delivered { what: InboxItem::Report { task: t }, .. } }
@@ -119,6 +121,14 @@ async fn three_failures_in_a_row_report_the_task_failed_to_its_delegator() {
 const RESTART: &str = r#"
 [[turn]]
 when = { input_contains = "A task for you: SCENARIO RESTART" }
+steps = [
+  { call = { form_team = { leads = [{ role = "Parts", charter = "Runs both parts.", effort = { min = "low", max = "high" }, budget = 5000000 }] } }, save = "team" },
+  { call = { delegate = { to = { child = "{{team.Parts}}" }, task = { new = { title = "Both parts", ask = "Parts A and B.", attachments = [] } }, effort = "low" } } },
+  { call = { report = { task = "{{input:Task}}", outcome = "completed", summary = "Both parts are with Parts." } } },
+]
+
+[[turn]]
+when = { input_contains = "A task for you: Both parts" }
 steps = [
   { call = { delegate = { to = { new_worker = { role = "Part A", charter = "Builds part A." } }, task = { new = { title = "Part A", ask = "Build part A.", attachments = [] } }, effort = "low" } } },
   { call = { delegate = { to = { new_worker = { role = "Part B", charter = "Builds part B." } }, task = { new = { title = "Part B", ask = "Build part B.", attachments = [] } }, effort = "low" } } },

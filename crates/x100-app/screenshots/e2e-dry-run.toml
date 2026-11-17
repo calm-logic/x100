@@ -1,12 +1,13 @@
-# capture-e2e.sh's dry run, played by the fake harness: what the chief and its workers, told what
-# their start packs say, would do with the run's three messages, at no cost. The chief greets
-# "hi" and sets the project up from the brief. It writes nothing itself: it hands the API to one
-# worker and then the UI, written against that API, to another, accepts each report, and reports
-# the brief. The UI worker serves the app and records it working with `record_evidence` before
-# it reports, since its work changed a page. On the follow-up a third worker adds the button and
-# records it the same way; the chief accepts it, reports so the change is on main, and asks for
-# the deploy. Once the deploy's result arrives it tells the
-# builder the address.
+# capture-e2e.sh's dry run, played by the fake harness: what the chief, its Tech lead and their
+# workers, told what their start packs say, would do with the run's three messages, at no cost.
+# The chief greets "hi" and sets the project up from the brief. It writes nothing itself and
+# starts no worker: it forms a Tech lead and hands it the brief. Tech hands the API to one worker
+# and then the UI, written against that API, to another, accepts each report, and reports. The UI
+# worker serves the app and records it working with `record_evidence` before it reports, since
+# its work changed a page. The chief accepts Tech's report and reports the brief. On the
+# follow-up the chief hands the button to Tech, whose third worker adds it and records it the same
+# way; Tech and then the chief accept it, the chief reports so the change is on main, and asks for
+# the deploy. Once the deploy's result arrives it tells the builder the address.
 
 [harness]
 name = "fake-e2e"
@@ -33,15 +34,25 @@ steps = [
   { usage = { input = 600, output = 40, cost_micros = 700 } },
 ]
 
-# The chief splits the brief: the API first, then the UI against it.
+# The chief forms a Tech lead and hands it the brief.
 [[turn]]
-when = { input_contains = "Create a todo app" }
+when = { start_pack_contains = "ROLE: Chief\n", input_contains = "Create a todo app" }
 steps = [
-  { call = { message = { to = "builder", body = "A todo app with an API. One worker writes the API, then another the UI.", attachments = [] } } },
+  { call = { message = { to = "builder", body = "A todo app with an API. A Tech lead runs it: one worker writes the API, then another the UI.", attachments = [] } } },
   { call = { write_spec = { spec = "brd", status = "draft", body = "# Todo\n\nAdd, tick and delete todos, kept by a small API; they survive a reload.\n" } } },
+  { call = { form_team = { leads = [{ role = "Tech", charter = "Builds the todo app: its API and its UI.", effort = { min = "low", max = "medium" }, budget = 5000000 }] } }, save = "team" },
+  { call = { delegate = { to = { child = "{{team.Tech}}" }, task = { new = { title = "Build the todo app", ask = "The API, server.js on Node's built-in modules, then the UI, index.html, against it, as the project's brief says.", attachments = [] } }, effort = "low" } }, save = "app" },
+  { call = { wait = { on = { report = "{{app.task}}" }, task = "{{input:Current task}}", progress = { note = "The app is with Tech.", done = 10 } } } },
+  { usage = { input = 3000, output = 600, cost_micros = 6000 } },
+]
+
+# Tech splits it: the API first, then the UI against it.
+[[turn]]
+when = { start_pack_contains = "ROLE: Tech\n", input_contains = "A task for you: Build the todo app" }
+steps = [
   { call = { delegate = { to = { new_worker = { role = "API", charter = "Writes the todo app's API." } }, task = { new = { title = "Write the API", ask = "server.js on Node's built-in modules: GET and POST /api/todos, PUT and DELETE /api/todos/<id>, todos kept in todos.json (left out by .gitignore), and index.html served at /.", attachments = [] } }, effort = "low" } }, save = "api" },
   { call = { wait = { on = { report = "{{api.task}}" }, task = "{{input:Current task}}", progress = { note = "The API is with its worker; the UI follows.", done = 10 } } } },
-  { usage = { input = 3000, output = 600, cost_micros = 6000 } },
+  { usage = { input = 2400, output = 500, cost_micros = 5000 } },
 ]
 
 [[turn]]
@@ -90,7 +101,7 @@ http.createServer((req, res) => {
 ]
 
 [[turn]]
-when = { input_contains = "The API is written" }
+when = { start_pack_contains = "ROLE: Tech\n", input_contains = "The API is written" }
 steps = [
   { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
   { call = { delegate = { to = { new_worker = { role = "UI", charter = "Writes the todo app's UI." } }, task = { new = { title = "Write the UI", ask = "index.html, inline CSS and JavaScript, keeping the todos through /api/todos as server.js serves it.", attachments = [] } }, effort = "low" } }, save = "ui" },
@@ -151,7 +162,15 @@ draw();
 ]
 
 [[turn]]
-when = { input_contains = "The UI is written" }
+when = { start_pack_contains = "ROLE: Tech\n", input_contains = "The UI is written" }
+steps = [
+  { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
+  { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "The todo app is built: server.js keeps the todos and serves index.html, which uses it." } } },
+  { usage = { input = 2000, output = 250, cost_micros = 3500 } },
+]
+
+[[turn]]
+when = { start_pack_contains = "ROLE: Chief\n", input_contains = "The todo app is built" }
 steps = [
   { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
   { call = { update_task = { task = "{{input:Current task}}", progress = { note = "The API and the UI are in.", done = 95 } } } },
@@ -159,14 +178,23 @@ steps = [
   { usage = { input = 2200, output = 300, cost_micros = 4000 } },
 ]
 
-# The follow-up: a worker adds the button, and the chief deploys once it is on main.
+# The follow-up: the chief hands the button to Tech, whose worker adds it, and the chief deploys
+# once it is on main.
 [[turn]]
-when = { input_contains = "then deploy it with Homebox" }
+when = { start_pack_contains = "ROLE: Chief\n", input_contains = "then deploy it with Homebox" }
 steps = [
   { call = { message = { to = "builder", body = "Adding a Clear completed button, then deploying it with Homebox.", attachments = [] } } },
-  { call = { delegate = { to = { new_worker = { role = "Button", charter = "Adds to the todo app's UI." } }, task = { new = { title = "Add the button", ask = "A Clear completed button in index.html that deletes the done todos through the API.", attachments = [] } }, effort = "low" } }, save = "button" },
-  { call = { wait = { on = { report = "{{button.task}}" }, task = "{{input:Current task}}", progress = { note = "The button is with its worker; then the deploy.", done = 20 } } } },
+  { call = { delegate = { to = { child = "{{pack:Lead Tech}}" }, task = { new = { title = "Add a Clear completed button", ask = "A Clear completed button in index.html that deletes the done todos through the API.", attachments = [] } }, effort = "low" } }, save = "button" },
+  { call = { wait = { on = { report = "{{button.task}}" }, task = "{{input:Current task}}", progress = { note = "The button is with Tech; then the deploy.", done = 20 } } } },
   { usage = { input = 2400, output = 300, cost_micros = 4000 } },
+]
+
+[[turn]]
+when = { start_pack_contains = "ROLE: Tech\n", input_contains = "A task for you: Add a Clear completed button" }
+steps = [
+  { call = { delegate = { to = { new_worker = { role = "Button", charter = "Adds to the todo app's UI." } }, task = { new = { title = "Add the button", ask = "A Clear completed button in index.html that deletes the done todos through the API.", attachments = [] } }, effort = "low" } }, save = "button" },
+  { call = { wait = { on = { report = "{{button.task}}" }, task = "{{input:Current task}}", progress = { note = "The button is with its worker.", done = 20 } } } },
+  { usage = { input = 2000, output = 250, cost_micros = 3500 } },
 ]
 
 [[turn]]
@@ -227,7 +255,15 @@ draw();
 ]
 
 [[turn]]
-when = { input_contains = "Clear completed is in" }
+when = { start_pack_contains = "ROLE: Tech\n", input_contains = "Clear completed is in" }
+steps = [
+  { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
+  { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "The Clear completed button is in." } } },
+  { usage = { input = 1800, output = 200, cost_micros = 3000 } },
+]
+
+[[turn]]
+when = { start_pack_contains = "ROLE: Chief\n", input_contains = "The Clear completed button is in" }
 steps = [
   { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
   { call = { update_task = { task = "{{input:Current task}}", progress = { note = "Clear completed accepted.", done = 90 } } } },

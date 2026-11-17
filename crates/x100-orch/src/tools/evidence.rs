@@ -152,7 +152,10 @@ pub(super) fn shown(
     }
     let why = match no_evidence.map(str::trim).filter(|w| !w.is_empty()) {
         Some(why) => why.to_owned(),
-        // Whoever under the reporter said why its part has none has said it for this one too.
+        // An agent the reporter handed work to said why its part has none, and that holds for
+        // this one too. Its own report already carries the reasons from below it, so only the
+        // reporter's own tasks are read, and a lead between a worker and the chief does not
+        // repeat the worker's reason.
         None => {
             let said: Vec<String> = at
                 .state
@@ -162,7 +165,7 @@ pub(super) fn shown(
                     TaskState::InReview(a, r)
                     | TaskState::Promoting(a, r)
                     | TaskState::Done(a, r)
-                        if mine(Party::Agent(a.assignee)) =>
+                        if a.delegator == Party::Agent(at.id()) =>
                     {
                         match &r.shown {
                             Shown::Missing { why, .. } => Some(why.clone()),

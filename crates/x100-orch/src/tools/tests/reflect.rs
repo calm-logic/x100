@@ -198,4 +198,35 @@ fn a_team_change_is_the_events_its_approval_appends() {
             ..
         }
     )));
+    // A lead's workers fold into another lead, never into the chief, which runs no workers.
+    let idle_lead = s
+        .state
+        .agents()
+        .find(|a| {
+            a.state == AgentState::Idle
+                && a.open_tasks.is_empty()
+                && matches!(
+                    s.state.project().unwrap().team.position(a.id),
+                    Some(x100_core::agent::Position::Lead { .. })
+                )
+        })
+        .expect("Fernleaf has an idle lead")
+        .id;
+    let into_chief = team(
+        vec![TeamChange::Fold {
+            lead: idle_lead,
+            into: s.f.ceo,
+        }],
+        telemetry,
+    );
+    let refused = s.refused(s.f.ceo, &into_chief);
+    assert!(refused.contains("is not a lead"), "{refused}");
+    let into_tech = team(
+        vec![TeamChange::Fold {
+            lead: idle_lead,
+            into: s.f.tech,
+        }],
+        telemetry,
+    );
+    s.folds(s.f.ceo, &into_tech);
 }

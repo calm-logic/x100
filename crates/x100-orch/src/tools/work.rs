@@ -27,6 +27,48 @@ fn task_event(by: Actor, task: TaskId, event: TaskEvent) -> (Actor, ProjectEvent
     (by, ProjectEvent::Task { task, event })
 }
 
+fn is_lead(at: &At, agent: AgentId) -> bool {
+    matches!(at.project.team.position(agent), Some(Position::Lead { .. }))
+        && !at.project.team.is_retired(agent)
+}
+
+/// Why the chief's task for anyone but one of its leads is refused, and what to do instead. The
+/// chief manages the work through leads it names for the project's areas, so the system, not
+/// the prompt, keeps it from running workers itself.
+fn through_a_lead(at: &At) -> Refusal {
+    let team = &at.project.team;
+    let ever_formed = team
+        .members()
+        .any(|(_, p)| matches!(p, Position::Lead { .. }));
+    let leads: Vec<String> = team
+        .members()
+        .filter(|(id, _)| is_lead(at, *id))
+        .map(|(id, _)| who(at.state, Party::Agent(id)))
+        .collect();
+    let head = "As the chief you hand work only to your leads, and each lead starts the workers \
+                for its part.";
+    if !ever_formed {
+        format!(
+            "{head} You have no lead yet: form one with `form_team`, named for the area of the \
+             work, such as Tech for a web app or another technical project, Marketing, or Data \
+             for a data analysis. One lead is enough for a small project. Then `delegate` this \
+             task to that lead."
+        )
+    } else if leads.is_empty() {
+        format!(
+            "{head} No lead is left on the team: ask the builder for one with `propose_change` \
+             (team, `add_lead`), named for the area of the work, then `delegate` this task to it."
+        )
+    } else {
+        format!(
+            "{head} `delegate` this task to the lead whose area it is: {}. For an area none of \
+             them covers, ask the builder for another lead with `propose_change` (team, \
+             `add_lead`).",
+            leads.join(", ")
+        )
+    }
+}
+
 pub(super) fn delegate(
     at: &At,
     to: &Delegatee,
@@ -35,6 +77,9 @@ pub(super) fn delegate(
 ) -> Result<Plan, Refusal> {
     let me = at.id();
     let team = &at.project.team;
+    if at.is_ceo() && !matches!(to, Delegatee::Child(a) if is_lead(at, *a)) {
+        return Err(through_a_lead(at));
+    }
     let mut events = Vec::new();
     let (assignee, range) = match to {
         Delegatee::Child(a) => {
@@ -59,10 +104,10 @@ pub(super) fn delegate(
             if role.trim().is_empty() {
                 return Err("a new worker needs a role".into());
             }
-            if own.is_some() && !at.is_ceo() {
+            if own.is_some() {
                 return Err(
-                    "only the chief sets a worker's effort range: leave it out and the worker \
-                     has yours"
+                    "a new worker has your effort range: leave `effort` out. The chief changes \
+                     a worker's range with `set_effort`"
                         .into(),
                 );
             }
@@ -73,16 +118,12 @@ pub(super) fn delegate(
                 charter: charter.clone(),
                 position: Position::Worker {
                     parent: me,
-                    effort: *own,
+                    effort: None,
                 },
                 appearance: at.child_look(&[]),
             };
             events.push((Actor::Agent(me), ProjectEvent::AgentAdded(agent)));
-            let range = match own {
-                Some(r) => *r,
-                None => team.effort(me).ok_or("you have no effort range")?,
-            };
-            (id, range)
+            (id, team.effort(me).ok_or("you have no effort range")?)
         }
     };
     let assignment = Assignment {

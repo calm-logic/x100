@@ -35,7 +35,7 @@ pub(crate) fn workspace(scratch: bool, hands_out: bool, contained: bool) -> Stri
          code. Nothing you write there is kept, so do not start work in it."
     } else if hands_out {
         "Your working directory is your own copy of the project, on a git branch of its own, for \
-         checking the work your workers send up: read it, run its tests, start it. Do not change \
+         checking the work your agents send up: read it, run its tests, start it. Do not change \
          its files. Work reaches your branch only when you accept a report, and while the copy \
          holds changes of your own, x100 refuses your `report` and your accepts."
     } else {

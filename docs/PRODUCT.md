@@ -50,9 +50,9 @@ Every client is a view onto the same daemon, so each shows the same projects, ch
 | Builder | The person using x100. Say "builder", not "developer". |
 | Project | One body of work with one chief. Projects are separate from each other. |
 | Agent | A member of a project's team: the chief, a lead or a worker. It keeps its role, memories and work while drivers come and go. |
-| Chief | The project lead: the single agent a builder talks to in a project. It owns the outcome. Not "CEO". |
-| Lead | An agent directly under the chief, for example Tech, Product or Marketing. |
-| Worker | An agent started by the chief, a lead or another worker. Workers do the work. The tree can be any depth. |
+| Chief | The project lead: the single agent a builder talks to in a project. It owns the outcome, curates the tasks and hands them to its leads. Not "CEO". |
+| Lead | An agent directly under the chief, named for an area of the work: for example Tech for a web app or another technical project, Marketing, or Data for a data analysis. Every project has at least one once work is handed out. |
+| Worker | An agent started by a lead or another worker, never by the chief. Workers do the work. The tree can be any depth. |
 | Team | The chief, its leads and all their workers. The chief "forms" or "chooses" a team. It does not "hire". |
 | Effort | How much capability a task needs, and a driver gives: Low, Medium, High or Max. |
 | Driver | What does an agent's work right now: a harness running one model at one effort level on one machine. When a driver fails, another takes over. |
@@ -79,10 +79,13 @@ These are the product's behaviour, not suggestions. Other documents cite them by
 2. The builder talks to the chief. The chief answers first, then delegates.
 3. The chief works out the team early, while it talks to the builder about the goal. The builder can direct who is
    on it. There is no fixed roster.
-4. The chief never does the work itself: it plans, routes, delegates and checks. A small project may never
-   need a lead: the chief splits the work among workers it starts, for example one for the interface and one
-   for the API. A large project gets leads, such as a CTO and a CMO. x100 enforces this: what the chief
-   writes itself is never merged.
+4. The chief manages the tasks and never executes them: it plans, routes, delegates and checks, and talks to
+   the builder. It hands work only to leads, and forms at least one before it hands out any, named for the
+   work's area: Tech for a web app or another technical project, Marketing, Data for a data analysis project,
+   and so on. One lead is enough for a small project; more come as the project grows. The chief still answers
+   the builder's questions itself, and may read the code, run it and use its own coding harness to look into
+   something it has to decide. x100 enforces this: the chief cannot start a worker, and what it writes
+   itself is never merged.
 5. A lead is not started until there is work for it.
 6. Each lead is autonomous inside its budget and effort range, and has its own drivers.
 7. Leads never do the work themselves either: they hand it to workers of their own, starting them as needed,

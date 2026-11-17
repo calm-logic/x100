@@ -47,7 +47,8 @@ steps = [
   { call = { set_up_project = { name = "Todo app", intent = "A todo list in one page.", brief = "The builder asked: \"Build me a todo app\". Build a todo app\nOne index.html with a list that survives a reload." } } },
 ]
 
-# The chief hands the page to a worker, accepts it, and reports.
+# The chief forms a Tech lead and hands it the page; Tech hands it to a worker. Each accepts the
+# report from below, and the chief reports.
 [[turn]]
 when = { input_contains = "A task for you: Write index.html" }
 steps = [
@@ -56,15 +57,30 @@ steps = [
 ]
 
 [[turn]]
-when = { start_pack_contains = "PROJECT: Todo app", input_contains = "A task for you" }
+when = { start_pack_contains = "ROLE: Tech\n", input_contains = "A task for you: Build the page" }
 steps = [
-  { text = "Handing index.html to a worker." },
   { call = { delegate = { to = { new_worker = { role = "Page", charter = "Writes the page." } }, task = { new = { title = "Write index.html", ask = "A list that survives a reload.", attachments = [] } }, effort = "low" } }, save = "page" },
   { call = { wait = { on = { report = "{{page.task}}" }, task = "{{input:Current task}}", progress = { note = "index.html delegated.", done = 20 } } } },
 ]
 
 [[turn]]
-when = { input_contains = "index.html written." }
+when = { start_pack_contains = "ROLE: Tech\n", input_contains = "index.html written." }
+steps = [
+  { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
+  { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "The page is built." } } },
+]
+
+[[turn]]
+when = { start_pack_contains = "PROJECT: Todo app", input_contains = "A task for you" }
+steps = [
+  { text = "Handing the page to a Tech lead." },
+  { call = { form_team = { leads = [{ role = "Tech", charter = "Builds the app.", effort = { min = "low", max = "high" }, budget = 5000000 }] } }, save = "team" },
+  { call = { delegate = { to = { child = "{{team.Tech}}" }, task = { new = { title = "Build the page", ask = "A list that survives a reload.", attachments = [] } }, effort = "low" } }, save = "page" },
+  { call = { wait = { on = { report = "{{page.task}}" }, task = "{{input:Current task}}", progress = { note = "index.html delegated.", done = 20 } } } },
+]
+
+[[turn]]
+when = { input_contains = "The page is built." }
 steps = [
   { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
   { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "index.html is on main." } } },
@@ -138,7 +154,7 @@ fn replies(s: &ProjectState) -> Vec<String> {
 
 /// Everything after the builder's brief: the project is Todo app in `<root>/todo-app`, the task
 /// asks in the chief's wording, is titled in the builder's and carries the sketch, the scratch driver
-/// retired, and a new driver in the worktree had a worker do the work, which is on main.
+/// retired, and a new driver in the worktree had a lead's worker do the work, which is on main.
 fn assert_set_up_and_done(w: &World, sketch: FileId) {
     let s = w.state();
     let project = s.project().unwrap();
@@ -156,8 +172,8 @@ fn assert_set_up_and_done(w: &World, sketch: FileId) {
         .expect("the builder's task");
     assert_eq!(
         s.tasks().count(),
-        2,
-        "the builder's task and the worker's part of it"
+        3,
+        "the builder's task, Tech's part of it and the worker's"
     );
     assert_eq!(
         task.task.ask,
@@ -271,7 +287,7 @@ async fn hello_gets_an_answer_and_no_task_then_a_brief_sets_the_project_up() {
         [
             "The builder said hello. Nothing to set up yet.",
             "Reading the brief and the sketch.",
-            "Handing index.html to a worker.",
+            "Handing the page to a Tech lead.",
         ]
     );
 

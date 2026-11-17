@@ -256,8 +256,18 @@ fn head(
             let _ = write!(p, "\n{}", mem.skills);
         }
         let children = state.children(agent);
-        if !children.is_empty() {
-            p.push_str("\nYOUR AGENTS (delegate to them, or start new workers):\n");
+        let chief = position == guide::Position::Ceo;
+        if chief && children.is_empty() && project.identity.is_some() {
+            p.push_str(
+                "\nYOUR LEADS: none yet. You hand work only to leads, so form at least one with \
+                 `form_team`, named for an area of the work, before you hand any out.\n",
+            );
+        } else if !children.is_empty() {
+            p.push_str(if chief {
+                "\nYOUR LEADS (delegate your work to them):\n"
+            } else {
+                "\nYOUR AGENTS (delegate to them, or start new workers):\n"
+            });
             for c in children {
                 p.push_str(&member(state, c));
             }

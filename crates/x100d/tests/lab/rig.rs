@@ -1,6 +1,6 @@
 //! A daemon as a child process on the fake harness, with a project that has done one piece of
-//! work: the builder's task, which the CEO briefed as "Write the greeting." and did and reported, so it ended
-//! accepted and can be replayed. The CEO remembered three notes on the way, one of them wrong.
+//! work: the builder's task, which the chief briefed as "Write the greeting." and handed to a
+//! Greetings lead, whose worker wrote it, so each ended accepted and the worker's can be replayed. The CEO remembered three notes on the way, one of them wrong.
 //!
 //! The script's lab turns come first. A lab driver's pack begins "LAB RUN", and a skill on trial
 //! is in it in full, so a scripted driver can do better with a change than without it: given the
@@ -79,7 +79,8 @@ steps = [
   {{ call = {{ set_up_project = {{ name = "Lab", intent = "Try the lab.", brief = "Write the greeting." }} }} }},
 ]
 
-# The chief hands the greeting to a worker, under the same title, and reports once it accepts it.
+# The chief hands the greeting to a Greetings lead, which hands it to a worker under the title the
+# lab replays; each reports once it accepts the report from below.
 [[turn]]
 when = {{ start_pack_contains = "ROLE: Greeter\n", input_contains = "A task for you: Write the greeting" }}
 repeat = true
@@ -89,19 +90,36 @@ steps = [
 ]
 
 [[turn]]
-when = {{ input_contains = "A task for you: BRIEF" }}
+when = {{ start_pack_contains = "ROLE: Greetings\n", input_contains = "A task for you: Greet the builder" }}
 repeat = true
 steps = [
   {{ call = {{ delegate = {{ to = {{ new_worker = {{ role = "Greeter", charter = "Writes greetings." }} }}, task = {{ new = {{ title = "Write the greeting", ask = "greeting.txt, saying hello.", attachments = [] }} }}, effort = "low" }} }}, save = "greet" }},
-  {{ call = {{ remember = {{ note = "deploys", body = "Deploys go by hand.", sources = [1] }} }} }},
-  {{ call = {{ remember = {{ note = "host", body = "The host is box-7, in the north rack of the second room on the left.", sources = [1] }} }} }},
-  {{ call = {{ remember = {{ note = "lunch", body = "The builder eats lunch at noon every day, at the cafe on the corner by the station.", sources = [1] }} }} }},
-  {{ usage = {{ input = 100, output = 20, cost_micros = 1234 }} }},
   {{ call = {{ wait = {{ on = {{ report = "{{{{greet.task}}}}" }}, task = "{{{{input:Task}}}}", progress = {{ note = "The greeting is with a worker.", done = 20 }} }} }} }},
 ]
 
 [[turn]]
-when = {{ input_contains = "Greeting written." }}
+when = {{ start_pack_contains = "ROLE: Greetings\n", input_contains = "Greeting written." }}
+repeat = true
+steps = [
+  {{ call = {{ review = {{ task = "{{{{input:Report on}}}}", verdict = "accept" }} }} }},
+  {{ call = {{ report = {{ task = "{{{{input:Current task}}}}", outcome = "completed", summary = "The greeting is in." }} }} }},
+]
+
+[[turn]]
+when = {{ input_contains = "A task for you: BRIEF" }}
+repeat = true
+steps = [
+  {{ call = {{ form_team = {{ leads = [{{ role = "Greetings", charter = "Greets.", effort = {{ min = "low", max = "high" }}, budget = 200000 }}] }} }}, save = "team" }},
+  {{ call = {{ delegate = {{ to = {{ child = "{{{{team.Greetings}}}}" }}, task = {{ new = {{ title = "Greet the builder", ask = "A greeting in greeting.txt.", attachments = [] }} }}, effort = "low" }} }}, save = "greet" }},
+  {{ call = {{ remember = {{ note = "deploys", body = "Deploys go by hand.", sources = [1] }} }} }},
+  {{ call = {{ remember = {{ note = "host", body = "The host is box-7, in the north rack of the second room on the left.", sources = [1] }} }} }},
+  {{ call = {{ remember = {{ note = "lunch", body = "The builder eats lunch at noon every day, at the cafe on the corner by the station.", sources = [1] }} }} }},
+  {{ usage = {{ input = 100, output = 20, cost_micros = 1234 }} }},
+  {{ call = {{ wait = {{ on = {{ report = "{{{{greet.task}}}}" }}, task = "{{{{input:Task}}}}", progress = {{ note = "The greeting is with Greetings.", done = 20 }} }} }} }},
+]
+
+[[turn]]
+when = {{ input_contains = "The greeting is in." }}
 repeat = true
 steps = [
   {{ call = {{ review = {{ task = "{{{{input:Report on}}}}", verdict = "accept" }} }} }},

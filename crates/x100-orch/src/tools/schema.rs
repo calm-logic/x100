@@ -489,13 +489,13 @@ fn delegatee() -> Value {
                     &[(
                         "effort",
                         effort_range(
-                            "The chief alone sets a worker's range; leave it out to give it yours.",
+                            "Leave it out: a new worker has your range, and the chief changes it with `set_effort`.",
                         ),
                     )],
                 ),
             ),
         ],
-        "Who takes the task: one of your agents, or a new worker you start.",
+        "Who takes the task: one of your agents, or a new worker you start. The chief gives tasks only to its leads.",
     )
 }
 

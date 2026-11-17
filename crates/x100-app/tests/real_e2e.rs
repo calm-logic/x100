@@ -1,7 +1,8 @@
 //! The owner's goal end to end: the desktop app, with no display, against a real `x100d` child
 //! process on the real clock with a new project's default settings. With no project, it says "hi"
 //! from the box the window opens on, which creates the project, then sends a small brief, a todo
-//! app with an API, which the chief sets the project up from. The chief hands the work to workers.
+//! app with an API, which the chief sets the project up from. The chief hands the work to a lead it forms, and
+//! the lead to workers.
 //! It waits for the chief's final report and checks what a builder would.
 //!
 //! On the builder's own logins, the work runs on the cheapest terminal models of their local
@@ -32,14 +33,14 @@ use std::time::{Duration, Instant};
 use common::{bounds, click, pump, quiet};
 use e2e::{Account, browser_check, git, keep_records, nothing_left, read_terminal};
 use gpui::{Entity, TestAppContext, VisualTestContext, WindowHandle};
-use serde_json::json;
+use serde_json::{Value, json};
 use x100_app::budget::BudgetTab;
 use x100_app::log::LogView;
 use x100_app::shell::Shell;
 use x100_app::tabs::{MainPanel, Tab};
 use x100_app::team::{Shown, TeamView};
 use x100_client::{Client, Options};
-use x100_core::agent::AgentState;
+use x100_core::agent::{AgentState, Position};
 use x100_core::driver::{DriverState, EndReason, RetireReason};
 use x100_core::id::{ProjectId, TaskId};
 use x100_core::message::Route;
@@ -176,10 +177,11 @@ impl Models {
     }
 
     /// What the fake models do with the brief, as models told what the start pack says would. The
-    /// chief answers first, writes the BRD, and hands the UI and then the API to a worker each,
-    /// accepting each report, then reports. Each worker writes its part with a shell command and
-    /// reports; the UI's worker says why its page has no recording. Ids are read from each request
-    /// as a model would.
+    /// chief answers first, writes the BRD, forms a Tech lead and hands it the brief, accepts its
+    /// report and reports. Tech hands the UI and then the API to a worker each, accepting each
+    /// report, then reports. Each worker writes its part with a shell command and reports; the
+    /// UI's worker says why its page has no recording. Ids are read from each request as a model
+    /// would.
     fn script(&self) {
         let Models::Fake { provider, .. } = self else {
             return;
@@ -188,16 +190,17 @@ impl Models {
             name: format!("mcp__x100__{name}"),
             input,
         };
-        let delegate = |role: &str, title: &str, ask: &str| {
+        let delegate = |to: Value, title: &str, ask: &str| {
             tool(
                 "delegate",
                 json!({
-                    "to": { "new_worker": { "role": role, "charter": format!("Writes the todo app's {role}.") } },
+                    "to": to,
                     "task": { "new": { "title": title, "ask": ask, "attachments": [] } },
                     "effort": "low",
                 }),
             )
         };
+        let worker = |role: &str| json!({ "new_worker": { "role": role, "charter": format!("Writes the todo app's {role}.") } });
         let wait_on_it = |note: &str| {
             tool(
                 "wait",
@@ -214,17 +217,41 @@ impl Models {
                 json!({ "task": "{{last:Report on: }}", "verdict": "accept" }),
             )
         };
+        let report = |summary: &str| {
+            tool(
+                "report",
+                json!({ "task": "{{last:Current task: }}", "outcome": "completed", "summary": summary }),
+            )
+        };
         for reply in [
             tool(
                 "message",
-                json!({ "to": "builder", "body": "A todo app with an API. A worker each for the UI and the API.", "attachments": [] }),
+                json!({ "to": "builder", "body": "A todo app with an API. A Tech lead runs it: a worker each for the UI and the API.", "attachments": [] }),
             ),
             tool(
                 "write_spec",
                 json!({ "spec": "brd", "status": "draft", "body": "# Todo\n\nAdd, tick and delete todos, kept by an API; they survive a reload.\n" }),
             ),
+            tool(
+                "form_team",
+                json!({ "leads": [{ "role": "Tech", "charter": "Builds the todo app.", "effort": { "min": "low", "max": "medium" }, "budget": 5000000 }] }),
+            ),
             delegate(
-                "UI",
+                json!({ "child": "{{last:\"Tech\":\"}}" }),
+                "Build the todo app",
+                "index.html and its API, server.js, as the brief says.",
+            ),
+            wait_on_it("The app is with Tech."),
+            Reply::Text("Waiting on Tech.".into()),
+            accept(),
+            report("The todo app is built: index.html and its API, server.js."),
+            Reply::Text("Done: the todo app is on main. Run node server.js.".into()),
+        ] {
+            provider.reply(reply);
+        }
+        for reply in [
+            delegate(
+                worker("UI"),
                 "Write the UI",
                 "index.html, which keeps the todos through /api/todos.",
             ),
@@ -232,20 +259,17 @@ impl Models {
             Reply::Text("Waiting on the UI.".into()),
             accept(),
             delegate(
-                "API",
+                worker("API"),
                 "Write the API",
                 "server.js, serving index.html and /api/todos.",
             ),
             wait_on_it("The UI is in; the API is with its worker."),
             Reply::Text("Waiting on the API.".into()),
             accept(),
-            tool(
-                "report",
-                json!({ "task": "{{last:Current task: }}", "outcome": "completed", "summary": "The todo app is built: index.html and its API, server.js." }),
-            ),
-            Reply::Text("Done: the todo app is on main. Run node server.js.".into()),
+            report("The UI and the API are in."),
+            Reply::Text("Reported to the chief.".into()),
         ] {
-            provider.reply(reply);
+            provider.reply_for("ROLE: Tech\n", reply);
         }
         // The UI comes first, so its worker cannot run it against the API and says so.
         let work = |role: &str,
@@ -452,14 +476,26 @@ fn build_from_the_brief(rt: &tokio::runtime::Runtime, models: Models) {
     );
     let api = git(&project_dir, &["show", "main:server.js"]).expect("server.js is on main");
     assert!(api.contains("todos.json"), "server.js keeps no todos.json");
-    // The chief handed the work out, and only its agents' work is on main.
+    // The chief handed the work to leads it formed, and only their workers' work is on main.
     let handed = p.children(ceo);
-    assert!(!handed.is_empty(), "the chief started no workers or leads");
-    let names: Vec<_> = handed
-        .iter()
-        .map(|a| p.agent(*a).unwrap().role.clone())
-        .collect();
-    eprintln!("The chief started: {}", names.join(", "));
+    assert!(!handed.is_empty(), "the chief formed no lead");
+    let team = &p.project().unwrap().team;
+    for a in &handed {
+        let worked: Vec<_> = p
+            .children(*a)
+            .iter()
+            .map(|w| p.agent(*w).unwrap().role.clone())
+            .collect();
+        assert!(
+            matches!(team.position(*a), Some(Position::Lead { .. })),
+            "the chief's agent {a} is not a lead"
+        );
+        eprintln!(
+            "The chief formed {}, which started: {}",
+            p.agent(*a).unwrap().role,
+            worked.join(", ")
+        );
+    }
     let seen_on = seen
         .ceo_working_on
         .expect("the Team tab never showed the CEO working on a driver");

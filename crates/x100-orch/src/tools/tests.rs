@@ -298,7 +298,7 @@ fn an_agent_delegates_only_to_its_own_agents_or_a_new_worker() {
         .effort(s.f.migrations)
         .unwrap();
     assert_eq!(opened.state.assignment().unwrap().effort, range.max());
-    // A new worker is started under the delegator, with its range unless the CEO sets one.
+    // A new worker is started under the delegator, with the delegator's range.
     let worker = |effort| Delegatee::NewWorker {
         role: "QA".into(),
         charter: "Test it.".into(),
@@ -311,11 +311,59 @@ fn an_agent_delegates_only_to_its_own_agents_or_a_new_worker() {
         s.f.frontend,
         &delegate(worker(Some(EffortRange::FULL)), Effort::Low),
     );
-    assert!(ranged.contains("only the chief sets a worker's effort range"));
-    s.folds(
-        s.f.ceo,
-        &delegate(worker(Some(EffortRange::FULL)), Effort::Low),
+    assert!(ranged.contains("leave `effort` out"), "{ranged}");
+}
+
+/// The chief hands work to its leads alone: a new worker or a lead's worker is refused, with the
+/// leads it could hand the work to named, and a chief with no lead yet is told to form one.
+#[test]
+fn the_chief_delegates_only_to_its_leads() {
+    let s = scene();
+    for to in [
+        Delegatee::NewWorker {
+            role: "QA".into(),
+            charter: "Test it.".into(),
+            effort: None,
+        },
+        Delegatee::Child(s.f.backend),
+    ] {
+        let refused = s.refused(s.f.ceo, &delegate(to, Effort::Low));
+        assert!(
+            refused.contains("you hand work only to your leads"),
+            "{refused}"
+        );
+        assert!(
+            refused.contains(&format!("Tech ({})", s.f.tech)),
+            "{refused}"
+        );
+    }
+    let after = s.folds(s.f.ceo, &delegate(Delegatee::Child(s.f.tech), Effort::Low));
+    let opened = after
+        .tasks()
+        .find(|t| t.task.title == "A task")
+        .expect("opened");
+    assert_eq!(opened.state.assignment().unwrap().assignee, s.f.tech);
+
+    let mut s = scene();
+    let first_lead =
+        s.f.log
+            .iter()
+            .position(|e| matches!(e.event, x100_core::event::ProjectEvent::AgentAdded(_)))
+            .unwrap();
+    s.state = ProjectState::fold(&s.f.log[..first_lead]).unwrap();
+    let worker = Delegatee::NewWorker {
+        role: "Page".into(),
+        charter: "Writes the page.".into(),
+        effort: None,
+    };
+    let refused = s.refused(s.f.ceo, &delegate(worker, Effort::Low));
+    assert!(
+        refused.contains("You have no lead yet: form one with `form_team`"),
+        "{refused}"
     );
+    let empty = s.refused(s.f.ceo, &ToolCall::FormTeam { leads: vec![] });
+    assert!(empty.contains("at least one lead"), "{empty}");
+    assert!(!empty.contains("start workers"), "{empty}");
 }
 
 #[test]

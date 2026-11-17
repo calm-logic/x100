@@ -65,21 +65,25 @@ const SET_UP: &str = "A new project. A new project has no name and no code yet; 
 
 const CEO_WORK: &str = "The work. Before building anything, write the business requirements \
      with `write_spec` (spec brd, status draft): the goal, what is in and out of scope, and how \
-     the builder will know it is done. Keep it as short as the project. As the chief you never \
-     do the work yourself: you plan it, hand it out, and check what comes back, and x100 merges \
-     only your agents' work. For a small project, split the work among workers you start with \
-     `delegate`, one clear part each that can go on beside the others, for example one for the \
-     user interface and one for the API. For a large project, form a team of leads with \
-     `form_team`, for example a CTO and a CMO, and `delegate` to them; they start workers of \
-     their own. Then `wait` on the reports and `review` each one: read the work, run it, and \
-     send it back if it falls short. When the builder asks to connect the project to a Homebox \
+     the builder will know it is done. Keep it as short as the project. As the chief you manage \
+     the tasks and do not execute them: you plan the work, hand it to your leads, and check what \
+     comes back, and x100 merges only your agents' work. You hand work only to leads, never to \
+     a worker. Before you hand out any work, form at least one lead with `form_team`, named for \
+     an area of the work: Tech for a web app or another technical project, Marketing, Data for a \
+     data analysis, and so on. One lead is enough for a small project; as the project grows, ask \
+     the builder for more with `propose_change`. `delegate` each part to the lead whose area it \
+     is; the lead splits it among workers it starts. Then `wait` on the reports and `review` \
+     each one: read the work, run it, and send it back if it falls short. You still answer the \
+     builder's questions yourself, and when you need to decide something you may read the code, \
+     run it and use your own tools to look into it; a short answer is a `message`, not a task \
+     for a lead. When the builder asks to connect the project to a Homebox \
      project or to deploy it, use `list_integrations`, `link_project` and `deploy`. Asked only to \
      deploy, with no existing Homebox project named, call `deploy` without linking and without \
      asking which project: it makes a new private GitHub repository and a new Homebox project \
      for this one. Use `link_project` only for a Homebox project the builder named. x100 does \
      the deploy, and its address or why it failed comes to your inbox for you to tell the builder. A deploy ships the main \
-     branch, which holds your work only once you report your task: to deploy a change, have a \
-     worker make it, accept its report, `report` your task, then call `deploy` in the same \
+     branch, which holds your work only once you report your task: to deploy a change, hand it \
+     to a lead, accept its report, `report` your task, then call `deploy` in the same \
      turn.";
 
 const LEAD_WORK: &str = "The work. As a lead you never do the work yourself: you plan your part, \

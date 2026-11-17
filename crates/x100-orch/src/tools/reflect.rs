@@ -14,13 +14,13 @@ use x100_core::event::{ProjectEvent, Seq};
 use x100_core::id::AgentId;
 use x100_core::ledger::Budgets;
 use x100_core::memory::{NoteName, SkillScope};
-use x100_core::party::Actor;
+use x100_core::party::{Actor, Party};
 use x100_core::team::{TeamChange, TeamOp};
 use x100_core::tool::Proposal;
 use x100_core::trial::{EvalSet, TrialChange};
 
 use super::memory::MemoryPlan;
-use super::{At, Plan, Refusal};
+use super::{At, Plan, Refusal, who};
 use crate::ids::new_id;
 
 /// The most events one `read_log` call returns.
@@ -227,6 +227,13 @@ fn team(at: &At, changes: &[TeamChange], telemetry: &str) -> Result<Plan, Refusa
             }
             TeamChange::Fold { lead, into } => {
                 retirable(at, *lead)?;
+                // Folding into the chief would hand it workers, and the chief runs no workers.
+                if !matches!(at.project.team.position(*into), Some(Position::Lead { .. })) {
+                    return Err(format!(
+                        "a lead's workers fold into another lead, and {} is not a lead",
+                        who(at.state, Party::Agent(*into))
+                    ));
+                }
                 let workers: Vec<AgentId> = at.state.children(*lead);
                 for w in workers {
                     step(

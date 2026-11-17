@@ -13,6 +13,7 @@ use gpui::Entity;
 use x100_app::files::FilesView;
 use x100_app::tabs::{MainPanel, Tab};
 use x100_core::evidence::Shown;
+use x100_core::party::Party;
 use x100_core::task::TaskState;
 use x100_proto::CreateProject;
 
@@ -35,8 +36,23 @@ steps = [
 [[turn]]
 when = { start_pack_contains = "ROLE: Chief\n", input_contains = "A task for you" }
 steps = [
+  { call = { form_team = { leads = [{ role = "Tech", charter = "Builds the app.", effort = { min = "low", max = "high" }, budget = 5000000 }] } }, save = "team" },
+  { call = { delegate = { to = { child = "{{team.Tech}}" }, task = { new = { title = "The todo feature", ask = "One page to add todos.", attachments = [] } }, effort = "low" } }, save = "job" },
+  { call = { wait = { on = { report = "{{job.task}}" }, task = "{{input:Current task}}", progress = { note = "With Tech.", done = 10 } } } },
+]
+
+[[turn]]
+when = { start_pack_contains = "ROLE: Tech\n", input_contains = "A task for you" }
+steps = [
   { call = { delegate = { to = { new_worker = { role = "Page", charter = "Builds pages." } }, task = { new = { title = "Build the todo page", ask = "One page to add todos.", attachments = [] } }, effort = "low" } }, save = "job" },
   { call = { wait = { on = { report = "{{job.task}}" }, task = "{{input:Current task}}", progress = { note = "Delegated.", done = 10 } } } },
+]
+
+[[turn]]
+when = { start_pack_contains = "ROLE: Tech\n", input_contains = "Evidence: " }
+steps = [
+  { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
+  { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "The todo feature is built." } } },
 ]
 
 [[turn]]
@@ -98,7 +114,7 @@ fn a_recorded_page_shows_in_files_as_evidence_of_its_task() {
             let p = s.projects.get(&project)?;
             p.tasks()
                 .find(|t| {
-                    t.task.title != "Build the todo page" && matches!(t.state, TaskState::Done(..))
+                    t.task.raised_by == Party::Builder && matches!(t.state, TaskState::Done(..))
                 })
                 .map(|t| t.task.id)
         }))
@@ -116,7 +132,13 @@ fn a_recorded_page_shows_in_files_as_evidence_of_its_task() {
         .find(|f| f.file.evidence.is_some())
         .expect("the recording is a file");
     assert_eq!(file.file.evidence.as_ref().unwrap().task, task);
-    for reported in [task, brief] {
+    let feature = state
+        .tasks()
+        .find(|t| t.task.title == "The todo feature")
+        .expect("Tech's task")
+        .task
+        .id;
+    for reported in [task, feature, brief] {
         match &state.task(reported).unwrap().state {
             TaskState::Done(_, r) => assert_eq!(r.shown, Shown::Recorded(vec![file.file.id])),
             other => panic!("{other:?}"),

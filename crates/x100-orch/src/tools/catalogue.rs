@@ -222,11 +222,13 @@ impl Tool {
         match self {
             Tool::Delegate => {
                 "Give a task to one of your own agents, or start a new worker to take it. The \
-                 chief and the leads hand out all of their work this way; a worker uses it for \
-                 work that should go on beside its own or needs another role. Leads ask each \
-                 other for help with `message`, not with this. The task's effort is clamped into \
-                 the assignee's range. Returns the task's id and the assignee's id. The report \
-                 comes to your inbox; `wait` on it when you have nothing else to do."
+                 chief hands its work only to its leads, never to a worker: with no lead for the \
+                 work, it forms one first. A lead hands out all of its work to workers it starts \
+                 this way; a worker uses it for work that should go on beside its own or needs \
+                 another role. Leads ask each other for help with `message`, not with this. The \
+                 task's effort is clamped into the assignee's range. Returns the task's id and \
+                 the assignee's id. The report comes to your inbox; `wait` on it when you have \
+                 nothing else to do."
             }
             Tool::Review => {
                 "Accept the report on a task you delegated, or send the task back with a note \
@@ -348,10 +350,14 @@ impl Tool {
                  first, each with its number, which `remember` takes as a source."
             }
             Tool::FormTeam => {
-                "Chief only. Form the first team: each lead with a role, a charter, an effort range \
-                 and a budget in millionths of a dollar. The leads' budgets together must fit the \
-                 project's. Allowed once: later changes go to the builder. Returns each lead's id \
-                 by role."
+                "Chief only. Form the first team, before any work is handed out, since the chief \
+                 hands work only to leads: each lead with a role, a charter, an effort range and a \
+                 budget in millionths of a dollar. Name each lead for an area of the work, such as \
+                 Tech for a web app or another technical project, Marketing, or Data for a data \
+                 analysis; one lead is enough for a small project. The leads' budgets together \
+                 must fit the project's. Allowed once: later changes, such as another lead as \
+                 the project grows, go to the builder with `propose_change`. Returns each lead's \
+                 id by role."
             }
             Tool::SetEffort => {
                 "Chief only. Set the range of effort an agent's drivers may run at. Returns the \

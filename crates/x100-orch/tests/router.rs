@@ -1,9 +1,10 @@
 //! The router choosing for real: the plan's M8 check, with the fake harness posing as two
 //! providers at different prices, the orchestrator in this process, and the fake clock.
 //!
-//! The builder names each piece of work in a message ("Start: first", "Level: low") and the CEO
-//! hands it to its worker Dev, or to its leads. A title says what the worker's turn does: `big-`
-//! fills its context, `costly-` spends two dollars, `flaky-` fails at the cheap provider.
+//! The builder names each piece of work in a message ("Start: first", "Level: low") and the chief
+//! hands it to its lead Dev, or to its leads Tech and Product. A title says what the lead's turn
+//! does: `big-` fills its context, `costly-` spends two dollars, `flaky-` fails at the cheap
+//! provider.
 
 mod common;
 
@@ -59,7 +60,8 @@ const TURNS: &str = r#"
 [[turn]]
 when = { start_pack_contains = "ROLE: Chief\n", input_contains = "Start: " }
 steps = [
-  { call = { delegate = { to = { new_worker = { role = "Dev", charter = "Does the work." } }, task = { new = { title = "{{input:Start}}", ask = "As named.", attachments = [] } }, effort = "{{input:Level}}" } } },
+  { call = { form_team = { leads = [{ role = "Dev", charter = "Does the work.", effort = { min = "low", max = "max" }, budget = 1000000 }] } }, save = "team" },
+  { call = { delegate = { to = { child = "{{team.Dev}}" }, task = { new = { title = "{{input:Start}}", ask = "As named.", attachments = [] } }, effort = "{{input:Level}}" } } },
   { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "Handed to Dev." } } },
 ]
 
@@ -67,7 +69,7 @@ steps = [
 when = { start_pack_contains = "ROLE: Chief\n", input_contains = "Next: " }
 repeat = true
 steps = [
-  { call = { delegate = { to = { child = "{{pack:Worker Dev}}" }, task = { new = { title = "{{input:Next}}", ask = "As named.", attachments = [] } }, effort = "{{input:Level}}" } } },
+  { call = { delegate = { to = { child = "{{pack:Lead Dev}}" }, task = { new = { title = "{{input:Next}}", ask = "As named.", attachments = [] } }, effort = "{{input:Level}}" } } },
   { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "Handed to Dev." } } },
 ]
 
@@ -331,7 +333,7 @@ async fn waiting_for_max() -> (World, AgentId) {
     let w = world(Some(allowed), Money::from_dollars(50)).await;
     w.send("Start: first\nLevel: max").await;
     let dev = |s: &ProjectState| s.agents().find(|a| a.role == "Dev").map(|a| a.id);
-    w.until("the worker waits for a driver", |s| {
+    w.until("Dev waits for a driver", |s| {
         dev(s).is_some_and(|d| waiting_for_driver(s, d).is_some())
     })
     .await;
@@ -399,7 +401,7 @@ async fn a_login_at_its_cap_makes_the_next_agent_wait_until_a_driver_on_it_ends(
     let w = world_on(Some(allowed), Money::from_dollars(50), &[(0, LOGIN)], one).await;
     w.send("Start: first\nLevel: low").await;
     let dev = |s: &ProjectState| s.agents().find(|a| a.role == "Dev").map(|a| a.id);
-    w.until("the worker waits for a driver", |s| {
+    w.until("Dev waits for a driver", |s| {
         dev(s).is_some_and(|d| waiting_for_driver(s, d).is_some())
     })
     .await;
@@ -420,9 +422,9 @@ async fn a_login_at_its_cap_makes_the_next_agent_wait_until_a_driver_on_it_ends(
         drivers(&s, ceo)[0].state.is_live(),
         "the CEO's warm driver holds the login's one place"
     );
-    // The CEO's driver ends with its warm period, and its place goes to the worker.
+    // The CEO's driver ends with its warm period, and its place goes to Dev.
     w.clock_to(START + Duration::from_secs(600)).await;
-    w.until("the worker reports and the CEO waits for the place", |s| {
+    w.until("Dev reports and the chief waits for the place", |s| {
         waiting_for_driver(s, ceo).is_some()
     })
     .await;
@@ -432,7 +434,7 @@ async fn a_login_at_its_cap_makes_the_next_agent_wait_until_a_driver_on_it_ends(
         DriverState::Ended(EndReason::Retired(RetireReason::WarmTooLong))
     );
     assert_eq!(of(drivers(&s, dev)[0]), (on(&w, 0, "cheap"), Effort::Low));
-    // And back to the CEO once the worker's driver ends, to accept the report.
+    // And back to the CEO once Dev's driver ends, to accept the report.
     w.clock_to(START + Duration::from_secs(1200)).await;
     w.until("the task is done", |s| done(s, "first")).await;
     let lives = |s: &ProjectState| s.drivers().filter(|d| d.state.is_live()).count();

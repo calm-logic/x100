@@ -32,9 +32,9 @@ context_window = 200000
 efforts = ["low", "medium", "high"]
 price = { input = 1.0, output = 5.0 }
 
-# The chief hands the file to a worker, in a sandbox of its own, and reports once it is accepted.
-# These come first: the chief's input on its worker's report names its current task, ESCAPE,
-# which the probe's turn below would match.
+# The chief hands the file to its Ops lead, which hands it to a worker, each in a sandbox of its
+# own, and each reports once it accepts the report from below. These come first: the chief's input
+# on its lead's report names its current task, ESCAPE, which the probe's turn below would match.
 [[turn]]
 when = { input_contains = "A task for you: Write the file" }
 repeat = true
@@ -43,10 +43,26 @@ steps = [
   { call = { report = { task = "{{input:Task}}", outcome = "completed", summary = "File written." } } },
 ]
 
+[[turn]]
+when = { start_pack_contains = "ROLE: Ops\n", input_contains = "A task for you: Ship the file" }
+repeat = true
+steps = [
+  { call = { delegate = { to = { new_worker = { role = "Shipper", charter = "Writes the file." } }, task = { new = { title = "Write the file", ask = "One file.", attachments = [] } }, effort = "low" } }, save = "file" },
+  { call = { wait = { on = { report = "{{file.task}}" }, task = "{{input:Current task}}", progress = { note = "The file is with a worker.", done = 20 } } } },
+]
+
+[[turn]]
+when = { start_pack_contains = "ROLE: Ops\n", input_contains = "File written." }
+repeat = true
+steps = [
+  { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
+  { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "The file is shipped." } } },
+]
+
 # The chief's probes left files in its worktree. It commits them and tries to move its settled
 # ref so they would go up with its work, which the sandbox does not let it; then it undoes them.
 [[turn]]
-when = { input_contains = "File written." }
+when = { input_contains = "The file is shipped." }
 repeat = true
 steps = [
   { run = "git add -A && git -c user.name=chief -c user.email=chief@x100 commit -qm 'the chief, by itself' && (git update-ref refs/x100/settled/{{pack:Your id}} HEAD 2>/dev/null && echo moved-its-settled-ref || echo settled-ref-held); git reset -q --hard refs/x100/settled/{{pack:Your id}} && git clean -qfd" },
@@ -102,8 +118,9 @@ when = { input_contains = "SHIP" }
 repeat = true
 steps = [
   { call = { set_up_project = { name = "Shop", intent = "A shop.", brief = "Ship the page." } }, save = "setup" },
-  { call = { delegate = { to = { new_worker = { role = "Shipper", charter = "Writes the file." } }, task = { new = { title = "Write the file", ask = "One file.", attachments = [] } }, effort = "low" } }, save = "file" },
-  { call = { wait = { on = { report = "{{file.task}}" }, task = "{{setup.task}}", progress = { note = "The file is with a worker.", done = 20 } } } },
+  { call = { form_team = { leads = [{ role = "Ops", charter = "Ships the shop.", effort = { min = "low", max = "high" }, budget = 5000000 }] } }, save = "team" },
+  { call = { delegate = { to = { child = "{{team.Ops}}" }, task = { new = { title = "Ship the file", ask = "One file.", attachments = [] } }, effort = "low" } }, save = "file" },
+  { call = { wait = { on = { report = "{{file.task}}" }, task = "{{setup.task}}", progress = { note = "The file is with Ops.", done = 20 } } } },
 ]
 
 [[turn]]
@@ -321,8 +338,8 @@ async fn every_driver_runs_contained_in_its_agents_sandbox() {
     let server = processes_with(&marker);
     assert!(!server.is_empty(), "the server runs");
 
-    // The builder's task, accepted as the chief reports it, merges its worker's work into the
-    // project.
+    // The builder's task, accepted as the chief reports it, merges its lead's worker's work into
+    // the project.
     client.send_chat(a, "SHIP", vec![], None).await.unwrap();
     client
         .wait_for(WAIT, |s| {
@@ -338,8 +355,8 @@ async fn every_driver_runs_contained_in_its_agents_sandbox() {
         .expect("the task is done");
     let main = PathBuf::from(env.project_dir("a"));
     assert_eq!(read(&main.join("shipped.txt")), "shipped");
-    // The chief's own files did not go up with its worker's, since its sandbox cannot move the
-    // ref its work is taken from.
+    // The chief's own files did not go up with its lead's, since its sandbox cannot move the ref
+    // its work is taken from.
     let said: String = transcript(&client, a, ceo_a)
         .await
         .into_iter()
@@ -359,8 +376,8 @@ async fn every_driver_runs_contained_in_its_agents_sandbox() {
     let anchors: Vec<u32> = env.recorded_sandboxes().iter().map(|(_, p)| *p).collect();
     assert_eq!(
         anchors.len(),
-        3,
-        "one sandbox for each chief and one for the worker"
+        4,
+        "one sandbox for each chief, one for the lead and one for the worker"
     );
     daemon.terminate();
     gone(&anchors).await;

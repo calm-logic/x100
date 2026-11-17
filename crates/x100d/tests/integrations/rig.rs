@@ -41,9 +41,9 @@ when = { input_contains = "LINK" }
 repeat = true
 steps = [{ call = { link_project = { homebox_project = "{{input:Homebox}}" } } }]
 
-# A change and its deploy, asked together as the project's brief. The chief has a worker make the
-# change and accepts it; the deploy is tried before the report, as a model might, and again after
-# it.
+# A change and its deploy, asked together as the project's brief. The chief has its Tech lead's
+# worker make the change and accepts it; the deploy is tried before the report, as a model might,
+# and again after it.
 [[turn]]
 when = { start_pack_contains = "PROJECT: not set up yet", input_contains = "CHANGE AND DEPLOY" }
 steps = [{ call = { set_up_project = { name = "changed", intent = "A page.", brief = "CHANGE AND DEPLOY" } } }]
@@ -56,14 +56,29 @@ steps = [
 ]
 
 [[turn]]
-when = { input_contains = "CHANGE AND DEPLOY" }
+when = { start_pack_contains = "ROLE: Tech\n", input_contains = "A task for you: Build the change" }
 steps = [
   { call = { delegate = { to = { new_worker = { role = "Page", charter = "Changes the page." } }, task = { new = { title = "Make the change", ask = "A new heading.", attachments = [] } }, effort = "low" } }, save = "change" },
   { call = { wait = { on = { report = "{{change.task}}" }, task = "{{input:Current task}}", progress = { note = "The change is with a worker.", done = 20 } } } },
 ]
 
 [[turn]]
-when = { input_contains = "The page is changed." }
+when = { start_pack_contains = "ROLE: Tech\n", input_contains = "The page is changed." }
+steps = [
+  { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
+  { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "The change is built." } } },
+]
+
+[[turn]]
+when = { input_contains = "CHANGE AND DEPLOY" }
+steps = [
+  { call = { form_team = { leads = [{ role = "Tech", charter = "Builds the page.", effort = { min = "low", max = "high" }, budget = 5000000 }] } }, save = "team" },
+  { call = { delegate = { to = { child = "{{team.Tech}}" }, task = { new = { title = "Build the change", ask = "A new heading.", attachments = [] } }, effort = "low" } }, save = "change" },
+  { call = { wait = { on = { report = "{{change.task}}" }, task = "{{input:Current task}}", progress = { note = "The change is with Tech.", done = 20 } } } },
+]
+
+[[turn]]
+when = { input_contains = "The change is built." }
 steps = [
   { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
   { call = { deploy = {} } },

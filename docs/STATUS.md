@@ -10,19 +10,21 @@ for the session that orchestrates it. The full running log, run by run, is in `g
 - **Proven on real models:** the end-to-end run passed on 2026-11-13, on Codex. A builder's brief became a todo
   app on the project's main branch, and a follow-up edit was deployed through Homebox. The chief worked alone, so no
   team has run on a real model. See [The owner's goal](#the-owners-goal-of-2026-11-12-met).
-- **Latest whole-workspace runs recorded:** after older reports were made readable again and the app was fixed
-  to build on Windows, the orchestrator's run on 2026-11-14 with browser and sandbox tests forced on: 744 passed, 0
-  failed, 15 ignored, clippy and fmt clean. After the harness's input box was hidden, the same way: 743 passed.
+- **Latest whole-workspace runs recorded:** after the chief was made to work through leads, the orchestrator's
+  run on 2026-11-15 with browser and sandbox tests forced on: 744 passed, 2 failed, 15 ignored, clippy and fmt
+  clean; both failures passed three times alone after. After older reports were made readable again and the
+  app was fixed to build on Windows, on 2026-11-14 the same way: 744 passed, 0 failed, 15 ignored. After the harness's input box was hidden, the same way: 743 passed.
   After evidence for finished work, the same way: 735 passed, 0 failed, 15 ignored (the real-provider and
   real-login tests), clippy and fmt clean. Earlier the same day, each with 0 failed: 716 after the app's "Raise a
   task" button went (two tests went with it), 718 after the chief and leads were made to delegate, 715 after the
   in-panel Preview, 710 after the Windows relay and 704 after the glass rework. After the rename to "chief": 694
   passed, 1 failed; that was the app's integrations test, which passed three times alone after. See [Known flaky
   tests](#known-flaky-tests-not-traced).
-- **In progress:** four things from the owner's requests of 2026-11-14, none verified yet: a chief that always
-  works through at least one lead, a file dialog and drag and drop for the message box, a classifier that picks
-  the chief's model and effort from the first message, and nested tasks with comments. The last is a branch a
-  machine restart cut off mid-run, saved as it stood.
+- **In progress:** four things from the owner's requests of 2026-11-14, none verified by the orchestrator yet: a
+  file dialog and drag and drop for the message box, a test that replays saved logs with a plain message when a
+  client and daemon come from different builds, a classifier that picks the chief's model and effort from the
+  first message, and nested tasks with comments. The last is a branch a machine restart cut off mid-run, saved
+  as it stood.
 - **Next:** M17, hardening and release. It needs real providers.
 - **Waiting on the owner:** two decisions on the Preview tab's page inside the panel (see
   [Open questions](#open-questions)). Nothing else blocks.
@@ -480,6 +482,49 @@ In the order they were accepted.
     with the box and "bypass permissions on (shift+tab to cycle)"; after, it ends with the conversation.
   - Not verified: macOS; any other harness, which hides nothing; and Claude Code or Codex versions other than
     those above, which hide nothing if they draw the box differently.
+- **The chief works through leads, 2026-11-14.** The owner's request of that day, as ARCHITECTURE's
+  "Delegation, the inbox and waiting" says. The chief's `delegate` to anyone but one of its own live leads is
+  refused, a new worker or a worker already on the team alike. With no lead yet the refusal says to form one with
+  `form_team`, named for the work's area, such as Tech, Marketing or Data, and that one is enough for a small
+  project; with leads, it names them and says to ask the builder for another with `propose_change`. A team change
+  that folds a lead's workers into the chief is refused. The chief's guide, the `delegate` and `form_team`
+  descriptions, the empty `form_team` refusal and the start pack ("YOUR LEADS") say the same, and the guide says
+  the chief still answers the builder's questions itself and may read, run and look into things to decide. A
+  `no_evidence` reason now passes up from the reports on the tasks the reporter handed out, so a lead between a
+  worker and the chief does not repeat it. Every scripted run that had the chief start workers now forms a lead
+  first; the end-to-end dry run goes chief, Tech, then the API and UI workers, and Tech's third worker adds the
+  follow-up's button.
+  - The orchestrator's run, with `X100_REQUIRE_SANDBOX=1` and `X100_REQUIRE_BROWSER=1`: 744 passed, 2 failed, 15
+    ignored, nothing skipped, clippy and fmt clean. The two were `x100-preview/tests/helper.rs` and
+    `x100d/tests/expose.rs`, each of which passed three times alone after (see [Known flaky
+    tests](#known-flaky-tests-not-traced)); another agent's build was running beside the run. With the chief's
+    refusal removed from `tools/work.rs`, the new test in `x100-orch/tests/hands_out.rs` failed, and passed again
+    with it restored. Its own `capture-e2e.sh --dry-run` exited 0: main held the three workers' commits, and
+    `team-lead.png` shows Tech under the chief with the API and UI workers beneath it.
+  - The subagent's run, rebased on 37c00d4, with `X100_REQUIRE_SANDBOX=1` and
+    `X100_REQUIRE_BROWSER=1`: 744 passed, 2 failed, 15 ignored, nothing skipped, clippy and fmt clean. The two
+    failures are under "Known flaky tests"; each file passed twice alone after.
+    Run again on the final commit: 746 passed, 0 failed, 15 ignored, nothing skipped.
+  - With the refusal in `work.rs` disabled, `x100-orch/tests/hands_out.rs`'s new test failed in 1.7 seconds ("the
+    chief's own worker is refused") and the unit test `the_chief_delegates_only_to_its_leads` failed (the new
+    worker was allowed); both passed again with it restored. Before the `no_evidence` change,
+    `x100-orch/tests/evidence.rs`'s no-recorder test failed with the reason given twice, "The recorder failed.;
+    The recorder failed.".
+  - `capture-e2e.sh --dry-run` exited 0, deploy included. `team-after.png` shows the chief over one lead, Tech, "2
+    agents"; the new `team-lead.png`, Tech opened, shows the API and UI workers under it. `files.png` lists
+    `write-the-ui.gif` tagged Evidence with "Write the UI". Main ended as three worker commits. The run took 16
+    turns: the chief 8, Tech 5, the three workers 1 each. Before, by its script and not measured, it took 12: the
+    chief 9 and the workers 3, so the lead costs about four turns on this run. The script's own charges went
+    from 57,900 to 72,900 micro-dollars.
+  - Enforced: the refusal and the fold rule. Only prompted: which leads the chief forms and how it names them,
+    that it forms one before trying a worker, and that a short answer to the builder stays a `message`. Still
+    open: the chief may `message` a worker, which hands over no task. A builder's message still opens a task
+    whenever the chief has none from the builder in progress (`x100-orch/src/builder.rs`, `send_chat`); that is
+    the nested-tasks work's to change.
+  - Left as it was: `Delegatee::NewWorker` in `x100-core` keeps its `effort` field, which is now refused for
+    every caller, since removing it changes the contract and `x100-gate`; and core's `Payer` still names a worker
+    under the chief, which can only come from a log written before this change.
+  - Not run: a real model under the rule. Not verified on macOS.
 
 The marketing site at `https://x100.dev` is deployed by hand through Homebox, not through x100.
 
@@ -580,6 +625,14 @@ Each failed under heavy load and passed alone.
 - `x100d/tests/expose.rs`, `at_every_decision_nothing_listens_until_the_builder_approves`: the fetch of the
   exposed page at line 424 did not return the page. Once in a whole-workspace run on 2026-11-14, with a second
   agent's build running beside it; three passes alone after.
+- `x100-preview/tests/helper.rs`, `a_helper_that_ignores_its_closed_input_is_killed`: the stand-in helper did
+  not start (line 120). Once in a whole-workspace run on 2026-11-15, with another agent's build running beside
+  it; three passes alone after. `expose.rs` above failed in the same run, its third time under load.
+- `x100d/tests/handoff.rs`, `a_daemon_call_in_flight_when_its_driver_dies_takes_effect_once`: the drivers after
+  the crashed one were not the one expected (line 269). Once in a whole-workspace run on 2026-11-15, in the
+  chief-through-leads subagent's run; its file passed twice alone after. The test's scenario was not changed.
+- `x100d/tests/expose.rs`, the same test as above, failed the same way once more in that run, and passed twice
+  alone after.
 - `x100-app/tests/integrations.rs`, `homebox_and_github_connect_from_settings_and_a_project_is_linked`: a control
   moved between mouse down and up (line 75), the case its earlier fix reports at once. Once in a whole-workspace
   run on 2026-11-14, with a second agent's build running beside it; three passes alone after.
@@ -742,6 +795,16 @@ One line each, kept because each changed something.
   ML Tutor run where the chief wrote all the code and started nobody. Enforced by git, as ARCHITECTURE's
   "Delegation, the inbox and waiting" says: a chief's or lead's own changes stop its report and accepts and
   never reach main. The end-to-end brief gained a small API, and the dry run splits it between two workers.
+- **2026-11-14. The chief works through at least one lead.** The owner: "lets have the CEO always focus on
+  executive work and push him to delegate out to at least one lead - e.g. Tech (for a web app/tech project),
+  Marketing, Data (for a data analysis project), etc so that the CEO can focus on task curation and interfacing
+  with the user", and then: "one note about the chief - he can still answer questions himself and use a coding
+  agent when necessary to make decisions. but the distinction should be that he manages tasks but does not
+  execute on them. and things like "answering the users question" arent necessarily tasks if its a short answer
+  (dont pollute task space)". The chief no longer starts workers, which replaces the small project's chief
+  splitting work among workers above. Enforced by a refusal at `delegate`. Whether a short answer opens a task
+  is left to the nested-tasks work. This changed PRODUCT's rule 4 and its glossary, and ARCHITECTURE's
+  "Delegation, the inbox and waiting".
 - **2026-11-14. Evidence for finished work.** The owner: "when a new app has been built or a new feature shipped
   for existing app, a video/gif of the feature working (at least on a local environment) should be provided after
   the submission, this should be visible in Files". Built as ARCHITECTURE's Evidence section: the daemon records a

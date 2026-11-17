@@ -1,7 +1,7 @@
 //! Evidence on the fake harness, with a recorder that stands in for the browser. A worker builds a
 //! page and reports: refused, since the page has no recording. It records one and reports again.
-//! The recording is a file of the project linked to the worker's task, the chief reads it named in
-//! the report, and the chief's own report to the builder carries it too.
+//! The recording is a file of the project linked to the worker's task, its lead reads it named in
+//! the report, and the lead's report to the chief and the chief's to the builder carry it too.
 
 mod common;
 
@@ -51,6 +51,14 @@ price = { input = 1.0, output = 5.0 }
 [[turn]]
 when = { start_pack_contains = "ROLE: Chief\n", input_contains = "Build the todo page" }
 steps = [
+  { call = { form_team = { leads = [{ role = "Tech", charter = "Builds the app.", effort = { min = "low", max = "high" }, budget = 5000000 }] } }, save = "team" },
+  { call = { delegate = { to = { child = "{{team.Tech}}" }, task = { new = { title = "Todo feature", ask = "A page to add todos.", attachments = [] } }, effort = "low" } }, save = "job" },
+  { call = { wait = { on = { report = "{{job.task}}" }, task = "{{input:Current task}}", progress = { note = "With Tech.", done = 10 } } } },
+]
+
+[[turn]]
+when = { start_pack_contains = "ROLE: Tech\n", input_contains = "A task for you: Todo feature" }
+steps = [
   { call = { delegate = { to = { new_worker = { role = "Frontend", charter = "Builds pages." } }, task = { new = { title = "Todo page", ask = "One page to add todos.", attachments = [] } }, effort = "low" } }, save = "job" },
   { call = { wait = { on = { report = "{{job.task}}" }, task = "{{input:Current task}}", progress = { note = "Delegated.", done = 10 } } } },
 ]
@@ -64,7 +72,14 @@ steps = [
   { call = { report = { task = "{{input:Task}}", outcome = "completed", summary = "Built it, recorded." } } },
 ]
 
-# The chief accepts only a report that names its evidence.
+# Tech and the chief accept only a report that names its evidence.
+[[turn]]
+when = { start_pack_contains = "ROLE: Tech\n", input_contains = "Evidence: todo-page.gif" }
+steps = [
+  { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
+  { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "The todo feature is built." } } },
+]
+
 [[turn]]
 when = { start_pack_contains = "ROLE: Chief\n", input_contains = "Evidence: todo-page.gif" }
 steps = [
@@ -142,8 +157,15 @@ async fn a_page_is_reported_only_with_its_recording_which_is_a_file_of_its_task(
     assert_eq!(file.file.added_by, x100_core::party::Party::Agent(frontend));
     assert_eq!(w.store.files.read(&file.file.hash).unwrap(), GIF);
 
-    // Both reports carry it: the worker's to the chief, and the chief's to the builder.
-    for task in [page_task, brief] {
+    // Every report carries it: the worker's to Tech, Tech's to the chief, and the chief's to the
+    // builder.
+    let feature = s
+        .tasks()
+        .find(|t| t.task.title == "Todo feature")
+        .unwrap()
+        .task
+        .id;
+    for task in [page_task, feature, brief] {
         let shown = match &s.task(task).unwrap().state {
             TaskState::Done(_, r) => r.shown.clone(),
             other => panic!("{other:?}"),
@@ -197,6 +219,14 @@ price = { input = 1.0, output = 5.0 }
 [[turn]]
 when = { start_pack_contains = "ROLE: Chief\n", input_contains = "Record it" }
 steps = [
+  { call = { form_team = { leads = [{ role = "Tech", charter = "Builds the app.", effort = { min = "low", max = "high" }, budget = 5000000 }] } }, save = "team" },
+  { call = { delegate = { to = { child = "{{team.Tech}}" }, task = { new = { title = "The feature", ask = "One page.", attachments = [] } }, effort = "low" } }, save = "job" },
+  { call = { wait = { on = { report = "{{job.task}}" }, task = "{{input:Current task}}", progress = { note = "With Tech.", done = 10 } } } },
+]
+
+[[turn]]
+when = { start_pack_contains = "ROLE: Tech\n", input_contains = "A task for you: The feature" }
+steps = [
   { call = { delegate = { to = { new_worker = { role = "Frontend", charter = "Builds pages." } }, task = { new = { title = "The page", ask = "One page.", attachments = [] } }, effort = "low" } }, save = "job" },
   { call = { wait = { on = { report = "{{job.task}}" }, task = "{{input:Current task}}", progress = { note = "Delegated.", done = 10 } } } },
 ]
@@ -209,7 +239,14 @@ steps = [
   { call = { report = { task = "{{input:Task}}", outcome = "completed", summary = "Done.", no_evidence = "The recorder failed." } } },
 ]
 
-# The chief gives no reason of its own: its worker's holds for its report too.
+# Tech and the chief give no reason of their own: the worker's holds for their reports too.
+[[turn]]
+when = { start_pack_contains = "ROLE: Tech\n", input_contains = "No evidence" }
+steps = [
+  { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
+  { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "Done, unrecorded." } } },
+]
+
 [[turn]]
 when = { start_pack_contains = "ROLE: Chief\n", input_contains = "No evidence" }
 steps = [
@@ -251,7 +288,13 @@ steps = [{ text = "noted" }]
         .unwrap()
         .task
         .id;
-    for task in [page_task, brief] {
+    let feature = s
+        .tasks()
+        .find(|t| t.task.title == "The feature")
+        .unwrap()
+        .task
+        .id;
+    for task in [page_task, feature, brief] {
         match &s.task(task).unwrap().state {
             TaskState::Done(_, r) => assert_eq!(
                 r.shown,

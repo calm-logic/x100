@@ -1,7 +1,8 @@
-//! The chief and the leads hand all of the work out. One that writes files itself, or commits
-//! them with git, has its report and its accepts refused, its workers start without those files,
-//! and none of them reach main; once it undoes them as the refusal says, its workers' work goes
-//! up. In-process, on the fake harness and the fake clock.
+//! The chief and the leads hand all of the work out, the chief only to its leads. A chief that
+//! tries to start a worker is told to form a lead, and the work reaches main through it. One that
+//! writes files itself, or commits them with git, has its report and its accepts refused, its
+//! agents start without those files, and none of them reach main; once it undoes them as the
+//! refusal says, its workers' work goes up. In-process, on the fake harness and the fake clock.
 
 mod common;
 
@@ -24,13 +25,22 @@ efforts = ["low", "medium", "high", "max"]
 price = { input = 1.0, output = 5.0 }
 
 # The chief writes a file and commits it, as a model might, and reports: refused. It hands the
-# page to a worker and waits, its own commit still on its branch while the worker starts.
+# page to a Tech lead and waits, its own commit still on its branch while Tech and its worker
+# start.
 [[turn]]
 when = { input_contains = "Make the page" }
 steps = [
   { write = "own.txt", content = "the chief's own" },
   { run = "git add -A && git -c user.name=chief -c user.email=chief@x100 commit -qm 'my own'" },
   { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "Made it myself." } } },
+  { call = { form_team = { leads = [{ role = "Tech", charter = "Tech.", effort = { min = "low", max = "high" }, budget = 5000000 }] } }, save = "team" },
+  { call = { delegate = { to = { child = "{{team.Tech}}" }, task = { new = { title = "Build the page", ask = "One page.", attachments = [] } }, effort = "low" } }, save = "page" },
+  { call = { wait = { on = { report = "{{page.task}}" }, task = "{{input:Current task}}", progress = { note = "The page is with Tech.", done = 20 } } } },
+]
+
+[[turn]]
+when = { start_pack_contains = "ROLE: Tech\n", input_contains = "A task for you: Build the page" }
+steps = [
   { call = { delegate = { to = { new_worker = { role = "Page", charter = "Writes the page." } }, task = { new = { title = "Write the page", ask = "One page.", attachments = [] } }, effort = "low" } }, save = "page" },
   { call = { wait = { on = { report = "{{page.task}}" }, task = "{{input:Current task}}", progress = { note = "The page is delegated.", done = 20 } } } },
 ]
@@ -43,13 +53,74 @@ steps = [
   { call = { report = { task = "{{input:Task}}", outcome = "completed", summary = "Page written.", no_evidence = "This test has no browser." } } },
 ]
 
+[[turn]]
+when = { start_pack_contains = "ROLE: Tech\n", input_contains = "Page written." }
+steps = [
+  { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
+  { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "The page is built." } } },
+]
+
 # It undoes its own change as the refusal said, then accepts and reports.
 [[turn]]
-when = { input_contains = "Page written." }
+when = { input_contains = "The page is built." }
 steps = [
   { run = "git reset -q --hard refs/x100/settled/{{pack:Your id}} && git clean -qfd" },
   { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
   { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "The page is made." } } },
+]
+
+# The chief tries to start a worker itself and is refused. It forms a Tech lead and hands it the
+# list; Tech starts an API worker, then a UI worker against that API.
+[[turn]]
+when = { start_pack_contains = "ROLE: Chief\n", input_contains = "Make the list" }
+steps = [
+  { call = { delegate = { to = { new_worker = { role = "List", charter = "Writes the list." } }, task = { new = { title = "Write the list", ask = "One list.", attachments = [] } }, effort = "low" } } },
+  { call = { form_team = { leads = [{ role = "Tech", charter = "Builds the list.", effort = { min = "low", max = "high" }, budget = 5000000 }] } }, save = "team" },
+  { call = { delegate = { to = { child = "{{team.Tech}}" }, task = { new = { title = "Build the list", ask = "An API and a UI.", attachments = [] } }, effort = "low" } }, save = "list" },
+  { call = { wait = { on = { report = "{{list.task}}" }, task = "{{input:Current task}}", progress = { note = "The list is with Tech.", done = 20 } } } },
+]
+
+[[turn]]
+when = { start_pack_contains = "ROLE: Tech\n", input_contains = "A task for you: Build the list" }
+steps = [
+  { call = { delegate = { to = { new_worker = { role = "API", charter = "Writes the API." } }, task = { new = { title = "Write the list's API", ask = "api.js.", attachments = [] } }, effort = "low" } }, save = "api" },
+  { call = { wait = { on = { report = "{{api.task}}" }, task = "{{input:Current task}}", progress = { note = "The API is with its worker.", done = 20 } } } },
+]
+
+[[turn]]
+when = { start_pack_contains = "ROLE: API\n" }
+steps = [
+  { write = "api.js", content = "export const items = [];" },
+  { call = { report = { task = "{{input:Task}}", outcome = "completed", summary = "The list's API is written." } } },
+]
+
+[[turn]]
+when = { start_pack_contains = "ROLE: Tech\n", input_contains = "The list's API is written." }
+steps = [
+  { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
+  { call = { delegate = { to = { new_worker = { role = "UI", charter = "Writes the UI." } }, task = { new = { title = "Write the list's UI", ask = "ui.js against api.js.", attachments = [] } }, effort = "low" } }, save = "ui" },
+  { call = { wait = { on = { report = "{{ui.task}}" }, task = "{{input:Current task}}", progress = { note = "The API is in; the UI is with its worker.", done = 50 } } } },
+]
+
+[[turn]]
+when = { start_pack_contains = "ROLE: UI\n" }
+steps = [
+  { write = "ui.js", content = "import { items } from './api.js';" },
+  { call = { report = { task = "{{input:Task}}", outcome = "completed", summary = "The list's UI is written." } } },
+]
+
+[[turn]]
+when = { start_pack_contains = "ROLE: Tech\n", input_contains = "The list's UI is written." }
+steps = [
+  { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
+  { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "The list is built." } } },
+]
+
+[[turn]]
+when = { start_pack_contains = "ROLE: Chief\n", input_contains = "The list is built." }
+steps = [
+  { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
+  { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "The list is in." } } },
 ]
 
 # The lead writes a file of its own, then starts a worker.
@@ -100,7 +171,9 @@ fn is_call(request: &Request, tool: &str) -> bool {
     match request {
         Request::Tool { call, .. } => matches!(
             (tool, call),
-            ("report", ToolCall::Report { .. }) | ("review", ToolCall::Review { .. })
+            ("report", ToolCall::Report { .. })
+                | ("review", ToolCall::Review { .. })
+                | ("delegate", ToolCall::Delegate { .. })
         ),
         _ => false,
     }
@@ -212,5 +285,43 @@ async fn a_lead_that_writes_files_itself_cannot_accept_or_report_until_it_undoes
         written_by_itself(&w.project_dir(), &s, tech),
         Vec::<String>::new()
     );
+    w.finish().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_chief_that_starts_a_worker_itself_is_told_to_form_a_lead_and_the_work_goes_through_it() {
+    let w = World::new(Setup::new(SCRIPT)).await;
+    let task = w.send("Make the list").await;
+    first_ruling(&w, None, "delegate").await;
+    let chief = w.state().project().unwrap().ceo;
+    let refused = refusals(&w, chief, "delegate")[0]
+        .clone()
+        .expect("the chief's own worker is refused");
+    assert!(
+        refused.contains("you hand work only to your leads"),
+        "{refused}"
+    );
+    assert!(refused.contains("form one with `form_team`"), "{refused}");
+    w.settle().await;
+    let s = w.state();
+
+    let delegates = refusals(&w, chief, "delegate");
+    assert_eq!(delegates.len(), 2, "{delegates:?}");
+    assert_eq!(delegates[1], None, "the task for the lead goes through");
+    assert!(
+        s.agents().all(|a| a.role != "List"),
+        "no worker was started"
+    );
+
+    // The chief over Tech, and Tech over both workers.
+    let team = &s.project().unwrap().team;
+    let tech = agent(&s, "Tech");
+    assert_eq!(s.children(chief), vec![tech]);
+    for role in ["API", "UI"] {
+        assert_eq!(team.parent(agent(&s, role)), Some(tech), "{role}");
+    }
+    assert!(matches!(s.task(task).unwrap().state, TaskState::Done(..)));
+    assert!(read(&w.project_dir().join("api.js")).is_some());
+    assert!(read(&w.project_dir().join("ui.js")).is_some());
     w.finish().await;
 }

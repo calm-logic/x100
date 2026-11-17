@@ -1,4 +1,4 @@
-//! The CEO's `form_team`, `set_effort` and `set_budget`, and the tools that write the project's
+//! The chief's `form_team`, `set_effort` and `set_budget`, and the tools that write the project's
 //! records: `write_spec`, `add_file` and `set_preview`.
 
 use std::collections::BTreeSet;
@@ -46,8 +46,9 @@ pub(super) fn form(at: &At, leads: &[LeadSpec]) -> Result<Plan, Refusal> {
     }
     if leads.is_empty() {
         return Err(
-            "a team needs at least one lead; for a small project, start workers with `delegate` \
-             instead"
+            "a team needs at least one lead, since the chief hands work only to leads. One is \
+             enough for a small project: name it for the area of the work, such as Tech for a \
+             web app or another technical project, Marketing, or Data for a data analysis"
                 .into(),
         );
     }

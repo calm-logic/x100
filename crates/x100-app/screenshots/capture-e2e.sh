@@ -5,7 +5,7 @@
 #
 # Part one says "hi" to a new project, then sends the todo brief that tests/real_e2e.rs sends, a
 # todo app with a small API, and waits for index.html and server.js on main, written by the
-# workers the chief hands them to. Part two connects Homebox ("Use local") and GitHub (the local gh)
+# workers of the lead the chief hands the brief to. Part two connects Homebox ("Use local") and GitHub (the local gh)
 # in Settings, asks the chief for a small change and its deploy, approves the held deploy, and
 # waits until the project's Homebox address serves the change.
 #
@@ -14,8 +14,8 @@
 # logged in as, and deploys it publicly on Homebox. Run it only when asked to. It ends by printing
 # what it created, kept in WORK_DIR/created.txt for cleanup-e2e.sh.
 #
-# --dry-run plays the same script at no cost and touching nothing real: the chief and its workers
-# are the fake harness playing e2e-dry-run.toml, Homebox is the tests' stand-in (x100d's example
+# --dry-run plays the same script at no cost and touching nothing real: the chief, its lead and
+# their workers are the fake harness playing e2e-dry-run.toml, Homebox is the tests' stand-in (x100d's example
 # homebox_standin), and docker, gh and GitHub are its stand-ins.
 #
 # Builds nothing. First run:
@@ -24,8 +24,9 @@
 #
 # Usage: capture-e2e.sh [--dry-run] WORK_DIR [OUT_DIR] [DISPLAY]
 #   WORK_DIR  keeps the project's code (under WORK_DIR/projects), the daemon's and the app's
-#             output, the videos e2e.mp4 and e2e-fast.mp4, and created.txt. They can hold the
-#             builder's account id, so it belongs outside the repository.
+#             output, the project's log as log.txt, the videos e2e.mp4 and e2e-fast.mp4, and
+#             created.txt. They can hold the builder's account id, so it belongs outside the
+#             repository.
 #   OUT_DIR   where the screenshots go (default: ./e2e beside this script). Check each, and the
 #             videos, for an account id, an email or a home path before keeping them anywhere:
 #             the program's terminal shows its working directory, which is under WORK_DIR, and
@@ -195,7 +196,7 @@ sleep 6
 shot terminal
 
 # The final report: the workers' index.html and server.js reach main when the chief reports the
-# brief.
+# brief, after their lead's report.
 until_true "index.html and server.js on main" 2400 \
   'git -C "$project" cat-file -e main:index.html 2>/dev/null && git -C "$project" cat-file -e main:server.js 2>/dev/null'
 sleep 20
@@ -212,6 +213,9 @@ drive click 901 21 sleep 2
 shot log
 drive click 635 21 sleep 2
 shot team-after
+# The chief's one lead, Tech, opened: the two workers it started are under it.
+drive click 998 620 sleep 2
+shot team-lead
 
 # Part two.
 #
@@ -236,8 +240,8 @@ sleep 3
 to_end
 shot integrations-connected
 
-# The follow-up, in the chat's box. The chief has a worker make the change, accepts it, reports it
-# so it is on main, and asks for the deploy, which is held for the builder: High risk only is a new project's default.
+# The follow-up, in the chat's box. The chief hands the change to its lead, whose worker makes it,
+# accepts it, reports it so it is on main, and asks for the deploy, which is held for the builder: High risk only is a new project's default.
 before=$(ceo_lines)
 drive click 380 815 sleep 0.5 type "$followup" sleep 0.5 key Return
 until_true "the chief to ask for the deploy" 1800 'x100 actions | grep -qi deploy'
@@ -273,6 +277,7 @@ shot log-deployed
 
 # What the run made outside this machine, for cleanup-e2e.sh.
 logged=$(x100 log --all)
+printf '%s\n' "$logged" >"$work/log.txt"
 repository=$(grep -o 'Published the project to the GitHub repository [^[:space:]]*' <<<"$logged" | tail -1 | awk '{print $NF}')
 homebox_project=$(grep -o 'Linked the project to the Homebox project [^[:space:]]*' <<<"$logged" | tail -1 | awk '{print $NF}')
 {

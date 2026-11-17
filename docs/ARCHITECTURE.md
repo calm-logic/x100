@@ -494,10 +494,27 @@ to its own workers, starting a new one when needed. A report goes back to whoeve
 `PRODUCT.md`). Leads ask each other for help by message, not by delegation (rule 9).
 
 **decided (owner, 2026-11-14)** The chief and the leads always delegate the work. They plan, route, delegate
-and verify, and workers do the work. For a small project the chief splits the work among workers it starts
-itself, for example one for the interface and one for the API. For a large one it forms a team of leads, such
-as a CTO and a CMO, and they start workers of their own. The owner's word for these workers is "builders";
-x100 keeps "builder" for the person, so the documents and prompts say "workers".
+and verify, and workers do the work. The owner's word for these workers is "builders"; x100 keeps "builder"
+for the person, so the documents and prompts say "workers".
+
+**decided (owner, 2026-11-14)** The chief works through at least one lead and starts no workers itself. In
+the owner's words: "lets have the CEO always focus on executive work and push him to delegate out to at least
+one lead - e.g. Tech (for a web app/tech project), Marketing, Data (for a data analysis project), etc so that
+the CEO can focus on task curation and interfacing with the user". So the chief curates the tasks and talks to
+the builder, the leads run the work, and workers do it. Before it hands out any work, the chief forms a lead
+named for the work's area with `form_team`: one is enough for a small project. More leads come as the project
+grows, through a team change the builder approves. The chief still answers the builder's questions itself,
+and it may read the code, run it and use its own harness to look into something it has to decide; in the
+owner's words, "he manages tasks but does not execute on them". The chief's own changes reach nothing, by the
+rule below.
+
+The daemon enforces it, and the prompts explain it. The chief's `delegate` to anyone but one of its leads is
+refused, whether to a new worker or to a worker already on the team, and the refusal says to form a lead for
+the area with `form_team`, or names the leads it has and says to ask the builder for another with
+`propose_change`. A scheduled job delegates only to the scheduler's own agents, and the chief's are leads. A
+team change that folds a lead's workers into the chief, rather than into another lead, is refused, so no
+worker ever sits under the chief. The chief can still `message` a worker, as any agent can, but a message
+hands over no task.
 
 **decided (owner, 2026-11-14)** Git enforces it, and the prompts only explain it. The reason is what x100 can
 restrict for each harness. A terminal harness brings its own tools: Claude Code and Codex both write files
@@ -522,8 +539,9 @@ So nothing a chief or a lead writes itself reaches the project, and it can still
 it checks. The rule holds against an agent that writes files or commits them, not one that sets out to
 defeat it. The directory of the agents' branches is writable from every sandbox, so a chief could put a
 commit of its own on a worker's branch and then accept that worker's report. With `run_without_sandbox` on
-it could also move its own settled ref. What git does not enforce at all is that the chief splits the work
-well: whether it starts one worker or several, and leads or none, is up to its model, guided by its prompt.
+it could also move its own settled ref. What git does not enforce at all is that the work is split well:
+how many leads the chief forms and how many workers a lead starts is up to their models, guided by their
+prompts.
 The chief's and leads' guides, the descriptions of `delegate`, `review` and `report`, and the start pack's line
 on the working directory say the same, so a model seldom meets a refusal.
 
@@ -718,7 +736,7 @@ is linked to its task by construction.
 - **Who records.** The worker that did the work, since only workers change the project's files (see
   [Delegation, the inbox and waiting](#delegation-the-inbox-and-waiting)). A chief or a lead checks the
   recordings when it reviews, and may record the work it has accepted from several workers together, but its
-  own report is covered by its workers' recordings.
+  own report is covered by the recordings of the agents under it: a chief's by its leads' workers'.
 - **Target.** Either an address the project exposed with `start_process` and a port, or a page under it, or a
   file in the agent's own worktree, which the recorder serves read-only on a loopback port of its own for that
   recording only. It refuses `..` and links that lead out of the worktree. Any other address is refused. An
@@ -741,8 +759,9 @@ is linked to its task by construction.
   work adds or changes against its delegator's branch: a worker's worktree, or a chief's or lead's settled work.
   If any is a page (HTML, CSS and its preprocessors, JSX, TSX, Vue, Svelte, Astro), the report needs a recording
   made since the task opened, by the reporter or an agent under it. Without one it is refused, saying what to do,
-  unless the agent gives `no_evidence` with a reason. A reason given by an agent under the reporter holds for the
-  reporter too, so a chief whose UI worker could not record passes that worker's reason on to the builder. A
+  unless the agent gives `no_evidence` with a reason. A reason in the report of an agent the reporter handed work
+  to holds for the reporter too, so when a lead's UI worker could not record, the lead and then the chief pass its
+  reason on to the builder, once each, since each reads only the reports on the tasks it handed out. A
   chief's or lead's own changes are refused first, as that section says. The report records what was found:
   `Shown::Recorded` with the files, `Shown::Missing` with the pages and the reason, or `Shown::Nothing`. A plain
   script is not a page, since a server's code is a script too, so a feature that changes only a page's script is
