@@ -87,6 +87,8 @@ const LAST_TURN_CHECK: Duration = Duration::from_millis(100);
 /// The turn in progress.
 struct Turn {
     given: Vec<InboxItemId>,
+    /// [`turns::waits_opened`] as it began.
+    waits_before: usize,
 }
 
 /// A tool call the driver began in its turn and has not had the result of.
@@ -446,12 +448,16 @@ impl Actor_ {
         items: Vec<InboxItemId>,
         ready: Ready,
     ) -> Result<(), String> {
-        let (agent, given, notes) = (self.agent, items.clone(), ready.notes);
-        let text = self
-            .read(move |s| pack::turn_input(s, agent, &given, &notes))
+        let (agent, driver, given, notes) = (self.agent, self.driver, items.clone(), ready.notes);
+        let (text, waits_before) = self
+            .read(move |s| {
+                let text = pack::turn_input(s, agent, &given, &notes);
+                (text, turns::waits_opened(s, driver))
+            })
             .await;
         self.turn = Some(Turn {
             given: items.clone(),
+            waits_before,
         });
         self.transcript(Item::TurnStarted).await;
         let (ctx, driver, refreshed) = (Arc::clone(&self.ctx), self.driver, ready.events);
@@ -601,6 +607,7 @@ impl Actor_ {
             record: self.record.clone(),
             carried: self.carried.clone(),
             given: turn.given,
+            waits_before: turn.waits_before,
             checkpoint: None,
             limit: (self.shared.settings)().turns_without_progress,
             scratch: self.scratch,

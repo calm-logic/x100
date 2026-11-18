@@ -10,15 +10,16 @@ for the session that orchestrates it. The full running log, run by run, is in `g
 - **Proven on real models:** the end-to-end run passed on 2026-11-13, on Codex. A builder's brief became a todo
   app on the project's main branch, and a follow-up edit was deployed through Homebox. The chief worked alone, so no
   team has run on a real model. See [The owner's goal](#the-owners-goal-of-2026-11-12-met).
-- **Latest whole-workspace runs recorded:** after R3, the orchestrator's run on 2026-11-18 with browser, sandbox and
-  session-bus tests forced on: 1055 passed, 0 failed, 15 ignored (the real-provider and real-login tests), clippy and
-  fmt clean. Earlier runs are in each milestone's entry below.
+- **Latest whole-workspace runs recorded:** after the fix to how a turn that waited is judged, the orchestrator's run
+  on 2026-11-18 with browser, sandbox and session-bus tests forced on: 1056 passed, 0 failed, 15 ignored (the
+  real-provider and real-login tests), clippy and fmt clean. Earlier runs are in each milestone's entry below.
 - **In progress:** the roadmap to the mission in `docs/V1_PLAN.md`, by the owner's decision of 2026-11-17, run as a
   loop of Opus builders and Sonnet verifiers. R0, R9, R1, R6a, R2, R5, R8, R6b and R3 are landed. R4, R7 and R10 to
   R14 are not started.
 - **Next:** R7 (review before merge) and R4 (the benchmark runner) side by side; then R12 (x100 builds x100), which
-  needs R7. Two daemon tests that failed without cause are traced, and their fix is next onto `main`; four
-  more are to be traced (see [Known flaky tests](#known-flaky-tests-not-traced)).
+  needs R7. Two daemon tests that failed without cause are traced and fixed (see
+  [Resolved incidents](#resolved-incidents)); the four that fail most often after them are being traced (see
+  [Known flaky tests](#known-flaky-tests-not-traced)).
 - **Waiting on the owner:** two decisions on the Preview tab's page inside the panel, whether to keep the rule for a
   builder's message the chief leaves unanswered, six defaults of how reflection starts and what it may spend, which
   models a new project allows its chief, since by default the rating can only choose among the cheapest, R8's choices
@@ -2004,17 +2005,6 @@ Each failed under heavy load and passed alone.
   with the rebasing subagent editing sources beside it; three passes of three alone after. By reading and not
   traced: the test reads the client's copy of the project it just created without waiting for that copy to hold
   it.
-- `x100d/tests/sandbox.rs`, `every_driver_runs_contained_in_its_agents_sandbox`: after the builder's "SHIP", the
-  builder's task never becomes done and the 30-second wait at line 355 runs out. Seen before only under heavy load. On
-  2026-11-18, with R6b staged, it failed 2 of the orchestrator's 5 whole-workspace runs; alone, one run at a time on a
-  quiet machine, 5 of 15 on the tree of `139a564` (`main` as R8 left it) and 1 of 15 with R6b. The test prints nothing
-  of the project when it times out. Being traced by a subagent as this is written.
-- `x100d/tests/signals.rs`, `a_flat_climb_with_a_work_sent_back_reflects_on_its_stall_by_itself`: "the climb stops at
-  round 4" after its 120-second wait. Once in the orchestrator's first whole-workspace run with R6b staged on
-  2026-11-18 and once in 3 runs alone after; none in 40 runs four at a time. By the failing run's dump: the lead
-  accepted its worker's second report and reported its own task, then new drivers of the lead were started three times
-  and each played the script's "send back once" rule again on the task already done, while the chief sat idle with the
-  lead's report unreviewed. Why the lead was woken again is not traced. Being traced by a subagent as this is written.
 - `x100-preview/tests/helper.rs`, `the_helper_hears_commands_answers_and_stops_when_dropped`: "the helper starts: Os {
   code: 26, kind: ExecutableFileBusy, message: \"Text file busy\" }" at line 71. Once in the orchestrator's second
   whole-workspace run with R3 staged on 2026-11-18, with nothing else running; 6 of 6 alone after. The test writes a
@@ -2032,6 +2022,32 @@ One line each, kept because each changed something.
   for calls in flight. 7 of 129 failures before, 0 of 120 after.
 - **Sandbox test flake:** the test stopped the driver mid-turn, so the next driver never fetched. It now waits for
   a warm driver. The product was right. 8 of 33 before, 0 of 50 after.
+- **A turn that waited was counted as one without progress** (traced 2026-11-18, branch `flake-trace`): the end
+  of a turn judged "waited on" by the waits still open, so when what an agent waited for came before its turn
+  ended, the turn counted as one without progress. At the daemon's limit of 3 that is a needless nudge; at the
+  limit of 1 every x100d test sets, the task is reported failed. `signals.rs`
+  `a_flat_climb_with_a_work_sent_back_reflects_on_its_stall_by_itself` failed so when the sent-back worker, warm,
+  reported before Tech's turn ended: Tech's "Raise the score" failed, its next drivers replayed the worker's report
+  with no current task, and the chief had nothing to do with a failed report. In the code since M6a. A sleep after
+  Tech's wait failed it 3 of 3 before and passed 3 of 3 after. The driver now counts the waits its calls opened at
+  both ends of a turn; `x100-orch/tests/waits.rs` holds the case on the fake clock. 0 of 60 alone and 0 of 40
+  four at a time after.
+- **Sandbox test flake, again** (traced 2026-11-18): `every_driver_runs_contained_in_its_agents_sandbox` timed
+  out on "the task is done". Its probe turn matched any input with "ESCAPE", and the task `set_up_project` opens
+  is titled after that first message, so every chief driver given that task alone failed on `{{input:Home}}`. The
+  test passed only when the third driver's first turn also held Ops's report, a race between agents nothing
+  promises. A sleep before Ops's report failed it 3 of 3. The probe now matches only the message, and the test
+  prints the project on a timeout. 3 of 30 alone and 4 of 40 four at a time before; 0 of 60 and 0 of 40 after.
+- **Both, by the orchestrator's run on `main`, 2026-11-18.** The orchestrator had seen the sandbox test fail 6 of 30
+  runs alone before the fix (5 of 15 on `main` as R8 left it, 1 of 15 with R6b), and the climb test fail twice. With
+  the fix staged: the new test in `x100-orch/tests/waits.rs` passed, and failed with the count of waits ignored in
+  `turns.rs` ("a turn that waited is not one without progress"), restored after; the sandbox test passed 20 of 20
+  alone; and the whole workspace, browser, sandbox and session-bus tests forced on, with R7's builder working beside
+  it, was clean at the first run: fmt, build and clippy exit 0; 1056 passed, 0 failed, 15 ignored. What the tracing
+  subagent left: when what an agent waits for has already happened, its `wait` call is refused, and a turn whose only
+  wait was refused still counts as one without progress, since the agent was told and ended its turn anyway. Other
+  scripted tests wait on something that can arrive within the same turn (`x100d/tests/waiting.rs`, `control.rs`,
+  `x100-tui/tests/needs.rs`, `x100-app/tests/lab.rs`) and now pass for the right reason. Not verified on macOS.
 - **Root-owned leftovers:** Docker made missing mount points under the sandbox's `/tmp` as root, so `cargo clean`
   failed. The container backend now makes them as the builder first.
 - **Task order:** tasks opened at the same moment were ordered unstably. Both clients, the start pack and

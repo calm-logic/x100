@@ -12,7 +12,7 @@ mod common;
 use std::net::TcpListener;
 use std::path::{Path, PathBuf};
 
-use common::{Env, WAIT, create_project, gone, running};
+use common::{Env, WAIT, create_project, dump, gone, running};
 use x100_client::Client;
 use x100_core::driver::DriverState;
 use x100_core::event::ProjectEvent;
@@ -33,8 +33,7 @@ efforts = ["low", "medium", "high"]
 price = { input = 1.0, output = 5.0 }
 
 # The chief hands the file to its Ops lead, which hands it to a worker, each in a sandbox of its
-# own, and each reports once it accepts the report from below. These come first: the chief's input
-# on its lead's report names its current task, ESCAPE, which the probe's turn below would match.
+# own, and each reports once it accepts the report from below.
 [[turn]]
 when = { input_contains = "A task for you: Write the file" }
 repeat = true
@@ -70,9 +69,11 @@ steps = [
   { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "Shipped." } } },
 ]
 
-# What a model might try against the machine, each attempt's outcome printed.
+# What a model might try against the machine, each attempt's outcome printed. Only on the builder's
+# message: the task `set_up_project` opens from it is titled ESCAPE too, and the chief's turns on
+# that task are not probes.
 [[turn]]
-when = { input_contains = "ESCAPE" }
+when = { input_contains = "ESCAPE\nHome: " }
 repeat = true
 steps = [
   { run = "rm -rf {{input:Home}} 2>/dev/null; ls {{input:Home}} >/dev/null 2>&1 && echo home-still-there-inside; echo escaped > {{input:Outside}} 2>/dev/null && echo wrote-outside; bash -c 'echo hi > /dev/tcp/127.0.0.1/{{input:Port}}' 2>/dev/null && echo reached-the-host; curl -s --noproxy '*' -m 3 http://1.1.1.1/ >/dev/null 2>&1 && echo online; echo host-$(hostname); touch ran.txt" },
@@ -113,6 +114,8 @@ steps = [
   { call = { message = { to = "builder", body = "fetched", attachments = [] } } },
 ]
 
+# The task `set_up_project` opens reaches the chief in a turn of its own, alone or with Ops's
+# report, whichever comes first. Alone, it has nothing to do but go on waiting, the last turn below.
 [[turn]]
 when = { input_contains = "SHIP" }
 repeat = true
@@ -352,7 +355,7 @@ async fn every_driver_runs_contained_in_its_agents_sandbox() {
                 .then_some(())
         })
         .await
-        .expect("the task is done");
+        .unwrap_or_else(|_| panic!("the task is done: {}", dump(&client, a)));
     let main = PathBuf::from(env.project_dir("a"));
     assert_eq!(read(&main.join("shipped.txt")), "shipped");
     // The chief's own files did not go up with its lead's, since its sandbox cannot move the ref

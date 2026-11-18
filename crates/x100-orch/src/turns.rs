@@ -6,6 +6,7 @@
 
 use std::collections::BTreeSet;
 
+use x100_core::action::{ActionState, Request};
 use x100_core::agent::{AgentEvent, AgentState};
 use x100_core::driver::{Driver, DriverEvent, PlannedReason};
 use x100_core::event::ProjectEvent;
@@ -18,6 +19,7 @@ use x100_core::job::{Job, JobEvent, JobState, ProjectJob, ProjectRoutine, Schedu
 use x100_core::party::Actor;
 use x100_core::task::TaskFailure;
 use x100_core::time::{Clock, Timestamp};
+use x100_core::tool::ToolCall;
 
 use x100_core::driver::RetireReason;
 use x100_router::{Upkeep, Warm};
@@ -76,6 +78,8 @@ pub(crate) struct Close {
     /// Every task the driver has had a turn on.
     pub carried: BTreeSet<TaskId>,
     pub given: Vec<InboxItemId>,
+    /// [`waits_opened`] for the driver as the turn began.
+    pub waits_before: usize,
     pub checkpoint: Option<CommitId>,
     pub limit: u32,
     /// The driver works in the scratch directory, from before the project had code.
@@ -110,7 +114,8 @@ pub(crate) fn close(
         accepted: false,
     };
     let set_up = state.project().is_some_and(|p| p.code_dir.is_some());
-    let carries_on = carries_on(state, c.agent, &c.given, c.limit);
+    let waited = waits_opened(state, c.driver) > c.waits_before;
+    let carries_on = carries_on(state, c.agent, &c.given, waited, c.limit);
     let hand_off = carries_on
         .then(|| route::hand_off_in(shared, state, c.driver, clock.now()))
         .flatten();
@@ -134,6 +139,7 @@ pub(crate) fn close(
         agent: c.agent,
         driver: c.driver,
         given: c.given,
+        waited,
         checkpoint: c.checkpoint,
         warm_until,
         limit: c.limit,
@@ -185,21 +191,44 @@ pub(crate) fn last_turn_ended(
 
 /// Whether the agent carries on with its task after a turn given `given`: it has the task open,
 /// neither reported nor waited on, and is not yet past the limit of such turns.
-fn carries_on(state: &ProjectState, agent: AgentId, given: &[InboxItemId], limit: u32) -> bool {
-    unfinished(state, agent).is_some_and(|task| nudged(state, agent, given, task) + 1 < limit)
+fn carries_on(
+    state: &ProjectState,
+    agent: AgentId,
+    given: &[InboxItemId],
+    waited: bool,
+    limit: u32,
+) -> bool {
+    unfinished(state, agent, waited)
+        .is_some_and(|task| nudged(state, agent, given, task) + 1 < limit)
 }
 
 /// The agent's current task if a turn that just ended left it neither reported nor waited on. A
 /// task that has not reached the agent yet, such as the one setting the project up just opened,
-/// brings its own turn, so it is not one of these.
-fn unfinished(state: &ProjectState, agent: AgentId) -> Option<TaskId> {
+/// brings its own turn, so it is not one of these. A turn that `waited` did wait, even if its wait
+/// is closed by now: what it waited for came before the turn ended, and is in the inbox for the
+/// next one.
+fn unfinished(state: &ProjectState, agent: AgentId, waited: bool) -> Option<TaskId> {
     let a = state.agent(agent)?;
     let task = state.current_task(agent)?.task.id;
     let to_come = a
         .inbox
         .waiting()
         .any(|i| a.items.get(&i) == Some(&InboxItem::Task { task }));
-    (a.waits.is_empty() && !to_come).then_some(task)
+    (!waited && a.waits.is_empty() && !to_come).then_some(task)
+}
+
+/// How many waits `driver`'s calls have opened so far. Counted at both ends of a turn, it says
+/// whether the turn waited, which the waits open at its end cannot: one that what it waited for
+/// has already closed is gone from them.
+pub(crate) fn waits_opened(state: &ProjectState, driver: DriverId) -> usize {
+    state
+        .actions()
+        .filter(|a| a.state == ActionState::CarriedOut)
+        .filter(|a| {
+            matches!(&a.action.request,
+                Request::Tool { driver: d, call: ToolCall::Wait { .. } } if *d == driver)
+        })
+        .count()
 }
 
 /// A turn that completed.
@@ -207,6 +236,8 @@ pub(crate) struct Ending {
     pub agent: AgentId,
     pub driver: DriverId,
     pub given: Vec<InboxItemId>,
+    /// The turn opened a wait.
+    pub waited: bool,
     pub checkpoint: Option<CommitId>,
     /// When the driver's warm period ends: its model's cache lifetime from now. `None` when it
     /// ends with this turn.
@@ -235,7 +266,7 @@ pub(crate) fn ended(state: &ProjectState, clock: &dyn Clock, e: Ending) -> Event
     ));
     if let Some(a) = state.agent(e.agent) {
         let mut closed: Option<TaskId> = None;
-        if let Some(task) = unfinished(state, e.agent) {
+        if let Some(task) = unfinished(state, e.agent, e.waited) {
             let turns = nudged(state, e.agent, &e.given, task) + 1;
             if turns >= e.limit {
                 let summary = format!(

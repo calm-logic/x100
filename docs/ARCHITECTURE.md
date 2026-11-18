@@ -836,7 +836,8 @@ period, the driver retires, and when the agent wakes it gets a new driver from i
 
 **proposed** An agent never sits on a task with nothing to wait for. A turn that ends with the task neither
 reported nor waited on is followed by another, which asks the agent to carry on, wait or report. After a set
-number of such turns in a row, the task is reported failed.
+number of such turns in a row, the task is reported failed. A turn that opened a wait has waited, even if what
+it waited for came before the turn ended and closed the wait (2026-11-18).
 
 **proposed** Agents act on the organisation through tools the daemon serves to each driver over MCP. Each tool
 acts on one of the [API resources](#api-resources):

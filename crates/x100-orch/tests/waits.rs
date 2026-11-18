@@ -1,5 +1,5 @@
-//! Waiting, on the fake clock: a wait past its deadline, a long wait across a stopped driver, and
-//! an item whose turn never completed.
+//! Waiting, on the fake clock: a wait past its deadline, a long wait across a stopped driver, a wait
+//! that ends before the turn that opened it, and an item whose turn never completed.
 
 mod common;
 
@@ -288,5 +288,71 @@ steps = [
     let s = w.state();
     assert!(matches!(s.task(brief).unwrap().state, TaskState::Done(..)));
     assert!(s.agent(w.ceo).unwrap().waits.is_empty());
+    w.finish().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_turn_whose_wait_ends_before_the_turn_does_has_still_waited() {
+    // The turn waits, then holds on until the test lets it end, after what it waited for came.
+    let gate = tempfile::tempdir().unwrap();
+    let go = gate.path().join("go");
+    let script = script(
+        &r#"
+[[turn]]
+when = { start_pack_contains = "ROLE: Chief\n", input_contains = "Quick check" }
+steps = [
+  { call = { schedule = { when = { once = { at = 1794391200000 } }, does = { wake = { agent = "{{pack:Your id}}", note = "The check is due." } } } }, save = "check" },
+  { call = { wait = { on = { job = "{{check.job}}" }, task = "{{input:Current task}}", progress = { note = "Waiting on the check.", done = 10 } } } },
+  { run = "until [ -e 'GATE' ]; do sleep 0.02; done" },
+]
+
+[[turn]]
+when = { input_contains = "The check is due." }
+steps = [
+  { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "Checked." } } },
+]
+"#
+        .replace("GATE", &go.to_string_lossy()),
+    );
+    let w = World::new(Setup::new(&script)).await;
+    let brief = w.send("Quick check").await;
+    let ceo = w.ceo;
+    w.until("the chief waits", |s| {
+        !s.agent(ceo).unwrap().waits.is_empty()
+    })
+    .await;
+    w.clock_to(START + HOUR).await;
+    w.until("its wait is over", |s| {
+        s.agent(ceo).unwrap().waits.is_empty()
+    })
+    .await;
+    assert_eq!(
+        w.state()
+            .driver(w.state().agent(ceo).unwrap().drivers[0])
+            .unwrap()
+            .state,
+        DriverState::Running,
+        "the turn that waited is still going"
+    );
+    std::fs::write(&go, "").unwrap();
+    w.settle().await;
+
+    let nudged = w.log().iter().any(|e| {
+        matches!(
+            &e.event,
+            ProjectEvent::Agent {
+                event: AgentEvent::Delivered {
+                    what: InboxItem::Nudge { .. },
+                    ..
+                },
+                ..
+            }
+        )
+    });
+    assert!(!nudged, "a turn that waited is not one without progress");
+    assert!(matches!(
+        w.state().task(brief).unwrap().state,
+        TaskState::Done(..)
+    ));
     w.finish().await;
 }

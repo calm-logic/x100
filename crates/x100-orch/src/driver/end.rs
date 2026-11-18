@@ -146,7 +146,11 @@ impl Actor_ {
             .read(move |s| s.current_task(agent).map(|t| t.task.id))
             .await;
         self.handing_off = Some((reason, self.ctx.clock.now()));
-        self.turn = Some(Turn { given: Vec::new() });
+        // Its end is not judged for progress, so what it waited on is not counted.
+        self.turn = Some(Turn {
+            given: Vec::new(),
+            waits_before: 0,
+        });
         self.transcript(Item::TurnStarted).await;
         let _ = control.turn(pack::last_turn(reason, task)).await;
     }
