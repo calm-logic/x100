@@ -9,6 +9,18 @@
 //! - No decision model, a failed call and a call slower than the daemon waits each give the mid
 //!   tier at the chief's range, and the chief's first turn starts.
 //! - A range the builder set before the first message stays; the rating's tier still holds.
+//!
+//! Where the rating meets R8's list, pause and stop:
+//!
+//! - A chief rated hard whose only top-tier harness is blocked waits for it, as for a cool-off,
+//!   and does not drop to the mid tier the builder also allows. The harness is listed, the wait
+//!   is the harness's, and the Log and the chat say why. Mended, the chief starts on the top tier.
+//! - A rated effort no allowed model of the tier offers lists the chief as stuck until the
+//!   builder widens its range.
+//! - A first message written in a pause is rated only on the resume, once. A pause, a stop of
+//!   the chief or Stop everything that lands while the rating is asked keeps the rating, asks it
+//!   once, and holds the chief's turn until the resume or the start again; one just after it ends
+//!   the chief's driver, and its next driver is on the rated tier and effort.
 
 mod common;
 mod standin;
@@ -20,18 +32,26 @@ use std::time::{Duration, Instant};
 use common::{DaemonProc, Env, WAIT, ceo_driver, create_project};
 use standin::{INPUT_TOKENS, Says, StandIn};
 use x100_client::Client;
+use x100_client::waiting::{Across, Item};
 use x100_client::wording::{Names, line};
+use x100_core::agent::{AgentEvent, AgentState, Waiting};
+use x100_core::control::StopTarget;
 use x100_core::decision::DecisionProvider;
+use x100_core::driver::{DriverWait, Incompatible};
 use x100_core::effort::{Effort, EffortRange};
 use x100_core::event::{Envelope, ProjectEvent};
-use x100_core::fold::ProjectState;
-use x100_core::harness::{HarnessKind, HarnessModel, OneOffPurpose, Tier};
-use x100_core::id::{HarnessId, ProjectId};
+use x100_core::fold::{Key, ProjectState, Stuck, WaitingKind};
+use x100_core::harness::{Blocked, HarnessKind, HarnessModel, ModelName, OneOffPurpose, Tier};
+use x100_core::id::{AgentId, DriverId, HarnessId, ProjectId};
 use x100_core::ledger::{ChargeSource, Payer};
+use x100_core::message::Route;
 use x100_core::money::Money;
 use x100_core::project::SettingChange;
 use x100_core::rating::{Difficulty, Rated};
-use x100_proto::{LogId, LogPage, Page, ReadLog};
+use x100_proto::{
+    LogId, LogPage, Page, PauseProject, ReadLog, ResumeProject, StartWorkAgain, StopEverything,
+    StopWork, TryHarnessAgain,
+};
 
 use Effort::*;
 
@@ -93,11 +113,16 @@ struct Rig {
 }
 
 async fn rig() -> Rig {
+    rig_on(|(name, [small, mid, top])| script(name, small, mid, top)).await
+}
+
+/// A rig whose harnesses' scripts `script` writes, before the daemon reads their catalogues.
+async fn rig_on(script: impl Fn((&str, [&str; 3])) -> String) -> Rig {
     let env = Env::new();
     std::fs::remove_file(env.scripts.join("fake.toml")).unwrap();
-    for (name, [small, mid, top]) in [ANTHROPIC, OPENAI] {
-        let file = env.scripts.join(format!("{name}.toml"));
-        std::fs::write(file, script(name, small, mid, top)).unwrap();
+    for harness in [ANTHROPIC, OPENAI] {
+        let file = env.scripts.join(format!("{}.toml", harness.0));
+        std::fs::write(file, script(harness)).unwrap();
     }
     let standin = StandIn::start(env.dir.path()).await;
     let daemon = spawn_daemon(&env, &standin);
@@ -503,5 +528,555 @@ async fn a_range_the_builder_set_before_the_first_message_stays() {
         state.chief_rating().unwrap().difficulty(),
         Some(Difficulty::VeryHard)
     );
+    r.daemon.terminate();
+}
+
+fn list(s: &x100_proto::Snapshot) -> Vec<Item> {
+    Across::default().update(&s.projects, &s.daemon)
+}
+
+/// The ratings the stand-in has been asked, by any project.
+fn ratings_asked(r: &Rig) -> usize {
+    r.standin
+        .received()
+        .iter()
+        .filter(|q| q.is_rating())
+        .count()
+}
+
+async fn until_asked(r: &Rig, n: usize) {
+    let deadline = Instant::now() + WAIT;
+    while ratings_asked(r) < n {
+        assert!(Instant::now() < deadline, "the rating was never asked");
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+}
+
+/// The `ChiefRated` events in the project's log.
+async fn ratings_recorded(r: &Rig, id: ProjectId) -> usize {
+    log(&r.client, id)
+        .await
+        .iter()
+        .filter(|e| matches!(e.event, ProjectEvent::ChiefRated(_)))
+        .count()
+}
+
+fn chief_of(r: &Rig, id: ProjectId) -> AgentId {
+    r.client.project(id).unwrap().project().unwrap().ceo
+}
+
+/// Every driver the chief has had, its model and effort.
+fn chief_drivers(r: &Rig, id: ProjectId) -> Vec<(DriverId, String, Effort)> {
+    let p = r.client.project(id).unwrap();
+    let ceo = p.project().unwrap().ceo;
+    p.drivers()
+        .filter(|d| d.driver.agent == ceo)
+        .map(|d| (d.driver.id, d.driver.model.0.clone(), d.driver.effort))
+        .collect()
+}
+
+/// The chief's next driver after those in `before`, its model and effort.
+async fn next_chief_driver(
+    r: &Rig,
+    id: ProjectId,
+    before: &[DriverId],
+) -> (DriverId, String, Effort) {
+    let before = before.to_vec();
+    r.client
+        .wait_for(WAIT, move |s| {
+            let p = s.projects.get(&id)?;
+            let ceo = p.project()?.ceo;
+            p.drivers()
+                .find(|d| d.driver.agent == ceo && !before.contains(&d.driver.id))
+                .map(|d| (d.driver.id, d.driver.model.0.clone(), d.driver.effort))
+        })
+        .await
+        .expect("the chief starts a driver")
+}
+
+/// The rating is recorded, whatever the project's state.
+async fn until_rated(r: &Rig, id: ProjectId) {
+    r.client
+        .wait_for(WAIT, move |s| {
+            s.projects.get(&id)?.chief_rating().map(|_| ())
+        })
+        .await
+        .expect("the rating is recorded");
+}
+
+/// A new project that allows only `allowed`, each a harness's name and one of its models.
+async fn project_allowing(r: &Rig, name: &str, allowed: &[(&str, &str)]) -> ProjectId {
+    let id = create_project(&r.client, &r.env, name).await;
+    let keep: Vec<HarnessModel> = allowed
+        .iter()
+        .map(|(h, m)| HarnessModel {
+            harness: harness_of(r, h),
+            model: ModelName((*m).into()),
+        })
+        .collect();
+    let now = r
+        .client
+        .project(id)
+        .unwrap()
+        .project()
+        .unwrap()
+        .settings
+        .allowed
+        .clone();
+    let changes = now
+        .iter()
+        .filter(|m| !keep.contains(m))
+        .map(|m| (m.clone(), false))
+        .chain(
+            keep.iter()
+                .filter(|m| !now.contains(m))
+                .map(|m| (m.clone(), true)),
+        );
+    for (what, allowed) in changes {
+        r.client
+            .change_setting(id, SettingChange::Allow { what, allowed })
+            .await
+            .unwrap();
+    }
+    id
+}
+
+/// `script` with every turn replaced by the provider refusing its key.
+fn refusing(name: &str, small: &str, mid: &str, top: &str) -> String {
+    let s = script(name, small, mid, top);
+    let models = &s[..s.find("[[turn]]").unwrap()];
+    format!("{models}[[turn]]\nrepeat = true\nsteps = [{{ fail = \"key_refused\" }}]\n")
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_chief_rated_hard_whose_only_top_tier_harness_is_blocked_waits_for_it_and_is_told() {
+    if common::available::skip_without_sandbox() {
+        return;
+    }
+    let mut r = rig().await;
+    connect(&r, DecisionProvider::Gemini).await;
+    r.standin.rate(Says::Rating {
+        difficulty: "hard",
+        confidence: 0.9,
+    });
+    let (anthropic, [a_small, a_mid, a_top]) = ANTHROPIC;
+    let (openai, [_, o_mid, _]) = OPENAI;
+    let file = r.env.scripts.join(format!("{anthropic}.toml"));
+    std::fs::write(&file, refusing(anthropic, a_small, a_mid, a_top)).unwrap();
+    // The top tier on one harness, the mid tier on the other.
+    let id = project_allowing(&r, "blocked-top", &[(anthropic, a_top), (openai, o_mid)]).await;
+    let ceo = chief_of(&r, id);
+    let blocked = harness_of(&r, anthropic);
+    r.client
+        .send_chat(id, "Build a compiler", vec![], None)
+        .await
+        .unwrap();
+
+    // The top tier's harness refuses its key and is blocked. The chief waits for it, read from
+    // the same state as the list.
+    let (why, items) = r
+        .client
+        .wait_for(WAIT, |s| {
+            let p = s.projects.get(&id)?;
+            match &p.agent(ceo)?.state {
+                AgentState::Waiting(Waiting::ForDriver(why))
+                    if why.contains(&Incompatible::HarnessBlocked(blocked)) =>
+                {
+                    Some((why.clone(), list(s)))
+                }
+                _ => None,
+            }
+        })
+        .await
+        .expect("the chief waits on the blocked harness");
+    assert_eq!(DriverWait::of(&why), DriverWait::Harness, "{why:?}");
+    assert!(
+        items.iter().any(|i| i.project.is_none()
+            && i.waiting.kind
+                == WaitingKind::Harness {
+                    harness: blocked,
+                    why: Blocked::KeyRefused
+                }),
+        "the harness is listed: {items:#?}"
+    );
+    assert!(
+        !items.iter().any(|i| i.waiting.key() == Key::NoDriver(ceo)),
+        "the harness is the item, not the chief: {items:#?}"
+    );
+    let tried: Vec<String> = chief_drivers(&r, id).into_iter().map(|d| d.1).collect();
+    assert_eq!(tried, [a_top], "the top tier only, never the mid tier");
+
+    // The Log says why the chief has no driver, and the chat names the harness.
+    let state = r.client.project(id).unwrap();
+    let daemon = r.client.with_state(|s| s.daemon.clone());
+    let files = HashMap::new();
+    let names = Names {
+        project: &state,
+        daemon: &daemon,
+        files: &files,
+    };
+    let said = log(&r.client, id)
+        .await
+        .iter()
+        .rev()
+        .find(|e| {
+            matches!(&e.event, ProjectEvent::Agent { agent, event: AgentEvent::NoDriver(_) }
+                if *agent == ceo)
+        })
+        .map(|e| line(e, &names).text)
+        .expect("the wait is in the Log");
+    assert!(said.starts_with("No driver fits Chief: "), "{said}");
+    assert!(
+        said.contains(&format!("{anthropic} cannot be used until you act on it")),
+        "{said}"
+    );
+    // The notice comes in the same append as the wait, after it, so the client's copy is waited on.
+    let notice = format!("{anthropic} cannot be used until the builder acts on it");
+    r.client
+        .wait_for(WAIT, |s| {
+            s.projects
+                .get(&id)?
+                .messages()
+                .any(|m| {
+                    m.message.route == Route::DaemonToBuilder
+                        && m.message
+                            .body
+                            .starts_with("The chief is waiting for a driver: ")
+                        && m.message.body.contains(&notice)
+                })
+                .then_some(())
+        })
+        .await
+        .unwrap_or_else(|_| {
+            let chat: Vec<String> = r
+                .client
+                .project(id)
+                .unwrap()
+                .messages()
+                .map(|m| m.message.body.clone())
+                .collect();
+            panic!("the chat names the harness: {chat:?}")
+        });
+
+    // The builder mends the key and tries the harness again: the chief starts on the top tier at
+    // the rated effort, and nothing is asked again.
+    std::fs::write(&file, script(anthropic, a_small, a_mid, a_top)).unwrap();
+    r.client
+        .request(TryHarnessAgain { harness: blocked })
+        .await
+        .unwrap();
+    let before: Vec<DriverId> = chief_drivers(&r, id).into_iter().map(|d| d.0).collect();
+    let (_, model, effort) = next_chief_driver(&r, id, &before).await;
+    assert_eq!((model.as_str(), effort), (a_top, Effort::High));
+    r.client
+        .wait_for(WAIT, |s| {
+            (!list(s)
+                .iter()
+                .any(|i| i.waiting.key() == Key::Harness(blocked)))
+            .then_some(())
+        })
+        .await
+        .expect("the harness leaves the list");
+    assert_eq!(ratings_asked(&r), 1);
+    assert_eq!(ratings_recorded(&r, id).await, 1);
+    r.daemon.terminate();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_rated_effort_no_model_of_the_tier_offers_lists_the_chief_until_its_range_is_widened() {
+    if common::available::skip_without_sandbox() {
+        return;
+    }
+    // OpenAI's top model offers no Max.
+    let mut r = rig_on(|(name, [small, mid, top])| {
+        let s = script(name, small, mid, top);
+        if name != OPENAI.0 {
+            return s;
+        }
+        let at = s.find(&format!("model = \"{top}\"")).unwrap();
+        let (head, tail) = s.split_at(at);
+        let tail = tail.replacen(
+            r#"efforts = ["low", "medium", "high", "max"]"#,
+            r#"efforts = ["low", "medium", "high"]"#,
+            1,
+        );
+        format!("{head}{tail}")
+    })
+    .await;
+    connect(&r, DecisionProvider::Gemini).await;
+    r.standin.rate(Says::Rating {
+        difficulty: "very_hard",
+        confidence: 0.9,
+    });
+    let id = project_on(&r, "no-max", OPENAI.0).await;
+    let ceo = chief_of(&r, id);
+    r.client
+        .send_chat(id, "Build an operating system", vec![], None)
+        .await
+        .unwrap();
+    let item = r
+        .client
+        .wait_for(WAIT, |s| {
+            list(s)
+                .into_iter()
+                .find(|i| i.waiting.key() == Key::NoDriver(ceo))
+        })
+        .await
+        .expect("the chief is listed as stuck");
+    let WaitingKind::Stuck {
+        why: Stuck::NoDriver(why),
+        ..
+    } = item.waiting.kind
+    else {
+        panic!("{item:?}")
+    };
+    // OpenAI's top model offers no Max, and Anthropic's is not allowed.
+    assert_eq!(
+        why,
+        [Incompatible::NoEffortInRange, Incompatible::NothingAllowed]
+    );
+    assert_eq!(DriverWait::of(&why), DriverWait::Setting);
+    assert!(chief_drivers(&r, id).is_empty(), "no driver started");
+
+    // The builder widens the chief's range: it starts on the top tier, and leaves the list.
+    r.client
+        .set_effort_range(id, ceo, EffortRange::new(High, Max).unwrap())
+        .await
+        .unwrap();
+    let (_, model, effort) = next_chief_driver(&r, id, &[]).await;
+    assert_eq!((model.as_str(), effort), (OPENAI.1[2], High));
+    r.client
+        .wait_for(WAIT, |s| {
+            (!list(s)
+                .iter()
+                .any(|i| i.waiting.key() == Key::NoDriver(ceo)))
+            .then_some(())
+        })
+        .await
+        .expect("the item leaves");
+    assert_eq!(ratings_asked(&r), 1);
+    r.daemon.terminate();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_first_message_in_a_pause_is_rated_on_the_resume_and_a_pause_in_the_wait_holds_the_turn()
+{
+    if common::available::skip_without_sandbox() {
+        return;
+    }
+    let mut r = rig().await;
+    connect(&r, DecisionProvider::Gemini).await;
+    let top = OPENAI.1[2];
+
+    // Written in a pause: nothing is asked until the resume, then the rating is asked once and
+    // the chief starts on it.
+    r.standin.rate(Says::Rating {
+        difficulty: "hard",
+        confidence: 0.9,
+    });
+    let id = project_on(&r, "paused-first", OPENAI.0).await;
+    let ceo = chief_of(&r, id);
+    r.client
+        .request(PauseProject { project: id })
+        .await
+        .unwrap();
+    r.client
+        .send_chat(id, "Build a compiler", vec![], None)
+        .await
+        .unwrap();
+    r.client
+        .wait_for(WAIT, move |s| {
+            let a = s.projects.get(&id)?.agent(ceo)?;
+            a.inbox.waiting().next().map(|_| ())
+        })
+        .await
+        .expect("the message reaches the chief");
+    tokio::time::sleep(Duration::from_secs(2)).await;
+    assert_eq!(ratings_asked(&r), 0, "no rating in a pause");
+    assert!(chief_drivers(&r, id).is_empty(), "no turn in a pause");
+    r.client
+        .request(ResumeProject { project: id })
+        .await
+        .unwrap();
+    let (_, model, effort) = next_chief_driver(&r, id, &[]).await;
+    assert_eq!((model.as_str(), effort), (top, High));
+    assert_eq!(ratings_asked(&r), 1);
+    assert_eq!(ratings_recorded(&r, id).await, 1);
+
+    // A pause that lands while the rating is asked: the call in flight is kept and recorded, and
+    // the chief's turn waits for the resume, on the rating, with nothing asked again.
+    r.standin.rate(Says::RatingAfter {
+        wait: Duration::from_secs(3),
+        difficulty: "very_hard",
+        confidence: 0.9,
+    });
+    let id = project_on(&r, "paused-in-wait", OPENAI.0).await;
+    r.client
+        .send_chat(id, "Build an operating system", vec![], None)
+        .await
+        .unwrap();
+    until_asked(&r, 2).await;
+    r.client
+        .request(PauseProject { project: id })
+        .await
+        .unwrap();
+    until_rated(&r, id).await;
+    tokio::time::sleep(Duration::from_secs(2)).await;
+    assert!(r.client.project(id).unwrap().is_paused());
+    assert!(chief_drivers(&r, id).is_empty(), "no turn in a pause");
+    assert!(matches!(
+        rated(&r.client.project(id).unwrap()),
+        Rated::Answered {
+            difficulty: Difficulty::VeryHard,
+            ..
+        }
+    ));
+    r.client
+        .request(ResumeProject { project: id })
+        .await
+        .unwrap();
+    let (_, model, effort) = next_chief_driver(&r, id, &[]).await;
+    assert_eq!((model.as_str(), effort), (top, Max));
+    assert_eq!(ratings_asked(&r), 2, "asked once for each project");
+    assert_eq!(ratings_recorded(&r, id).await, 1);
+    r.daemon.terminate();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_stop_in_the_ratings_wait_or_just_after_it_loses_nothing_and_asks_once() {
+    if common::available::skip_without_sandbox() {
+        return;
+    }
+    let mut r = rig().await;
+    connect(&r, DecisionProvider::Gemini).await;
+    let top = OPENAI.1[2];
+    let slow = || Says::RatingAfter {
+        wait: Duration::from_secs(3),
+        difficulty: "hard",
+        confidence: 0.9,
+    };
+
+    // Stopping the chief while its rating is asked: the rating is kept, no driver starts while
+    // it is stopped, and started again it starts on the rating.
+    r.standin.rate(slow());
+    let id = project_on(&r, "stopped-in-wait", OPENAI.0).await;
+    let ceo = chief_of(&r, id);
+    r.client
+        .send_chat(id, "Build a compiler", vec![], None)
+        .await
+        .unwrap();
+    until_asked(&r, 1).await;
+    let chief = StopTarget::Agent(ceo);
+    r.client
+        .request(StopWork {
+            project: id,
+            target: chief,
+        })
+        .await
+        .unwrap();
+    until_rated(&r, id).await;
+    tokio::time::sleep(Duration::from_secs(2)).await;
+    assert!(chief_drivers(&r, id).is_empty(), "no driver while stopped");
+    r.client
+        .request(StartWorkAgain {
+            project: id,
+            target: chief,
+        })
+        .await
+        .unwrap();
+    let (_, model, effort) = next_chief_driver(&r, id, &[]).await;
+    assert_eq!((model.as_str(), effort), (top, High));
+
+    // Stop everything while another project's rating is asked: the same, from the resume.
+    r.standin.rate(slow());
+    let other = project_on(&r, "everything-in-wait", OPENAI.0).await;
+    r.client
+        .send_chat(other, "Build a compiler", vec![], None)
+        .await
+        .unwrap();
+    until_asked(&r, 2).await;
+    r.client.request(StopEverything {}).await.unwrap();
+    until_rated(&r, other).await;
+    tokio::time::sleep(Duration::from_secs(2)).await;
+    assert!(r.client.project(other).unwrap().is_paused());
+    assert!(
+        chief_drivers(&r, other).is_empty(),
+        "no driver while stopped"
+    );
+    r.client
+        .request(ResumeProject { project: other })
+        .await
+        .unwrap();
+    let (_, model, effort) = next_chief_driver(&r, other, &[]).await;
+    assert_eq!((model.as_str(), effort), (top, High));
+
+    // Just after the rating, with the chief's first driver started: stopping the chief or
+    // stopping everything ends it, and the chief's next driver is on the rating again.
+    r.standin.rate(Says::Rating {
+        difficulty: "hard",
+        confidence: 0.9,
+    });
+    for everything in [false, true] {
+        let name = if everything {
+            "everything-after"
+        } else {
+            "stopped-after"
+        };
+        let id = project_on(&r, name, OPENAI.0).await;
+        let ceo = chief_of(&r, id);
+        r.client
+            .send_chat(id, "Build a compiler", vec![], None)
+            .await
+            .unwrap();
+        let (first, model, effort) = next_chief_driver(&r, id, &[]).await;
+        assert_eq!((model.as_str(), effort), (top, High), "{name}");
+        let chief = StopTarget::Agent(ceo);
+        if everything {
+            r.client.request(StopEverything {}).await.unwrap();
+        } else {
+            r.client
+                .request(StopWork {
+                    project: id,
+                    target: chief,
+                })
+                .await
+                .unwrap();
+        }
+        r.client
+            .wait_for(WAIT, move |s| {
+                let d = s.projects.get(&id)?.driver(first)?;
+                (!d.state.is_live()).then_some(())
+            })
+            .await
+            .expect("the chief's driver ends");
+        r.client
+            .send_chat(id, "And another thing", vec![], None)
+            .await
+            .unwrap();
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        assert_eq!(
+            chief_drivers(&r, id).len(),
+            1,
+            "{name}: no driver while stopped"
+        );
+        if everything {
+            r.client
+                .request(ResumeProject { project: id })
+                .await
+                .unwrap();
+        } else {
+            r.client
+                .request(StartWorkAgain {
+                    project: id,
+                    target: chief,
+                })
+                .await
+                .unwrap();
+        }
+        let (_, model, effort) = next_chief_driver(&r, id, &[first]).await;
+        assert_eq!((model.as_str(), effort), (top, High), "{name}");
+        assert_eq!(ratings_recorded(&r, id).await, 1, "{name}");
+    }
+    assert_eq!(ratings_asked(&r), 4, "asked once for each project");
     r.daemon.terminate();
 }

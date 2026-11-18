@@ -9,7 +9,7 @@ use std::time::Duration;
 use common::*;
 use x100_core::agent::{Agent, Position};
 use x100_core::capacity::{Account, ByteCount, Priority, Room, UsageWindow};
-use x100_core::driver::{Incompatible, Purpose};
+use x100_core::driver::{DriverWait, Incompatible, Purpose};
 use x100_core::effort::{Effort, EffortRange};
 use x100_core::event::{DaemonEvent, Envelope, ProjectEvent, Seq};
 use x100_core::fold::DaemonState;
@@ -152,7 +152,12 @@ fn a_window_past_where_new_work_stops_queues_a_new_worker_until_it_resets() {
             resets_at: Some(START + 2 * HOUR),
         }]
     );
-    assert_eq!(Incompatible::expected_start(&why), Some(START + 2 * HOUR));
+    assert_eq!(
+        DriverWait::of(&why),
+        DriverWait::Queued {
+            expected: Some(START + 2 * HOUR)
+        }
+    );
     // Once the reset time has passed, the window holds nothing back, job or no job.
     let after = started(decide(&d, &t, &need(WORKER), None, START + 2 * HOUR));
     assert_eq!(after.harness, CHEAP);
@@ -211,7 +216,12 @@ fn a_worker_queued_for_a_window_when_the_round_ends_waits_for_the_window_then_fo
         matches!(why.as_slice(), [Incompatible::Allowance { .. }]),
         "{why:?}"
     );
-    assert_eq!(Incompatible::expected_start(&why), Some(START + 2 * HOUR));
+    assert_eq!(
+        DriverWait::of(&why),
+        DriverWait::Queued {
+            expected: Some(START + 2 * HOUR)
+        }
+    );
     assert_eq!(
         decide(&d, &t, &need(WORKER), None, START + 2 * HOUR).unwrap_err(),
         vec![Incompatible::RoundOver(RoundNo(1))]
@@ -545,7 +555,12 @@ fn a_reflection_held_alone_queues_as_the_chiefs_work_and_waits_out_a_rounds_end(
         matches!(why[..], [Incompatible::Allowance { stops_at, .. }] if stops_at.value() == 97),
         "{why:?}"
     );
-    assert_eq!(Incompatible::expected_start(&why), Some(START + HOUR));
+    assert_eq!(
+        DriverWait::of(&why),
+        DriverWait::Queued {
+            expected: Some(START + HOUR)
+        }
+    );
 
     p.b.push(
         Actor::Builder,

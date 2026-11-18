@@ -330,7 +330,8 @@ fn terminal_drivers_replay_and_a_refused_one_says_so() {
     let client = connect(&rt, &dir, &w, &asked, more);
     let research = w.research;
     let (output, vcx) = cx.add_window_view(move |_, cx| {
-        let session = cx.new(|cx| Session::new(client, cx));
+        let session =
+            cx.new(|cx| Session::with_notifier(client, std::sync::Arc::new(|_, _| {}), cx));
         AgentOutput::new(session, FERNLEAF, research, cx)
     });
     let mut vcx = vcx.clone();
@@ -498,7 +499,8 @@ fn a_live_drivers_terminal_is_asked_to_take_the_panes_size_once_and_again_when_i
     let client = connect(&rt, &dir, &w, &asked, more);
     let (agent, driver) = w.live;
     let (output, vcx) = cx.add_window_view(move |_, cx| {
-        let session = cx.new(|cx| Session::new(client, cx));
+        let session =
+            cx.new(|cx| Session::with_notifier(client, std::sync::Arc::new(|_, _| {}), cx));
         AgentOutput::new(session, FERNLEAF, agent, cx)
     });
     let mut vcx = vcx.clone();
@@ -616,7 +618,8 @@ fn a_terminal_drivers_pane_leaves_out_its_programs_input_box() {
         let client = connect(&rt, &dir, &w, &asked, more);
         let (agent, driver) = w.live;
         let (output, vcx) = cx.add_window_view(move |_, cx| {
-            let session = cx.new(|cx| Session::new(client, cx));
+            let session =
+                cx.new(|cx| Session::with_notifier(client, std::sync::Arc::new(|_, _| {}), cx));
             AgentOutput::new(session, FERNLEAF, agent, cx)
         });
         let vcx = vcx.clone();

@@ -170,7 +170,7 @@ The client subscribes with no cursor. The result carries the snapshot: the daemo
 ```
 
 ```json daemon
-{"jsonrpc":"2.0","id":2,"result":{"snapshot":{"daemon":{"allowances":[],"cool_offs":[],"credentials":{},"harnesses":{},"jobs":{},"machines":{},"projects":{},"seq":null,"settings":{"chief_and_leads_below":97,"cool_off":{"nanos":0,"secs":600},"decision_model":null,"decision_threshold":70,"default_wait_deadline":{"nanos":0,"secs":86400},"disk_floor":53687091200,"github":null,"homebox":null,"last_turn_limit":{"nanos":0,"secs":180},"limit_fallback":{"nanos":0,"secs":3600},"memory_floor":2147483648,"minimum_repeat":{"nanos":0,"secs":300},"new_work_below":90,"projects_root":null,"retire_after_age":{"nanos":0,"secs":14400},"retire_after_tasks":10,"retire_at_context":70,"run_without_sandbox":false,"sandbox_programs":[],"stall_timeout":{"nanos":0,"secs":300},"start_pack_share":50,"terminal_drivers_per_login":4,"turns_without_progress":3}},"projects":{"prj_01M74XBRM00000000000000001":{"actions":{},"agents":{"agt_01M74XBRM00000000000000001":{"appearance":{"hue":null,"outline":"circle"},"charter":"Own Fernleaf's launch, from brief to a live site.","drivers":[],"id":"agt_01M74XBRM00000000000000001","inbox":{"items":{}},"items":{},"joined":1794387601000,"memories":{},"open_tasks":[],"processes":{},"role":"Chief","skills":[],"spent":{"cost":0,"usage":{"cache_read":0,"cache_write_long":0,"cache_write_short":0,"input":0,"output":0}},"state":"planned","waits":{}}},"chat":[],"chief_range_set":false,"drivers":{},"files":{},"first_message":"awaited","jobs":{},"messages":{},"project":{"ceo":"agt_01M74XBRM00000000000000001","code_dir":null,"created":1794387601000,"homebox":null,"identity":null,"objective":null,"preview":null,"repository":null,"settings":{"allowed":[{"harness":"hns_00000000000000000000000002","model":"claude-opus"},{"harness":"hns_00000000000000000000000002","model":"claude-sonnet"},{"harness":"hns_00000000000000000000000003","model":"gpt-codex"}],"ask_me_about":"high_risk_only","budget":50000000,"lab_share":10,"reflection":{"after_accepted":false,"at_round_end":false,"every":"off","when_stalled":false},"trial_before_commit":false},"team":{"ceo":"agt_01M74XBRM00000000000000001","members":{"agt_01M74XBRM00000000000000001":{"position":{"ceo":{"effort":{"max":"max","min":"low"}}},"retired":false}}}},"reflections":[],"rounds":{},"seq":1,"signals":[],"skills":[],"specs":{},"spend":{"lab":0,"leads":{},"project":0},"tasks":{},"trials":{},"usage":{"cache_read":0,"cache_write_long":0,"cache_write_short":0,"input":0,"output":0}}}},"subscription":1}}
+{"id":2,"jsonrpc":"2.0","result":{"snapshot":{"daemon":{"allowances":[],"blocked":{},"cool_offs":[],"credentials":{},"harnesses":{},"jobs":{},"machines":{},"projects":{},"seq":null,"settings":{"chief_and_leads_below":97,"cool_off":{"nanos":0,"secs":600},"decision_model":null,"decision_threshold":70,"default_wait_deadline":{"nanos":0,"secs":86400},"desktop_notifications":true,"disk_floor":53687091200,"github":null,"homebox":null,"last_turn_limit":{"nanos":0,"secs":180},"limit_fallback":{"nanos":0,"secs":3600},"memory_floor":2147483648,"minimum_repeat":{"nanos":0,"secs":300},"new_work_below":90,"projects_root":null,"retire_after_age":{"nanos":0,"secs":14400},"retire_after_tasks":10,"retire_at_context":70,"run_without_sandbox":false,"sandbox_programs":[],"stall_timeout":{"nanos":0,"secs":300},"start_pack_share":50,"terminal_drivers_per_login":4,"turns_without_progress":3}},"projects":{"prj_01M74XBRM00000000000000001":{"actions":{},"agents":{"agt_01M74XBRM00000000000000001":{"appearance":{"hue":null,"outline":"circle"},"charter":"Own Fernleaf's launch, from brief to a live site.","drivers":[],"id":"agt_01M74XBRM00000000000000001","inbox":{"items":{}},"items":{},"joined":1794387601000,"memories":{},"open_tasks":[],"processes":{},"role":"Chief","skills":[],"spent":{"cost":0,"usage":{"cache_read":0,"cache_write_long":0,"cache_write_short":0,"input":0,"output":0}},"state":"planned","waits":{}}},"budgets_reached":[],"chat":[],"chief_range_set":false,"driver_wait_ran_out":{},"driver_wait_since":{},"drivers":{},"failures_in_row":{},"files":{},"first_message":"awaited","jobs":{},"messages":{},"project":{"ceo":"agt_01M74XBRM00000000000000001","code_dir":null,"created":1794387601000,"homebox":null,"identity":null,"objective":null,"paused":null,"preview":null,"repository":null,"settings":{"allowed":[{"harness":"hns_00000000000000000000000002","model":"claude-opus"},{"harness":"hns_00000000000000000000000002","model":"claude-sonnet"},{"harness":"hns_00000000000000000000000003","model":"gpt-codex"}],"ask_me_about":"high_risk_only","budget":50000000,"lab_share":10,"reflection":{"after_accepted":false,"at_round_end":false,"every":"off","when_stalled":false},"trial_before_commit":false},"team":{"ceo":"agt_01M74XBRM00000000000000001","members":{"agt_01M74XBRM00000000000000001":{"position":{"ceo":{"effort":{"max":"max","min":"low"}}},"retired":false}}}},"reflections":[],"reminded":[],"rounds":{},"seq":1,"signals":[],"skills":[],"specs":{},"spend":{"lab":0,"leads":{},"project":0},"stops":[],"tasks":{},"trials":{},"usage":{"cache_read":0,"cache_write_long":0,"cache_write_short":0,"input":0,"output":0}}}},"subscription":1}}
 ```
 
 Every event after the snapshot follows as a notification, in order, once. The next two events of the project's log are 2 and 3.
@@ -217,7 +217,6 @@ The view closes, and the client ends the transcript subscription.
 {"jsonrpc":"2.0","id":5,"result":{}}
 ```
 
-
 ## Methods
 
 ### `hello`
@@ -263,6 +262,7 @@ Errors: rejected
   "snapshot": {
     "daemon": {
       "allowances": [],
+      "blocked": {},
       "cool_offs": [],
       "credentials": {},
       "harnesses": {},
@@ -282,6 +282,7 @@ Errors: rejected
           "nanos": 0,
           "secs": 86400
         },
+        "desktop_notifications": true,
         "disk_floor": 53687091200,
         "github": null,
         "homebox": null,
@@ -353,9 +354,13 @@ Errors: rejected
             "waits": {}
           }
         },
+        "budgets_reached": [],
         "chat": [],
         "chief_range_set": false,
+        "driver_wait_ran_out": {},
+        "driver_wait_since": {},
         "drivers": {},
+        "failures_in_row": {},
         "files": {},
         "first_message": "awaited",
         "jobs": {},
@@ -367,6 +372,7 @@ Errors: rejected
           "homebox": null,
           "identity": null,
           "objective": null,
+          "paused": null,
           "preview": null,
           "repository": null,
           "settings": {
@@ -413,6 +419,7 @@ Errors: rejected
           }
         },
         "reflections": [],
+        "reminded": [],
         "rounds": {},
         "seq": 1,
         "signals": [],
@@ -423,6 +430,7 @@ Errors: rejected
           "leads": {},
           "project": 0
         },
+        "stops": [],
         "tasks": {},
         "trials": {},
         "usage": {
@@ -704,6 +712,7 @@ Errors: none
 ```json result
 {
   "allowances": [],
+  "blocked": {},
   "cool_offs": [],
   "credentials": {},
   "harnesses": {},
@@ -723,6 +732,7 @@ Errors: none
       "nanos": 0,
       "secs": 86400
     },
+    "desktop_notifications": true,
     "disk_floor": 53687091200,
     "github": null,
     "homebox": null,
@@ -864,6 +874,24 @@ Errors: unavailable
     "hns_01M74XBRM0000000000000000D"
   ]
 }
+```
+
+### `harnesses.try_again`
+
+The builder says a blocked harness may be tried again: after a login, or with its program put back. A harness that is not blocked is `wrong_state`. It is blocked again if it fails the same way.
+
+Params type `TryHarnessAgain`, result type `Done`.
+
+Errors: not_found, wrong_state
+
+```json params
+{
+  "harness": "hns_01M74XBRM00000000000000002"
+}
+```
+
+```json result
+{}
 ```
 
 ### `credentials.add`
@@ -1220,9 +1248,13 @@ Errors: not_found
       "waits": {}
     }
   },
+  "budgets_reached": [],
   "chat": [],
   "chief_range_set": false,
+  "driver_wait_ran_out": {},
+  "driver_wait_since": {},
   "drivers": {},
+  "failures_in_row": {},
   "files": {},
   "first_message": "awaited",
   "jobs": {},
@@ -1234,6 +1266,7 @@ Errors: not_found
     "homebox": null,
     "identity": null,
     "objective": null,
+    "paused": null,
     "preview": null,
     "repository": null,
     "settings": {
@@ -1280,6 +1313,7 @@ Errors: not_found
     }
   },
   "reflections": [],
+  "reminded": [],
   "rounds": {},
   "seq": 1,
   "signals": [],
@@ -1290,6 +1324,7 @@ Errors: not_found
     "leads": {},
     "project": 0
   },
+  "stops": [],
   "tasks": {},
   "trials": {},
   "usage": {
@@ -1499,6 +1534,100 @@ Errors: not_found, wrong_state, unavailable
 {
   "task": "tsk_01M74XBRM00000000000000005"
 }
+```
+
+### `projects.pause`
+
+The builder pauses a project: no turn starts and no driver is started until it is resumed, and the jobs that would start one wait. A turn already running is left to end. Refused if it is paused already.
+
+Params type `PauseProject`, result type `Done`.
+
+Errors: not_found, wrong_state
+
+```json params
+{
+  "project": "prj_01M74XBRM00000000000000001"
+}
+```
+
+```json result
+{}
+```
+
+### `projects.resume`
+
+The builder resumes a paused project. The same agents carry on with the same tasks, and the deadlines that fell in the pause move later by its length.
+
+Params type `ResumeProject`, result type `Done`.
+
+Errors: not_found, wrong_state
+
+```json params
+{
+  "project": "prj_01M74XBRM00000000000000001"
+}
+```
+
+```json result
+{}
+```
+
+### `projects.stop`
+
+The builder stops a task with its whole branch of the tree, or an agent with every task it holds. Every driver working under it ends at once, its work stays on its branch and in its worktree, and the task's delegator is told. Answered once those drivers have ended.
+
+Params type `StopWork`, result type `Done`.
+
+Errors: not_found, wrong_state
+
+```json params
+{
+  "project": "prj_01M74XBRM00000000000000001",
+  "target": {
+    "task": "tsk_01M74XBRM00000000000000005"
+  }
+}
+```
+
+```json result
+{}
+```
+
+### `projects.start_again`
+
+The builder starts stopped work again: the same agents carry on with the same tasks.
+
+Params type `StartWorkAgain`, result type `Done`.
+
+Errors: not_found, wrong_state
+
+```json params
+{
+  "project": "prj_01M74XBRM00000000000000001",
+  "target": {
+    "agent": "agt_01M74XBRM00000000000000002"
+  }
+}
+```
+
+```json result
+{}
+```
+
+### `daemon.stop_everything`
+
+The builder stops everything: every project is paused and every driver ends at once. Resuming a project starts its work again. Answered once every driver has ended.
+
+Params type `StopEverything`, result type `Done`.
+
+Errors: none
+
+```json params
+{}
+```
+
+```json result
+{}
 ```
 
 ### `chat.send`

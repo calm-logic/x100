@@ -81,6 +81,14 @@ pub struct DaemonSettings {
     /// The GitHub account x100 creates repositories under and pushes to. Until it is connected,
     /// a project's repository stays on this machine.
     pub github: Option<GitHubConnection>,
+    /// The desktop app shows a notification for each new thing that waits for the builder. The
+    /// app's own setting, kept here with the rest so every window and machine reads one value.
+    #[serde(default = "on")]
+    pub desktop_notifications: bool,
+}
+
+fn on() -> bool {
+    true
 }
 
 const fn minutes(n: u64) -> Duration {
@@ -113,6 +121,7 @@ impl Default for DaemonSettings {
             decision_threshold: percent(70),
             homebox: None,
             github: None,
+            desktop_notifications: true,
         }
     }
 }
@@ -148,6 +157,7 @@ pub enum DaemonSetting {
     DecisionThreshold(Percent),
     Homebox(Option<HomeboxConnection>),
     GitHub(Option<GitHubConnection>),
+    DesktopNotifications(bool),
 }
 
 impl DaemonSettings {
@@ -177,6 +187,7 @@ impl DaemonSettings {
             S::DecisionThreshold(v) => self.decision_threshold = v,
             S::Homebox(v) => self.homebox = v,
             S::GitHub(v) => self.github = v,
+            S::DesktopNotifications(v) => self.desktop_notifications = v,
         }
     }
 }

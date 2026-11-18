@@ -204,6 +204,8 @@ pub enum Where {
     Projects,
     /// No project yet: a box to write the first message in.
     New,
+    /// What waits for the builder, across every project.
+    Needs,
     Project(Box<ProjectUi>),
 }
 
@@ -235,6 +237,7 @@ pub struct App {
     pub integrations: crate::integrations::Integrations,
     /// The machine's room as last asked for, which the Budget tab shows.
     pub room: Option<x100_proto::MachineRoom>,
+    pub needs: crate::needs::Needs,
 }
 
 impl App {
@@ -261,7 +264,9 @@ impl App {
             colours: crate::look::Colours::from_env(),
             integrations: Default::default(),
             room: None,
+            needs: Default::default(),
         };
+        app.refresh_needs();
         app.at = app.opening();
         if let Where::Project(ui) = &app.at {
             // Opening on the tab does what switching to it does: the Log reads, Settings looks.
@@ -488,6 +493,7 @@ impl App {
     /// Takes a change of the client's state: dots on tabs that are not open, the open agent's
     /// output catching up, the log reading what is new.
     pub fn on_change(&mut self, change: &Change) {
+        self.refresh_needs();
         let client = self.client.clone();
         match change {
             Change::Reset => {

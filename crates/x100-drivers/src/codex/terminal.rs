@@ -264,13 +264,13 @@ impl Harness for CodexTerminal {
         let env = self.environment(&dir.join("home"), &dir.join("codex-home"), &spec);
         let address = format!("unix://{}", socket.display());
 
-        let server = spec.wrap.apply(CommandLine {
+        let server = spec.wrap.driver(CommandLine {
             program: self.config.program.clone(),
             args: ["app-server", "--listen", &address]
                 .iter()
                 .map(Into::into)
                 .collect(),
-        });
+        })?;
         let mut child = match process::spawn(&server, &env, &spec.dir) {
             Ok(child) => child,
             Err(e) => {
@@ -326,13 +326,13 @@ impl Harness for CodexTerminal {
         let handle = supervisor::launch(launch, Box::new(protocol), wire).await?;
 
         let thread = handle.info().session.clone().unwrap_or_default();
-        let viewer = spec.wrap.apply(CommandLine {
+        let viewer = spec.wrap.driver(CommandLine {
             program: self.config.program.clone(),
             args: ["--remote", &address, "resume", &thread]
                 .iter()
                 .map(Into::into)
                 .collect(),
-        });
+        })?;
         match pty::spawn(&viewer, &env, &spec.dir, self.config.size, tx) {
             Ok((child, terminal)) => {
                 spec.on_spawn.call(child.id().unwrap_or_default());

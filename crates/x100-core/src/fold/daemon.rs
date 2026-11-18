@@ -9,7 +9,7 @@ use super::{Changes, Corrupt, Fail, FoldError, Record, expected_after, on, unkno
 use crate::capacity::{Account, UsageWindow};
 use crate::credential::Credential;
 use crate::event::{DaemonEvent, Envelope, Seq};
-use crate::harness::{CoolOff, Harness, HarnessModel, Machine};
+use crate::harness::{Blocked, CoolOff, Harness, HarnessModel, Machine};
 use crate::id::{CredentialRef, HarnessId, JobId, MachineId, ProjectId};
 use crate::job::{self, DaemonJob, JobEvent};
 use crate::money::Percent;
@@ -74,6 +74,13 @@ pub struct CoolOffRecord {
     pub ends: JobId,
 }
 
+/// A harness kept out of every project until the builder acts, and since when.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BlockedRecord {
+    pub why: Blocked,
+    pub since: Timestamp,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CredentialRecord {
     /// The reference, the name and the scope. Never the value.
@@ -96,6 +103,7 @@ pub struct DaemonState {
     harnesses: BTreeMap<HarnessId, Harness>,
     /// At most one per harness and model, ordered by it.
     cool_offs: Vec<CoolOffRecord>,
+    blocked: BTreeMap<HarnessId, BlockedRecord>,
     /// One per account a harness has reported windows for, ordered by account.
     allowances: Vec<Allowance>,
     credentials: BTreeMap<CredentialRef, CredentialRecord>,
@@ -163,6 +171,8 @@ impl DaemonState {
                 m.harnesses = harnesses.clone();
                 m.passed_over = passed_over.clone();
                 ch.part(DaemonPart::Machines).record(record);
+                // The daemon looked for the programs again and found something changed.
+                self.unblock(|_, _| true, ch);
             }
             D::HarnessAdded(h) => {
                 insert_new(&mut self.harnesses, h.id, h.clone(), Record::Harness(h.id))?;
@@ -171,6 +181,22 @@ impl DaemonState {
             D::HarnessUpdated(h) => {
                 let record = Record::Harness(h.id);
                 *self.harnesses.get_mut(&h.id).ok_or(unknown(record))? = h.clone();
+                ch.part(DaemonPart::Harnesses).record(record);
+                self.unblock(|id, _| id == h.id, ch);
+            }
+            D::HarnessBlocked { harness, why } => {
+                let record = Record::Harness(*harness);
+                if !self.harnesses.contains_key(harness) {
+                    return Err(unknown(record));
+                }
+                let since = self.blocked.get(harness).map_or(at, |b| b.since);
+                self.blocked
+                    .insert(*harness, BlockedRecord { why: *why, since });
+                ch.part(DaemonPart::Harnesses).record(record);
+            }
+            D::HarnessUnblocked { harness } => {
+                let record = Record::Harness(*harness);
+                self.blocked.remove(harness).ok_or(unknown(record))?;
                 ch.part(DaemonPart::Harnesses).record(record);
             }
             D::CoolOffStarted { cool_off, ends } => {
@@ -248,12 +274,15 @@ impl DaemonState {
                 };
                 insert_new(&mut self.credentials, c.reference, new, record)?;
                 ch.part(DaemonPart::Credentials).record(record);
+                self.unblock(|_, why| why == Blocked::KeyRefused, ch);
             }
             D::CredentialReplaced { credential } => {
                 self.credential(*credential, ch)?.replaced = Some(at);
+                self.unblock(|_, why| why == Blocked::KeyRefused, ch);
             }
             D::CredentialScopeSet { credential, scope } => {
                 self.credential(*credential, ch)?.credential.scope = scope.clone();
+                self.unblock(|_, why| why == Blocked::KeyRefused, ch);
             }
             D::CredentialRemoved { credential } => {
                 let record = Record::Credential(*credential);
@@ -290,6 +319,18 @@ impl DaemonState {
             }
         }
         Ok(())
+    }
+
+    /// A credential added, replaced or given a new scope may be the key a harness was refused
+    /// for (the log cannot say which credential is which harness's), and a harness found again
+    /// has its program and login back: each is worth another try, which blocks it again if it
+    /// fails the same way.
+    fn unblock(&mut self, which: impl Fn(HarnessId, Blocked) -> bool, ch: &mut Ch) {
+        let before = self.blocked.len();
+        self.blocked.retain(|h, b| !which(*h, b.why));
+        if self.blocked.len() != before {
+            ch.part(DaemonPart::Harnesses);
+        }
     }
 
     fn allowance_at(&self, account: &Account) -> Result<usize, usize> {
@@ -334,6 +375,15 @@ impl DaemonState {
 
     pub fn cooling_off(&self, of: &HarnessModel) -> Option<&CoolOffRecord> {
         self.cool_off_at(of).ok().map(|i| &self.cool_offs[i])
+    }
+
+    /// Harnesses kept out until the builder acts, and why.
+    pub fn blocked(&self) -> impl Iterator<Item = (HarnessId, &BlockedRecord)> {
+        self.blocked.iter().map(|(h, b)| (*h, b))
+    }
+
+    pub fn is_blocked(&self, harness: HarnessId) -> Option<&BlockedRecord> {
+        self.blocked.get(&harness)
     }
 
     /// Every account's usage windows, as last reported.

@@ -14,7 +14,7 @@ use x100_client::wording::{Names, line};
 use x100_core::action::AskMeAbout;
 use x100_core::agent::{AgentEvent, AgentState, Waiting};
 use x100_core::capacity::Account;
-use x100_core::driver::Incompatible;
+use x100_core::driver::{DriverWait, Incompatible};
 use x100_core::event::{Envelope, ProjectEvent};
 use x100_core::fold::ProjectState;
 use x100_core::harness::{HarnessKind, HarnessModel, ModelName};
@@ -250,7 +250,12 @@ async fn a_nearly_spent_window_queues_new_workers_until_its_reset_then_starts_th
             }),
             "{title}: {why:?}"
         );
-        assert_eq!(Incompatible::expected_start(why), Some(resets));
+        assert_eq!(
+            DriverWait::of(why),
+            DriverWait::Queued {
+                expected: Some(resets)
+            }
+        );
         assert!(agent.drivers.is_empty(), "{title} started no driver");
         assert!(!done(&s, title));
     }

@@ -1,0 +1,266 @@
+//! What waits for the builder across every project: one list both interfaces show, made from the
+//! states the client already holds. The events subscription carries every project's log for the
+//! sidebar, so the list needs no request of its own and no project opened, and a project's part
+//! of it is worked out again only when that project's log moves. A blocked harness belongs to the
+//! daemon, not to one project, and is listed once.
+
+use std::collections::{BTreeMap, BTreeSet, HashMap};
+
+use x100_core::control::StopTarget;
+use x100_core::event::Seq;
+use x100_core::fold::{Act, DaemonState, Key, ProjectState, Stuck, Waiting, WaitingKind};
+use x100_core::harness::Blocked;
+use x100_core::id::ProjectId;
+use x100_core::ledger::BudgetReached;
+use x100_core::task::TaskFailure;
+
+use crate::wording::{self, Names};
+use crate::words;
+
+/// One item of the list, and the project it is in: `None` for the daemon's own, a blocked
+/// harness.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Item {
+    pub project: Option<ProjectId>,
+    pub waiting: Waiting,
+}
+
+impl Item {
+    pub fn key(&self) -> (Option<ProjectId>, Key) {
+        (self.project, self.waiting.key())
+    }
+}
+
+/// The list across projects, oldest first, kept per project by the sequence number it was worked
+/// out at, so an idle project costs nothing when another one moves.
+#[derive(Debug, Default)]
+pub struct Across {
+    per_project: BTreeMap<ProjectId, (Option<Seq>, Vec<Waiting>)>,
+}
+
+impl Across {
+    /// Brings the list up to date with `projects` and the daemon's state, and returns it.
+    pub fn update(
+        &mut self,
+        projects: &BTreeMap<ProjectId, ProjectState>,
+        daemon: &DaemonState,
+    ) -> Vec<Item> {
+        self.per_project.retain(|id, _| projects.contains_key(id));
+        for (id, state) in projects {
+            let fresh = self
+                .per_project
+                .get(id)
+                .is_some_and(|(seq, _)| *seq == state.seq());
+            if !fresh {
+                self.per_project.insert(*id, (state.seq(), state.waiting()));
+            }
+        }
+        let mut items: Vec<Item> = self
+            .per_project
+            .iter()
+            .flat_map(|(project, (_, list))| {
+                list.iter().map(|w| Item {
+                    project: Some(*project),
+                    waiting: w.clone(),
+                })
+            })
+            .chain(daemon.waiting(projects.values()).into_iter().map(|w| Item {
+                project: None,
+                waiting: w,
+            }))
+            .collect();
+        items.sort_by_key(|i| (i.waiting.since, i.key()));
+        items
+    }
+}
+
+/// Which items are new since it last looked, for the desktop's notification and the terminal's
+/// mark. Items already waiting when it first looks are not new.
+#[derive(Debug, Default)]
+pub struct Watch {
+    seen: Option<BTreeSet<(Option<ProjectId>, Key)>>,
+}
+
+impl Watch {
+    /// The items in `items` that were not there the last time, none on the first look. An item
+    /// that left and comes back is new again.
+    pub fn added<'a>(&mut self, items: &'a [Item]) -> Vec<&'a Item> {
+        let now: BTreeSet<_> = items.iter().map(Item::key).collect();
+        let added = match &self.seen {
+            None => Vec::new(),
+            Some(seen) => items.iter().filter(|i| !seen.contains(&i.key())).collect(),
+        };
+        self.seen = Some(now);
+        added
+    }
+}
+
+/// What kind of item it is, as a short label.
+pub fn label(w: &Waiting) -> &'static str {
+    match &w.kind {
+        WaitingKind::Held { .. } => "Held action",
+        WaitingKind::Merge { .. } => "Merge to review",
+        WaitingKind::Question { .. } => "Question",
+        WaitingKind::Budget { .. } => "Budget reached",
+        WaitingKind::Stuck { .. } => "Stuck",
+        WaitingKind::Stopped { .. } => "Stopped",
+        WaitingKind::Paused => "Paused",
+        WaitingKind::Harness { .. } => "Harness",
+    }
+}
+
+/// What waits, in one line. `project` is the item's, `None` for the daemon's own.
+pub fn title(project: Option<&ProjectState>, daemon: &DaemonState, w: &Waiting) -> String {
+    let files = HashMap::new();
+    let none = ProjectState::default();
+    let n = Names {
+        project: project.unwrap_or(&none),
+        daemon,
+        files: &files,
+    };
+    let project = n.project;
+    match &w.kind {
+        WaitingKind::Held { action, agent } => {
+            format!("{} wants to {}", n.agent(*agent), n.action(*action))
+        }
+        WaitingKind::Merge { task, .. } => {
+            let into = match project
+                .task(*task)
+                .and_then(|t| t.state.assignment())
+                .map(|a| a.delegator)
+            {
+                Some(x100_core::party::Party::Builder) => "into main".to_owned(),
+                Some(x100_core::party::Party::Agent(a)) => {
+                    format!("into {}'s branch", n.agent(a))
+                }
+                None => String::new(),
+            };
+            format!("The work on {} is ready to merge {into}", n.task(*task))
+        }
+        WaitingKind::Question { message } => format!(
+            "The chief asks: {}",
+            project
+                .message(*message)
+                .map_or_else(String::new, |m| wording::snippet(&m.message.body))
+        ),
+        WaitingKind::Budget {
+            budget,
+            spent,
+            limit,
+        } => {
+            let whose = match budget {
+                BudgetReached::Project => "The project".to_owned(),
+                BudgetReached::Lead(lead) => n.agent(*lead),
+                BudgetReached::Lab => "The lab".to_owned(),
+            };
+            format!(
+                "{whose} has spent {} of its {} budget",
+                words::money(*spent),
+                words::money(*limit)
+            )
+        }
+        WaitingKind::Stuck { agent, why } => match why {
+            Stuck::NoDriver(reasons) => {
+                let why: Vec<String> = reasons
+                    .iter()
+                    .map(|r| wording::incompatible(&n, r))
+                    .collect();
+                format!("{} waits for a driver: {}", n.agent(*agent), why.join("; "))
+            }
+            Stuck::GaveUp { task, failure } => {
+                format!(
+                    "{} gave up {}: {}",
+                    n.agent(*agent),
+                    n.task(*task),
+                    gave_up(failure)
+                )
+            }
+            Stuck::Unanswered { messages } => format!(
+                "The chief stopped without answering {} of your messages",
+                messages.len()
+            ),
+            Stuck::WaitRanOut { why } => {
+                let why: Vec<String> = why.iter().map(|r| wording::incompatible(&n, r)).collect();
+                format!(
+                    "No driver was found for {} in time, and what reached it is unread: {}",
+                    n.agent(*agent),
+                    why.join("; ")
+                )
+            }
+            Stuck::DriversFailed { failures } => format!(
+                "{}'s drivers failed {failures} times running, and what reached it is unread",
+                n.agent(*agent)
+            ),
+        },
+        WaitingKind::Stopped { target } => match target {
+            StopTarget::Task(t) => format!("You stopped {}", n.task(*t)),
+            StopTarget::Agent(a) => format!("You stopped {} and its work", n.agent(*a)),
+        },
+        WaitingKind::Paused => "You paused this project".to_owned(),
+        WaitingKind::Harness { harness, why } => {
+            let name = words::harness(daemon, *harness);
+            let on_login = daemon.harness(*harness).is_some_and(|h| h.login.is_some());
+            let what = match (why, on_login) {
+                (Blocked::KeyRefused, false) => {
+                    "the provider refused its key: replace the key in Credentials"
+                }
+                (Blocked::KeyRefused, true) => {
+                    "the provider refused its login: log in with its program again"
+                }
+                (Blocked::LoginNeeded, _) => "it has no login to run on: log in with its program",
+                (Blocked::ProgramMissing, _) => {
+                    "its program could not be started: put it back where it was found"
+                }
+            };
+            format!(
+                "{name} cannot be used: {what}, then try it again, or stop allowing it in the \
+                 projects that do"
+            )
+        }
+    }
+}
+
+fn gave_up(failure: &TaskFailure) -> String {
+    match failure {
+        TaskFailure::Assignee { reason } => reason.clone(),
+        TaskFailure::DriverFailures(f) => format!("its drivers failed {} times running", f.len()),
+        TaskFailure::NoDriver(_) => "no driver could be found in time".into(),
+        TaskFailure::NoProgress { turns } => {
+            format!("{turns} turns went by without a report or a wait")
+        }
+    }
+}
+
+/// What the builder can do, as the words on its button or key.
+pub fn act(a: Act) -> &'static str {
+    match a {
+        Act::Approve => "Approve",
+        Act::Deny => "Deny",
+        Act::Answer => "Answer",
+        Act::RaiseBudget => "Raise the budget",
+        Act::LookAtAgent => "Look at the agent",
+        Act::StartAgain => "Start again",
+        Act::Resume => "Resume",
+        Act::TryAgain => "Try it again",
+    }
+}
+
+/// Where an item is: its project's name, or for the daemon's own, "Every project".
+pub fn place(project: Option<&ProjectState>) -> String {
+    match project {
+        Some(p) => words::project_name(Some(p)),
+        None => "Every project".to_owned(),
+    }
+}
+
+/// The line a desktop notification shows for a new item.
+pub fn notification(
+    project: Option<&ProjectState>,
+    daemon: &DaemonState,
+    item: &Item,
+) -> (String, String) {
+    (
+        format!("{} \u{b7} {}", place(project), label(&item.waiting)),
+        title(project, daemon, &item.waiting),
+    )
+}

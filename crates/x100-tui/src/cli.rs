@@ -246,6 +246,95 @@ pub async fn run(client: Client, command: Command, remember: &Remember) -> Resul
                 if approve { "approved" } else { "denied" }
             ))
         }
+        Command::Tasks { project } => {
+            let id = project_for(&client, project, remember)?;
+            let rows = client.with_state(|s| {
+                let Some(p) = s.projects.get(&id) else {
+                    return Vec::new();
+                };
+                let mut tasks: Vec<_> = p.tasks().collect();
+                tasks.sort_by_key(|t| t.seq);
+                tasks
+                    .into_iter()
+                    .map(|t| {
+                        format!(
+                            "{}\t{}\t{}\t{}",
+                            t.task.id,
+                            t.state.name(),
+                            if p.stop_covering(t.task.id).is_some() {
+                                "stopped"
+                            } else {
+                                "-"
+                            },
+                            field(&t.task.title)
+                        )
+                    })
+                    .collect::<Vec<_>>()
+            });
+            rows.iter().try_for_each(|r| out(r))
+        }
+        Command::Waiting => {
+            let rows = client.with_state(|s| {
+                x100_client::waiting::Across::default()
+                    .update(&s.projects, &s.daemon)
+                    .iter()
+                    .map(|i| {
+                        let p = i.project.and_then(|p| s.projects.get(&p));
+                        format!(
+                            "{}\t{}\t{}\t{}\t{}",
+                            i.project.map_or_else(|| "-".to_owned(), |p| p.to_string()),
+                            field(&x100_client::waiting::place(p)),
+                            x100_client::waiting::label(&i.waiting),
+                            words::moment(i.waiting.since),
+                            field(&x100_client::waiting::title(p, &s.daemon, &i.waiting)),
+                        )
+                    })
+                    .collect::<Vec<_>>()
+            });
+            rows.iter().try_for_each(|r| out(r))
+        }
+        Command::Pause { project, pause } => {
+            let id = project_for(&client, project, remember)?;
+            if pause {
+                client
+                    .request(x100_proto::PauseProject { project: id })
+                    .await?;
+                out(&format!("{id}\tpaused"))
+            } else {
+                client
+                    .request(x100_proto::ResumeProject { project: id })
+                    .await?;
+                out(&format!("{id}\tresumed"))
+            }
+        }
+        Command::Stop {
+            project,
+            target,
+            again,
+        } => {
+            let id = project_for(&client, project, remember)?;
+            if again {
+                client
+                    .request(x100_proto::StartWorkAgain {
+                        project: id,
+                        target,
+                    })
+                    .await?;
+                out(&format!("{id}\tstarted again"))
+            } else {
+                client
+                    .request(x100_proto::StopWork {
+                        project: id,
+                        target,
+                    })
+                    .await?;
+                out(&format!("{id}\tstopped"))
+            }
+        }
+        Command::StopEverything => {
+            client.request(x100_proto::StopEverything {}).await?;
+            out("stopped everything; every project is paused")
+        }
         Command::Log {
             project,
             last,

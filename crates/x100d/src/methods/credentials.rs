@@ -49,6 +49,8 @@ pub async fn add(hub: &Hub, p: AddCredential) -> Result<CredentialAdded, RpcErro
             })
     })
     .await?;
+    // A new key may be the one a blocked harness was refused for.
+    hub.orch.reconsider();
     Ok(CredentialAdded {
         credential: reference,
     })
@@ -68,6 +70,7 @@ pub async fn replace(hub: &Hub, p: ReplaceCredential) -> Result<Done, RpcError> 
             .map_err(|e| store_error(&e))
     })
     .await?;
+    hub.orch.reconsider();
     Ok(Done {})
 }
 
@@ -90,6 +93,7 @@ pub async fn set_scope(hub: &Hub, p: ScopeCredential) -> Result<Done, RpcError> 
         })
     })
     .await?;
+    hub.orch.reconsider();
     Ok(Done {})
 }
 

@@ -172,6 +172,19 @@ impl CommandWrapper {
     pub fn apply(&self, line: CommandLine) -> CommandLine {
         (self.0)(line)
     }
+
+    /// A driver's `line` as it is run. A program named by its path must be there: wrapped, its
+    /// absence would show only as the wrapper failing, which cannot be told from any other
+    /// failure, and a missing program is the builder's to put back.
+    pub(crate) fn driver(&self, line: CommandLine) -> Result<CommandLine, StartError> {
+        if line.program.is_absolute() && !line.program.exists() {
+            return Err(StartError::Spawn(std::io::Error::new(
+                std::io::ErrorKind::NotFound,
+                format!("{} is not there", line.program.display()),
+            )));
+        }
+        Ok(self.apply(line))
+    }
 }
 
 impl Default for CommandWrapper {

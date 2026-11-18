@@ -71,6 +71,8 @@ pub struct TeamView {
     reflection: Option<Entity<Reflection>>,
     /// The popover that changes the opened agent's look, while it is open.
     picker: Option<(Entity<LookPicker>, Subscription)>,
+    /// What the stop button says beside itself while its request is out or was refused.
+    stopping: Option<crate::notice::Outcome>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -95,6 +97,7 @@ impl TeamView {
             output: None,
             reflection: None,
             picker: None,
+            stopping: None,
             _subscriptions: vec![subscription],
         };
         view.relist(cx);
@@ -168,6 +171,31 @@ impl TeamView {
         window.focus(&picker.focus_handle(cx), cx);
         self.picker = Some((picker, closed));
         cx.notify();
+    }
+
+    /// The agent the view is opened on, the chief for none.
+    fn focused(&self, cx: &Context<Self>) -> Option<AgentId> {
+        self.focus
+            .or_else(|| self.state(cx, |s| s.project().map(|p| p.ceo)).flatten())
+    }
+
+    /// Stops the opened agent with its work, or starts it again.
+    pub fn stop_or_start(&mut self, cx: &mut Context<Self>) {
+        let Some(agent) = self.focused(cx) else {
+            return;
+        };
+        self.stopping = Some(crate::notice::Outcome::Working);
+        cx.notify();
+        crate::needs::stop_or_start(
+            &self.session.clone(),
+            self.project,
+            x100_core::control::StopTarget::Agent(agent),
+            cx,
+            |this, result, cx| {
+                this.stopping = result.err();
+                cx.notify();
+            },
+        );
     }
 
     /// Opens an agent, or the CEO for `None`.
@@ -632,6 +660,27 @@ impl Render for TeamView {
                             .flex()
                             .items_center()
                             .gap(px(8.))
+                            .children(self.stopping.as_ref().map(crate::notice::line))
+                            .when(drilled, |d| {
+                                let stopped = self
+                                    .focused(cx)
+                                    .and_then(|a| {
+                                        self.state(cx, |s| {
+                                            s.stops().contains_key(
+                                                &x100_core::control::StopTarget::Agent(a),
+                                            )
+                                        })
+                                    })
+                                    .unwrap_or(false);
+                                d.child(
+                                    widgets::button(
+                                        "stop-agent",
+                                        crate::needs::stop_label(stopped),
+                                    )
+                                    .debug_selector(|| "stop-agent".into())
+                                    .on_click(cx.listener(|this, _, _, cx| this.stop_or_start(cx))),
+                                )
+                            })
                             .when(drilled && !self.listed.is_empty(), |d| {
                                 d.child(self.shown_switch(cx))
                             })

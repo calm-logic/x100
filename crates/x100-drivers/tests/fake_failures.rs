@@ -196,3 +196,35 @@ steps = [{ run = "echo $$ > pid.txt; exec sleep 300" }]"#,
     eventually("the command to die", || !process_alive(sleeper)).await;
     assert_eq!(handle.turn("more").await, Err(InputError::Ended));
 }
+
+#[tokio::test]
+async fn a_program_gone_from_where_it_was_found_is_told_apart_though_the_line_is_wrapped() {
+    let s = setup("[[turn]]\nsteps = [{ text = \"hi\" }]");
+    let gone = s._dir.path().join("fake-harness");
+    std::fs::copy(FAKE, &gone).unwrap();
+    let harness = x100_drivers::fake::FakeHarness::new(
+        &gone,
+        s._dir.path().join("script.toml"),
+        std::sync::Arc::new(s.clock.clone()),
+        None,
+    )
+    .unwrap();
+    std::fs::remove_file(&gone).unwrap();
+    // As a sandbox does: the program runs inside another, which would start and fail by itself.
+    let mut spec = spec_in(&s.work);
+    spec.wrap = x100_drivers::CommandWrapper::new(|line| x100_drivers::CommandLine {
+        program: "/bin/sh".into(),
+        args: vec![
+            "-c".into(),
+            "exec \"$0\"".into(),
+            line.program.into_os_string(),
+        ],
+    });
+    match harness.start(spec).await {
+        Err(x100_drivers::StartError::Spawn(e)) => {
+            assert_eq!(e.kind(), std::io::ErrorKind::NotFound, "{e}")
+        }
+        Err(other) => panic!("not told apart: {other}"),
+        Ok(_) => panic!("started a program that is gone"),
+    }
+}

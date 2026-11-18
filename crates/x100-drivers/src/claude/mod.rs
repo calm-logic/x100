@@ -278,10 +278,10 @@ impl Harness for ClaudeCode {
         }
         env.extend(spec.env.iter().cloned());
 
-        let line = spec.wrap.apply(CommandLine {
+        let line = spec.wrap.driver(CommandLine {
             program: self.config.program.clone(),
             args: args.into_iter().map(Into::into).collect(),
-        });
+        })?;
         let protocol = stream::ClaudeStream::new(spec.start_pack.clone(), spec.tools.is_some());
         let launch = Launch {
             support: self.supports(),

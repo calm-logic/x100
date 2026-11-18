@@ -5,10 +5,10 @@ use x100_core::agent::{AgentState, Waiting};
 use x100_core::appearance::{Appearance, Hue, Outline};
 use x100_core::capacity::{Account, Priority};
 use x100_core::decision::DecisionProvider;
-use x100_core::driver::{ContextFill, DriverState};
+use x100_core::driver::{ContextFill, DriverState, DriverWait};
 use x100_core::effort::Effort;
 use x100_core::fold::DaemonState;
-use x100_core::harness::{HarnessKind, Tier};
+use x100_core::harness::Tier;
 use x100_core::id::{HarnessId, MachineId};
 use x100_core::money::Money;
 use x100_core::rating::Difficulty;
@@ -44,14 +44,10 @@ pub fn difficulty(d: Difficulty) -> &'static str {
 }
 
 pub fn harness(daemon: &DaemonState, id: HarnessId) -> String {
-    match daemon.harness(id).map(|h| &h.kind) {
-        Some(HarnessKind::ClaudeCode) => "Claude Code".into(),
-        Some(HarnessKind::Codex) => "Codex".into(),
-        Some(HarnessKind::ClaudeCodeTerminal) => "Claude Code, terminal".into(),
-        Some(HarnessKind::CodexTerminal) => "Codex, terminal".into(),
-        Some(HarnessKind::Custom { name }) => name.clone(),
-        None => "Unknown harness".into(),
-    }
+    daemon
+        .harness(id)
+        .map_or("Unknown harness", |h| h.kind.name())
+        .into()
 }
 
 /// Whose allowance a usage window is: the harnesses on a login, named with the login's
@@ -140,7 +136,9 @@ pub fn agent_state(state: &AgentState) -> &'static str {
         AgentState::Planned => "Not started",
         AgentState::Working => "Working",
         AgentState::Waiting(Waiting::OnWaits) => "Waiting",
-        AgentState::Waiting(Waiting::ForDriver(why)) if why.iter().any(|w| w.is_capacity()) => {
+        AgentState::Waiting(Waiting::ForDriver(why))
+            if matches!(DriverWait::of(why), DriverWait::Queued { .. }) =>
+        {
             "Queued"
         }
         AgentState::Waiting(Waiting::ForDriver(_)) => "Waiting for a driver",

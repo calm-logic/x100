@@ -73,6 +73,7 @@ fn stopped(s: StopReason) -> &'static str {
         StopReason::ReplacedByBuilder => "replaced by the builder",
         StopReason::DaemonRestarted => "the daemon restarted",
         StopReason::LabRunEnded => "its lab run ended",
+        StopReason::StoppedByBuilder => "its work was stopped by the builder",
     }
 }
 
@@ -81,7 +82,7 @@ fn failure(f: &Failure) -> String {
         Failure::ProcessExited { code: Some(c) } => format!("its process exited with {c}"),
         Failure::ProcessExited { code: None } => "its process was killed".into(),
         Failure::StreamBroke => "its output broke off".into(),
-        Failure::Error { detail, .. } => detail.clone(),
+        Failure::Error { detail, .. } | Failure::Unusable { detail, .. } => detail.clone(),
         Failure::Stalled { silent_for } => format!("silent for {}s", silent_for.as_secs()),
         Failure::LastTurnFailed => "its last turn before a handoff failed".into(),
         Failure::DaemonRestarted => "the daemon restarted mid-turn".into(),

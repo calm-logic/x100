@@ -3,21 +3,22 @@
 //! cool-offs, and what harnesses report of their logins' usage windows. The rules themselves are
 //! all in `x100-router`.
 //!
-//! An agent refused for want of capacity (a usage window, the machine's room, a cap, a cool-off)
-//! is queued: it waits with the reasons and the time it is expected to start, and the daemon
-//! starts it when capacity frees, in the order of [`x100_router::Rank`]. Its parent is not woken
-//! to hear of it, since a lead's turn to say "noted" would spend the very window the queue waits
-//! for. Every other refusal (a budget, nothing allowed, no effort in range) needs someone to
-//! decide something, so the parent is told.
+//! What a refusal comes to is [`DriverWait::of`], which the list of what needs the builder asks
+//! too. Queued work (a usage window, the machine's room, a cap, a cool-off) waits with the time it
+//! is expected to start, and the daemon starts it when capacity frees, in the order of
+//! [`x100_router::Rank`]. Its parent is not woken to hear of it, since a lead's turn to say
+//! "noted" would spend the very window the queue waits for. The round's end tells nobody either.
+//! Every other refusal (a budget, a blocked harness, nothing allowed, no effort in range) needs
+//! someone to decide something, so the parent is told.
 
 use std::collections::BTreeSet;
 
 use x100_core::agent::{AgentEvent, AgentState, Waiting};
 use x100_core::capacity::{Account, UsageWindow};
-use x100_core::driver::{Driver, Incompatible, PlannedReason, Purpose};
-use x100_core::event::ProjectEvent;
-use x100_core::fold::ProjectState;
-use x100_core::harness::{HarnessModel, ProviderFailure};
+use x100_core::driver::{Driver, DriverWait, Incompatible, PlannedReason, Purpose};
+use x100_core::event::{DaemonEvent, ProjectEvent};
+use x100_core::fold::{DaemonState, ProjectState};
+use x100_core::harness::{Blocked, HarnessModel, ProviderFailure};
 use x100_core::id::{AgentId, DriverId, HarnessId, JobId, MessageId, TaskId};
 use x100_core::inbox::InboxItem;
 use x100_core::job::{Job, JobEvent, JobState, ProjectJob, ProjectRoutine, Schedule};
@@ -175,6 +176,7 @@ pub(crate) fn hand_off_in(
 /// other reason after it is told as a new wait.
 pub(crate) fn no_driver(
     state: &ProjectState,
+    daemon: &DaemonState,
     clock: &dyn Clock,
     agent: AgentId,
     why: Vec<Incompatible>,
@@ -185,9 +187,12 @@ pub(crate) fn no_driver(
     };
     let again = match &a.state {
         AgentState::Working => false,
-        AgentState::Waiting(Waiting::ForDriver(old)) if *old != why => !round_only(old),
+        AgentState::Waiting(Waiting::ForDriver(old)) if *old != why => {
+            DriverWait::of(old) != DriverWait::RoundEnd
+        }
         _ => return Vec::new(),
     };
+    let wait = DriverWait::of(&why);
     let mut out = vec![(
         Actor::Daemon,
         ProjectEvent::Agent {
@@ -199,14 +204,16 @@ pub(crate) fn no_driver(
     // The round's end is the daemon's own and its score comes within the eval's time limit, after
     // which the next round lets the agent go on: nobody needs telling, and no deadline is set. One
     // left by an earlier reason of this wait goes too.
-    if round_only(&why) {
+    if wait == DriverWait::RoundEnd {
         out.extend(cancelled(&set));
         return out;
     }
     let now = clock.now();
-    let due = match Incompatible::expected_start(&why) {
-        Some(at) => Some(at.max(now) + deadline).filter(|due| set.iter().all(|(_, d)| d < due)),
-        None => set.is_empty().then_some(now + deadline),
+    let due = match wait {
+        DriverWait::Queued { expected: Some(at) } => {
+            Some(at.max(now) + deadline).filter(|due| set.iter().all(|(_, d)| d < due))
+        }
+        _ => set.is_empty().then_some(now + deadline),
     };
     if let Some(due) = due {
         out.extend(cancelled(&set));
@@ -222,7 +229,7 @@ pub(crate) fn no_driver(
     if again {
         return out;
     }
-    let queued = why.iter().any(Incompatible::is_capacity);
+    let queued = matches!(wait, DriverWait::Queued { .. });
     let parent = state.project().and_then(|p| p.team.parent(agent));
     match parent {
         Some(_) if queued => {}
@@ -244,14 +251,14 @@ pub(crate) fn no_driver(
             format!(
                 "The chief's next turn is queued: {}. It starts by itself when that clears; the \
                  Budget tab shows when.",
-                reasons(state, &why)
+                reasons(state, daemon, &why)
             ),
         )),
         None => out.push(notice(
             clock,
             format!(
                 "The chief is waiting for a driver: {}.",
-                reasons(state, &why)
+                reasons(state, daemon, &why)
             ),
         )),
     }
@@ -275,11 +282,6 @@ pub(crate) fn found(state: &ProjectState, agent: AgentId) -> Events {
     }
     out.extend(cancelled(&deadlines(state, agent)));
     out
-}
-
-/// Whether the reasons are the objective's round being over and nothing else.
-fn round_only(why: &[Incompatible]) -> bool {
-    !why.is_empty() && why.iter().all(|w| matches!(w, Incompatible::RoundOver(_)))
 }
 
 fn cancelled(jobs: &[(JobId, x100_core::time::Timestamp)]) -> Events {
@@ -311,8 +313,15 @@ fn deadlines(state: &ProjectState, agent: AgentId) -> Vec<(JobId, x100_core::tim
 }
 
 /// The wait for a driver reached its deadline: every task the agent holds is reported failed to
-/// its delegator, and the agent goes idle.
-pub(crate) fn deadline_passed(state: &ProjectState, clock: &dyn Clock, agent: AgentId) -> Events {
+/// its delegator, and the agent goes idle. What reached it stays unread in its inbox for when a
+/// driver is found, and the list of what needs the builder shows it until then; the chief's is
+/// the builder's own, who is told so in the chat.
+pub(crate) fn deadline_passed(
+    state: &ProjectState,
+    daemon: &DaemonState,
+    clock: &dyn Clock,
+    agent: AgentId,
+) -> Events {
     let Some(a) = state.agent(agent) else {
         return Vec::new();
     };
@@ -321,13 +330,25 @@ pub(crate) fn deadline_passed(state: &ProjectState, clock: &dyn Clock, agent: Ag
     };
     let mut out = Vec::new();
     for task in &a.open_tasks {
-        let summary = format!("No driver could be found: {}.", reasons(state, why));
+        let summary = format!("No driver could be found: {}.", reasons(state, daemon, why));
         out.extend(report_failed(
             state,
             clock,
             *task,
             TaskFailure::NoDriver(why.clone()),
             summary,
+        ));
+    }
+    let chief = state.project().is_some_and(|p| p.ceo == agent);
+    if chief && a.inbox.waiting().next().is_some() {
+        out.push(notice(
+            clock,
+            format!(
+                "No driver was found for the chief in time: {}. It has stopped trying, and what \
+                 you wrote waits unread in its inbox until a driver is found; the list of what \
+                 needs you says what would help.",
+                reasons(state, daemon, why)
+            ),
         ));
     }
     out.push((
@@ -447,6 +468,18 @@ pub(crate) fn cool_off(shared: &Shared, of: HarnessModel, why: ProviderFailure) 
     }
 }
 
+/// A harness failed for a reason only the builder can fix: it is kept out of every project until
+/// the builder acts, and every project's loop looks again. Blocks.
+pub(crate) fn block(shared: &Shared, harness: HarnessId, why: Blocked) {
+    match shared
+        .daemon
+        .append(Actor::Daemon, DaemonEvent::HarnessBlocked { harness, why })
+    {
+        Ok(_) => {}
+        Err(e) => eprintln!("x100: a blocked harness could not be recorded: {e}"),
+    }
+}
+
 pub(crate) fn notice(clock: &dyn Clock, body: String) -> (Actor, ProjectEvent) {
     (
         Actor::Daemon,
@@ -460,8 +493,13 @@ pub(crate) fn notice(clock: &dyn Clock, body: String) -> (Actor, ProjectEvent) {
     )
 }
 
-/// Why no driver fits, in words for the builder.
-fn reasons(state: &ProjectState, why: &[Incompatible]) -> String {
+/// Why no driver fits, in words for the builder, each harness by its name as the list names it.
+fn reasons(state: &ProjectState, daemon: &DaemonState, why: &[Incompatible]) -> String {
+    let harness = |h: HarnessId| {
+        daemon
+            .harness(h)
+            .map_or("an unknown harness", |h| h.kind.name())
+    };
     let words: Vec<String> = why
         .iter()
         .map(|w| match w {
@@ -469,9 +507,15 @@ fn reasons(state: &ProjectState, why: &[Incompatible]) -> String {
                 "nothing offered runs at an effort inside its range that meets its task".into()
             }
             Incompatible::NothingAllowed => "what would fit is not allowed in this project".into(),
+            Incompatible::HarnessBlocked(h) => format!(
+                "{} cannot be used until the builder acts on it, as the list of what needs the \
+                 builder says",
+                harness(*h)
+            ),
             Incompatible::CoolingOff(of) => format!(
-                "{} on harness {} is cooling off after a provider failure",
-                of.model.0, of.harness
+                "{} on {} is cooling off after a provider failure",
+                of.model.0,
+                harness(of.harness)
             ),
             Incompatible::MachineFull { .. } => "the machine is at its cap of drivers".into(),
             Incompatible::LoginFull { login } => format!(
@@ -495,7 +539,7 @@ fn reasons(state: &ProjectState, why: &[Incompatible]) -> String {
             } => {
                 let whose = match account {
                     Account::Login(login) => format!("the login at {}", login.0),
-                    Account::Harness(h) => format!("the account of harness {h}"),
+                    Account::Harness(h) => format!("the account of {}", harness(*h)),
                 };
                 if *used >= Percent::ALL {
                     format!("{whose} has used up its {window} window")
@@ -574,13 +618,27 @@ mod tests {
         let wait = std::time::Duration::from_secs(60);
         let round = vec![Incompatible::RoundOver(RoundNo(1))];
         assert_eq!(
-            told_or_deadline(&no_driver(&state, &clock, agent, round, wait)),
+            told_or_deadline(&no_driver(
+                &state,
+                &DaemonState::default(),
+                &clock,
+                agent,
+                round,
+                wait
+            )),
             (false, false)
         );
         // Anything else, no reason at all included, is told to the parent with a deadline.
         for why in [vec![], vec![Incompatible::NothingAllowed]] {
             assert_eq!(
-                told_or_deadline(&no_driver(&state, &clock, agent, why.clone(), wait)),
+                told_or_deadline(&no_driver(
+                    &state,
+                    &DaemonState::default(),
+                    &clock,
+                    agent,
+                    why.clone(),
+                    wait
+                )),
                 (true, true),
                 "{why:?}"
             );
@@ -628,14 +686,21 @@ mod tests {
             window_spent_until(reset),
             Incompatible::RoundOver(RoundNo(1)),
         ];
-        let events = no_driver(&state, &clock, agent, queued, wait);
+        let events = no_driver(&state, &DaemonState::default(), &clock, agent, queued, wait);
         assert_eq!(told_or_deadline(&events), (false, true));
         then(&mut state, &clock, events);
         assert_eq!(deadlines_due(&state, agent), [reset + wait]);
         // The window resets before the round's score is in: only the round holds the agent now.
         clock.advance(std::time::Duration::from_secs(3_700));
         let round = vec![Incompatible::RoundOver(RoundNo(1))];
-        let events = no_driver(&state, &clock, agent, round.clone(), wait);
+        let events = no_driver(
+            &state,
+            &DaemonState::default(),
+            &clock,
+            agent,
+            round.clone(),
+            wait,
+        );
         assert_eq!(told_or_deadline(&events), (false, false));
         then(&mut state, &clock, events);
         assert_eq!(deadlines_due(&state, agent), []);
@@ -645,6 +710,54 @@ mod tests {
         );
     }
 
+    /// Work paid from a lead's spent budget, on a harness that is cooling off too, waits on the
+    /// budget, which only the chief or the builder raises: the agent's parent is told, as for the
+    /// budget alone. The cool-off alone is queued work that clears by itself, and nobody is told.
+    #[test]
+    fn work_out_of_its_leads_budget_whose_harness_is_also_cooling_off_is_told_to_its_parent() {
+        let (state, agent) = working();
+        let team = &state.project().unwrap().team;
+        let parent = team.parent(agent).expect("it has a parent");
+        let mut lead = agent;
+        while team.parent(lead) != Some(state.project().unwrap().ceo) {
+            lead = team.parent(lead).expect("under the chief");
+        }
+        let clock = FakeClock::new(Timestamp::from_millis(1_000_000));
+        let wait = std::time::Duration::from_secs(60);
+        let cooling = Incompatible::CoolingOff(x100_core::harness::HarnessModel {
+            harness: x100_core::id::HarnessId::from_u128(1),
+            model: x100_core::harness::ModelName("m".into()),
+        });
+        let budget = Incompatible::Budget(BudgetReached::Lead(lead));
+        let told_to = |events: &Events| -> Vec<AgentId> {
+            events
+                .iter()
+                .filter_map(|(_, e)| match e {
+                    ProjectEvent::Agent {
+                        agent,
+                        event:
+                            AgentEvent::Delivered {
+                                what: InboxItem::NoDriver { .. },
+                                ..
+                            },
+                    } => Some(*agent),
+                    _ => None,
+                })
+                .collect()
+        };
+        let daemon = DaemonState::default();
+        for why in [
+            vec![budget.clone(), cooling.clone()],
+            vec![cooling.clone(), budget.clone()],
+            vec![budget.clone()],
+        ] {
+            let events = no_driver(&state, &daemon, &clock, agent, why.clone(), wait);
+            assert_eq!(told_to(&events), [parent], "{why:?}");
+        }
+        let events = no_driver(&state, &daemon, &clock, agent, vec![cooling], wait);
+        assert_eq!(told_to(&events), [], "a cool-off alone clears by itself");
+    }
+
     #[test]
     fn a_reason_after_a_wait_on_the_rounds_end_alone_is_told_as_a_new_wait() {
         let (mut state, agent) = working();
@@ -652,6 +765,7 @@ mod tests {
         let wait = std::time::Duration::from_secs(60);
         let events = no_driver(
             &state,
+            &DaemonState::default(),
             &clock,
             agent,
             vec![Incompatible::RoundOver(RoundNo(1))],
@@ -662,7 +776,7 @@ mod tests {
         // of it, and the wait has a deadline, as for any first refusal of that kind.
         clock.advance(std::time::Duration::from_secs(10));
         let budget = vec![Incompatible::Budget(BudgetReached::Project)];
-        let events = no_driver(&state, &clock, agent, budget, wait);
+        let events = no_driver(&state, &DaemonState::default(), &clock, agent, budget, wait);
         assert_eq!(told_or_deadline(&events), (true, true));
         then(&mut state, &clock, events);
         assert_eq!(deadlines_due(&state, agent), [clock.now() + wait]);
@@ -670,6 +784,7 @@ mod tests {
         let (mut state, agent) = working();
         let events = no_driver(
             &state,
+            &DaemonState::default(),
             &clock,
             agent,
             vec![Incompatible::RoundOver(RoundNo(1))],
@@ -677,7 +792,14 @@ mod tests {
         );
         then(&mut state, &clock, events);
         let reset = clock.now() + std::time::Duration::from_secs(3_600);
-        let events = no_driver(&state, &clock, agent, vec![window_spent_until(reset)], wait);
+        let events = no_driver(
+            &state,
+            &DaemonState::default(),
+            &clock,
+            agent,
+            vec![window_spent_until(reset)],
+            wait,
+        );
         assert_eq!(told_or_deadline(&events), (false, true));
         then(&mut state, &clock, events);
         assert_eq!(deadlines_due(&state, agent), [reset + wait]);

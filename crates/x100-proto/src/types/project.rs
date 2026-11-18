@@ -81,6 +81,34 @@ pub struct SetObjective {
     pub objective: Option<x100_core::objective::Objective>,
 }
 
+/// The builder pauses or resumes a project.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PauseProject {
+    pub project: ProjectId,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ResumeProject {
+    pub project: ProjectId,
+}
+
+/// The builder stops a task or an agent, or starts stopped work again.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StopWork {
+    pub project: ProjectId,
+    pub target: x100_core::control::StopTarget,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StartWorkAgain {
+    pub project: ProjectId,
+    pub target: x100_core::control::StopTarget,
+}
+
+/// The builder stops everything, in every project.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct StopEverything {}
+
 /// Reflect now.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Reflect {

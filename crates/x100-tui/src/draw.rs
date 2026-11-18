@@ -78,6 +78,7 @@ fn hints(app: &App) -> String {
     match &app.at {
         Where::Projects => "Enter opens · n new project · q quits".into(),
         Where::New => "Enter sends · Ctrl-D starts on a folder · Esc back".into(),
+        Where::Needs => crate::needs::hints(app),
         Where::Project(ui) => {
             let tab = match ui.tab {
                 Tab::Chat => "Enter sends · Ctrl-A attaches · PgUp/PgDn scroll",
@@ -90,10 +91,12 @@ fn hints(app: &App) -> String {
                         "Esc back · c o w m k t switch what is shown · r replaces its driver · l look"
                     }
                     None if ui.drivers => "s stop · r replace driver · d agents",
-                    None => "Enter opens · d drivers",
+                    None => "Enter opens · d drivers · S stop or start again · P pause",
                 },
                 Tab::Specs => "←/→ switch document · ↑/↓ scroll",
-                Tab::Tasks => "n raise a task under the selected one",
+                Tab::Tasks => {
+                    "n raise a task under the selected one · S stop or start again · P pause"
+                }
                 Tab::Files => "u add · x remove",
                 Tab::Budget => "b project budget · e lead budget",
                 Tab::Log => "↑/↓ PgUp/PgDn scroll",
@@ -113,11 +116,12 @@ impl App {
         match &self.at {
             Where::Projects => self.draw_list(frame, area),
             Where::New => self.draw_new(frame, area),
+            Where::Needs => self.draw_needs(frame, area),
             Where::Project(_) => self.draw_project(frame, area),
         }
     }
 
-    fn footer(&self, frame: &mut Frame, area: Rect) {
+    pub(crate) fn footer(&self, frame: &mut Frame, area: Rect) {
         let line = match &self.notice {
             Some(n) => Line::styled(
                 clip(&n.text, area.width as usize),
@@ -136,7 +140,10 @@ impl App {
         ])
         .split(area);
         frame.render_widget(
-            Paragraph::new(Line::styled("x100 · projects", BOLD)),
+            Paragraph::new(Line::from(vec![
+                Span::styled("x100 · projects", BOLD),
+                self.needs_span(),
+            ])),
             rows[0],
         );
         let ids: Vec<_> = {
@@ -250,13 +257,19 @@ impl App {
         ])
         .split(area);
 
-        let (name, agents) = self
+        let (name, agents, paused) = self
             .project_ui()
             .map(|ui| {
                 let p = self.client.project(ui.id);
+                let paused = if p.as_ref().is_some_and(|p| p.is_paused()) {
+                    " · Paused (P resumes)"
+                } else {
+                    ""
+                };
                 (
                     words::project_name(p.as_ref()),
                     p.map_or(0, |p| p.agent_count()),
+                    paused,
                 )
             })
             .unwrap_or_default();
@@ -264,6 +277,8 @@ impl App {
             Paragraph::new(Line::from(vec![
                 Span::styled(format!("x100 · {name}"), BOLD),
                 Span::styled(format!(" · {}", words::agents(agents)), DIM),
+                Span::styled(paused, WARN),
+                self.needs_span(),
             ])),
             rows[0],
         );

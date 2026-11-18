@@ -284,6 +284,30 @@ pub fn states(data: &Path) -> Vec<ProjectState> {
         .collect()
 }
 
+/// Every key each project's list held at some point, folding its log one event at a time.
+pub fn ever_waiting(data: &Path) -> Vec<x100_core::fold::Key> {
+    let daemon = open_daemon_log(data, clock()).expect("the daemon log opens");
+    let ids: Vec<_> = daemon.state().projects().map(|(id, _)| id).collect();
+    let mut keys = Vec::new();
+    for id in ids {
+        let store = ProjectStore::open(&project_dir(data, id), clock()).expect("the store");
+        let events = store
+            .log
+            .read_after(None, 1_000_000)
+            .expect("the log reads");
+        let mut state = ProjectState::default();
+        for e in &events {
+            state.apply(e).expect("it folds");
+            for w in state.waiting() {
+                if !keys.contains(&w.key()) {
+                    keys.push(w.key());
+                }
+            }
+        }
+    }
+    keys
+}
+
 fn name<T: Serialize>(v: &T) -> Value {
     // An enum's variant name, whatever it carries: the facts compare what a record is, and its
     // payload is compared field by field where it matters.

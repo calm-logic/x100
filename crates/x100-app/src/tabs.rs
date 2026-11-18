@@ -91,6 +91,8 @@ pub struct MainPanel {
     unseen: BTreeSet<Tab>,
     team: Entity<TeamView>,
     others: HashMap<Tab, AnyView>,
+    /// What the pause button says beside itself while its request is out or was refused.
+    pausing: Option<crate::notice::Outcome>,
     _subscription: Subscription,
 }
 
@@ -109,6 +111,7 @@ impl MainPanel {
             unseen: BTreeSet::new(),
             team,
             others: HashMap::new(),
+            pausing: None,
             _subscription: subscription,
         }
     }
@@ -133,6 +136,35 @@ impl MainPanel {
         self.open = tab;
         self.unseen.remove(&tab);
         cx.notify();
+    }
+
+    /// Pauses the project, or resumes it when it is paused.
+    pub fn toggle_pause(&mut self, cx: &mut Context<Self>) {
+        let client = self.session.read(cx).client().clone();
+        let project = self.project;
+        let paused = client.project(project).is_some_and(|p| p.is_paused());
+        self.pausing = Some(crate::notice::Outcome::Working);
+        cx.notify();
+        crate::notice::run(
+            cx,
+            async move {
+                if paused {
+                    client
+                        .request(x100_proto::ResumeProject { project })
+                        .await
+                        .map(drop)
+                } else {
+                    client
+                        .request(x100_proto::PauseProject { project })
+                        .await
+                        .map(drop)
+                }
+            },
+            |this, result, cx| {
+                this.pausing = result.err();
+                cx.notify();
+            },
+        );
     }
 
     /// The panel is no longer drawn, or its Preview tab is not. The preview's page is a window
@@ -188,7 +220,8 @@ impl MainPanel {
                 .filter_map(|p| Tab::showing(*p))
                 .filter(|t| *t != open),
         );
-        if self.unseen.len() != before {
+        // The pause button reads the project's line in the sidebar, which a pause changes.
+        if self.unseen.len() != before || changes.parts.contains(&ProjectPart::Sidebar) {
             cx.notify();
         }
     }
@@ -198,6 +231,12 @@ impl Render for MainPanel {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let open = self.open;
         let view = self.view(open, cx);
+        let paused = self
+            .session
+            .read(cx)
+            .client()
+            .project(self.project)
+            .is_some_and(|p| p.is_paused());
         let tabs = Tab::ALL.map(|tab| {
             let name: SharedString = tab.name().into();
             div()
@@ -242,7 +281,25 @@ impl Render for MainPanel {
                     .py(px(8.))
                     .border_b_1()
                     .border_color(theme::line())
-                    .children(tabs),
+                    .items_center()
+                    .children(tabs)
+                    .child(div().flex_1())
+                    .children(self.pausing.as_ref().map(crate::notice::line))
+                    .when(paused, |d| {
+                        d.child(
+                            div()
+                                .text_size(px(theme::SMALL))
+                                .text_color(theme::ask())
+                                .child("Paused: no turn starts"),
+                        )
+                    })
+                    .child(
+                        // As tall as a tab, so the bar keeps its height.
+                        widgets::button("pause", if paused { "Resume" } else { "Pause" })
+                            .py(px(4.))
+                            .debug_selector(|| "pause".into())
+                            .on_click(cx.listener(|this, _, _, cx| this.toggle_pause(cx))),
+                    ),
             )
             .child(div().flex_1().min_h_0().child(view))
     }

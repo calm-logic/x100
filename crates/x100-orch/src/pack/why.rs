@@ -67,6 +67,9 @@ fn cause(cause: &HandoffCause) -> String {
             StopReason::ReplacedByBuilder => "the builder replaced".into(),
             StopReason::DaemonRestarted => "stopped when the daemon restarted".into(),
             StopReason::LabRunEnded => "ended with its lab run".into(),
+            StopReason::StoppedByBuilder => {
+                "stopped by the builder, who has now started the work again".into()
+            }
         },
         HandoffCause::Planned(p) => format!(
             "handed the task on after bringing its progress note up to date, since {}",
@@ -100,6 +103,7 @@ fn failure(f: &Failure) -> String {
             "its last turn before a planned handoff failed or ran out of time".into()
         }
         Failure::DaemonRestarted => "the daemon restarted while it was working".into(),
+        Failure::Unusable { detail, .. } => format!("it could not start, {detail}"),
     }
 }
 

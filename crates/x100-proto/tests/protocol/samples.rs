@@ -334,6 +334,12 @@ pub fn samples() -> Vec<Sample> {
             },
         ),
         s(
+            TryHarnessAgain {
+                harness: id(HarnessId::new, 2),
+            },
+            Done {},
+        ),
+        s(
             AddCredential {
                 name: "Stripe test key".into(),
                 value: Secret::new("sk_test_not_a_real_key"),
@@ -499,6 +505,23 @@ pub fn samples() -> Vec<Sample> {
             },
         ),
         s(Reflect { project: prj }, Reflecting { task: tsk }),
+        s(PauseProject { project: prj }, Done {}),
+        s(ResumeProject { project: prj }, Done {}),
+        s(
+            StopWork {
+                project: prj,
+                target: x100_core::control::StopTarget::Task(tsk),
+            },
+            Done {},
+        ),
+        s(
+            StartWorkAgain {
+                project: prj,
+                target: x100_core::control::StopTarget::Agent(agt),
+            },
+            Done {},
+        ),
+        s(StopEverything {}, Done {}),
         s(
             SendChat {
                 project: prj,

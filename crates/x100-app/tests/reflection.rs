@@ -182,7 +182,8 @@ fn an_agents_page_lists_its_notes_and_skills_from_the_repositories() {
     });
     let agent = w.agent;
     let (view, vcx) = cx.add_window_view(move |_, cx| {
-        let session = cx.new(|cx| Session::new(client, cx));
+        let session =
+            cx.new(|cx| Session::with_notifier(client, std::sync::Arc::new(|_, _| {}), cx));
         Reflection::new(session, FERNLEAF, agent, cx)
     });
     let mut vcx = vcx.clone();

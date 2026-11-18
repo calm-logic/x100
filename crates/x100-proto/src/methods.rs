@@ -169,6 +169,11 @@ methods! {
     /// Looks for harnesses on this machine again, and returns every one found.
     RescanHarnesses, "harnesses.rescan", RescanHarnesses => Rescanned, [Unavailable];
 
+    /// The builder says a blocked harness may be tried again: after a login, or with its program
+    /// put back. A harness that is not blocked is `wrong_state`. It is blocked again if it fails
+    /// the same way.
+    TryHarnessAgain, "harnesses.try_again", TryHarnessAgain => Done, [NotFound, WrongState];
+
     /// Adds a credential. The value goes to the vault and is never returned by any method.
     AddCredential, "credentials.add", AddCredential => CredentialAdded, [Rejected];
 
@@ -268,6 +273,27 @@ methods! {
     /// It runs beside the chief's other work. `wrong_state` before the project is set up, and
     /// while another reflection is still open.
     Reflect, "projects.reflect", Reflect => Reflecting, [NotFound, WrongState, Unavailable];
+
+    /// The builder pauses a project: no turn starts and no driver is started until it is resumed,
+    /// and the jobs that would start one wait. A turn already running is left to end. Refused if
+    /// it is paused already.
+    PauseProject, "projects.pause", PauseProject => Done, [NotFound, WrongState];
+
+    /// The builder resumes a paused project. The same agents carry on with the same tasks, and
+    /// the deadlines that fell in the pause move later by its length.
+    ResumeProject, "projects.resume", ResumeProject => Done, [NotFound, WrongState];
+
+    /// The builder stops a task with its whole branch of the tree, or an agent with every task it
+    /// holds. Every driver working under it ends at once, its work stays on its branch and in its
+    /// worktree, and the task's delegator is told. Answered once those drivers have ended.
+    StopWork, "projects.stop", StopWork => Done, [NotFound, WrongState];
+
+    /// The builder starts stopped work again: the same agents carry on with the same tasks.
+    StartWorkAgain, "projects.start_again", StartWorkAgain => Done, [NotFound, WrongState];
+
+    /// The builder stops everything: every project is paused and every driver ends at once.
+    /// Resuming a project starts its work again. Answered once every driver has ended.
+    StopEverything, "daemon.stop_everything", StopEverything => Done, [];
 
     /// Sends a message to the chief, with files already uploaded attached. The builder talks to no
     /// one else. A message opens no task: the chief answers it in the chat, adds it to work under

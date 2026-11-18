@@ -32,6 +32,19 @@ pub enum HarnessKind {
     Custom { name: String },
 }
 
+impl HarnessKind {
+    /// Its name in words for the builder, the same wherever it is shown.
+    pub fn name(&self) -> &str {
+        match self {
+            HarnessKind::ClaudeCode => "Claude Code",
+            HarnessKind::Codex => "Codex",
+            HarnessKind::ClaudeCodeTerminal => "Claude Code, terminal",
+            HarnessKind::CodexTerminal => "Codex, terminal",
+            HarnessKind::Custom { name } => name,
+        }
+    }
+}
+
 /// What a harness can do beyond the minimum every harness must. The daemon works without each of
 /// them.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
@@ -145,6 +158,20 @@ pub enum ProviderFailure {
         said: String,
         resets_at: Option<Timestamp>,
     },
+}
+
+/// Why a harness cannot be used until the builder does something. No wait cures it, so it does not
+/// cool off: it is kept out of every project until the builder gives a new credential, says it
+/// has logged in or put the program back, or the daemon finds the harness again.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Blocked {
+    /// The provider refused the key or the login it ran on.
+    KeyRefused,
+    /// It runs on the builder's own login, and there is none to run on.
+    LoginNeeded,
+    /// Its program could not be started: it is gone from where it was found.
+    ProgramMissing,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]

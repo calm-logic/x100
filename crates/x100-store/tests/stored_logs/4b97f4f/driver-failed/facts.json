@@ -1,0 +1,187 @@
+{
+  "daemon": {
+    "cool_offs": 0,
+    "credentials": {},
+    "events": 4,
+    "harnesses": {
+      "hns_01M7PNNS8HDVWBQ2DJVSGJQQTH": {
+        "kind": {
+          "custom": {
+            "name": "fake-anthropic"
+          }
+        },
+        "models": [
+          "fake-small"
+        ]
+      }
+    },
+    "jobs": {},
+    "machines": {
+      "mch_01M7PNNS8H6MWQV9MESGQHFFHD": {
+        "cap": 16,
+        "harnesses": 1,
+        "name": "local"
+      }
+    },
+    "projects": [
+      "prj_01M7PNNS9K1KCA72QJAVT9GBJ0"
+    ],
+    "settings": {
+      "chief_and_leads_below": 97,
+      "cool_off": {
+        "nanos": 0,
+        "secs": 600
+      },
+      "decision_model": null,
+      "decision_threshold": 70,
+      "default_wait_deadline": {
+        "nanos": 0,
+        "secs": 86400
+      },
+      "desktop_notifications": true,
+      "disk_floor": 53687091200,
+      "github": null,
+      "homebox": null,
+      "last_turn_limit": {
+        "nanos": 0,
+        "secs": 180
+      },
+      "limit_fallback": {
+        "nanos": 0,
+        "secs": 3600
+      },
+      "memory_floor": 2147483648,
+      "minimum_repeat": {
+        "nanos": 0,
+        "secs": 300
+      },
+      "new_work_below": 90,
+      "projects_root": null,
+      "retire_after_age": {
+        "nanos": 0,
+        "secs": 14400
+      },
+      "retire_after_tasks": 10,
+      "retire_at_context": 70,
+      "run_without_sandbox": false,
+      "sandbox_programs": [],
+      "stall_timeout": {
+        "nanos": 0,
+        "secs": 300
+      },
+      "start_pack_share": 50,
+      "terminal_drivers_per_login": 4,
+      "turns_without_progress": 1
+    }
+  },
+  "projects": {
+    "prj_01M7PNNS9K1KCA72QJAVT9GBJ0": {
+      "actions": {},
+      "agents": {
+        "agt_01M7PNNSANMFJHE8AMXMR3SSHN": {
+          "cost": 0,
+          "drivers": 3,
+          "memories": [],
+          "open_tasks": 0,
+          "parent": null,
+          "position": "ceo",
+          "processes": [],
+          "retired": false,
+          "role": null,
+          "skills": 0,
+          "state": "Working",
+          "waits": 0
+        }
+      },
+      "chat": [
+        "message"
+      ],
+      "chief": "agt_01M7PNNSANMFJHE8AMXMR3SSHN",
+      "code_dir": "/work/test/crash",
+      "drivers": {
+        "drv_01M7PNNSAS8P71R22NJ7XFANQR": {
+          "agent": "agt_01M7PNNSANMFJHE8AMXMR3SSHN",
+          "cost": 0,
+          "ended": true,
+          "harness": "hns_01M7PNNS8HDVWBQ2DJVSGJQQTH",
+          "model": "fake-small",
+          "purpose": "work",
+          "state": "Failed",
+          "turns": 1,
+          "why": "wake"
+        },
+        "drv_01M7PNNSHC5XYY2Y5W2NDKEP9X": {
+          "agent": "agt_01M7PNNSANMFJHE8AMXMR3SSHN",
+          "cost": 0,
+          "ended": true,
+          "harness": "hns_01M7PNNS8HDVWBQ2DJVSGJQQTH",
+          "model": "fake-small",
+          "purpose": "work",
+          "state": "Failed",
+          "turns": 1,
+          "why": "wake"
+        },
+        "drv_01M7PNNSMMK08YDDVV15SCGXY0": {
+          "agent": "agt_01M7PNNSANMFJHE8AMXMR3SSHN",
+          "cost": 0,
+          "ended": true,
+          "harness": "hns_01M7PNNS8HDVWBQ2DJVSGJQQTH",
+          "model": "fake-small",
+          "purpose": "work",
+          "state": "Failed",
+          "turns": 1,
+          "why": "wake"
+        }
+      },
+      "events": 17,
+      "files": {},
+      "homebox": false,
+      "intent": null,
+      "jobs": {},
+      "messages": {
+        "msg_01M7PNNSAR1M4FR5FNPTJWQTCA": {
+          "attachments": 0,
+          "awaited": false,
+          "body": "CRASH",
+          "in_reply_to": null,
+          "reply": null,
+          "route": "builder_to_ceo"
+        }
+      },
+      "name": null,
+      "preview": null,
+      "repository": null,
+      "settings": {
+        "allowed": [
+          {
+            "harness": "hns_01M7PNNS8HDVWBQ2DJVSGJQQTH",
+            "model": "fake-small"
+          }
+        ],
+        "ask_me_about": "high_risk_only",
+        "budget": 50000000,
+        "lab_share": 10,
+        "trial_before_commit": false
+      },
+      "skills": [
+        {
+          "name": "executive-summary",
+          "scope": "shared"
+        }
+      ],
+      "specs": {},
+      "tasks": {},
+      "terminals": {},
+      "transcripts": {
+        "agt_01M7PNNSANMFJHE8AMXMR3SSHN": {
+          "driver_changed": 3,
+          "start_pack": 3,
+          "text": 3,
+          "turn_ended": 3,
+          "turn_started": 3
+        }
+      },
+      "trials": {}
+    }
+  }
+}

@@ -32,6 +32,7 @@
 #             the program's terminal shows its working directory, which is under WORK_DIR, and
 #             Settings shows the code directory, the GitHub account and Homebox's projects.
 #   DISPLAY   an X display; with none given a private Xvfb is started on a free display number.
+# The app sends no desktop notification (lib.sh), so none reaches the machine's own desktop.
 set -euo pipefail
 
 dry=
@@ -40,6 +41,7 @@ if [[ ${1:-} == --dry-run ]]; then
   shift
 fi
 here=$(cd "$(dirname "$0")" && pwd)
+. "$here/lib.sh"
 root=$(cd "$here/../../.." && pwd)
 work=${1:?a work directory outside the repository}
 out=${2:-$here/e2e}

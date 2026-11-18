@@ -4,7 +4,7 @@
 //! process, so the turn loop does that part.
 
 use x100_core::event::ProjectEvent;
-use x100_core::fold::ProjectState;
+use x100_core::fold::{DaemonState, ProjectState};
 use x100_core::id::TaskId;
 use x100_core::inbox::InboxItem;
 use x100_core::job::{Job, JobEvent, ProjectJob, ProjectRoutine};
@@ -19,6 +19,7 @@ use crate::settle::{deliver, settle};
 
 pub(crate) fn fired(
     state: &ProjectState,
+    daemon: &DaemonState,
     clock: &dyn Clock,
     job: &Job<ProjectJob>,
     at: Timestamp,
@@ -77,7 +78,7 @@ pub(crate) fn fired(
             }
         }
         ProjectJob::Routine(ProjectRoutine::DriverWaitDeadline { agent }) => {
-            out.extend(route::deadline_passed(state, clock, *agent));
+            out.extend(route::deadline_passed(state, daemon, clock, *agent));
         }
         ProjectJob::Routine(ProjectRoutine::RoundTime { round }) => {
             out.extend(crate::rounds::ended_by_time(state, *round));

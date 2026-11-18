@@ -2,7 +2,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::capacity::{Account, UsageWindow};
 use crate::credential::{Credential, CredentialScope};
-use crate::harness::{CoolOff, Harness, HarnessModel, Machine, PassedOver};
+use crate::harness::{Blocked, CoolOff, Harness, HarnessModel, Machine, PassedOver};
 use crate::id::{CredentialRef, HarnessId, JobId, MachineId, ProjectId};
 use crate::job::{DaemonJob, Job, JobEvent};
 use crate::settings::DaemonSetting;
@@ -34,6 +34,17 @@ pub enum DaemonEvent {
         ends: JobId,
     },
     CoolOffEnded(HarnessModel),
+    /// A driver of the harness failed for a reason only the builder can fix: the harness is kept
+    /// out of every project until it is unblocked.
+    HarnessBlocked {
+        harness: HarnessId,
+        why: Blocked,
+    },
+    /// The builder says the harness may be tried again. A new credential, or the harness found
+    /// again, unblocks it too, without this.
+    HarnessUnblocked {
+        harness: HarnessId,
+    },
     /// What a harness reported of an account's usage windows. Each window named replaces what was
     /// known of it, and windows not named stay as they were. Recorded when a window changes by a
     /// whole point or more, when its reset time changes, or after a while unchanged, so the log

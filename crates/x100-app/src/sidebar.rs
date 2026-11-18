@@ -17,6 +17,7 @@ pub struct ProjectLine {
     pub name: String,
     pub live: bool,
     pub agents: usize,
+    pub paused: bool,
 }
 
 pub struct Sidebar {
@@ -32,7 +33,7 @@ impl Sidebar {
                     changes.parts.contains(&ProjectPart::Sidebar)
                         || changes.parts.contains(&ProjectPart::Team)
                 }
-                SessionEvent::Changed(_) | SessionEvent::Selected => true,
+                SessionEvent::Changed(_) | SessionEvent::Selected | SessionEvent::Needs => true,
                 SessionEvent::Preview => false,
             };
             if ours {
@@ -57,6 +58,7 @@ impl Sidebar {
                         name: words::project_name(p),
                         live: p.is_some_and(|p| p.is_live()),
                         agents: p.map_or(0, |p| p.agent_count()),
+                        paused: p.is_some_and(|p| p.is_paused()),
                     }
                 })
                 .collect()
@@ -72,7 +74,13 @@ impl Sidebar {
 
 impl Render for Sidebar {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let selected = self.session.read(cx).selected();
+        let session = self.session.read(cx);
+        let (waiting, unseen, needs_open) = (
+            session.needs().len(),
+            session.unseen(),
+            session.needs_open(),
+        );
+        let selected = session.selected().filter(|_| !needs_open);
         let lines = self.lines(cx);
         let rows = lines.into_iter().map(|line| {
             let on = Some(line.id) == selected;
@@ -116,10 +124,64 @@ impl Render for Sidebar {
                     div()
                         .flex_none()
                         .text_size(px(theme::TINY))
-                        .text_color(theme::dim())
-                        .child(words::agents(line.agents)),
+                        .text_color(if line.paused {
+                            theme::ask()
+                        } else {
+                            theme::dim()
+                        })
+                        .child(if line.paused {
+                            "Paused".to_owned()
+                        } else {
+                            words::agents(line.agents)
+                        }),
                 )
         });
+        let needs = div()
+            .id("needs-you")
+            .debug_selector(|| "needs-you".into())
+            .flex()
+            .items_center()
+            .gap(px(8.))
+            .p(px(8.))
+            .mb(px(8.))
+            .rounded(px(8.))
+            .cursor_pointer()
+            .text_color(if waiting > 0 {
+                theme::text()
+            } else {
+                theme::muted()
+            })
+            .when(needs_open, |d| d.bg(theme::selected()))
+            .hover(|s| s.text_color(theme::text()).bg(theme::hover()))
+            .on_click(
+                cx.listener(|this, _, _, cx| this.session.update(cx, |s, cx| s.open_needs(cx))),
+            )
+            .child(widgets::dot(
+                7.,
+                if unseen > 0 {
+                    theme::error()
+                } else if waiting > 0 {
+                    theme::ask()
+                } else {
+                    gpui::rgb(0x3a3a3d)
+                },
+            ))
+            .child(div().flex_1().child("Needs you"))
+            .child(
+                div()
+                    .flex_none()
+                    .text_size(px(theme::TINY))
+                    .text_color(if unseen > 0 {
+                        theme::error()
+                    } else {
+                        theme::dim()
+                    })
+                    .child(if unseen > 0 {
+                        format!("{waiting} · {unseen} new")
+                    } else {
+                        waiting.to_string()
+                    }),
+            );
         div()
             .size_full()
             .flex()
@@ -128,6 +190,7 @@ impl Render for Sidebar {
             .px(px(10.))
             .py(px(14.))
             .text_size(px(theme::TEXT))
+            .child(needs)
             .child(
                 div()
                     .px(px(8.))
@@ -151,7 +214,7 @@ impl Render for Sidebar {
                     .text_color(theme::dim())
                     .hover(|s| s.text_color(theme::text()).bg(theme::hover()))
                     // Starting a new project is a place of its own, shown as selected.
-                    .when(selected.is_none(), |d| {
+                    .when(selected.is_none() && !needs_open, |d| {
                         d.text_color(theme::text()).bg(theme::selected())
                     })
                     .on_click(cx.listener(|this, _, _, cx| this.start_new(cx)))

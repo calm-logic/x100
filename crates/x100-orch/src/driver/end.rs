@@ -41,8 +41,11 @@ pub(crate) enum Exit {
         failure: Failure,
         in_flight: InFlight,
     },
-    /// The builder replaced it.
-    Replaced { in_flight: InFlight },
+    /// The builder replaced it, or stopped its work.
+    Stopped {
+        why: StopReason,
+        in_flight: InFlight,
+    },
     /// It handed its agent's task off after its last turn.
     HandedOff(PlannedReason),
 }
@@ -50,8 +53,9 @@ pub(crate) enum Exit {
 impl Actor_ {
     /// The driver failed: the turn it was in is lost and its items wait for the next driver. A
     /// failure that looks like the provider's cools its harness and model off for every project,
-    /// except a usage limit, which spends its login's window until it resets. Either is recorded
-    /// before the driver's end, so the next driver is chosen knowing it. A failure in a planned
+    /// except a usage limit, which spends its login's window until it resets, and a refused key,
+    /// which no wait cures and blocks the harness until the builder acts. Each is recorded before
+    /// the driver's end, so the next driver is chosen knowing it. A failure in a planned
     /// handoff's last turn makes the handoff a takeover.
     pub(super) async fn fail(&mut self, failure: Failure) -> Exit {
         let failure = if self.handing_off.is_some() {
@@ -64,7 +68,10 @@ impl Actor_ {
             detail: "the driver failed, and how could not be cleared of credential values".into(),
             provider: None,
         });
-        if let (
+        if let (Some(why), Some(r)) = (failure.blocks(), &self.record) {
+            let (shared, harness) = (Arc::clone(&self.shared), r.harness);
+            blocking(move || route::block(&shared, harness, why)).await;
+        } else if let (
             Failure::Error {
                 provider: Some(why),
                 ..
@@ -99,7 +106,8 @@ impl Actor_ {
         Exit::Failed { failure, in_flight }
     }
 
-    /// Stops the driver for the builder or for the daemon's stopping.
+    /// Stops the driver for the builder or for the daemon's stopping. A process that ignores the
+    /// polite end is sent SIGTERM and then SIGKILL by its supervisor, so this always returns.
     pub(super) async fn stopped(&mut self, how: How, control: &DriverControl) -> Exit {
         let mid_turn = self.turn.take().is_some();
         if mid_turn {
@@ -110,6 +118,7 @@ impl Actor_ {
         }
         let event = match how {
             How::Builder => DriverEvent::Stopped(StopReason::ReplacedByBuilder),
+            How::Halt => DriverEvent::Stopped(StopReason::StoppedByBuilder),
             How::Shutdown if mid_turn => DriverEvent::Failed(Failure::DaemonRestarted),
             How::Shutdown => DriverEvent::Stopped(StopReason::DaemonRestarted),
         };
@@ -117,7 +126,14 @@ impl Actor_ {
         control.stop().await;
         self.checkpoint_now().await;
         match how {
-            How::Builder => Exit::Replaced { in_flight },
+            How::Builder => Exit::Stopped {
+                why: StopReason::ReplacedByBuilder,
+                in_flight,
+            },
+            How::Halt => Exit::Stopped {
+                why: StopReason::StoppedByBuilder,
+                in_flight,
+            },
             How::Shutdown => Exit::Quiet,
         }
     }

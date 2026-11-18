@@ -240,6 +240,23 @@ pub(crate) fn start(
     });
 }
 
+/// Returns once the project is not paused. A lab run starts a driver, which a paused project
+/// starts none of, so a trial goes on between its runs only after the builder resumes.
+async fn unpaused(ctx: &Arc<ProjectCtx>) {
+    let (state, mut events) = ctx.store.log.snapshot_and_follow();
+    let mut paused = state.is_paused();
+    while paused {
+        let Some(e) = events.recv().await else {
+            return;
+        };
+        match e.event {
+            ProjectEvent::Paused => paused = true,
+            ProjectEvent::Resumed => paused = false,
+            _ => {}
+        }
+    }
+}
+
 /// Every run of both arms, then the verdict and what it does to the branch. Returns the events
 /// that end the trial and the words the CEO is told.
 async fn run_trial(shared: &Arc<Shared>, ctx: &Arc<ProjectCtx>, trial: &Trial) -> (Events, String) {
@@ -256,6 +273,7 @@ async fn run_trial(shared: &Arc<Shared>, ctx: &Arc<ProjectCtx>, trial: &Trial) -
                 if let Some(why) = over_cap(ctx, dearest) {
                     return stop(ctx, trial, &about, why).await;
                 }
+                unpaused(ctx).await;
                 match run_item(shared, ctx, trial, arm, run, k, item).await {
                     Ok(score) => {
                         dearest = dearest.max(score.cost);

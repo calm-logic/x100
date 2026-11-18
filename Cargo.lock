@@ -8896,6 +8896,7 @@ dependencies = [
  "gpui_platform",
  "image",
  "log",
+ "notify-rust",
  "pulldown-cmark",
  "raw-window-handle",
  "serde_json",

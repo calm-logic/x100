@@ -223,6 +223,26 @@ pub fn describe(state: &ProjectState, item: &InboxItem) -> String {
                 said.join("\n")
             )
         }
+        InboxItem::Stopped { task } => {
+            let (title, assignee) = state
+                .task(*task)
+                .map(|t| {
+                    let who = t
+                        .state
+                        .assignment()
+                        .map(|a| party(state, x100_core::party::Party::Agent(a.assignee)));
+                    (t.task.title.clone(), who.unwrap_or_default())
+                })
+                .unwrap_or_default();
+            format!(
+                "The builder stopped a task you delegated: {title}\nTask: {task}\nAssignee: \
+                 {assignee}\nIts drivers have ended, and the work done so far stays on its \
+                 assignee's branch and in its worktree. It stays stopped until the builder starts \
+                 it again; you cannot. Do not wait on its report meanwhile: carry on with your \
+                 other work. If the work must go on without it, tell your delegator, or for the \
+                 chief, the builder."
+            )
+        }
         InboxItem::Nudge { task, turns } => format!(
             "Your last {turns} turn(s) ended with your task neither reported nor waited on. If \
              its work is done, `report` it now. If it needs something first, `wait` for that. \

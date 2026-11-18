@@ -7,6 +7,7 @@ use std::sync::Arc;
 
 use gpui::{Context, EventEmitter, Image, ImageFormat, Task};
 use tokio::sync::broadcast::error::RecvError;
+use x100_client::waiting::{self, Across, Item, Watch};
 use x100_client::{Change, Client};
 use x100_core::fold::{DaemonState, ProjectPart, ProjectState};
 use x100_core::id::{FileId, ProjectId};
@@ -18,6 +19,43 @@ pub enum SessionEvent {
     Selected,
     /// An image for a preview has arrived.
     Preview,
+    /// What waits for the builder changed, or the list was opened or closed.
+    Needs,
+}
+
+/// How a notification reaches the desktop: the system's own, or a stand-in in tests.
+pub type Notifier = Arc<dyn Fn(String, String) + Send + Sync>;
+
+/// Set to `off` in the app's environment, it sends no desktop notification at all. Every script
+/// that starts the app for a capture sets it, through `screenshots/lib.sh`, so a capture never
+/// reaches the session bus it inherits, which may be the builder's own desktop.
+pub const NOTIFICATIONS_ENV: &str = "X100_DESKTOP_NOTIFICATIONS";
+
+/// Whether the environment's value for [`NOTIFICATIONS_ENV`] lets the app notify.
+pub fn notifications_allowed(value: Option<&std::ffi::OsStr>) -> bool {
+    value.is_none_or(|v| v != "off")
+}
+
+/// The system's notification, sent off the window's thread: the call is a D-Bus round trip on
+/// Linux, which may be slow or fail where no notification service runs, as under WSLg. Nothing
+/// at all with [`NOTIFICATIONS_ENV`] off.
+pub fn desktop() -> Notifier {
+    if !notifications_allowed(std::env::var_os(NOTIFICATIONS_ENV).as_deref()) {
+        log::info!("x100: {NOTIFICATIONS_ENV} is off, so no desktop notification is sent");
+        return Arc::new(|_, _| {});
+    }
+    Arc::new(|title, body| {
+        std::thread::spawn(move || {
+            let shown = notify_rust::Notification::new()
+                .appname("x100")
+                .summary(&title)
+                .body(&body)
+                .show();
+            if let Err(e) = shown {
+                log::warn!("x100: a desktop notification could not be shown: {e}");
+            }
+        });
+    })
 }
 
 enum Preview {
@@ -36,13 +74,25 @@ pub struct Session {
     /// Every file's name as long as the window has been open, so the Log can say which file was
     /// removed after the state has forgotten it.
     file_names: HashMap<FileId, String>,
+    /// What waits for the builder across every project, and which of it is new.
+    across: Across,
+    watch: Watch,
+    needs: Vec<Item>,
+    /// Items added since the builder last opened the list: the mark on the sidebar's row.
+    unseen: usize,
+    needs_open: bool,
+    /// The window has the desktop's focus.
+    active: bool,
+    notifier: Notifier,
+    /// Every notification sent, as title and body, oldest first.
+    sent: Vec<(String, String)>,
     _pump: Task<()>,
 }
 
 impl EventEmitter<SessionEvent> for Session {}
 
 impl Session {
-    pub fn new(client: Client, cx: &mut Context<Self>) -> Self {
+    pub fn with_notifier(client: Client, notifier: Notifier, cx: &mut Context<Self>) -> Self {
         // Subscribed before anything is read, so no change falls between a read and the pump.
         let mut changes = client.changes();
         let pump = cx.spawn(async move |this, cx| {
@@ -64,10 +114,19 @@ impl Session {
             connected: true,
             previews: HashMap::new(),
             file_names: HashMap::new(),
+            across: Across::default(),
+            watch: Watch::default(),
+            needs: Vec::new(),
+            unseen: 0,
+            needs_open: false,
+            active: true,
+            notifier,
+            sent: Vec::new(),
             _pump: pump,
         };
         session.learn_file_names();
         session.select_first();
+        session.update_needs();
         session
     }
 
@@ -89,15 +148,17 @@ impl Session {
     }
 
     pub fn select(&mut self, project: ProjectId, cx: &mut Context<Self>) {
-        if self.selected != Some(project) {
+        if self.selected != Some(project) || self.needs_open {
             self.selected = Some(project);
+            self.needs_open = false;
             cx.emit(SessionEvent::Selected);
         }
     }
 
     /// Shows the start of a new project, which exists only once its first message is sent.
     pub fn start_new(&mut self, cx: &mut Context<Self>) {
-        if self.selected.take().is_some() {
+        let was_open = std::mem::take(&mut self.needs_open);
+        if self.selected.take().is_some() || was_open {
             cx.emit(SessionEvent::Selected);
         }
     }
@@ -125,6 +186,76 @@ impl Session {
             self.learn_file_names();
         }
         cx.emit(SessionEvent::Changed(change));
+        if self.update_needs() {
+            cx.emit(SessionEvent::Needs);
+        }
+    }
+
+    /// Works the list out again, notifies the desktop of each item added, and says whether the
+    /// list changed. No item already waiting when the window opened is new; nor is one in the
+    /// project the builder is looking at, in a window that has the focus; and nothing is sent
+    /// with notifications turned off.
+    fn update_needs(&mut self) -> bool {
+        let items = self
+            .client
+            .with_state(|s| self.across.update(&s.projects, &s.daemon));
+        let added: Vec<Item> = self.watch.added(&items).into_iter().cloned().collect();
+        let on = self
+            .client
+            .with_state(|s| s.daemon.settings().desktop_notifications);
+        for item in &added {
+            let looking = self.active
+                && item.project.is_some()
+                && self.selected == item.project
+                && !self.needs_open;
+            if looking {
+                continue;
+            }
+            if !self.needs_open {
+                self.unseen += 1;
+            }
+            if on {
+                let (title, body) = self.client.with_state(|s| {
+                    let p = item.project.and_then(|p| s.projects.get(&p));
+                    waiting::notification(p, &s.daemon, item)
+                });
+                (self.notifier)(title.clone(), body.clone());
+                self.sent.push((title, body));
+            }
+        }
+        let changed = items != self.needs;
+        self.needs = items;
+        changed
+    }
+
+    /// What waits for the builder across every project, oldest first.
+    pub fn needs(&self) -> &[Item] {
+        &self.needs
+    }
+
+    /// How many items came since the list was last open.
+    pub fn unseen(&self) -> usize {
+        self.unseen
+    }
+
+    pub fn needs_open(&self) -> bool {
+        self.needs_open
+    }
+
+    /// The notifications sent so far, as title and body.
+    pub fn sent(&self) -> &[(String, String)] {
+        &self.sent
+    }
+
+    pub fn open_needs(&mut self, cx: &mut Context<Self>) {
+        self.needs_open = true;
+        self.unseen = 0;
+        cx.emit(SessionEvent::Needs);
+    }
+
+    /// Whether the window has the desktop's focus, as the shell sees it when it draws.
+    pub fn set_active(&mut self, active: bool) {
+        self.active = active;
     }
 
     fn learn_file_names(&mut self) {

@@ -30,6 +30,7 @@ pub mod infra;
 pub mod input;
 pub mod log;
 pub mod markdown;
+pub mod needs;
 pub mod notice;
 pub mod other_build;
 pub mod platform;
@@ -65,8 +66,18 @@ pub fn init(cx: &mut App) {
     }
 }
 
-/// Opens the main window on a connected client.
+/// Opens the main window on a connected client, notifying the desktop of what needs the builder.
 pub fn open_window(cx: &mut App, client: Client) -> gpui::Result<WindowHandle<Shell>> {
+    open_window_with(cx, client, session::desktop())
+}
+
+/// Opens the main window with `notifier` in place of the desktop's notifications, as tests do so
+/// that nothing reaches the machine's own desktop.
+pub fn open_window_with(
+    cx: &mut App,
+    client: Client,
+    notifier: session::Notifier,
+) -> gpui::Result<WindowHandle<Shell>> {
     let bounds = Bounds::centered(None, size(px(1400.), px(900.)), cx);
     cx.open_window(
         WindowOptions {
@@ -80,7 +91,7 @@ pub fn open_window(cx: &mut App, client: Client) -> gpui::Result<WindowHandle<Sh
             ..Default::default()
         },
         |_, cx| {
-            let session = cx.new(|cx| Session::new(client, cx));
+            let session = cx.new(|cx| Session::with_notifier(client, notifier, cx));
             cx.new(|cx| Shell::new(session, cx))
         },
     )

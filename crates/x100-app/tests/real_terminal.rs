@@ -267,7 +267,8 @@ fn the_ceos_view_shows_its_terminal_drivers_screen_as_recorded() {
     // is working in.
     let session_client = client.clone();
     let (team, vcx) = cx.add_window_view(move |_, cx| {
-        let session = cx.new(|cx| Session::new(session_client, cx));
+        let session =
+            cx.new(|cx| Session::with_notifier(session_client, std::sync::Arc::new(|_, _| {}), cx));
         TeamView::new(session, project, cx)
     });
     let vcx = vcx.clone();

@@ -24,10 +24,12 @@ use std::fmt;
 
 use serde::{Deserialize, Serialize};
 
-pub use daemon::{CoolOffRecord, CredentialRecord, DaemonPart, DaemonState, ProjectEntry};
+pub use daemon::{
+    BlockedRecord, CoolOffRecord, CredentialRecord, DaemonPart, DaemonState, ProjectEntry,
+};
 pub use project::{
-    CurvePoint, FirstMessage, ObjectiveRecord, Project, ProjectPart, ProjectState, Rollup,
-    RoundRecord,
+    Act, CurvePoint, FirstMessage, Key, ObjectiveRecord, Project, ProjectPart, ProjectState,
+    Rollup, RoundRecord, StopRecord, Stuck, Waiting, WaitingKind,
 };
 pub use records::{
     ActionRecord, AgentRecord, Answer, ChatEntry, ChatItem, DriverRecord, FileRecord, JobRecord,
@@ -177,6 +179,14 @@ pub enum Corrupt {
     NoSuchRound(crate::objective::RoundNo),
     #[error("no first message of the builder's waits for a rating")]
     RatingNotDue,
+    #[error("the project is paused already")]
+    AlreadyPaused,
+    #[error("the project is not paused")]
+    NotPaused,
+    #[error("that is stopped already")]
+    AlreadyStopped,
+    #[error("that is not stopped")]
+    NotStopped,
 }
 
 /// A fold step's failure before the event's place in the log is known.

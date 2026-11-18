@@ -67,6 +67,9 @@ pub enum InboxItem {
         messages: Vec<MessageId>,
         turns: u32,
     },
+    /// The builder stopped a task it delegated: its drivers have ended and its work is on its
+    /// assignee's branch. It stays stopped until the builder starts it again.
+    Stopped { task: TaskId },
 }
 
 /// Which items an agent has been given and not yet handled.

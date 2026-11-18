@@ -604,6 +604,7 @@ fn driver_failure(f: &Failure) -> String {
         }
         Failure::LastTurnFailed => "its driver's last turn before a handoff failed".into(),
         Failure::DaemonRestarted => "the daemon restarted".into(),
+        Failure::Unusable { detail, .. } => format!("its driver could not start: {detail}"),
     }
 }
 

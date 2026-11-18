@@ -52,9 +52,21 @@ impl App {
             self.quit = true;
             return;
         }
+        let typing = match &self.at {
+            Where::Project(ui) => ui.prompt.is_some(),
+            Where::New => true,
+            _ => false,
+        };
+        if !typing
+            && key.code == KeyCode::Char('w')
+            && key.modifiers.contains(KeyModifiers::CONTROL)
+        {
+            return self.open_needs();
+        }
         match &self.at {
             Where::Projects => self.key_list(key),
             Where::New => self.key_new(key),
+            Where::Needs => self.key_needs(key),
             Where::Project(_) => self.key_project(key),
         }
     }
@@ -70,7 +82,7 @@ impl App {
                 None if ui.tab == Tab::Chat => ui.input.insert_str(text),
                 None => {}
             },
-            Where::Projects => {}
+            Where::Projects | Where::Needs => {}
         }
     }
 
@@ -188,6 +200,23 @@ impl App {
                 self.at = Where::Projects;
                 self.saved();
                 return;
+            }
+            KeyCode::Char('P') if !chat => {
+                let id = ui.id;
+                let paused = self.client.project(id).is_some_and(|p| p.is_paused());
+                return self.pause(id, !paused);
+            }
+            KeyCode::Char('S') if !chat && matches!(ui.tab, Tab::Tasks | Tab::Team) => {
+                let id = ui.id;
+                let target = match self.selected() {
+                    Some(Target::Task(t)) => x100_core::control::StopTarget::Task(t),
+                    Some(Target::Agent(a)) => x100_core::control::StopTarget::Agent(a),
+                    _ => {
+                        return self
+                            .fail("Select a task or an agent: S stops it or starts it again");
+                    }
+                };
+                return self.stop_or_start(id, target);
             }
             _ => {}
         }

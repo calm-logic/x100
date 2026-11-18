@@ -1,0 +1,321 @@
+{
+  "daemon": {
+    "cool_offs": 0,
+    "credentials": {},
+    "events": 5,
+    "harnesses": {
+      "hns_01M6SBQ50058JDRF3W631QPZ45": {
+        "kind": {
+          "custom": {
+            "name": "fake-anthropic"
+          }
+        },
+        "models": [
+          "fake-a"
+        ]
+      },
+      "hns_01M6SBQ5006CWTW03BNAPEZGQ3": {
+        "kind": {
+          "custom": {
+            "name": "fake-openai"
+          }
+        },
+        "models": [
+          "fake-o"
+        ]
+      }
+    },
+    "jobs": {},
+    "machines": {
+      "mch_01M6SBQ500CPR5XDEFQGA3CGVM": {
+        "cap": 16,
+        "harnesses": 2,
+        "name": "local"
+      }
+    },
+    "projects": [
+      "prj_01M6SBQ5004V2SQ7DS1DPAK5P6"
+    ],
+    "settings": {
+      "chief_and_leads_below": 97,
+      "cool_off": {
+        "nanos": 0,
+        "secs": 600
+      },
+      "decision_model": null,
+      "decision_threshold": 70,
+      "default_wait_deadline": {
+        "nanos": 0,
+        "secs": 86400
+      },
+      "desktop_notifications": true,
+      "disk_floor": 53687091200,
+      "github": null,
+      "homebox": null,
+      "last_turn_limit": {
+        "nanos": 0,
+        "secs": 180
+      },
+      "limit_fallback": {
+        "nanos": 0,
+        "secs": 3600
+      },
+      "memory_floor": 2147483648,
+      "minimum_repeat": {
+        "nanos": 0,
+        "secs": 300
+      },
+      "new_work_below": 90,
+      "projects_root": null,
+      "retire_after_age": {
+        "nanos": 0,
+        "secs": 14400
+      },
+      "retire_after_tasks": 10,
+      "retire_at_context": 70,
+      "run_without_sandbox": false,
+      "sandbox_programs": [],
+      "stall_timeout": {
+        "nanos": 0,
+        "secs": 300
+      },
+      "start_pack_share": 50,
+      "terminal_drivers_per_login": 4,
+      "turns_without_progress": 5
+    }
+  },
+  "projects": {
+    "prj_01M6SBQ5004V2SQ7DS1DPAK5P6": {
+      "actions": {
+        "act_01M6SBQ5000GKB28SH2HRFVCBZ": {
+          "agent": "agt_01M6SBQ50034SGSM2QPJ3F66JE",
+          "error": null,
+          "request": "tool",
+          "state": "CarriedOut"
+        },
+        "act_01M6SBQ5003MKTWQ8M4XJAK2JE": {
+          "agent": "agt_01M6SBQ50034SGSM2QPJ3F66JE",
+          "error": null,
+          "request": "tool",
+          "state": "CarriedOut"
+        },
+        "act_01M6SBQ50055QNTJVWGRW106NE": {
+          "agent": "agt_01M6SBQ50034SGSM2QPJ3F66JE",
+          "error": null,
+          "request": "tool",
+          "state": "CarriedOut"
+        },
+        "act_01M6SBQ5006D33MXRBJRJ36WQA": {
+          "agent": "agt_01M6SBQ50034SGSM2QPJ3F66JE",
+          "error": null,
+          "request": "tool",
+          "state": "CarriedOut"
+        },
+        "act_01M6SBQ500J3GTBG86VEWFDT94": {
+          "agent": "agt_01M6SBQ50034SGSM2QPJ3F66JE",
+          "error": null,
+          "request": "tool",
+          "state": "CarriedOut"
+        },
+        "act_01M6SBQ500JSXZK97JZGV1Z97K": {
+          "agent": "agt_01M6SBQ50034SGSM2QPJ3F66JE",
+          "error": null,
+          "request": "tool",
+          "state": "CarriedOut"
+        },
+        "act_01M6SBQ500NER8C38YWR6NQCQJ": {
+          "agent": "agt_01M6SBQ50034SGSM2QPJ3F66JE",
+          "error": null,
+          "request": "merge",
+          "state": "CarriedOut"
+        },
+        "act_01M6SBQ500NM86HWJ75HTC98HK": {
+          "agent": "agt_01M6SBQ50034SGSM2QPJ3F66JE",
+          "error": null,
+          "request": "tool",
+          "state": "CarriedOut"
+        }
+      },
+      "agents": {
+        "agt_01M6SBQ50034SGSM2QPJ3F66JE": {
+          "cost": 0,
+          "drivers": 3,
+          "memories": [],
+          "open_tasks": 0,
+          "parent": null,
+          "position": "ceo",
+          "processes": [],
+          "retired": false,
+          "role": null,
+          "skills": 0,
+          "state": "Working",
+          "waits": 0
+        },
+        "agt_01M6SBQ500737ZWJRRDS0WG776": {
+          "cost": 0,
+          "drivers": 0,
+          "memories": [],
+          "open_tasks": 1,
+          "parent": "agt_01M6SBQ50034SGSM2QPJ3F66JE",
+          "position": "lead",
+          "processes": [],
+          "retired": false,
+          "role": "Helper",
+          "skills": 0,
+          "state": "Working",
+          "waits": 0
+        }
+      },
+      "chat": [
+        "message",
+        "message",
+        "report"
+      ],
+      "chief": "agt_01M6SBQ50034SGSM2QPJ3F66JE",
+      "code_dir": "/work/test/kill",
+      "drivers": {
+        "drv_01M6SBQ5002A9AKPW95TTK3BW0": {
+          "agent": "agt_01M6SBQ50034SGSM2QPJ3F66JE",
+          "cost": 0,
+          "ended": true,
+          "harness": "hns_01M6SBQ50058JDRF3W631QPZ45",
+          "model": "fake-a",
+          "purpose": "work",
+          "state": "Ended",
+          "turns": 1,
+          "why": "wake"
+        },
+        "drv_01M6SBQ500VEXSS4FTENB0DSST": {
+          "agent": "agt_01M6SBQ50034SGSM2QPJ3F66JE",
+          "cost": 0,
+          "ended": true,
+          "harness": "hns_01M6SBQ50058JDRF3W631QPZ45",
+          "model": "fake-a",
+          "purpose": "work",
+          "state": "Failed",
+          "turns": 1,
+          "why": "new_task"
+        },
+        "drv_01M6SBQ500Y84504VWEQ2YW22N": {
+          "agent": "agt_01M6SBQ50034SGSM2QPJ3F66JE",
+          "cost": 0,
+          "ended": true,
+          "harness": "hns_01M6SBQ5006CWTW03BNAPEZGQ3",
+          "model": "fake-o",
+          "purpose": "work",
+          "state": "Failed",
+          "turns": 1,
+          "why": "handoff"
+        }
+      },
+      "events": 65,
+      "files": {},
+      "homebox": false,
+      "intent": "Hand work between drivers.",
+      "jobs": {
+        "job_01M6SBQ500CP0JFFXZCYC1Q2W8": {
+          "does": "routine",
+          "fired": 0,
+          "state": "Cancelled"
+        },
+        "job_01M6SBQ500TCHCVY3273NT0AWA": {
+          "does": "wake",
+          "fired": 0,
+          "state": "Scheduled"
+        }
+      },
+      "messages": {
+        "msg_01M6SBQ500JKA977KND85H1M1P": {
+          "attachments": 0,
+          "awaited": false,
+          "body": "SCENARIO KILL",
+          "in_reply_to": null,
+          "reply": null,
+          "route": "builder_to_ceo"
+        },
+        "msg_01M6SBQ500PGDY4MAX0M5HQ2JF": {
+          "attachments": 0,
+          "awaited": false,
+          "body": "KILL-MESSAGE",
+          "in_reply_to": null,
+          "reply": null,
+          "route": "ceo_to_builder"
+        }
+      },
+      "name": "Handoff",
+      "preview": null,
+      "repository": null,
+      "settings": {
+        "allowed": [
+          {
+            "harness": "hns_01M6SBQ50058JDRF3W631QPZ45",
+            "model": "fake-a"
+          },
+          {
+            "harness": "hns_01M6SBQ5006CWTW03BNAPEZGQ3",
+            "model": "fake-o"
+          }
+        ],
+        "ask_me_about": "high_risk_only",
+        "budget": 50000000,
+        "lab_share": 10,
+        "trial_before_commit": false
+      },
+      "skills": [
+        {
+          "name": "executive-summary",
+          "scope": "shared"
+        }
+      ],
+      "specs": {},
+      "tasks": {
+        "tsk_01M6SBQ500HRBSQJ428K23A5TS": {
+          "ask": "KILL: the work.",
+          "assignee": "agt_01M6SBQ50034SGSM2QPJ3F66JE",
+          "delegator": "builder",
+          "merged": true,
+          "outcome": "completed",
+          "parent": null,
+          "progress": true,
+          "raised_by": "builder",
+          "serves": "BRD",
+          "state": "Done",
+          "summary": "KILL finished after the takeover.",
+          "thread": 1,
+          "title": "SCENARIO KILL"
+        },
+        "tsk_01M6SBQ500KRJQMEJVN1BCF3FS": {
+          "ask": "Help out.",
+          "assignee": "agt_01M6SBQ500737ZWJRRDS0WG776",
+          "delegator": {
+            "agent": "agt_01M6SBQ50034SGSM2QPJ3F66JE"
+          },
+          "merged": false,
+          "outcome": null,
+          "parent": "tsk_01M6SBQ500HRBSQJ428K23A5TS",
+          "progress": false,
+          "raised_by": {
+            "agent": "agt_01M6SBQ50034SGSM2QPJ3F66JE"
+          },
+          "serves": null,
+          "state": "InProgress",
+          "summary": null,
+          "thread": 0,
+          "title": "Help"
+        }
+      },
+      "terminals": {},
+      "transcripts": {
+        "agt_01M6SBQ50034SGSM2QPJ3F66JE": {
+          "driver_changed": 3,
+          "start_pack": 3,
+          "tool_call": 10,
+          "tool_result": 8,
+          "turn_ended": 3,
+          "turn_started": 3
+        }
+      },
+      "trials": {}
+    }
+  }
+}

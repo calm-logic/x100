@@ -404,6 +404,7 @@ fn every_method_is_real_and_listed_here() {
         "machines.set_cap",
         "machines.room",
         "harnesses.rescan",
+        "harnesses.try_again",
         "agents.set_budget",
         "agents.set_effort",
         "agents.set_appearance",
@@ -428,6 +429,11 @@ fn every_method_is_real_and_listed_here() {
         "projects.set_objective",
         "trials.list",
         "comments.post",
+        "projects.pause",
+        "projects.resume",
+        "projects.stop",
+        "projects.start_again",
+        "daemon.stop_everything",
     ];
     let mut named: Vec<&str> = real.to_vec();
     named.sort_unstable();

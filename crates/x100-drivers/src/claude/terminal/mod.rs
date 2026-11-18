@@ -129,10 +129,10 @@ impl ClaudeTerminal {
         spec: &DriverSpec,
         env: &[(String, String)],
     ) -> Result<String, StartError> {
-        let line = spec.wrap.apply(CommandLine {
+        let line = spec.wrap.driver(CommandLine {
             program: self.config.program.clone(),
             args: vec!["--version".into()],
-        });
+        })?;
         let run = tokio::process::Command::new(&line.program)
             .args(&line.args)
             .env_clear()
@@ -422,10 +422,10 @@ impl Harness for ClaudeTerminal {
             }
             .into(),
         ]);
-        let line = spec.wrap.apply(CommandLine {
+        let line = spec.wrap.driver(CommandLine {
             program: self.config.program.clone(),
             args: args.into_iter().map(Into::into).collect(),
-        });
+        })?;
         let (child, terminal) =
             match pty::spawn(&line, &env, &spec.dir, self.config.size, wire.tx.clone()) {
                 Ok(spawned) => spawned,

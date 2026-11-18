@@ -1,4 +1,4 @@
-//! The six rules of "Finding a driver", as one table, and the order that makes "cheapest" mean
+//! The seven rules of "Finding a driver", as one table, and the order that makes "cheapest" mean
 //! one thing.
 //!
 //! A driver is compatible with an agent's work when every rule passes it:
@@ -7,10 +7,14 @@
 //! |---|---|---|
 //! | 1 | Its effort is inside the agent's range and at least what the task needs, clamped into it | `NoEffortInRange` |
 //! | 2 | The builder allows its harness and model in the project | `NothingAllowed` |
-//! | 3 | Its harness and model are not cooling off | `CoolingOff` |
-//! | 4 | Every usage window of the account it runs on is below where this work stops, by its [`crate::Rank`] | `Allowance` |
-//! | 5 | Its machine is under its cap on live drivers and above its floors of free memory and disk, and a terminal driver's login under its cap | `MachineFull`, `MemoryLow`, `DiskLow`, `LoginFull` |
-//! | 6 | The budget that pays for it, the project's total and the objective's round admit another turn | `Budget`, `RoundOver` |
+//! | 3 | Its harness is not blocked for a reason only the builder can fix | `HarnessBlocked` |
+//! | 4 | Its harness and model are not cooling off | `CoolingOff` |
+//! | 5 | Every usage window of the account it runs on is below where this work stops, by its [`crate::Rank`] | `Allowance` |
+//! | 6 | Its machine is under its cap on live drivers and above its floors of free memory and disk, and a terminal driver's login under its cap | `MachineFull`, `MemoryLow`, `DiskLow`, `LoginFull` |
+//! | 7 | The budget that pays for it, the project's total and the objective's round admit another turn | `Budget`, `RoundOver` |
+//!
+//! The chief's tier floor ([`crate::floor`]) is not one of them: it chooses which models are
+//! candidates for the chief's new drivers before the rules are asked, and gives no reason.
 //!
 //! Cheapest compares a blended list price: what a reference turn of three input tokens to every
 //! output token costs at the model's base rates for that effort level. Ties go to the lower effort,
@@ -118,7 +122,7 @@ impl<'a> Ask<'a> {
         }
     }
 
-    /// Rule 6 alone, which does not depend on the driver. A round of the objective that has
+    /// Rule 7 alone, which does not depend on the driver. A round of the objective that has
     /// ended, or spent its budget, stops every turn until the next round opens, whoever pays.
     pub fn budget(&self) -> Result<(), Incompatible> {
         self.budgets
@@ -135,7 +139,9 @@ pub(crate) type Rule = fn(&Ask, &Candidate) -> Result<(), Incompatible>;
 
 /// The rules in the order the documents list them. A candidate's first failure is why it was
 /// excluded.
-pub(crate) const RULES: [Rule; 6] = [effort, allowed, cool_off, allowance, machine, budget];
+pub(crate) const RULES: [Rule; 7] = [
+    effort, allowed, blocked, cool_off, allowance, machine, budget,
+];
 
 pub(crate) fn effort(ask: &Ask, c: &Candidate) -> Result<(), Incompatible> {
     if ask.range.admits(c.effort, ask.needs) {
@@ -150,6 +156,15 @@ pub(crate) fn allowed(ask: &Ask, c: &Candidate) -> Result<(), Incompatible> {
         Ok(())
     } else {
         Err(Incompatible::NothingAllowed)
+    }
+}
+
+/// A harness that failed for a reason only the builder can fix is not tried again until it is
+/// unblocked: no wait cures a refused key or a missing program.
+pub(crate) fn blocked(ask: &Ask, c: &Candidate) -> Result<(), Incompatible> {
+    match ask.world.daemon.is_blocked(c.harness) {
+        Some(_) => Err(Incompatible::HarnessBlocked(c.harness)),
+        None => Ok(()),
     }
 }
 
@@ -233,7 +248,9 @@ pub(crate) fn budget(ask: &Ask, _: &Candidate) -> Result<(), Incompatible> {
 
 /// Every new driver this daemon could start: each level of each model of each harness it can
 /// start, on its machine, of a model at or above the tier floor. A model none of whose levels
-/// passes rule 1, or below the floor, is left out, and named.
+/// passes rule 1 is left out and named by rule 1's reason, the `bool`. One below the floor is
+/// left out unnamed: the floor holds only while a model at or above it is allowed, and that
+/// model's reasons say why the agent waits.
 pub(crate) fn candidates<'a>(ask: &Ask<'a>) -> (Vec<Candidate<'a>>, bool) {
     let world = ask.world;
     let installed = world.installed;

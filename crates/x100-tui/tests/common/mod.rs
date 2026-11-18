@@ -252,10 +252,15 @@ impl Run {
 
     /// An interface on this run's client, as the full screen is, without a terminal.
     pub fn tui(&self, remember: Remember) -> Screen {
+        self.tui_sized(remember, 200, 60)
+    }
+
+    /// The same, on a terminal of `width` columns and `height` rows.
+    pub fn tui_sized(&self, remember: Remember, width: u16, height: u16) -> Screen {
         let tui = Tui::new(self.client.clone(), self.rt.handle().clone(), remember);
         Screen {
             tui,
-            terminal: Terminal::new(TestBackend::new(200, 60)).expect("a test terminal"),
+            terminal: Terminal::new(TestBackend::new(width, height)).expect("a test terminal"),
         }
     }
 }

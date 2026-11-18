@@ -721,3 +721,37 @@ mod evidence;
 mod memory;
 mod reflect;
 mod tree;
+
+/// Pause, resume, stop and start again are the builder's own controls: the daemon serves them to
+/// the builder's clients only, and no tool an agent is given reaches them. A stop is then fenced
+/// at the desk, which refuses every call of an agent it holds.
+#[test]
+fn no_agent_tool_pauses_resumes_stops_or_starts_work_again() {
+    let controls = [
+        "pause",
+        "pause_project",
+        "resume",
+        "resume_project",
+        "stop",
+        "stop_task",
+        "stop_agent",
+        "stop_work",
+        "start_again",
+        "stop_everything",
+    ];
+    for name in controls {
+        assert_eq!(super::Tool::named(name), None, "{name} is no agent's tool");
+    }
+    for tool in super::Tool::ALL {
+        let name = tool.name();
+        // Stopping a process an agent started in its own sandbox is its own business.
+        let control = name.contains("pause")
+            || name.contains("resume")
+            || name.contains("again")
+            || (name.starts_with("stop") && name != "stop_process");
+        assert!(
+            !control,
+            "{name} would let an agent use the builder's controls"
+        );
+    }
+}

@@ -7,7 +7,7 @@ use x100_core::action::Decision;
 use x100_core::agent::{AgentEvent, Position};
 use x100_core::comment::Target;
 use x100_core::credential::{UseOutcome, Via};
-use x100_core::driver::{Incompatible, Purpose, StartReason};
+use x100_core::driver::{DriverWait, Purpose, StartReason};
 use x100_core::event::{Envelope, ProjectEvent};
 use x100_core::fold::{DaemonState, ProjectState};
 use x100_core::id::{ActionId, AgentId, DriverId, FileId, JobId, TaskId, TrialId};
@@ -49,13 +49,21 @@ pub struct Names<'a> {
 }
 
 impl Names<'_> {
-    fn agent(&self, id: AgentId) -> String {
+    /// What a stop names: a task by its title, or an agent and its work.
+    pub(crate) fn stopped(&self, target: x100_core::control::StopTarget) -> String {
+        match target {
+            x100_core::control::StopTarget::Task(t) => self.task(t),
+            x100_core::control::StopTarget::Agent(a) => format!("{} and its work", self.agent(a)),
+        }
+    }
+
+    pub(crate) fn agent(&self, id: AgentId) -> String {
         self.project
             .agent(id)
             .map_or_else(|| "an agent".into(), |a| a.role.clone())
     }
 
-    fn task(&self, id: TaskId) -> String {
+    pub(crate) fn task(&self, id: TaskId) -> String {
         self.project.task(id).map_or_else(
             || "a task".into(),
             |t| format!("\u{201c}{}\u{201d}", t.task.title),
@@ -111,7 +119,7 @@ impl Names<'_> {
         }
     }
 
-    fn action(&self, id: ActionId) -> String {
+    pub(crate) fn action(&self, id: ActionId) -> String {
         self.project
             .action(id)
             .map_or_else(|| "an action".into(), |a| request(self, &a.action.request))
@@ -405,6 +413,14 @@ fn text(event: &ProjectEvent, n: &Names) -> String {
                 }
             )
         }
+        P::Paused => "Paused the project: no turn starts until it is resumed".into(),
+        P::Resumed => "Resumed the project".into(),
+        P::Stopped(stop) => format!(
+            "Stopped {}: {} agent(s) start no turn until it is started again",
+            n.stopped(stop.target),
+            stop.agents.len()
+        ),
+        P::StartedAgain { target } => format!("Started {} again", n.stopped(*target)),
         P::CredentialUsed(u) => {
             let name = n
                 .daemon
@@ -539,8 +555,8 @@ fn agent_event(n: &Names, agent: AgentId, event: &AgentEvent) -> String {
                 .map(|i| incompatible(n, i))
                 .collect::<Vec<_>>()
                 .join("; ");
-            if why.iter().any(|w| w.is_capacity()) {
-                let expected = Incompatible::expected_start(why).map_or_else(
+            if let DriverWait::Queued { expected } = DriverWait::of(why) {
+                let expected = expected.map_or_else(
                     || "when a driver ends".into(),
                     |at| format!("at {}", words::moment(at)),
                 );
@@ -596,6 +612,7 @@ pub fn inbox(n: &Names, item: &InboxItem) -> String {
         InboxItem::Scored { round } => format!("the score of round {round}"),
         InboxItem::Unanswered { .. } => "a reminder of the builder's unanswered message".into(),
         InboxItem::Raised { task } => format!("the raised task {}", n.task(*task)),
+        InboxItem::Stopped { task } => format!("word that the builder stopped {}", n.task(*task)),
         InboxItem::Comment { on, .. } => match on {
             Target::Task(t) => format!("a comment on {}", n.task(*t)),
             Target::File(f) => format!("a comment on {}", n.file(*f)),
@@ -713,7 +730,7 @@ fn quote(s: &str) -> String {
 }
 
 /// The first line of `s`, cut to a length a log line can hold.
-fn snippet(s: &str) -> String {
+pub(crate) fn snippet(s: &str) -> String {
     let first = s.lines().next().unwrap_or("").trim();
     match first.char_indices().nth(90) {
         Some((i, _)) => format!("{}\u{2026}", &first[..i]),

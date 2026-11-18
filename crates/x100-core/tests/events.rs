@@ -25,8 +25,8 @@ use x100_core::evidence::{Evidence, Shown, Step};
 use x100_core::file::{ContentHash, FileRef};
 use x100_core::git::CommitId;
 use x100_core::harness::{
-    CoolOff, Harness, HarnessKind, HarnessModel, Login, Machine, ModelName, ModelOffer, OneOffCall,
-    OneOffPurpose, PassedOver, ProviderFailure, Support, Tier,
+    Blocked, CoolOff, Harness, HarnessKind, HarnessModel, Login, Machine, ModelName, ModelOffer,
+    OneOffCall, OneOffPurpose, PassedOver, ProviderFailure, Support, Tier,
 };
 use x100_core::id::*;
 use x100_core::inbox::InboxItem;
@@ -174,6 +174,7 @@ fn project_events() -> Vec<ProjectEvent> {
                 },
                 Incompatible::Budget(BudgetReached::Lead(agent(1))),
                 Incompatible::RoundOver(RoundNo(2)),
+                Incompatible::HarnessBlocked(HarnessId::from_u128(1)),
             ]),
         },
         P::Agent {
@@ -218,6 +219,17 @@ fn project_events() -> Vec<ProjectEvent> {
         P::Driver {
             driver: DriverId::from_u128(2),
             event: DriverEvent::Retired(RetireReason::Unfit(Unfit::CoolingOff)),
+        },
+        P::Driver {
+            driver: DriverId::from_u128(2),
+            event: DriverEvent::Retired(RetireReason::Unfit(Unfit::HarnessBlocked)),
+        },
+        P::Driver {
+            driver: DriverId::from_u128(3),
+            event: DriverEvent::Failed(Failure::Unusable {
+                why: Blocked::ProgramMissing,
+                detail: "/usr/bin/claude is not there".into(),
+            }),
         },
         P::Driver {
             driver: DriverId::from_u128(3),
@@ -638,6 +650,16 @@ fn project_events() -> Vec<ProjectEvent> {
             task: TaskId::from_u128(1),
             trigger: x100_core::signal::Trigger::Stalled { round: RoundNo(3) },
         }),
+        P::Paused,
+        P::Resumed,
+        P::Stopped(x100_core::control::Stop {
+            target: x100_core::control::StopTarget::Task(TaskId::from_u128(1)),
+            agents: vec![agent(2), agent(3)],
+            tasks: vec![TaskId::from_u128(1), TaskId::from_u128(2)],
+        }),
+        P::StartedAgain {
+            target: x100_core::control::StopTarget::Agent(agent(2)),
+        },
     ]
 }
 
@@ -715,6 +737,21 @@ fn daemon_events() -> Vec<DaemonEvent> {
             ends: JobId::from_u128(1),
         },
         D::CoolOffEnded(hm()),
+        D::HarnessBlocked {
+            harness: HarnessId::from_u128(1),
+            why: Blocked::KeyRefused,
+        },
+        D::HarnessBlocked {
+            harness: HarnessId::from_u128(1),
+            why: Blocked::LoginNeeded,
+        },
+        D::HarnessBlocked {
+            harness: HarnessId::from_u128(1),
+            why: Blocked::ProgramMissing,
+        },
+        D::HarnessUnblocked {
+            harness: HarnessId::from_u128(1),
+        },
         D::UsageReported {
             account: Account::Login(Login("/home/b/.claude".into())),
             windows: vec![UsageWindow {
@@ -755,6 +792,7 @@ fn daemon_events() -> Vec<DaemonEvent> {
         }))),
         D::SettingChanged(DaemonSetting::DecisionModel(None)),
         D::SettingChanged(DaemonSetting::DecisionThreshold(Percent::new(80).unwrap())),
+        D::SettingChanged(DaemonSetting::DesktopNotifications(false)),
         D::JobScheduled(Job {
             id: JobId::from_u128(1),
             when: Schedule::Once { at: at(60_000) },
@@ -816,6 +854,10 @@ fn project_variant(e: &ProjectEvent) -> &'static str {
         P::RoundOpened(_) => "RoundOpened",
         P::Round { .. } => "Round",
         P::ReflectionStarted(_) => "ReflectionStarted",
+        P::Paused => "Paused",
+        P::Resumed => "Resumed",
+        P::Stopped(_) => "Stopped",
+        P::StartedAgain { .. } => "StartedAgain",
     }
 }
 
@@ -829,6 +871,8 @@ fn daemon_variant(e: &DaemonEvent) -> &'static str {
         D::HarnessUpdated(_) => "HarnessUpdated",
         D::CoolOffStarted { .. } => "CoolOffStarted",
         D::CoolOffEnded(_) => "CoolOffEnded",
+        D::HarnessBlocked { .. } => "HarnessBlocked",
+        D::HarnessUnblocked { .. } => "HarnessUnblocked",
         D::UsageReported { .. } => "UsageReported",
         D::WindowReset { .. } => "WindowReset",
         D::CredentialAdded(_) => "CredentialAdded",
@@ -863,12 +907,12 @@ where
 
 #[test]
 fn every_project_event_round_trips() {
-    round_trip(&project_events(), project_variant, 44);
+    round_trip(&project_events(), project_variant, 48);
 }
 
 #[test]
 fn every_daemon_event_round_trips() {
-    round_trip(&daemon_events(), daemon_variant, 17);
+    round_trip(&daemon_events(), daemon_variant, 19);
 }
 
 /// A project's log outlives the build that wrote it: a report recorded before recordings existed

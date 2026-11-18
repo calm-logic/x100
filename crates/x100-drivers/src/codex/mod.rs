@@ -311,13 +311,13 @@ impl Harness for Codex {
         }
         env.extend(spec.env.iter().cloned());
 
-        let line = spec.wrap.apply(CommandLine {
+        let line = spec.wrap.driver(CommandLine {
             program: self.config.program.clone(),
             args: ["app-server", "--listen", "stdio://"]
                 .iter()
                 .map(Into::into)
                 .collect(),
-        });
+        })?;
         let protocol = rpc::CodexRpc::new(&spec, price, false);
         let launch = Launch {
             support: self.supports(),

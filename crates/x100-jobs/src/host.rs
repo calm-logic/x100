@@ -10,7 +10,12 @@ pub trait JobHost: Folded {
     /// What a job in this log does.
     type Does: Clone + Send + 'static;
 
+    /// Every job in the log, whatever its state.
     fn records(&self) -> impl Iterator<Item = &JobRecord<Self::Does>>;
+    /// The jobs the clock may fire now.
+    fn runnable(&self) -> impl Iterator<Item = &JobRecord<Self::Does>> {
+        self.records()
+    }
     fn scheduled(job: Job<Self::Does>) -> Self::Event;
     fn job_event(job: JobId, event: JobEvent) -> Self::Event;
 }
@@ -20,6 +25,11 @@ impl JobHost for ProjectState {
 
     fn records(&self) -> impl Iterator<Item = &JobRecord<ProjectJob>> {
         self.jobs()
+    }
+
+    /// While the project is paused, only the jobs that start no turn.
+    fn runnable(&self) -> impl Iterator<Item = &JobRecord<ProjectJob>> {
+        self.runnable_jobs()
     }
 
     fn scheduled(job: Job<ProjectJob>) -> ProjectEvent {

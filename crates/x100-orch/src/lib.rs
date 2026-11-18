@@ -27,6 +27,7 @@ mod admit;
 mod branches;
 mod builder;
 mod comments;
+mod control;
 mod ctx;
 mod decide;
 mod desk;
@@ -126,6 +127,14 @@ pub(crate) async fn processes_ended(
     let ctx = Arc::clone(ctx);
     if let Err(e) = blocking(move || ctx.writer().append(events).map(drop)).await {
         eprintln!("x100: the end of a sandbox's processes is not in the log: {e}");
+    }
+}
+
+/// A decision that is all or nothing: the events to append, or why none are.
+fn split(decided: Result<ctx::Events, Refused>) -> (ctx::Events, Result<(), Refused>) {
+    match decided {
+        Ok(events) => (events, Ok(())),
+        Err(e) => (Vec::new(), Err(e)),
     }
 }
 
@@ -537,6 +546,104 @@ impl Orchestrator {
         *self.shared.harnesses.write().expect("harnesses lock") = harnesses;
         self.shared.sandboxes.set_programs(programs);
         self.reconsider();
+    }
+
+    /// The builder pauses the project: no turn starts and no driver is started until it is
+    /// resumed. A turn already running is left to end, so nothing it was doing is lost.
+    pub async fn pause(&self, project: ProjectId) -> Result<(), Refused> {
+        let ctx = self.ctx(project)?;
+        blocking(move || ctx.commit(|s, _| split(control::pause(s)))?).await
+    }
+
+    /// The builder resumes a paused project. The same agents carry on with the same tasks, the
+    /// queued first in their order, and the deadlines the pause held move later by its length.
+    pub async fn resume(&self, project: ProjectId) -> Result<(), Refused> {
+        let ctx = self.ctx(project)?;
+        blocking(move || ctx.commit(|s, _| split(control::resume(s)))?).await
+    }
+
+    /// The builder stops a task with its whole branch, or an agent with every task it holds.
+    /// The stop is recorded first; then every driver working under it ends at once, a turn in
+    /// progress with it, and its worktree is checkpointed and left as it is. Returns once those
+    /// drivers have ended.
+    pub async fn stop(
+        &self,
+        project: ProjectId,
+        target: x100_core::control::StopTarget,
+    ) -> Result<(), Refused> {
+        let ctx = self.ctx(project)?;
+        let stop = blocking(move || {
+            ctx.commit(|s, clock| match control::stop(s, clock, target) {
+                Ok((stop, events)) => (events, Ok(stop)),
+                Err(e) => (Vec::new(), Err(e)),
+            })?
+        })
+        .await?;
+        self.halt(project, Some(stop.agents)).await;
+        Ok(())
+    }
+
+    /// The builder starts stopped work again: the same agents carry on with the same tasks, each
+    /// on a new driver that takes its work over.
+    pub async fn start_again(
+        &self,
+        project: ProjectId,
+        target: x100_core::control::StopTarget,
+    ) -> Result<(), Refused> {
+        let ctx = self.ctx(project)?;
+        blocking(move || ctx.commit(|s, _| split(control::start_again(s, target)))?).await
+    }
+
+    /// The builder stops everything: every project not yet paused is paused, and every driver of
+    /// every project ends at once, the turns in progress with them. Resuming a project starts
+    /// its work again, each interrupted agent on a new driver that takes its work over.
+    pub async fn stop_everything(&self) {
+        let projects: Vec<ProjectId> = self
+            .projects
+            .lock()
+            .expect("projects lock")
+            .keys()
+            .copied()
+            .collect();
+        for project in &projects {
+            if let Ok(ctx) = self.ctx(*project) {
+                let paused = blocking(move || {
+                    ctx.commit(|s, _| match control::pause(s) {
+                        Ok(events) => (events, ()),
+                        Err(_) => (Vec::new(), ()),
+                    })
+                })
+                .await;
+                if let Err(e) = paused {
+                    eprintln!("x100: project {project} could not be paused: {e}");
+                }
+            }
+        }
+        // Every project is told before any is waited on, so their drivers end side by side.
+        let mut ending = Vec::new();
+        for project in projects {
+            let Some(ctl) = self.ctl(project) else {
+                continue;
+            };
+            let (ack, done) = oneshot::channel();
+            if ctl.send(project::Ctl::Halt { agents: None, ack }).is_ok() {
+                ending.push(done);
+            }
+        }
+        for done in ending {
+            let _ = done.await;
+        }
+    }
+
+    /// Ends the drivers of `agents` in `project`, or all of them, and returns when they have.
+    async fn halt(&self, project: ProjectId, agents: Option<Vec<AgentId>>) {
+        let Some(ctl) = self.ctl(project) else {
+            return;
+        };
+        let (ack, done) = oneshot::channel();
+        if ctl.send(project::Ctl::Halt { agents, ack }).is_ok() {
+            let _ = done.await;
+        }
     }
 
     /// The builder approves or denies a held action. What it calls for is done before this

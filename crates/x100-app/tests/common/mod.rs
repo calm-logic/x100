@@ -287,10 +287,19 @@ impl Run {
         });
     }
 
+    /// Opens the window with notifications that go nowhere: a test never reaches the desktop.
     pub fn open(&mut self, client: Client) -> (WindowHandle<Shell>, VisualTestContext) {
+        self.open_noting(client, std::sync::Arc::new(|_, _| {}))
+    }
+
+    pub fn open_noting(
+        &mut self,
+        client: Client,
+        notifier: x100_app::session::Notifier,
+    ) -> (WindowHandle<Shell>, VisualTestContext) {
         let window = self
             .cx
-            .update(|cx| x100_app::open_window(cx, client))
+            .update(|cx| x100_app::open_window_with(cx, client, notifier))
             .expect("a window");
         let vcx = VisualTestContext::from_window(window.into(), &self.cx);
         (window, vcx)

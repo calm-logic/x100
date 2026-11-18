@@ -1,4 +1,4 @@
-//! Rule 6 and the objective's rounds: a round that has spent its budget, or has ended and waits
+//! Rule 7 and the objective's rounds: a round that has spent its budget, or has ended and waits
 //! for its score, starts no turn, a further turn on a warm driver included, whoever pays; the next
 //! round lets work go on.
 

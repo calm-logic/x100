@@ -107,9 +107,10 @@ impl Writer<'_> {
         }
         let ended = self.read(|s| settle(s, &events, &*self.ctx.clock));
         events.extend(ended);
+        // A resume lets the jobs the pause held fire, so the clock looks again too.
         let scheduled = events
             .iter()
-            .any(|(_, e)| matches!(e, ProjectEvent::JobScheduled(_)));
+            .any(|(_, e)| matches!(e, ProjectEvent::JobScheduled(_) | ProjectEvent::Resumed));
         let appended = self.ctx.store.log.append_all(events)?;
         if scheduled {
             self.ctx.jobs.wake();

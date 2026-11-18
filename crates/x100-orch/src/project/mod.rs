@@ -31,7 +31,7 @@ use std::sync::Arc;
 use tokio::sync::{mpsc, oneshot, watch};
 use tokio::task::{JoinHandle, JoinSet};
 use x100_core::agent::{AgentEvent, AgentState, Waiting};
-use x100_core::driver::{Failure, Handoff, Incompatible, Purpose, RetireReason};
+use x100_core::driver::{DriverEvent, Failure, Handoff, Incompatible, Purpose, RetireReason};
 use x100_core::event::ProjectEvent;
 use x100_core::harness::HarnessModel;
 use x100_core::id::{AgentId, DriverId, InboxItemId, TaskId};
@@ -62,6 +62,12 @@ pub(crate) enum Ctl {
         driver: DriverId,
         size: Size,
         ack: oneshot::Sender<bool>,
+    },
+    /// The builder stopped work: the drivers of these agents, or of every agent for `None`, end
+    /// now, a turn in progress with them. Acknowledged once every one has ended.
+    Halt {
+        agents: Option<Vec<AgentId>>,
+        ack: oneshot::Sender<()>,
     },
     /// A job the clock fired, whose `Fired` event is in the log. Acknowledged once the reaction is.
     Fired {
@@ -119,10 +125,14 @@ struct Loop {
     /// An agent waits for free memory or disk, so the loop tries again after the daemon's
     /// recheck interval.
     room_wait: bool,
-    /// Agents whose task was given up, after its drivers failed or its wait for a driver ran out,
-    /// until something new reaches them. It keeps a driver that fails at once from being started
-    /// again without end.
+    /// Agents whose drivers failed three times running, until something new reaches them. It
+    /// keeps a driver that fails at once from being started again without end.
     gave_up: HashSet<AgentId>,
+    /// Where in the log each agent was last given something, and each driver failed: a driver's
+    /// end reaches the loop on its own channel, after events logged later than it, and what came
+    /// after the failure is still something new.
+    delivered: HashMap<AgentId, u64>,
+    failed_at: HashMap<DriverId, u64>,
     /// Each agent's driver failures since its last completed turn.
     failures: HashMap<AgentId, Vec<Failure>>,
     /// The handoff each agent's next driver starts in, from the driver that ended mid-task.
@@ -164,6 +174,8 @@ pub(crate) fn spawn(
         no_driver: HashSet::new(),
         room_wait: false,
         gave_up: HashSet::new(),
+        delivered: HashMap::new(),
+        failed_at: HashMap::new(),
         failures: HashMap::new(),
         handoffs: HashMap::new(),
         failed_on: HashMap::new(),
@@ -242,8 +254,12 @@ impl Loop {
                     match &event.event {
                         ProjectEvent::Agent { agent, event: AgentEvent::Delivered { item, .. } } => {
                             self.arrived.insert(*item, event.seq.0);
+                            self.delivered.insert(*agent, event.seq.0);
                             self.no_driver.remove(agent);
                             self.gave_up.remove(agent);
+                        }
+                        ProjectEvent::Driver { driver, event: DriverEvent::Failed(_) } => {
+                            self.failed_at.insert(*driver, event.seq.0);
                         }
                         ProjectEvent::Task { task, event: TaskEvent::Reviewed(Verdict::Accept) }
                             if matches!(event.by, Actor::Agent(_)) =>
@@ -306,6 +322,7 @@ impl Loop {
                 Some(c) = ctl.recv() => match c {
                     Ctl::Stop { driver, ack } => self.stop(driver, ack),
                     Ctl::Resize { driver, size, ack } => self.resize(driver, size, ack),
+                    Ctl::Halt { agents, ack } => self.halt(agents.as_deref(), ack),
                     Ctl::Fired { job, at, ack } => {
                         self.fired(job, at).await;
                         let _ = ack.send(());
@@ -369,8 +386,13 @@ impl Loop {
 
     async fn fired(&mut self, job: Job<ProjectJob>, at: Timestamp) {
         let done = job.clone();
-        self.commit(move |s, clock| jobs::fired(s, clock, &done, at))
-            .await;
+        let shared = Arc::clone(&self.shared);
+        self.commit(move |s, clock| {
+            shared
+                .daemon
+                .with_state(|d| jobs::fired(s, d, clock, &done, at))
+        })
+        .await;
         match job.does {
             ProjectJob::Routine(ProjectRoutine::EndWarmPeriod { driver }) => {
                 let agent = self
@@ -382,8 +404,10 @@ impl Loop {
                     self.end(agent, RetireReason::WarmTooLong).await;
                 }
             }
-            // A wait for a driver that ran out leaves the agent idle with its items: it does not
-            // try again until something new reaches it.
+            // A wait for a driver that ran out leaves the agent idle with its items. It tries
+            // again whenever something could let it find a driver, as a waiting agent does: the
+            // builder who allows a harness or mends one expects it to read what waits. An idle
+            // agent that finds none records nothing, so no new wait and no new deadline begin.
             ProjectJob::Routine(ProjectRoutine::DriverWaitDeadline { agent }) => {
                 let ctx = Arc::clone(&self.ctx);
                 let idle = blocking(move || {
@@ -393,7 +417,7 @@ impl Loop {
                 })
                 .await;
                 if idle == Some(true) {
-                    self.gave_up.insert(agent);
+                    self.no_driver.insert(agent);
                 }
             }
             _ => {}
@@ -412,6 +436,27 @@ impl Loop {
         }
         tokio::spawn(async move {
             let _ = ack.send(stopped.await.is_ok());
+        });
+    }
+
+    /// Ends the drivers of `agents`, or of every agent, without waiting here: the loop goes on
+    /// while they end, and the acknowledgement follows the last one.
+    fn halt(&self, agents: Option<&[AgentId]>, ack: oneshot::Sender<()>) {
+        let mut ending = Vec::new();
+        for (agent, live) in &self.live {
+            if agents.is_some_and(|a| !a.contains(agent)) {
+                continue;
+            }
+            let (done, ended) = oneshot::channel();
+            if live.cmds.send(Cmd::Stop(How::Halt, done)).is_ok() {
+                ending.push(ended);
+            }
+        }
+        tokio::spawn(async move {
+            for ended in ending {
+                let _ = ended.await;
+            }
+            let _ = ack.send(());
         });
     }
 
@@ -496,8 +541,13 @@ impl Loop {
         let resuming: HashSet<AgentId> = self.handoffs.keys().copied().collect();
         let mut waiting: Vec<(AgentId, Vec<InboxItemId>, Option<Rank>)> = blocking(move || {
             ctx.store.log.with_state(|s| {
+                // A paused project starts no turn, and work the builder stopped waits for it.
+                if s.is_paused() {
+                    return Vec::new();
+                }
                 s.agents()
                     .filter(|a| a.state != AgentState::Retired && !skip.contains(&a.id))
+                    .filter(|a| s.stop_holding(a.id).is_none())
                     .filter_map(|a| {
                         let items: Vec<_> = a.inbox.waiting().collect();
                         let queued = matches!(a.state, AgentState::Waiting(Waiting::ForDriver(_)));
@@ -541,7 +591,20 @@ impl Loop {
     /// Puts `agent`'s next turn to the router and acts on the answer. `true` if a turn or a
     /// compaction began.
     async fn turn(&mut self, agent: AgentId, items: Vec<InboxItemId>) -> bool {
-        crate::rate::before_turn(&self.shared, &self.ctx, agent).await;
+        if crate::rate::before_turn(&self.shared, &self.ctx, agent).await {
+            // A pause or a stop that landed while the rating was asked holds the turn, as it
+            // would have before: it starts on the resume or the start again, rated already.
+            let ctx = Arc::clone(&self.ctx);
+            let held = blocking(move || {
+                ctx.store
+                    .log
+                    .with_state(|s| s.is_paused() || s.stop_holding(agent).is_some())
+            })
+            .await;
+            if held {
+                return false;
+            }
+        }
         let warm = self.live.get(&agent).map(Live::warm);
         let (shared, ctx) = (Arc::clone(&self.shared), Arc::clone(&self.ctx));
         let failed_on = self.failed_on.get(&agent).cloned();
@@ -588,8 +651,13 @@ impl Loop {
                     )
                 });
                 let deadline = (self.shared.settings)().default_wait_deadline;
-                self.commit(move |s, clock| route::no_driver(s, clock, agent, why, deadline))
-                    .await;
+                let shared = Arc::clone(&self.shared);
+                self.commit(move |s, clock| {
+                    shared
+                        .daemon
+                        .with_state(|d| route::no_driver(s, d, clock, agent, why, deadline))
+                })
+                .await;
                 false
             }
         }

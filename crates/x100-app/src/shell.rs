@@ -11,6 +11,7 @@ use x100_core::fold::ProjectPart;
 use x100_core::id::ProjectId;
 
 use crate::chat::{self, ChatView, StartView};
+use crate::needs::NeedsView;
 use crate::session::{Session, SessionEvent};
 use crate::sidebar::Sidebar;
 use crate::tabs::MainPanel;
@@ -28,6 +29,14 @@ pub struct Shell {
     projects: HashMap<ProjectId, ProjectViews>,
     /// The start of a new project, made the first time it is shown.
     start: Option<Entity<StartView>>,
+    /// What needs the builder, made the first time it is opened.
+    needs: Option<Entity<NeedsView>>,
+    /// A tab and an agent to show once the project's views are drawn.
+    pending: Option<(
+        ProjectId,
+        Option<crate::tabs::Tab>,
+        Option<x100_core::id::AgentId>,
+    )>,
     /// Whether the selected project had its first message when last drawn.
     started: bool,
     /// The project whose main panel was last drawn.
@@ -40,7 +49,7 @@ impl Shell {
     pub fn new(session: Entity<Session>, cx: &mut Context<Self>) -> Self {
         let sidebar = cx.new(|cx| Sidebar::new(session.clone(), cx));
         let subscription = cx.subscribe(&session, |this, _, event, cx| match event {
-            SessionEvent::Selected => cx.notify(),
+            SessionEvent::Selected | SessionEvent::Needs => cx.notify(),
             SessionEvent::Changed(Change::Project { project, changes })
                 if changes.parts.contains(&ProjectPart::Chat)
                     && Some(*project) == this.session.read(cx).selected() =>
@@ -58,6 +67,8 @@ impl Shell {
             sidebar,
             projects: HashMap::new(),
             start: None,
+            needs: None,
+            pending: None,
             started: false,
             drawn: None,
             title: String::new(),
@@ -81,6 +92,24 @@ impl Shell {
     /// The start of a new project, once it has been shown.
     pub fn start(&self) -> Option<&Entity<StartView>> {
         self.start.as_ref()
+    }
+
+    /// What needs the builder, once it has been opened.
+    pub fn needs(&self) -> Option<&Entity<NeedsView>> {
+        self.needs.as_ref()
+    }
+
+    /// Shows a project, on `tab` and with `agent` open where they are named. The project must be
+    /// selected already.
+    pub fn show(
+        &mut self,
+        project: ProjectId,
+        tab: Option<crate::tabs::Tab>,
+        agent: Option<x100_core::id::AgentId>,
+        cx: &mut Context<Self>,
+    ) {
+        self.pending = Some((project, tab, agent));
+        cx.notify();
     }
 
     /// The window's title as last set.
@@ -111,7 +140,11 @@ impl Shell {
 
 impl Render for Shell {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        // A notification is not sent for what the builder is looking at, which needs the focus.
+        let active = window.is_window_active();
+        self.session.update(cx, |s, _| s.set_active(active));
         let session = self.session.read(cx);
+        let needs_open = session.needs_open();
         let selected = session.selected();
         let down = (!session.connected()).then(|| match session.client().mismatch() {
             Some(m) => crate::other_build::says(&m),
@@ -136,6 +169,19 @@ impl Render for Shell {
                 });
             (views.chat.clone(), views.main.clone())
         });
+        if let (Some((_, main)), Some((p, tab, agent))) = (&views, self.pending)
+            && Some(p) == selected
+        {
+            self.pending = None;
+            main.update(cx, |m, cx| {
+                if let Some(tab) = tab {
+                    m.open(tab, cx);
+                }
+                if agent.is_some() {
+                    m.team().update(cx, |t, cx| t.open(agent, cx));
+                }
+            });
+        }
 
         // A main panel that stops being drawn is told, for the preview's page over it.
         let drawn = selected.filter(|_| self.started);
@@ -147,7 +193,15 @@ impl Render for Shell {
         }
 
         let body = div().flex_1().min_w_0().h_full().flex();
+        let shell = cx.entity().downgrade();
         let body = match views {
+            _ if needs_open => {
+                let session = self.session.clone();
+                let needs = self
+                    .needs
+                    .get_or_insert_with(|| cx.new(|cx| NeedsView::new(session, shell, cx)));
+                body.child(needs.clone())
+            }
             None => {
                 let session = self.session.clone();
                 // The first run is a daemon with no project yet.

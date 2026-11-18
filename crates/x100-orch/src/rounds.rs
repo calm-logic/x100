@@ -5,7 +5,7 @@
 //! A round ends in one of three ways, each in the same append as its cause: the merge into main of
 //! the chief's report on the builder's task, the charge that takes the round's spend to its
 //! budget, or the round's time job firing. An ended round stops every new turn (the router's
-//! rule 6) until its score is recorded, and the score, the next round, the chief's inbox items
+//! rule 7) until its score is recorded, and the score, the next round, the chief's inbox items
 //! and the reflection the score starts, if any, are one append, so the chief's turn on the score
 //! runs in the new round.
 

@@ -34,6 +34,7 @@ Two rules hold throughout:
 | [Handoff](#handoff) | Moving an agent's work to another driver. |
 | [Delegation, the inbox and waiting](#delegation-the-inbox-and-waiting) | How work moves through the tree, and the agents' tools. |
 | [The task tree and threads](#the-task-tree-and-threads) | Tasks tied to the specs, their threads, and where a comment goes. |
+| [What needs the builder, pause and stop](#what-needs-the-builder-pause-and-stop) | One list across projects, the notification, and the builder's controls. |
 | [Scheduled jobs](#scheduled-jobs) | The one clock that fires everything time-based. |
 | [Objective and rounds](#objective-and-rounds) | A number the builder wants moved, scored in a sandbox of its own at each round's end. |
 | [Sandbox](#sandbox), [Vault and auth proxy](#vault-and-auth-proxy), [Gate](#gate) | Containment, credentials and approval. |
@@ -378,16 +379,20 @@ work when all of these hold:
 1. Its effort level is at least what the task needs, once that is clamped into the agent's range, and is itself
    inside the range.
 2. The builder allows its harness and model in the project.
-3. Its harness and model are not cooling off after a provider failure.
-4. Every usage window of the login it runs on is below where this kind of work stops (see
+3. Its harness is not blocked: no driver of it failed for a reason only the builder can fix (see
+   [What needs the builder](#what-needs-the-builder-pause-and-stop)).
+4. Its harness and model are not cooling off after a provider failure.
+5. Every usage window of the login it runs on is below where this kind of work stops (see
    [Capacity](#capacity-usage-windows-room-and-the-queue)).
-5. Its machine can run the agent's sandbox, is under its cap on live drivers, and has more free memory and disk
+6. Its machine can run the agent's sandbox, is under its cap on live drivers, and has more free memory and disk
    than its floors. In v1 there is one machine.
-6. The lead's budget and the project's both allow it, and so does the objective's round, if the project has
+7. The lead's budget and the project's both allow it, and so does the objective's round, if the project has
    one (see [Objective and rounds](#objective-and-rounds)).
 
 Every turn needs a compatible driver, a further turn on a warm one included, so a budget that is reached stops
-the next turn, not only the next driver.
+the next turn, not only the next driver. The chief's tier floor (see
+[The chief's model and effort](#the-chiefs-model-and-effort)) is not one of the seven: it chooses which models are
+candidates for the chief's new drivers before the rules are asked of them, and gives no reason of its own.
 
 **proposed** A worker has its parent's effort range unless the chief sets one for it. A task's effort changes in
 two ways: its delegator sends it back asking for more, or its assignee says in `update_task` that it needs more.
@@ -402,8 +407,9 @@ The router looks in this order:
    could help (a setting, a budget, a cool-off ending, a slot freeing) ends the wait. If the wait reaches its
    deadline, the daemon reports the task failed to its delegator.
 
-**proposed** A harness and model that fail for a reason that looks like the provider's (an outage, a rate limit,
-a refused key) cool off for a set time, for every project, and are skipped meanwhile. The end of a cool-off is a
+**proposed** A harness and model that fail for a reason that looks like the provider's (an outage, a rate limit)
+cool off for a set time, for every project, and are skipped meanwhile. A refused key is not cooled off: no wait
+cures it, so it blocks the harness until the builder acts (proposed R8, round 2). The end of a cool-off is a
 job. Both harnesses retry a failing provider themselves, so their retry counts are set low and the router is
 what moves the work elsewhere.
 
@@ -534,8 +540,11 @@ it is, where this work stops and when the window resets, and the Log says it in 
 login's cap, a cool-off) means an allowed driver will fit once it clears, so the agent is queued: it waits for a
 driver with the reasons, and the time it is expected to start is the earliest reset among them ("when a driver
 ends" for room). Its parent is not woken to hear of it: a lead's turn to note it would spend the reserve the
-queue waits for. Other refusals (a budget, nothing allowed, no effort in range) need a decision, and the parent is
-told as before. A queued agent's wait deadline is the daemon's default wait past its expected start, so a queue
+queue waits for. Other refusals (a budget, a blocked harness, nothing allowed, no effort in range) need a
+decision, and the parent is told as before. A budget holds every driver alike, so a refusal with a budget among
+its reasons is not queued, whatever else it holds. What a refusal comes to is one function, `DriverWait::of` in
+`x100-core`, which the orchestrator, the Budget tab's queue and the list of what needs the builder all ask
+(proposed R8, round 2). A queued agent's wait deadline is the daemon's default wait past its expected start, so a queue
 for a weekly window does not fail its work after a day. When anything frees, each project's turn loop tries its
 queued agents first, in rank order:
 
@@ -916,6 +925,229 @@ work out.
 progress, in review or promoting, Planned while nothing is and something is a new idea, Done once all of it is,
 with the count of tasks under it, how many are done, and the recordings under it.
 
+## What needs the builder, pause and stop
+
+**decided (owner, 2026-11-17)** One view, across projects, lists what waits for the builder: held actions,
+questions, merges to review, budgets reached and agents stuck. The desktop notifies when something is added. The
+builder can pause and resume a project, and stop an agent, a task or everything, and nothing is lost by either.
+The rest of this section is **proposed (R8)**, the design as built.
+
+**One derived list.** `ProjectState::waiting()` in `x100-core` gives what waits in one project, oldest first,
+worked out from the folded state alone. Nothing about the list is stored, so a log an earlier build wrote shows its
+waiting items too. Each item has a kind, the record it concerns, since when, and what the builder can do about it
+(`Act`). `Key` tells two items apart across changes, so an item still waiting is the same item. Each kind leaves by
+a fact of the log, never by a mark the builder sets:
+
+| Kind | Made from | Leaves when | The builder can |
+|---|---|---|---|
+| Held action | An action in Held. | It is approved or denied. | Approve, Deny |
+| Merge to review | A held action whose request is a merge, which the gate holds at Medium and up for main. | It is approved or denied. | Approve, Deny |
+| Question | The chief's message to the builder that it waits on a reply to. | The builder answers it, or writes to the chief after it. | Answer |
+| Budget reached | The project's, a lead's or the lab's line stops turns. | It is raised past what was spent: by the builder, or a lead's by the chief, within the project's total. | Raise the budget |
+| Stuck: no driver | An agent waits for a driver and only a setting clears the wait: nothing it may run on is allowed, or nothing runs in its effort range (`DriverWait::Setting`). | A driver is found, or the wait's reasons come to something that clears by itself or is an item of its own. | Look at the agent |
+| Stuck: wait ran out | An agent's wait for a driver ran out, and what reached it (the builder's message, for the chief) is still unread in its inbox. | A driver of its starts, or anything new reaches it. | Look at the agent |
+| Stuck: drivers failed | An agent on no task, a reflection aside, whose drivers failed three times running, so the daemon stopped starting them, with what reached it still unread and nothing new since. An agent on a task has it "given up" instead, and is not listed here in the moment before; a reflection given up closes and is not listed, so a chief holding only one is listed at once. | A turn of its ends, or anything new reaches it, which has it try again. | Look at the agent |
+| Stuck: given up | The daemon reported a task failed for its agent: three driver failures, the turns without progress, or a wait for a driver that ran out. Not a reflection, whose failed report closes it in the same append. | Its delegator reviews the report; for the builder's own task, the builder writes to the chief after it. | Look at the agent |
+| Stuck: unanswered | The chief is idle, or holds only a reflection and is idle or waiting in it (R6a's reminders count a reflection as no work of the builder's), and is out of reminders (R6a's `Unanswered`), with messages of the builder's it was reminded of still neither answered nor taken up. A log from before the reminders holds none, so its old messages are never brought up. | It answers them or takes work up, or anything new reaches it. | Answer, Look at the agent |
+| Stopped | A stop of the builder's. | The builder starts it again. | Start again |
+| Paused | The project is paused. | The builder resumes it. | Resume |
+| Harness | A harness a project allows is blocked: a driver of it failed for a reason only the builder can fix. The daemon's, listed once and in no one project. | The builder says to try it again, gives a credential (for a refused key), the daemon finds the harness again, or no project allows it. | Try it again |
+
+A lead's budget is the chief's to set as well as the builder's (decided, 2026-11-11), so the chief, which is
+told when a lead's line stops it, may raise it within the project's total itself; that is intended, and the item
+then leaves without the builder. The item says what was spent against what line, and its act opens the Budget
+tab; it does not say only the builder can raise it. The project's and the lab's lines are the builder's alone.
+
+Three things are kept by the fold for the list and derived from stored events: which of the builder's messages
+the chief was reminded of, and two times: since when each budget has stopped
+turns (`budgets_reached`), and since when each agent has waited for a driver (`driver_wait_since`). The first is
+taken when the line first stops after a charge or a setting, so a log from before R8 gets it from its `Charged`
+events.
+
+What is not in the list, and why: work queued for a usage window, the machine's room, a login's cap or a cool-off
+starts by itself when that clears and needs no decision; the Budget tab shows it. A round that ended at its budget
+is scored and the next one opened by the daemon. A failed report on a task an agent delegated waits for that
+agent, not the builder, unless the daemon made it, which is "given up".
+
+**A wait for a driver needs the builder only when nothing would clear it by itself** (proposed R8, round 2). The
+router gives one reason per candidate driver, so a harness the builder disallowed, an ordinary setting, puts
+`NothingAllowed` in every wait. Whether a wait needs anyone is a question about all its reasons together, asked
+in one place, `DriverWait::of` in `x100-core`, which the orchestrator (who is told, and the deadline), the Budget
+tab's queue and this list all go by:
+
+| The reasons hold | It comes to | Listed |
+|---|---|---|
+| a budget, whatever else | `Budget`: every driver fails rule 7 alike until it is raised | as the budget item |
+| a capacity reason, and no budget | `Queued`: a candidate behind it starts once it clears | no |
+| the round's end, and none of the above | `RoundEnd`: the daemon scores the round and opens the next | no |
+| a blocked harness, and none of the above | `Harness`: the builder mends it | as the harness item |
+| only nothing allowed and no effort in range | `Setting` | as "Stuck: no driver" |
+
+**Blocked harnesses** (proposed R8, round 2). A driver that fails for a reason only the builder can fix blocks its
+harness for every project at once, instead of cooling it off: a refused key (the provider's 401 or 403, or a
+login it refuses), no login to run on, or the program gone from where the daemon found it, which a driver tells
+apart even when the sandbox wraps its command line. `DaemonEvent::HarnessBlocked { harness, why }` records it,
+and the router's rule 3 skips the harness, with the reason `HarnessBlocked`, until `HarnessUnblocked`: the
+builder's "try it again" (`harnesses.try_again`), after a login or with the program back. A credential added,
+replaced or given a new scope unblocks a refused key too, since the log cannot say which credential is which
+harness's, and a rescan that changed what it found unblocks everything; each is a new try, and the harness is
+blocked again if it fails the same way. Such a failure is `Failure::Unusable` for a start, or the provider's
+`KeyRefused`; `Failure::blocks` says which, and neither counts toward the three failures that give work up, since
+nothing about the work failed. The item is the daemon's, listed once, while any project allows the harness.
+
+**Nobody working and nothing listed.** Every way an agent can be left idle or waiting with no driver of its own,
+and why the builder is not needed or which item says so:
+
+- *A wait for a driver that ran out.* Its tasks are reported failed to their delegators, each listed as "given
+  up" until reviewed, whoever the delegator is, so a stuck delegator does not hide it; what reached the agent
+  stays unread in its inbox and is listed as "wait ran out" until a driver of its starts. It tries again
+  whenever something could let it find a driver, as a waiting agent does, and an idle agent that finds none
+  records nothing, so no new wait or deadline begins. For the chief the chat says so: "No driver was found for
+  the chief in time: ... It has stopped trying, and what you wrote waits unread in its inbox until a driver is
+  found". The builder's message is never dropped: it is read by the chief's next driver.
+- *A chief with no task whose drivers failed three times running.* Nothing is reported, since there is no task:
+  "drivers failed" lists it until a turn ends. A message that reaches it after the third failure is something
+  new, and it tries again, even when the loop hears of the failure after the message.
+- *Every harness cooling off.* A cool-off ends at a time, by a job, so the wait clears by itself; if it keeps
+  failing, its wait's deadline runs out and the case above lists it. A refused key no longer cools off.
+- *A held action whose agent was retired or stopped.* It stays a held item until the builder decides it: the
+  list holds every held action, whatever became of its agent, and a stopped agent is an item of its own.
+- *A question asked just before a pause.* The question is listed whether or not the project is paused, and the
+  wait on its answer is moved by the pause.
+- *A lead or worker whose parent is stuck.* The parent is listed by its own rule; the child waits on it, which is
+  the parent's to clear.
+
+**Merges to review and R7.** Today a merge waits for the builder only when the gate holds it, which the rule table
+does at "Medium and up" for a merge into main (`merge.main`, Medium). R7's review before merge will add its own
+source for this kind, with the diff and the checks; the list's kind, its key and its acts are ready for it.
+
+**Across projects.** The daemon keeps no list of its own. The one events subscription already carries every
+project's log to each client, for the sidebar, so the client library makes the list from the states it holds
+(`x100_client::waiting::Across`). It keeps each project's part by the sequence number it was worked out at, so a
+project whose log did not move costs nothing when another one does; with many projects, most of them idle, the
+cost is the subscription's, which the sidebar already pays: every project's snapshot once, then its events. The
+work per event is one project's `waiting()`, a pass over its actions, chat, agents and tasks. Neither interface
+opens a project to show its items. `x100_client::waiting::Watch` says which items are new since it last looked,
+none on its first look.
+
+**The notification.** The desktop app uses `notify-rust` 4.19, which GPUI's tree already holds: D-Bus's
+`org.freedesktop.Notifications` on Linux and the notification centre on macOS (built there by hosted CI only;
+not verified on macOS). The app sends one notification for each item added while it is open, from a thread of its
+own since the call is a D-Bus round trip. None is sent for an item that waited when the window opened, for one in
+the project the builder is looking at in a window that has the focus, or with notifications off. Off is a daemon
+setting, `DesktopNotifications(bool)`, on by default, kept in the daemon's log with the rest so every window reads
+one value; the list's header turns it on and off. A process started with `X100_DESKTOP_NOTIFICATIONS=off` sends
+none at all, whatever the setting: every script that starts the app for a capture sources `screenshots/lib.sh`,
+which sets it, so a capture never reaches the session bus it inherits, the builder's own desktop; a script that
+shows notifications asks lib.sh for a bus of its own. A test reads the scripts and fails on one that starts the
+app without lib.sh. Tests in-process give the window a notifier of their own. Where no notification service answers, nothing is shown and the
+app logs why; the sidebar's row stands by itself: it counts the items and marks those that came since the list
+was last open. The terminal interface shows the count and a mark in its title line, and no system notification.
+
+**Pause.** `ProjectEvent::Paused` and `Resumed`, the builder's alone. While a project is paused:
+
+- No turn starts and no driver is started: the turn loop starts none, a lab trial waits between its runs, and a
+  warm driver is not given a turn.
+- A turn already running is left to end. Interrupting it would lose what its driver held in its context and its
+  items would go to a new driver; the builder who wants it ended now stops it instead.
+- The job clock fires only the end of a warm period, since that starts no turn and follows the provider's cache,
+  which keeps real time. Every other job waits: a wake, a scheduled delegation, a wait's deadline, a wait for a
+  driver's deadline, a round's time limit.
+- The builder can read everything, comment, answer and decide held actions. What reaches an agent waits in its
+  inbox, so a builder's message is there for the resume.
+- A usage window that resets frees capacity as ever; the project's queued agents start in their order once it is
+  resumed. A held action has no timeout of its own, so a pause changes nothing for it.
+
+On `Resumed` the fold moves every deadline still to come, a wait's, a wait for a driver's and a round's time
+limit, later by the part of the pause it lived through: the pause's length, or for a job scheduled during the
+pause, the time since it was scheduled. A wait's own deadline moves with its job. A wake, a scheduled
+delegation or the schedule's reflection (R2) is not moved: it is past due, and fires once, as a job that fell due
+while the daemon was stopped does.
+So nothing is nudged or failed for the time spent paused, and each thing that fell due happens once. The pause is
+stored, so a daemon that restarts while a project is paused leaves it paused.
+
+**Stop.** `ProjectEvent::Stopped(Stop)` records what the builder named (`StopTarget`: a task, or an agent) and,
+worked out when it was asked, every task in progress it covers and every agent it holds. For a task: the task and
+every task in progress in its branch, and their assignees. For an agent: the agent, every task it holds with their
+branches, and their assignees. In the same append, the delegator of each task named, if it is an agent outside the
+stop, gets `InboxItem::Stopped`, which wakes it; a builder's task needs no message, since the builder did it and
+the list shows it. The stop is in the log before anything ends, then:
+
+- Every driver of a held agent ends at once, a turn in progress with it, recorded as
+  `Stopped(StopReason::StoppedByBuilder)`. A process that ignores the polite end is sent SIGTERM and then SIGKILL
+  by its supervisor, three seconds apart, so the stop never waits on it.
+- The desk refuses every call of a held agent from the moment the stop is recorded, so a call between the record
+  and the driver's end takes no effect.
+- Its work stays: a worker's commits on its branch, and its uncommitted changes in its worktree, which is left as
+  it is. The driver's end checkpoints the worktree to `refs/x100/checkpoints/<agent>` as every end does, so a
+  snapshot is in git too. Committing to the branch was rejected: it would put half-done work where its delegator
+  merges from.
+- A held agent starts no turn until the stop is lifted. What reaches it waits in its inbox; its tasks stay in
+  progress, assigned to it; its waits stay open, with their deadlines.
+- An agent stopped by name holds the tasks it held; the agents under it keep working unless they work on those
+  tasks.
+- A stop of what another stop already holds, a task it covers or an agent it holds, is refused with
+  `wrong_state`, naming that stop (proposed R8, round 2). Each piece of work is held by one stop, so starting that
+  one again lifts it once. Two stops may still overlap in part, as a task's and then its delegator's: each is
+  lifted by its own start again, and work either holds stays held.
+- Stopping the chief is allowed and holds it and everything under the builder's tasks it holds. It reads
+  nothing the builder writes until it is started again: the messages wait in its inbox. The same append puts a
+  notice in the chat saying so and how to go on, besides the item in the list (proposed R8, round 2).
+
+`ProjectEvent::StartedAgain { target }` lifts the stop: the same agents carry on with the same tasks, each on a new
+driver that takes its work over with the cause "stopped by the builder". To hand the work to someone else, the
+builder tells the delegator, which was told of the stop and can delegate the work anew; nothing else changes who
+holds a task. A daemon killed after the stop was recorded and before its drivers ended starts again with the stop
+in force; its drivers died with it and are recorded as failed by the restart, and nothing starts for the held
+agents.
+
+**Stop everything** (`daemon.stop_everything`) pauses every project not yet paused and ends every driver of every
+project at once, turns in progress included. Every project's halt is sent before any is waited on, so drivers end
+side by side. To start again the builder resumes each project; each interrupted agent takes its work over on a new
+driver.
+
+**Reflection under pause and stop** (proposed, where R8 meets R2). A paused project starts no reflection, by any
+trigger or by Reflect now, since a reflection is work the chief would take up on resume with what it knew then.
+The schedule's job is held like every other job and fires once after the resume, so a schedule that fell due in
+the pause reflects once then. A round's end, a stall or the builder's task accepted that falls due in the pause (a
+score that lands, a turn left to end, a merge the builder approves) starts none: its signals stay new and are
+given to the next reflection, by the next trigger or Reflect now. Reflect now while paused is refused, and the
+builder is told the project is paused and to resume it first. A reflection is a task of the chief's, so stopping
+it holds the chief, as stopping any task holds its assignee, and stopping the chief or everything ends its driver
+like any other; the reflection stays open with its signals, and starting it again, or resuming, has the chief take
+it over on a new driver and carry on. While a stopped reflection is open no other starts: the list shows the stop
+with "Start again", and Reflect now is refused naming the stopped reflection and saying to start it again, which is
+the way out.
+
+**The chief's rating under pause and stop** (proposed, where R8 meets R5, 2026-11-18). The rating is asked just
+before the chief's first turn, so a first message written in a pause is rated on the resume, once, and costs
+nothing until then. A call already in flight when the builder pauses, stops the chief or stops everything is let
+finish: it is paid for, and its rating is recorded, so it is never asked again. The turn it was asked for is then
+held, like any turn in a pause or under a stop, and the chief starts on the rated tier and effort on the resume or
+the start again. A stop just after the rating ends the chief's driver like any other; the chief's next new driver
+is chosen with the rating's floor and range as before. A harness the builder allows on the rated tier that is
+blocked (a refused key, a login needed, a missing program) counts as one that cannot run now, as a cool-off does:
+the floor does not drop, and the chief waits rather than running hard work on the mid tier until the builder is
+back, since its warm driver would not be ended for its tier once the harness is mended. The builder learns of it at
+once: the harness is listed and notified, the chief's wait is the harness's (`DriverWait::Harness`), the Log says
+"No driver fits Chief: <harness> cannot be used until you act on it", and the chat says the chief is waiting and
+names the harness. Mended and tried again, the chief starts on the rated tier. A rated effort that no allowed model
+of the tier offers is a wait only a setting clears, so the chief is listed as stuck with no driver until the
+builder widens its range or allows a model that offers it.
+
+**The gate.** Pause, resume, stop and start again are methods of the builder's protocol. No tool an agent is given
+reaches them, and the tool catalogue's test holds that no agent tool is named for one.
+
+**Stored shapes.** `ProjectEvent::Paused`, `Resumed`, `Stopped(Stop)` and `StartedAgain { target }`,
+`InboxItem::Stopped { task }`, `StopReason::StoppedByBuilder`, and the daemon's `DaemonSetting::DesktopNotifications`
+are new variants, which no earlier log holds. Round 2 adds `DaemonEvent::HarnessBlocked` and `HarnessUnblocked`,
+`Incompatible::HarnessBlocked`, `Unfit::HarnessBlocked` and `Failure::Unusable`, new variants too: an earlier log
+cooled a refused key off and tried it again, so whether it was mended since cannot be read from it, and its
+harnesses are not blocked. "Wait ran out" and "drivers failed" are derived from events every build wrote, so an
+earlier log shows them too. `Project.paused` in the folded state defaults to not paused, and
+`DaemonSettings.desktop_notifications` to on. The fold's two maps keyed by an enum are written as lists of pairs
+in a snapshot, since JSON keys are strings.
+
 ## Scheduled jobs
 
 **decided (owner, 2026-11-11)** The daemon runs scheduled jobs of its own. A job can wake an agent, and an agent
@@ -939,7 +1171,8 @@ set minimum is refused, and a repeating job that wakes agents is an action the g
 **proposed** One clock in the daemon fires every job, so everything time-based in x100 takes one path: it is in
 the log, it survives a restart, and in tests it runs on a fake clock that the test moves by hand. The one timer
 that is not a job is stall detection on a running driver, which `x100-drivers` keeps on the same clock. A job
-that fell due while the daemon was stopped fires once when it starts, however many times it was due.
+that fell due while the daemon was stopped fires once when it starts, however many times it was due. While a project is
+paused, its jobs wait, but for a warm period's end (see [What needs the builder](#what-needs-the-builder-pause-and-stop)).
 
 A job firing costs nothing. The work it causes is charged as usual.
 
@@ -1008,13 +1241,15 @@ by something no agent can reach.
   so the chief's start pack and its task tell it to report before the budget runs out. Work in flight is not
   stopped: a turn running at the end finishes and is paid for by the round that ended, and tasks carry on into
   the next round on their branches.
-- **Between rounds.** From a round's end until its score is recorded, no turn starts (the router's rule 6
+- **Between rounds.** From a round's end until its score is recorded, no turn starts (the router's rule 7
   answers `Incompatible::RoundOver`), and an open round whose spend has reached its budget starts none either.
-  An agent stopped only by this waits for a driver with no deadline and tells nobody, since its wait ends
-  within the eval's time limit; the next round lets it go on. A deadline left by an earlier reason of the same
-  wait is called off. The rules are checked in order, so an agent queued for a usage window when the round ends
-  stays queued on the window, and waits on the round only once the window has reset. A reason other than the
-  round's end that follows a wait on it alone is told as a new wait would be.
+  An agent stopped by this and by no budget or capacity, even with other drivers left out because they are
+  not allowed, run at no effort in its range or are on a blocked harness (`DriverWait::RoundEnd`), waits for
+  a driver with no deadline and tells nobody, since its wait ends within the eval's time limit; the next round
+  lets it go on. A deadline left by an earlier reason of the same wait is called off. The rules are checked in
+  order, so an agent queued for a usage window when the round ends stays queued on the window, and waits on the
+  round only once the window has reset. A reason other than the round's end that follows a wait on it alone is
+  told as a new wait would be.
 - **The score event.** `RoundEvent::Scored(Scored)`: the commit scored, the outcome, the best score so far in
   the objective's direction, the project's spend when it was recorded, the round's spend, how long the eval
   took and the public summary. Each one is a point of the curve of the best score against money, so the log
@@ -1559,7 +1794,8 @@ in `docs/BENCHMARK.md`, and what Track C, learning across tasks, measures.
   changes and when the project is attached. A job kept in the log survives a restart: attaching finds it at the
   same interval and keeps its due time, so a daemon stopped in the middle of a period reflects once, at the
   period's end. Each automatic start needs its trigger on, no reflection open, and at least one signal since the
-  last reflection started that is not a repeated stall; Reflect now needs only no reflection open. Two
+  last reflection started that is not a repeated stall; Reflect now needs only no reflection open. Neither starts
+  while the project is paused (R8; see "Reflection under pause and stop"). Two
   triggers that fall due at one moment in separate appends, such as the schedule firing as the builder's task
   is accepted, make one reflection: the first to be committed starts it, with its own reason in its ask, and
   the second finds it open and starts none. What the second brought after the first started waits for the
@@ -1580,7 +1816,7 @@ in `docs/BENCHMARK.md`, and what Track C, learning across tasks, measures.
   the chief's: they rank as the chief's, at the priority of the chief's current task, which for a reflection
   held alone is normal, and start only below `chief_and_leads_below` unless already begun; a turn refused for
   capacity is queued like any other. No turn starts while an ended round waits for its score (the router's rule
-  6), so one never runs between rounds: a round's reflection starts in the score's append and runs in the next
+  7), so one never runs between rounds: a round's reflection starts in the score's append and runs in the next
   round, on its budget.
 - **What it is given.** The task's ask carries the trigger, why it matters (a stall names a team change as the
   usual fix), and the signals since the last reflection, strongest and newest first: by agent with each signal's

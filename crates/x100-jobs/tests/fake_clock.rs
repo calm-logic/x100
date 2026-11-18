@@ -322,3 +322,35 @@ fn two_schedulers_over_one_log_fire_a_job_once_between_them() {
     let total = fired(&first).len() + fired(&second).len();
     assert_eq!(total, 1);
 }
+
+#[test]
+fn a_pause_that_lands_while_jobs_fire_holds_the_rest_and_nothing_panics() {
+    let (dir, clock) = setup();
+    let (log, sched) = open_project(dir.path(), &clock);
+    let first = sched
+        .schedule(Actor::Builder, once(START), wake("a"), no_minimum())
+        .unwrap();
+    let second = sched
+        .schedule(Actor::Builder, once(START + 1), wake("b"), no_minimum())
+        .unwrap();
+    clock.advance(ms(1));
+    let mut seen = Vec::new();
+    sched
+        .fire_due(|f| {
+            seen.push(f.job.id);
+            // The builder pauses the project as the first job is handed over.
+            log.append(Actor::Builder, x100_core::event::ProjectEvent::Paused)
+                .unwrap();
+        })
+        .unwrap();
+    assert_eq!(seen, vec![first], "the pause holds the job after it");
+    log.with_state(|s: &ProjectState| {
+        assert!(matches!(
+            s.job(second).unwrap().state,
+            JobState::Scheduled { .. }
+        ));
+    });
+    log.append(Actor::Builder, x100_core::event::ProjectEvent::Resumed)
+        .unwrap();
+    assert_eq!(fired_ids(&sched), vec![second], "it fires on the resume");
+}

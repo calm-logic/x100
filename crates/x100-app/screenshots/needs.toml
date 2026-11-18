@@ -1,0 +1,95 @@
+# What needs the builder, for the fake harness: three projects, each started by the builder's first
+# message. Alpha's chief spends past the project's budget and asks the builder a question. Beta's
+# chief hands a task to a lead whose drivers crash three times, so the daemon gives it up. Gamma's
+# chief hands a task to a lead, which starts a worker that writes a file and runs a long command,
+# for the builder to stop. Read by capture-needs.sh.
+
+[harness]
+name = "fake-needs"
+
+[[model]]
+model = "fake-one"
+context_window = 200000
+cache_lifetime_secs = 604800
+efforts = ["low", "medium", "high", "max"]
+price = { input = 1.0, output = 5.0 }
+
+[[turn]]
+when = { input_contains = "\nSTART ALPHA" }
+steps = [
+  { call = { set_up_project = { name = "Alpha", intent = "A plant shop.", brief = "Alpha, a plant shop." } } },
+]
+
+[[turn]]
+when = { input_contains = "A task for you: START ALPHA" }
+steps = [
+  { usage = { input = 10, output = 5, cost_micros = 60000000 } },
+  { call = { message = { to = "builder", body = "Forest greens or ocean blues for the shop?", attachments = [] } }, save = "question" },
+  { call = { wait = { on = { reply = { message = "{{question.message}}", from = "builder" } }, task = "{{input:Current task}}", progress = { note = "Waiting on the palette.", done = 10 } } } },
+]
+
+[[turn]]
+when = { input_contains = "\nSTART BETA" }
+steps = [
+  { call = { set_up_project = { name = "Beta", intent = "A newsletter.", brief = "Beta, a newsletter." } } },
+]
+
+[[turn]]
+when = { input_contains = "A task for you: START BETA" }
+steps = [
+  { call = { form_team = { leads = [{ role = "Mail", charter = "Sends the newsletter.", effort = { min = "low", max = "high" }, budget = 5000000 }] } }, save = "team" },
+  { call = { delegate = { to = { child = "{{team.Mail}}" }, task = { new = { title = "Send the first issue", ask = "Send it.", attachments = [] } }, effort = "low" } }, save = "issue" },
+  { call = { wait = { on = { report = "{{issue.task}}" }, task = "{{input:Task}}", progress = { note = "Waiting on Mail.", done = 10 } } } },
+]
+
+[[turn]]
+when = { input_contains = "A task for you: Send the first issue" }
+repeat = true
+steps = [{ text = "sending" }, { crash = 4 }]
+
+[[turn]]
+when = { input_contains = "Report on: " }
+repeat = true
+steps = [
+  { call = { schedule = { when = { once = { at = 1795000000000 } }, does = { wake = { agent = "{{pack:Your id}}", note = "Look again." } } } }, save = "later" },
+  { call = { wait = { on = { job = "{{later.job}}" }, task = "{{input:Current task}}", progress = { note = "Mail gave up; waiting.", done = 10 } } } },
+]
+
+[[turn]]
+when = { input_contains = "\nSTART GAMMA" }
+steps = [
+  { call = { set_up_project = { name = "Gamma", intent = "A booking site.", brief = "Gamma, a booking site." } } },
+]
+
+[[turn]]
+when = { input_contains = "A task for you: START GAMMA" }
+steps = [
+  { call = { form_team = { leads = [{ role = "Site", charter = "Builds the site.", effort = { min = "low", max = "high" }, budget = 5000000 }] } }, save = "team" },
+  { call = { delegate = { to = { child = "{{team.Site}}" }, task = { new = { title = "Build the booking form", ask = "The form.", attachments = [] } }, effort = "low" } }, save = "form" },
+  { call = { wait = { on = { report = "{{form.task}}" }, task = "{{input:Task}}", progress = { note = "Waiting on Site.", done = 10 } } } },
+]
+
+[[turn]]
+when = { input_contains = "A task for you: Build the booking form" }
+steps = [
+  { call = { delegate = { to = { new_worker = { role = "Form", charter = "Writes the form." } }, task = { new = { title = "Write the form", ask = "Write it.", attachments = [] } }, effort = "low" } }, save = "write" },
+  { call = { wait = { on = { report = "{{write.task}}" }, task = "{{input:Task}}", progress = { note = "Waiting on Form.", done = 20 } } } },
+]
+
+[[turn]]
+when = { input_contains = "A task for you: Write the form" }
+steps = [
+  { write = "form.html", content = "<form>half done</form>" },
+  { run = "sleep 600" },
+]
+
+[[turn]]
+when = { input_contains = "The builder stopped a task you delegated" }
+repeat = true
+steps = [
+  { call = { wait = { on = { report = "{{input:Task}}" }, task = "{{input:Current task}}", progress = { note = "The form is stopped.", done = 10 } } } },
+]
+
+[[turn]]
+repeat = true
+steps = [{ text = "noted" }]

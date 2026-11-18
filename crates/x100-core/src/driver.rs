@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::capacity::{Account, ByteCount};
 use crate::effort::Effort;
-use crate::harness::{HarnessModel, Login, ModelName, ProviderFailure};
+use crate::harness::{Blocked, HarnessModel, Login, ModelName, ProviderFailure};
 use crate::id::{ActionId, AgentId, DriverId, HarnessId, InboxItemId, MachineId, TaskId, TrialId};
 use crate::ledger::BudgetReached;
 use crate::machine::{MachineKind, Rejected};
@@ -144,6 +144,12 @@ pub enum Failure {
     LastTurnFailed,
     /// The daemon restarted while it was mid-turn. Drivers do not outlive the daemon.
     DaemonRestarted,
+    /// It could not start for a reason only the builder can fix: no login to run on, or its
+    /// program gone. A refused key is an `Error` from the provider, and blocks the same way.
+    Unusable {
+        why: Blocked,
+        detail: String,
+    },
 }
 
 impl Failure {
@@ -151,6 +157,20 @@ impl Failure {
     /// driver for the same task.
     pub fn counts_against_harness(&self) -> bool {
         !matches!(self, Failure::DaemonRestarted)
+    }
+
+    /// Whether it failed for a reason only the builder can fix, which keeps its harness out of
+    /// every project until then. Nothing about the work failed, so it does not count toward
+    /// giving the work up.
+    pub fn blocks(&self) -> Option<Blocked> {
+        match self {
+            Failure::Error {
+                provider: Some(ProviderFailure::KeyRefused),
+                ..
+            } => Some(Blocked::KeyRefused),
+            Failure::Unusable { why, .. } => Some(*why),
+            _ => None,
+        }
     }
 
     /// Whether the turn stopped on a subscription's usage window: the login is spent, and
@@ -193,6 +213,8 @@ pub enum Unfit {
     Disallowed,
     /// Its harness and model are cooling off after a provider failure.
     CoolingOff,
+    /// Its harness failed for a reason only the builder can fix.
+    HarnessBlocked,
     /// The account it runs on is past where its agent's work may use one of its usage windows:
     /// spent, for work in flight.
     Allowance,
@@ -209,6 +231,8 @@ pub enum StopReason {
     /// It was warm when the daemon restarted.
     DaemonRestarted,
     LabRunEnded,
+    /// The builder stopped its work: a task above it, its agent, or everything.
+    StoppedByBuilder,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -232,6 +256,8 @@ pub struct ContextFill {
 pub enum Incompatible {
     NoEffortInRange,
     NothingAllowed,
+    /// Its harness failed for a reason only the builder can fix.
+    HarnessBlocked(HarnessId),
     CoolingOff(HarnessModel),
     MachineFull {
         machine: MachineId,
@@ -269,9 +295,7 @@ pub enum Incompatible {
 impl Incompatible {
     /// Whether the reason is shared capacity running short, which the daemon waits out by itself
     /// and nobody can change by deciding something: a usage window, the machine's room, a login's
-    /// or a machine's cap, a cool-off. Reasons are given per driver, so work refused with any of
-    /// these has a driver it may use once that clears: it is queued, and nobody is woken to hear
-    /// of it.
+    /// or a machine's cap, a cool-off. [`DriverWait::of`] says what a whole wait comes to.
     pub fn is_capacity(&self) -> bool {
         matches!(
             self,
@@ -285,18 +309,63 @@ impl Incompatible {
     }
 
     /// When this reason is known to clear by itself: the reset of a usage window.
-    pub fn clears_at(&self) -> Option<Timestamp> {
+    fn clears_at(&self) -> Option<Timestamp> {
         match self {
             Incompatible::Allowance { resets_at, .. } => *resets_at,
             _ => None,
         }
     }
+}
 
-    /// When queued work held by `why` is expected to start: the earliest reset among its reasons,
-    /// if any reason is a usage window. A machine's room has no such time: it frees when a driver
-    /// ends.
-    pub fn expected_start(why: &[Incompatible]) -> Option<Timestamp> {
-        why.iter().filter_map(Incompatible::clears_at).min()
+/// What a wait for a driver waits on, from all of its reasons: whether it clears by itself, and
+/// when, or who must decide something. The orchestrator (who is told, and the wait's deadline),
+/// the Budget tab's queue and the list of what needs the builder all ask this one question, so
+/// they cannot disagree.
+///
+/// Reasons are given per candidate driver, each its first failed rule. A budget and the round's
+/// end hold every driver alike, so with either among them nothing starts until it clears. Any
+/// other reason that clears by itself has a candidate behind it that starts once it does, however
+/// many others are disallowed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DriverWait {
+    /// A budget stops every driver until it is raised. The budget is an item of the list itself.
+    Budget,
+    /// Capacity: a usage window, the machine's room, a login's or a machine's cap, a cool-off.
+    /// It clears by itself, at the earliest window reset among the reasons if one is known.
+    Queued { expected: Option<Timestamp> },
+    /// The objective's round is over: the daemon scores it and opens the next.
+    RoundEnd,
+    /// Some driver it may run on is on a harness only the builder can make usable again, and
+    /// nothing else would clear by itself. Each such harness is an item of the list itself.
+    Harness,
+    /// Nothing it may run on is allowed, or nothing runs in its effort range: only a setting
+    /// clears it.
+    Setting,
+}
+
+impl DriverWait {
+    pub fn of(why: &[Incompatible]) -> DriverWait {
+        if why.iter().any(|w| matches!(w, Incompatible::Budget(_))) {
+            DriverWait::Budget
+        } else if why.iter().any(Incompatible::is_capacity) {
+            DriverWait::Queued {
+                expected: why.iter().filter_map(Incompatible::clears_at).min(),
+            }
+        } else if why.iter().any(|w| matches!(w, Incompatible::RoundOver(_))) {
+            DriverWait::RoundEnd
+        } else if why
+            .iter()
+            .any(|w| matches!(w, Incompatible::HarnessBlocked(_)))
+        {
+            DriverWait::Harness
+        } else {
+            DriverWait::Setting
+        }
+    }
+
+    /// Whether it clears with nobody deciding anything.
+    pub fn clears_by_itself(self) -> bool {
+        matches!(self, DriverWait::Queued { .. } | DriverWait::RoundEnd)
     }
 }
 

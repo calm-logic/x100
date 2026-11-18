@@ -438,6 +438,12 @@ fn fence(state: &ProjectState, driver: DriverId) -> Result<AgentId, String> {
             record.state
         ));
     }
+    // The stop is in the log before the driver's end is, so a call in between takes no effect.
+    if state.stop_holding(agent).is_some() {
+        return Err(format!(
+            "the builder stopped {agent}'s work, so {driver}'s calls are refused"
+        ));
+    }
     match state.acting_driver(agent) {
         Some(d) if d == driver => Ok(agent),
         Some(d) => Err(format!(

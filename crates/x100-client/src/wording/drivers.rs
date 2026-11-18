@@ -18,6 +18,10 @@ pub fn incompatible(n: &Names, why: &Incompatible) -> String {
     match why {
         Incompatible::NoEffortInRange => "no allowed driver offers an effort in its range".into(),
         Incompatible::NothingAllowed => "no harness and model is allowed".into(),
+        Incompatible::HarnessBlocked(h) => format!(
+            "{} cannot be used until you act on it",
+            words::harness(n.daemon, *h)
+        ),
         Incompatible::CoolingOff(what) => format!(
             "{} \u{b7} {} is cooling off",
             words::harness(n.daemon, what.harness),
@@ -83,7 +87,7 @@ fn failure(f: &Failure) -> String {
         Failure::ProcessExited { code: Some(c) } => format!("the process exited with code {c}"),
         Failure::ProcessExited { code: None } => "the process was ended by a signal".into(),
         Failure::StreamBroke => "its stream broke".into(),
-        Failure::Error { detail, .. } => snippet(detail),
+        Failure::Error { detail, .. } | Failure::Unusable { detail, .. } => snippet(detail),
         Failure::Stalled { silent_for } => format!("it was silent for {}", duration(*silent_for)),
         Failure::LastTurnFailed => "its last turn failed".into(),
         Failure::DaemonRestarted => "the daemon restarted".into(),
@@ -104,6 +108,7 @@ pub(crate) fn unfit(u: Unfit) -> &'static str {
     match u {
         Unfit::Disallowed => "the builder stopped allowing it",
         Unfit::CoolingOff => "its model is cooling off",
+        Unfit::HarnessBlocked => "its harness cannot be used until the builder acts on it",
         Unfit::Allowance => "its login has used what this work may use of a usage window",
         Unfit::RangeNarrowed => "the effort range was narrowed",
         Unfit::EffortChanged => "the task needs more effort than it runs at",
@@ -115,6 +120,7 @@ fn stop_reason(s: StopReason) -> &'static str {
         StopReason::ReplacedByBuilder => "the builder replaced it",
         StopReason::DaemonRestarted => "the daemon restarted",
         StopReason::LabRunEnded => "the lab run ended",
+        StopReason::StoppedByBuilder => "the builder stopped its work",
     }
 }
 

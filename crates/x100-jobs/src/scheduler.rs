@@ -128,7 +128,25 @@ impl<S: JobHost> Scheduler<S> {
     /// next one in its series. An error stops the pass; what was fired before it was handed over.
     pub fn fire_due(&self, mut hand_over: impl FnMut(Fired<S::Does>)) -> Result<(), Error> {
         let now = self.clock.now();
-        for due in self.log.with_state(|s| step::due(states(s), now)) {
+        // Each job is read with the list, so nothing is looked up after its `Fired` is in: a
+        // pause appended meanwhile hides the job from what may fire, not from what fired.
+        let due: Vec<(step::Due, Job<S::Does>)> = self.log.with_state(|s| {
+            step::due(states(s), now)
+                .into_iter()
+                .filter_map(|d| {
+                    let job = s.records().find(|r| r.job.id == d.job)?.job.clone();
+                    Some((d, job))
+                })
+                .collect()
+        });
+        for (due, job) in due {
+            // A pause that came since the list was made holds the rest of it.
+            if !self
+                .log
+                .with_state(|s| s.runnable().any(|r| r.job.id == due.job))
+            {
+                continue;
+            }
             let event = S::job_event(due.job, JobEvent::Fired { at: now });
             match self.log.append(Actor::Daemon, event) {
                 Ok(_) => {}
@@ -136,12 +154,6 @@ impl<S: JobHost> Scheduler<S> {
                 Err(x100_store::Error::Rejected(_)) => continue,
                 Err(e) => return Err(e.into()),
             }
-            let job = self.log.with_state(|s| {
-                s.records()
-                    .find(|r| r.job.id == due.job)
-                    .map(|r| r.job.clone())
-                    .expect("a job just fired is in the log")
-            });
             hand_over(Fired {
                 job,
                 due: due.due,
@@ -183,6 +195,7 @@ impl<S: JobHost> Scheduler<S> {
     }
 }
 
+/// The jobs the clock may fire now, with their states.
 fn states<S: JobHost>(s: &S) -> impl Iterator<Item = (JobId, x100_core::job::JobState)> + '_ {
-    s.records().map(|r| (r.job.id, r.state))
+    s.runnable().map(|r| (r.job.id, r.state))
 }

@@ -31,7 +31,12 @@ pub(crate) const RATE_WITHIN: Duration = Duration::from_secs(5);
 
 /// Rates the builder's first message if `agent` is the chief and the message waits for its
 /// rating. Records what came of it, whatever that was, so the turn that follows is decided on it.
-pub(crate) async fn before_turn(shared: &Arc<Shared>, ctx: &Arc<ProjectCtx>, agent: AgentId) {
+/// `true` if it asked, which may have taken up to [`RATE_WITHIN`].
+pub(crate) async fn before_turn(
+    shared: &Arc<Shared>,
+    ctx: &Arc<ProjectCtx>,
+    agent: AgentId,
+) -> bool {
     let due = {
         let ctx = Arc::clone(ctx);
         blocking(move || {
@@ -44,7 +49,7 @@ pub(crate) async fn before_turn(shared: &Arc<Shared>, ctx: &Arc<ProjectCtx>, age
         .await
     };
     let Some((ceo, message, body)) = due else {
-        return;
+        return false;
     };
     let one = OneOff {
         agent: ceo,
@@ -96,4 +101,5 @@ pub(crate) async fn before_turn(shared: &Arc<Shared>, ctx: &Arc<ProjectCtx>, age
     if let Err(e) = recorded {
         eprintln!("x100: the rating of the builder's first message could not be recorded: {e}");
     }
+    true
 }

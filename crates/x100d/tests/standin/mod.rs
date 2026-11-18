@@ -49,6 +49,12 @@ pub enum Says {
     },
     /// Says nothing for this long, then hangs up.
     Slow(Duration),
+    /// The rating's answer, after this long.
+    RatingAfter {
+        wait: Duration,
+        difficulty: &'static str,
+        confidence: f64,
+    },
 }
 
 /// One request the stand-in was sent.
@@ -233,6 +239,18 @@ async fn serve<S: AsyncRead + AsyncWrite + Unpin>(
             risk,
             confidence,
         } => reply(&mut s, 200, &answer(provider, kind, risk, confidence)).await,
+        Says::RatingAfter {
+            wait,
+            difficulty,
+            confidence,
+        } => {
+            tokio::time::sleep(wait).await;
+            let answer = shaped(
+                provider,
+                vec![("difficulty", choice(difficulty, confidence))],
+            );
+            reply(&mut s, 200, &answer).await
+        }
         Says::Rating {
             difficulty,
             confidence,

@@ -7,6 +7,10 @@
 //! answered in a line opens no task and starts none, and a message the chief leaves unanswered
 //! while it holds only a reflection brings a reminder. A trigger the builder turns off starts
 //! nothing, and the schedule fires on the fake clock.
+//!
+//! With R8's controls: a paused project starts no reflection, and its schedule reflects once after
+//! the resume; a stopped reflection ends its driver, holds the next, and carries on when started
+//! again; a chief holding only a reflection is on no task for what needs the builder.
 
 mod common;
 
@@ -1025,5 +1029,550 @@ async fn turning_a_trigger_off_leaves_the_reflection_it_started_running() {
         done.state
     );
     assert_eq!(s.reflections().len(), 1);
+    w.finish().await;
+}
+
+// Where R8's controls meet reflection: a pause starts none, a stop holds one and starting it
+// again carries it on, and a chief holding only a reflection is on no task for the list.
+
+fn reflections_after(w: &World, seq: u64) -> usize {
+    w.log()
+        .iter()
+        .filter(|e| e.seq.0 > seq && matches!(e.event, ProjectEvent::ReflectionStarted(_)))
+        .count()
+}
+
+fn turns_after(w: &World, seq: u64) -> usize {
+    w.log()
+        .iter()
+        .filter(|e| e.seq.0 > seq)
+        .filter(|e| {
+            matches!(
+                e.event,
+                ProjectEvent::DriverStarted(_)
+                    | ProjectEvent::Driver {
+                        event: x100_core::driver::DriverEvent::TurnStarted { .. },
+                        ..
+                    }
+            )
+        })
+        .count()
+}
+
+fn reflect_fired(w: &World) -> usize {
+    let s = w.state();
+    let jobs: Vec<_> = s
+        .jobs()
+        .filter(|j| j.job.does == ProjectJob::Routine(ProjectRoutine::Reflect))
+        .map(|j| j.job.id)
+        .collect();
+    w.log()
+        .iter()
+        .filter(|e| {
+            matches!(&e.event, ProjectEvent::Job { job, event: JobEvent::Fired { .. } }
+                if jobs.contains(job))
+        })
+        .count()
+}
+
+/// What the chief is told of a merge the builder approved needs nothing of it.
+const NOTED: &str = r#"
+[[turn]]
+repeat = true
+steps = [{ text = "Noted." }]
+"#;
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_paused_project_starts_no_reflection_and_its_schedule_reflects_once_after_the_resume() {
+    use x100_core::action::{AskMeAbout, Decision, Request};
+    let w = World::new(setup(
+        script(&[HARNESS, REPORT_IT, WORK, NOTED]),
+        ReflectionSettings::NEW_PROJECT,
+    ))
+    .await;
+    for change in [
+        SettingChange::ReflectEvery(ReflectEvery::SixHours),
+        SettingChange::AskMeAbout(AskMeAbout::MediumAndUp),
+    ] {
+        w.store
+            .log
+            .append(Actor::Builder, ProjectEvent::SettingChanged(change))
+            .unwrap();
+    }
+    w.until("the schedule is a job", |s| reflect_job(s).is_some())
+        .await;
+    let task = w.send("Build the shop.").await;
+    w.until("the merge of the builder's task is held", |s| {
+        s.held_actions()
+            .any(|a| a.action.request == Request::Merge { task })
+            && quiet(s)
+    })
+    .await;
+    assert!(w.state().reflections().is_empty());
+
+    w.orch.pause(w.project).await.unwrap();
+    let paused = w.state().seq().unwrap().0;
+    let refused = w.orch.reflect(w.project).await.unwrap_err().to_string();
+    assert!(
+        refused.contains("paused") && refused.contains("resume it"),
+        "Reflect now tells the builder why: {refused}"
+    );
+    // The builder approves the merge in the pause: the builder's task is accepted, which starts a
+    // reflection when the project runs, and here starts none.
+    let merge = w
+        .state()
+        .held_actions()
+        .find(|a| a.action.request == Request::Merge { task })
+        .unwrap()
+        .action
+        .id;
+    w.orch
+        .decide(w.project, merge, Decision::Approved)
+        .await
+        .unwrap();
+    assert!(matches!(
+        w.state().task(task).map(|t| &t.state),
+        Some(TaskState::Done(..))
+    ));
+    // The schedule falls due in the pause, and a day more passes.
+    let due = reflect_job(&w.state()).unwrap();
+    w.clock_to(at(due, 24)).await;
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    assert_eq!(reflections_after(&w, paused), 0, "no reflection in a pause");
+    assert_eq!(turns_after(&w, paused), 0, "no turn in a pause");
+    assert_eq!(reflect_fired(&w), 0, "the schedule's job is held");
+    assert!(
+        w.state().new_signals().any(|g| g.fresh()),
+        "what the pause brought waits for the next reflection"
+    );
+
+    w.orch.resume(w.project).await.unwrap();
+    let resumed = w.state().seq().unwrap().0;
+    w.clock_to(at(due, 24 + 1)).await;
+    w.until("the schedule's reflection is reported", |s| {
+        s.reflections().len() == 1 && s.open_reflection().is_none() && quiet(s)
+    })
+    .await;
+    let s = w.state();
+    assert_eq!(triggers(&s), [Trigger::Schedule], "one, the schedule's");
+    assert!(
+        s.reflections()[0].seq.0 > resumed,
+        "started after the resume"
+    );
+    assert!(
+        s.reflections()[0].signals > 0,
+        "it is given what the pause brought"
+    );
+    assert_eq!(
+        reflect_fired(&w),
+        1,
+        "the job fired once for the whole pause"
+    );
+    let next = reflect_job(&s).unwrap();
+    assert!(next > at(due, 24 + 1), "and is due once more, later");
+    w.clock_to(at(due, 24 + 2)).await;
+    w.settle().await;
+    assert_eq!(reflect_fired(&w), 1, "not twice");
+    assert_eq!(w.state().reflections().len(), 1);
+    w.finish().await;
+}
+
+/// The chief's reflection runs a long turn, so a stop or a pause finds it mid-turn; the driver
+/// that takes it over reports it.
+const LONG_REFLECTION: &str = r#"
+[[turn]]
+when = { start_pack_contains = "You take over", input_contains = "Reflection: " }
+repeat = true
+steps = [
+  { call = { report = { task = "{{input:Reflection}}", outcome = "completed", summary = "Carried on." } } },
+]
+
+[[turn]]
+when = { input_contains = "Reflection: " }
+repeat = true
+steps = [{ sleep_ms = 600000 }]
+"#;
+
+fn reflecting(s: &ProjectState, ceo: x100_core::id::AgentId) -> Option<x100_core::id::TaskId> {
+    let open = s.open_reflection()?.reflection.task;
+    let running = s
+        .agent(ceo)?
+        .drivers
+        .iter()
+        .filter_map(|d| s.driver(*d))
+        .any(|d| d.state == x100_core::driver::DriverState::Running);
+    running.then_some(open)
+}
+
+fn chief_live(s: &ProjectState, ceo: x100_core::id::AgentId) -> bool {
+    s.agent(ceo).is_some_and(|a| {
+        a.drivers
+            .iter()
+            .filter_map(|d| s.driver(*d))
+            .any(|d| d.state.is_live())
+    })
+}
+
+fn reported(s: &ProjectState, task: x100_core::id::TaskId) -> Option<String> {
+    match &s.task(task)?.state {
+        TaskState::Done(_, r) => Some(r.summary.clone()),
+        _ => None,
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_stopped_reflection_ends_its_driver_holds_the_next_and_carries_on_when_started_again() {
+    use x100_core::control::StopTarget;
+    let w = World::new(setup(
+        script(&[HARNESS, LONG_REFLECTION]),
+        ReflectionSettings::default(),
+    ))
+    .await;
+    let ceo = w.ceo;
+    let mut week = 0;
+    for (what, by_agent) in [("the reflection", false), ("the chief", true)] {
+        let task = w.orch.reflect(w.project).await.unwrap();
+        w.until("the chief is mid-turn on its reflection", |s| {
+            reflecting(s, ceo) == Some(task)
+        })
+        .await;
+        let target = if by_agent {
+            StopTarget::Agent(ceo)
+        } else {
+            StopTarget::Task(task)
+        };
+        w.orch.stop(w.project, target).await.unwrap();
+        let s = w.state();
+        assert!(
+            !chief_live(&s, ceo),
+            "stopping {what} ends the chief's driver"
+        );
+        assert_eq!(
+            s.open_reflection().map(|r| r.reflection.task),
+            Some(task),
+            "the reflection stays open with what it was given"
+        );
+        assert!(
+            s.waiting()
+                .iter()
+                .any(|i| i.key() == x100_core::fold::Key::Stopped(target)),
+            "the stop is listed"
+        );
+        // The next reflection waits for this one, and the builder is told how to go on.
+        let refused = w.orch.reflect(w.project).await.unwrap_err().to_string();
+        assert!(
+            refused.contains("is stopped") && refused.contains("start it again"),
+            "{refused}"
+        );
+        w.orch.start_again(w.project, target).await.unwrap();
+        w.until("the chief carries on and reports the reflection", |s| {
+            reported(s, task).is_some() && quiet(s)
+        })
+        .await;
+        assert_eq!(reported(&w.state(), task).as_deref(), Some("Carried on."));
+        // The driver that took the reflection over ends with its warm period, so the next
+        // reflection starts on a driver of its own and not on one that took work over.
+        week += 1;
+        w.clock_to(at(START, 24 * 8 * week)).await;
+        w.until("the chief's warm driver ended", |s| !chief_live(s, ceo))
+            .await;
+    }
+
+    // Stop everything pauses the project and ends the driver; resuming carries the reflection on.
+    let task = w.orch.reflect(w.project).await.unwrap();
+    w.until("the chief is mid-turn on its third reflection", |s| {
+        reflecting(s, ceo) == Some(task)
+    })
+    .await;
+    w.orch.stop_everything().await;
+    let s = w.state();
+    assert!(s.is_paused());
+    assert!(
+        !chief_live(&s, ceo),
+        "stop everything ends the chief's driver"
+    );
+    assert_eq!(s.open_reflection().map(|r| r.reflection.task), Some(task));
+    w.orch.resume(w.project).await.unwrap();
+    w.until("the chief carries on after the resume", |s| {
+        reported(s, task).is_some() && quiet(s)
+    })
+    .await;
+    let s = w.state();
+    assert_eq!(reported(&s, task).as_deref(), Some("Carried on."));
+    assert_eq!(s.reflections().len(), 3, "nothing lost and nothing doubled");
+    assert!(s.open_reflection().is_none());
+    w.finish().await;
+}
+
+/// Every driver of the chief's fails at once, on its reflection as on anything else.
+const CRASHES: &str = r#"
+[[turn]]
+repeat = true
+steps = [{ crash = 3 }]
+"#;
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_chief_holding_only_a_reflection_is_on_no_task_so_drivers_that_failed_are_listed_at_once()
+{
+    use x100_core::driver::{DriverEvent, Failure};
+    use x100_core::fold::Key;
+    let w = World::new(setup(
+        script(&[HARNESS, CRASHES]),
+        ReflectionSettings::default(),
+    ))
+    .await;
+    let task = w.orch.reflect(w.project).await.unwrap();
+    let ceo = w.ceo;
+    w.until(
+        "the chief's drivers failed three times and are listed",
+        |s| {
+            s.waiting()
+                .iter()
+                .any(|i| i.key() == Key::DriversFailed(ceo))
+                && s.open_reflection().is_none()
+        },
+    )
+    .await;
+    let s = w.state();
+    assert!(
+        matches!(&s.task(task).unwrap().state, TaskState::Done(_, r)
+            if matches!(r.outcome, x100_core::task::Outcome::Failed(_))),
+        "the reflection was given up, which closes it: {:?}",
+        s.task(task).unwrap().state
+    );
+    // Folding the log event by event: from the third failure on, while the chief still held the
+    // reflection, it is listed, so no moment hides it and no item comes and goes.
+    let log = w.log();
+    let mut state = ProjectState::default();
+    let mut failures = 0;
+    let mut held_and_listed = false;
+    for e in &log {
+        state.apply(e).unwrap();
+        if let ProjectEvent::Driver {
+            driver,
+            event: DriverEvent::Failed(f),
+        } = &e.event
+            && state.driver(*driver).is_some_and(|d| d.driver.agent == ceo)
+            && *f != Failure::DaemonRestarted
+        {
+            failures += 1;
+        }
+        if failures >= 3 {
+            let listed = state
+                .waiting()
+                .iter()
+                .any(|i| i.key() == Key::DriversFailed(ceo));
+            assert!(listed, "not listed at {}: {:?}", e.seq.0, e.event);
+            held_and_listed |= state.open_reflection().is_some();
+        }
+    }
+    assert!(
+        held_and_listed,
+        "the chief was listed while it still held the reflection"
+    );
+    w.finish().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_chief_waiting_in_its_only_reflection_is_listed_once_its_reminders_ran_out() {
+    use x100_core::fold::Key;
+    let w = World::new(setup(
+        script(&[HARNESS, HOLD_IT, CHAT, WORK]),
+        ReflectionSettings::NEW_PROJECT,
+    ))
+    .await;
+    w.send("Build the shop.").await;
+    w.until("the chief reflects and waits", |s| {
+        s.open_reflection().is_some() && quiet(s)
+    })
+    .await;
+    let question = w.say("Is the shop open on Sundays?").await;
+    let ceo = w.ceo;
+    w.until("the reminders ran out and the chief is listed", |s| {
+        s.waiting().iter().any(|i| i.key() == Key::Unanswered(ceo)) && quiet(s)
+    })
+    .await;
+    let s = w.state();
+    assert!(
+        s.agent(ceo)
+            .unwrap()
+            .open_tasks
+            .iter()
+            .all(|t| s.reflection_of(*t).is_some()),
+        "it holds only the reflection"
+    );
+    assert!(s.open_reflection().is_some());
+    let item = s
+        .waiting()
+        .into_iter()
+        .find(|i| i.key() == Key::Unanswered(ceo))
+        .unwrap();
+    assert!(
+        matches!(&item.kind, x100_core::fold::WaitingKind::Stuck {
+            why: x100_core::fold::Stuck::Unanswered { messages }, ..
+        } if messages == &vec![question]),
+        "{:?}",
+        item.kind
+    );
+    w.finish().await;
+}
+
+/// What needs the builder, by key.
+fn listed(w: &World) -> Vec<x100_core::fold::Key> {
+    w.state().waiting().iter().map(|i| i.key()).collect()
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn stop_everything_on_the_chiefs_only_reflection_and_a_stop_then_a_pause_lose_nothing() {
+    use x100_core::control::StopTarget;
+    use x100_core::fold::Key;
+    let w = World::new(setup(
+        script(&[HARNESS, LONG_REFLECTION]),
+        ReflectionSettings::default(),
+    ))
+    .await;
+    let ceo = w.ceo;
+
+    // Stop everything while the reflection is the chief's only task.
+    let task = w.orch.reflect(w.project).await.unwrap();
+    w.until("the chief is mid-turn on its reflection", |s| {
+        reflecting(s, ceo) == Some(task)
+    })
+    .await;
+    assert_eq!(
+        w.state().agent(ceo).unwrap().open_tasks,
+        [task],
+        "the reflection is the chief's only task"
+    );
+    w.orch.stop_everything().await;
+    let stopped = w.state().seq().unwrap().0;
+    let s = w.state();
+    assert!(s.is_paused());
+    assert!(!chief_live(&s, ceo), "its driver ended");
+    assert_eq!(s.open_reflection().map(|r| r.reflection.task), Some(task));
+    assert_eq!(
+        listed(&w),
+        [Key::Paused],
+        "the pause, and nothing of the chief's"
+    );
+    // A day in the pause starts nothing and lists nothing more.
+    w.clock_to(at(START, 24)).await;
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    assert_eq!(turns_after(&w, stopped), 0, "no turn in the pause");
+    assert_eq!(listed(&w), [Key::Paused]);
+    w.orch.resume(w.project).await.unwrap();
+    w.until("the chief carries on and reports the reflection", |s| {
+        reported(s, task).is_some() && quiet(s)
+    })
+    .await;
+    let s = w.state();
+    assert_eq!(reported(&s, task).as_deref(), Some("Carried on."));
+    assert_eq!(s.reflections().len(), 1, "nothing lost and nothing doubled");
+    assert!(listed(&w).is_empty(), "{:?}", listed(&w));
+
+    // The driver that took it over ends with its warm period.
+    w.clock_to(at(START, 24 * 8)).await;
+    w.until("the chief's warm driver ended", |s| !chief_live(s, ceo))
+        .await;
+
+    // Stop the reflection, then pause, then resume: the resume does not lift the stop.
+    let task = w.orch.reflect(w.project).await.unwrap();
+    w.until("the chief is mid-turn on its second reflection", |s| {
+        reflecting(s, ceo) == Some(task)
+    })
+    .await;
+    let target = StopTarget::Task(task);
+    w.orch.stop(w.project, target).await.unwrap();
+    assert!(!chief_live(&w.state(), ceo));
+    w.orch.pause(w.project).await.unwrap();
+    let mut both = listed(&w);
+    both.sort();
+    let mut want = vec![Key::Paused, Key::Stopped(target)];
+    want.sort();
+    assert_eq!(both, want);
+    w.orch.resume(w.project).await.unwrap();
+    let resumed = w.state().seq().unwrap().0;
+    w.clock_to(at(START, 24 * 9)).await;
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    let s = w.state();
+    assert_eq!(turns_after(&w, resumed), 0, "the stop still holds it");
+    assert!(reported(&s, task).is_none());
+    assert_eq!(s.open_reflection().map(|r| r.reflection.task), Some(task));
+    assert_eq!(listed(&w), [Key::Stopped(target)], "only the stop is left");
+    w.orch.start_again(w.project, target).await.unwrap();
+    w.until(
+        "the chief carries on and reports the second reflection",
+        |s| reported(s, task).is_some() && quiet(s),
+    )
+    .await;
+    let s = w.state();
+    assert_eq!(reported(&s, task).as_deref(), Some("Carried on."));
+    assert_eq!(s.reflections().len(), 2, "nothing lost and nothing doubled");
+    assert!(listed(&w).is_empty(), "{:?}", listed(&w));
+    w.finish().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_stall_and_a_rounds_end_scored_in_a_pause_reach_the_next_reflection() {
+    use x100_core::objective::RoundState;
+    let w = World::new(setup(script(&[HARNESS, CLIMB]), WORK_TRIGGERS)).await;
+    // Each eval takes long enough for a pause to land between round 3's end and its score.
+    let objective = Objective {
+        command: "sleep 2; echo 5".into(),
+        dir: PathBuf::new(),
+        direction: Direction::Higher,
+        eval_limit: Duration::from_secs(30),
+        round_budget: Money::from_dollars(5),
+        round_time: None,
+        network: false,
+    };
+    w.orch
+        .set_objective(w.project, Some(objective))
+        .await
+        .expect("the objective is set");
+    w.until("round 3 has ended and waits for its score", |s| {
+        matches!(
+            s.round(RoundNo(3)).map(|r| &r.state),
+            Some(RoundState::Ended(_))
+        )
+    })
+    .await;
+    w.orch.pause(w.project).await.unwrap();
+    let paused = w.state().seq().unwrap().0;
+    w.until("round 3 is scored in the pause", |s| {
+        s.round(RoundNo(3)).is_some_and(|r| r.scored().is_some())
+    })
+    .await;
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    let s = w.state();
+    assert_eq!(triggers(&s), [round_end(1)], "nothing starts in the pause");
+    assert_eq!(turns_after(&w, paused), 0, "no turn in the pause");
+    let stall = s
+        .signals()
+        .iter()
+        .find(|g| g.kind == SignalKind::ScoreStalled && g.round == Some(RoundNo(3)))
+        .expect("round 3 stalled")
+        .seq
+        .0;
+    assert!(stall > paused, "the stall came in the pause");
+    assert!(
+        s.new_signals().any(|g| g.seq.0 == stall),
+        "it waits for the next reflection"
+    );
+
+    w.orch.resume(w.project).await.unwrap();
+    let resumed = w.state().seq().unwrap().0;
+    w.until("a reflection starts after the resume", |s| {
+        s.reflections().len() == 2
+    })
+    .await;
+    let s = w.state();
+    let next = &s.reflections()[1];
+    assert!(next.seq.0 > resumed, "started after the resume");
+    let ask = &s.task(next.reflection.task).unwrap().task.ask;
+    assert!(
+        ask.contains(&format!("#{stall} score stalled")),
+        "the stall from the pause is given to it: {ask}"
+    );
     w.finish().await;
 }

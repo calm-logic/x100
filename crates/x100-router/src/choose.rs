@@ -117,7 +117,7 @@ pub fn choose(world: &World, need: &Need) -> Result<Decision, Vec<Incompatible>>
     allocate(ask, ending, &need.avoid)
 }
 
-/// Whether the warm driver may take the next turn: rules 1 to 4 (it holds its room, and the
+/// Whether the warm driver may take the next turn: rules 1 to 5 (it holds its room, and the
 /// budget is the same for any driver), and, if the turn begins a task it has not carried, not
 /// worn out by the daemon's thresholds. `Ok(true)` if it must compact first: a task it carried
 /// was accepted, and compaction waits for the next turn, so a driver never needed again is not
@@ -172,11 +172,12 @@ fn keep(ask: &Ask, agent: AgentId, warm: &Warm) -> Result<bool, RetireReason> {
     }
 }
 
-/// Rules 2 to 4 for a driver that is already running: one the builder turned off, one whose
-/// harness and model are cooling off, or one whose account is past where this work stops, takes
-/// no more turns.
+/// Rules 2 to 5 for a driver that is already running: one the builder turned off, one whose
+/// harness is blocked, one whose harness and model are cooling off, or one whose account is past
+/// where this work stops, takes no more turns.
 pub(crate) fn unfit(ask: &Ask, c: &Candidate) -> Result<(), RetireReason> {
     rules::allowed(ask, c).map_err(|_| RetireReason::Unfit(Unfit::Disallowed))?;
+    rules::blocked(ask, c).map_err(|_| RetireReason::Unfit(Unfit::HarnessBlocked))?;
     rules::cool_off(ask, c).map_err(|_| RetireReason::Unfit(Unfit::CoolingOff))?;
     rules::allowance(ask, c).map_err(|_| RetireReason::Unfit(Unfit::Allowance))
 }

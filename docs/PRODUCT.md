@@ -403,6 +403,32 @@ of a hidden acceptance suite, a speed-up, an accuracy on held-out data. `docs/BE
 - **v1** Classifiers label every action an agent is about to take with a kind and a risk level.
 - **v1** The "Ask me about" setting decides which actions wait for the builder. The rest go through.
 - **v1** A waiting action shows what it is, why it was flagged, and Approve and Deny.
+- **v1** One list, across every project, shows everything that waits for the builder (the owner's decision of
+  2026-11-17): held actions, questions the chief asked, merges to review, budgets reached, agents stuck (an agent
+  nothing allowed can run, a task the daemon gave up for its agent, an agent whose wait for a driver ran out or
+  whose drivers kept failing with what reached it unread, a chief that stopped without answering), a harness
+  that cannot be used until the builder acts (a refused key, no login, its program gone), work the builder
+  stopped, and paused projects. Each says its project, what it concerns and since when, and carries what the
+  builder can do: Approve or Deny, Answer, Raise the budget, Look at the agent, Start again, Resume, Try it
+  again. An item leaves the list when it is handled. Work that clears by itself is not in it, though a harness
+  the builder turned off is among its reasons: work queued for a usage window, the machine's room or a cool-off,
+  or held by the objective's round; the Budget tab shows it.
+- **v1** In the desktop app the list is the sidebar's first row, "Needs you", with how many items wait and how
+  many came since the list was last open. The desktop shows a notification for each item added while the app is
+  open, except for the project the builder is looking at; a switch at the top of the list turns notifications
+  off. The terminal interface shows the count and a mark in its title line, opens the list with Ctrl-W, and has
+  `x100 waiting`.
+- **v1** The builder pauses and resumes a project, from the bar of its tabs (P in the terminal interface,
+  `x100 pause` and `x100 resume`). While paused, no turn starts and nothing that would start one fires; a turn
+  already running ends by itself. The builder can still read, comment and answer, and what is said waits for the
+  resume. Resuming carries on where the project was, with nothing failed or nudged for the time it was paused.
+  No reflection starts in a pause: a scheduled one comes once after the resume, and what another trigger would
+  have reflected on waits for the next reflection. Reflect now says the project is paused.
+- **v1** The builder stops a task, from its row in Tasks, or an agent, from its view in Team (S in the terminal
+  interface, `x100 stop`). Every driver working under it ends at once, its work stays on its branch and in its
+  worktree, its delegator is told, and it waits until the builder starts it again, which the same agents do.
+  Stop everything, at the top of the list, pauses every project and ends every driver at once; resuming a project
+  starts it again.
 
 ### Strict security
 

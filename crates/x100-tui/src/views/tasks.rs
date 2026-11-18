@@ -54,7 +54,17 @@ pub fn page(c: &Ctx) -> Page {
                 span(cell(&(i + 1).to_string(), 4), DIM),
                 span(live, GOOD),
                 span(cell(&t.task.title, 36), Default::default()),
-                span(cell(status(&t.state), 13), Default::default()),
+                span(
+                    cell(
+                        if c.p.stop_covering(id).is_some() {
+                            "Stopped"
+                        } else {
+                            status(&t.state)
+                        },
+                        13,
+                    ),
+                    Default::default(),
+                ),
                 span(cell(t.task.part.as_deref().unwrap_or("-"), 14), DIM),
                 span(raised, DIM),
             ]),

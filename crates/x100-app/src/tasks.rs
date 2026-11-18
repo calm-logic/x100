@@ -7,6 +7,7 @@ use gpui::{
     Context, Entity, FontWeight, Rgba, StyleRefinement, Subscription, Window, div, prelude::*, px,
 };
 use x100_client::Change;
+use x100_core::control::StopTarget;
 use x100_core::fold::{ProjectPart, ProjectState, Record};
 use x100_core::id::{ProjectId, TaskId};
 use x100_core::party::Party;
@@ -73,6 +74,11 @@ pub struct TaskModel {
     pub raised_by: String,
     /// The signals about it, oldest first, in words: "sent back", "accepted first time".
     pub signals: Vec<String>,
+    /// A stop of the builder's covers it.
+    pub stopped: bool,
+    /// The builder can stop it, or start it again: it is in progress and either no stop covers
+    /// it or one of its own does.
+    pub stoppable: bool,
 }
 
 impl TaskModel {
@@ -89,6 +95,10 @@ impl TaskModel {
                 title: t.task.title.clone(),
                 status: Status::of(&t.state),
                 live: p.task_is_live(t.task.id),
+                stopped: p.stop_covering(t.task.id).is_some(),
+                stoppable: matches!(t.state, TaskState::InProgress(_))
+                    && (p.stop_covering(t.task.id).is_none()
+                        || p.stops().contains_key(&StopTarget::Task(t.task.id))),
                 part: t.task.part.clone().unwrap_or_else(|| "-".into()),
                 raised_by: match t.task.raised_by {
                     Party::Builder => "You".into(),
@@ -118,6 +128,7 @@ pub struct TaskRow {
     id: TaskId,
     renders: usize,
     model: Option<TaskModel>,
+    stopping: Option<crate::notice::Outcome>,
 }
 
 impl TaskRow {
@@ -133,6 +144,7 @@ impl TaskRow {
             id,
             renders: 0,
             model: None,
+            stopping: None,
         };
         row.refresh(cx);
         row
@@ -162,6 +174,22 @@ impl TaskRow {
     pub fn shown(&self) -> Option<&TaskModel> {
         self.model.as_ref()
     }
+
+    /// Stops the task with its branch, or starts it again.
+    pub fn stop_or_start(&mut self, cx: &mut Context<Self>) {
+        self.stopping = Some(crate::notice::Outcome::Working);
+        cx.notify();
+        crate::needs::stop_or_start(
+            &self.session.clone(),
+            self.project,
+            StopTarget::Task(self.id),
+            cx,
+            |this, result, cx| {
+                this.stopping = result.err();
+                cx.notify();
+            },
+        );
+    }
 }
 
 /// The columns' shares of the width, after the idea's, which takes the rest.
@@ -188,7 +216,7 @@ fn columns(
 }
 
 impl Render for TaskRow {
-    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.renders += 1;
         let Some(m) = self.model.clone() else {
             return div().into_any_element();
@@ -233,16 +261,38 @@ impl Render for TaskRow {
                                 .overflow_hidden()
                                 .text_ellipsis()
                                 .child(m.title.clone()),
-                        ),
+                        )
+                        .when(m.stoppable, |d| {
+                            let number = m.number;
+                            d.child(
+                                widgets::button(
+                                    ("stop-task", number),
+                                    crate::needs::stop_label(m.stopped),
+                                )
+                                .debug_selector(move || format!("stop-task-{number}"))
+                                .py(px(2.))
+                                .text_size(px(theme::TINY))
+                                .on_click(cx.listener(|this, _, _, cx| this.stop_or_start(cx))),
+                            )
+                        })
+                        .children(self.stopping.as_ref().map(crate::notice::line)),
                 ),
             div()
                 .flex()
                 .items_center()
                 .gap(px(6.))
                 .text_size(px(theme::SMALL))
-                .text_color(m.status.colour())
+                .text_color(if m.stopped {
+                    theme::ask()
+                } else {
+                    m.status.colour()
+                })
                 .child(widgets::dot(7., m.status.colour()))
-                .child(m.status.label()),
+                .child(if m.stopped {
+                    "Stopped"
+                } else {
+                    m.status.label()
+                }),
             cell(m.part.clone()),
             cell(m.raised_by.clone()),
         )

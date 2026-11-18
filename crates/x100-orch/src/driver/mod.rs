@@ -21,7 +21,7 @@ use x100_core::driver::{
 };
 use x100_core::event::ProjectEvent;
 use x100_core::fold::ProjectState;
-use x100_core::harness::ModelOffer;
+use x100_core::harness::{Blocked, ModelOffer};
 use x100_core::id::{AgentId, DriverId, InboxItemId, TaskId};
 use x100_core::inbox::InboxItem;
 use x100_core::party::{Actor, Party};
@@ -64,6 +64,8 @@ pub(crate) enum Cmd {
 pub(crate) enum How {
     /// The builder replaced it.
     Builder,
+    /// The builder stopped its agent's work, or everything.
+    Halt,
     /// The daemon is stopping.
     Shutdown,
 }
@@ -627,9 +629,46 @@ fn error(detail: String) -> Failure {
     Failure::Error { detail, provider }
 }
 
+/// A start that failed for a reason only the builder can fix, no login to run on or a program
+/// gone from where the daemon found it, is `Unusable`.
 fn start_failure(e: StartError) -> Failure {
+    let unusable = |why| Failure::Unusable {
+        why,
+        detail: e.to_string(),
+    };
     match e {
+        StartError::NoLogin => unusable(Blocked::LoginNeeded),
+        StartError::Spawn(ref io) if io.kind() == std::io::ErrorKind::NotFound => {
+            unusable(Blocked::ProgramMissing)
+        }
         StartError::Failed { failure, .. } => failure,
         other => error(other.to_string()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_start_only_the_builder_can_mend_blocks_its_harness_and_others_do_not() {
+        let missing = StartError::Spawn(std::io::Error::new(std::io::ErrorKind::NotFound, "gone"));
+        assert_eq!(
+            start_failure(missing).blocks(),
+            Some(Blocked::ProgramMissing)
+        );
+        assert_eq!(
+            start_failure(StartError::NoLogin).blocks(),
+            Some(Blocked::LoginNeeded)
+        );
+        let denied = StartError::Spawn(std::io::Error::new(
+            std::io::ErrorKind::PermissionDenied,
+            "no",
+        ));
+        assert_eq!(start_failure(denied).blocks(), None);
+        assert_eq!(
+            start_failure(StartError::Refused("too old".into())).blocks(),
+            None
+        );
     }
 }

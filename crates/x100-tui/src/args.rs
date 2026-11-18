@@ -3,6 +3,7 @@
 
 use std::path::PathBuf;
 
+use x100_core::control::StopTarget;
 use x100_core::id::{ActionId, ProjectId};
 
 pub const USAGE: &str = "\
@@ -22,6 +23,15 @@ commands:
   integrations                     what is connected: homebox, address, primary domain; github, account
   approve ID [--project ID]        approve a held action
   deny ID [--project ID]           deny a held action
+  tasks [--project ID]             list the project's tasks: id, status, stopped or not, title
+  waiting                          what waits for you in every project: project, kind, since, what
+  pause [--project ID]             pause the project: no turn starts until it is resumed
+  resume [--project ID]            resume a paused project
+  stop task|agent ID [--project ID]
+                                   stop a task with its branch, or an agent with its tasks
+  start-again task|agent ID [--project ID]
+                                   start stopped work again
+  stop-everything                  pause every project and end every driver now
 
 Output is one record per line, fields separated by a tab. The project defaults to $X100_PROJECT,
 then the one last open in the full screen, then the only one.
@@ -69,6 +79,20 @@ pub enum Command {
         action: ActionId,
         approve: bool,
     },
+    Tasks {
+        project: Option<ProjectId>,
+    },
+    Waiting,
+    Pause {
+        project: Option<ProjectId>,
+        pause: bool,
+    },
+    Stop {
+        project: Option<ProjectId>,
+        target: StopTarget,
+        again: bool,
+    },
+    StopEverything,
 }
 
 /// Whether to keep printing as lines arrive, and when to stop.
@@ -250,6 +274,40 @@ fn command(name: &str, rest: Vec<String>) -> Result<Command, String> {
                 approve: name == "approve",
             }
         }
+        "tasks" => {
+            no_more(&f)?;
+            Command::Tasks { project: f.project }
+        }
+        "waiting" => {
+            no_more(&f)?;
+            Command::Waiting
+        }
+        "pause" | "resume" => {
+            no_more(&f)?;
+            Command::Pause {
+                project: f.project,
+                pause: name == "pause",
+            }
+        }
+        "stop" | "start-again" => {
+            let [what, id] = f.positional.as_slice() else {
+                return Err(format!("{name} takes task ID or agent ID"));
+            };
+            let target = match what.as_str() {
+                "task" => StopTarget::Task(id.parse().map_err(|e| format!("{id}: {e}"))?),
+                "agent" => StopTarget::Agent(id.parse().map_err(|e| format!("{id}: {e}"))?),
+                other => return Err(format!("{name} stops a task or an agent, not {other}")),
+            };
+            Command::Stop {
+                project: f.project,
+                target,
+                again: name == "start-again",
+            }
+        }
+        "stop-everything" => {
+            no_more(&f)?;
+            Command::StopEverything
+        }
         other => return Err(format!("no command {other}; try x100 help")),
     })
 }
@@ -280,6 +338,24 @@ mod tests {
         assert_eq!(last, Some(50));
         assert!(follow.follow);
         assert_eq!(follow.until.as_deref(), Some("done"));
+    }
+
+    #[test]
+    fn stop_names_a_task_or_an_agent() {
+        let task = "tsk_01M74XE8PG0000000000000011";
+        let Command::Stop { target, again, .. } =
+            p(&["stop", "task", task]).unwrap().command.unwrap()
+        else {
+            panic!("a stop");
+        };
+        assert_eq!(target, StopTarget::Task(task.parse().unwrap()));
+        assert!(!again);
+        assert!(p(&["stop", "job", task]).unwrap_err().contains("not job"));
+        assert!(
+            p(&["start-again", "task"])
+                .unwrap_err()
+                .contains("task ID or agent ID")
+        );
     }
 
     #[test]

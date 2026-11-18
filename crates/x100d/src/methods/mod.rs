@@ -2,6 +2,7 @@
 
 mod agents;
 mod chat;
+mod control;
 mod credentials;
 mod daemon;
 mod decision;
@@ -68,6 +69,11 @@ pub async fn call(hub: &Hub, call: Call) -> Result<Value, RpcError> {
         Call::ChangeProjectSetting(p) => out(projects::change_setting(hub, p).await),
         Call::RenameProject(p) => out(projects::rename(hub, p).await),
         Call::SetObjective(p) => out(projects::set_objective(hub, p).await),
+        Call::PauseProject(p) => out(control::pause(hub, p).await),
+        Call::ResumeProject(p) => out(control::resume(hub, p).await),
+        Call::StopWork(p) => out(control::stop(hub, p).await),
+        Call::StartWorkAgain(p) => out(control::start_again(hub, p).await),
+        Call::StopEverything(p) => out(control::stop_everything(hub, p).await),
         Call::SendChat(p) => out(chat::send(hub, p).await),
         Call::RaiseTask(p) => out(chat::raise(hub, p).await),
         Call::PostComment(p) => out(chat::comment(hub, p).await),
@@ -88,6 +94,7 @@ pub async fn call(hub: &Hub, call: Call) -> Result<Value, RpcError> {
         Call::SetMachineCap(p) => out(daemon::set_cap(hub, p).await),
         Call::GetRoom(p) => out(Ok(daemon::room(hub, p))),
         Call::RescanHarnesses(p) => out(daemon::rescan(hub, p).await),
+        Call::TryHarnessAgain(p) => out(daemon::try_again(hub, p).await),
         Call::AddCredential(p) => out(credentials::add(hub, p).await),
         Call::ReplaceCredential(p) => out(credentials::replace(hub, p).await),
         Call::ScopeCredential(p) => out(credentials::set_scope(hub, p).await),

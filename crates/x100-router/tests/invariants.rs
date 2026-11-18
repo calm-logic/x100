@@ -1,6 +1,7 @@
 //! The invariants STATUS.md gives M8, over random sequences of charges, budget, range, allow-list
 //! and cool-off changes, and turn starts: no turn starts once the budget that pays for it is
-//! reached, and every driver that starts is compatible by all six rules at that moment. Also: the
+//! reached, and every driver that starts is compatible at that moment by the rules those
+//! changes reach, numbered as the documents number them. Also: the
 //! router never says nothing fits while something does.
 //!
 //! The rules are checked here as the documents state them, apart from the router's own table.
@@ -335,12 +336,12 @@ fn compatible(
     let range = project.team.effort(agent).unwrap();
     let rule1 = range.admits(effort, needs(state, agent, range));
     let rule2 = project.settings.allowed.contains(of);
-    let rule3 = daemon.cooling_off(of).is_none();
+    let rule4 = daemon.cooling_off(of).is_none();
     let others = state
         .live_drivers()
         .filter(|d| d.driver.agent != agent)
         .count() as u32;
-    let rule4 = holds_slot || others < CAP;
+    let rule6 = holds_slot || others < CAP;
     let view = state.budget().unwrap();
     let spend = Spend {
         project: view.project.spent,
@@ -348,10 +349,10 @@ fn compatible(
         leads: view.leads.iter().map(|(id, l)| (*id, l.spent)).collect(),
     };
     let payer: Payer = project.team.payer(agent).unwrap();
-    let rule5 = Budgets::in_force(&project.settings, &project.team)
+    let rule7 = Budgets::in_force(&project.settings, &project.team)
         .admits(&spend, payer)
         .is_ok();
-    rule1 && rule2 && rule3 && rule4 && rule5
+    rule1 && rule2 && rule4 && rule6 && rule7
 }
 
 proptest! {

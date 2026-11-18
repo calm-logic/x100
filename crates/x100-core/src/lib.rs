@@ -12,6 +12,7 @@ pub mod appearance;
 pub mod bytes;
 pub mod capacity;
 pub mod comment;
+pub mod control;
 pub mod credential;
 pub mod decision;
 pub mod dice;

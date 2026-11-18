@@ -26,14 +26,15 @@ impl Loop {
     /// and what was in flight, go in that driver's record. A failure is held against its harness
     /// and model for the task, and counts toward giving the task up.
     pub(super) async fn exited(&mut self, agent: AgentId, driver: DriverId, exit: Exit) {
+        let failed_at = self.failed_at.remove(&driver);
         let (cause, in_flight) = match &exit {
             Exit::Quiet => return,
             Exit::Failed { failure, in_flight } => (
                 HandoffCause::Takeover(TakeoverCause::Failed(failure.clone())),
                 in_flight.clone(),
             ),
-            Exit::Replaced { in_flight } => (
-                HandoffCause::Takeover(TakeoverCause::Stopped(StopReason::ReplacedByBuilder)),
+            Exit::Stopped { why, in_flight } => (
+                HandoffCause::Takeover(TakeoverCause::Stopped(*why)),
                 in_flight.clone(),
             ),
             Exit::HandedOff(reason) => (HandoffCause::Planned(*reason), InFlight::Nothing),
@@ -55,8 +56,9 @@ impl Loop {
             // started again without end.
             if let Exit::Failed { failure, .. } = exit
                 && !failure.is_usage_limit()
+                && failure.blocks().is_none()
             {
-                self.failed(agent, failure).await;
+                self.failed(agent, failed_at, failure).await;
             }
             return;
         };
@@ -69,9 +71,10 @@ impl Loop {
             },
         );
         if let Exit::Failed { failure, .. } = exit {
-            // A spent login is not the driver's failing: the router keeps it out until it resets,
-            // and the attempts on a task are for failures the work itself might cause.
-            if failure.is_usage_limit() {
+            // A spent login or a blocked harness is not the driver's failing: the router keeps it
+            // out until it resets or the builder acts, and the attempts on a task are for
+            // failures the work itself might cause.
+            if failure.is_usage_limit() || failure.blocks().is_some() {
                 return;
             }
             if let Some(of) = of.filter(|_| failure.counts_against_harness()) {
@@ -84,13 +87,13 @@ impl Loop {
                 }
                 entry.1.insert(of);
             }
-            self.failed(agent, failure).await;
+            self.failed(agent, failed_at, failure).await;
         }
     }
 
     /// After a restart: every agent that was working when the daemon stopped is taken over on a
-    /// new driver, which is told its last one was ended by the restart. The worktree is
-    /// checkpointed as the driver left it.
+    /// new driver, which is told its last one was ended by the restart, or by the builder's stop
+    /// if that came first. The worktree is checkpointed as the driver left it.
     pub(super) async fn after_restart(&mut self) {
         let ctx = Arc::clone(&self.ctx);
         let restarted: Vec<(AgentId, Handoff)> = blocking(move || {
@@ -106,9 +109,9 @@ impl Loop {
                             DriverState::Failed(Failure::DaemonRestarted) => {
                                 TakeoverCause::Failed(Failure::DaemonRestarted)
                             }
-                            DriverState::Ended(EndReason::Stopped(StopReason::DaemonRestarted)) => {
-                                TakeoverCause::Stopped(StopReason::DaemonRestarted)
-                            }
+                            DriverState::Ended(EndReason::Stopped(
+                                why @ (StopReason::DaemonRestarted | StopReason::StoppedByBuilder),
+                            )) => TakeoverCause::Stopped(*why),
                             _ => return None,
                         };
                         let handoff = Handoff {
@@ -142,14 +145,21 @@ impl Loop {
     /// Three failures in a row with no turn completed between: the agent stops trying until
     /// something new reaches it, and its task, if it has one, is reported failed to its delegator,
     /// with each failure.
-    async fn failed(&mut self, agent: AgentId, failure: Failure) {
+    async fn failed(&mut self, agent: AgentId, failed_at: Option<u64>, failure: Failure) {
         let failures = self.failures.entry(agent).or_default();
         failures.push(failure);
         if (failures.len() as u32) < FAILURES_BEFORE_GIVING_UP {
             return;
         }
+        // Something that reached it after this failure is a reason to try again, as it would
+        // have been had the failure come in first.
+        let newer = failed_at
+            .zip(self.delivered.get(&agent))
+            .is_some_and(|(failed, delivered)| *delivered > failed);
         let failures = self.failures.remove(&agent).unwrap_or_default();
-        self.gave_up.insert(agent);
+        if !newer {
+            self.gave_up.insert(agent);
+        }
         self.handoffs.remove(&agent);
         self.failed_on.remove(&agent);
         self.commit(move |s, clock| {

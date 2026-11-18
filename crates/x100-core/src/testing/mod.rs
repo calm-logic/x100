@@ -58,6 +58,18 @@ impl LogBuilder {
         }
     }
 
+    /// Carries on writing after `log`, a second after its last event.
+    pub fn after(log: Vec<Envelope<ProjectEvent>>) -> Self {
+        let state = ProjectState::fold(&log).expect("a valid log");
+        let now = log.last().map_or(Timestamp::from_millis(0), |e| e.at);
+        Self {
+            state,
+            serial: log.len() as u128 + 1_000_000,
+            log,
+            now,
+        }
+    }
+
     pub fn state(&self) -> &ProjectState {
         &self.state
     }

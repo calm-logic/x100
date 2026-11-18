@@ -10,7 +10,7 @@ use std::time::Duration;
 use common::*;
 use x100_core::agent::{AgentState, Waiting};
 use x100_core::capacity::{Account, ByteCount, Room};
-use x100_core::driver::{DriverState, Failure, Incompatible};
+use x100_core::driver::{DriverState, DriverWait, Failure, Incompatible};
 use x100_core::fold::{DriverRecord, ProjectState};
 use x100_core::harness::{Login, ProviderFailure};
 use x100_core::id::AgentId;
@@ -207,7 +207,12 @@ async fn with_nothing_else_allowed_the_work_waits_for_the_weekly_reset_and_then_
                 if window == "7-day" && used.value() == 100 && *at == until)),
         "{why:?}"
     );
-    assert_eq!(Incompatible::expected_start(why), Some(until));
+    assert_eq!(
+        DriverWait::of(why),
+        DriverWait::Queued {
+            expected: Some(until)
+        }
+    );
     assert_eq!(devs(&s).len(), 1, "nothing retried before the reset");
     // A day passes: still nothing, and the wait's deadline is past the reset, not a day away.
     w.clock_to(START + Duration::from_secs(24 * 3600)).await;

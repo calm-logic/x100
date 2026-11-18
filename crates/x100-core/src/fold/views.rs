@@ -269,12 +269,24 @@ impl ProjectState {
     /// work.
     pub fn task_is_live(&self, task: TaskId) -> bool {
         match self.tasks.get(&task).map(|t| &t.state) {
-            Some(TaskState::InProgress(a)) => self
-                .agents
-                .get(&a.assignee)
-                .is_some_and(|r| r.state == AgentState::Working),
+            Some(TaskState::InProgress(a)) => self.at_work(a.assignee),
             _ => false,
         }
+    }
+
+    /// Whether `agent` is at work: working, and neither held by a stop nor, in a paused project,
+    /// without a turn still running.
+    fn at_work(&self, agent: AgentId) -> bool {
+        let working = self
+            .agents
+            .get(&agent)
+            .is_some_and(|r| r.state == AgentState::Working);
+        let running = || {
+            self.acting_driver(agent)
+                .and_then(|d| self.drivers.get(&d))
+                .is_some_and(|d| d.state == crate::driver::DriverState::Running)
+        };
+        working && self.stop_holding(agent).is_none() && (!self.is_paused() || running())
     }
 
     /// Questions the CEO asked the builder and is waiting on, with no answer yet.
@@ -293,7 +305,7 @@ impl ProjectState {
 
     /// The sidebar's live indicator: some agent is at work.
     pub fn is_live(&self) -> bool {
-        self.agents.values().any(|a| a.state == AgentState::Working)
+        self.agents.keys().any(|a| self.at_work(*a))
     }
 
     /// The sidebar's agent count: the team without its retired members.

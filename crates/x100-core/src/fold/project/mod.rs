@@ -1,15 +1,19 @@
 //! The fold of one project's log into what its tabs and views show.
 
+mod control;
 mod gate;
 mod rating;
 mod rounds;
 mod signals;
 mod team;
 mod tree;
+mod waiting;
 mod work;
 
+pub use control::StopRecord;
 pub use rating::FirstMessage;
 pub use tree::Rollup;
+pub use waiting::{Act, Key, Stuck, Waiting, WaitingKind};
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -79,6 +83,9 @@ pub struct Project {
     /// The objective the builder set, scored at the end of each round.
     #[serde(default)]
     pub objective: Option<ObjectiveRecord>,
+    /// Since when the builder has had it paused, while it is.
+    #[serde(default)]
+    pub paused: Option<Timestamp>,
 }
 
 impl Project {
@@ -124,6 +131,27 @@ pub struct ProjectState {
     pub(super) first_message: FirstMessage,
     #[serde(default)]
     pub(super) chief_range_set: bool,
+    /// The builder's stops in force, by what each named.
+    #[serde(default, with = "pairs")]
+    pub(super) stops: BTreeMap<crate::control::StopTarget, StopRecord>,
+    /// Since when each budget that stops turns has stopped them.
+    #[serde(default, with = "pairs")]
+    pub(super) budgets_reached: BTreeMap<crate::ledger::BudgetReached, Timestamp>,
+    /// Since when each agent waiting for a driver has waited.
+    #[serde(default)]
+    pub(super) driver_wait_since: BTreeMap<AgentId, Timestamp>,
+    /// The builder's messages the daemon has reminded the chief of, as unanswered.
+    #[serde(default)]
+    pub(super) reminded: std::collections::BTreeSet<MessageId>,
+    /// Agents whose wait for a driver ran out, since when and why, until a driver of theirs
+    /// starts or they leave idle.
+    #[serde(default)]
+    pub(super) driver_wait_ran_out:
+        BTreeMap<AgentId, (Timestamp, Vec<crate::driver::Incompatible>)>,
+    /// How many times running each agent's drivers failed since its last turn ended, when the
+    /// last did, and whether anything has reached it since.
+    #[serde(default)]
+    pub(super) failures_in_row: BTreeMap<AgentId, (u32, Timestamp, bool)>,
     /// Not on the wire, so the protocol's snapshot is unchanged.
     #[serde(skip)]
     pub(super) gate: GateIndex,
@@ -144,6 +172,29 @@ impl<'de> Deserialize<'de> for ProjectState {
 }
 
 type Ch = Changes<ProjectPart>;
+
+/// A map whose keys are not strings, as JSON's objects need, written as a list of pairs.
+mod pairs {
+    use std::collections::BTreeMap;
+
+    use serde::{Deserialize, Deserializer, Serialize, Serializer};
+
+    pub fn serialize<K: Serialize, V: Serialize, S: Serializer>(
+        map: &BTreeMap<K, V>,
+        s: S,
+    ) -> Result<S::Ok, S::Error> {
+        s.collect_seq(map.iter())
+    }
+
+    pub fn deserialize<'de, K, V, D>(d: D) -> Result<BTreeMap<K, V>, D::Error>
+    where
+        K: Deserialize<'de> + Ord,
+        V: Deserialize<'de>,
+        D: Deserializer<'de>,
+    {
+        Ok(Vec::<(K, V)>::deserialize(d)?.into_iter().collect())
+    }
+}
 
 /// Where an event sits in its log and when it happened.
 #[derive(Clone, Copy)]
@@ -226,6 +277,7 @@ impl ProjectState {
         if self.project.is_none() && !matches!(event, P::Created { .. }) {
             return Err((None, Corrupt::NotCreated));
         }
+        let ran_out = self.waiting_before(event);
         match event {
             P::Created {
                 ceo,
@@ -300,7 +352,34 @@ impl ProjectState {
             P::RoundOpened(round) => self.round_opened(s, round, ch),
             P::Round { round, event } => self.round_event(*round, event, ch),
             P::ReflectionStarted(r) => self.reflection_started(s, r, ch),
+            P::Paused => self.paused(s, ch),
+            P::Resumed => self.resumed(s, ch),
+            P::Stopped(stop) => self.stopped(s, stop, ch),
+            P::StartedAgain { target } => self.started_again(*target, ch),
+        }?;
+        if matches!(
+            event,
+            P::Charged(_)
+                | P::BudgetReached(_)
+                | P::SettingChanged(_)
+                | P::AgentAdded(_)
+                | P::Agent { .. }
+        ) {
+            self.note_waiting(s.at, ch);
         }
+        self.waiting_after(s.at, event, ran_out);
+        if let P::Agent {
+            event:
+                crate::agent::AgentEvent::Delivered {
+                    what: crate::inbox::InboxItem::Unanswered { messages, .. },
+                    ..
+                },
+            ..
+        } = event
+        {
+            self.reminded.extend(messages.iter().copied());
+        }
+        Ok(())
     }
 
     fn create(
@@ -326,6 +405,7 @@ impl ProjectState {
             homebox: None,
             repository: None,
             objective: None,
+            paused: None,
         });
         self.agents.insert(
             ceo,

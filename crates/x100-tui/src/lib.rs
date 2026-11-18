@@ -14,6 +14,7 @@ mod keys;
 pub mod logfeed;
 pub mod look;
 pub mod msg;
+pub mod needs;
 mod objective_edits;
 pub mod output;
 pub mod page;

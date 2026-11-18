@@ -54,6 +54,12 @@ pub struct MachineRoom {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub struct RescanHarnesses {}
 
+/// Lets a blocked harness be tried again.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TryHarnessAgain {
+    pub harness: x100_core::id::HarnessId,
+}
+
 /// Reads the daemon's state: machines, harnesses, credentials, cool-offs and settings.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub struct GetDaemon {}

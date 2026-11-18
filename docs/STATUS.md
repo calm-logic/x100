@@ -10,19 +10,19 @@ for the session that orchestrates it. The full running log, run by run, is in `g
 - **Proven on real models:** the end-to-end run passed on 2026-11-13, on Codex. A builder's brief became a todo
   app on the project's main branch, and a follow-up edit was deployed through Homebox. The chief worked alone, so no
   team has run on a real model. See [The owner's goal](#the-owners-goal-of-2026-11-12-met).
-- **Latest whole-workspace runs recorded:** after R5, the orchestrator's run on 2026-11-18 with browser and sandbox
-  tests forced on: 947 passed, 0 failed, 15 ignored (the real-provider and real-login tests), clippy and fmt clean.
-  Earlier runs are in each milestone's entry below.
-- **In progress:** the roadmap to the mission in `docs/V1_PLAN.md`, by the owner's decision of 2026-11-17, run as
-  a loop of Opus builders and Sonnet verifiers. R0, R9, R1, R6a, R2 and R5 are landed. R8 (what needs the
-  builder, stop and pause) failed its first verification; its second round is built, brought onto `main` with
-  R2, and with its second verifier. R3, R4, R6b, R7 and R10 to R14 are not started.
-- **Next:** R8's second verification, then R3 and R6b side by side, then R4 and R7, the rest of the path to the
-  climb running end to end and to x100 building x100.
-- **Waiting on the owner:** two decisions on the Preview tab's page inside the panel, whether to keep the
-  rule for a builder's message the chief leaves unanswered, six defaults of how reflection starts and what it
-  may spend, and which models a new project allows its chief, since by default the rating can only choose
-  among the cheapest (see [Open questions](#open-questions)). Nothing blocks.
+- **Latest whole-workspace runs recorded:** after R8, the orchestrator's run on 2026-11-18 with browser, sandbox and
+  session-bus tests forced on: 994 passed, 0 failed, 15 ignored (the real-provider and real-login tests), clippy and
+  fmt clean. Earlier runs are in each milestone's entry below.
+- **In progress:** the roadmap to the mission in `docs/V1_PLAN.md`, by the owner's decision of 2026-11-17, run as a
+  loop of Opus builders and Sonnet verifiers. R0, R9, R1, R6a, R2, R5 and R8 are landed. R3 (the chief reshapes the
+  team) is built on its branch and has failed two verifications, the second on a test that fails under load; its third
+  and last round is next. R4, R6b, R7 and R10 to R14 are not started.
+- **Next:** R3's third round, on `main` with R8, and R6b beside it; then R4 and R7, the rest of the path to the climb
+  running end to end and to x100 building x100.
+- **Waiting on the owner:** two decisions on the Preview tab's page inside the panel, whether to keep the rule for a
+  builder's message the chief leaves unanswered, six defaults of how reflection starts and what it may spend, which
+  models a new project allows its chief, since by default the rating can only choose among the cheapest, and R8's
+  choices on pause, stop and the list (see [Open questions](#open-questions)). Nothing blocks.
 
 ## How a milestone is accepted
 
@@ -1148,6 +1148,210 @@ In the order they were accepted.
     the verifier's notes to Known limits, and corrected ARCHITECTURE's sentence on logs from before R5. Not verified
     on macOS.
 
+- **R8. What needs the builder, and stop and pause, 2026-11-18.** Built by a subagent on branch
+  `r8-needs-builder` from `main` at `5383351`. Its first two verifications failed, its third passed, and the
+  orchestrator's run is at the end of this entry. The fold derives one list of what waits for the
+  builder (`ProjectState::waiting`): held actions, merges the gate holds, the chief's questions, budgets reached,
+  agents stuck (nothing allowed or no effort in range, a task the daemon gave up, a chief out of reminders), stops
+  and pauses, each with its project, since when and what the builder can do. Nothing about the list is stored;
+  the client makes it across projects from the states the events subscription already carries. The desktop app
+  shows it as the sidebar's first row and a view of its own, and notifies the desktop once per item added while
+  it is open (`notify-rust`); the terminal interface counts and marks it in its title line, opens it with
+  Ctrl-W, and has `x100 waiting`, `pause`, `resume`, `stop`, `start-again`, `stop-everything` and `tasks`. A
+  pause is stored, holds every turn and every job but a warm period's end, leaves a running turn to end, and on
+  resume moves the deadlines it lived through. A stop is stored before the drivers it ends; it holds the agents
+  of a task's branch, or an agent and its tasks' branches, the desk refuses their calls, their work stays in their
+  worktrees and checkpoints, and the delegator is told. Stop everything pauses every project and ends every
+  driver. Merges to review are today's merges the gate holds (`merge.main`, Medium); R7 adds its own source.
+  - The builder subagent's run of the whole workspace at `b22aa8c`, browser and sandbox tests forced on: build
+    exit 0; 892 passed, 0 failed, 15 ignored; clippy and fmt clean. Its first run, a commit earlier, failed
+    three: the protocol's reference and the daemon's method list did not yet name the new methods, and the
+    lab's Reflect now test missed its button by a pixel because the pause button made the tab bar taller; the
+    button was made a tab's height. The screenshots were taken before that change.
+  - The check, part by part. Each kind appears and leaves: `x100d/tests/waiting.rs`
+    `each_kind_a_run_makes_is_in_the_list_across_projects_and_leaves_when_handled` (question, budget, stuck,
+    held merge, held action, pause, across two projects as the client makes the list), with
+    `x100-core/tests/waiting.rs` for every kind on a hand-built state, `x100-store/tests/stored_logs.rs`
+    `logs_from_earlier_builds_list_what_waits_in_them` for saved logs, and R6a's `unanswered` saved log for a
+    chief out of reminders. A paused project starts no turn and resumes where it was: `x100d/tests/control.rs`
+    `a_paused_project_starts_no_turn_holds_its_timers_and_resumes_where_it_was` (eleven fake hours with a wake,
+    a repeating delegation and two wait deadlines pending, a builder's message, and a SIGKILL restart while
+    paused; then each fires once and the deadlines moved). Stopping a task: `stopping_a_task_ends_its_drivers_
+    keeps_its_work_and_tells_its_delegator` (a lead and two workers, one mid-turn with an uncommitted file),
+    `a_stop_holds_across_a_daemon_killed_before_its_drivers_ended`, `a_stop_ends_a_driver_whose_command_ignores_
+    sigterm`.
+  - Mutations by the builder subagent, each restored after: leaving questions out of the list failed the
+    waiting test ("timed out until alpha's question is listed"); letting a paused project's loop start turns
+    failed the pause test ("no turn in a pause", 1 against 0); recording a stop without ending its drivers
+    failed the stop test (the lead's driver still Warm); telling the delegator something other than the stop
+    failed it at the delegator's item. `capture-e2e.sh --dry-run` on the private Xvfb, with the app's
+    notifications on a bus of the run's own (`X100_APP_BUS`), exited 0.
+  - The real window on a private Xvfb (`:93`), by `crates/x100-app/screenshots/capture-needs.sh`: `needs.png`
+    (five kinds from three projects), `needs-stopped.png` (Gamma paused, its form stopped), `needs-notified.png`
+    (three notifications shown by `xfce4-notifyd`, which the script's own D-Bus session activated on that
+    display; the two items waiting before the app opened were not notified). On the machine's own session bus
+    `org.freedesktop.Notifications` is activatable too; no test or capture sent anything there. Not verified on
+    macOS: `notify-rust` builds there only in hosted CI.
+  - Not built or not shown: no run produces a merge to review through R7's review; a stopped task is handed to
+    someone else only by its delegator delegating the work anew; a harness process that itself ignores SIGTERM
+    is the supervisor's escalation (`x100-drivers`), not shown here; the per-connection order of requests means
+    a stop waits behind a slow request on the same connection.
+  - First verification, the verifier subagent's run at `86055f1`: FAIL on three must-fixes, with most of the
+    check shown by tests its mutations broke. A harness the builder disallowed put `NothingAllowed` in every
+    wait, so work only queued on a cool-off was listed as stuck and notified; both harnesses refusing their key
+    left the chief idle with the builder's message unread and nothing listed; and every capture script but
+    `capture-needs.sh` started the app on the session bus it inherited, which can be the builder's own desktop.
+    Its notes: a pause between a job's firing and its lookup panicked the job clock; untested rules (the project
+    in front, a given-up task the builder answers, a stop committing nothing, the terminal's S and P); a second
+    stop of held work recorded twice; a doc comment on the wrong function.
+  - Round 2, by a second builder subagent on the same branch. What a wait for a driver comes to is one function,
+    `DriverWait::of` in `x100-core`, which the orchestrator, the Budget tab's queue and the list ask; a wait is
+    stuck only when no reason clears by itself and none is another item's. A refused key, no login or a missing
+    program blocks the harness for every project (`DaemonEvent::HarnessBlocked`, router rule 3), listed once as
+    the daemon's until the builder tries it again (`harnesses.try_again`) or gives a credential. A wait that ran
+    out and drivers that failed three times running are listed while what reached the agent is unread; the
+    chief's ran-out wait is said in the chat, and the agent tries again whenever something could help. The job
+    clock reads each job with the due list, and a pause that comes mid-pass holds the rest. Every capture script
+    sources `screenshots/lib.sh`, which turns the app's desktop notifications off
+    (`X100_DESKTOP_NOTIFICATIONS=off`), and a test fails on a script that starts the app without it. A stop of
+    held work is refused; stopping the chief says in the chat what that means. The terminal shows stopped tasks
+    as stopped. Tests: `x100-core/tests/waiting.rs` (a table over every pair of reasons, wait ran out, drivers
+    failed, the harness item, a given-up task the builder answers), `x100d/tests/needs_drivers.rs` (a cool-off
+    and a window nearly spent with a harness disallowed, the round's end with one disallowed, a refused key on
+    both harnesses through to the chief reading the message, three crashes), `x100-jobs/tests/fake_clock.rs`,
+    `x100-app/tests/screenshots.rs`, the project in front in `x100-app/tests/needs.rs`, P and S in
+    `x100-tui/tests/needs.rs`, the branch head in `x100d/tests/control.rs`, the overlapping stop and the chief's
+    stop in `x100-orch`'s `control` tests, a missing program in `x100-drivers/tests/fake_failures.rs` and
+    `x100-orch`'s driver tests. Fixtures saved from `14176b5`. Nineteen mutations by the round-2 builder, each
+    restored, each failed the test named for it. Its run of the whole workspace at `66951b8`, browser and sandbox
+    tests forced on, no `CHROME`: build exit 0; 909 passed, 0 failed, 15 ignored; clippy and fmt clean.
+    `capture-needs.sh` on its own Xvfb `:94` with a decoy session bus as the inherited one, watched by
+    `dbus-monitor`: three notifications on the script's own bus, none on the decoy. `capture-e2e.sh --dry-run` on
+    the same display exited 0, the app logging that its notifications were off. Not verified on macOS.
+  - **Brought onto `main` with R2, by the rebasing subagent's run, 2026-11-18.** The branch was rebased from
+    `5383351` onto `d9c0b12`, its 22 commits kept. Conflicts, each resolved by keeping both sides in the file's
+    order: the project events, the fold's fields and match, the Log's wording, the app's task rows, the event
+    samples (now 47 project events), `save-stored-log.sh`'s scenarios, the stored-log tests, the protocol's
+    snapshot example, the round's doc comment, and this file, whose top keeps `main`'s words. Broken where no
+    conflict showed and fixed: R2's signal wording had no words for R8's `Failure::Unusable`; R2's capacity test
+    read `Incompatible::expected_start`, which R8 replaced, and now reads `DriverWait::of`; the router's table,
+    its count and the invariants test still said six rules, and R2's text called the round rule 6 (now seven,
+    the round rule 7); and R2's `capture-reflection.sh` started the app without sourcing `screenshots/lib.sh`,
+    which R8's `screenshots.rs` test found in the whole-workspace run, so it now does and its captures notify
+    no desktop (the script itself was not run). Where the two meet in behaviour, each with a test in `x100-orch/tests/reflection.rs` on
+    the fake harness and the fake clock:
+    - A paused project starts no reflection, by any trigger or by Reflect now, which is refused saying the
+      project is paused (`a_paused_project_starts_no_reflection_and_its_schedule_reflects_once_after_the_resume`:
+      the builder approves the held merge of the builder's task in the pause, the schedule falls due and a day
+      passes, and no reflection, no turn and no firing of the job follow). The schedule's job is held and, being
+      work rather than a deadline, is no longer moved by the resume: it fires once after it and the next is an
+      interval later. A round's end, a stall or an acceptance that fell due in the pause starts none; its
+      signals are given to the next reflection, here the schedule's.
+    - A stopped reflection: stopping it, stopping the chief and stop everything each end the chief's driver
+      mid-turn with the reflection still open; Reflect now is refused naming the stopped reflection and saying
+      to start it again; starting it again, or resuming, has a new driver take it over and report it
+      (`a_stopped_reflection_ends_its_driver_holds_the_next_and_carries_on_when_started_again`).
+    - The list counts a reflection as no task, as R6a's reminders do: a chief whose drivers failed three times
+      on its only reflection is listed from the third failure on, with no moment it is not
+      (`a_chief_holding_only_a_reflection_is_on_no_task_so_drivers_that_failed_are_listed_at_once`), a
+      reflection given up is not listed as given up, since its failed report closes it in the same append and
+      the item would come and go, and a chief waiting in its only reflection is listed once its reminders ran
+      out (`a_chief_waiting_in_its_only_reflection_is_listed_once_its_reminders_ran_out`).
+    - R8's daemon tests (`control.rs`, `needs_drivers.rs`, `waiting.rs`) were run with a temporary line printed
+      at every reflection's start, since removed: none of their projects started one, so none races a
+      reflection's turn and none was changed. The same line printed in R2's orchestrator tests, so it worked.
+    - Seven mutations, each restored, each failed its test: no pause check at all; the pause check for Reflect
+      now only (the acceptance in the pause then started one); the resume moving the schedule's job; the
+      stopped reflection's words; the drivers-failed rule on `current_task`; a given-up reflection listed; the
+      unanswered rule on an idle chief only.
+    - Fixtures saved from `6ba25e8` with the script, the first set holding both R2's reflections and R8's
+      pause, stop, start again and blocked harness; every fixture directory of both sides is untouched, and
+      `stored_logs` passes with all of them.
+    - The whole workspace at `914b507`, browser and sandbox tests forced on, no `CHROME`, another agent's build
+      beside it at a load average of 9 to 13: build exit 0; 962 passed, 3 failed, 15 ignored; clippy and fmt
+      clean. One failure was real, `capture-reflection.sh` above. The other two passed three times of three
+      alone: `x100-drivers/tests/codex_terminal.rs`
+      `codex_in_a_terminal_reports_each_provider_error_as_the_right_failure` ("codex app-server did not open
+      .../app.sock") and `x100d/tests/sandbox_real.rs` `a_claude_code_driver_is_contained_and_its_server_outlives_it`
+      (line 178), both now in the flaky list. The run on the branch's last commit is in this subagent's report.
+      Not verified on macOS.
+  - Second verification, the verifier subagent's run at `debf5de`: FAIL on two must-fixes, with the whole workspace
+    green (965 passed, 0 failed, 15 ignored). The app's list test failed 3 of about 12 runs alone, since the
+    project in front could be the one the test had already paused; and moving `DriverWait::of`'s budget arm after
+    capacity failed no test. Its notes: nothing tested that the app honours `X100_DESKTOP_NOTIFICATIONS=off`;
+    the terminal's footer never named `t`; the chat named a harness by its id; one ARCHITECTURE sentence on the
+    round's end was stale; and stop everything on the chief's only reflection, a stop then a pause of a
+    reflection, and a stall or a round's end scored in a pause had not been run.
+  - **Round 3, brought onto `main` with R5, by the rebasing subagent's run, 2026-11-18.** Rebased from `d9c0b12`
+    onto `9aa6e20`, its 28 commits kept; conflicts kept both sides (the fold's exports and fields, `Corrupt`, the
+    snapshot example as JSON, the stored-log tests, the scenarios, the event samples, now 48 project events, and
+    Open questions). Nothing failed to build where no conflict showed.
+    - The verifier's must-fixes. The app's test puts the first project in front itself; with the third in front
+      it fails exactly as the verifier saw ("the project is paused already"), so the reading is confirmed. Alone 40
+      times, 40 passed. No other R8 test leans on the order of ids; the window opening on the lowest id is the
+      app's choice since `9755b91`, the oldest project, and only ids made in one millisecond tie. A table in
+      `x100-core/tests/waiting.rs` pins `DriverWait::of` by each arm alone and every pair both ways; swapping any
+      two adjacent arms fails it, and `x100-orch`'s
+      `work_out_of_its_leads_budget_whose_harness_is_also_cooling_off_is_told_to_its_parent` shows what the
+      first swap costs the builder: the parent is no longer told.
+    - The notes. `x100-app/tests/desktop_off.rs` starts a bus of its own with no service directories and
+      `dbus-monitor` on it, and runs itself again on that bus alone: with the variable off nothing arrives, unset
+      one notification does; making `desktop()` ignore the variable fails it. CI installs `dbus` and sets
+      `X100_REQUIRE_SESSION_BUS` on Linux. The terminal's footer in the list starts with the selected item's
+      keys (`x100-tui/tests/needs.rs`, at 80 columns). The chat names harnesses by name. ARCHITECTURE's sentence
+      follows `DriverWait`. Three orchestrator tests in `x100-orch/tests/reflection.rs` run the states the
+      verifier had not.
+    - Where R8 meets R5, through the daemon in `x100d/tests/rating.rs`: a pause or a stop landing during the
+      rating's wait used to start the chief's turn anyway (a turn in the pause, or a driver the halt then
+      ended); the loop now looks again after the rating, which is kept and asked once. A first message in a
+      pause is rated on the resume. A chief rated hard whose only top-tier harness is blocked waits for it and
+      is told of it; a rated effort with no model of the tier lists the chief until its range is widened.
+    - Fixtures saved from `4698a4b`, the first set with both R5's ratings and R8's pause, stop and blocked
+      harness; every earlier set untouched.
+    - The whole workspace, browser, sandbox and session-bus tests forced on, no `CHROME`, at load averages of 4
+      to 10. At `b48ed9f`: 993 passed, 1 failed, 15 ignored. The failure was the new
+      `a_chief_rated_hard_whose_only_top_tier_harness_is_blocked_waits_for_it_and_is_told`, which read the
+      client's copy between the wait and the chat's notice of the same append; it now waits for the notice, and
+      passed 20 times of 20 alone. At `84472f9`: build, clippy and fmt exit 0; 994 passed, 0 failed, 15
+      ignored. The first run on the rebase, with this subagent editing sources beside it, also failed the
+      protocol's build-id test (sources changed under it) and R2's terminal reflection test (now in the flaky
+      list). Mutations, each restored and each failing the test named for it, are in this subagent's report.
+      Not verified on macOS.
+  - **Third verification, by a fresh verifier's run on `139a564`: passed, with no must-fix.** Its four checks, with
+    browser, sandbox and session-bus tests forced on, at load averages of 1 to 10: build, clippy and fmt exit 0. Its
+    first whole-workspace run had 993 passed, 1 failed, 15 ignored: the failure was `x100d/tests/expose.rs`
+    `at_every_decision_nothing_listens_until_the_builder_approves` at line 424, which is in the flaky list at that
+    line and passed 3 times of 3 alone. Its second whole run: 994 passed, 0 failed, 15 ignored.
+    - The second verification's must-fixes. The list test alone 40 times: no failure, and its fix removed no
+      assertion. Every test file R8 added or changed, 5 times each alone: no failure. Swapping each adjacent pair of
+      `DriverWait::of`'s arms failed the table test, and budget after capacity also failed the orchestrator's test of
+      a parent being told.
+    - The notes, each by a mutation that failed a test: `desktop()` ignoring the variable (1 notification against 0,
+      with only the test's own call on its bus); the footer's keys emptied; harnesses named by id in the chat; the
+      pause check and the stop filter in `evaluate` for the three states nobody had run.
+    - Where R8 meets R5: making the loop never look again after a rating failed both the pause test ("no turn in a
+      pause") and the stop test ("no driver while stopped"). It did not mutate the blocked top-tier harness or the
+      effort no model offers, whose mutations are the third builder's.
+    - The real window on its own Xvfb display: `capture-needs.sh` exited 0 with five items from three projects, a
+      paused project with Resume, a stopped task with Start again, and three notifications on the script's own bus.
+      `capture-e2e.sh --dry-run` exited 0.
+    - Its notes, none a must-fix. Once the loop has chosen a driver to start, nothing looks at the pause again, so a
+      pause that lands during a slow sandbox or harness start still begins that driver's first turn; it could not
+      stage a slow start on the fake harness, and ARCHITECTURE leaves a turn already running to end. `lib.sh`'s
+      private bus could let a notification service it starts draw on the caller's Wayland display. The change to CI
+      (`dbus`, and the session-bus flag on Linux) has not run on hosted CI. What it did not run:
+      `capture-reflection.sh`, a harness that ignores SIGTERM, the terminal interface by hand, macOS and any real
+      provider. It read R8's Open questions only for the third builder's three choices.
+  - **The orchestrator's run on `main` with R8 staged, 2026-11-18,** browser, sandbox and session-bus tests forced on,
+    no `CHROME`, R3's verifier working in its own worktree beside it: one whole-workspace run. fmt, build and clippy
+    exit 0; 994 passed, 0 failed, 15 ignored, nothing rerun, and the notifications-off test ran and did not skip. The
+    orchestrator scanned the staged diff: no assertion removed from a test, no `#[ignore]` or `todo!` added, no saved
+    log changed (`fixture.rs`, the replay test's own reader, gained a helper). At landing it made one change:
+    `lib.sh`'s private bus now starts without the caller's Wayland display. It then ran `capture-needs.sh` on an Xvfb
+    of its own with `WAYLAND_DISPLAY` set, as it is on this machine: exit 0, and the screenshot shows the three
+    notifications drawn on that Xvfb. It did not show that they went to the Wayland display before the change. Not
+    verified on macOS.
+
 The marketing site at `https://x100.dev` is deployed by hand through Homebox, not through x100.
 
 ## The owner's goal of 2026-11-12: met
@@ -1236,6 +1440,40 @@ The marketing site at `https://x100.dev` is deployed by hand through Homebox, no
   fraction of a cent; Codex's models are placed by price (astra top, 6.1-sol mid, 6.1-terra and luna small);
   when the rated tier's only allowed model is cooling off or its usage window is full, the chief waits and does
   not drop a tier.
+- **Pending, the owner's: pause, stop and the list of what needs the builder.** Choices R8 made for the owner,
+  each built and marked **proposed** in ARCHITECTURE:
+  - A turn running when the project is paused is left to end, not interrupted: interrupting would lose what its
+    driver holds in context. Stop is the control that ends a turn now.
+  - A stop leaves the work uncommitted: in the agent's worktree, and snapshotted in
+    `refs/x100/checkpoints/<agent>` by the driver's end; nothing is committed to the task's branch, so half-done
+    work never lands where its delegator merges from. A test asserts the branch head is unchanged by the stop.
+  - The desktop-notification switch is a daemon setting kept in the daemon's log, so every window reads one value.
+  - A chief that leaves the builder's messages unanswered is listed only after R6a's reminders run out.
+  - A harness that fails for a reason only the builder can fix (a refused key, no login, a missing program) is
+    blocked for every project and listed once, not cooled off; it is tried again when the builder says so, adds
+    or replaces a credential, or a rescan finds it again.
+  - An agent whose wait for a driver ran out is listed while what reached it is unread, the chief's case is said
+    in the chat, and it tries again whenever something could let it find a driver, where before it waited for
+    something new to reach it. A chief whose drivers failed three times running is listed too.
+  - A stop of what another stop already holds is refused, naming that stop, so starting again lifts work once.
+    Stopping the chief is allowed; the chat says it reads nothing until started again.
+  - Where R8 meets R2, the rebasing subagent's defaults: a paused project starts no reflection. The schedule's
+    job is held and fires once after the resume; a round's end, a stall or the builder's task accepted that
+    falls due in the pause starts none, and its signals wait for the next reflection. Reflect now on a paused
+    project is refused, saying so. A stopped reflection holds the next until the builder starts it again, and
+    Reflect now says that. A chief holding only a reflection is on no task for the list, as for R6a's
+    reminders, so it is listed when its drivers failed three times or when its reminders ran out while it
+    waits in the reflection.
+  - Where R8 meets R5, the third round's defaults: a chief rated hard whose only allowed top-tier harness is
+    blocked waits for it, as for a cool-off, and does not drop to a lower tier the builder also allows; the
+    builder is told at once by the harness's item and its notification, the Log and the chat. Dropping instead
+    would run hard work on the mid tier until the builder is back, and keep it there after, since a warm driver
+    is not ended for its tier. A rating call already in flight when the builder pauses, stops the chief or stops
+    everything is let finish and recorded, so it is paid for once and never asked again; the turn it was for
+    waits for the resume or the start again. A first message written in a pause is rated on the resume.
+  - The app's test that no desktop notification is sent with `X100_DESKTOP_NOTIFICATIONS=off` needs
+    `dbus-daemon`; CI's Linux job now installs `dbus` and sets `X100_REQUIRE_SESSION_BUS`, so a missing bus
+    fails there instead of passing the test over.
 - **Pending, the owner's: the benchmark.** `docs/BENCHMARK.md` is the orchestrator's recommendation of
   2026-11-17 for showing whether x100 meets its mission: a hill-climbing track after Evolving Agent Teams, with
   x100 against itself with evolution off as the first comparison, and two smaller tracks for running the fleet
@@ -1264,6 +1502,22 @@ The marketing site at `https://x100.dev` is deployed by hand through Homebox, no
   resolves to it, so a driver could reach a local Homebox port (where it holds no key). Process logs inside a
   sandbox and bytes given to `add_file` are not redacted. A process that exits by itself is not recorded as exited.
 - **Gate (M12):** at "Every decision" every tool call is held, `wait` and `report` included.
+- **What needs the builder, pause and stop (R8):** a merge waits for the builder only when the gate holds it
+  (`merge.main` at "Medium and up"); R7's review before merge has no source in the list yet. A stopped task is
+  started again by the same agents; handing it to someone else is its delegator's, by delegating the work anew,
+  and the stopped task stays listed until it is started again. A harness process that itself ignores SIGTERM
+  is ended by the supervisor's SIGKILL in `x100-drivers`; R8's tests show a command that ignores SIGTERM ending,
+  not a harness. Requests on one connection are answered in order, so a stop sent behind a slow request on the
+  same connection waits for it. The list is worked out again for a project on each of its events, a pass over
+  its actions, chat, agents and tasks; not measured with many busy projects. A program gone from where the daemon
+  found it is told apart by a driver's start and blocks its harness, shown by tests of the driver and the
+  orchestrator, not through the daemon: under the sandbox a run with the fake harness taken away also failed
+  with exit 1 before the check saw it. A credential added for anything unblocks a harness refused its key, since
+  the log cannot say which credential is which harness's; the next failure blocks it again. Once the loop has
+  chosen a driver to start, nothing looks at the pause or a stop again before that driver's first turn, so one
+  that lands during a slow sandbox or harness start does not hold it; only the wait for a rating is looked at
+  again, and no test stages a slow start. Hosted CI has not run since it was changed to install `dbus` and
+  require a session bus on Linux.
 - **Integrations (M12I):** the minted Homebox key stays after Disconnect, since an edit key cannot revoke itself.
 - **Memory (M13):** transcripts are not searched. The 1,000-note case writes notes through the crate, not a
   thousand tool calls. Nothing captures what an agent read automatically; the guide tells it to remember.
@@ -1365,6 +1619,13 @@ Each failed under heavy load and passed alone.
 - `x100d/tests/sandbox_real.rs`, the same Codex test, failed another way in R9's second verification on
   2026-11-17: "codex app-server did not open .../app.sock", then a 138 s timeout, with the load average at 11
   to 19; three passes alone after. `expose.rs` above failed in that run too, at line 424.
+- `x100d/tests/sandbox_real.rs`, `a_claude_code_driver_is_contained_and_its_server_outlives_it`: the next driver's
+  fetch of the first driver's server was not in its results (line 178), as in the Codex test above. Once in the
+  whole-workspace run of R8 rebased onto R2, on 2026-11-18, with another agent's build beside it; three passes
+  alone after.
+- `x100-drivers/tests/codex_terminal.rs`, `codex_in_a_terminal_reports_each_provider_error_as_the_right_failure`:
+  "codex app-server did not open .../app.sock". Once in the same run, and once in R1's round 2 run; three passes
+  alone after.
 - `x100d/tests/memory.rs`, `remember_and_load_skill_round_trip_through_the_files_and_each_is_a_commit_and_an_event`:
   the chief's report was missing (line 306). Once in a whole-workspace run on 2026-11-17, minutes after the
   machine restarted; the thousand-notes test above failed beside it, and the file passed three times alone.
@@ -1402,6 +1663,11 @@ Each failed under heavy load and passed alone.
   with R2 staged on 2026-11-18, with nothing else building; 127 passes of 127 after. A driver writes its pack to the
   transcript before it can act, so the driver the test took as the new one had not got that far, or never did. Not
   traced.
+- `x100-tui/tests/reflection.rs`, `each_trigger_and_each_schedule_is_set_from_settings_and_held_by_the_daemon`:
+  `Option::unwrap()` on `None` at line 19. Once in the whole-workspace run of R8 rebased onto R5 on 2026-11-18,
+  with the rebasing subagent editing sources beside it; three passes of three alone after. By reading and not
+  traced: the test reads the client's copy of the project it just created without waiting for that copy to hold
+  it.
 
 ## Resolved incidents
 

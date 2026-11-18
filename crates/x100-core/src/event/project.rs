@@ -5,6 +5,7 @@ use serde::{Deserialize, Serialize};
 use crate::action::{Action, ActionEvent, RoutineEgress};
 use crate::agent::{Agent, AgentEvent};
 use crate::comment::Comment;
+use crate::control::{Stop, StopTarget};
 use crate::credential::CredentialUse;
 use crate::driver::{Driver, DriverEvent};
 use crate::effort::EffortRange;
@@ -201,4 +202,19 @@ pub enum ProjectEvent {
     /// The task just opened for the chief is a reflection, started for this reason. It covers
     /// the signals made since the last reflection started.
     ReflectionStarted(Reflection),
+
+    /// The builder paused the project: no turn starts and no driver is started until it is
+    /// resumed. A turn already running is left to end.
+    Paused,
+    /// The builder resumed the project. The deadlines that fell in the pause move later by the
+    /// time it held, so nothing is failed for it.
+    Resumed,
+    /// The builder stopped a task or an agent. Recorded before the drivers it ends, so a daemon
+    /// that dies between the two still holds the stop when it starts again.
+    Stopped(Stop),
+    /// The builder started stopped work again: the stop on `target` is lifted, and the same
+    /// agents carry on with the same tasks.
+    StartedAgain {
+        target: StopTarget,
+    },
 }

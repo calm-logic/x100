@@ -109,10 +109,10 @@ impl Harness for FakeHarness {
             .find(|(e, _)| *e == spec.effort)
             .map(|(_, p)| *p)
             .expect("checked as offered");
-        let line = spec.wrap.apply(CommandLine {
+        let line = spec.wrap.driver(CommandLine {
             program: self.program.clone(),
             args: vec![self.script_path.clone().into_os_string()],
-        });
+        })?;
         let mut env: Vec<(String, String)> = std::env::var("PATH")
             .map(|path| vec![("PATH".to_owned(), path)])
             .unwrap_or_default();

@@ -100,7 +100,7 @@ impl ChatView {
         let subscription = cx.subscribe(&session, |this, _, event, cx| match event {
             SessionEvent::Changed(change) => this.changed(change, cx),
             SessionEvent::Preview => cx.notify(),
-            SessionEvent::Selected => {}
+            SessionEvent::Selected | SessionEvent::Needs => {}
         });
         Self {
             session,

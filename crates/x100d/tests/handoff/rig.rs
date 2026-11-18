@@ -87,15 +87,39 @@ pub fn args(env: &Env) -> Vec<std::ffi::OsString> {
     args
 }
 
+/// Writes what `provider`'s drivers play from their next start on: a driver reads its script
+/// when it starts.
+pub fn write_turns(env: &Env, provider: &str, turns: &str) {
+    let (file, model, input, output) = match provider {
+        CHEAP => ("anthropic.toml", "fake-a", 1.0, 5.0),
+        DEAR => ("openai.toml", "fake-o", 2.0, 8.0),
+        other => panic!("no provider {other}"),
+    };
+    std::fs::write(
+        env.scripts.join(file),
+        harness(provider, model, input, output, turns),
+    )
+    .unwrap();
+}
+
 impl Rig {
     /// A project on a folder of its own, whose drivers play `turns` on either provider.
     pub async fn start(name: &str, turns: &str) -> Rig {
+        Rig::start_on(name, turns, turns, args).await
+    }
+
+    /// A project whose drivers play `cheap` on the cheaper provider and `dear` on the other, with
+    /// the daemon started with the arguments `args` gives.
+    pub async fn start_on(
+        name: &str,
+        cheap: &str,
+        dear: &str,
+        args: impl Fn(&Env) -> Vec<std::ffi::OsString>,
+    ) -> Rig {
         let env = Env::new();
         std::fs::remove_file(env.scripts.join("fake.toml")).unwrap();
-        let write =
-            |file: &str, text: String| std::fs::write(env.scripts.join(file), text).unwrap();
-        write("anthropic.toml", harness(CHEAP, "fake-a", 1.0, 5.0, turns));
-        write("openai.toml", harness(DEAR, "fake-o", 2.0, 8.0, turns));
+        write_turns(&env, CHEAP, cheap);
+        write_turns(&env, DEAR, dear);
         let daemon = DaemonProc::spawn(args(&env));
         let client = env.client().await;
         // Room for turns that end mid-task, which a planned handoff follows.

@@ -25,6 +25,8 @@ pub mod loglines;
 /// The objective's rounds, its curve and its form, as both interfaces show them.
 pub mod objective;
 pub mod output_log;
+/// What waits for the builder across every project, and which of it is new.
+pub mod waiting;
 /// How each event reads in the Log.
 pub mod wording;
 /// Plain words for the state's values, shared so both interfaces say the same thing.

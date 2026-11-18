@@ -398,7 +398,7 @@ fn build_from_the_brief(rt: &tokio::runtime::Runtime, models: Models) {
     let cx = TestAppContext::single();
     cx.update(x100_app::init);
     let window = cx
-        .update(|cx| x100_app::open_window(cx, client.clone()))
+        .update(|cx| x100_app::open_window_with(cx, client.clone(), std::sync::Arc::new(|_, _| {})))
         .expect("a window");
     let mut vcx = VisualTestContext::from_window(window.into(), &cx);
 

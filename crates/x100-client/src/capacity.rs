@@ -4,7 +4,7 @@
 
 use x100_core::agent::{AgentState, Position, Waiting};
 use x100_core::capacity::{Account, ByteCount, Room};
-use x100_core::driver::Incompatible;
+use x100_core::driver::DriverWait;
 use x100_core::fold::{DaemonState, ProjectState};
 use x100_core::time::Timestamp;
 use x100_proto::MachineRoom;
@@ -124,21 +124,22 @@ impl CapacityView {
                 let AgentState::Waiting(Waiting::ForDriver(why)) = &a.state else {
                     return None;
                 };
-                why.iter().any(Incompatible::is_capacity).then(|| {
-                    let reasons: Vec<String> = why
-                        .iter()
-                        .filter(|w| w.is_capacity())
-                        .map(|w| crate::wording::incompatible(&names, w))
-                        .collect();
-                    let task = project.current_task(a.id);
-                    let row = QueuedRow {
-                        agent: a.role.clone(),
-                        task: task.map(|t| t.task.title.clone()),
-                        why: reasons.join("; "),
-                        expected: Incompatible::expected_start(why),
-                    };
-                    (place(a), row)
-                })
+                let DriverWait::Queued { expected } = DriverWait::of(why) else {
+                    return None;
+                };
+                let reasons: Vec<String> = why
+                    .iter()
+                    .filter(|w| w.is_capacity())
+                    .map(|w| crate::wording::incompatible(&names, w))
+                    .collect();
+                let task = project.current_task(a.id);
+                let row = QueuedRow {
+                    agent: a.role.clone(),
+                    task: task.map(|t| t.task.title.clone()),
+                    why: reasons.join("; "),
+                    expected,
+                };
+                Some((place(a), row))
             })
             .collect();
         queue.sort_by_key(|(place, _)| *place);
