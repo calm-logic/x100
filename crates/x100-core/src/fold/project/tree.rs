@@ -9,7 +9,7 @@ use crate::fold::records::TaskRecord;
 use crate::fold::{Corrupt, Fail, Record, unknown};
 use crate::id::{AgentId, FileId, TaskId};
 use crate::party::Party;
-use crate::task::{Level, Phase, TaskState};
+use crate::task::{Level, Outcome, Phase, TaskState};
 
 /// How a branch of the tree stands, counted over the task and everything under it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -17,9 +17,13 @@ pub struct Rollup {
     /// The most live phase in the branch: Active if anything in it is being worked on, Planned
     /// if nothing is and something is a new idea, Done once all of it is.
     pub phase: Phase,
-    /// The tasks under it, and how many of those are done.
+    /// The tasks under it.
     pub below: usize,
-    pub done_below: usize,
+    /// Those of them that are finished: their work is closed, whether it succeeded or not.
+    pub finished_below: usize,
+    /// Those finished with a failed report their delegator accepted. They are closed, so their
+    /// branch can be done, but nothing they were asked for was done: a roadmap names them.
+    pub failed_below: usize,
     /// Recordings in the threads of the tasks under it, its own left out.
     pub evidence_below: usize,
 }
@@ -131,17 +135,23 @@ impl ProjectState {
         let mut out = Rollup {
             phase: rec.state.phase(),
             below: 0,
-            done_below: 0,
+            finished_below: 0,
+            failed_below: 0,
             evidence_below: 0,
         };
         for c in &rec.children {
             let Some(child) = self.rollup(*c) else {
                 continue;
             };
-            let own = self.tasks.get(c).map(|t| t.state.phase());
+            let own = self.tasks.get(c).map(|t| &t.state);
             out.phase = out.phase.max(child.phase);
             out.below += 1 + child.below;
-            out.done_below += usize::from(own == Some(Phase::Done)) + child.done_below;
+            out.finished_below +=
+                usize::from(own.is_some_and(|s| s.phase() == Phase::Done)) + child.finished_below;
+            out.failed_below += usize::from(matches!(
+                own,
+                Some(TaskState::Done(_, r)) if matches!(r.outcome, Outcome::Failed(_))
+            )) + child.failed_below;
             out.evidence_below += self.evidence_in(*c) + child.evidence_below;
         }
         Some(out)

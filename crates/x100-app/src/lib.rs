@@ -46,6 +46,7 @@ pub mod tasks;
 pub mod team;
 pub mod term;
 pub mod theme;
+pub mod thread;
 pub mod widgets;
 pub use x100_client::words;
 

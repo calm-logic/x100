@@ -94,10 +94,13 @@ fn hints(app: &App) -> String {
                     None => "Enter opens · d drivers · S stop or start again · P pause",
                 },
                 Tab::Specs => "←/→ switch document · ↑/↓ scroll",
-                Tab::Tasks => {
-                    "n raise a task under the selected one · S stop or start again · P pause"
+                Tab::Tasks | Tab::Files if ui.open_thread().is_some() => {
+                    "c comment · ↑/↓ PgUp/PgDn scroll · Esc back"
                 }
-                Tab::Files => "u add · x remove",
+                Tab::Tasks => {
+                    "Enter thread · c comment · Space fold · f finished · n raise · S stop"
+                }
+                Tab::Files => "Enter comments · c comment · u add · x remove",
                 Tab::Budget => "b project budget · e lead budget",
                 Tab::Log => "↑/↓ PgUp/PgDn scroll",
                 Tab::Preview => "",

@@ -1,0 +1,189 @@
+# The Tasks tab as a living roadmap, for the fake harness: two projects, each started by the
+# builder's first message.
+#
+# "Launch the Fernleaf shop": the chief writes a BRD with four sections, raises Checkout and
+# Reviews as planned epics, and hands four stories under the builder's task to four leads, one at
+# a time. Site finishes its story through a worker, and the chief raises a follow-up under it;
+# Forms reports that it cannot do its story, which the chief leaves in review; Copy reports the
+# same and the chief accepts it; Ops waits on a job a day away, for the builder to stop. The chief
+# asks the builder a question it waits on. A comment on Site's story reaches Site, which answers.
+#
+# "Record the todo page": the chief hands the page to Web, whose worker builds it and records it
+# working with the machine's browser. A comment on the worker's task, and one on the recording,
+# reach the worker, which answers each in its thread.
+#
+# Read by the app's and the terminal interface's roadmap tests, which start only the first, and by
+# capture-roadmap.sh, which starts both.
+
+[harness]
+name = "fake-roadmap"
+
+[[model]]
+model = "fake-one"
+context_window = 200000
+cache_lifetime_secs = 604800
+efforts = ["low", "medium", "high", "max"]
+price = { input = 1.0, output = 5.0 }
+
+[[turn]]
+when = { start_pack_contains = "PROJECT: not set up yet", input_contains = "Launch the Fernleaf shop" }
+steps = [
+  { call = { set_up_project = { name = "Fernleaf", intent = "A plant shop.", brief = "Launch the Fernleaf shop: a landing page, a waitlist, checkout and reviews." } } },
+]
+
+[[turn]]
+when = { start_pack_contains = "PROJECT: not set up yet", input_contains = "Record the todo page" }
+steps = [
+  { call = { set_up_project = { name = "Todo", intent = "A todo page.", brief = "Record the todo page working." } } },
+]
+
+[[turn]]
+when = { start_pack_contains = "ROLE: Chief\n", input_contains = "A task for you: Launch the Fernleaf shop" }
+steps = [
+  { call = { write_spec = { spec = "brd", status = "draft", body = "# BRD\n## Landing page\nThe shop's front.\n## Waitlist\nEmails before launch.\n## Checkout\nPaying for plants.\n## Reviews\nWhat buyers say.\n" } } },
+  { call = { form_team = { leads = [
+      { role = "Site", charter = "Builds the landing page.", effort = { min = "low", max = "high" }, budget = 5000000 },
+      { role = "Forms", charter = "Builds the forms.", effort = { min = "low", max = "high" }, budget = 5000000 },
+      { role = "Copy", charter = "Writes the words.", effort = { min = "low", max = "high" }, budget = 5000000 },
+      { role = "Ops", charter = "Runs the site.", effort = { min = "low", max = "high" }, budget = 5000000 },
+    ] } }, save = "team" },
+  { call = { raise_task = { title = "Checkout", ask = "Card payments for plants.", attachments = [], serves = { spec = "brd", section = "Checkout" } } } },
+  { call = { raise_task = { title = "Reviews", ask = "Buyers rate the plants they bought.", attachments = [], serves = { spec = "brd", section = "Reviews" } } } },
+  { call = { delegate = { to = { child = "{{team.Site}}" }, task = { new = { title = "Landing page", ask = "The shop's front page, with the plants of the month.", attachments = [] } }, effort = "low" } }, save = "landing" },
+  { call = { wait = { on = { report = "{{landing.task}}" }, task = "{{input:Current task}}", progress = { note = "Landing page with Site.", done = 10 } } } },
+]
+
+# The chief hands out one story at a time, so each of its turns reads one report.
+[[turn]]
+when = { start_pack_contains = "ROLE: Chief\n", input_contains = "The landing page is up." }
+steps = [
+  { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
+  { call = { raise_task = { title = "Add a newsletter link", ask = "Under the hero.", attachments = [], parent = "{{input:Report on}}" } } },
+  { call = { delegate = { to = { child = "{{team.Forms}}" }, task = { new = { title = "Waitlist form", ask = "Collect emails before launch.", attachments = [] } }, effort = "low" } }, save = "form" },
+  { call = { wait = { on = { report = "{{form.task}}" }, task = "{{input:Current task}}", progress = { note = "Waitlist form with Forms.", done = 30 } } } },
+]
+
+# Forms' failure stays in review; the copy goes to Copy.
+[[turn]]
+when = { start_pack_contains = "ROLE: Chief\n", input_contains = "Cannot collect emails yet." }
+steps = [
+  { call = { delegate = { to = { child = "{{team.Copy}}" }, task = { new = { title = "Launch copy", ask = "The words on the landing page.", attachments = [] } }, effort = "low" } }, save = "copy" },
+  { call = { wait = { on = { report = "{{copy.task}}" }, task = "{{input:Current task}}", progress = { note = "Copy with Copy.", done = 40 } } } },
+]
+
+# Copy's failure is accepted: the copy waits for the brand. Then Deploy, and a question.
+[[turn]]
+when = { start_pack_contains = "ROLE: Chief\n", input_contains = "No copy yet." }
+steps = [
+  { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
+  { call = { delegate = { to = { child = "{{team.Ops}}" }, task = { new = { title = "Deploy", ask = "Put the shop online.", attachments = [] } }, effort = "low" } } },
+  { call = { message = { to = "builder", body = "Forest greens or ocean blues for the shop?", attachments = [] } }, save = "question" },
+  { call = { wait = { on = { reply = { message = "{{question.message}}", from = "builder" } }, task = "{{input:Current task}}", progress = { note = "Deploy with Ops; waiting on the palette.", done = 50 } } } },
+]
+
+[[turn]]
+when = { start_pack_contains = "ROLE: Site\n", input_contains = "A task for you: Landing page" }
+steps = [
+  { call = { delegate = { to = { new_worker = { role = "Page", charter = "Builds pages." } }, task = { new = { title = "Build the landing page", ask = "index.html with the plants of the month.", attachments = [] } }, effort = "low" } }, save = "page" },
+  { call = { wait = { on = { report = "{{page.task}}" }, task = "{{input:Current task}}", progress = { note = "With Page.", done = 10 } } } },
+]
+
+[[turn]]
+when = { start_pack_contains = "ROLE: Page\n", input_contains = "A task for you: Build the landing page" }
+steps = [
+  { write = "index.html", content = "<h1>Fernleaf</h1>\n" },
+  { call = { report = { task = "{{input:Task}}", outcome = "completed", summary = "The landing page is built.", no_evidence = "This scenario records nothing." } } },
+]
+
+[[turn]]
+when = { start_pack_contains = "ROLE: Site\n", input_contains = "The landing page is built." }
+steps = [
+  { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
+  { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "The landing page is up.", no_evidence = "This scenario records nothing." } } },
+]
+
+[[turn]]
+when = { start_pack_contains = "ROLE: Forms\n", input_contains = "A task for you: Waitlist form" }
+steps = [
+  { call = { report = { task = "{{input:Task}}", outcome = { failed = { reason = "The mail provider gives no API key." } }, summary = "Cannot collect emails yet." } } },
+]
+
+[[turn]]
+when = { start_pack_contains = "ROLE: Copy\n", input_contains = "A task for you: Launch copy" }
+steps = [
+  { call = { report = { task = "{{input:Task}}", outcome = { failed = { reason = "The brand voice is not decided." } }, summary = "No copy yet." } } },
+]
+
+[[turn]]
+when = { start_pack_contains = "ROLE: Ops\n", input_contains = "A task for you: Deploy" }
+steps = [
+  { call = { schedule = { when = { once = { at = 1795000000000 } }, does = { wake = { agent = "{{pack:Your id}}", note = "The host opens its doors." } } } }, save = "later" },
+  { call = { wait = { on = { job = "{{later.job}}" }, task = "{{input:Task}}", progress = { note = "Waiting for the host.", done = 30 } } } },
+]
+
+# A comment on Site's finished story reaches Site, which answers in the thread.
+[[turn]]
+when = { start_pack_contains = "ROLE: Site\n", input_contains = "Make the hero bigger" }
+steps = [
+  { call = { comment = { on = "{{input:On}}", body = "The story is finished, so a bigger hero is new work: the chief will hand it out.", in_reply_to = "{{input:Comment}}" } } },
+]
+
+[[turn]]
+when = { start_pack_contains = "ROLE: Chief\n", input_contains = "A task for you: Record the todo page" }
+steps = [
+  { call = { form_team = { leads = [{ role = "Web", charter = "Builds the app.", effort = { min = "low", max = "high" }, budget = 5000000 }] } }, save = "team" },
+  { call = { delegate = { to = { child = "{{team.Web}}" }, task = { new = { title = "The todo feature", ask = "One page to add todos.", attachments = [] } }, effort = "low" } }, save = "job" },
+  { call = { wait = { on = { report = "{{job.task}}" }, task = "{{input:Current task}}", progress = { note = "With Web.", done = 10 } } } },
+]
+
+[[turn]]
+when = { start_pack_contains = "ROLE: Web\n", input_contains = "A task for you: The todo feature" }
+steps = [
+  { call = { delegate = { to = { new_worker = { role = "Pages", charter = "Builds pages." } }, task = { new = { title = "Build the todo page", ask = "One page to add todos.", attachments = [] } }, effort = "low" } }, save = "job" },
+  { call = { wait = { on = { report = "{{job.task}}" }, task = "{{input:Current task}}", progress = { note = "With Pages.", done = 10 } } } },
+]
+
+[[turn]]
+when = { start_pack_contains = "ROLE: Pages\n", input_contains = "A task for you: Build the todo page" }
+steps = [
+  { write = "index.html", content = "<!doctype html><title>Todo</title><style>body{font:18px sans-serif;margin:40px;background:#f4f1ea}button{font-size:18px}</style><h1>Todo</h1><form id=add onsubmit=\"event.preventDefault(); const li = document.createElement('li'); li.textContent = text.value; list.appendChild(li); text.value = ''\"><input id=text><button>Add</button></form><ul id=list></ul>\n" },
+  { call = { record_evidence = { task = "{{input:Task}}", target = { page = "index.html" }, steps = [{ type = { into = "#text", text = "Water the ferns" } }, { click = "#add button" }] } } },
+  { call = { report = { task = "{{input:Task}}", outcome = "completed", summary = "The todo page is built and recorded." } } },
+]
+
+[[turn]]
+when = { start_pack_contains = "ROLE: Web\n", input_contains = "The todo page is built and recorded." }
+steps = [
+  { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
+  { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "The todo feature is built." } } },
+]
+
+[[turn]]
+when = { start_pack_contains = "ROLE: Chief\n", input_contains = "The todo feature is built." }
+steps = [
+  { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
+  { call = { message = { to = "builder", body = "The todo page is built and recorded. Anything to change?", attachments = [] } }, save = "question" },
+  { call = { wait = { on = { reply = { message = "{{question.message}}", from = "builder" } }, task = "{{input:Current task}}", progress = { note = "Waiting on the builder.", done = 90 } } } },
+]
+
+[[turn]]
+when = { start_pack_contains = "ROLE: Pages\n", input_contains = "Can the button say Add todo?" }
+steps = [
+  { call = { comment = { on = "{{input:On}}", body = "It can: the button will say Add todo once the chief hands that change out.", in_reply_to = "{{input:Comment}}" } } },
+]
+
+[[turn]]
+when = { start_pack_contains = "ROLE: Pages\n", input_contains = "Is this the final copy?" }
+steps = [
+  { call = { comment = { on = "{{input:On}}", body = "Yes: the recording shows the page as it ships.", in_reply_to = "{{input:Comment}}" } } },
+]
+
+# Anything else the chief is told, such as a planned epic it raised, waits for a later round.
+[[turn]]
+when = { start_pack_contains = "ROLE: Chief\n" }
+repeat = true
+steps = [{ text = "Noted." }]
+
+[[turn]]
+repeat = true
+steps = [{ text = "Noted." }]

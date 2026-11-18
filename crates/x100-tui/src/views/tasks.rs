@@ -1,87 +1,193 @@
-//! The Tasks tab: a flat list in the order tasks were opened.
+//! The Tasks tab as a living roadmap: the task tree, opened on what is in progress and planned,
+//! with finished work folded away until `f` shows it in place; a branch collapses and opens with
+//! Space, ← and →; Enter opens a task's thread. The rows are `x100_client::roadmap`'s, so the
+//! desktop app shows the same ones.
 
-use x100_core::fold::ProjectState;
-use x100_core::id::TaskId;
-use x100_core::party::Party;
-use x100_core::task::TaskState;
+use ratatui::text::Span;
+use x100_client::roadmap::{Folding, Roadmap, Row, Status, Thread, What, Who};
+use x100_core::comment::Target as On;
+use x100_core::task::Phase;
 
 use super::Ctx;
-use crate::page::{DIM, GOOD, Page, Target, cell, span, spans};
+use crate::page::{ACCENT, BAD, BOLD, DIM, GOOD, Page, Target, WARN, cell, clip, span, spans};
 
-pub fn status(state: &TaskState) -> &'static str {
-    match state {
-        TaskState::NewIdea => "New idea",
-        TaskState::InProgress(_) => "In progress",
-        TaskState::InReview(..) => "In review",
-        TaskState::Promoting(..) => "Promoting",
-        TaskState::Done(..) => "Done",
+/// Columns for the status, the longest being "Failed, in review".
+const STATUS_W: usize = 18;
+
+fn style(status: Status) -> ratatui::style::Style {
+    match status {
+        Status::InProgress | Status::Promoting => WARN,
+        Status::Stopped => WARN,
+        Status::InReview { failed: true } | Status::Failed => BAD,
+        Status::InReview { failed: false } => ACCENT,
+        Status::Done => GOOD,
+        Status::NewIdea => DIM,
     }
 }
 
-/// Every task, in the order it was opened.
-pub fn ordered(p: &ProjectState) -> Vec<TaskId> {
-    let mut tasks: Vec<_> = p.tasks().collect();
-    tasks.sort_by_key(|t| t.seq);
-    tasks.into_iter().map(|t| t.task.id).collect()
-}
-
-pub fn page(c: &Ctx) -> Page {
+pub fn page(c: &Ctx, folding: &Folding) -> Page {
+    let map = Roadmap::read(c.p, folding);
     let mut page = Page::new();
     page.styled(
-        "n raises a task as a new idea, under the selected one.",
+        match (map.finished, map.showing_finished) {
+            (0, _) => "In progress and planned. Nothing is finished yet.".to_owned(),
+            (_, false) => format!("In progress and planned. {}: f shows them.", words(&map)),
+            (_, true) => format!("Everything. {}: f folds them away.", words(&map)),
+        },
+        DIM,
+    );
+    page.styled(
+        "Enter thread · c comment · Space ← → fold · f finished · n raise",
         DIM,
     );
     page.styled(
         format!(
-            "{}{}{}{}{}",
-            cell("#", 4),
-            cell("TITLE", 38),
-            cell("STATUS", 13),
-            cell("PART", 14),
-            "RAISED BY"
+            "{}{}",
+            cell("TASK", c.width.saturating_sub(STATUS_W)),
+            "STATUS"
         ),
         DIM,
     );
-    for (i, id) in ordered(c.p).into_iter().enumerate() {
-        let Some(t) = c.p.task(id) else { continue };
-        let raised = match t.task.raised_by {
-            Party::Builder => "You".to_owned(),
-            Party::Agent(a) => super::role(c.p, a),
-        };
-        let live = if c.p.task_is_live(id) { "● " } else { "  " };
-        page.row(
-            spans(vec![
-                span(cell(&(i + 1).to_string(), 4), DIM),
-                span(live, GOOD),
-                span(cell(&t.task.title, 36), Default::default()),
-                span(
-                    cell(
-                        if c.p.stop_covering(id).is_some() {
-                            "Stopped"
-                        } else {
-                            status(&t.state)
-                        },
-                        13,
-                    ),
-                    Default::default(),
-                ),
-                span(cell(t.task.part.as_deref().unwrap_or("-"), 14), DIM),
-                span(raised, DIM),
-            ]),
-            Target::Task(id),
-        );
-        let signals: Vec<String> =
-            c.p.signals()
-                .iter()
-                .filter(|s| s.task == Some(id))
-                .map(|s| format!("{} #{}", s.kind.words(), s.seq.0))
-                .collect();
-        if !signals.is_empty() {
-            page.styled(format!("      {}", signals.join(", ")), DIM);
-        }
+    for r in &map.rows {
+        row(&mut page, c.width, r);
     }
-    if page.targets().is_empty() {
-        page.text("No tasks yet.");
+    if map.rows.is_empty() {
+        page.text(if map.finished > 0 {
+            "Nothing is in progress or planned."
+        } else {
+            "No tasks yet."
+        });
+    }
+    page
+}
+
+fn words(map: &Roadmap) -> String {
+    match map.finished {
+        1 => "1 finished task".to_owned(),
+        n => format!("{n} finished tasks"),
+    }
+}
+
+/// A task's two lines: its place in the tree, title and status; then its number, level, what is
+/// under it and what waits for the builder.
+fn row(page: &mut Page, width: usize, r: &Row) {
+    let indent = "  ".repeat(r.depth);
+    let marker = match (r.below, r.collapsed) {
+        (None, _) => "  ",
+        (Some(_), false) => "▾ ",
+        (Some(_), true) => "▸ ",
+    };
+    let live = if r.live { "● " } else { "  " };
+    let lead = indent.chars().count() + 4;
+    // A column between the title and the status.
+    let title_w = width.saturating_sub(lead + STATUS_W + 1).max(8);
+    let finished = r.branch == Phase::Done;
+    page.row(
+        spans(vec![
+            span(format!("{indent}{marker}"), DIM),
+            span(live, GOOD),
+            span(
+                cell(&r.title, title_w),
+                if finished { DIM } else { Default::default() },
+            ),
+            span(" ", DIM),
+            span(r.status.label(), style(r.status)),
+        ]),
+        Target::Task(r.id),
+    );
+    let mut about = vec![r.code(), r.level.label().to_owned()];
+    if r.raised_by != "-" {
+        about.push(format!("by {}", r.raised_by));
+    }
+    if let Some(b) = r.below {
+        about.push(b.words());
+    }
+    if !r.signals.is_empty() {
+        about.push(r.signals.join(", "));
+    }
+    match r.comments {
+        0 => {}
+        1 => about.push("1 comment".into()),
+        n => about.push(format!("{n} comments")),
+    }
+    let pad = " ".repeat(lead);
+    let room = width.saturating_sub(lead);
+    let mut line = vec![span(pad, DIM)];
+    let mut used = 0;
+    if let Some(n) = r.needs_words() {
+        used = n.chars().count() + 3;
+        line.push(span(n, WARN));
+        line.push(span(" · ", DIM));
+    }
+    line.push(span(
+        clip(&about.join(" · "), room.saturating_sub(used)),
+        DIM,
+    ));
+    page.line(spans(line));
+}
+
+/// A task's or a file's thread, oldest first: the ask, then comments, recordings and reports.
+pub fn thread(c: &Ctx, on: On) -> Page {
+    let mut page = Page::new();
+    let Some(t) = Thread::read(c.p, on) else {
+        page.text("This is gone from the project. Esc goes back.");
+        return page;
+    };
+    page.styled(t.title.clone(), BOLD);
+    page.styled(t.about.clone(), DIM);
+    page.paragraph(&t.reaches_words(), "", c.width);
+    page.blank();
+    for e in &t.entries {
+        let (did, body): (&str, &str) = match &e.what {
+            What::Asked { body, .. } => ("asked", body),
+            What::Comment { body, .. } => ("commented", body),
+            What::Report {
+                failed: true,
+                summary,
+                ..
+            } => ("reported it could not be done", summary),
+            What::Report { summary, .. } => ("reported it done", summary),
+            What::Recording { .. } => ("recorded the work", ""),
+        };
+        // The builder's comments are set in, as the chat sets in their messages.
+        let indent = match e.who {
+            Who::Builder => "      ",
+            Who::Agent { .. } => "  ",
+        };
+        page.line(spans(vec![
+            span(indent.to_owned(), DIM),
+            span(
+                e.who.name().to_owned(),
+                match e.who {
+                    Who::Builder => GOOD.add_modifier(ratatui::style::Modifier::BOLD),
+                    Who::Agent { .. } => ACCENT.add_modifier(ratatui::style::Modifier::BOLD),
+                },
+            ),
+            Span::styled(format!(" {did} · {}", e.at), DIM),
+        ]));
+        if let What::Comment {
+            answers: Some(a), ..
+        } = &e.what
+        {
+            page.styled(clip(&format!("{indent}↳ {a}"), c.width), DIM);
+        }
+        if let What::Recording {
+            name,
+            how,
+            comments,
+            ..
+        } = &e.what
+        {
+            page.paragraph(&format!("▶ {name}: {how}"), indent, c.width);
+            if *comments > 0 {
+                page.styled(
+                    format!("{indent}{comments} comment(s) on the recording, in Files"),
+                    DIM,
+                );
+            }
+        }
+        page.paragraph(body, indent, c.width);
+        page.blank();
     }
     page
 }
@@ -89,7 +195,8 @@ pub fn page(c: &Ctx) -> Page {
 #[cfg(test)]
 mod tests {
     use x100_core::event::{Envelope, ProjectEvent, Seq};
-    use x100_core::fold::DaemonState;
+    use x100_core::fold::{DaemonState, ProjectState};
+    use x100_core::id::TaskId;
     use x100_core::testing::fernleaf;
 
     use super::*;
@@ -133,7 +240,7 @@ mod tests {
             width: 120,
             colours: crate::look::Colours::Basic,
         };
-        let text = page(&c).plain();
+        let text = page(&c, &Folding::default()).plain();
         let at = |title: &str| {
             text.find(title)
                 .unwrap_or_else(|| panic!("{title} in\n{text}"))

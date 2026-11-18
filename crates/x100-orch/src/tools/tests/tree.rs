@@ -167,6 +167,17 @@ fn a_workers_steps_are_progress_and_a_bug_it_finds_reaches_who_hands_it_out() {
     assert_eq!(after.comment_route(Target::Task(raised)), Some(s.f.tech));
 }
 
+/// The whole branch under a worker's task is its own work: a task someone else put there is no
+/// place for the worker's steps either.
+#[test]
+fn a_workers_step_under_a_task_below_its_own_work_is_refused() {
+    let mut s = scene();
+    s.state = s.folds(s.f.tech, &raise("Rate-limit the API", Some(s.f.api), None));
+    let below = opened(&s.state, "Rate-limit the API");
+    let why = s.refused(s.f.backend, &raise("Write the limiter", Some(below), None));
+    assert!(why.contains("`update_task`"), "{why}");
+}
+
 #[test]
 fn delegated_work_goes_under_the_delegators_own() {
     let s = scene();

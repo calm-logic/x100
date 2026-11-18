@@ -179,7 +179,9 @@ fn the_full_screen_runs_in_a_terminal_and_the_next_run_opens_the_same_project() 
     let text = x.wait_for("the Specs tab", |s| s.contains("Business requirements"));
     capture("specs", &text);
     x.send("5");
-    let text = x.wait_for("the Tasks tab", |s| s.contains("Build the landing page"));
+    let text = x.wait_for("the Tasks tab", |s| {
+        s.contains("finished tasks: f shows them")
+    });
     capture("tasks", &text);
     x.send("7");
     let text = x.wait_for("the Budget tab", |s| {

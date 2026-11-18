@@ -10,15 +10,16 @@ for the session that orchestrates it. The full running log, run by run, is in `g
 - **Proven on real models:** the end-to-end run passed on 2026-11-13, on Codex. A builder's brief became a todo
   app on the project's main branch, and a follow-up edit was deployed through Homebox. The chief worked alone, so no
   team has run on a real model. See [The owner's goal](#the-owners-goal-of-2026-11-12-met).
-- **Latest whole-workspace runs recorded:** after R8, the orchestrator's run on 2026-11-18 with browser, sandbox and
-  session-bus tests forced on: 994 passed, 0 failed, 15 ignored (the real-provider and real-login tests), clippy and
+- **Latest whole-workspace runs recorded:** after R6b, the orchestrator's run on 2026-11-18 with browser, sandbox and
+  session-bus tests forced on: 1016 passed, 0 failed, 15 ignored (the real-provider and real-login tests), clippy and
   fmt clean. Earlier runs are in each milestone's entry below.
 - **In progress:** the roadmap to the mission in `docs/V1_PLAN.md`, by the owner's decision of 2026-11-17, run as a
-  loop of Opus builders and Sonnet verifiers. R0, R9, R1, R6a, R2, R5 and R8 are landed. R3 (the chief reshapes the
-  team) is built on its branch and has failed two verifications, the second on a test that fails under load; its third
-  and last round is next. R4, R6b, R7 and R10 to R14 are not started.
-- **Next:** R3's third round, on `main` with R8, and R6b beside it; then R4 and R7, the rest of the path to the climb
-  running end to end and to x100 building x100.
+  loop of Opus builders and Sonnet verifiers. R0, R9, R1, R6a, R2, R5, R8 and R6b are landed, so R6 is whole. R3 (the
+  chief reshapes the team) failed two verifications and passed its third, on its branch on `main` with R8; it is
+  merged next. R4, R7 and R10 to R14 are not started.
+- **Next:** R3 onto `main`, then R7 (review before merge) and R4 (the benchmark runner) side by side, the rest of the
+  path to the climb running end to end and to x100 building x100. Two daemon tests that fail without cause are being
+  traced (see [Known flaky tests](#known-flaky-tests-not-traced)).
 - **Waiting on the owner:** two decisions on the Preview tab's page inside the panel, whether to keep the rule for a
   builder's message the chief leaves unanswered, six defaults of how reflection starts and what it may spend, which
   models a new project allows its chief, since by default the rating can only choose among the cheapest, and R8's
@@ -1351,6 +1352,94 @@ In the order they were accepted.
     of its own with `WAYLAND_DISPLAY` set, as it is on this machine: exit 0, and the screenshot shows the three
     notifications drawn on that Xvfb. It did not show that they went to the Wayland display before the change. Not
     verified on macOS.
+- **R6b. The Tasks tab as a living roadmap, 2026-11-18.** Built by a subagent on branch `r6b-tasks-roadmap` from
+  `main` at `f26f3ed`, beside R3's builder. Its verification passed, and the orchestrator's run is at the end of
+  this entry. The design is in `docs/ARCHITECTURE.md`, "The
+  roadmap", and `docs/PRODUCT.md`, "Tasks" and "Files". What now works, by the builder's run:
+  - `x100-client::roadmap` works out, for both interfaces, the rows of the tree from the fold and the builder's
+    `Folding`, and a task's or a file's thread. The tab opens on what is in progress and planned; a task whose
+    whole branch is finished is folded behind one control that says how many ("2 finished, folded away") and
+    shows in place when opened; a finished task with a follow-up open under it stays in sight. Any branch
+    collapses and keeps its roll-up and "N below need you". What waits for the builder is placed on its task.
+    Test: `x100-client/tests/roadmap.rs`, on a log with every status, a finished branch that comes back with a
+    follow-up, a thread in order, and a log from before the tree.
+  - The app's Tasks tab draws it as a list of cached rows that lays out only what is in view; a click opens the
+    task's thread in a panel beside the tree, with a box whose comment reaches the task's owner; Files opens a
+    file's comments the same way. Tests: `x100-app/tests/roadmap.rs` through the daemon on the fake harness with
+    `screenshots/roadmap.toml`: the tab shows the shop's work in progress and planned and none finished until
+    Show; a branch collapses and opens; a task's thread, and a comment typed in its box that reaches Site, the
+    story's owner, whose answer joins the thread; a file's comment delivered to the chief; a thousand tasks five
+    levels deep and a thread of 501 entries, with under 40 rows and under 60 entries laid out.
+  - A recording's card draws its first frame, decoded alone by the app from the file it reads, under the GIF.
+    `x100-app/tests/first_frame.rs`: the still is the first frame in GPUI's byte order, and on one of the
+    README's recordings (138 frames) the first frame took 90 ms and every frame 3.7 s in a debug build.
+  - The terminal interface: the same rows, two lines a task, `f`, Space, ←, →, Enter, `c` and Esc, listed in
+    the footer, the tab's key line and `x100 help`. `x100-tui/tests/roadmap.rs` at 80 columns: the same fold,
+    collapse, thread and comment reaching Site, a file's comment, and five levels deep with the status on the
+    line.
+  - The roll-up counts a task closed with an accepted failed report as finished and failed, not done
+    (`Rollup.finished_below` and `failed_below` replace `done_below`; `x100-core/tests/tree.rs`).
+  - The two guards R6a left without a test now have one each: `x100-orch/src/tools/tests/tree.rs`
+    `a_workers_step_under_a_task_below_its_own_work_is_refused`, and `x100-orch/tests/unanswered.rs`
+    `a_reminded_chief_is_never_idle_while_its_reminder_waits`. Without `!woken` the chief went idle with a
+    reminder waiting and was woken again; every other test passed.
+  - R8's stop and start-again sit on the rows: a task in progress has Stop, one its own stop holds says Stopped
+    with Start again and "Needs you", and a task held by a stop above it says Stopped with no button. `S` in the
+    terminal interface acts on the selected row as before.
+  - The builder's whole-workspace run on `36e49da`, browser, sandbox and session-bus tests forced on, no `CHROME`,
+    R3's builder working beside it: build, clippy and fmt exit 0; 1016 passed, 0 failed, 15 ignored.
+  - No stored shape changed, so no fixture was saved. Logs from before the tree show their tasks at the top.
+  - Mutations, each restored after: showing finished work always (the client's, the app's and the
+    terminal's tests of the fold failed), ignoring a collapse (each interface's collapse test failed), leaving
+    recordings out of a thread (the client's thread test failed), the app's and the terminal's comment box
+    sending nothing (each comment test failed, waiting for Site's answer), the first frame not drawn (the card
+    test failed), and a failed task counted as done in the roll-up (the core test failed).
+  - `capture-roadmap.sh` on a private Xvfb: exit 0, seven shots in `crates/x100-app/screenshots/`: `roadmap.png`
+    (seven tasks in progress and planned, "2 finished, folded away"), `roadmap-finished.png` (the two in place),
+    `roadmap-collapsed.png` (the epic with its roll-up and Needs you), `roadmap-thread.png` (the builder's comment
+    and Site's answer), `thread-first-frame.png` (the recording's first frame 0.6 s after opening the thread),
+    `thread-recording.png` and `files-comments.png`. `capture-e2e.sh --dry-run` on the same display: exit 0; its
+    Tasks tab shows "5 finished, folded away" and nothing in progress.
+  - Not verified on macOS.
+  - **Verification, by a fresh verifier's run on `b6084ef`: passed, with no must-fix.** Its four checks, with browser,
+    sandbox and session-bus tests forced on, at load averages of 7 to 38 with R3's builder beside it: build, clippy
+    and fmt exit 0; 1016 passed, 0 failed, 15 ignored, nothing rerun.
+    - Its own mutations, each failing a test: finished work always shown (4 of the client's 6 tests); a finished
+      branch folded with a descendant still open (3); the count of finished work off by one (3); a collapse ignored;
+      an accepted failed task not counted as failed; and each of R6a's two guards removed. Outside tests, `x100-core`
+      and `x100-orch` changed only in the roll-up. No stored shape changed.
+    - The real window on its own Xvfb display: `capture-roadmap.sh` exited 0, and it looked at all seven shots: the
+      tab opening on seven rows with "2 finished, folded away"; the two shown in place; a collapsed epic keeping "2 of
+      6 done, 1 failed", "Needs you" and Stop; a thread with the ask, a report, the builder's comment and the agent's
+      quoted answer; a recording's first frame; a file's comments. Its judgement of the look: the app's own, readable,
+      nothing overlapping. With the thread open the tree narrows and long titles clip. `capture-e2e.sh --dry-run`
+      exited 0, and a finished project's tab is empty but for "5 finished, folded away" and Show.
+    - The terminal interface by hand, in a pty at 80 and 140 columns against a daemon of its own: the tree, `f`, Space
+      and the arrows, a comment on a finished story that reached its owner and was answered in the thread, a comment
+      on the epic that woke the chief, and R8's `S` stopping and starting a task again from its row. The first frame's
+      timing by its test: 93 ms against 3.7 s for all 138 frames.
+    - What it did not run: a comment from the app's panel on a task in progress, an epic and a planned task nobody
+      holds (it drove those in the terminal for a finished story and an epic only); a comment the daemon refuses; a
+      very long comment or one with markdown; a thread of 500 entries by eye; a corrupt, empty or huge GIF (by its
+      reading the still's decoder returns nothing and cannot panic); the burst of 1,500 events against `main`; the
+      figures the size test prints; a restart of the app to see folding forgotten; macOS.
+  - **The orchestrator's run on `main` with R6b staged, 2026-11-18,** browser, sandbox and session-bus tests forced
+    on, no `CHROME`, R3's verifier working in its own worktree beside it: five whole-workspace runs, since each of the
+    first four had a failure in a test R6b does not touch; fmt, build and clippy exit 0 in all five. First: 1014
+    passed, 2 failed, 15 ignored, at a load average near 10: `x100-app/tests/evidence.rs`
+    `a_recorded_page_shows_in_files_as_evidence_of_its_task` ("the builder's task is done: Timeout", in the flaky
+    list; 3 of 3 alone after) and `x100d/tests/signals.rs`
+    `a_flat_climb_with_a_work_sent_back_reflects_on_its_stall_by_itself` ("the climb stops at round 4"; then 1 failure
+    in 3 runs alone, and none in 40 runs four at a time, 20 on this tree and 20 on the tree without R6b). Second: 1015
+    passed, 1 failed: `x100d/tests/sandbox.rs` `every_driver_runs_contained_in_its_agents_sandbox` ("the task is done:
+    Timeout" at line 355). Run alone, one at a time, on a quiet machine, that test failed 5 of 15 runs on the tree
+    without R6b and 1 of 15 with it, so it fails on `main` as R8 left it. Third: 1015 passed, 1 failed:
+    `x100d/tests/sandbox_real.rs` `a_codex_driver_is_contained_and_its_server_outlives_it` ("Address already in use",
+    in the flaky list). Fourth: 1015 passed, 1 failed, the sandbox test again. Fifth: 1016 passed, 0 failed, 15
+    ignored, at load averages of 5 to 22 with a subagent tracing the sandbox and climb failures beside it. The
+    orchestrator scanned the staged diff: no assertion removed from a test file, no `#[ignore]` or `todo!` added, and
+    nothing outside the app, the terminal interface, the client, the roll-up and the two test files in `x100-orch`. It
+    looked at the committed thread screenshot itself. Not verified on macOS.
 
 The marketing site at `https://x100.dev` is deployed by hand through Homebox, not through x100.
 
@@ -1474,6 +1563,17 @@ The marketing site at `https://x100.dev` is deployed by hand through Homebox, no
   - The app's test that no desktop notification is sent with `X100_DESKTOP_NOTIFICATIONS=off` needs
     `dbus-daemon`; CI's Linux job now installs `dbus` and sets `X100_REQUIRE_SESSION_BUS`, so a missing bus
     fails there instead of passing the test over.
+- **Pending, the owner's: how the roadmap behaves.** Choices R6b made for the owner, each built as stated and
+  marked **proposed** in ARCHITECTURE, "The roadmap":
+  - What the builder folded and collapsed lasts while the window or the terminal interface runs, per project,
+    and is not stored: a window opened later opens on what is in progress and planned, every branch open.
+  - A task closed with a failed report its delegator accepted is finished, so it folds away with finished work.
+    It shows as Failed, and the roll-up counts it as failed, not as done.
+  - A reflection and a round's task are on the roadmap like any other task: at the top while they run, folded
+    once finished. Their threads are where the builder steers them.
+  - Siblings keep the order they were opened in; nothing moves up because it became active.
+  - In the app a task's thread opens in a panel beside the tree rather than in place of it, and a comment
+    there answers no comment in particular.
 - **Pending, the owner's: the benchmark.** `docs/BENCHMARK.md` is the orchestrator's recommendation of
   2026-11-17 for showing whether x100 meets its mission: a hill-climbing track after Evolving Agent Teams, with
   x100 against itself with evolution off as the first comparison, and two smaller tracks for running the fleet
@@ -1554,10 +1654,20 @@ The marketing site at `https://x100.dev` is deployed by hand through Homebox, no
   waiting on a lead brings no reminder; the report on that work is the answer. A chief that reads two
   messages and answers one is taken to have answered both. A message that needs no reply, met with silence,
   costs up to three turns of the chief's and ends in a notice. A chief that ends a turn with text only, and
-  no `message`, counts as not having answered, since a turn's own text never reaches the chat. Two guards have
-  no test that fails without them: the refusal of a worker's task under a task below its own work, and
-  `!woken` in the idle check of `x100-orch/src/turns.rs`. Nothing keeps the guides, the start pack's fixed
-  lines, inbox wording and refusals free of runs of spaces; the test covers tool and schema descriptions.
+  no `message`, counts as not having answered, since a turn's own text never reaches the chat. Nothing keeps
+  the guides, the start pack's fixed lines, inbox wording and refusals free of runs of spaces; the test covers
+  tool and schema descriptions.
+- **Roadmap (R6b):** what the builder folded and collapsed is kept per project while the window or the terminal
+  interface runs, and not across a restart (a default for the owner to confirm). The comment box answers no comment in
+  particular: a builder's comment never carries `in_reply_to`. A task stays Promoting only while its merge runs, so
+  the scripted run that the window and terminal tests use holds no task in that status; the client's test folds one.
+  In the terminal interface a recording in a task's thread says how many comments its file has, and the file's thread
+  is opened from Files. The app's window, open while a burst of events arrives, takes them in at the session's own
+  pace: 1,500 events in 5.5 s in a debug build with the Tasks tab closed, which is the cost of the list of what needs
+  the builder, not of the tab. Not verified on macOS. The app's rows for tasks that have left the list are never
+  dropped, a small leak nobody sees. An empty comment is ignored without a word in both interfaces. No test gives the
+  first frame's decoder a corrupt, empty or very large GIF. A finished project's tab is empty but for the count of
+  finished work and Show.
 - **Signals and reflection (R2):** "corrected" and "steered" are read from when the builder wrote, not what, so
   thanks after a report reads as a correction. A steering comment is read the same way: by where the builder
   wrote, and an answer in a thread is no signal whatever it says. x100 records no kind of task; position and
@@ -1668,6 +1778,17 @@ Each failed under heavy load and passed alone.
   with the rebasing subagent editing sources beside it; three passes of three alone after. By reading and not
   traced: the test reads the client's copy of the project it just created without waiting for that copy to hold
   it.
+- `x100d/tests/sandbox.rs`, `every_driver_runs_contained_in_its_agents_sandbox`: after the builder's "SHIP", the
+  builder's task never becomes done and the 30-second wait at line 355 runs out. Seen before only under heavy load. On
+  2026-11-18, with R6b staged, it failed 2 of the orchestrator's 5 whole-workspace runs; alone, one run at a time on a
+  quiet machine, 5 of 15 on the tree of `139a564` (`main` as R8 left it) and 1 of 15 with R6b. The test prints nothing
+  of the project when it times out. Being traced by a subagent as this is written.
+- `x100d/tests/signals.rs`, `a_flat_climb_with_a_work_sent_back_reflects_on_its_stall_by_itself`: "the climb stops at
+  round 4" after its 120-second wait. Once in the orchestrator's first whole-workspace run with R6b staged on
+  2026-11-18 and once in 3 runs alone after; none in 40 runs four at a time. By the failing run's dump: the lead
+  accepted its worker's second report and reported its own task, then new drivers of the lead were started three times
+  and each played the script's "send back once" rule again on the task already done, while the chief sat idle with the
+  lead's report unreviewed. Why the lead was woken again is not traced. Being traced by a subagent as this is written.
 
 ## Resolved incidents
 

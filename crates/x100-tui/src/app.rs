@@ -109,6 +109,8 @@ pub enum Then {
         parent: x100_core::id::TaskId,
     },
     RemoveFile(x100_core::id::FileId),
+    /// A comment on a task or a file, for the agent that owns it.
+    Comment(x100_core::comment::Target),
     CredentialName,
     CredentialHosts {
         name: String,
@@ -175,6 +177,8 @@ pub struct ProjectUi {
     pub wants_older: bool,
     pub prompt: Option<Prompt>,
     pub agent_sel: usize,
+    /// The thread open in place of the Tasks or the Files tab's list, and the tab it is open in.
+    pub thread: Option<(Tab, x100_core::comment::Target)>,
 }
 
 impl ProjectUi {
@@ -195,7 +199,15 @@ impl ProjectUi {
             wants_older: false,
             prompt: None,
             agent_sel: 0,
+            thread: None,
         }
+    }
+
+    /// The thread open in the tab shown, if one is.
+    pub fn open_thread(&self) -> Option<x100_core::comment::Target> {
+        self.thread
+            .filter(|(tab, _)| *tab == self.tab)
+            .map(|(_, on)| on)
     }
 }
 
@@ -238,6 +250,9 @@ pub struct App {
     /// The machine's room as last asked for, which the Budget tab shows.
     pub room: Option<x100_proto::MachineRoom>,
     pub needs: crate::needs::Needs,
+    /// What the builder folded and collapsed in each project's Tasks tab, for as long as the
+    /// interface runs.
+    pub roadmaps: HashMap<ProjectId, x100_client::roadmap::Folding>,
 }
 
 impl App {
@@ -265,6 +280,7 @@ impl App {
             integrations: Default::default(),
             room: None,
             needs: Default::default(),
+            roadmaps: HashMap::new(),
         };
         app.refresh_needs();
         app.at = app.opening();

@@ -16,8 +16,9 @@ use x100_app::settings::{Control, SettingsModel, SettingsView};
 use x100_app::shell::Shell;
 use x100_app::specs::{SpecModel, SpecsView};
 use x100_app::tabs::{MainPanel, Tab};
-use x100_app::tasks::{Status, TaskModel, TasksView};
+use x100_app::tasks::TasksView;
 use x100_client::Client;
+use x100_client::roadmap::{Folding, Roadmap, Row, Status};
 use x100_core::action::AskMeAbout;
 use x100_core::event::ProjectEvent;
 use x100_core::fold::ProjectState;
@@ -118,6 +119,17 @@ impl Open {
     }
 }
 
+fn shown_rows(vcx: &VisualTestContext, tasks: &Entity<TasksView>) -> Vec<Row> {
+    vcx.read(|cx| {
+        tasks
+            .read(cx)
+            .rows()
+            .iter()
+            .filter_map(|r| r.read(cx).shown().cloned())
+            .collect()
+    })
+}
+
 /// Scrolls the page under the pointer down, as the wheel would, to reach what is below the fold.
 fn scroll_down(vcx: &mut VisualTestContext) {
     vcx.simulate_event(gpui::ScrollEvent {
@@ -163,26 +175,20 @@ fn every_tab_shows_what_the_client_holds_after_the_script() {
     assert_eq!(written, state.specs().count());
     assert!(written >= 2, "the script writes at least the BRD and PRD");
 
-    // Tasks: every task, with its status.
+    // Tasks: the roadmap, with finished work folded away.
     let tasks = o.open::<TasksView>(Tab::Tasks);
-    let want = TaskModel::all(&state);
-    assert_eq!(want.len(), state.tasks().count());
-    assert!(want.len() >= 5, "{want:?}");
-    o.pump_until("the rows show the tasks", |vcx| {
-        let rows: Vec<_> = vcx.read(|cx| {
-            tasks
-                .read(cx)
-                .rows()
-                .iter()
-                .map(|r| r.read(cx).shown().cloned())
-                .collect()
-        });
-        rows == want.iter().cloned().map(Some).collect::<Vec<_>>()
+    let want = Roadmap::read(&state, &Folding::default());
+    assert!(want.rows.len() >= 2 && want.finished >= 1, "{want:?}");
+    o.pump_until("the rows show the roadmap", |vcx| {
+        shown_rows(vcx, &tasks) == want.rows
     });
     assert!(
-        want.iter().any(|t| t.status == Status::InProgress)
-            && want.iter().any(|t| t.status == Status::Done),
-        "the script leaves tasks in more than one status: {want:?}"
+        want.rows.iter().any(|t| t.status == Status::InProgress)
+            && want
+                .rows
+                .iter()
+                .all(|t| t.branch != x100_core::task::Phase::Done),
+        "the script leaves work in progress, and nothing finished is in sight: {want:?}"
     );
 
     // Files: the two held files, who added them, their kind and size.
@@ -560,7 +566,13 @@ fn running_without_a_sandbox_is_shown_and_set_from_settings() {
 fn one_task_changing_redraws_its_row_alone() {
     let mut o = script();
     let tasks = o.open::<TasksView>(Tab::Tasks);
-    let rows = |vcx: &VisualTestContext| -> Vec<(TaskModel, usize)> {
+    // Finished work shown, so every task has a row.
+    o.click("finished".into());
+    let all = Folding {
+        finished: true,
+        ..Folding::default()
+    };
+    let rows = |vcx: &VisualTestContext| -> Vec<(Row, usize)> {
         vcx.read(|cx| {
             tasks
                 .read(cx)
@@ -573,7 +585,8 @@ fn one_task_changing_redraws_its_row_alone() {
                 .collect()
         })
     };
-    let want = TaskModel::all(&o.state());
+    let want = Roadmap::read(&o.state(), &all).rows;
+    assert_eq!(want.len(), o.state().tasks().count());
     o.pump_until("the rows show the tasks", |vcx| {
         rows(vcx).iter().map(|(m, _)| m.clone()).collect::<Vec<_>>() == want
     });
@@ -587,7 +600,7 @@ fn one_task_changing_redraws_its_row_alone() {
         .block_on(o.client.request(x100_proto::SetClock { at }))
         .expect("the clock moves");
     o.run.settle(&o.client, o.project);
-    let want = TaskModel::all(&o.state());
+    let want = Roadmap::read(&o.state(), &all).rows;
     o.pump_until("the rows follow the state", |vcx| {
         rows(vcx).iter().map(|(m, _)| m.clone()).collect::<Vec<_>>() == want
     });

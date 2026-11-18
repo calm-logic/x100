@@ -203,6 +203,50 @@ async fn a_chief_that_never_answers_is_reminded_up_to_the_limit_then_the_builder
     w.finish().await;
 }
 
+/// A reminder delivered as a turn ends keeps the chief at work: the Team tab never shows it idle
+/// with a reminder waiting for it, from the reminder's delivery to the turn it is given to.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_reminded_chief_is_never_idle_while_its_reminder_waits() {
+    let w = world().await;
+    w.say("Add a search box, please.").await;
+    w.settle().await;
+    let log = w.log();
+    let mut waiting = false;
+    let mut reminded = 0;
+    for e in &log {
+        match &e.event {
+            ProjectEvent::Agent {
+                agent,
+                event:
+                    AgentEvent::Delivered {
+                        what: InboxItem::Unanswered { .. },
+                        ..
+                    },
+            } if *agent == w.ceo => {
+                waiting = true;
+                reminded += 1;
+            }
+            ProjectEvent::Driver {
+                event: DriverEvent::TurnStarted { .. },
+                ..
+            } => waiting = false,
+            ProjectEvent::Agent {
+                agent,
+                event: AgentEvent::WentIdle,
+            } if *agent == w.ceo => {
+                assert!(
+                    !waiting,
+                    "the chief went idle at #{} with a reminder waiting",
+                    e.seq.0
+                )
+            }
+            _ => {}
+        }
+    }
+    assert_eq!(reminded, 2);
+    w.finish().await;
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn a_second_message_before_the_first_is_handled_does_not_double_the_reminders() {
     let w = world().await;

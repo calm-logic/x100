@@ -235,16 +235,7 @@ impl App {
                     Tab::Held => self.key_held(key),
                     Tab::Team => self.key_team(key),
                     Tab::Specs => self.key_specs(key),
-                    Tab::Tasks => {
-                        if key.code == KeyCode::Char('n') {
-                            match self.selected() {
-                                Some(Target::Task(parent)) => {
-                                    self.ask("Title of the task", Then::RaiseTitle(parent))
-                                }
-                                _ => self.fail("Select the task it belongs to: n raises under it"),
-                            }
-                        }
-                    }
+                    Tab::Tasks => self.key_tasks(key),
                     Tab::Files => self.key_files(key),
                     Tab::Budget => self.key_budget(key),
                     Tab::Settings => self.key_settings(key),
@@ -409,8 +400,93 @@ impl App {
         ui.off.insert(Tab::Specs, 0);
     }
 
-    fn key_files(&mut self, key: KeyEvent) {
+    /// The roadmap's keys, and a thread's once one is open.
+    fn key_tasks(&mut self, key: KeyEvent) {
+        if self.key_thread(key) {
+            return;
+        }
+        let selected = match self.selected() {
+            Some(Target::Task(t)) => Some(t),
+            _ => None,
+        };
+        let Some(ui) = self.project_ui_mut() else {
+            return;
+        };
+        let id = ui.id;
+        match (key.code, selected) {
+            (KeyCode::Char('f'), _) => {
+                let folding = self.roadmaps.entry(id).or_default();
+                folding.finished = !folding.finished;
+            }
+            (KeyCode::Char(' '), Some(t)) => self.roadmaps.entry(id).or_default().toggle(t),
+            (KeyCode::Left, Some(t)) => {
+                self.roadmaps.entry(id).or_default().collapsed.insert(t);
+            }
+            (KeyCode::Right, Some(t)) => {
+                self.roadmaps.entry(id).or_default().collapsed.remove(&t);
+            }
+            (KeyCode::Enter, Some(t)) => self.open_thread(x100_core::comment::Target::Task(t)),
+            (KeyCode::Char('c'), Some(t)) => self.ask_comment(x100_core::comment::Target::Task(t)),
+            (KeyCode::Char('n'), Some(parent)) => {
+                self.ask("Title of the task", Then::RaiseTitle(parent))
+            }
+            (KeyCode::Char('n'), None) => {
+                self.fail("Select the task it belongs to: n raises under it")
+            }
+            _ => {}
+        }
+    }
+
+    /// Esc and `c` in an open thread. Whether the key was a thread's.
+    fn key_thread(&mut self, key: KeyEvent) -> bool {
+        let Some(on) = self.project_ui().and_then(|ui| ui.open_thread()) else {
+            return false;
+        };
         match key.code {
+            KeyCode::Esc => {
+                if let Some(ui) = self.project_ui_mut() {
+                    ui.thread = None;
+                    ui.off.insert(ui.tab, 0);
+                }
+            }
+            KeyCode::Char('c') => self.ask_comment(on),
+            _ => {}
+        }
+        true
+    }
+
+    fn open_thread(&mut self, on: x100_core::comment::Target) {
+        if let Some(ui) = self.project_ui_mut() {
+            ui.thread = Some((ui.tab, on));
+            ui.off.insert(ui.tab, 0);
+        }
+    }
+
+    fn ask_comment(&mut self, on: x100_core::comment::Target) {
+        let reaches = self
+            .project_ui()
+            .and_then(|ui| self.client.project(ui.id))
+            .and_then(|p| x100_client::roadmap::Thread::read(&p, on))
+            .map(|t| t.reaches)
+            .unwrap_or_default();
+        self.ask(&format!("Comment, for {reaches}"), Then::Comment(on));
+    }
+
+    fn key_files(&mut self, key: KeyEvent) {
+        if self.key_thread(key) {
+            return;
+        }
+        match key.code {
+            KeyCode::Enter => {
+                if let Some(Target::File(id)) = self.selected() {
+                    self.open_thread(x100_core::comment::Target::File(id));
+                }
+            }
+            KeyCode::Char('c') => {
+                if let Some(Target::File(id)) = self.selected() {
+                    self.ask_comment(x100_core::comment::Target::File(id));
+                }
+            }
             KeyCode::Char('u') => self.ask("File to add (a path)", Then::UploadPath),
             KeyCode::Char('x') => {
                 if let Some(Target::File(id)) = self.selected() {

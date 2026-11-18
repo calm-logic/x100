@@ -1,124 +1,54 @@
-//! The Tasks tab: every task as a flat list. Each row is a cached view of its own, so one task
-//! changing redraws that row alone.
+//! The Tasks tab: the task tree as a living roadmap. It opens on what is being worked on now and
+//! what is planned next; finished work is folded away behind one control that says how much
+//! there is, and shows in place in the tree when opened. Any branch collapses and opens, and a
+//! collapsed one keeps its roll-up and says what under it needs the builder. A click on a task
+//! opens its thread beside the tree.
+//!
+//! The rows are worked out by `x100_client::roadmap`. Each is a cached view of its own, so one
+//! task changing redraws that row alone, and the list lays out only the rows in view.
 
 use std::collections::HashMap;
 
 use gpui::{
-    Context, Entity, FontWeight, Rgba, StyleRefinement, Subscription, Window, div, prelude::*, px,
+    Context, Entity, EventEmitter, FontWeight, Rgba, StyleRefinement, Subscription,
+    UniformListScrollHandle, Window, div, prelude::*, px, uniform_list,
 };
 use x100_client::Change;
+use x100_client::roadmap::{Folding, Roadmap, Row, Status};
+use x100_core::comment::Target;
 use x100_core::control::StopTarget;
-use x100_core::fold::{ProjectPart, ProjectState, Record};
+use x100_core::fold::{ProjectPart, Record};
 use x100_core::id::{ProjectId, TaskId};
-use x100_core::party::Party;
-use x100_core::task::TaskState;
+use x100_core::task::Phase;
 
 use crate::session::{Session, SessionEvent};
-use crate::theme;
-use crate::widgets;
+use crate::thread::{ThreadEvent, ThreadView};
+use crate::{theme, widgets};
 
-pub const ROW_HEIGHT: f32 = 58.;
+pub const ROW_HEIGHT: f32 = 52.;
+/// How far each level of the tree is set in.
+const INDENT: f32 = 18.;
+const BELOW_W: f32 = 200.;
+const STATUS_W: f32 = 130.;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Status {
-    NewIdea,
-    InProgress,
-    InReview,
-    Promoting,
-    Done,
-}
-
-impl Status {
-    pub fn of(state: &TaskState) -> Status {
-        match state {
-            TaskState::NewIdea => Status::NewIdea,
-            TaskState::InProgress(_) => Status::InProgress,
-            TaskState::InReview(..) => Status::InReview,
-            TaskState::Promoting(..) => Status::Promoting,
-            TaskState::Done(..) => Status::Done,
-        }
-    }
-
-    pub fn label(self) -> &'static str {
-        match self {
-            Status::NewIdea => "New idea",
-            Status::InProgress => "In progress",
-            Status::InReview => "In review",
-            Status::Promoting => "Promoting",
-            Status::Done => "Done",
-        }
-    }
-
-    fn colour(self) -> Rgba {
-        match self {
-            Status::NewIdea => theme::muted(),
-            Status::InProgress => theme::ask(),
-            Status::InReview => gpui::rgb(0xb79df5),
-            Status::Promoting => theme::link(),
-            Status::Done => theme::live(),
-        }
+fn colour(status: Status) -> Rgba {
+    match status {
+        Status::NewIdea => theme::muted(),
+        Status::InProgress => theme::ask(),
+        Status::Stopped => theme::ask(),
+        Status::InReview { failed: false } => gpui::rgb(0xb79df5),
+        Status::InReview { failed: true } | Status::Failed => theme::error(),
+        Status::Promoting => theme::link(),
+        Status::Done => theme::live(),
     }
 }
 
-/// What a row shows, read from the folded state.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct TaskModel {
-    pub id: TaskId,
-    /// Its place in the order the tasks were opened, which never changes.
-    pub number: usize,
-    pub title: String,
-    pub status: Status,
-    /// An agent is at work on it.
-    pub live: bool,
-    pub part: String,
-    pub raised_by: String,
-    /// The signals about it, oldest first, in words: "sent back", "accepted first time".
-    pub signals: Vec<String>,
-    /// A stop of the builder's covers it.
-    pub stopped: bool,
-    /// The builder can stop it, or start it again: it is in progress and either no stop covers
-    /// it or one of its own does.
-    pub stoppable: bool,
-}
-
-impl TaskModel {
-    /// Every task, in the order it was opened.
-    pub fn all(p: &ProjectState) -> Vec<TaskModel> {
-        let mut tasks: Vec<_> = p.tasks().collect();
-        tasks.sort_by_key(|t| t.seq);
-        tasks
-            .into_iter()
-            .enumerate()
-            .map(|(i, t)| TaskModel {
-                id: t.task.id,
-                number: i + 1,
-                title: t.task.title.clone(),
-                status: Status::of(&t.state),
-                live: p.task_is_live(t.task.id),
-                stopped: p.stop_covering(t.task.id).is_some(),
-                stoppable: matches!(t.state, TaskState::InProgress(_))
-                    && (p.stop_covering(t.task.id).is_none()
-                        || p.stops().contains_key(&StopTarget::Task(t.task.id))),
-                part: t.task.part.clone().unwrap_or_else(|| "-".into()),
-                raised_by: match t.task.raised_by {
-                    Party::Builder => "You".into(),
-                    Party::Agent(a) => p
-                        .agent(a)
-                        .map_or_else(|| "an agent".into(), |a| a.role.clone()),
-                },
-                signals: p
-                    .signals()
-                    .iter()
-                    .filter(|s| s.task == Some(t.task.id))
-                    .map(|s| s.kind.words().to_owned())
-                    .collect(),
-            })
-            .collect()
-    }
-
-    pub fn read(p: &ProjectState, id: TaskId) -> Option<TaskModel> {
-        Self::all(p).into_iter().find(|t| t.id == id)
-    }
+/// What a row asks of the tab.
+pub enum RowEvent {
+    /// Collapse its branch, or open it.
+    Toggle(TaskId),
+    /// Open its thread.
+    Open(TaskId),
 }
 
 /// One task. Redraws only when what it shows has changed.
@@ -127,38 +57,21 @@ pub struct TaskRow {
     project: ProjectId,
     id: TaskId,
     renders: usize,
-    model: Option<TaskModel>,
+    model: Option<Row>,
+    /// Its thread is open.
+    open: bool,
+    /// A thread is open beside the tree, so what is under it goes in its second line.
+    narrow: bool,
     stopping: Option<crate::notice::Outcome>,
 }
 
-impl TaskRow {
-    fn new(
-        session: Entity<Session>,
-        project: ProjectId,
-        id: TaskId,
-        cx: &mut Context<Self>,
-    ) -> Self {
-        let mut row = Self {
-            session,
-            project,
-            id,
-            renders: 0,
-            model: None,
-            stopping: None,
-        };
-        row.refresh(cx);
-        row
-    }
+impl EventEmitter<RowEvent> for TaskRow {}
 
-    fn refresh(&mut self, cx: &mut Context<Self>) {
-        let id = self.id;
-        let now = self
-            .session
-            .read(cx)
-            .project(self.project, |p, _| TaskModel::read(p, id))
-            .flatten();
-        if now != self.model {
-            self.model = now;
+impl TaskRow {
+    fn set(&mut self, row: Row, open: bool, narrow: bool, cx: &mut Context<Self>) {
+        if self.model.as_ref() != Some(&row) || (self.open, self.narrow) != (open, narrow) {
+            self.model = Some(row);
+            (self.open, self.narrow) = (open, narrow);
             cx.notify();
         }
     }
@@ -171,7 +84,7 @@ impl TaskRow {
         self.renders
     }
 
-    pub fn shown(&self) -> Option<&TaskModel> {
+    pub fn shown(&self) -> Option<&Row> {
         self.model.as_ref()
     }
 
@@ -192,16 +105,11 @@ impl TaskRow {
     }
 }
 
-/// The columns' shares of the width, after the idea's, which takes the rest.
-const STATUS_W: f32 = 120.;
-const PART_W: f32 = 150.;
-const BY_W: f32 = 100.;
-
+/// The task, what is under it unless a thread beside the tree leaves no room, and its status.
 fn columns(
-    idea: impl IntoElement,
+    task: impl IntoElement,
+    below: Option<impl IntoElement>,
     status: impl IntoElement,
-    part: impl IntoElement,
-    by: impl IntoElement,
 ) -> gpui::Div {
     div()
         .w_full()
@@ -209,10 +117,9 @@ fn columns(
         .items_center()
         .gap(px(12.))
         .px(px(16.))
-        .child(div().flex_1().min_w_0().child(idea))
+        .child(div().flex_1().min_w_0().child(task))
+        .children(below.map(|b| div().flex_none().w(px(BELOW_W)).child(b)))
         .child(div().flex_none().w(px(STATUS_W)).child(status))
-        .child(div().flex_none().w(px(PART_W)).child(part))
-        .child(div().flex_none().w(px(BY_W)).child(by))
 }
 
 impl Render for TaskRow {
@@ -221,93 +128,164 @@ impl Render for TaskRow {
         let Some(m) = self.model.clone() else {
             return div().into_any_element();
         };
-        let cell = |t: String| {
+        let (id, number) = (m.id, m.number);
+        let finished = m.branch == Phase::Done;
+        let chevron = div()
+            .flex_none()
+            .w(px(14.))
+            .text_size(px(theme::TEXT))
+            .text_color(theme::muted());
+        let chevron = match m.below {
+            Some(_) => chevron
+                .id(("task-fold", number))
+                .debug_selector(move || format!("task-fold-{number}"))
+                .cursor_pointer()
+                .hover(|s| s.text_color(theme::text()))
+                .on_click(cx.listener(move |_, _, _, cx| {
+                    cx.stop_propagation();
+                    cx.emit(RowEvent::Toggle(id));
+                }))
+                .child(if m.collapsed { "\u{25b8}" } else { "\u{25be}" })
+                .into_any_element(),
+            None => chevron.into_any_element(),
+        };
+        let mut about = vec![m.code(), m.level.label().to_owned()];
+        if let (true, Some(b)) = (self.narrow, m.below) {
+            about.push(b.words());
+        }
+        if m.raised_by != "-" {
+            about.push(format!("raised by {}", m.raised_by));
+        }
+        if !m.signals.is_empty() {
+            about.push(m.signals.join(", "));
+        }
+        match m.comments {
+            0 => {}
+            1 => about.push("1 comment".into()),
+            n => about.push(format!("{n} comments")),
+        }
+        // The chevron sits on the title's line.
+        let task = div()
+            .flex()
+            .items_start()
+            .min_w_0()
+            .child(div().flex_none().w(px(INDENT * m.depth as f32)))
+            .child(chevron)
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .flex()
+                    .flex_col()
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap(px(7.))
+                            .text_size(px(theme::TEXT))
+                            .text_color(if finished {
+                                theme::muted()
+                            } else {
+                                theme::text()
+                            })
+                            .when(m.depth == 0, |d| d.font_weight(FontWeight::MEDIUM))
+                            .when(m.live, |d| d.child(widgets::dot(7., theme::live())))
+                            // A long title, such as a brief's first line, stops at its column.
+                            .child(
+                                div()
+                                    .min_w_0()
+                                    .whitespace_nowrap()
+                                    .overflow_hidden()
+                                    .text_ellipsis()
+                                    .child(m.title.clone()),
+                            )
+                            .children(m.needs_words().map(|w| {
+                                div()
+                                    .flex_none()
+                                    .debug_selector(move || format!("task-needs-{number}"))
+                                    .px(px(7.))
+                                    .rounded_full()
+                                    .border_1()
+                                    .border_color(theme::ask())
+                                    .text_size(px(theme::TINY))
+                                    .text_color(theme::ask())
+                                    .child(w)
+                            }))
+                            .when(m.stoppable, |d| {
+                                d.child(
+                                    widgets::button(
+                                        ("stop-task", number),
+                                        crate::needs::stop_label(m.status == Status::Stopped),
+                                    )
+                                    .debug_selector(move || format!("stop-task-{number}"))
+                                    .py(px(2.))
+                                    .text_size(px(theme::TINY))
+                                    .on_click(cx.listener(
+                                        |this, _, _, cx| {
+                                            cx.stop_propagation();
+                                            this.stop_or_start(cx)
+                                        },
+                                    )),
+                                )
+                            })
+                            .children(self.stopping.as_ref().map(crate::notice::line)),
+                    )
+                    .child(
+                        div()
+                            .text_size(px(theme::TINY))
+                            .text_color(theme::dim())
+                            .whitespace_nowrap()
+                            .overflow_hidden()
+                            .text_ellipsis()
+                            .debug_selector(move || format!("task-signals-{number}"))
+                            .child(about.join(" \u{b7} ")),
+                    ),
+            );
+        let below = (!self.narrow).then(|| {
             div()
-                .text_size(px(theme::SMALL))
+                .text_size(px(theme::TINY))
                 .text_color(theme::muted())
                 .whitespace_nowrap()
                 .overflow_hidden()
                 .text_ellipsis()
-                .child(t)
-        };
-        columns(
-            div()
-                .flex()
-                .flex_col()
-                .child(
-                    div()
-                        .text_size(px(theme::TINY))
-                        .text_color(theme::dim())
-                        .debug_selector(move || format!("task-signals-{}", m.number))
-                        .child(if m.signals.is_empty() {
-                            format!("T-{:03}", m.number)
-                        } else {
-                            format!("T-{:03} \u{b7} {}", m.number, m.signals.join(", "))
-                        }),
-                )
-                .child(
-                    div()
-                        .flex()
-                        .items_center()
-                        .gap(px(7.))
-                        .text_size(px(theme::TEXT))
-                        .text_color(theme::text())
-                        .when(m.live, |d| d.child(widgets::dot(7., theme::live())))
-                        // A long title, such as a brief's first line, stops at its column.
-                        .child(
-                            div()
-                                .min_w_0()
-                                .whitespace_nowrap()
-                                .overflow_hidden()
-                                .text_ellipsis()
-                                .child(m.title.clone()),
-                        )
-                        .when(m.stoppable, |d| {
-                            let number = m.number;
-                            d.child(
-                                widgets::button(
-                                    ("stop-task", number),
-                                    crate::needs::stop_label(m.stopped),
-                                )
-                                .debug_selector(move || format!("stop-task-{number}"))
-                                .py(px(2.))
-                                .text_size(px(theme::TINY))
-                                .on_click(cx.listener(|this, _, _, cx| this.stop_or_start(cx))),
-                            )
-                        })
-                        .children(self.stopping.as_ref().map(crate::notice::line)),
-                ),
-            div()
-                .flex()
-                .items_center()
-                .gap(px(6.))
-                .text_size(px(theme::SMALL))
-                .text_color(if m.stopped {
-                    theme::ask()
-                } else {
-                    m.status.colour()
-                })
-                .child(widgets::dot(7., m.status.colour()))
-                .child(if m.stopped {
-                    "Stopped"
-                } else {
-                    m.status.label()
-                }),
-            cell(m.part.clone()),
-            cell(m.raised_by.clone()),
-        )
-        .h(px(ROW_HEIGHT))
-        .border_b_1()
-        .border_color(theme::line())
-        .into_any_element()
+                .children(m.below.map(|b| b.words()))
+        });
+        let status = div()
+            .flex()
+            .items_center()
+            .gap(px(6.))
+            .text_size(px(theme::SMALL))
+            .text_color(colour(m.status))
+            .child(widgets::dot(7., colour(m.status)))
+            .child(m.status.label());
+        columns(task, below, status)
+            .id(("task", number))
+            .debug_selector(move || format!("task-row-{number}"))
+            .h(px(ROW_HEIGHT))
+            .border_b_1()
+            .border_color(theme::line())
+            .cursor_pointer()
+            .when(self.open, |d| d.bg(theme::selected()))
+            .hover(|s| s.bg(theme::hover()))
+            .on_click(cx.listener(move |_, _, _, cx| cx.emit(RowEvent::Open(id))))
+            .into_any_element()
     }
 }
 
 pub struct TasksView {
     session: Entity<Session>,
     project: ProjectId,
-    rows: HashMap<TaskId, Entity<TaskRow>>,
+    folding: Folding,
+    finished: Option<String>,
+    rows: HashMap<TaskId, (Entity<TaskRow>, Subscription)>,
     listed: Vec<TaskId>,
+    thread: Option<(Entity<ThreadView>, Subscription)>,
+    scroll: UniformListScrollHandle,
+    /// Rows laid out in the last frame.
+    laid: usize,
+    /// The state changed since the rows were worked out. They are worked out again once, when
+    /// the tab is next drawn, however many events came between.
+    stale: bool,
     _subscription: Subscription,
 }
 
@@ -319,58 +297,139 @@ impl TasksView {
                     *project == this.project
                         && (changes.parts.contains(&ProjectPart::Tasks)
                             || changes.parts.contains(&ProjectPart::Team)
+                            || changes.parts.contains(&ProjectPart::HeldActions)
+                            || changes.parts.contains(&ProjectPart::Chat)
                             || changes.records.iter().any(|r| matches!(r, Record::Task(_))))
                 }
                 SessionEvent::Changed(Change::Reset) => true,
                 _ => false,
             };
             if ours {
-                this.refresh(cx);
+                this.stale = true;
+                cx.notify();
             }
         });
         let mut view = Self {
             session,
             project,
+            folding: Folding::default(),
+            finished: None,
             rows: HashMap::new(),
             listed: Vec::new(),
+            thread: None,
+            scroll: UniformListScrollHandle::new(),
+            laid: 0,
+            stale: false,
             _subscription: subscription,
         };
         view.refresh(cx);
         view
     }
 
-    /// The rows, in order.
+    /// The rows shown, in order.
     pub fn rows(&self) -> Vec<Entity<TaskRow>> {
-        self.listed.iter().map(|t| self.rows[t].clone()).collect()
+        self.listed.iter().map(|t| self.rows[t].0.clone()).collect()
+    }
+
+    /// The words on the control for finished work: `None` when there is none.
+    pub fn finished_words(&self) -> Option<&str> {
+        self.finished.as_deref()
+    }
+
+    pub fn thread(&self) -> Option<&Entity<ThreadView>> {
+        self.thread.as_ref().map(|(t, _)| t)
+    }
+
+    /// Rows laid out in the last frame.
+    pub fn laid_out(&self) -> usize {
+        self.laid
+    }
+
+    pub fn toggle_finished(&mut self, cx: &mut Context<Self>) {
+        self.folding.finished = !self.folding.finished;
+        self.refresh(cx);
+    }
+
+    pub fn toggle(&mut self, task: TaskId, cx: &mut Context<Self>) {
+        self.folding.toggle(task);
+        self.refresh(cx);
+    }
+
+    /// Opens a task's thread beside the tree, or closes it when it is the one open.
+    pub fn open(&mut self, task: TaskId, cx: &mut Context<Self>) {
+        self.open_target(Target::Task(task), cx);
+    }
+
+    fn open_target(&mut self, on: Target, cx: &mut Context<Self>) {
+        if self.thread().is_some_and(|t| t.read(cx).on() == on) {
+            self.thread = None;
+        } else {
+            let (session, project) = (self.session.clone(), self.project);
+            let view = cx.new(|cx| ThreadView::new(session, project, on, cx));
+            let sub = cx.subscribe(&view, |this, _, event, cx| match event {
+                ThreadEvent::Close => {
+                    this.thread = None;
+                    this.refresh(cx);
+                }
+                ThreadEvent::Open(on) => this.open_target(*on, cx),
+            });
+            self.thread = Some((view, sub));
+        }
+        self.refresh(cx);
+        cx.notify();
     }
 
     fn refresh(&mut self, cx: &mut Context<Self>) {
-        let ids: Vec<TaskId> = self
+        let folding = self.folding.clone();
+        let map = self
             .session
             .read(cx)
-            .project(self.project, |p, _| {
-                TaskModel::all(p).into_iter().map(|t| t.id).collect()
-            })
+            .project(self.project, |p, _| Roadmap::read(p, &folding))
             .unwrap_or_default();
-        for id in &ids {
-            if !self.rows.contains_key(id) {
-                let (session, project, id) = (self.session.clone(), self.project, *id);
-                self.rows
-                    .insert(id, cx.new(|cx| TaskRow::new(session, project, id, cx)));
+        let narrow = self.thread.is_some();
+        let open = match self.thread().map(|t| t.read(cx).on()) {
+            Some(Target::Task(t)) => Some(t),
+            _ => None,
+        };
+        let ids: Vec<TaskId> = map.rows.iter().map(|r| r.id).collect();
+        let finished = map.finished_words();
+        for row in map.rows {
+            let id = row.id;
+            if !self.rows.contains_key(&id) {
+                let (session, project) = (self.session.clone(), self.project);
+                let entity = cx.new(|_| TaskRow {
+                    session,
+                    project,
+                    id,
+                    renders: 0,
+                    model: None,
+                    open: false,
+                    narrow: false,
+                    stopping: None,
+                });
+                let sub = cx.subscribe(&entity, |this, _, event, cx| match event {
+                    RowEvent::Toggle(t) => this.toggle(*t, cx),
+                    RowEvent::Open(t) => this.open(*t, cx),
+                });
+                self.rows.insert(id, (entity, sub));
             }
+            self.rows[&id]
+                .0
+                .update(cx, |r, cx| r.set(row, open == Some(id), narrow, cx));
         }
-        for id in &ids {
-            self.rows[id].update(cx, |r, cx| r.refresh(cx));
-        }
-        if ids != self.listed {
+        if ids != self.listed || finished != self.finished {
             self.listed = ids;
+            self.finished = finished;
             cx.notify();
         }
     }
 }
 
 impl Render for TasksView {
-    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if std::mem::take(&mut self.stale) {
+            self.refresh(cx);
+        }
         let head = |t: &'static str| {
             div()
                 .text_size(px(theme::TINY))
@@ -378,36 +437,122 @@ impl Render for TasksView {
                 .text_color(theme::dim())
                 .child(t.to_uppercase())
         };
-        div()
-            .id("tasks")
+        let count = self.listed.len();
+        let tree = if count == 0 {
+            div()
+                .p(px(24.))
+                .text_size(px(theme::TEXT))
+                .text_color(theme::dim())
+                .child(if self.finished.is_some() {
+                    "Nothing is in progress or planned."
+                } else {
+                    "No tasks yet. The chief plans them once it has a brief."
+                })
+                .into_any_element()
+        } else {
+            uniform_list(
+                "tasks",
+                count,
+                cx.processor(|this, range: std::ops::Range<usize>, _, _| {
+                    this.laid = range.len();
+                    range
+                        .filter_map(|i| {
+                            let id = this.listed.get(i)?;
+                            Some(
+                                this.rows[id]
+                                    .0
+                                    .clone()
+                                    .cached(StyleRefinement::default().w_full().h(px(ROW_HEIGHT))),
+                            )
+                        })
+                        .collect::<Vec<_>>()
+                }),
+            )
+            .track_scroll(&self.scroll)
             .size_full()
-            .overflow_y_scroll()
+            .into_any_element()
+        };
+        div()
+            .size_full()
             .flex()
             .flex_col()
             .child(
-                columns(
-                    head("Idea"),
-                    head("Status"),
-                    head("Part"),
-                    head("Raised by"),
-                )
-                .py(px(8.))
-                .border_y_1()
-                .border_color(theme::line()),
+                div()
+                    .flex_none()
+                    .flex()
+                    .items_center()
+                    .gap(px(10.))
+                    .px(px(16.))
+                    .py(px(8.))
+                    .text_size(px(theme::SMALL))
+                    .text_color(theme::muted())
+                    .child(
+                        div()
+                            .flex_1()
+                            .child("In progress and planned, as the tree of work"),
+                    )
+                    .children(self.finished.clone().map(|words| {
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap(px(8.))
+                            .child(
+                                div()
+                                    .debug_selector(|| "finished-count".into())
+                                    .child(words),
+                            )
+                            .child(
+                                widgets::button(
+                                    "finished",
+                                    if self.folding.finished {
+                                        "Fold away"
+                                    } else {
+                                        "Show"
+                                    },
+                                )
+                                .debug_selector(|| "finished".into())
+                                .py(px(3.))
+                                .text_size(px(theme::TINY))
+                                .on_click(cx.listener(|this, _, _, cx| this.toggle_finished(cx))),
+                            )
+                    })),
             )
-            .children(self.listed.iter().map(|id| {
-                self.rows[id]
-                    .clone()
-                    .cached(StyleRefinement::default().w_full().h(px(ROW_HEIGHT)))
-            }))
-            .when(self.listed.is_empty(), |d| {
-                d.child(
-                    div()
-                        .p(px(24.))
-                        .text_size(px(theme::TEXT))
-                        .text_color(theme::dim())
-                        .child("No tasks yet. The chief plans them once it has a brief."),
-                )
-            })
+            .child(
+                div()
+                    .flex_1()
+                    .min_h_0()
+                    .flex()
+                    .border_t_1()
+                    .border_color(theme::line())
+                    .child(
+                        div()
+                            .id("tasks")
+                            .flex_1()
+                            .min_w_0()
+                            .h_full()
+                            .flex()
+                            .flex_col()
+                            .child(
+                                columns(
+                                    head("Task"),
+                                    self.thread.is_none().then(|| head("Under it")),
+                                    head("Status"),
+                                )
+                                .flex_none()
+                                .py(px(8.))
+                                .border_b_1()
+                                .border_color(theme::line()),
+                            )
+                            .child(div().flex_1().min_h_0().child(tree)),
+                    )
+                    .children(self.thread().map(|t| {
+                        div()
+                            .flex_none()
+                            .w(gpui::relative(0.44))
+                            .min_w(px(360.))
+                            .h_full()
+                            .child(t.clone())
+                    })),
+            )
     }
 }

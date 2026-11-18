@@ -167,6 +167,11 @@ impl App {
                 Ok("Removed the file".into())
             }),
             Then::RemoveFile(_) => {}
+            Then::Comment(on) if !text.is_empty() => self.spawn(async move {
+                client.comment(project, on, text, None).await?;
+                Ok("Comment left: its owner is woken to answer in the thread".into())
+            }),
+            Then::Comment(_) => {}
             Then::CredentialName if !text.is_empty() => self.ask(
                 "Hosts it may reach, separated by commas",
                 Then::CredentialHosts { name: text },

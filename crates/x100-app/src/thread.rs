@@ -1,0 +1,583 @@
+//! A task's or a file's thread, in a panel beside the Tasks tree or the Files grid: the ask, the
+//! comments and the evidence in the order they happened, and a box to leave a comment, which
+//! reaches the agent that owns what it is on. The entries are a list that lays out only what is
+//! in view, so a thread of hundreds opens at once; it opens on the newest, as the chat does.
+
+use std::collections::HashMap;
+
+use gpui::{
+    Context, Entity, EventEmitter, Focusable, FontWeight, ListAlignment, ListState, ObjectFit,
+    SharedString, Subscription, Window, div, img, list, prelude::*, px,
+};
+use x100_client::Change;
+use x100_client::roadmap::{Entry, Thread, What, Who};
+use x100_core::appearance::Appearance;
+use x100_core::comment::Target;
+use x100_core::fold::{ProjectPart, Record};
+use x100_core::id::{AgentId, FileId, ProjectId};
+
+use crate::input::{InputEvent, TextInput};
+use crate::markdown::Markdown;
+use crate::notice::{self, Outcome};
+use crate::session::{Session, SessionEvent};
+use crate::{face, glass, theme, widgets};
+
+/// What the panel asks of the view it sits in.
+pub enum ThreadEvent {
+    Close,
+    /// A recording's comments were asked for: its file's thread.
+    Open(Target),
+}
+
+pub struct ThreadView {
+    session: Entity<Session>,
+    project: ProjectId,
+    on: Target,
+    model: Option<Thread>,
+    looks: HashMap<AgentId, Appearance>,
+    list: ListState,
+    parsed: HashMap<usize, Markdown>,
+    input: Entity<TextInput>,
+    sending: Option<Outcome>,
+    /// Entries laid out in the last frame.
+    laid: usize,
+    _subscriptions: Vec<Subscription>,
+}
+
+impl EventEmitter<ThreadEvent> for ThreadView {}
+
+impl ThreadView {
+    pub fn new(
+        session: Entity<Session>,
+        project: ProjectId,
+        on: Target,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        let input = cx.new(|cx| TextInput::new("Leave a comment", true, cx));
+        let subscriptions = vec![
+            cx.subscribe(&session, |this, _, event, cx| match event {
+                SessionEvent::Changed(Change::Project { project, changes })
+                    if *project == this.project =>
+                {
+                    let ours = changes.records.iter().any(|r| match (r, this.on) {
+                        (Record::Task(t), Target::Task(on)) => *t == on,
+                        (Record::File(f), Target::File(on)) => *f == on,
+                        _ => false,
+                    });
+                    // A task's thread names files, agents and other comments it does not hold.
+                    if ours
+                        || changes.parts.iter().any(|p| {
+                            matches!(
+                                p,
+                                ProjectPart::Files | ProjectPart::Team | ProjectPart::Looks
+                            )
+                        })
+                    {
+                        this.refresh(cx);
+                    }
+                }
+                SessionEvent::Changed(Change::Reset) => this.refresh(cx),
+                SessionEvent::Preview => cx.notify(),
+                _ => {}
+            }),
+            cx.subscribe(&input, |this, _, InputEvent::Submit, cx| this.send(cx)),
+        ];
+        let mut view = Self {
+            session,
+            project,
+            on,
+            model: None,
+            looks: HashMap::new(),
+            list: ListState::new(0, ListAlignment::Bottom, px(400.)),
+            parsed: HashMap::new(),
+            input,
+            sending: None,
+            laid: 0,
+            _subscriptions: subscriptions,
+        };
+        view.refresh(cx);
+        view
+    }
+
+    pub fn on(&self) -> Target {
+        self.on
+    }
+
+    pub fn shown(&self) -> Option<&Thread> {
+        self.model.as_ref()
+    }
+
+    pub fn laid_out(&self) -> usize {
+        self.laid
+    }
+
+    pub fn input(&self) -> &Entity<TextInput> {
+        &self.input
+    }
+
+    pub fn focus(&self, window: &mut Window, cx: &mut Context<Self>) {
+        window.focus(&self.input.focus_handle(cx), cx);
+    }
+
+    fn refresh(&mut self, cx: &mut Context<Self>) {
+        let on = self.on;
+        let (now, looks) = self
+            .session
+            .read(cx)
+            .project(self.project, |p, _| {
+                let looks = p.agents().map(|a| (a.id, a.appearance)).collect();
+                (Thread::read(p, on), looks)
+            })
+            .unwrap_or_default();
+        self.looks = looks;
+        if now == self.model {
+            return;
+        }
+        let before = self.model.as_ref().map_or(0, |t| t.entries.len());
+        let after = now.as_ref().map_or(0, |t| t.entries.len());
+        if after >= before && before > 0 {
+            // New entries are appended; the ones laid out keep their measured height.
+            self.list.splice(before..before, after - before);
+        } else {
+            self.parsed.clear();
+            self.list.reset(after);
+        }
+        self.model = now;
+        cx.notify();
+    }
+
+    /// Leaves the comment typed in the box. It shows in the thread once the daemon has it.
+    pub fn send(&mut self, cx: &mut Context<Self>) {
+        let body = self.input.read(cx).text().trim().to_owned();
+        if body.is_empty() || self.sending == Some(Outcome::Working) {
+            return;
+        }
+        let client = self.session.read(cx).client().clone();
+        let (project, on) = (self.project, self.on);
+        self.sending = Some(Outcome::Working);
+        cx.notify();
+        notice::run(
+            cx,
+            async move { client.comment(project, on, body, None).await },
+            |this, result, cx| {
+                this.sending = result.err();
+                if this.sending.is_none() {
+                    this.input.update(cx, |i, cx| i.set_text("", cx));
+                }
+                cx.notify();
+            },
+        );
+    }
+
+    fn markdown(&mut self, i: usize, body: &str) -> gpui::AnyElement {
+        let id: SharedString = format!("thread-md-{i}").into();
+        self.parsed
+            .entry(i)
+            .or_insert_with(|| Markdown::parse(body))
+            .render(&id)
+    }
+
+    fn entry(&mut self, i: usize, cx: &mut Context<Self>) -> gpui::AnyElement {
+        self.laid += 1;
+        let Some(e) = self.model.as_ref().and_then(|t| t.entries.get(i)).cloned() else {
+            return div().into_any_element();
+        };
+        let body = match &e.what {
+            What::Asked { body, .. } => {
+                let text = self.markdown(i, body);
+                card(&e, "asked").child(text).into_any_element()
+            }
+            What::Comment { body, answers } => {
+                let text = self.markdown(i, body);
+                comment(&e, answers.as_deref(), text, &self.looks)
+            }
+            What::Report {
+                failed,
+                summary,
+                recordings,
+            } => {
+                let text = self.markdown(i, summary);
+                let head = if *failed {
+                    "reported it could not be done"
+                } else {
+                    "reported it done"
+                };
+                card(&e, head)
+                    .when(*failed, |d| d.border_color(theme::error()))
+                    .child(text)
+                    .when(*recordings > 0, |d| {
+                        d.child(
+                            div()
+                                .text_size(px(theme::TINY))
+                                .text_color(theme::dim())
+                                .child(match recordings {
+                                    1 => "With 1 recording".to_owned(),
+                                    n => format!("With {n} recordings"),
+                                }),
+                        )
+                    })
+                    .into_any_element()
+            }
+            What::Recording {
+                file,
+                name,
+                media_type,
+                how,
+                comments,
+            } => {
+                let (file, comments) = (*file, *comments);
+                let shot = crate::files::recording(
+                    &self.session,
+                    self.project,
+                    file,
+                    media_type,
+                    px(200.),
+                    cx,
+                );
+                card(&e, "recorded the work")
+                    .child(shot)
+                    .child(
+                        div()
+                            .text_size(px(theme::TINY))
+                            .text_color(theme::muted())
+                            .child(format!("{name} \u{b7} {how}")),
+                    )
+                    .child(
+                        div()
+                            .id(("recording-comments", i))
+                            .debug_selector(move || format!("recording-comments-{file}"))
+                            .text_size(px(theme::TINY))
+                            .text_color(theme::link())
+                            .cursor_pointer()
+                            .hover(|s| s.text_color(theme::text()))
+                            .on_click(cx.listener(move |_, _, _, cx| {
+                                cx.emit(ThreadEvent::Open(Target::File(file)))
+                            }))
+                            .child(match comments {
+                                0 => "Comment on the recording".to_owned(),
+                                1 => "1 comment on the recording".to_owned(),
+                                n => format!("{n} comments on the recording"),
+                            }),
+                    )
+                    .into_any_element()
+            }
+        };
+        div()
+            .w_full()
+            .px(px(14.))
+            .py(px(5.))
+            .child(body)
+            .into_any_element()
+    }
+}
+
+/// An entry that is not a comment: who did what, and when, over what it was.
+fn card(e: &Entry, did: &str) -> gpui::Div {
+    div()
+        .w_full()
+        .flex()
+        .flex_col()
+        .gap(px(5.))
+        .px(px(11.))
+        .py(px(9.))
+        .rounded(px(10.))
+        .border_1()
+        .border_color(theme::line())
+        .text_size(px(theme::TEXT))
+        .text_color(theme::body())
+        .child(byline(e, did))
+}
+
+fn byline(e: &Entry, did: &str) -> gpui::Div {
+    div()
+        .flex()
+        .gap(px(6.))
+        .text_size(px(theme::TINY))
+        .child(
+            div()
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(theme::text())
+                .child(e.who.name().to_owned()),
+        )
+        .child(div().text_color(theme::muted()).child(did.to_owned()))
+        .child(div().text_color(theme::dim()).child(e.at.clone()))
+}
+
+/// The builder's comments sit on the right, as their messages do in the chat; an agent's on the
+/// left, under its face.
+fn comment(
+    e: &Entry,
+    answers: Option<&str>,
+    text: gpui::AnyElement,
+    looks: &HashMap<AgentId, Appearance>,
+) -> gpui::AnyElement {
+    let quote = answers.map(|a| {
+        div()
+            .pl(px(8.))
+            .border_l_2()
+            .border_color(theme::line())
+            .text_size(px(theme::TINY))
+            .text_color(theme::muted())
+            .whitespace_nowrap()
+            .overflow_hidden()
+            .text_ellipsis()
+            .child(a.to_owned())
+    });
+    let bubble = div()
+        .max_w(gpui::relative(0.88))
+        .flex()
+        .flex_col()
+        .gap(px(4.))
+        .px(px(11.))
+        .py(px(8.))
+        .rounded(px(14.))
+        .text_size(px(theme::TEXT))
+        .text_color(theme::text())
+        .children(quote)
+        .child(text);
+    match &e.who {
+        Who::Builder => div()
+            .w_full()
+            .flex()
+            .flex_col()
+            .items_end()
+            .gap(px(3.))
+            .child(
+                div()
+                    .text_size(px(theme::TINY))
+                    .text_color(theme::dim())
+                    .child(format!("You \u{b7} {}", e.at)),
+            )
+            .child(
+                bubble
+                    .debug_selector(|| "thread-mine".into())
+                    .rounded_br(px(4.))
+                    .bg(theme::mine())
+                    .border_1()
+                    .border_color(gpui::rgba(0xffffff1a)),
+            )
+            .into_any_element(),
+        Who::Agent { id, role } => div()
+            .w_full()
+            .flex()
+            .flex_col()
+            .items_start()
+            .gap(px(3.))
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(6.))
+                    .text_size(px(theme::TINY))
+                    .child(
+                        looks
+                            .get(id)
+                            .map_or_else(|| face::blank(16.), |l| face::face(16., *l)),
+                    )
+                    .child(
+                        div()
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(theme::text())
+                            .child(role.clone()),
+                    )
+                    .child(div().text_color(theme::dim()).child(e.at.clone())),
+            )
+            .child(
+                bubble
+                    .debug_selector(|| "thread-theirs".into())
+                    .rounded_bl(px(4.))
+                    .bg(theme::theirs()),
+            )
+            .into_any_element(),
+    }
+}
+
+impl Render for ThreadView {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.laid = 0;
+        let Some(t) = self.model.clone() else {
+            return div()
+                .p(px(16.))
+                .text_size(px(theme::TEXT))
+                .text_color(theme::dim())
+                .child("This is gone from the project.")
+                .into_any_element();
+        };
+        let preview = match t.on {
+            Target::File(file) => self
+                .session
+                .read(cx)
+                .project(self.project, |p, _| {
+                    p.file(file).map(|f| f.file.media_type.clone())
+                })
+                .flatten()
+                .map(|media| preview(&self.session, self.project, file, &media, cx)),
+            Target::Task(_) => None,
+        };
+        div()
+            .size_full()
+            .flex()
+            .flex_col()
+            .border_l_1()
+            .border_color(theme::line())
+            .child(
+                div()
+                    .flex_none()
+                    .flex()
+                    .items_start()
+                    .gap(px(10.))
+                    .px(px(14.))
+                    .py(px(10.))
+                    .border_b_1()
+                    .border_color(theme::line())
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .flex()
+                            .flex_col()
+                            .gap(px(2.))
+                            .child(
+                                div()
+                                    .debug_selector(|| "thread-title".into())
+                                    .text_size(px(theme::ROW_TEXT))
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .text_color(theme::text())
+                                    .child(t.title.clone()),
+                            )
+                            .child(
+                                div()
+                                    .text_size(px(theme::TINY))
+                                    .text_color(theme::muted())
+                                    .child(t.about.clone()),
+                            ),
+                    )
+                    .child(
+                        widgets::round_button("thread-close", "\u{d7}")
+                            .debug_selector(|| "thread-close".into())
+                            .on_click(cx.listener(|_, _, _, cx| cx.emit(ThreadEvent::Close))),
+                    ),
+            )
+            .children(preview)
+            .child(
+                div()
+                    .flex_1()
+                    .min_h_0()
+                    .child(
+                        list(
+                            self.list.clone(),
+                            cx.processor(|this, i: usize, _, cx| this.entry(i, cx)),
+                        )
+                        .size_full(),
+                    )
+                    .when(t.entries.is_empty(), |d| {
+                        d.child(
+                            div()
+                                .p(px(14.))
+                                .text_size(px(theme::SMALL))
+                                .text_color(theme::dim())
+                                .child("No comments yet."),
+                        )
+                    }),
+            )
+            .child(
+                div()
+                    .flex_none()
+                    .flex()
+                    .flex_col()
+                    .gap(px(6.))
+                    .px(px(14.))
+                    .py(px(10.))
+                    .border_t_1()
+                    .border_color(theme::line())
+                    .child(
+                        div()
+                            .debug_selector(|| "thread-reaches".into())
+                            .text_size(px(theme::TINY))
+                            .text_color(if t.finished {
+                                theme::ask()
+                            } else {
+                                theme::dim()
+                            })
+                            .child(t.reaches_words()),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .items_end()
+                            .gap(px(8.))
+                            .child(
+                                div()
+                                    .id("thread-input")
+                                    .debug_selector(|| "thread-input".into())
+                                    .flex_1()
+                                    .min_w_0()
+                                    .px(px(10.))
+                                    .py(px(7.))
+                                    .rounded(px(10.))
+                                    .border_1()
+                                    .border_color(gpui::rgba(0xffffff60))
+                                    .bg(gpui::rgb(0x18181a))
+                                    .cursor_text()
+                                    .on_click(
+                                        cx.listener(|this, _, window, cx| this.focus(window, cx)),
+                                    )
+                                    .child(self.input.clone()),
+                            )
+                            .child(
+                                glass::primary(
+                                    "thread-send",
+                                    if self.sending == Some(Outcome::Working) {
+                                        "Sending\u{2026}"
+                                    } else {
+                                        "Comment"
+                                    },
+                                )
+                                .selector("thread-send")
+                                .on_click(cx.listener(|this, _, _, cx| this.send(cx))),
+                            ),
+                    )
+                    .children(
+                        self.sending
+                            .as_ref()
+                            .filter(|o| **o != Outcome::Working)
+                            .map(notice::line),
+                    ),
+            )
+            .into_any_element()
+    }
+}
+
+/// The file a file's thread is about, small, above its comments.
+fn preview(
+    session: &Entity<Session>,
+    project: ProjectId,
+    file: FileId,
+    media_type: &str,
+    cx: &mut Context<ThreadView>,
+) -> gpui::AnyElement {
+    let image = session.update(cx, |s, cx| s.image(project, file, media_type, cx));
+    match image {
+        Some(_) if media_type == "image/gif" => div()
+            .flex_none()
+            .px(px(14.))
+            .pt(px(10.))
+            .child(crate::files::recording(
+                session,
+                project,
+                file,
+                media_type,
+                px(160.),
+                cx,
+            ))
+            .into_any_element(),
+        Some(image) => div()
+            .flex_none()
+            .px(px(14.))
+            .pt(px(10.))
+            .h(px(170.))
+            .child(img(image).size_full().object_fit(ObjectFit::Contain))
+            .into_any_element(),
+        None => div().into_any_element(),
+    }
+}

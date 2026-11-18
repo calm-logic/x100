@@ -923,7 +923,88 @@ work out.
 
 **Roll-up.** `ProjectState::rollup` gives each task's phase over its branch: Active while anything in it is in
 progress, in review or promoting, Planned while nothing is and something is a new idea, Done once all of it is,
-with the count of tasks under it, how many are done, and the recordings under it.
+with the count of tasks under it, how many of those are finished (`finished_below`, their work closed whatever
+its outcome), how many of the finished ones failed (`failed_below`: closed with a failed report its delegator
+accepted), and the recordings under it. A failed task is finished, so its branch can be done, but it is not
+work done: the roadmap says "2 of 6 done, 1 failed". (R6b, 2026-11-18. Before it the count was `done_below`
+and counted a failed task as done.)
+
+### The roadmap
+
+**decided (owner, 2026-11-17)** The Tasks tab, in the app and the terminal interface, is a living roadmap: it
+opens on what is being worked on now and what is planned next; finished work is out of sight behind one control
+that says how much there is, and a finished branch folds with it once everything under it is done; any branch
+collapses and opens; any task opens to its thread, where the builder reads the comments and the evidence in
+order and leaves a comment. A file in Files shows its comments too, and a recording's card shows its first
+frame at once. The how below is **proposed** (R6b, 2026-11-18).
+
+**What shows.** `x100-client::roadmap` works the rows out from the fold and the builder's `Folding` alone, so
+both interfaces show the same ones. A task is finished when its whole branch is (`rollup(..).phase` is Done),
+and only then is it folded away:
+
+| A task that is | Its status in the tab | While finished work is folded |
+|---|---|---|
+| A new idea | New idea | shown: planned |
+| In progress, in review or promoting | In progress, In review, Promoting | shown |
+| In progress under a stop of the builder's (R8) | Stopped, with Start again where the stop is its own | shown, and it needs the builder |
+| Reported as not done, waiting for its delegator | Failed, in review | shown |
+| Done, with everything under it finished | Done | folded |
+| Closed with a failed report its delegator accepted | Failed | folded; the roll-up counts it as failed |
+| Done, with a follow-up or other open work under it | Done | shown, with that work under it |
+| Waiting for the builder: a held action, a held merge, a question, a stop, a task given up | as its status, with "Needs you" | as its status says |
+| A reflection (R2) or a round's task (R1) | as its status | like any other task: at the top while it runs, folded once it is finished. Its thread is where the builder steers it |
+| From a log an earlier build wrote | as its status | at the top of the tree, naming no spec, as R6a folds it |
+
+What waits for the builder is placed on a task by `roadmap::waits_on`: a merge, a task given up or stopped is
+on that task; a held action, a stuck agent or a stopped agent on the task its agent holds now; the chief's
+question on the chief's task. A budget reached, a pause and a blocked harness are on no task. The count of
+finished tasks covers every task whose branch is finished, shown or not. Siblings keep the order they were
+opened in, so a task never moves as it changes status, and opening the finished work shows it in place, not
+in a list of its own.
+
+**Folding and collapsing.** `Folding` is the builder's view: whether finished work is shown, and the branches
+collapsed. It is held by the interface, per project, for as long as it runs: the app's Tasks tab of each
+project keeps it while the window is open, and the terminal interface keeps one per project for the run.
+Nothing of it is in the log or the daemon: it is how one window looks at the project, not what the project
+is, and a window opened later opens on what is in progress and planned, every branch open, which is what the
+owner asked the tab to open on. A collapsed branch keeps its row, its roll-up and "N below need you" when
+something under it waits for the builder; a task with nothing under it has nothing to collapse.
+
+**The thread.** `roadmap::Thread` is a task's or a file's thread as both interfaces show it: a task's opens with
+its ask, by whoever raised it, then its comments, recordings and reports in the order the log made them; a
+file's holds its comments. A comment shows the first line of the comment it answers. In the app the thread
+opens in a panel beside the tree, so the tree stays in view and another click opens another task; the tree
+then puts what is under each task in its second line, for room. The panel is a GPUI `list`, which lays out
+only the entries in view and opens on the newest, as the chat does; the builder's comments are on the right in
+the chat's colour for the builder, an agent's on the left under its face. In the terminal interface the thread
+takes the tab's place until Esc. The box under it posts `comments.post` with no reply-to, and says who the
+comment reaches; on finished work it says the comment reopens nothing and that a change it asks for is raised
+as new work under it, which is R6a's rule. A recording in a task's thread says how many comments its file has
+and opens the file's thread in the same panel.
+
+**Files.** Each card says how many comments its file has, and opens the file's thread beside the cards, with
+the same panel.
+
+**A recording's first frame.** GPUI decodes every frame of a GIF before it draws any: 3.7 s for the 138
+frames of a 960 by 617 recording in a debug build, where its first frame alone takes 90 ms
+(`x100-app/tests/first_frame.rs`). So the app decodes the first frame itself, from the bytes it reads to show
+the file, on a background thread, and draws it under the GIF, which covers it once GPUI has decoded it. The
+frame is derived from the stored file, so nothing is added to the log or the protocol.
+
+**Size.** The tree is a `uniform_list` of cached rows, one view per task, so only the rows in view are laid out
+and one task changing redraws its row alone; the thread is a `list`. The rows are worked out again at most
+once per frame, however many events came between, and only while the tab is drawn. Measured in a debug build
+with a thousand tasks five levels deep and a thread of 501 entries (`x100-app/tests/roadmap.rs`): the roadmap
+is worked out in 9 ms, one refresh of all 1,007 rows takes 20 ms, the tab opens in 140 ms of which most is the
+test's own waits, under 40 rows are laid out, and the thread opens with under 60 entries laid out.
+
+**Terminal interface.** The same rows, two lines a task: the tree's marker (▾ open, ▸ collapsed) set in two
+columns a level, the title cut to fit and the status at the right; then its number, level, who raised it, the
+roll-up, its signals, its comments and what needs the builder. Five levels deep at 80 columns the title keeps
+48 columns. Keys: Enter opens the thread, `c` comments, Space folds a branch, ← collapses and → opens it, `f`
+shows or folds away finished work, `n` raises under the task, `S` stops or starts it; in Files Enter opens a
+file's comments and `c` comments; Esc leaves a thread. The footer, the tab's own key line and `x100 help` list
+them.
 
 ## What needs the builder, pause and stop
 
@@ -2130,6 +2211,9 @@ Neither interface holds logic of its own beyond drawing and input.
   `screenshots/climb.toml` is the one scripted climb, used by both interfaces' objective tests and by
   `capture-climb.sh`, which waits on the window holding still and on the daemon (through `x100 chat` and
   `x100 log --until`) rather than on fixed pauses.
+- **As built (R6b).** `x100-client::roadmap` holds the Tasks tab's rows (`Roadmap`, from the fold and the
+  builder's `Folding`) and a task's or a file's thread (`Thread`) for both interfaces, so neither works out
+  which tasks show or what a thread says. See [The roadmap](#the-roadmap).
 - Settings has Integrations, the project's Homebox link and Deploy now. The Homebox key is typed masked. GitHub's
   sign-in by code is offered where the daemon offers it and is untested.
 

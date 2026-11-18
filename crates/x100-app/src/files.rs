@@ -1,18 +1,22 @@
 //! The Files tab: every file the project holds outside the code, each with a preview, its kind,
 //! who added it and its size. Evidence comes first: each recording plays in its card, tagged
-//! with the task it shows. A file is removed with a confirm, and the removal is logged.
+//! with the task it shows, from its first frame at once. A file is removed with a confirm, and
+//! the removal is logged. Each file opens to its thread of comments, in a panel beside the cards,
+//! where the builder leaves one.
 
 use gpui::{
-    Context, Entity, FontWeight, ObjectFit, Subscription, Window, div, img, prelude::*, px,
+    AnyElement, Context, Entity, FontWeight, ObjectFit, Pixels, Subscription, Window, div, img,
+    prelude::*, px,
 };
 use x100_client::Change;
-use x100_core::evidence::Step;
+use x100_core::comment::Target;
 use x100_core::fold::{ProjectPart, ProjectState};
 use x100_core::id::{FileId, ProjectId, TaskId};
 use x100_core::party::Party;
 
 use crate::notice::{self, Outcome};
 use crate::session::{Session, SessionEvent};
+use crate::thread::{ThreadEvent, ThreadView};
 use crate::{theme, words};
 
 const CARD_WIDTH: f32 = 168.;
@@ -31,6 +35,8 @@ pub struct FileModel {
     pub size: u64,
     /// For a recording, the task it shows.
     pub evidence: Option<Shows>,
+    /// Comments in its thread.
+    pub comments: usize,
 }
 
 /// What a recording shows.
@@ -67,15 +73,9 @@ impl FileModel {
                     title: p
                         .task(e.task)
                         .map_or_else(|| e.task.to_string(), |t| t.task.title.clone()),
-                    how: {
-                        let steps: Vec<String> = e.steps.iter().map(Step::describe).collect();
-                        if steps.is_empty() {
-                            format!("Opened {}", e.of)
-                        } else {
-                            format!("Opened {}, then {}", e.of, steps.join(", "))
-                        }
-                    },
+                    how: x100_client::roadmap::recorded(e),
                 }),
+                comments: f.thread.iter().filter(|e| e.comment().is_some()).count(),
             })
             .collect()
     }
@@ -88,6 +88,8 @@ pub struct FilesView {
     /// The file the builder is being asked to confirm removing.
     confirming: Option<FileId>,
     outcome: Option<Outcome>,
+    /// The thread open beside the cards.
+    thread: Option<(Entity<ThreadView>, Subscription)>,
     _subscription: Subscription,
 }
 
@@ -116,6 +118,7 @@ impl FilesView {
             files: Vec::new(),
             confirming: None,
             outcome: None,
+            thread: None,
             _subscription: subscription,
         };
         view.refresh(cx);
@@ -129,6 +132,34 @@ impl FilesView {
 
     pub fn outcome(&self) -> Option<&Outcome> {
         self.outcome.as_ref()
+    }
+
+    /// The thread open beside the cards.
+    pub fn thread(&self) -> Option<&Entity<ThreadView>> {
+        self.thread.as_ref().map(|(t, _)| t)
+    }
+
+    /// Opens a file's thread beside the cards, or closes it when it is the one open.
+    pub fn open_thread(&mut self, file: FileId, cx: &mut Context<Self>) {
+        if self
+            .thread()
+            .is_some_and(|t| t.read(cx).on() == Target::File(file))
+        {
+            self.thread = None;
+        } else {
+            let (session, project) = (self.session.clone(), self.project);
+            let view = cx.new(|cx| ThreadView::new(session, project, Target::File(file), cx));
+            let sub = cx.subscribe(&view, |this, _, event, cx| match event {
+                ThreadEvent::Close => {
+                    this.thread = None;
+                    cx.notify();
+                }
+                ThreadEvent::Open(Target::File(f)) => this.open_thread(*f, cx),
+                ThreadEvent::Open(Target::Task(_)) => {}
+            });
+            self.thread = Some((view, sub));
+        }
+        cx.notify();
     }
 
     fn refresh(&mut self, cx: &mut Context<Self>) {
@@ -167,41 +198,50 @@ impl FilesView {
 
     fn card(&mut self, f: &FileModel, cx: &mut Context<Self>) -> gpui::AnyElement {
         let id = f.id;
-        let image = self
-            .session
-            .update(cx, |s, cx| s.image(self.project, f.id, &f.media_type, cx));
         let shows = f.evidence.as_ref();
         let (width, height) = match shows {
             Some(_) => (EVIDENCE_WIDTH, EVIDENCE_HEIGHT),
             None => (CARD_WIDTH, PREVIEW_HEIGHT),
         };
-        let preview = div()
-            .w_full()
-            .h(px(height))
-            .rounded(px(8.))
-            .overflow_hidden()
-            .bg(gpui::rgb(0x0a0a0b))
-            .flex()
-            .items_center()
-            .justify_center();
-        let preview = match image {
-            // An id keeps a GIF's frame between paints, so a recording plays.
-            Some(image) => preview.child(
-                img(image)
-                    .id(("file-image", id.ulid().0 as u64))
-                    .size_full()
-                    .object_fit(ObjectFit::Contain),
-            ),
-            None => preview.child(
-                div()
-                    .text_size(px(15.))
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .text_color(theme::dim())
-                    .child(f.kind.to_uppercase()),
-            ),
+        // A GIF is a recording, the builder's own included: its first frame shows at once.
+        let preview = if shows.is_some() || f.media_type == "image/gif" {
+            recording(
+                &self.session,
+                self.project,
+                id,
+                &f.media_type,
+                px(height),
+                cx,
+            )
+        } else {
+            {
+                let image = self
+                    .session
+                    .update(cx, |s, cx| s.image(self.project, f.id, &f.media_type, cx));
+                let preview = frame(px(height));
+                match image {
+                    Some(image) => preview.child(
+                        img(image)
+                            .id(("file-image", id.ulid().0 as u64))
+                            .size_full()
+                            .object_fit(ObjectFit::Contain),
+                    ),
+                    None => preview.child(
+                        div()
+                            .text_size(px(15.))
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(theme::dim())
+                            .child(f.kind.to_uppercase()),
+                    ),
+                }
+                .into_any_element()
+            }
         };
         let name = f.name.clone();
         let confirming = self.confirming == Some(id);
+        let open = self
+            .thread()
+            .is_some_and(|t| t.read(cx).on() == Target::File(id));
         div()
             .relative()
             .flex_none()
@@ -212,7 +252,7 @@ impl FilesView {
             .gap(px(4.))
             .rounded(px(12.))
             .border_1()
-            .border_color(theme::line())
+            .border_color(if open { theme::muted() } else { theme::line() })
             .child(preview)
             .children(shows.map(|s| evidence_lines(f, s)))
             .child(
@@ -235,8 +275,22 @@ impl FilesView {
                         words::size(f.size)
                     )),
             )
-            // Comments on a file belong here, keyed by its `FileId`, so a recording's discussion sits
-            // under what it shows and above Remove.
+            .child({
+                let name = name.clone();
+                div()
+                    .id(("file-comments", id.ulid().0 as u64))
+                    .debug_selector(move || format!("file-comments-{name}"))
+                    .text_size(px(theme::TINY))
+                    .text_color(if open { theme::text() } else { theme::link() })
+                    .cursor_pointer()
+                    .hover(|s| s.text_color(theme::text()))
+                    .on_click(cx.listener(move |this, _, _, cx| this.open_thread(id, cx)))
+                    .child(match f.comments {
+                        0 => "Comment".to_owned(),
+                        1 => "1 comment".to_owned(),
+                        n => format!("{n} comments"),
+                    })
+            })
             .child(if confirming {
                 div()
                     .flex()
@@ -309,6 +363,53 @@ impl FilesView {
     }
 }
 
+fn frame(height: Pixels) -> gpui::Div {
+    div()
+        .relative()
+        .w_full()
+        .h(height)
+        .rounded(px(8.))
+        .overflow_hidden()
+        .bg(gpui::rgb(0x0a0a0b))
+        .flex()
+        .items_center()
+        .justify_center()
+}
+
+/// A recording as it plays, `height` tall: its first frame, decoded alone, at once, with the GIF
+/// over it once GPUI has decoded every frame. Before the file is read it is a dark frame.
+pub fn recording<V: 'static>(
+    session: &Entity<Session>,
+    project: ProjectId,
+    file: FileId,
+    media_type: &str,
+    height: Pixels,
+    cx: &mut Context<V>,
+) -> AnyElement {
+    let image = session.update(cx, |s, cx| s.image(project, file, media_type, cx));
+    let still = session.read(cx).still(file);
+    frame(height)
+        .debug_selector(move || format!("recording-{file}"))
+        .children(still.map(|still| {
+            img(still)
+                .debug_selector(move || format!("first-frame-{file}"))
+                .absolute()
+                .inset_0()
+                .size_full()
+                .object_fit(ObjectFit::Contain)
+        }))
+        .children(image.map(|image| {
+            // An id keeps a GIF's frame between paints, so a recording plays.
+            img(image)
+                .id(("recording", file.ulid().0 as u64))
+                .absolute()
+                .inset_0()
+                .size_full()
+                .object_fit(ObjectFit::Contain)
+        }))
+        .into_any_element()
+}
+
 /// The tag and the task a recording shows, and how it was made.
 fn evidence_lines(f: &FileModel, s: &Shows) -> gpui::AnyElement {
     let name = f.name.clone();
@@ -360,9 +461,11 @@ impl Render for FilesView {
         let files = self.files.clone();
         let total: u64 = files.iter().map(|f| f.size).sum();
         let cards: Vec<_> = files.iter().map(|f| self.card(f, cx)).collect();
-        div()
+        let grid = div()
             .id("files")
-            .size_full()
+            .flex_1()
+            .min_w_0()
+            .h_full()
             .overflow_y_scroll()
             .flex()
             .flex_col()
@@ -394,6 +497,18 @@ impl Render for FilesView {
                         .text_color(theme::dim())
                         .child("No files yet. Reference images, bug screenshots, recordings of finished work and anything you attach are kept here."),
                 )
-            })
+            });
+        div()
+            .size_full()
+            .flex()
+            .child(grid)
+            .children(self.thread().map(|t| {
+                div()
+                    .flex_none()
+                    .w(gpui::relative(0.42))
+                    .min_w(px(340.))
+                    .h_full()
+                    .child(t.clone())
+            }))
     }
 }

@@ -11,6 +11,8 @@ use crate::views::{self, Ctx};
 pub fn follows_end(ui: &ProjectUi) -> bool {
     match ui.tab {
         Tab::Chat => true,
+        // A thread is read from its newest entry, as the chat is.
+        Tab::Tasks | Tab::Files => ui.open_thread().is_some(),
         Tab::Team => matches!(&ui.agent, Some(a) if a.mode == AgentMode::Output),
         _ => false,
     }
@@ -114,7 +116,12 @@ impl App {
                     },
                 },
                 Tab::Specs => views::specs::page(&c, ui.spec),
-                Tab::Tasks => views::tasks::page(&c),
+                Tab::Tasks | Tab::Files if ui.open_thread().is_some() => {
+                    views::tasks::thread(&c, ui.open_thread().expect("open"))
+                }
+                Tab::Tasks => {
+                    views::tasks::page(&c, &self.roadmaps.get(&ui.id).cloned().unwrap_or_default())
+                }
                 Tab::Files => views::files::page(&c),
                 Tab::Budget => views::budget::page(&c, self.room.as_ref()),
                 Tab::Log => views::log::page(&ui.log, width),

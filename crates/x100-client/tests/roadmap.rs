@@ -1,0 +1,489 @@
+//! The roadmap both interfaces draw, from a log with a task in every status: what shows, what is
+//! folded away and how much, a collapsed branch with what waits under it, and a task's thread in
+//! the order it happened.
+
+use std::collections::BTreeSet;
+
+use x100_client::roadmap::{Folding, Roadmap, Row, Status, Thread, What, Who};
+use x100_core::action::AskMeAbout;
+use x100_core::agent::{Agent, Position};
+use x100_core::appearance::Appearance;
+use x100_core::comment::{Comment, Target};
+use x100_core::control::{Stop, StopTarget};
+use x100_core::effort::{Effort, EffortRange};
+use x100_core::event::{Envelope, ProjectEvent, Seq};
+use x100_core::evidence::{Evidence, Shown};
+use x100_core::file::{ContentHash, FileRef};
+use x100_core::fold::ProjectState;
+use x100_core::git::CommitId;
+use x100_core::id::{AgentId, CommentId, FileId, TaskId};
+use x100_core::money::{Money, Percent};
+use x100_core::party::{Actor, Party};
+use x100_core::project::Settings;
+use x100_core::spec::{SpecKind, SpecPart};
+use x100_core::task::{
+    Assignment, Opening, Outcome, Phase, Report, Task, TaskEvent, TaskFailure, Verdict,
+};
+use x100_core::time::Timestamp;
+
+const CHIEF: AgentId = AgentId::from_u128(1);
+const TECH: AgentId = AgentId::from_u128(2);
+const UI: AgentId = AgentId::from_u128(3);
+
+/// Opened in this order. The first epic is finished whole; the second is in progress with a story
+/// in each status under it; the third is planned.
+const SHIPPED: TaskId = TaskId::from_u128(10);
+const SHIPPED_STORY: TaskId = TaskId::from_u128(11);
+const SHIPPED_STEP: TaskId = TaskId::from_u128(12);
+const SITE: TaskId = TaskId::from_u128(20);
+const FAILING: TaskId = TaskId::from_u128(21);
+const FORM: TaskId = TaskId::from_u128(22);
+const GAVE_UP: TaskId = TaskId::from_u128(23);
+const HALTED: TaskId = TaskId::from_u128(24);
+const HALTED_STEP: TaskId = TaskId::from_u128(25);
+const MERGING: TaskId = TaskId::from_u128(26);
+const FOLLOW_UP: TaskId = TaskId::from_u128(27);
+const LATER: TaskId = TaskId::from_u128(30);
+const RECORDING: FileId = FileId::from_u128(40);
+
+struct Log {
+    state: ProjectState,
+    seq: u64,
+}
+
+impl Log {
+    fn new() -> Log {
+        let mut log = Log {
+            state: ProjectState::default(),
+            seq: 0,
+        };
+        log.push(ProjectEvent::Created {
+            ceo: CHIEF,
+            charter: "Run it.".into(),
+            effort: EffortRange::FULL,
+            settings: Settings {
+                ask_me_about: AskMeAbout::MediumAndUp,
+                budget: Money::from_micros(10_000_000),
+                lab_share: Percent::new(10).unwrap(),
+                trial_before_commit: false,
+                allowed: BTreeSet::new(),
+                reflection: Default::default(),
+            },
+        });
+        for (id, role, position) in [
+            (
+                TECH,
+                "Tech",
+                Position::Lead {
+                    effort: EffortRange::FULL,
+                    budget: Money::from_micros(1_000_000),
+                },
+            ),
+            (
+                UI,
+                "UI",
+                Position::Worker {
+                    parent: TECH,
+                    effort: None,
+                },
+            ),
+        ] {
+            log.push(ProjectEvent::AgentAdded(Agent {
+                id,
+                role: role.into(),
+                charter: "Work.".into(),
+                position,
+                appearance: Appearance::default(),
+            }));
+        }
+        log
+    }
+
+    fn push(&mut self, event: ProjectEvent) {
+        self.seq += 1;
+        let envelope = Envelope {
+            seq: Seq(self.seq),
+            at: Timestamp::from_millis(1_000 * self.seq),
+            by: Actor::Daemon,
+            event,
+        };
+        self.state.apply(&envelope).expect("the event folds");
+    }
+
+    fn open(&mut self, id: TaskId, title: &str, parent: Option<TaskId>, to: Option<AgentId>) {
+        let delegator = match parent.and_then(|p| self.state.task(p)?.state.assignment().cloned()) {
+            Some(a) => Party::Agent(a.assignee),
+            None => Party::Builder,
+        };
+        self.push(ProjectEvent::TaskOpened {
+            task: Task {
+                id,
+                title: title.into(),
+                ask: format!("{title}, please."),
+                part: None,
+                raised_by: Party::Agent(CHIEF),
+                attachments: vec![],
+                parent,
+                serves: parent.is_none().then(|| SpecPart {
+                    spec: SpecKind::Brd,
+                    section: Some("Waitlist".into()),
+                }),
+            },
+            opening: match to {
+                Some(assignee) => Opening::Delegated(Assignment {
+                    delegator,
+                    assignee,
+                    effort: Effort::Medium,
+                }),
+                None => Opening::Raised,
+            },
+        });
+    }
+
+    fn task(&mut self, task: TaskId, event: TaskEvent) {
+        self.push(ProjectEvent::Task { task, event });
+    }
+
+    fn report(&mut self, task: TaskId, outcome: Outcome) {
+        self.task(
+            task,
+            TaskEvent::Reported(Report {
+                outcome,
+                summary: format!("{task} reported."),
+                shown: Shown::Nothing,
+            }),
+        );
+    }
+
+    fn accept(&mut self, task: TaskId) {
+        self.task(task, TaskEvent::Reviewed(Verdict::Accept));
+    }
+
+    fn merge(&mut self, task: TaskId) {
+        self.task(
+            task,
+            TaskEvent::Merged {
+                commit: CommitId("c".into()),
+            },
+        );
+    }
+
+    fn finish(&mut self, task: TaskId) {
+        self.report(task, Outcome::Completed);
+        self.accept(task);
+        self.merge(task);
+    }
+
+    fn comment(&mut self, id: u128, on: Target, by: Party, reply: Option<u128>, body: &str) {
+        self.push(ProjectEvent::Commented(Comment {
+            id: CommentId::from_u128(id),
+            on,
+            by,
+            body: body.into(),
+            in_reply_to: reply.map(CommentId::from_u128),
+        }));
+    }
+}
+
+fn failed() -> Outcome {
+    Outcome::Failed(TaskFailure::Assignee {
+        reason: "No API.".into(),
+    })
+}
+
+/// Every status: New idea, In progress, Stopped, In review with a failed report, Promoting, Done,
+/// Failed and accepted, and a finished story with a follow-up open under it.
+fn every_status() -> Log {
+    let mut log = Log::new();
+    log.open(SHIPPED, "Shipped epic", None, Some(CHIEF));
+    log.open(SHIPPED_STORY, "Shipped story", Some(SHIPPED), Some(TECH));
+    log.open(SHIPPED_STEP, "Shipped step", Some(SHIPPED_STORY), Some(UI));
+    for t in [SHIPPED_STEP, SHIPPED_STORY, SHIPPED] {
+        log.finish(t);
+    }
+
+    log.open(SITE, "Site epic", None, Some(CHIEF));
+    log.open(FAILING, "Failing story", Some(SITE), Some(TECH));
+    log.report(FAILING, failed());
+    log.open(FORM, "Form story", Some(SITE), Some(TECH));
+    log.push(ProjectEvent::FileAdded(FileRef {
+        id: RECORDING,
+        name: "form.gif".into(),
+        media_type: "image/gif".into(),
+        size: 10,
+        hash: ContentHash("sha256:form".into()),
+        added_by: Party::Agent(TECH),
+        attached_to: None,
+        evidence: Some(Evidence {
+            task: FORM,
+            of: "index.html".into(),
+            steps: vec![],
+        }),
+    }));
+    log.finish(FORM);
+    log.comment(
+        1,
+        Target::Task(FORM),
+        Party::Builder,
+        None,
+        "Ask for the email only.",
+    );
+    log.comment(
+        2,
+        Target::Task(FORM),
+        Party::Agent(TECH),
+        Some(1),
+        "Raised as a follow-up.",
+    );
+    log.comment(3, Target::File(RECORDING), Party::Builder, None, "Nice.");
+    log.open(GAVE_UP, "Abandoned story", Some(SITE), Some(TECH));
+    log.report(GAVE_UP, failed());
+    log.accept(GAVE_UP);
+    log.merge(GAVE_UP);
+    log.open(HALTED, "Halted story", Some(SITE), Some(TECH));
+    log.open(HALTED_STEP, "Halted step", Some(HALTED), Some(UI));
+    log.push(ProjectEvent::Stopped(Stop {
+        target: StopTarget::Task(HALTED),
+        agents: vec![TECH, UI],
+        tasks: vec![HALTED, HALTED_STEP],
+    }));
+    log.open(MERGING, "Merging story", Some(SITE), Some(TECH));
+    log.report(MERGING, Outcome::Completed);
+    log.accept(MERGING);
+    log.open(FOLLOW_UP, "Email only", Some(FORM), None);
+
+    log.open(LATER, "Later epic", None, None);
+    log
+}
+
+fn titles(rows: &[Row]) -> Vec<(usize, &str, Status)> {
+    rows.iter()
+        .map(|r| (r.depth, r.title.as_str(), r.status))
+        .collect()
+}
+
+fn row(map: &Roadmap, id: TaskId) -> &Row {
+    map.rows
+        .iter()
+        .find(|r| r.id == id)
+        .unwrap_or_else(|| panic!("no row for {id} in {:#?}", titles(&map.rows)))
+}
+
+#[test]
+fn the_roadmap_opens_on_work_in_progress_and_planned_with_finished_work_folded_away() {
+    let log = every_status();
+    let map = Roadmap::read(&log.state, &Folding::default());
+    assert_eq!(
+        titles(&map.rows),
+        [
+            (0, "Site epic", Status::InProgress),
+            (1, "Failing story", Status::InReview { failed: true }),
+            (1, "Form story", Status::Done),
+            (2, "Email only", Status::NewIdea),
+            (1, "Halted story", Status::Stopped),
+            (2, "Halted step", Status::Stopped),
+            (1, "Merging story", Status::Promoting),
+            (0, "Later epic", Status::NewIdea),
+        ],
+        "a finished story with a follow-up open under it stays in sight with it"
+    );
+    assert_eq!(
+        (map.finished, map.finished_words().as_deref()),
+        (4, Some("4 finished, folded away")),
+        "the shipped epic, its story and step, and the abandoned story"
+    );
+    let site = row(&map, SITE);
+    assert_eq!(site.branch, Phase::Active);
+    assert_eq!(
+        site.below.map(|b| b.words()),
+        Some("1 of 7 done, 1 failed \u{b7} 1 recording".to_owned())
+    );
+    assert_eq!(row(&map, LATER).branch, Phase::Planned);
+    assert_eq!(row(&map, FORM).branch, Phase::Planned);
+}
+
+#[test]
+fn opening_the_finished_work_shows_it_in_place_in_the_tree() {
+    let log = every_status();
+    let map = Roadmap::read(
+        &log.state,
+        &Folding {
+            finished: true,
+            ..Folding::default()
+        },
+    );
+    assert_eq!(
+        titles(&map.rows),
+        [
+            (0, "Shipped epic", Status::Done),
+            (1, "Shipped story", Status::Done),
+            (2, "Shipped step", Status::Done),
+            (0, "Site epic", Status::InProgress),
+            (1, "Failing story", Status::InReview { failed: true }),
+            (1, "Form story", Status::Done),
+            (2, "Email only", Status::NewIdea),
+            (1, "Abandoned story", Status::Failed),
+            (1, "Halted story", Status::Stopped),
+            (2, "Halted step", Status::Stopped),
+            (1, "Merging story", Status::Promoting),
+            (0, "Later epic", Status::NewIdea),
+        ]
+    );
+    assert_eq!(
+        map.finished_words().as_deref(),
+        Some("4 finished, shown in place")
+    );
+    assert_eq!(row(&map, SHIPPED).branch, Phase::Done);
+}
+
+#[test]
+fn a_collapsed_branch_keeps_its_roll_up_and_says_what_under_it_needs_the_builder() {
+    let log = every_status();
+    let mut folding = Folding::default();
+    let open = Roadmap::read(&log.state, &folding);
+    assert_eq!(
+        (row(&open, HALTED).needs_you, row(&open, HALTED).stoppable),
+        (1, true),
+        "the builder's own stop waits on the halted story, which it can start again"
+    );
+    assert!(
+        !row(&open, HALTED_STEP).stoppable,
+        "the step is held by its story's stop"
+    );
+    assert_eq!(row(&open, SITE).needs_words(), None);
+
+    folding.toggle(SITE);
+    let closed = Roadmap::read(&log.state, &folding);
+    assert_eq!(
+        titles(&closed.rows),
+        [
+            (0, "Site epic", Status::InProgress),
+            (0, "Later epic", Status::NewIdea),
+        ]
+    );
+    let site = row(&closed, SITE);
+    assert!(site.collapsed);
+    assert_eq!(site.below, row(&open, SITE).below, "the roll-up is kept");
+    assert_eq!(site.needs_words().as_deref(), Some("1 below need you"));
+
+    folding.toggle(SITE);
+    assert_eq!(
+        Roadmap::read(&log.state, &folding),
+        open,
+        "and opened again"
+    );
+
+    let mut leaf = Folding::default();
+    leaf.toggle(FOLLOW_UP);
+    assert!(
+        !row(&Roadmap::read(&log.state, &leaf), FOLLOW_UP).collapsed,
+        "a task with nothing under it has nothing to collapse"
+    );
+}
+
+#[test]
+fn a_finished_branch_folds_once_everything_under_it_is_done_and_comes_back_with_a_follow_up() {
+    let mut log = every_status();
+    let shown = |log: &Log| {
+        Roadmap::read(&log.state, &Folding::default())
+            .rows
+            .iter()
+            .any(|r| r.id == FORM)
+    };
+    assert!(shown(&log), "the follow-up is open");
+    log.task(
+        FOLLOW_UP,
+        TaskEvent::Delegated(Assignment {
+            delegator: Party::Builder,
+            assignee: CHIEF,
+            effort: Effort::Medium,
+        }),
+    );
+    log.finish(FOLLOW_UP);
+    assert!(!shown(&log), "the story folds with its follow-up");
+    log.open(TaskId::from_u128(28), "Another change", Some(FORM), None);
+    assert!(shown(&log), "a new follow-up brings it back into sight");
+}
+
+#[test]
+fn a_tasks_thread_is_its_ask_then_its_evidence_reports_and_comments_in_order() {
+    let log = every_status();
+    let thread = Thread::read(&log.state, Target::Task(FORM)).expect("the task");
+    let said: Vec<(&str, String)> = thread
+        .entries
+        .iter()
+        .map(|e| {
+            let what = match &e.what {
+                What::Asked { body, .. } => format!("asked {body}"),
+                What::Comment { body, answers } => format!("said {body} {answers:?}"),
+                What::Recording { name, comments, .. } => format!("recorded {name} {comments}"),
+                What::Report {
+                    failed, summary, ..
+                } => format!("reported {summary} {failed}"),
+            };
+            (e.who.name(), what)
+        })
+        .collect();
+    assert_eq!(
+        said,
+        [
+            ("Chief", "asked Form story, please.".to_owned()),
+            ("Tech", "recorded form.gif 1".to_owned()),
+            ("Tech", format!("reported {FORM} reported. false")),
+            ("You", "said Ask for the email only. None".to_owned()),
+            (
+                "Tech",
+                "said Raised as a follow-up. Some(\"Ask for the email only.\")".to_owned()
+            ),
+        ]
+    );
+    assert!(matches!(thread.entries[4].who, Who::Agent { id: TECH, .. }));
+    assert_eq!(thread.about, "Story \u{b7} T-006 \u{b7} Done");
+    assert!(thread.finished);
+    assert_eq!(
+        thread.reaches_words(),
+        "This work is finished. A comment reaches Tech, which answers here; a change it asks \
+         for is raised as new work under it."
+    );
+
+    let file = Thread::read(&log.state, Target::File(RECORDING)).expect("the file");
+    assert_eq!(file.title, "form.gif");
+    assert_eq!(
+        file.reaches_words(),
+        "A comment reaches Tech, which answers here."
+    );
+    assert_eq!(file.entries.len(), 1);
+}
+
+/// A log an earlier build wrote holds its tasks flat, with no parent and no spec: each is at the
+/// top of the roadmap, folded or shown by its own status.
+#[test]
+fn tasks_from_a_log_before_the_tree_sit_at_the_top() {
+    let mut log = Log::new();
+    for (id, title) in [(50, "Old done"), (51, "Old in progress")] {
+        log.push(ProjectEvent::TaskOpened {
+            task: Task {
+                id: TaskId::from_u128(id),
+                title: title.into(),
+                ask: "Do it.".into(),
+                part: None,
+                raised_by: Party::Builder,
+                attachments: vec![],
+                parent: None,
+                serves: None,
+            },
+            opening: Opening::Delegated(Assignment {
+                delegator: Party::Builder,
+                assignee: CHIEF,
+                effort: Effort::Medium,
+            }),
+        });
+    }
+    log.finish(TaskId::from_u128(50));
+    let map = Roadmap::read(&log.state, &Folding::default());
+    assert_eq!(
+        titles(&map.rows),
+        [(0, "Old in progress", Status::InProgress)]
+    );
+    assert_eq!(map.finished, 1);
+}

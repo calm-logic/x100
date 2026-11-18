@@ -9,7 +9,10 @@ use x100_core::id::{ActionId, ProjectId};
 pub const USAGE: &str = "\
 usage: x100 [--socket PATH] [--daemon PATH] [--connect-timeout SECS] [COMMAND]
 
-With no command, x100 opens the full screen.
+With no command, x100 opens the full screen. Its Tasks tab is the roadmap: Enter opens the
+selected task's thread, c comments on it, Space or Left and Right fold a branch, f shows or
+folds away finished work, n raises a task under it, S stops or starts it again. In Files, Enter
+opens a file's comments and c comments. Esc leaves a thread.
 
 commands:
   projects                         list projects: id, name, agents, live or idle

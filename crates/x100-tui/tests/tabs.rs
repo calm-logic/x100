@@ -171,13 +171,28 @@ fn specs_tasks_files_budget_and_preview_show_the_held_state() {
 
     let text = o.tab(Tab::Tasks);
     assert_eq!(p.tasks().count(), 8);
+    // Finished work is folded away until f shows it in place.
+    let finished: Vec<_> = p
+        .tasks()
+        .filter(|t| p.rollup(t.task.id).unwrap().phase == x100_core::task::Phase::Done)
+        .collect();
+    assert!(!finished.is_empty(), "the script finishes some work");
+    for t in &finished {
+        assert!(
+            !text.contains(&t.task.title),
+            "{} is folded away in\n{text}",
+            t.task.title
+        );
+    }
+    o.screen.press(KeyCode::Char('f'));
+    let text = o.screen.text();
     for t in p.tasks() {
         let line = text
             .lines()
             .find(|l| l.contains(&t.task.title))
             .unwrap_or_else(|| panic!("no row for {} on\n{text}", t.task.title));
         assert!(
-            line.contains(x100_tui::views::tasks::status(&t.state)),
+            line.contains(x100_client::roadmap::Status::of(&p, t).label()),
             "{line}"
         );
     }
@@ -190,11 +205,13 @@ fn specs_tasks_files_budget_and_preview_show_the_held_state() {
     let text = o.wait("the raised task is listed", |s| {
         s.contains("Check the favicon")
     });
-    let line = text
-        .lines()
-        .find(|l| l.contains("Check the favicon"))
+    let lines: Vec<_> = text.lines().collect();
+    let at = lines
+        .iter()
+        .position(|l| l.contains("Check the favicon"))
         .unwrap();
-    assert!(line.contains("New idea") && line.contains("You"), "{line}");
+    assert!(lines[at].contains("New idea"), "{}", lines[at]);
+    assert!(lines[at + 1].contains("by You"), "{}", lines[at + 1]);
 
     let text = o.tab(Tab::Files);
     for f in p.files() {

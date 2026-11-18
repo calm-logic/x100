@@ -1,0 +1,658 @@
+//! The Tasks tab as a living roadmap, against a real daemon on the fake harness, without a display:
+//! a scripted project leaves a task in each status the run can hold, and the tab shows those in
+//! progress and planned and none finished until the finished ones are opened; a branch collapses
+//! and opens; a task opens to its thread, and a comment left there reaches its owner, whose answer
+//! joins the thread. A file opens to its comments too. A thousand tasks and a thread of five
+//! hundred entries open with only what is in view laid out.
+
+mod common;
+
+use std::time::{Duration, Instant};
+
+use common::*;
+use gpui::{Entity, VisualTestContext, WindowHandle};
+use x100_app::files::FilesView;
+use x100_app::shell::Shell;
+use x100_app::tabs::{MainPanel, Tab};
+use x100_app::tasks::TasksView;
+use x100_app::thread::ThreadView;
+use x100_client::Client;
+use x100_client::roadmap::{Folding, Roadmap, Row, Status, What, Who};
+use x100_core::comment::{Said, Target};
+use x100_core::control::StopTarget;
+use x100_core::fold::ProjectState;
+use x100_core::id::{ProjectId, TaskId};
+use x100_core::party::Party;
+use x100_core::task::{Phase, TaskState};
+use x100_proto::CreateProject;
+
+const SCRIPT: &str = include_str!("../screenshots/roadmap.toml");
+
+struct Open {
+    run: Run,
+    client: Client,
+    project: ProjectId,
+    window: WindowHandle<Shell>,
+    vcx: VisualTestContext,
+}
+
+fn task(s: &ProjectState, title: &str) -> TaskId {
+    s.tasks()
+        .find(|t| t.task.title == title)
+        .unwrap_or_else(|| panic!("no task {title}"))
+        .task
+        .id
+}
+
+/// The scripted Fernleaf shop, settled, with Deploy stopped by the builder, and the window open.
+fn shop() -> Open {
+    let mut run = Run::scripted(SCRIPT);
+    let client = run.client();
+    run.long_waits(&client);
+    let project = run.rt.block_on(async {
+        let project = client
+            .request(CreateProject {
+                dir: None,
+                settings: None,
+            })
+            .await
+            .expect("the project is created")
+            .project;
+        client
+            .wait_for(WAIT, |s| s.projects.get(&project)?.project().map(|_| ()))
+            .await
+            .expect("the client holds it");
+        client
+            .send_chat(project, "Launch the Fernleaf shop", vec![], None)
+            .await
+            .expect("the first message is sent");
+        client
+            .wait_for(WAIT, |s| {
+                let p = s.projects.get(&project)?;
+                let copy = p.tasks().find(|t| t.task.title == "Launch copy")?;
+                let deploy = p.tasks().find(|t| t.task.title == "Deploy")?;
+                p.tasks()
+                    .find(|t| t.task.title == "Add a newsletter link")?;
+                (matches!(copy.state, TaskState::Done(..))
+                    && p.agent(deploy.state.assignment()?.assignee)?
+                        .waits
+                        .values()
+                        .next()
+                        .is_some())
+                .then_some(())
+            })
+            .await
+            .expect("the shop's stories reach where the script leaves them");
+        project
+    });
+    run.settle(&client, project);
+    let deploy = task(&client.project(project).unwrap(), "Deploy");
+    run.rt
+        .block_on(client.request(x100_proto::StopWork {
+            project,
+            target: StopTarget::Task(deploy),
+        }))
+        .expect("Deploy is stopped");
+    run.settle(&client, project);
+    let (window, mut vcx) = run.open(client.clone());
+    pump_until(&mut vcx, "the main panel opens", |vcx| {
+        bounds(vcx, "tab-Team").is_some()
+    });
+    Open {
+        run,
+        client,
+        project,
+        window,
+        vcx,
+    }
+}
+
+impl Open {
+    fn state(&self) -> ProjectState {
+        self.client.project(self.project).expect("the project")
+    }
+
+    fn open<V: 'static>(&mut self, tab: Tab) -> Entity<V> {
+        click(&mut self.vcx, leak(format!("tab-{}", tab.name())));
+        let main: Entity<MainPanel> = self.vcx.read(|cx| {
+            self.window
+                .read(cx)
+                .unwrap()
+                .project(self.project)
+                .unwrap()
+                .main
+                .clone()
+        });
+        self.vcx
+            .read(|cx| main.read(cx).tab_view::<V>(tab))
+            .expect("the tab's view")
+    }
+
+    fn click(&mut self, selector: String) {
+        click(&mut self.vcx, leak(selector));
+    }
+}
+
+fn leak(s: String) -> &'static str {
+    Box::leak(s.into_boxed_str())
+}
+
+fn rows(vcx: &VisualTestContext, tasks: &Entity<TasksView>) -> Vec<Row> {
+    vcx.read(|cx| {
+        tasks
+            .read(cx)
+            .rows()
+            .iter()
+            .filter_map(|r| r.read(cx).shown().cloned())
+            .collect()
+    })
+}
+
+fn titles(rows: &[Row]) -> Vec<(usize, String, Status)> {
+    rows.iter()
+        .map(|r| (r.depth, r.title.clone(), r.status))
+        .collect()
+}
+
+fn number(rows: &[Row], title: &str) -> usize {
+    rows.iter()
+        .find(|r| r.title == title)
+        .unwrap_or_else(|| panic!("no row {title} in {:?}", titles(rows)))
+        .number
+}
+
+fn owned(rows: &[(usize, &str, Status)]) -> Vec<(usize, String, Status)> {
+    rows.iter()
+        .map(|(d, t, s)| (*d, (*t).to_owned(), *s))
+        .collect()
+}
+
+/// What the tab shows while finished work is folded away: every task that is not finished, and a
+/// finished one with a follow-up open under it.
+const FOLDED: [(usize, &str, Status); 7] = [
+    (0, "Launch the Fernleaf shop", Status::InProgress),
+    (1, "Landing page", Status::Done),
+    (2, "Add a newsletter link", Status::NewIdea),
+    (1, "Waitlist form", Status::InReview { failed: true }),
+    (1, "Deploy", Status::Stopped),
+    (0, "Checkout", Status::NewIdea),
+    (0, "Reviews", Status::NewIdea),
+];
+
+#[test]
+fn the_tab_shows_work_in_progress_and_planned_and_finished_work_only_once_opened() {
+    let mut o = shop();
+    let tasks = o.open::<TasksView>(Tab::Tasks);
+    o.vcx.run_until_parked();
+    pump_until(&mut o.vcx, "the roadmap is drawn", |vcx| {
+        titles(&rows(vcx, &tasks)) == owned(&FOLDED)
+    });
+    let shown = rows(&o.vcx, &tasks);
+    assert_eq!(
+        shown,
+        Roadmap::read(&o.state(), &Folding::default()).rows,
+        "the rows are the client's roadmap"
+    );
+    assert!(
+        shown.iter().all(|r| r.branch != Phase::Done),
+        "nothing finished is in sight: {:?}",
+        titles(&shown)
+    );
+    assert_eq!(
+        o.vcx
+            .read(|cx| tasks.read(cx).finished_words().map(str::to_owned)),
+        Some("2 finished, folded away".to_owned()),
+        "the landing page's own step, and the copy accepted as failed"
+    );
+    let epic = &shown[0];
+    assert_eq!(
+        epic.needs_words().as_deref(),
+        Some("Needs you"),
+        "the chief's question"
+    );
+    assert_eq!(epic.needs_you_below, 1, "the stopped Deploy");
+
+    o.click("finished".into());
+    pump_until(&mut o.vcx, "the finished work shows in place", |vcx| {
+        titles(&rows(vcx, &tasks))
+            == owned(&[
+                (0, "Launch the Fernleaf shop", Status::InProgress),
+                (1, "Landing page", Status::Done),
+                (2, "Build the landing page", Status::Done),
+                (2, "Add a newsletter link", Status::NewIdea),
+                (1, "Waitlist form", Status::InReview { failed: true }),
+                (1, "Launch copy", Status::Failed),
+                (1, "Deploy", Status::Stopped),
+                (0, "Checkout", Status::NewIdea),
+                (0, "Reviews", Status::NewIdea),
+            ])
+    });
+    o.click("finished".into());
+    pump_until(&mut o.vcx, "and folds away again", |vcx| {
+        titles(&rows(vcx, &tasks)) == owned(&FOLDED)
+    });
+}
+
+#[test]
+fn a_branch_collapses_with_its_roll_up_and_what_needs_the_builder_and_opens_again() {
+    let mut o = shop();
+    let tasks = o.open::<TasksView>(Tab::Tasks);
+    pump_until(&mut o.vcx, "the roadmap is drawn", |vcx| {
+        titles(&rows(vcx, &tasks)) == owned(&FOLDED)
+    });
+    let open = rows(&o.vcx, &tasks);
+    let landing = number(&open, "Landing page");
+    o.click(format!("task-fold-{landing}"));
+    pump_until(&mut o.vcx, "the story is collapsed", |vcx| {
+        !rows(vcx, &tasks)
+            .iter()
+            .any(|r| r.title == "Add a newsletter link")
+    });
+    let epic = number(&open, "Launch the Fernleaf shop");
+    o.click(format!("task-fold-{epic}"));
+    pump_until(&mut o.vcx, "the epic is collapsed", |vcx| {
+        titles(&rows(vcx, &tasks))
+            == owned(&[
+                (0, "Launch the Fernleaf shop", Status::InProgress),
+                (0, "Checkout", Status::NewIdea),
+                (0, "Reviews", Status::NewIdea),
+            ])
+    });
+    let closed = rows(&o.vcx, &tasks);
+    assert!(closed[0].collapsed);
+    assert_eq!(
+        closed[0].below, open[0].below,
+        "a collapsed branch keeps its roll-up"
+    );
+    assert_eq!(
+        closed[0].below.map(|b| b.words()).as_deref(),
+        Some("2 of 6 done, 1 failed")
+    );
+    assert_eq!(
+        closed[0].needs_you_below, 1,
+        "the stopped Deploy is under it"
+    );
+
+    o.click(format!("task-fold-{epic}"));
+    pump_until(
+        &mut o.vcx,
+        "the epic opens with the story still collapsed",
+        |vcx| {
+            let now = rows(vcx, &tasks);
+            now.iter().any(|r| r.title == "Deploy")
+                && !now.iter().any(|r| r.title == "Add a newsletter link")
+        },
+    );
+    o.click(format!("task-fold-{landing}"));
+    pump_until(&mut o.vcx, "and the story opens", |vcx| {
+        titles(&rows(vcx, &tasks)) == owned(&FOLDED)
+    });
+}
+
+#[test]
+fn a_task_opens_to_its_thread_and_a_comment_left_there_reaches_its_owner() {
+    let mut o = shop();
+    let tasks = o.open::<TasksView>(Tab::Tasks);
+    pump_until(&mut o.vcx, "the roadmap is drawn", |vcx| {
+        titles(&rows(vcx, &tasks)) == owned(&FOLDED)
+    });
+    let landing = number(&rows(&o.vcx, &tasks), "Landing page");
+    o.click(format!("task-row-{landing}"));
+    let thread: Entity<ThreadView> = {
+        pump_until(&mut o.vcx, "the thread opens", |vcx| {
+            vcx.read(|cx| tasks.read(cx).thread().is_some())
+        });
+        o.vcx.read(|cx| tasks.read(cx).thread().cloned()).unwrap()
+    };
+    let said = |vcx: &VisualTestContext| -> Vec<(String, String)> {
+        vcx.read(|cx| {
+            thread
+                .read(cx)
+                .shown()
+                .map(|t| {
+                    t.entries
+                        .iter()
+                        .map(|e| {
+                            let what = match &e.what {
+                                What::Asked { body, .. } => format!("asked: {body}"),
+                                What::Comment { body, .. } => format!("said: {body}"),
+                                What::Report { summary, .. } => format!("reported: {summary}"),
+                                What::Recording { name, .. } => format!("recorded: {name}"),
+                            };
+                            (e.who.name().to_owned(), what)
+                        })
+                        .collect()
+                })
+                .unwrap_or_default()
+        })
+    };
+    assert_eq!(
+        said(&o.vcx),
+        [
+            (
+                "Chief".to_owned(),
+                "asked: The shop's front page, with the plants of the month.".to_owned()
+            ),
+            (
+                "Site".to_owned(),
+                "reported: The landing page is up.".to_owned()
+            ),
+        ]
+    );
+    let shown = o.vcx.read(|cx| thread.read(cx).shown().cloned()).unwrap();
+    assert!(shown.finished);
+    assert!(
+        shown.about.starts_with("Story \u{b7} T-"),
+        "{}",
+        shown.about
+    );
+    assert!(
+        shown
+            .reaches_words()
+            .starts_with("This work is finished. A comment reaches Site"),
+        "{}",
+        shown.reaches_words()
+    );
+    assert!(
+        rows(&o.vcx, &tasks)
+            .iter()
+            .any(|r| r.title == "Landing page"),
+        "the tree stays beside the thread"
+    );
+
+    o.click("thread-input".into());
+    o.vcx.simulate_input("Make the hero bigger, please.");
+    o.click("thread-send".into());
+    let story = task(&o.state(), "Landing page");
+    let site = o
+        .state()
+        .agents()
+        .find(|a| a.role == "Site")
+        .map(|a| a.id)
+        .unwrap();
+    let (client, project) = (o.client.clone(), o.project);
+    let answer = pump_for(
+        &mut o.vcx,
+        &client,
+        ("Site answers in the thread", WAIT),
+        move |s| {
+            let p = s.projects.get(&project)?;
+            let thread = p.thread(Target::Task(story))?;
+            let asked = thread
+                .iter()
+                .filter_map(|e| e.comment())
+                .find(|c| c.by == Party::Builder && c.body == "Make the hero bigger, please.")?;
+            thread
+                .iter()
+                .filter_map(|e| e.comment())
+                .find(|c| c.in_reply_to == Some(asked.id))
+                .map(|c| (c.by, c.body.clone()))
+        },
+    );
+    assert_eq!(
+        answer,
+        (
+            Party::Agent(site),
+            "The story is finished, so a bigger hero is new work: the chief will hand it out."
+                .to_owned()
+        ),
+        "the comment reached Site, the story's owner, and its answer joined the thread"
+    );
+    pump_until(
+        &mut o.vcx,
+        "the thread shows the comment and the answer",
+        |vcx| said(vcx).len() == 4,
+    );
+    let shown = o.vcx.read(|cx| thread.read(cx).shown().cloned()).unwrap();
+    assert_eq!(shown.entries[2].who, Who::Builder);
+    assert!(
+        matches!(&shown.entries[3].who, Who::Agent { id, .. } if *id == site),
+        "{:?}",
+        shown.entries[3]
+    );
+    assert!(
+        o.vcx
+            .read(|cx| thread.read(cx).input().read(cx).text().is_empty()),
+        "the box is empty once the daemon has the comment"
+    );
+    assert!(
+        o.state()
+            .thread(Target::Task(story))
+            .unwrap()
+            .iter()
+            .any(|e| matches!(&e.said, Said::Comment(c) if c.by == Party::Builder)),
+        "the comment is in the log"
+    );
+}
+
+#[test]
+fn a_file_opens_to_its_comments_and_one_left_there_reaches_its_owner() {
+    let mut o = shop();
+    let (client, project) = (o.client.clone(), o.project);
+    let file = o
+        .run
+        .rt
+        .block_on(client.upload_file(project, "palette.md", "text/markdown", b"Greens\n".to_vec()))
+        .expect("the file is held");
+    let files = o.open::<FilesView>(Tab::Files);
+    o.click("file-comments-palette.md".into());
+    pump_until(&mut o.vcx, "the file's thread opens", |vcx| {
+        vcx.read(|cx| {
+            files
+                .read(cx)
+                .thread()
+                .is_some_and(|t| t.read(cx).on() == Target::File(file.id))
+        })
+    });
+    let thread = o.vcx.read(|cx| files.read(cx).thread().cloned()).unwrap();
+    let reaches = o
+        .vcx
+        .read(|cx| thread.read(cx).shown().map(|t| t.reaches_words()))
+        .unwrap();
+    assert_eq!(
+        reaches, "A comment reaches Chief, which answers here.",
+        "a file the builder added, attached to no task, is the chief's"
+    );
+    o.click("thread-input".into());
+    o.vcx.simulate_input("Use these greens.");
+    o.click("thread-send".into());
+    pump_until(
+        &mut o.vcx,
+        "the comment shows in the file's thread",
+        |vcx| {
+            vcx.read(|cx| {
+            thread.read(cx).shown().is_some_and(|t| {
+                t.entries.iter().any(|e| {
+                    e.who == Who::Builder
+                        && matches!(&e.what, What::Comment { body, .. } if body == "Use these greens.")
+                })
+            })
+        })
+        },
+    );
+    let chief = o.state().project().unwrap().ceo;
+    let delivered = o.run.rt.block_on(async {
+        client
+            .read_events_after(project, None, 10_000)
+            .await
+            .expect("the log")
+    });
+    assert!(
+        delivered.iter().any(|e| matches!(
+            &e.event,
+            x100_core::event::ProjectEvent::Agent {
+                agent,
+                event: x100_core::agent::AgentEvent::Delivered {
+                    what: x100_core::inbox::InboxItem::Comment { .. },
+                    ..
+                },
+            } if *agent == chief
+        )),
+        "the comment was delivered to the chief"
+    );
+    assert_eq!(
+        o.vcx.read(|cx| {
+            files
+                .read(cx)
+                .shown()
+                .iter()
+                .find(|f| f.id == file.id)
+                .map(|f| f.comments)
+        }),
+        Some(1),
+        "its card counts the comment"
+    );
+}
+
+/// A thousand tasks five levels deep and a thread of five hundred comments, made while the project
+/// is paused so no agent takes a turn. The tab and the thread each lay out only what is in view.
+#[test]
+fn a_thousand_tasks_and_a_thread_of_five_hundred_lay_out_only_what_is_in_view() {
+    const TASKS: usize = 1_000;
+    const COMMENTS: usize = 500;
+    let mut o = shop();
+    let (client, project) = (o.client.clone(), o.project);
+    let top = task(&o.state(), "Checkout");
+    let made = Instant::now();
+    o.run.rt.block_on(async {
+        client
+            .request(x100_proto::PauseProject { project })
+            .await
+            .expect("paused");
+        // Five levels: each new task goes under the one made `TASKS / 5` before it, or the top.
+        let mut ids: Vec<TaskId> = Vec::new();
+        for i in 0..TASKS {
+            let parent = if i % 5 == 0 { top } else { ids[i - 1] };
+            ids.push(
+                client
+                    .raise_task(project, format!("Task {i}"), "Do it.", parent)
+                    .await
+                    .expect("raised"),
+            );
+        }
+        let mut batch = tokio::task::JoinSet::new();
+        for i in 0..COMMENTS {
+            let client = client.clone();
+            batch.spawn(async move {
+                client
+                    .comment(project, Target::Task(top), format!("Comment {i}"), None)
+                    .await
+            });
+        }
+        while let Some(done) = batch.join_next().await {
+            done.expect("the task ran").expect("the comment is taken");
+        }
+        client
+            .wait_for(WAIT, |s| {
+                let p = s.projects.get(&project)?;
+                (p.tasks().count() >= TASKS + 9 && p.thread(Target::Task(top))?.len() >= COMMENTS)
+                    .then_some(())
+            })
+            .await
+            .expect("the client holds them");
+    });
+    eprintln!(
+        "made {TASKS} tasks and {COMMENTS} comments in {:?}",
+        made.elapsed()
+    );
+
+    let state = o.state();
+    let read = Instant::now();
+    let map = Roadmap::read(&state, &Folding::default());
+    let roadmap_took = read.elapsed();
+    assert!(map.rows.len() > TASKS, "{} rows", map.rows.len());
+    assert_eq!(map.rows.iter().map(|r| r.depth).max(), Some(5));
+
+    // The window takes in the events it was sent while the test made them, before it is timed.
+    let caught_up = Instant::now();
+    pump(&mut o.vcx);
+    eprintln!(
+        "the window took in the new events in {:?}",
+        caught_up.elapsed()
+    );
+    let opened = Instant::now();
+    let tasks = o.open::<TasksView>(Tab::Tasks);
+    pump_until(&mut o.vcx, "the tab lists every row", |vcx| {
+        vcx.read(|cx| tasks.read(cx).rows().len()) == map.rows.len()
+    });
+    let tab_took = opened.elapsed();
+    let laid = o.vcx.read(|cx| tasks.read(cx).laid_out());
+    assert!(laid > 0 && laid < 40, "{laid} rows were laid out");
+    let refreshed = Instant::now();
+    o.vcx
+        .update(|_, cx| tasks.update(cx, |t, cx| t.toggle_finished(cx)));
+    eprintln!(
+        "one refresh of {} rows took {:?}",
+        map.rows.len(),
+        refreshed.elapsed()
+    );
+
+    let number = map.rows.iter().find(|r| r.id == top).unwrap().number;
+    let opened = Instant::now();
+    o.click(format!("task-row-{number}"));
+    pump_until(&mut o.vcx, "the thread opens", |vcx| {
+        vcx.read(|cx| {
+            tasks.read(cx).thread().is_some_and(|t| {
+                t.read(cx)
+                    .shown()
+                    .is_some_and(|s| s.entries.len() > COMMENTS)
+            })
+        })
+    });
+    o.vcx.run_until_parked();
+    let thread_took = opened.elapsed();
+    let thread = o.vcx.read(|cx| tasks.read(cx).thread().cloned()).unwrap();
+    let laid = o.vcx.read(|cx| thread.read(cx).laid_out());
+    assert!(laid > 0 && laid < 60, "{laid} entries were laid out");
+    eprintln!(
+        "roadmap of {} rows worked out in {roadmap_took:?}; the tab drawn in {tab_took:?}; a \
+         thread of {} entries opened in {thread_took:?}",
+        map.rows.len(),
+        COMMENTS + 1,
+    );
+    // A debug build on a loaded machine: generous, to catch a tree laid out whole.
+    assert!(roadmap_took < Duration::from_secs(2), "{roadmap_took:?}");
+}
+
+/// A recording's card in Files draws its first frame, decoded alone, under the GIF, so it shows
+/// while GPUI decodes every frame (`first_frame.rs` measures the two). GPUI's test executor
+/// finishes that decoding before it parks, so the order itself is not observable here. One of the
+/// README's recordings stands in for one the browser made.
+#[test]
+fn a_recordings_card_draws_its_first_frame() {
+    let mut o = shop();
+    let bytes = std::fs::read(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../docs/media/tabs.gif"
+    ))
+    .expect("the recording");
+    let file = o
+        .run
+        .rt
+        .block_on(
+            o.client
+                .upload_file(o.project, "tabs.gif", "image/gif", bytes),
+        )
+        .expect("the file is held");
+    o.open::<FilesView>(Tab::Files);
+    let first = leak(format!("first-frame-{}", file.id));
+    pump_until(&mut o.vcx, "the first frame is drawn", |vcx| {
+        bounds(vcx, first).is_some()
+    });
+    let session = o
+        .vcx
+        .read(|cx| o.window.read(cx).unwrap().session().clone());
+    let still = o
+        .vcx
+        .read(|cx| session.read(cx).still(file.id))
+        .expect("the first frame");
+    assert_eq!(still.frame_count(), 1);
+    let size = still.size(0);
+    assert_eq!((size.width.0, size.height.0), (960, 617));
+    let card = bounds(&mut o.vcx, leak(format!("recording-{}", file.id))).expect("the card");
+    let drawn = bounds(&mut o.vcx, first).unwrap();
+    assert!(
+        card.contains(&drawn.center()),
+        "the first frame is drawn in the card"
+    );
+}

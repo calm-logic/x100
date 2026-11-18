@@ -5,7 +5,7 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use gpui::{Context, EventEmitter, Image, ImageFormat, Task};
+use gpui::{Context, EventEmitter, Image, ImageFormat, RenderImage, Task};
 use tokio::sync::broadcast::error::RecvError;
 use x100_client::waiting::{self, Across, Item, Watch};
 use x100_client::{Change, Client};
@@ -60,7 +60,11 @@ pub fn desktop() -> Notifier {
 
 enum Preview {
     Loading,
-    Ready(Arc<Image>),
+    Ready {
+        image: Arc<Image>,
+        /// A GIF's first frame, decoded alone, to show while GPUI decodes every frame.
+        still: Option<Arc<RenderImage>>,
+    },
     Failed,
 }
 
@@ -286,22 +290,36 @@ impl Session {
     ) -> Option<Arc<Image>> {
         let format = image_format(media_type)?;
         match self.previews.get(&file) {
-            Some(Preview::Ready(image)) => return Some(image.clone()),
+            Some(Preview::Ready { image, .. }) => return Some(image.clone()),
             Some(Preview::Loading | Preview::Failed) => return None,
             None => {}
         }
         self.previews.insert(file, Preview::Loading);
         let client = self.client.clone();
         cx.spawn(async move |this, cx| {
-            let read = client.read_file(project, file).await;
-            let _ = this.update(cx, |s, cx| {
-                let preview = match read {
-                    Ok((_, bytes)) => Preview::Ready(Arc::new(Image::from_bytes(format, bytes))),
-                    Err(e) => {
-                        log::warn!("could not read {file} for a preview: {e}");
-                        Preview::Failed
+            let preview = match client.read_file(project, file).await {
+                Ok((_, bytes)) => {
+                    let (still, bytes) = cx
+                        .background_executor()
+                        .spawn(async move {
+                            let still = (format == ImageFormat::Gif)
+                                .then(|| first_frame(&bytes))
+                                .flatten()
+                                .map(Arc::new);
+                            (still, bytes)
+                        })
+                        .await;
+                    Preview::Ready {
+                        image: Arc::new(Image::from_bytes(format, bytes)),
+                        still,
                     }
-                };
+                }
+                Err(e) => {
+                    log::warn!("could not read {file} for a preview: {e}");
+                    Preview::Failed
+                }
+            };
+            let _ = this.update(cx, |s, cx| {
                 s.previews.insert(file, preview);
                 cx.emit(SessionEvent::Preview);
             });
@@ -310,13 +328,39 @@ impl Session {
         None
     }
 
+    /// A recording's first frame, once its file has been read: drawn under the GIF, so the card
+    /// shows the recording at once while GPUI decodes every frame. `None` for anything else.
+    pub fn still(&self, file: FileId) -> Option<Arc<RenderImage>> {
+        match self.previews.get(&file) {
+            Some(Preview::Ready { still, .. }) => still.clone(),
+            _ => None,
+        }
+    }
+
     /// Keeps the bytes of a file just uploaded, so its preview needs no second read.
     pub fn keep_image(&mut self, file: FileId, media_type: &str, bytes: &[u8]) {
         if let Some(format) = image_format(media_type) {
+            let still = (format == ImageFormat::Gif)
+                .then(|| first_frame(bytes))
+                .flatten()
+                .map(Arc::new);
             let image = Arc::new(Image::from_bytes(format, bytes.to_vec()));
-            self.previews.insert(file, Preview::Ready(image));
+            self.previews.insert(file, Preview::Ready { image, still });
         }
     }
+}
+
+/// The first frame of a GIF, decoded alone: one frame, where GPUI's own decoding of the file
+/// takes every frame before it shows any. `None` for bytes that are not a GIF.
+pub fn first_frame(bytes: &[u8]) -> Option<RenderImage> {
+    use image::AnimationDecoder;
+    let decoder = image::codecs::gif::GifDecoder::new(std::io::Cursor::new(bytes)).ok()?;
+    let mut pixels = decoder.into_frames().next()?.ok()?.into_buffer();
+    // GPUI draws BGRA.
+    for p in pixels.pixels_mut() {
+        p.0.swap(0, 2);
+    }
+    Some(RenderImage::new([image::Frame::new(pixels)]))
 }
 
 pub fn image_format(media_type: &str) -> Option<ImageFormat> {

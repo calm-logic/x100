@@ -207,9 +207,22 @@ Each item is tagged:
   at any level, or on a file, reaches the agent that owns it and wakes it; the agent acts on it and answers in
   the same thread. The owner calls these steering comments.
 - **v1** Status rolls up the tree: a branch is in progress while anything in it is, planned while nothing is
-  and something is a new idea, and done once all of it is. How the Tasks tab draws this as a living roadmap
-  is R6b's; until then it lists every task, as before.
-- **v1** Statuses, in order: New idea, In progress, In review, Promoting, Done.
+  and something is a new idea, and done once all of it is. A task whose failed report was accepted is
+  finished but not done: the roll-up counts it as failed ("2 of 6 done, 1 failed").
+- **v1** Statuses, in order: New idea, In progress, In review, Promoting, Done. The tab also says Stopped for
+  work in progress that a stop of the builder's holds, "Failed, in review" for a report that the work could
+  not be done, and Failed once such a report is accepted.
+- **v1** The Tasks tab is a living roadmap. **Decided (owner, 2026-11-17).** In the owner's words: "old /
+  fully completed tasks are out of sight while currently-working and next-planning status tasks are visible,
+  collapsable, and drillable (to see the thread/leave comments)". The tab draws the tree and opens on what is
+  in progress and what is planned. A task whose whole branch is finished is folded away behind one control
+  that says how many there are ("2 finished, folded away"); opening it shows them in place in the tree, and
+  a finished task with a follow-up open under it stays in sight with it. Any branch collapses and opens, and
+  a collapsed one keeps its roll-up and says when something under it needs the builder. A click on a task
+  opens its thread beside the tree: what it asks, then its comments, recordings and reports in the order
+  they happened, and a box to leave a comment, which reaches the task's owner. The terminal interface shows
+  the same with keys. How each status shows, and the rest of the how, is in `ARCHITECTURE.md`, "The
+  roadmap", and is **proposed**.
 - **v1** Agents raise tasks. A QA worker can raise a bug with a screenshot, under the story or epic it belongs
   to, and whoever holds that task hears of it. The builder asks the chief, which organises the work into
   tasks; the desktop app has no button to raise one (the owner's decision of 2026-11-14). The terminal
@@ -229,14 +242,17 @@ Each item is tagged:
 - **v1** Every file the project holds outside the code: what the builder attached, reference images agents made
   or found, bug screenshots, generated assets. Each shows a preview, its kind, who added it and its size.
 - **v1** Evidence comes first. **Decided (owner, 2026-11-14).** Each recording plays in its card as a looping
-  GIF, tagged "Evidence" with the title of the task it shows and what was done on the page.
+  GIF, tagged "Evidence" with the title of the task it shows and what was done on the page. Its first frame
+  shows at once, while the rest is still being decoded (**decided**, owner, 2026-11-17, as part of R6b).
 - **later** Evidence is deleted after a number of days the builder picks (the page's mock offers 7, 30 or 90).
   Until then it is kept like any file and removed by hand.
 - **v1** The builder can remove a file to save space. Removal is logged, and a removed recording leaves its
   task's thread.
 - **v1** The builder comments on a file, and the comment reaches the agent that added it, or for one the
   builder added, the owner of the task it is attached to. A recording's comments show in its file's thread;
-  the recording itself is in its task's thread.
+  the recording itself is in its task's thread. Each card says how many comments its file has, and opens its
+  thread beside the cards, where the builder reads them and leaves one; a recording in a task's thread opens
+  its file's thread the same way.
 
 ### Budget
 

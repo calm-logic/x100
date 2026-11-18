@@ -1,0 +1,532 @@
+//! The Tasks tab as a living roadmap, as both interfaces draw it: the task tree, opened on what is
+//! being worked on now and what is planned next, with finished work folded away behind one
+//! control that says how much there is, and any branch collapsed or opened by the builder. Each
+//! task, and each file, opens to its thread: the ask, the comments and the evidence in the order
+//! they happened.
+//!
+//! What is shown is worked out from the folded state and the builder's [`Folding`] alone, so the
+//! desktop app and the terminal interface show the same rows and say the same words.
+
+use std::collections::{BTreeSet, HashMap};
+
+use x100_core::comment::{Said, Target};
+use x100_core::control::StopTarget;
+use x100_core::evidence::Step;
+use x100_core::fold::{ProjectState, Rollup, Stuck, TaskRecord, Waiting, WaitingKind};
+use x100_core::id::{AgentId, FileId, TaskId};
+use x100_core::party::Party;
+use x100_core::task::{Level, Outcome, Phase, TaskState};
+
+use crate::words;
+
+/// A task's own status, as its row shows it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Status {
+    NewIdea,
+    InProgress,
+    /// In progress, and a stop of the builder's covers it.
+    Stopped,
+    /// Reported and waiting for its delegator's review; `failed` when the report says it could
+    /// not be done.
+    InReview {
+        failed: bool,
+    },
+    Promoting,
+    Done,
+    /// Closed with a failed report its delegator accepted: finished, and nothing it asked for done.
+    Failed,
+}
+
+impl Status {
+    pub fn of(p: &ProjectState, t: &TaskRecord) -> Status {
+        let failed = |r: &x100_core::task::Report| matches!(r.outcome, Outcome::Failed(_));
+        match &t.state {
+            TaskState::NewIdea => Status::NewIdea,
+            TaskState::InProgress(_) if p.stop_covering(t.task.id).is_some() => Status::Stopped,
+            TaskState::InProgress(_) => Status::InProgress,
+            TaskState::InReview(_, r) => Status::InReview { failed: failed(r) },
+            TaskState::Promoting(..) => Status::Promoting,
+            TaskState::Done(_, r) if failed(r) => Status::Failed,
+            TaskState::Done(..) => Status::Done,
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Status::NewIdea => "New idea",
+            Status::InProgress => "In progress",
+            Status::Stopped => "Stopped",
+            Status::InReview { failed: false } => "In review",
+            Status::InReview { failed: true } => "Failed, in review",
+            Status::Promoting => "Promoting",
+            Status::Done => "Done",
+            Status::Failed => "Failed",
+        }
+    }
+}
+
+/// How the tasks under a task stand.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Below {
+    pub tasks: usize,
+    pub finished: usize,
+    pub failed: usize,
+    pub recordings: usize,
+}
+
+impl Below {
+    /// "1 of 5 done, 1 failed · 3 recordings". A task that failed is closed but not done.
+    pub fn words(&self) -> String {
+        let mut out = format!(
+            "{} of {} done",
+            self.finished.saturating_sub(self.failed),
+            self.tasks
+        );
+        if self.failed > 0 {
+            out.push_str(&format!(", {} failed", self.failed));
+        }
+        match self.recordings {
+            0 => {}
+            1 => out.push_str(" \u{b7} 1 recording"),
+            n => out.push_str(&format!(" \u{b7} {n} recordings")),
+        }
+        out
+    }
+}
+
+/// One row of the roadmap.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Row {
+    pub id: TaskId,
+    /// Its place in the order the tasks were opened, from 1, which never changes.
+    pub number: usize,
+    /// How deep it is: 0 at the top of the tree.
+    pub depth: usize,
+    pub level: Level,
+    pub title: String,
+    pub status: Status,
+    /// How its branch stands, itself included: live, planned, or finished.
+    pub branch: Phase,
+    /// An agent is at work on it.
+    pub live: bool,
+    /// The builder can stop it, or start it again: it is in progress and either no stop covers
+    /// it or one of its own does.
+    pub stoppable: bool,
+    /// The signals about it, oldest first, in words: "sent back", "accepted first time".
+    pub signals: Vec<String>,
+    pub part: String,
+    pub raised_by: String,
+    /// The tasks under it, `None` when it has none.
+    pub below: Option<Below>,
+    /// The builder collapsed it: nothing under it is shown.
+    pub collapsed: bool,
+    /// What waits for the builder on this task, and on the tasks under it.
+    pub needs_you: usize,
+    pub needs_you_below: usize,
+    /// Comments in its thread.
+    pub comments: usize,
+}
+
+impl Row {
+    /// The task's number as the builder sees it: `T-007`.
+    pub fn code(&self) -> String {
+        format!("T-{:03}", self.number)
+    }
+
+    /// What its line says of what waits for the builder: on it, or hidden under it when it is
+    /// collapsed.
+    pub fn needs_words(&self) -> Option<String> {
+        match (self.needs_you, self.collapsed, self.needs_you_below) {
+            (0, true, n) if n > 0 => Some(format!("{n} below need you")),
+            (0, _, _) => None,
+            _ => Some("Needs you".into()),
+        }
+    }
+}
+
+/// What the builder chose to see: the finished work, and the branches it collapsed. Held by the
+/// interface, per project, for as long as it runs; the log holds none of it.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Folding {
+    pub finished: bool,
+    pub collapsed: BTreeSet<TaskId>,
+}
+
+impl Folding {
+    /// Collapses an open branch, or opens a collapsed one.
+    pub fn toggle(&mut self, task: TaskId) {
+        if !self.collapsed.remove(&task) {
+            self.collapsed.insert(task);
+        }
+    }
+}
+
+/// The roadmap as drawn: the rows in tree order, and how much finished work there is.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Roadmap {
+    pub rows: Vec<Row>,
+    /// Tasks whose whole branch is finished, shown or not.
+    pub finished: usize,
+    /// They are shown, in place in the tree.
+    pub showing_finished: bool,
+}
+
+impl Roadmap {
+    /// A task whose branch is finished is left out unless `folding` shows finished work, so a
+    /// finished task with a follow-up open under it stays in sight with it. A collapsed branch
+    /// keeps its row and leaves out what is under it.
+    pub fn read(p: &ProjectState, folding: &Folding) -> Roadmap {
+        let mut order: Vec<_> = p.tasks().collect();
+        order.sort_by_key(|t| t.seq);
+        let numbers: HashMap<TaskId, usize> = order
+            .iter()
+            .enumerate()
+            .map(|(i, t)| (t.task.id, i + 1))
+            .collect();
+        let mut needs: HashMap<TaskId, usize> = HashMap::new();
+        for w in p.waiting() {
+            if let Some(t) = waits_on(p, &w) {
+                *needs.entry(t).or_default() += 1;
+            }
+        }
+        let mut walk = Walk {
+            p,
+            folding,
+            numbers,
+            needs,
+            out: Roadmap {
+                showing_finished: folding.finished,
+                ..Roadmap::default()
+            },
+        };
+        for root in p.roots() {
+            walk.visit(root, 0, true);
+        }
+        walk.out
+    }
+
+    /// The words on the control that shows or hides finished work: `None` when there is none.
+    pub fn finished_words(&self) -> Option<String> {
+        match self.finished {
+            0 => None,
+            n if self.showing_finished => Some(format!("{n} finished, shown in place")),
+            n => Some(format!("{n} finished, folded away")),
+        }
+    }
+}
+
+struct Walk<'a> {
+    p: &'a ProjectState,
+    folding: &'a Folding,
+    numbers: HashMap<TaskId, usize>,
+    needs: HashMap<TaskId, usize>,
+    out: Roadmap,
+}
+
+impl Walk<'_> {
+    /// Adds `t` and what is under it, drawn where `drawn`, and returns what waits for the
+    /// builder in its branch.
+    fn visit(&mut self, t: &TaskRecord, depth: usize, drawn: bool) -> usize {
+        let p = self.p;
+        let id = t.task.id;
+        let Some(rollup) = p.rollup(id) else {
+            return 0;
+        };
+        if rollup.phase == Phase::Done {
+            self.out.finished += 1;
+        }
+        let shown = drawn && (rollup.phase != Phase::Done || self.folding.finished);
+        let collapsed = self.folding.collapsed.contains(&id);
+        let at = shown.then(|| {
+            self.out.rows.push(self.row(t, depth, &rollup, collapsed));
+            self.out.rows.len() - 1
+        });
+        let mut below = 0;
+        for child in p.subtasks(id) {
+            below += self.visit(child, depth + 1, shown && !collapsed);
+        }
+        let own = self.needs.get(&id).copied().unwrap_or(0);
+        if let Some(at) = at {
+            self.out.rows[at].needs_you_below = below;
+        }
+        own + below
+    }
+
+    fn row(&self, t: &TaskRecord, depth: usize, rollup: &Rollup, collapsed: bool) -> Row {
+        let p = self.p;
+        let id = t.task.id;
+        Row {
+            id,
+            number: self.numbers.get(&id).copied().unwrap_or(0),
+            depth,
+            level: Level::at(depth),
+            title: t.task.title.clone(),
+            status: Status::of(p, t),
+            branch: rollup.phase,
+            live: p.task_is_live(id),
+            stoppable: matches!(t.state, TaskState::InProgress(_))
+                && (p.stop_covering(id).is_none() || p.stops().contains_key(&StopTarget::Task(id))),
+            signals: p
+                .signals()
+                .iter()
+                .filter(|s| s.task == Some(id))
+                .map(|s| s.kind.words().to_owned())
+                .collect(),
+            part: t.task.part.clone().unwrap_or_else(|| "-".into()),
+            raised_by: party(p, t.task.raised_by),
+            below: (rollup.below > 0).then_some(Below {
+                tasks: rollup.below,
+                finished: rollup.finished_below,
+                failed: rollup.failed_below,
+                recordings: rollup.evidence_below,
+            }),
+            collapsed: collapsed && rollup.below > 0,
+            needs_you: self.needs.get(&id).copied().unwrap_or(0),
+            needs_you_below: 0,
+            comments: t.thread.iter().filter(|e| e.comment().is_some()).count(),
+        }
+    }
+}
+
+/// The task a waiting item is about, where it is about one: a held merge's task, a task the
+/// daemon gave up or the builder stopped, or the task the agent it concerns is on. A budget, a
+/// pause and a blocked harness are about no one task.
+pub fn waits_on(p: &ProjectState, w: &Waiting) -> Option<TaskId> {
+    let on = |a: AgentId| p.current_task(a).map(|t| t.task.id);
+    match &w.kind {
+        WaitingKind::Merge { task, .. } => Some(*task),
+        WaitingKind::Stuck {
+            why: Stuck::GaveUp { task, .. },
+            ..
+        } => Some(*task),
+        WaitingKind::Stopped {
+            target: StopTarget::Task(t),
+        } => Some(*t),
+        WaitingKind::Held { agent, .. }
+        | WaitingKind::Stuck { agent, .. }
+        | WaitingKind::Stopped {
+            target: StopTarget::Agent(agent),
+        } => on(*agent),
+        WaitingKind::Question { .. } => on(p.project()?.ceo),
+        WaitingKind::Budget { .. } | WaitingKind::Paused | WaitingKind::Harness { .. } => None,
+    }
+}
+
+/// Who said or did something in a thread.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Who {
+    Builder,
+    Agent { id: AgentId, role: String },
+}
+
+impl Who {
+    pub fn name(&self) -> &str {
+        match self {
+            Who::Builder => "You",
+            Who::Agent { role, .. } => role,
+        }
+    }
+}
+
+/// What one entry of a thread is.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum What {
+    /// The task as it was opened: what it asks.
+    Asked { title: String, body: String },
+    Comment {
+        body: String,
+        /// The first line of the comment it answers.
+        answers: Option<String>,
+    },
+    /// A recording of the work, with the comments on its file.
+    Recording {
+        file: FileId,
+        name: String,
+        media_type: String,
+        how: String,
+        comments: usize,
+    },
+    Report {
+        failed: bool,
+        summary: String,
+        recordings: usize,
+    },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Entry {
+    /// When it happened, in words.
+    pub at: String,
+    pub who: Who,
+    pub what: What,
+}
+
+/// A task's or a file's thread, as the panel or page that opens it shows it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Thread {
+    pub on: Target,
+    pub title: String,
+    /// What it is and how it stands: "Story · T-004 · In progress · serves the BRD, Waitlist".
+    pub about: String,
+    /// Who a comment left here reaches.
+    pub reaches: String,
+    /// The task is finished: a comment reopens nothing.
+    pub finished: bool,
+    /// Oldest first. A task's opens with its ask.
+    pub entries: Vec<Entry>,
+}
+
+impl Thread {
+    /// `None` when the project holds no such task or file.
+    pub fn read(p: &ProjectState, on: Target) -> Option<Thread> {
+        let said = p.thread(on)?;
+        let reaches = p
+            .comment_route(on)
+            .map_or_else(|| "the chief".to_owned(), |a| role(p, a));
+        let mut entries = Vec::with_capacity(said.len() + 1);
+        let (title, about, finished) = match on {
+            Target::Task(id) => {
+                let t = p.task(id)?;
+                entries.push(Entry {
+                    at: words::moment(t.opened),
+                    who: who(p, t.task.raised_by),
+                    what: What::Asked {
+                        title: t.task.title.clone(),
+                        body: t.task.ask.clone(),
+                    },
+                });
+                let number = {
+                    let mut order: Vec<_> = p.tasks().map(|t| (t.seq, t.task.id)).collect();
+                    order.sort();
+                    order.iter().position(|(_, x)| *x == id).unwrap_or(0) + 1
+                };
+                let level = p.level(id).unwrap_or(Level::Task);
+                let mut about = format!(
+                    "{} \u{b7} T-{number:03} \u{b7} {}",
+                    level.label(),
+                    Status::of(p, t).label()
+                );
+                if let Some(s) = &t.task.serves {
+                    about.push_str(&format!(
+                        " \u{b7} serves the {}{}",
+                        words::spec_abbreviation(s.spec),
+                        s.section
+                            .as_ref()
+                            .map(|h| format!(", {h}"))
+                            .unwrap_or_default()
+                    ));
+                }
+                let finished = matches!(t.state, TaskState::Done(..));
+                (t.task.title.clone(), about, finished)
+            }
+            Target::File(id) => {
+                let f = p.file(id)?;
+                let about = format!(
+                    "{} \u{b7} added by {} \u{b7} {}",
+                    words::kind(&f.file.media_type),
+                    party(p, f.file.added_by),
+                    words::size(f.file.size)
+                );
+                (f.file.name.clone(), about, false)
+            }
+        };
+        for e in said {
+            let (who_, what) = match &e.said {
+                Said::Comment(c) => (
+                    who(p, c.by),
+                    What::Comment {
+                        body: c.body.clone(),
+                        answers: c.in_reply_to.and_then(|r| {
+                            said.iter()
+                                .filter_map(|e| e.comment())
+                                .find(|k| k.id == r)
+                                .map(|k| crate::wording::snippet(&k.body))
+                        }),
+                    },
+                ),
+                Said::Evidence { file, by } => {
+                    let Some(f) = p.file(*file) else { continue };
+                    (
+                        who(p, *by),
+                        What::Recording {
+                            file: *file,
+                            name: f.file.name.clone(),
+                            media_type: f.file.media_type.clone(),
+                            how: f.file.evidence.as_ref().map(recorded).unwrap_or_default(),
+                            comments: f.thread.iter().filter(|e| e.comment().is_some()).count(),
+                        },
+                    )
+                }
+                Said::Report { by, report } => (
+                    who(p, Party::Agent(*by)),
+                    What::Report {
+                        failed: matches!(report.outcome, Outcome::Failed(_)),
+                        summary: report.summary.clone(),
+                        recordings: match &report.shown {
+                            x100_core::evidence::Shown::Recorded(r) => r.len(),
+                            _ => 0,
+                        },
+                    },
+                ),
+            };
+            entries.push(Entry {
+                at: words::moment(e.at),
+                who: who_,
+                what,
+            });
+        }
+        Some(Thread {
+            on,
+            title,
+            about,
+            reaches,
+            finished,
+            entries,
+        })
+    }
+
+    /// What the comment box says of where a comment goes.
+    pub fn reaches_words(&self) -> String {
+        if self.finished {
+            format!(
+                "This work is finished. A comment reaches {}, which answers here; a change it \
+                 asks for is raised as new work under it.",
+                self.reaches
+            )
+        } else {
+            format!("A comment reaches {}, which answers here.", self.reaches)
+        }
+    }
+}
+
+/// Where a recording was played from and what was done on it, in words.
+pub fn recorded(e: &x100_core::evidence::Evidence) -> String {
+    let steps: Vec<String> = e.steps.iter().map(Step::describe).collect();
+    if steps.is_empty() {
+        format!("Opened {}", e.of)
+    } else {
+        format!("Opened {}, then {}", e.of, steps.join(", "))
+    }
+}
+
+fn role(p: &ProjectState, a: AgentId) -> String {
+    p.agent(a)
+        .map_or_else(|| "an agent".into(), |a| a.role.clone())
+}
+
+fn party(p: &ProjectState, by: Party) -> String {
+    match by {
+        Party::Builder => "You".into(),
+        Party::Agent(a) => role(p, a),
+    }
+}
+
+fn who(p: &ProjectState, by: Party) -> Who {
+    match by {
+        Party::Builder => Who::Builder,
+        Party::Agent(id) => Who::Agent {
+            id,
+            role: role(p, id),
+        },
+    }
+}

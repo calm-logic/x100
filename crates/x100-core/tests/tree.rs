@@ -262,7 +262,7 @@ fn status_rolls_up_from_the_most_live_task_in_a_branch() {
     log.finish(STORY);
     let epic = log.state.rollup(EPIC).unwrap();
     assert_eq!(
-        (epic.phase, epic.below, epic.done_below),
+        (epic.phase, epic.below, epic.finished_below),
         (Phase::Active, 2, 1),
         "the epic is in progress itself"
     );
@@ -284,7 +284,7 @@ fn status_rolls_up_from_the_most_live_task_in_a_branch() {
     );
     log.finish(IDEA);
     let epic = log.state.rollup(EPIC).unwrap();
-    assert_eq!((epic.phase, epic.done_below), (Phase::Done, 2));
+    assert_eq!((epic.phase, epic.finished_below), (Phase::Done, 2));
 }
 
 #[test]
@@ -306,7 +306,7 @@ fn a_failed_report_sent_back_stays_in_the_thread_and_the_branch_counts_the_task_
         }),
     );
     let story = log.state.rollup(STORY).unwrap();
-    assert_eq!((story.phase, story.done_below), (Phase::Active, 0));
+    assert_eq!((story.phase, story.finished_below), (Phase::Active, 0));
     log.finish(STEP);
     let reports: Vec<_> = log
         .state
@@ -324,7 +324,54 @@ fn a_failed_report_sent_back_stays_in_the_thread_and_the_branch_counts_the_task_
         "a report sent back stays said"
     );
     let story = log.state.rollup(STORY).unwrap();
-    assert_eq!((story.phase, story.done_below), (Phase::Active, 1));
+    assert_eq!((story.phase, story.finished_below), (Phase::Active, 1));
+}
+
+/// A failed report its delegator accepts closes the task: its branch can finish, and the roll-up
+/// counts it as failed, not as work done.
+#[test]
+fn a_failed_report_accepted_finishes_the_task_and_the_branch_counts_it_as_failed() {
+    let mut log = branch();
+    log.task(
+        STEP,
+        TaskEvent::Reported(Report {
+            outcome: Outcome::Failed(TaskFailure::Assignee {
+                reason: "The provider dropped the API.".into(),
+            }),
+            summary: "Cannot be done.".into(),
+            shown: Shown::Nothing,
+        }),
+    );
+    let story = log.state.rollup(STORY).unwrap();
+    assert_eq!(
+        (story.phase, story.finished_below, story.failed_below),
+        (Phase::Active, 0, 0),
+        "a failed report waiting for review is not finished"
+    );
+    log.task(STEP, TaskEvent::Reviewed(Verdict::Accept));
+    log.task(
+        STEP,
+        TaskEvent::Merged {
+            commit: CommitId("c".into()),
+        },
+    );
+    let story = log.state.rollup(STORY).unwrap();
+    assert_eq!(
+        (story.below, story.finished_below, story.failed_below),
+        (1, 1, 1)
+    );
+    log.finish(STORY);
+    let epic = log.state.rollup(EPIC).unwrap();
+    assert_eq!(
+        (
+            epic.phase,
+            epic.below,
+            epic.finished_below,
+            epic.failed_below
+        ),
+        (Phase::Active, 2, 2, 1),
+        "the story is finished and done; the step under it failed"
+    );
 }
 
 /// R2's signals meet the tree: a signal stays on the task that earned it and its assignee, never
