@@ -296,7 +296,8 @@ pub(crate) fn ended(state: &ProjectState, clock: &dyn Clock, e: Ending) -> Event
 /// taken up as work, with the count of turns in a row that left them so. Only messages the turn
 /// was given are judged, so a message from before, in a log an earlier build wrote, is never
 /// brought up again; one that arrived during the turn waits for the turn it is given to. A chief
-/// that holds a task has taken the message into that work, whose report answers it.
+/// that holds a task, a reflection aside, has taken the message into that work, whose report
+/// answers it.
 fn unanswered(
     state: &ProjectState,
     agent: AgentId,
@@ -304,7 +305,13 @@ fn unanswered(
 ) -> Option<(Vec<MessageId>, u32)> {
     let project = state.project()?;
     let a = state.agent(agent)?;
-    if project.ceo != agent || !a.open_tasks.is_empty() {
+    // A reflection is the chief's own, about the team: holding one takes up nothing the builder
+    // asked for.
+    let holds_work = a
+        .open_tasks
+        .iter()
+        .any(|t| state.reflection_of(*t).is_none());
+    if project.ceo != agent || holds_work {
         return None;
     }
     let mut before = 0;

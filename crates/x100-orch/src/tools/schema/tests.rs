@@ -426,6 +426,7 @@ fn samples(tool: Tool) -> Vec<ToolCall> {
                     ],
                     runs_per_arm: 3,
                 },
+                signals: Vec::new(),
             }),
             ToolCall::ProposeChange(Proposal::Trial {
                 change: TrialChange::NewSkill {
@@ -436,6 +437,7 @@ fn samples(tool: Tool) -> Vec<ToolCall> {
                     items: vec![],
                     runs_per_arm: 1,
                 },
+                signals: Vec::new(),
             }),
             ToolCall::ProposeChange(Proposal::Trial {
                 change: TrialChange::CompactMemory {
@@ -446,12 +448,14 @@ fn samples(tool: Tool) -> Vec<ToolCall> {
                     items: vec![],
                     runs_per_arm: 1,
                 },
+                signals: Vec::new(),
             }),
             ToolCall::ProposeChange(Proposal::Correction {
                 agent: agent(2),
                 note: NoteName("stack".into()),
                 body: "Vite, not webpack.".into(),
                 sources: vec![Seq(12), Seq(40)],
+                signals: Vec::new(),
             }),
             ToolCall::ProposeChange(Proposal::Team {
                 changes: vec![
@@ -469,6 +473,7 @@ fn samples(tool: Tool) -> Vec<ToolCall> {
                 ],
                 telemetry: "Tech is idle.".into(),
                 team_toml: "[team]".into(),
+                signals: Vec::new(),
             }),
         ],
     }

@@ -218,3 +218,45 @@ fn a_task_whose_section_a_revision_dropped_says_so_in_its_place() {
         "Serves: BRD: Waitlist (a section the spec's latest revision no longer has)\n"
     );
 }
+
+/// The builder's comment on a lead's story is a signal, and the reflection that follows is given
+/// it in the chief's start pack, citing the comment's event and words.
+#[test]
+fn a_reflection_is_given_the_builders_steering_comment() {
+    let (f, mut s) = scenario();
+    let daily =
+        x100_core::project::SettingChange::ReflectEvery(x100_core::signal::ReflectEvery::Daily);
+    push(
+        &mut s,
+        &f,
+        Actor::Builder,
+        ProjectEvent::SettingChanged(daily),
+    );
+    push(
+        &mut s,
+        &f,
+        Actor::Builder,
+        ProjectEvent::Commented(Comment {
+            id: CommentId::from_u128(955),
+            on: Target::Task(f.site),
+            by: Party::Builder,
+            body: "The hero image is too tall.".into(),
+            in_reply_to: None,
+        }),
+    );
+    let said = s.seq().unwrap();
+    let clock = x100_core::time::FakeClock::new(f.log.last().unwrap().at);
+    let events = crate::reflect::started(&s, &clock, &Vec::new(), |_| {
+        Some(x100_core::signal::Trigger::Schedule)
+    });
+    assert!(!events.is_empty(), "a reflection starts");
+    for (by, event) in events {
+        push(&mut s, &f, by, event);
+    }
+    let pack = pack_of(&s, f.ceo);
+    assert!(
+        pack.contains(&format!("#{} a steering comment from the builder", said.0)),
+        "{pack}"
+    );
+    assert!(pack.contains("The hero image is too tall."), "{pack}");
+}

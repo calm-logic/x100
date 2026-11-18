@@ -87,6 +87,7 @@ impl Run {
             budget: Money::from_dollars(50),
             lab_share: Percent::new(10).unwrap(),
             trial_before_commit: false,
+            reflection: Default::default(),
             allowed: [HarnessModel {
                 harness,
                 model: ModelName("fake-sub".into()),
@@ -494,6 +495,7 @@ async fn twenty_agents_run_a_scripted_project_to_the_end_within_the_caps() {
         budget: Money::from_dollars(50),
         lab_share: Percent::new(10).unwrap(),
         trial_before_commit: false,
+        reflection: Default::default(),
         allowed: [HarnessModel {
             harness,
             model: ModelName("fake-twenty".into()),
@@ -734,6 +736,7 @@ async fn a_reset_that_fell_due_while_the_daemon_was_stopped_fires_when_it_starts
         budget: Money::from_dollars(50),
         lab_share: Percent::new(10).unwrap(),
         trial_before_commit: false,
+        reflection: Default::default(),
         allowed: [HarnessModel {
             harness,
             model: ModelName("fake-sub".into()),

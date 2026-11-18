@@ -621,7 +621,7 @@ measures.
 
 Rough order, each with its own plan when it comes up:
 
-1. Scheduled reflection, as a repeating job, and the chief applying team changes itself.
+1. The chief applying team changes itself (R3 on the roadmap). Scheduled reflection is built by R2.
 2. Remote machines as runners for drivers, handoff between machines, and the Machines list.
 3. A second device on the same project, and the mobile app.
 4. The database storage engine, with several writers.

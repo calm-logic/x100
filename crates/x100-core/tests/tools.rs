@@ -185,6 +185,7 @@ fn every_tool_call_round_trips_inside_an_action() {
                 items: vec![],
                 runs_per_arm: 3,
             },
+            signals: Vec::new(),
         }),
         ToolCall::ProposeChange(Proposal::Team {
             changes: vec![
@@ -200,6 +201,7 @@ fn every_tool_call_round_trips_inside_an_action() {
             ],
             telemetry: "Lead 1 idle for 3 tasks.".into(),
             team_toml: "[leads]".into(),
+            signals: Vec::new(),
         }),
         ToolCall::SetUpProject {
             name: "Fernleaf".into(),

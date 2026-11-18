@@ -44,6 +44,7 @@ capacity       capacity      a_nearly_spent_window_queues_new_workers_until_its_
 limit          capacity      a_limit_through_the_daemon_spends_the_login_until_the_time_in_the_zone_it_names
 objective      objective     a_daemon_killed_while_a_round_is_scored_scores_it_once_when_it_starts_again
 unanswered     unanswered    a_message_the_chief_leaves_unanswered_brings_a_reminder_then_a_notice_in_the_chat
+signals        signals       a_flat_climb_with_a_work_sent_back_reflects_on_its_stall_by_itself
 "
 
 mkdir -p "$root/target/tmp"

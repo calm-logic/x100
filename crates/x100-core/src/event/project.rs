@@ -20,6 +20,7 @@ use crate::objective::{Objective, Round, RoundEvent, RoundNo};
 use crate::party::Party;
 use crate::process::{Exposed, Process, ProcessEnd, ProcessName};
 use crate::project::{Identity, SettingChange, Settings};
+use crate::signal::Reflection;
 use crate::spec::SpecRevision;
 use crate::task::{Opening, Task, TaskEvent};
 use crate::trial::{Trial, TrialEvent};
@@ -191,4 +192,8 @@ pub enum ProjectEvent {
         round: RoundNo,
         event: RoundEvent,
     },
+
+    /// The task just opened for the chief is a reflection, started for this reason. It covers
+    /// the signals made since the last reflection started.
+    ReflectionStarted(Reflection),
 }

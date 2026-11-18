@@ -264,9 +264,9 @@ methods! {
     /// a deploy that fails is `rejected` with why.
     DeployProject, "projects.deploy", DeployProject => ProjectDeployed, [NotFound, WrongState, Rejected];
 
-    /// Reflect now: delegates a reflection task to the chief over the work since the last one.
-    /// `wrong_state` before the project is set up, and while the chief holds another task of the
-    /// builder's.
+    /// Reflect now: delegates a reflection task to the chief over the signals since the last one.
+    /// It runs beside the chief's other work. `wrong_state` before the project is set up, and
+    /// while another reflection is still open.
     Reflect, "projects.reflect", Reflect => Reflecting, [NotFound, WrongState, Unavailable];
 
     /// Sends a message to the chief, with files already uploaded attached. The builder talks to no

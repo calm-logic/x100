@@ -45,6 +45,8 @@ struct Signature {
     committed: Vec<(SkillRef, u32, String)>,
     /// A trial's runs are scored one by one, each a change the view must ask again for.
     trials: Vec<(TrialId, TrialState, usize)>,
+    /// How many signals are about the agent's work, which the state alone shows.
+    signals: usize,
 }
 
 impl Signature {
@@ -70,6 +72,11 @@ impl Signature {
                 .into_iter()
                 .map(|t| (t.trial.id, t.state, t.runs.len()))
                 .collect(),
+            signals: p
+                .signals()
+                .iter()
+                .filter(|s| s.agent == Some(agent))
+                .count(),
         })
     }
 }
@@ -85,22 +92,30 @@ fn shown_trials(p: &ProjectState, agent: AgentId) -> Vec<&TrialRecord> {
     }
 }
 
-/// The three parts of the view, each folded until opened.
+/// The parts of the view, each folded until opened.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Section {
     Memories,
     Skills,
     Trials,
+    /// What went well and badly in the agent's work, newest first, which reflection reads.
+    Signals,
 }
 
 impl Section {
-    pub const ALL: [Section; 3] = [Section::Memories, Section::Skills, Section::Trials];
+    pub const ALL: [Section; 4] = [
+        Section::Memories,
+        Section::Skills,
+        Section::Trials,
+        Section::Signals,
+    ];
 
     fn title(self) -> &'static str {
         match self {
             Section::Memories => "Memories",
             Section::Skills => "Skills",
             Section::Trials => "Trials",
+            Section::Signals => "Signals",
         }
     }
 }
@@ -123,7 +138,7 @@ pub struct Reflection {
     trials: Fetch<Trials>,
     /// Which sections are open, by `Section as usize`. A builder's choice for this agent: data
     /// refreshes leave it alone, and opening another agent makes a new view with all folded.
-    open: [bool; 3],
+    open: [bool; 4],
     _subscription: Subscription,
 }
 
@@ -154,7 +169,7 @@ impl Reflection {
             memories: Fetch::Loading,
             skills: Fetch::Loading,
             trials: Fetch::Loading,
-            open: [false; 3],
+            open: [false; 4],
             _subscription: subscription,
         };
         view.refresh(cx);
@@ -162,8 +177,8 @@ impl Reflection {
     }
 
     /// What each call answered: `None` while it is loading, `Some(None)` when it gave its lists
-    /// and `Some(Some(outcome))` when it did not.
-    pub fn notes(&self) -> [Option<Option<&Outcome>>; 3] {
+    /// and `Some(Some(outcome))` when it did not. Signals come from the state, never a call.
+    pub fn notes(&self) -> [Option<Option<&Outcome>>; 4] {
         fn of<T>(f: &Fetch<T>) -> Option<Option<&Outcome>> {
             match f {
                 Fetch::Loading => None,
@@ -171,7 +186,12 @@ impl Reflection {
                 Fetch::Said(o) => Some(Some(o)),
             }
         }
-        [of(&self.memories), of(&self.skills), of(&self.trials)]
+        [
+            of(&self.memories),
+            of(&self.skills),
+            of(&self.trials),
+            Some(None),
+        ]
     }
 
     pub fn is_open(&self, section: Section) -> bool {
@@ -186,9 +206,14 @@ impl Reflection {
     }
 
     /// Each section's count and whether it is open.
-    pub fn sections(&self, cx: &gpui::App) -> [SectionShown; 3] {
+    pub fn sections(&self, cx: &gpui::App) -> [SectionShown; 4] {
         let listed = self.listed(cx);
-        let counts = [listed.notes.len(), listed.skills.len(), listed.trials.len()];
+        let counts = [
+            listed.notes.len(),
+            listed.skills.len(),
+            listed.trials.len(),
+            listed.signals.len(),
+        ];
         Section::ALL.map(|section| SectionShown {
             section,
             count: counts[section as usize],
@@ -372,12 +397,53 @@ impl TrialCard {
     }
 }
 
-/// What the view lists: the agent's notes, the skills it can load, and the trials about it.
+/// What the view lists: the agent's notes, the skills it can load, the trials about it and the
+/// signals about its work.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct Listed {
     pub notes: Vec<Card>,
     pub skills: Vec<Card>,
     pub trials: Vec<TrialCard>,
+    pub signals: Vec<SignalCard>,
+}
+
+/// One signal as the view shows it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SignalCard {
+    /// What it is, as "sent back".
+    pub kind: String,
+    pub good: bool,
+    /// How strong, the event it came from and the task it is about.
+    pub subtitle: String,
+    /// What it says: the note it was sent back with, the reason, the builder's words.
+    pub words: String,
+}
+
+impl SignalCard {
+    fn of(p: &ProjectState, s: &x100_core::signal::Signal) -> SignalCard {
+        let strength = match s.strength {
+            x100_core::signal::Strength::Weak => "weak",
+            x100_core::signal::Strength::Medium => "medium",
+            x100_core::signal::Strength::Strong => "strong",
+        };
+        let mut subtitle = format!("{strength} \u{b7} event {}", s.seq.0);
+        if let Some(t) = s.task.and_then(|t| p.task(t)) {
+            subtitle.push_str(&format!(" \u{b7} {}", t.task.title));
+        }
+        if let Some(r) = s.round {
+            subtitle.push_str(&format!(" \u{b7} round {r}"));
+        }
+        let mut kind = s.kind.words().to_owned();
+        if let Some(first) = kind.get_mut(..1) {
+            first.make_ascii_uppercase();
+        }
+        SignalCard {
+            kind,
+            good: s.kind.good(),
+            subtitle,
+            words: s.words.clone(),
+        }
+    }
 }
 
 /// A skill's text without its front matter, which the card's subtitle says the useful part of.
@@ -395,7 +461,7 @@ impl Reflection {
     /// until then.
     pub fn listed(&self, cx: &gpui::App) -> Listed {
         let agent = self.agent;
-        let (names, loaded, about) = self
+        let (names, loaded, about, signals) = self
             .session
             .read(cx)
             .project(self.project, |p, _| {
@@ -407,6 +473,12 @@ impl Reflection {
                     shown_trials(p, agent)
                         .into_iter()
                         .cloned()
+                        .collect::<Vec<_>>(),
+                    p.signals()
+                        .iter()
+                        .rev()
+                        .filter(|s| s.agent == Some(agent))
+                        .map(|s| SignalCard::of(p, s))
                         .collect::<Vec<_>>(),
                 )
             })
@@ -487,6 +559,7 @@ impl Reflection {
             notes,
             skills,
             trials,
+            signals,
         }
     }
 }
@@ -533,12 +606,43 @@ impl Render for Reflection {
             })
             .collect();
 
-        let notes = [self.memories.note(), self.skills.note(), self.trials.note()];
-        let counts = [memory_cards.len(), skill_cards.len(), trial_cards.len()];
+        let signal_cards: Vec<_> = listed
+            .signals
+            .iter()
+            .enumerate()
+            .map(|(i, s)| {
+                let colour = if s.good { theme::live() } else { theme::ask() };
+                let body = div()
+                    .debug_selector(move || format!("signal-{i}"))
+                    .flex()
+                    .flex_col()
+                    .gap(px(2.))
+                    .child(div().text_color(colour).child(s.kind.clone()))
+                    .when(!s.words.is_empty(), |d| d.child(s.words.clone()));
+                card(
+                    s.subtitle.clone(),
+                    String::new(),
+                    Some(AnyBody(body.into_any_element())),
+                )
+            })
+            .collect();
+        let notes = [
+            self.memories.note(),
+            self.skills.note(),
+            self.trials.note(),
+            None,
+        ];
+        let counts = [
+            memory_cards.len(),
+            skill_cards.len(),
+            trial_cards.len(),
+            signal_cards.len(),
+        ];
         let empties = [
             "No memory notes yet.",
             "No skills yet.",
             "No trials about this agent.",
+            "Nothing signalled about its work yet.",
         ];
         let mut cards = [
             memory_cards
@@ -550,6 +654,10 @@ impl Render for Reflection {
                 .map(IntoElement::into_any_element)
                 .collect::<Vec<_>>(),
             trial_cards
+                .into_iter()
+                .map(IntoElement::into_any_element)
+                .collect::<Vec<_>>(),
+            signal_cards
                 .into_iter()
                 .map(IntoElement::into_any_element)
                 .collect::<Vec<_>>(),
@@ -581,5 +689,53 @@ impl Render for Reflection {
             .flex_col()
             .gap(px(2.))
             .children(sections)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use x100_core::comment::{Comment, Target};
+    use x100_core::event::{Envelope, ProjectEvent, Seq};
+    use x100_core::id::CommentId;
+    use x100_core::party::{Actor, Party};
+    use x100_core::signal::SignalKind;
+
+    use super::*;
+
+    /// The builder's comment on an agent's work is a card of its own kind, with the comment's
+    /// words under it.
+    #[test]
+    fn a_steering_comment_is_a_card_in_its_own_words() {
+        let f = x100_core::testing::fernleaf();
+        let mut p = ProjectState::fold(&f.log).expect("the scenario folds");
+        let seq = Seq(p.seq().unwrap().0 + 1);
+        p.apply(&Envelope {
+            seq,
+            at: f.log.last().unwrap().at,
+            by: Actor::Builder,
+            event: ProjectEvent::Commented(Comment {
+                id: CommentId::from_u128(955),
+                on: Target::Task(f.site),
+                by: Party::Builder,
+                body: "The hero image is too tall.".into(),
+                in_reply_to: None,
+            }),
+        })
+        .expect("the comment folds");
+        let signal = p
+            .signals()
+            .iter()
+            .find(|s| s.kind == SignalKind::SteeringComment)
+            .expect("the comment is a signal");
+        let card = SignalCard::of(&p, signal);
+        assert_eq!(card.kind, "A steering comment from the builder");
+        assert!(!card.good);
+        assert_eq!(card.words, "The hero image is too tall.");
+        assert!(
+            card.subtitle
+                .starts_with(&format!("weak \u{b7} event {}", seq.0)),
+            "{}",
+            card.subtitle
+        );
     }
 }

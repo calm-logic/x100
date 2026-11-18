@@ -65,6 +65,7 @@ pub fn bare(level: AskMeAbout) -> (ProjectState, AgentId) {
                 budget: Money::from_dollars(50),
                 lab_share: Percent::new(10).expect("a percentage"),
                 trial_before_commit: false,
+                reflection: Default::default(),
                 allowed: [opus(), sonnet(), gpt()].into(),
             },
         },

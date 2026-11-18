@@ -115,9 +115,22 @@ pub(super) fn proposal() -> Value {
         ],
         "A change to the team.",
     );
+    let signals = || {
+        array(
+            json!({ "type": "integer", "minimum": 1 }),
+            "The event numbers of the signals that prompted this, as your reflection task lists \
+             them. Empty only when it lists none.",
+        )
+    };
     one_of(
         vec![
-            variant("trial", object(&[("change", change), ("eval", eval)], &[])),
+            variant(
+                "trial",
+                object(
+                    &[("change", change), ("eval", eval), ("signals", signals())],
+                    &[],
+                ),
+            ),
             variant(
                 "correction",
                 object(
@@ -132,6 +145,7 @@ pub(super) fn proposal() -> Value {
                                 "The events in the log that show the note was wrong.",
                             ),
                         ),
+                        ("signals", signals()),
                     ],
                     &[],
                 ),
@@ -143,6 +157,7 @@ pub(super) fn proposal() -> Value {
                         ("changes", array(team_change, "The changes.")),
                         ("telemetry", text("What prompted them.")),
                         ("team_toml", text("The team as it would be.")),
+                        ("signals", signals()),
                     ],
                     &[],
                 ),

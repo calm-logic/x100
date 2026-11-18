@@ -140,6 +140,7 @@ pub enum AgentMode {
     Memories,
     Skills,
     Trials,
+    Signals,
 }
 
 pub struct AgentUi {

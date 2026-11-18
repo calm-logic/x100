@@ -98,3 +98,136 @@ fn a_removed_file_is_named_from_the_events_that_added_it() {
     };
     assert_eq!(text(&unknown, &names), "Removed a file to save space");
 }
+
+/// An automatic reflection reads in the Log with what started it, how many signals it covered,
+/// and at its end what it proposed, each with the signals it cites.
+#[test]
+fn a_reflection_reads_with_its_trigger_and_what_it_changed() {
+    use x100_core::event::{Envelope, Seq};
+    use x100_core::party::Party;
+    use x100_core::signal::{Reflection, SignalKind, Trigger};
+    use x100_core::task::{Assignment, Opening as O, Report, Task};
+    use x100_core::tool::{Proposal, ToolCall};
+    let f = fernleaf();
+    let mut log = f.log.clone();
+    let mut state = ProjectState::fold(&log).expect("the scenario folds");
+    let sent_back = state
+        .signals()
+        .iter()
+        .find(|s| s.kind == SignalKind::SentBack)
+        .expect("Fernleaf sends work back")
+        .seq;
+    let at = log.last().unwrap().at;
+    let task = TaskId::from_u128(900);
+    let action = ActionId::from_u128(900);
+    let driver = state.agent(f.ceo).unwrap().drivers.last().copied().unwrap();
+    let report = Report {
+        outcome: Outcome::Completed,
+        summary: "Corrected Tech's note.".into(),
+        shown: Default::default(),
+    };
+    let events = vec![
+        (
+            Actor::Daemon,
+            ProjectEvent::TaskOpened {
+                task: Task {
+                    id: task,
+                    title: "Reflect on round 3".into(),
+                    ask: "Reflect.".into(),
+                    part: None,
+                    raised_by: Party::Builder,
+                    attachments: vec![],
+                    parent: None,
+                    serves: None,
+                },
+                opening: O::Delegated(Assignment {
+                    delegator: Party::Builder,
+                    assignee: f.ceo,
+                    effort: x100_core::effort::Effort::Medium,
+                }),
+            },
+        ),
+        (
+            Actor::Daemon,
+            ProjectEvent::ReflectionStarted(Reflection {
+                task,
+                trigger: Trigger::Stalled {
+                    round: x100_core::objective::RoundNo(3),
+                },
+            }),
+        ),
+        (
+            Actor::Agent(f.ceo),
+            ProjectEvent::ActionProposed(x100_core::action::Action {
+                id: action,
+                agent: f.ceo,
+                request: x100_core::action::Request::Tool {
+                    driver,
+                    call: ToolCall::ProposeChange(Proposal::Correction {
+                        agent: f.tech,
+                        note: x100_core::memory::NoteName("deploys".into()),
+                        body: "b".into(),
+                        sources: vec![Seq(3)],
+                        signals: vec![sent_back],
+                    }),
+                },
+            }),
+        ),
+        (
+            Actor::Agent(f.ceo),
+            ProjectEvent::Task {
+                task,
+                event: TaskEvent::Reported(report),
+            },
+        ),
+        (
+            Actor::Daemon,
+            ProjectEvent::Task {
+                task,
+                event: TaskEvent::Closed,
+            },
+        ),
+    ];
+    let first = log.len();
+    for (by, event) in events {
+        let e = Envelope {
+            seq: Seq(log.len() as u64 + 1),
+            at,
+            by,
+            event,
+        };
+        state.apply(&e).expect("it folds");
+        log.push(e);
+    }
+    let daemon = DaemonState::fold(&daemon_log(x100_core::testing::START)).expect("folds");
+    let files = HashMap::new();
+    let names = Names {
+        project: &state,
+        daemon: &daemon,
+        files: &files,
+    };
+    let lines: Vec<Line> = log[first..].iter().map(|e| line(e, &names)).collect();
+    let started = &lines[1];
+    assert_eq!(started.who, "x100");
+    assert!(
+        started
+            .text
+            .contains("because the score has not improved for two rounds")
+            && started.text.contains("signals since the last"),
+        "{started:?}"
+    );
+    assert!(
+        lines[2].text.contains(&format!(
+            "correct Tech's note deploys, citing #{}",
+            sent_back.0
+        )),
+        "{:?}",
+        lines[2]
+    );
+    let ended = &lines[4];
+    assert!(
+        ended.text.starts_with("Ended the reflection")
+            && ended.text.contains(&format!("citing #{}", sent_back.0)),
+        "{ended:?}"
+    );
+}

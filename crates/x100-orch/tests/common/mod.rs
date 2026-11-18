@@ -80,6 +80,8 @@ pub struct Setup<'a> {
     pub allowed: Option<&'a [(usize, &'a str)]>,
     pub budget: Money,
     pub settings: DaemonSettings,
+    /// When the chief reflects by itself. Off, as in a log stored before reflection's triggers.
+    pub reflection: x100_core::signal::ReflectionSettings,
     /// Serve the tools over MCP as well as in-process.
     pub serve: bool,
     /// The scripts, by number, whose harness the daemon's log puts on a provider login.
@@ -100,6 +102,7 @@ impl<'a> Setup<'a> {
             allowed: None,
             budget: Money::from_dollars(50),
             settings,
+            reflection: Default::default(),
             serve: false,
             logins: &[],
             start: Start::SetUp,
@@ -203,6 +206,64 @@ pub fn settings_of(log: &DaemonLog) -> x100_orch::Settings {
     Arc::new(move || log.with_state(|d| d.settings().clone()))
 }
 
+/// What an orchestrator is made from, kept so the daemon can be started again on the same store.
+struct Parts<'a> {
+    dir: &'a Path,
+    clock: &'a Arc<dyn Clock>,
+    scripts: usize,
+    daemon: &'a DaemonLog,
+    daemon_jobs: &'a Scheduler<DaemonState>,
+    desk: &'a Arc<Desk>,
+    endpoints: &'a Endpoints,
+    room: &'a Arc<Mutex<Option<x100_core::capacity::Room>>>,
+}
+
+impl Parts<'_> {
+    /// A fake harness for each script, playing it from its start as a new daemon's would.
+    fn harnesses(&self) -> HashMap<HarnessId, Arc<dyn x100_drivers::Harness>> {
+        let mut harnesses: HashMap<HarnessId, Arc<dyn x100_drivers::Harness>> = HashMap::new();
+        for n in 0..self.scripts {
+            let path = self.dir.join(format!("script-{n}.toml"));
+            let fake = FakeHarness::new(
+                FAKE,
+                &path,
+                Arc::clone(self.clock),
+                Some(Arc::clone(self.desk) as Arc<dyn DaemonTools>),
+            )
+            .expect("the fake harness");
+            let recording = Recording {
+                inner: Arc::new(fake),
+                endpoints: Arc::clone(self.endpoints),
+            };
+            harnesses.insert(harness_id(n), Arc::new(recording));
+        }
+        harnesses
+    }
+
+    fn orchestrator(&self) -> Orchestrator {
+        let (processes, _) =
+            ProcessRegistry::open_and_reap(self.dir.join("drivers.json")).expect("registry");
+        let room = Arc::clone(self.room);
+        Orchestrator::new(Config {
+            clock: Arc::clone(self.clock),
+            // Every run rolls the same looks, as a daemon started with `--seed` does.
+            dice: Arc::new(x100_core::dice::SeededDice::new(7)),
+            harnesses: self.harnesses(),
+            machine: MACHINE,
+            daemon: self.daemon.clone(),
+            daemon_jobs: self.daemon_jobs.clone(),
+            settings: settings_of(self.daemon),
+            processes: Arc::new(processes),
+            desk: Arc::clone(self.desk),
+            containment: uncontained(self.dir),
+            redactor: x100_vault::Redactor::for_values(&[]),
+            serial: true,
+            room: Arc::new(move || *room.lock().expect("room")),
+            room_recheck: Duration::from_millis(50),
+        })
+    }
+}
+
 impl World {
     pub async fn new(mut setup: Setup<'_>) -> World {
         let dir = tempfile::tempdir().expect("a temporary directory");
@@ -249,6 +310,7 @@ impl World {
                 budget: setup.budget,
                 lab_share: Percent::new(10).unwrap(),
                 trial_before_commit: false,
+                reflection: setup.reflection,
                 allowed,
             },
         };
@@ -295,53 +357,28 @@ impl World {
             false => None,
         };
         let endpoints = Endpoints::default();
-        let mut harnesses: HashMap<HarnessId, Arc<dyn x100_drivers::Harness>> = HashMap::new();
-        for (n, text) in scripts.iter().enumerate() {
-            let path = dir.path().join(format!("script-{n}.toml"));
-            std::fs::write(&path, text).expect("the script");
-            let fake = FakeHarness::new(
-                FAKE,
-                &path,
-                Arc::clone(&shared),
-                Some(Arc::clone(&desk) as Arc<dyn DaemonTools>),
-            )
-            .expect("the fake harness");
-            let recording = Recording {
-                inner: Arc::new(fake),
-                endpoints: Arc::clone(&endpoints),
-            };
-            harnesses.insert(harness_id(n), Arc::new(recording));
-        }
         let ids: Vec<HarnessId> = (0..scripts.len()).map(harness_id).collect();
+        for (n, text) in scripts.iter().enumerate() {
+            std::fs::write(dir.path().join(format!("script-{n}.toml")), text).expect("the script");
+        }
+        let room = Arc::new(Mutex::new(None));
+        let parts = Parts {
+            dir: dir.path(),
+            clock: &shared,
+            scripts: scripts.len(),
+            daemon: &daemon,
+            daemon_jobs: &daemon_jobs,
+            desk: &desk,
+            endpoints: &endpoints,
+            room: &room,
+        };
         let logins: Vec<_> = setup
             .logins
             .iter()
             .map(|(n, l)| (harness_id(*n), *l))
             .collect();
-        add_harnesses(&daemon, &harnesses, &logins);
-        let (processes, _) =
-            ProcessRegistry::open_and_reap(dir.path().join("drivers.json")).expect("registry");
-        let room = Arc::new(Mutex::new(None));
-        let orch = Orchestrator::new(Config {
-            clock: Arc::clone(&shared),
-            // Every run rolls the same looks, as a daemon started with `--seed` does.
-            dice: Arc::new(x100_core::dice::SeededDice::new(7)),
-            harnesses,
-            machine: MACHINE,
-            daemon: daemon.clone(),
-            daemon_jobs: daemon_jobs.clone(),
-            settings,
-            processes: Arc::new(processes),
-            desk: Arc::clone(&desk),
-            containment: uncontained(dir.path()),
-            redactor: x100_vault::Redactor::for_values(&[]),
-            serial: true,
-            room: {
-                let room = Arc::clone(&room);
-                Arc::new(move || *room.lock().expect("room"))
-            },
-            room_recheck: Duration::from_millis(50),
-        });
+        add_harnesses(&daemon, &parts.harnesses(), &logins);
+        let orch = parts.orchestrator();
         let scheduler = Scheduler::new(store.log.clone(), shared);
         orch.attach(project, store.clone(), scheduler.clone());
         World {
@@ -360,6 +397,32 @@ impl World {
             endpoints,
             room,
         }
+    }
+
+    /// Stops the orchestrator as a daemon that stops does, then starts a new one on the same store,
+    /// logs and clock, with new drivers, as the daemon does when it starts again.
+    pub async fn restart(&mut self) {
+        assert!(self.tools.is_none(), "a restart serves no tools");
+        self.orch.shutdown().await;
+        let shared: Arc<dyn Clock> = Arc::new(self.clock.clone());
+        self.desk = Desk::new(
+            settings_of(&self.daemon),
+            x100_vault::Redactor::for_values(&[]),
+        );
+        let parts = Parts {
+            dir: self.dir.path(),
+            clock: &shared,
+            scripts: self.harnesses.len(),
+            daemon: &self.daemon,
+            daemon_jobs: &self.daemon_jobs,
+            desk: &self.desk,
+            endpoints: &self.endpoints,
+            room: &self.room,
+        };
+        self.orch = parts.orchestrator();
+        self.scheduler = Scheduler::new(self.store.log.clone(), shared);
+        self.orch
+            .attach(self.project, self.store.clone(), self.scheduler.clone());
     }
 
     pub fn state(&self) -> ProjectState {

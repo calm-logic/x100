@@ -71,6 +71,8 @@ pub struct TaskModel {
     pub live: bool,
     pub part: String,
     pub raised_by: String,
+    /// The signals about it, oldest first, in words: "sent back", "accepted first time".
+    pub signals: Vec<String>,
 }
 
 impl TaskModel {
@@ -94,6 +96,12 @@ impl TaskModel {
                         .agent(a)
                         .map_or_else(|| "an agent".into(), |a| a.role.clone()),
                 },
+                signals: p
+                    .signals()
+                    .iter()
+                    .filter(|s| s.task == Some(t.task.id))
+                    .map(|s| s.kind.words().to_owned())
+                    .collect(),
             })
             .collect()
     }
@@ -202,7 +210,12 @@ impl Render for TaskRow {
                     div()
                         .text_size(px(theme::TINY))
                         .text_color(theme::dim())
-                        .child(format!("T-{:03}", m.number)),
+                        .debug_selector(move || format!("task-signals-{}", m.number))
+                        .child(if m.signals.is_empty() {
+                            format!("T-{:03}", m.number)
+                        } else {
+                            format!("T-{:03} \u{b7} {}", m.number, m.signals.join(", "))
+                        }),
                 )
                 .child(
                     div()

@@ -134,8 +134,8 @@ None of this exists yet. It is the same work as closing the learning loop.
 1. **A project objective.** An eval command the daemon runs outside the sandboxes, whose result is an event and
    shows in the app as a curve.
 2. **Rounds.** A boundary at which work is merged, the eval runs and the chief is woken with the result.
-3. **Reflection without a button.** The chief reflects at each round and when a score stalls. Today it reflects
-   only on "Reflect now".
+3. **Reflection without a button.** The chief reflects at each round and when a score stalls. Built by R2, with
+   the outcome signals it reflects on.
 4. **The chief applies team changes itself** in a project that allows it. Today each is held for the builder.
 5. **A round's budget,** so one round cannot spend the run.
 6. **A runner** that drives each arm from the operator script and collects scores and usage.

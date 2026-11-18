@@ -325,6 +325,20 @@ fn head(
             );
         }
     }
+    let current = state.current_task(agent).map(|t| t.task.id);
+    let reflecting = state
+        .open_reflection()
+        .filter(|r| {
+            Some(r.reflection.task) != current && state.project().is_some_and(|p| p.ceo == agent)
+        })
+        .and_then(|r| state.task(r.reflection.task));
+    if let Some(t) = reflecting {
+        let _ = write!(
+            p,
+            "\nYOUR REFLECTION, BESIDE YOUR OTHER WORK (task {}):\n{}\n",
+            t.task.id, t.task.ask
+        );
+    }
     let others: Vec<_> = a.open_tasks.iter().rev().skip(1).collect();
     if !others.is_empty() {
         p.push_str("\nYOUR OTHER OPEN TASKS:\n");

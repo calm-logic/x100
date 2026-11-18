@@ -217,6 +217,9 @@ pub enum TaskEvent {
     MergeFailed {
         conflict: String,
     },
+    /// A reflection's report ends it: it changed memory, skills or nothing, never the project's
+    /// code, so there is nothing to review or merge.
+    Closed,
 }
 
 impl TaskEvent {
@@ -231,6 +234,7 @@ impl TaskEvent {
             TaskEvent::Reviewed(Verdict::SendBack { .. }) => "Reviewed(SendBack)",
             TaskEvent::Merged { .. } => "Merged",
             TaskEvent::MergeFailed { .. } => "MergeFailed",
+            TaskEvent::Closed => "Closed",
         }
     }
 }
@@ -238,6 +242,7 @@ impl TaskEvent {
 /// The task machine. New idea → In progress → In review → Promoting → Done. A report moves it to In
 /// review, a failed one included. Accepting moves it to Promoting while the branch is merged, then
 /// to Done. In review → In progress when sent back. Promoting → In progress when the merge fails.
+/// In review → Done when it is closed, for a reflection, which has nothing to merge.
 pub fn next(state: &TaskState, event: &TaskEvent) -> Result<TaskState, Rejected> {
     use TaskEvent as E;
     use TaskState as S;
@@ -259,6 +264,7 @@ pub fn next(state: &TaskState, event: &TaskEvent) -> Result<TaskState, Rejected>
         }
         (S::Promoting(a, r), E::Merged { .. }) => Some(S::Done(a.clone(), r.clone())),
         (S::Promoting(a, _), E::MergeFailed { .. }) => Some(S::InProgress(a.clone())),
+        (S::InReview(a, r), E::Closed) => Some(S::Done(a.clone(), r.clone())),
         _ => None,
     };
     next.ok_or(Rejected {

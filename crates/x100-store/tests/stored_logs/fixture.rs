@@ -425,11 +425,31 @@ fn project_facts(s: &ProjectState) -> Map<String, Value> {
             "committed": t.commit.is_some(),
         })))),
         "skills": s.skills().iter().map(|k| serde_json::to_value(&k.skill).unwrap()).collect::<Vec<_>>(),
+        // Derived by the fold, never stored: a fixture from a build that had them pins what later
+        // builds make of the same log.
+        "signals": signal_counts(s),
+        "reflections": s.reflections().iter().map(|r| json!({
+            "trigger": name(&r.reflection.trigger),
+            "signals": r.signals,
+            "proposals": r.proposals.len(),
+        })).collect::<Vec<_>>(),
     });
     match facts {
         Value::Object(m) => m,
         _ => unreachable!("built as an object"),
     }
+}
+
+/// How many signals of each kind the fold makes of the log.
+pub fn signal_counts(s: &ProjectState) -> Value {
+    let mut counts = Map::new();
+    for g in s.signals() {
+        let kind = serde_json::to_value(g.kind).unwrap();
+        let key = kind.as_str().unwrap_or_default().to_owned();
+        let n = counts.get(&key).and_then(Value::as_u64).unwrap_or(0);
+        counts.insert(key, json!(n + 1));
+    }
+    Value::Object(counts)
 }
 
 /// Every agent's transcript, read whole: how many entries, and of what kinds.

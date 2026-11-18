@@ -17,6 +17,7 @@ use x100_core::id::{AgentId, CommentId, FileId, TaskId};
 use x100_core::money::{Money, Percent};
 use x100_core::party::{Actor, Party};
 use x100_core::project::Settings;
+use x100_core::signal::SignalKind;
 use x100_core::spec::{SpecKind, SpecPart};
 use x100_core::task::{
     Assignment, Level, Opening, Outcome, Phase, Report, Task, TaskEvent, TaskFailure, Verdict,
@@ -54,6 +55,7 @@ impl Log {
                 lab_share: Percent::new(10).unwrap(),
                 trial_before_commit: false,
                 allowed: BTreeSet::new(),
+                reflection: Default::default(),
             },
         });
         for (id, role, position) in [
@@ -325,6 +327,53 @@ fn a_failed_report_sent_back_stays_in_the_thread_and_the_branch_counts_the_task_
     assert_eq!((story.phase, story.done_below), (Phase::Active, 1));
 }
 
+/// R2's signals meet the tree: a signal stays on the task that earned it and its assignee, never
+/// its story or epic, and the failed report a send-back returns is the one report in the thread
+/// that the failure's signal cites.
+#[test]
+fn a_failed_report_sent_back_is_one_thread_entry_and_its_signals_stay_on_its_task() {
+    let mut log = branch();
+    let failed = Report {
+        outcome: Outcome::Failed(TaskFailure::Assignee {
+            reason: "No API yet.".into(),
+        }),
+        summary: "Blocked.".into(),
+        shown: Shown::Nothing,
+    };
+    log.task(STEP, TaskEvent::Reported(failed));
+    let reported = Seq(log.seq);
+    log.task(
+        STEP,
+        TaskEvent::Reviewed(Verdict::SendBack {
+            note: "The API is in now.".into(),
+            effort: None,
+        }),
+    );
+    let sent_back = Seq(log.seq);
+    let said: Vec<Seq> = log
+        .state
+        .thread(Target::Task(STEP))
+        .unwrap()
+        .iter()
+        .filter(|e| matches!(e.said, Said::Report { .. }))
+        .map(|e| e.seq)
+        .collect();
+    assert_eq!(said, [reported]);
+    let signals: Vec<_> = log
+        .state
+        .signals()
+        .iter()
+        .map(|g| (g.kind, g.seq, g.task, g.agent))
+        .collect();
+    assert_eq!(
+        signals,
+        [
+            (SignalKind::Failed, reported, Some(STEP), Some(WORKER)),
+            (SignalKind::SentBack, sent_back, Some(STEP), Some(WORKER)),
+        ]
+    );
+}
+
 fn assignment(delegator: Party, assignee: AgentId) -> Assignment {
     Assignment {
         delegator,
@@ -554,4 +603,81 @@ fn a_builders_message_is_handled_by_work_the_chief_opens_not_by_a_task_opened_fo
 
     log.open(STORY, Some(EPIC), given(Party::Agent(CHIEF), TECH));
     assert_eq!(answer(&log), Answer::Handled, "the chief opened work");
+}
+
+/// R2's reflection meets R6a's unanswered rule: a reflection is the chief's own work on the team,
+/// so its report answers nothing the builder said, while a report on the builder's work does.
+#[test]
+fn a_reflections_report_is_no_answer_to_the_builder() {
+    use x100_core::driver::{Driver, DriverEvent, Purpose, StartReason, View};
+    use x100_core::fold::Answer;
+    use x100_core::harness::ModelName;
+    use x100_core::id::{DriverId, HarnessId, InboxItemId, MachineId, MessageId};
+    use x100_core::inbox::InboxItem;
+    use x100_core::message::{Message, Route};
+    use x100_core::signal::{Reflection, Trigger};
+
+    let mut log = Log::new();
+    let message = MessageId::from_u128(60);
+    let item = InboxItemId::from_u128(61);
+    let driver = DriverId::from_u128(62);
+    log.push(ProjectEvent::MessageSent(Message {
+        id: message,
+        route: Route::BuilderToCeo,
+        body: "Add a chart.".into(),
+        attachments: vec![],
+        in_reply_to: None,
+    }));
+    log.push(ProjectEvent::Agent {
+        agent: CHIEF,
+        event: AgentEvent::Delivered {
+            item,
+            what: InboxItem::Message { message },
+        },
+    });
+    log.push(ProjectEvent::DriverStarted(Driver {
+        id: driver,
+        agent: CHIEF,
+        harness: HarnessId::from_u128(63),
+        model: ModelName("m".into()),
+        effort: Effort::High,
+        machine: MachineId::from_u128(64),
+        purpose: Purpose::Work,
+        view: View::Headless,
+        why: StartReason::Wake,
+    }));
+    log.push(ProjectEvent::Driver {
+        driver,
+        event: DriverEvent::TurnStarted { given: vec![item] },
+    });
+    let answer = |log: &Log| log.state.message(message).unwrap().answer;
+    assert_eq!(answer(&log), Answer::Read);
+
+    // A reflection the builder's settings started, at the top naming no spec, as the daemon
+    // opens it.
+    let mut reflection = task(EPIC, None, None);
+    reflection.raised_by = Party::Builder;
+    log.push(ProjectEvent::TaskOpened {
+        task: reflection,
+        opening: given(Party::Builder, CHIEF),
+    });
+    log.push(ProjectEvent::ReflectionStarted(Reflection {
+        task: EPIC,
+        trigger: Trigger::Schedule,
+    }));
+    log.task(EPIC, TaskEvent::Reported(report("Nothing to change.")));
+    assert_eq!(answer(&log), Answer::Read, "a reflection's report");
+
+    let mut work = task(STORY, None, None);
+    work.raised_by = Party::Builder;
+    log.push(ProjectEvent::TaskOpened {
+        task: work,
+        opening: given(Party::Builder, CHIEF),
+    });
+    log.task(STORY, TaskEvent::Reported(report("The chart is in.")));
+    assert_eq!(
+        answer(&log),
+        Answer::Handled,
+        "a report on the builder's work"
+    );
 }

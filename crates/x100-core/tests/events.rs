@@ -83,6 +83,7 @@ fn project_events() -> Vec<ProjectEvent> {
         budget: Money::from_dollars(50),
         lab_share: Percent::new(10).unwrap(),
         trial_before_commit: false,
+        reflection: Default::default(),
         allowed: BTreeSet::from([hm()]),
     };
     let assignment = Assignment {
@@ -118,6 +119,13 @@ fn project_events() -> Vec<ProjectEvent> {
             what: hm(),
             allowed: false,
         }),
+        P::SettingChanged(SettingChange::Reflect {
+            when: x100_core::signal::AutoTrigger::Stalled,
+            on: false,
+        }),
+        P::SettingChanged(SettingChange::ReflectEvery(
+            x100_core::signal::ReflectEvery::Daily,
+        )),
         P::PreviewSet {
             url: "http://localhost:3000".into(),
         },
@@ -609,6 +617,10 @@ fn project_events() -> Vec<ProjectEvent> {
             event: RoundEvent::Dropped,
         },
         P::ObjectiveCleared,
+        P::ReflectionStarted(x100_core::signal::Reflection {
+            task: TaskId::from_u128(1),
+            trigger: x100_core::signal::Trigger::Stalled { round: RoundNo(3) },
+        }),
     ]
 }
 
@@ -784,6 +796,7 @@ fn project_variant(e: &ProjectEvent) -> &'static str {
         P::ObjectiveCleared => "ObjectiveCleared",
         P::RoundOpened(_) => "RoundOpened",
         P::Round { .. } => "Round",
+        P::ReflectionStarted(_) => "ReflectionStarted",
     }
 }
 
@@ -831,7 +844,7 @@ where
 
 #[test]
 fn every_project_event_round_trips() {
-    round_trip(&project_events(), project_variant, 42);
+    round_trip(&project_events(), project_variant, 43);
 }
 
 #[test]

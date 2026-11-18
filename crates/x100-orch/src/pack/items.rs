@@ -52,6 +52,9 @@ pub fn describe(state: &ProjectState, item: &InboxItem) -> String {
                 if let Some(p) = t.task.parent {
                     text.push_str(&format!("\nUnder: {p}"));
                 }
+                if state.reflection_of(*task).is_some() {
+                    text.push_str(&format!("\nReflection: {task}"));
+                }
                 if let Some(a) = t.state.assignment() {
                     text.push_str(&format!(
                         "\nDelegated by: {}\nEffort: {:?}",

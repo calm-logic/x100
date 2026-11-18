@@ -178,7 +178,7 @@ impl Models {
 
     /// What the fake models do with the brief, as models told what the start pack says would. The
     /// chief answers first, writes the BRD, forms a Tech lead and hands it the brief, accepts its
-    /// report and reports. Tech hands the UI and then the API to a worker each, accepting each
+    /// report and reports, then reports the reflection its accepted task starts. Tech hands the UI and then the API to a worker each, accepting each
     /// report, then reports. Each worker writes its part with a shell command and reports; the
     /// UI's worker says why its page has no recording. Ids are read from each request as a model
     /// would.
@@ -246,6 +246,12 @@ impl Models {
             accept(),
             report("The todo app is built: index.html and its API, server.js."),
             Reply::Text("Done: the todo app is on main. Run node server.js.".into()),
+            // The builder's task accepted, the chief reflects by itself and reports it.
+            tool(
+                "report",
+                json!({ "task": "{{last:Reflection: }}", "outcome": "completed", "summary": "Read the signals; nothing to change." }),
+            ),
+            Reply::Text("Reflected.".into()),
         ] {
             provider.reply(reply);
         }

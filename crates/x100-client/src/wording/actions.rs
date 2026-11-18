@@ -94,14 +94,27 @@ fn tool(n: &Names, call: &ToolCall) -> String {
         }
         ToolCall::ReadLog { .. } => "read the log".into(),
         ToolCall::ReadMemories { agent } => format!("read {}'s memories", n.agent(*agent)),
-        ToolCall::ProposeChange(x100_core::tool::Proposal::Trial { .. }) => {
-            "propose a change to its skills or memory".into()
-        }
-        ToolCall::ProposeChange(x100_core::tool::Proposal::Correction { agent, note, .. }) => {
-            format!("correct {}'s note {}", n.agent(*agent), note.0)
-        }
-        ToolCall::ProposeChange(x100_core::tool::Proposal::Team { .. }) => {
-            "propose a change to the team".into()
+        ToolCall::ProposeChange(p) => {
+            let what = match p {
+                x100_core::tool::Proposal::Trial { .. } => {
+                    "propose a change to its skills or memory".to_owned()
+                }
+                x100_core::tool::Proposal::Correction { agent, note, .. } => {
+                    format!("correct {}'s note {}", n.agent(*agent), note.0)
+                }
+                x100_core::tool::Proposal::Team { .. } => "propose a change to the team".into(),
+            };
+            match p.signals() {
+                [] => what,
+                cited => format!(
+                    "{what}, citing {}",
+                    cited
+                        .iter()
+                        .map(|q| format!("#{}", q.0))
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                ),
+            }
         }
     }
 }

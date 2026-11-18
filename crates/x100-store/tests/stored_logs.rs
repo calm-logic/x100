@@ -73,8 +73,8 @@ fn every_stored_log_from_an_earlier_build_folds_to_what_its_build_folded() {
 
 /// The builds that wrote fixtures before tasks became a tree on 2026-11-17, whose tasks were a
 /// flat list.
-const FLAT: [&str; 6] = [
-    "4cc6ad7", "6288e5d", "6d0837c", "6fe050a", "9edcaf5", "f00d2b4",
+const FLAT: [&str; 7] = [
+    "4cc6ad7", "6288e5d", "6d0837c", "6fe050a", "9edcaf5", "c2bf676", "f00d2b4",
 ];
 
 #[test]
@@ -113,4 +113,46 @@ fn tasks_stored_before_the_tree_show_as_they_were_at_its_top() {
         }
     }
     assert!(flat_tasks > 0, "the flat fixtures hold tasks");
+}
+
+/// Signals are derived by the fold, so logs written before they existed have them: each earlier
+/// build's logs give the signals their events make.
+#[test]
+fn logs_from_builds_before_signals_have_them_derived() {
+    let mut seen: std::collections::BTreeMap<String, serde_json::Value> = Default::default();
+    for f in fixtures() {
+        let name = f.strip_prefix(FIXTURES).unwrap().display().to_string();
+        let data = tempfile::tempdir().unwrap();
+        fixture::restore(&f, data.path());
+        let found = fixture::facts(data.path()).unwrap_or_else(|e| panic!("{name}: {e}"));
+        for (_, p) in found["projects"].as_object().unwrap() {
+            seen.insert(name.clone(), p["signals"].clone());
+        }
+    }
+    let has = |scenario: &str, kind: &str| {
+        seen.iter()
+            .filter(|(name, _)| name.ends_with(&format!("/{scenario}")))
+            .all(|(name, s)| {
+                let n = s[kind].as_u64().unwrap_or(0);
+                assert!(n > 0, "{name} makes no {kind} signal: {s}");
+                true
+            })
+    };
+    assert!(has("fernleaf", "accepted_first_time"));
+    assert!(has("handoff", "handed_off"));
+    assert!(has("objective", "score_rose"));
+    assert!(has("high-risk", "denied"));
+    // R2's second round stored a climb on a flat score with work sent back and a failed round.
+    for kind in ["sent_back", "failed", "score_stalled"] {
+        assert!(has("signals", kind));
+    }
+    // R6a's builds stored the first comments: in each, the builder's comment on a sketch it sent
+    // with a message, which no task holds and which it then removed, so no work was steered.
+    for build in ["20df3de", "077ba0f"] {
+        let s = &seen[&format!("{build}/files")];
+        assert!(
+            s.get("steering_comment").is_none(),
+            "{build}/files: a comment on an upload no task holds steers nothing: {s}"
+        );
+    }
 }

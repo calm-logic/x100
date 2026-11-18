@@ -55,6 +55,22 @@ impl App {
                         project,
                         SettingChange::TrialBeforeCommit(!settings.trial_before_commit),
                     ),
+                    Setting::Reflect(when) => self.change(
+                        project,
+                        SettingChange::Reflect {
+                            when,
+                            on: !settings.reflection.on(when),
+                        },
+                    ),
+                    Setting::ReflectEvery => {
+                        use x100_core::signal::ReflectEvery as E;
+                        let next = match settings.reflection.every {
+                            E::Off => E::SixHours,
+                            E::SixHours => E::Daily,
+                            E::Daily => E::Off,
+                        };
+                        self.change(project, SettingChange::ReflectEvery(next));
+                    }
                     Setting::Allow(what) => {
                         let allowed = !settings.allowed.contains(&what);
                         self.change(project, SettingChange::Allow { what, allowed });

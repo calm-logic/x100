@@ -2,6 +2,7 @@
 
 mod gate;
 mod rounds;
+mod signals;
 mod team;
 mod tree;
 mod work;
@@ -17,7 +18,7 @@ use self::gate::GateIndex;
 pub use self::rounds::{CurvePoint, ObjectiveRecord, RoundRecord};
 use super::records::{
     ActionRecord, AgentRecord, ChatEntry, DriverRecord, FileRecord, JobRecord, MessageRecord,
-    SkillRecord, SpecRecord, Spent, TaskRecord, TrialRecord,
+    ReflectionRecord, SkillRecord, SpecRecord, Spent, TaskRecord, TrialRecord,
 };
 use super::{Changes, Corrupt, Fail, FoldError, Record, expected_after, on, unknown};
 use crate::agent::AgentState;
@@ -112,6 +113,11 @@ pub struct ProjectState {
     pub(super) usage: Usage,
     #[serde(default)]
     pub(super) rounds: BTreeMap<RoundNo, RoundRecord>,
+    /// Every signal the log makes, in the order of the events that made them.
+    #[serde(default)]
+    pub(super) signals: Vec<crate::signal::Signal>,
+    #[serde(default)]
+    pub(super) reflections: Vec<ReflectionRecord>,
     /// Not on the wire, so the protocol's snapshot is unchanged.
     #[serde(skip)]
     pub(super) gate: GateIndex,
@@ -203,6 +209,7 @@ impl ProjectState {
                 record,
                 cause,
             })?;
+        self.signals_of(stamp, &e.event, &mut ch);
         self.seq = Some(e.seq);
         Ok(ch)
     }
@@ -284,6 +291,7 @@ impl ProjectState {
             P::ObjectiveCleared => self.objective_cleared(ch),
             P::RoundOpened(round) => self.round_opened(s, round, ch),
             P::Round { round, event } => self.round_event(*round, event, ch),
+            P::ReflectionStarted(r) => self.reflection_started(s, r, ch),
         }
     }
 
@@ -374,6 +382,8 @@ impl ProjectState {
             }
             SettingChange::Homebox(link) => project.homebox = link.clone(),
             SettingChange::Repository(full_name) => project.repository = Some(full_name.clone()),
+            SettingChange::Reflect { when, on } => settings.reflection.set(*when, *on),
+            SettingChange::ReflectEvery(every) => settings.reflection.every = *every,
         }
         Budgets::in_force(&settings, &project.team)
             .check_leads()

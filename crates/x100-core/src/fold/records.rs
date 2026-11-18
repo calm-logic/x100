@@ -11,10 +11,11 @@ use crate::appearance::Appearance;
 use crate::capacity::Priority;
 use crate::comment::ThreadEntry;
 use crate::driver::{ContextFill, Driver, DriverState};
+use crate::effort::Effort;
 use crate::event::Seq;
 use crate::file::FileRef;
 use crate::git::CommitId;
-use crate::id::{AgentId, DriverId, InboxItemId, MessageId, TaskId, TrialId, WaitId};
+use crate::id::{ActionId, AgentId, DriverId, InboxItemId, MessageId, TaskId, TrialId, WaitId};
 use crate::inbox::{Inbox, InboxItem};
 use crate::job::{Job, JobState};
 use crate::memory::{NoteName, SkillRef, SkillVersion};
@@ -22,6 +23,7 @@ use crate::message::Message;
 use crate::money::{Money, Usage};
 use crate::party::Actor;
 use crate::process::{Exposed, ProcessName};
+use crate::signal::Reflection;
 use crate::spec::SpecRevision;
 use crate::task::{Progress, Report, Task, TaskState};
 use crate::time::Timestamp;
@@ -95,6 +97,10 @@ pub struct DriverRecord {
     pub turns: u32,
     pub context: Option<ContextFill>,
     pub spent: Spent,
+    /// Its agent's current task when its latest turn started, which that turn's cost is charged
+    /// to.
+    #[serde(default)]
+    pub task: Option<TaskId>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -119,6 +125,15 @@ pub struct TaskRecord {
     pub children: Vec<TaskId>,
     /// Its comments, its recordings and its reports, in the order the log made them.
     pub thread: Vec<ThreadEntry>,
+    /// How many times it came back to its assignee: sent back, or its merge failed.
+    #[serde(default)]
+    pub returns: u32,
+    /// The effort stated when it was delegated, before any change.
+    #[serde(default)]
+    pub stated: Option<Effort>,
+    /// What its assignee's turns on it cost. Lab runs are not counted.
+    #[serde(default)]
+    pub spent: Money,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -238,4 +253,20 @@ pub struct SkillRecord {
     pub version: SkillVersion,
     pub commit: CommitId,
     pub trial: Option<TrialId>,
+}
+
+/// A reflection the chief was given: why it started, what it covered, and what it proposed.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ReflectionRecord {
+    pub reflection: Reflection,
+    /// Where it started in the log.
+    pub seq: Seq,
+    pub at: Timestamp,
+    /// The signals it covers are those after this event, the start of the reflection before it,
+    /// up to its own start. `None` covers the log from its beginning.
+    pub after: Option<Seq>,
+    /// How many signals it covers.
+    pub signals: usize,
+    /// The chief's `propose_change` calls while it was open, in order.
+    pub proposals: Vec<ActionId>,
 }

@@ -1,11 +1,15 @@
-//! Settings, Reflection: the project's "trial before commit" setting, and Reflect now, which gives
-//! the CEO a task to look back on the last piece of work. Each says beside itself what the daemon
-//! answered: Reflect now the task it opened, or why it would not.
+//! Settings, Reflection: the project's "trial before commit" setting, when the chief reflects by
+//! itself (at a round's end, when the score stalls, after the builder's task is accepted, and on a
+//! schedule), and Reflect now, which gives the chief a task to look back on the last piece of
+//! work. Each says beside itself what the daemon answered: Reflect now the task it opened, or why
+//! it would not.
 
 use gpui::{Context, Entity, FontWeight, Subscription, Window, div, prelude::*, px};
 use x100_client::Change;
 use x100_core::fold::ProjectPart;
 use x100_core::id::{ProjectId, TaskId};
+use x100_core::project::SettingChange;
+use x100_core::signal::{AutoTrigger, ReflectEvery, ReflectionSettings};
 
 use crate::glass;
 use crate::notice::{self, Outcome};
@@ -25,6 +29,10 @@ pub struct ReflectionPart {
     project: ProjectId,
     /// The project's setting, `None` until the client holds the project.
     trial_before_commit: Option<bool>,
+    /// When the chief reflects by itself, `None` until the client holds the project.
+    triggers: Option<ReflectionSettings>,
+    /// What came back from changing one of them.
+    triggers_said: Option<Outcome>,
     outcome: Option<Outcome>,
     reflected: Option<Reflected>,
     _subscription: Subscription,
@@ -50,6 +58,8 @@ impl ReflectionPart {
             session,
             project,
             trial_before_commit: None,
+            triggers: None,
+            triggers_said: None,
             outcome: None,
             reflected: None,
             _subscription: subscription,
@@ -61,6 +71,11 @@ impl ReflectionPart {
     /// The setting as the tab shows it.
     pub fn trial_before_commit(&self) -> Option<bool> {
         self.trial_before_commit
+    }
+
+    /// When the chief reflects by itself, as the tab shows it.
+    pub fn triggers(&self) -> Option<ReflectionSettings> {
+        self.triggers
     }
 
     /// The line under the setting, saying what it means as it stands.
@@ -93,10 +108,12 @@ impl ReflectionPart {
             .session
             .read(cx)
             .project(self.project, |p, _| {
-                p.project().map(|p| p.settings.trial_before_commit)
+                p.project()
+                    .map(|p| (p.settings.trial_before_commit, p.settings.reflection))
             })
             .flatten();
-        self.trial_before_commit = now;
+        self.trial_before_commit = now.map(|n| n.0);
+        self.triggers = now.map(|n| n.1);
         // The opened task's title is read when drawn, so a change to the tasks redraws too.
         cx.notify();
     }
@@ -111,6 +128,21 @@ impl ReflectionPart {
             |this, result, cx| {
                 // The state changes when the daemon has done it, and the switch follows.
                 this.outcome = result.err();
+                cx.notify();
+            },
+        );
+    }
+
+    /// Changes when the chief reflects by itself. The switches follow once the daemon has it.
+    pub fn change_trigger(&mut self, change: SettingChange, cx: &mut Context<Self>) {
+        let (client, project) = (self.client(cx), self.project);
+        self.triggers_said = Some(Outcome::Working);
+        cx.notify();
+        notice::run(
+            cx,
+            async move { client.change_setting(project, change).await },
+            |this, result, cx| {
+                this.triggers_said = result.err();
                 cx.notify();
             },
         );
@@ -215,6 +247,7 @@ impl Render for ReflectionPart {
                             .child(meaning),
                     ),
             )
+            .child(self.triggers_part(cx))
             .child(widgets::row(
                 "Reflect now",
                 Some("The chief looks back on the work since it last reflected.".into()),
@@ -229,5 +262,82 @@ impl Render for ReflectionPart {
                             .on_click(cx.listener(|this, _, _, cx| this.reflect(cx))),
                     ),
             ))
+    }
+}
+
+impl ReflectionPart {
+    /// The switches for each trigger and the schedule, with what they mean.
+    fn triggers_part(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let settings = self.triggers.unwrap_or_default();
+        let switch = |when: AutoTrigger, key: &'static str, cx: &mut Context<Self>| {
+            let on = settings.on(when);
+            widgets::segments(
+                gpui::ElementId::Name(format!("{key}-switch").into()),
+                on.then_some(0),
+                [widgets::segment(key, if on { "On" } else { "Off" }, on)
+                    .debug_selector(move || key.to_owned())
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.change_trigger(SettingChange::Reflect { when, on: !on }, cx)
+                    }))
+                    .into_any_element()],
+            )
+        };
+        let schedule = widgets::segments(
+            "reflect-every",
+            ReflectEvery::ALL.iter().position(|e| *e == settings.every),
+            ReflectEvery::ALL.into_iter().enumerate().map(|(i, every)| {
+                let label = match every {
+                    ReflectEvery::Off => "Off",
+                    ReflectEvery::SixHours => "Every 6 hours",
+                    ReflectEvery::Daily => "Daily",
+                };
+                let selector = format!("reflect-every-{i}");
+                widgets::segment(
+                    gpui::ElementId::NamedInteger("reflect-every".into(), i as u64),
+                    label,
+                    settings.every == every,
+                )
+                .debug_selector(move || selector.clone())
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.change_trigger(SettingChange::ReflectEvery(every), cx)
+                }))
+                .into_any_element()
+            }),
+        );
+        div()
+            .flex()
+            .flex_col()
+            .child(
+                div()
+                    .debug_selector(|| "reflect-triggers-meaning".to_owned())
+                    .pt(px(12.))
+                    .text_size(px(theme::SMALL))
+                    .text_color(theme::muted())
+                    .flex()
+                    .flex_col()
+                    .gap(px(4.))
+                    .child(
+                        "The chief also reflects by itself at these moments, each time only if \
+                         something was signalled since it last did: work sent back or failed, an \
+                         action you denied, your corrections, a score that fell or stalled.",
+                    )
+                    .children(self.triggers_said.as_ref().map(notice::line)),
+            )
+            .child(widgets::row(
+                "At the end of each round",
+                Some("Once the objective's score for the round is in.".into()),
+                switch(AutoTrigger::RoundEnd, "reflect-round-end", cx),
+            ))
+            .child(widgets::row(
+                "When the score stalls",
+                Some("The best score has not improved over two scored rounds.".into()),
+                switch(AutoTrigger::Stalled, "reflect-stalled", cx),
+            ))
+            .child(widgets::row(
+                "After your task is accepted",
+                Some("When the chief's report on your request is merged.".into()),
+                switch(AutoTrigger::Accepted, "reflect-accepted", cx),
+            ))
+            .child(widgets::row("On a schedule", None, schedule))
     }
 }

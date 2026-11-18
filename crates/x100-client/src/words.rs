@@ -413,6 +413,42 @@ pub fn parse_duration(text: &str) -> Option<std::time::Duration> {
         .then_some(std::time::Duration::from_secs(secs))
 }
 
+/// When one of reflection's triggers starts one, as the end of "Turned on reflection ...".
+pub fn auto_trigger(t: x100_core::signal::AutoTrigger) -> &'static str {
+    use x100_core::signal::AutoTrigger as T;
+    match t {
+        T::RoundEnd => "at the end of each round",
+        T::Stalled => "when the score stalls for two rounds",
+        T::Accepted => "after the chief's report on your task is accepted",
+    }
+}
+
+/// The reflection schedule.
+pub fn reflect_every(e: x100_core::signal::ReflectEvery) -> &'static str {
+    use x100_core::signal::ReflectEvery as E;
+    match e {
+        E::Off => "off",
+        E::SixHours => "every 6 hours",
+        E::Daily => "daily",
+    }
+}
+
+/// A signal as one line for an agent's page or a task's: what it is, how strong, and its words.
+pub fn signal(s: &x100_core::signal::Signal) -> String {
+    use x100_core::signal::Strength;
+    let strength = match s.strength {
+        Strength::Weak => "weak",
+        Strength::Medium => "medium",
+        Strength::Strong => "strong",
+    };
+    let mut line = format!("#{} {}, {strength}", s.seq.0, s.kind.words());
+    if !s.words.is_empty() {
+        line.push_str(": ");
+        line.push_str(&s.words);
+    }
+    line
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

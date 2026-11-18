@@ -66,14 +66,16 @@ pub(crate) fn read_log(at: &At, from: Seq, to: Option<Seq>) -> Result<Plan, Refu
 }
 
 pub(crate) fn propose(at: &At, proposal: &Proposal) -> Result<Plan, Refusal> {
+    cites(at, proposal.signals())?;
     match proposal {
         Proposal::Correction {
             agent,
             note,
             body,
             sources,
+            ..
         } => correction(at, *agent, note, body, sources),
-        Proposal::Trial { change, eval } => {
+        Proposal::Trial { change, eval, .. } => {
             need_code_dir(at)?;
             check_change(at, change)?;
             if at.project.settings.trial_before_commit {
@@ -94,6 +96,30 @@ pub(crate) fn propose(at: &At, proposal: &Proposal) -> Result<Plan, Refusal> {
             changes, telemetry, ..
         } => team(at, changes, telemetry),
     }
+}
+
+/// Each cited event must have made a signal, and a reflection that was given signals must cite
+/// the ones behind each proposal, so the builder can see why it was made.
+fn cites(at: &At, signals: &[Seq]) -> Result<(), Refusal> {
+    if let Some(bad) = signals
+        .iter()
+        .find(|q| !at.state.signals().iter().any(|g| g.seq == **q))
+    {
+        return Err(format!(
+            "event {} made no signal: cite in `signals` the event numbers your reflection task \
+             lists",
+            bad.0
+        ));
+    }
+    let given = at.state.open_reflection().is_some_and(|r| r.signals > 0);
+    if given && signals.is_empty() {
+        return Err(
+            "name in `signals` the events of the signals that prompted this change, from those \
+             your reflection task lists"
+                .into(),
+        );
+    }
+    Ok(())
 }
 
 fn correction(

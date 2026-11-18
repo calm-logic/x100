@@ -321,6 +321,11 @@ pub(super) fn report(
     )];
     let mut merge = None;
     match assignment.delegator {
+        // A reflection changed no code, so its report ends it with nothing to merge, completed
+        // or not, and the next reflection may start.
+        _ if at.state.reflection_of(task).is_some() => {
+            events.push(task_event(Actor::Daemon, task, TaskEvent::Closed));
+        }
         Party::Agent(d) => events.push(deliver(at.ctx.clock, d, InboxItem::Report { task })),
         // The builder has no review step: a completed task is accepted as it is reported, and
         // the CEO's branch merged into main. A failed one stays in review, shown in the chat.
@@ -356,6 +361,14 @@ fn delegated_parent(at: &At, parent: Option<TaskId>) -> Result<TaskId, Refusal> 
             .state
             .task(p)
             .ok_or_else(|| format!("there is no task {p} to put it under"))?;
+        if at
+            .state
+            .ancestry(p)
+            .iter()
+            .any(|t| at.state.reflection_of(*t).is_some())
+        {
+            return Err(REFLECTION_DELEGATES_NOTHING.into());
+        }
         if !at.state.holds_branch(me, p) {
             return Err(format!(
                 "task {p} ({}) is not part of a task you hold. Delegated work is a part of your \
@@ -366,8 +379,17 @@ fn delegated_parent(at: &At, parent: Option<TaskId>) -> Result<TaskId, Refusal> 
         }
         return Ok(p);
     }
-    match at.me.open_tasks.as_slice() {
+    // A reflection changes notes and skills and merges nothing, so no work goes under it.
+    let work: Vec<TaskId> = at
+        .me
+        .open_tasks
+        .iter()
+        .copied()
+        .filter(|t| at.state.reflection_of(*t).is_none())
+        .collect();
+    match work.as_slice() {
         [one] => Ok(*one),
+        [] if work.len() < at.me.open_tasks.len() => Err(REFLECTION_DELEGATES_NOTHING.into()),
         [] if at.is_ceo() => Err(
             "You hold no task, and delegated work is always part of the \
              task it serves. Open the work first: `raise_task` at the top of the tree with \
@@ -386,6 +408,11 @@ fn delegated_parent(at: &At, parent: Option<TaskId>) -> Result<TaskId, Refusal> 
         )),
     }
 }
+
+const REFLECTION_DELEGATES_NOTHING: &str = "A reflection changes notes and skills, never the \
+     product, and merges nothing, so no work goes under it: propose what should change with \
+     `propose_change`. Work on the product goes under the task it serves: `raise_task` at the \
+     top of the tree with `serves`, then take it up with `start_task`.";
 
 /// The tasks the caller holds, for a refusal that asks it to name one.
 fn held(at: &At) -> String {
@@ -536,7 +563,17 @@ pub(crate) fn merged(
                 gate::finished(merge, None),
             ];
             if plan.into == Target::Main {
-                events.extend(crate::rounds::ended_by_report(state, plan.task));
+                let round_ended = crate::rounds::ended_by_report(state, plan.task);
+                // A round's end is reflected on once its score is in, not twice.
+                let accepted = round_ended.is_empty();
+                events.extend(round_ended);
+                if accepted {
+                    let task = plan.task;
+                    let reflection = crate::reflect::started(state, clock, &events, |_| {
+                        Some(x100_core::signal::Trigger::Accepted { task })
+                    });
+                    events.extend(reflection);
+                }
             }
             return events;
         }
@@ -578,7 +615,9 @@ pub(crate) fn report_failed(
         shown: Shown::Nothing,
     };
     let mut events = vec![task_event(Actor::Daemon, task, TaskEvent::Reported(report))];
-    if let Party::Agent(d) = a.delegator {
+    if state.reflection_of(task).is_some() {
+        events.push(task_event(Actor::Daemon, task, TaskEvent::Closed));
+    } else if let Party::Agent(d) = a.delegator {
         events.push(deliver(clock, d, InboxItem::Report { task }));
     }
     events

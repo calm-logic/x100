@@ -33,6 +33,9 @@ pub enum Setting {
     Budget,
     LabShare,
     TrialBeforeCommit,
+    /// One of the triggers on which the chief reflects by itself.
+    Reflect(x100_core::signal::AutoTrigger),
+    ReflectEvery,
     Allow(x100_core::harness::HarnessModel),
     DecisionModel,
     ReflectNow,

@@ -321,6 +321,43 @@ fn trial_before_commit_and_reflect_now_reach_the_daemon_and_the_trials_show_on_t
         );
     });
 
+    // When the chief reflects by itself: a new project's triggers, each turned off and on again
+    // and the schedule set to each choice, each as the daemon records it and the controls follow.
+    use x100_core::signal::{AutoTrigger, ReflectEvery, ReflectionSettings};
+    let mut want = ReflectionSettings::NEW_PROJECT;
+    pump_until(&mut o.vcx, "the triggers are shown", |vcx| {
+        vcx.read(|cx| part.read(cx).triggers()) == Some(want)
+    });
+    let set = |o: &mut Open, control: &'static str, want: ReflectionSettings| {
+        click(&mut o.vcx, control);
+        let (client, project) = (o.client.clone(), o.project);
+        pump_until(&mut o.vcx, "the daemon holds the change", move |_| {
+            let p = client.project(project).unwrap();
+            p.project().unwrap().settings.reflection == want
+        });
+        pump_until(&mut o.vcx, "the controls follow", |vcx| {
+            vcx.read(|cx| part.read(cx).triggers()) == Some(want)
+        });
+    };
+    for (when, control) in [
+        (AutoTrigger::RoundEnd, "reflect-round-end"),
+        (AutoTrigger::Stalled, "reflect-stalled"),
+        (AutoTrigger::Accepted, "reflect-accepted"),
+    ] {
+        for on in [false, true] {
+            want.set(when, on);
+            set(&mut o, control, want);
+        }
+    }
+    for (control, every) in [
+        ("reflect-every-1", ReflectEvery::SixHours),
+        ("reflect-every-2", ReflectEvery::Daily),
+        ("reflect-every-0", ReflectEvery::Off),
+    ] {
+        want.every = every;
+        set(&mut o, control, want);
+    }
+
     // Reflect now: the CEO is between tasks, so the daemon opens the reflection task for it.
     let Reflected::Opened(task) = o.reflect_now(&part) else {
         panic!("the task was not opened");
@@ -414,7 +451,7 @@ fn trial_before_commit_and_reflect_now_reach_the_daemon_and_the_trials_show_on_t
 }
 
 #[test]
-fn reflect_now_shows_the_daemons_refusal_while_the_ceo_is_on_the_builders_task() {
+fn reflect_now_runs_beside_the_builders_task() {
     let held = |p: &ProjectState| {
         p.tasks()
             .any(|t| t.task.title == "HOLD" && matches!(t.state, TaskState::InProgress(..)))
@@ -424,14 +461,19 @@ fn reflect_now_shows_the_daemons_refusal_while_the_ceo_is_on_the_builders_task()
     let part = o.reflection_part();
     let before = o.state().tasks().count();
 
-    let said = o.reflect_now(&part);
-    let Reflected::Said(Outcome::Failed(why)) = said else {
-        panic!("Reflect now was not refused: {said:?}");
+    // The chief is on the builder's task, and a reflection opens beside it, the builder's task
+    // still the chief's. That a second waits for the first is the orchestrator's test
+    // `a_reflection_starts_only_with_a_signal_since_the_last_and_one_at_a_time`, since this
+    // script's chief reports a reflection at once.
+    let Reflected::Opened(first) = o.reflect_now(&part) else {
+        panic!("Reflect now was refused beside the builder's task");
     };
+    let s = o.state();
+    assert_eq!(s.tasks().count(), before + 1);
+    assert!(s.reflection_of(first).is_some());
     assert!(
-        why.starts_with("The chief is still working on")
-            && why.ends_with("reflect once it is done"),
-        "{why}"
+        s.tasks()
+            .any(|t| t.task.title == "HOLD" && matches!(t.state, TaskState::InProgress(..))),
+        "the builder's task is still the chief's"
     );
-    assert_eq!(o.state().tasks().count(), before, "no task was opened");
 }

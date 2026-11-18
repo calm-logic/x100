@@ -180,6 +180,38 @@ pub fn page(c: &Ctx, ig: &crate::integrations::Integrations) -> Page {
         spans(vec![span("  Reflect now", BOLD)]),
         Target::Setting(Setting::ReflectNow),
     );
+    page.styled(
+        "  The chief also reflects by itself, on what you leave on here:",
+        DIM,
+    );
+    use x100_core::signal::AutoTrigger;
+    for (when, label) in [
+        (AutoTrigger::RoundEnd, "At the end of each round"),
+        (AutoTrigger::Stalled, "When the score stalls"),
+        (AutoTrigger::Accepted, "After your task is accepted"),
+    ] {
+        page.row(
+            spans(vec![
+                span(
+                    format!("  {} ", on(s.reflection.on(when))),
+                    Default::default(),
+                ),
+                span(label, Default::default()),
+            ]),
+            Target::Setting(Setting::Reflect(when)),
+        );
+    }
+    page.row(
+        spans(vec![
+            span(cell("  On a schedule", 28), Default::default()),
+            span(words::reflect_every(s.reflection.every), BOLD),
+        ]),
+        Target::Setting(Setting::ReflectEvery),
+    );
+    page.styled(
+        "  Each starts only when something new was signalled since the last reflection.",
+        DIM,
+    );
     let mut trials: Vec<_> = c.p.trials().collect();
     trials.sort_by_key(|t| (t.proposed, t.trial.id));
     if trials.is_empty() {

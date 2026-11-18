@@ -297,6 +297,7 @@ fn a_merge_and_a_tool_call_read_in_plain_words() {
             changes: vec![x100_core::team::TeamChange::Retire { agent: f.research }],
             telemetry: "Research was idle for a week".into(),
             team_toml: String::new(),
+            signals: Vec::new(),
         }),
     );
     let ruling = ruling(&state, &team);

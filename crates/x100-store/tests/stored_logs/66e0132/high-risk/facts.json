@@ -1,0 +1,359 @@
+{
+  "daemon": {
+    "cool_offs": 0,
+    "credentials": {},
+    "events": 4,
+    "harnesses": {
+      "hns_01M6SBQ500WH2G0NX482PXV5S3": {
+        "kind": {
+          "custom": {
+            "name": "fake-anthropic"
+          }
+        },
+        "models": [
+          "fake-small"
+        ]
+      }
+    },
+    "jobs": {},
+    "machines": {
+      "mch_01M6SBQ500F9W5C4KFTQ0YAB5Z": {
+        "cap": 16,
+        "harnesses": 1,
+        "name": "local"
+      }
+    },
+    "projects": [
+      "prj_01M6SBQ500NHFSQPXH084S0285"
+    ],
+    "settings": {
+      "chief_and_leads_below": 97,
+      "cool_off": {
+        "nanos": 0,
+        "secs": 600
+      },
+      "decision_model": null,
+      "decision_threshold": 70,
+      "default_wait_deadline": {
+        "nanos": 0,
+        "secs": 86400
+      },
+      "disk_floor": 53687091200,
+      "github": null,
+      "homebox": null,
+      "last_turn_limit": {
+        "nanos": 0,
+        "secs": 180
+      },
+      "limit_fallback": {
+        "nanos": 0,
+        "secs": 3600
+      },
+      "memory_floor": 2147483648,
+      "minimum_repeat": {
+        "nanos": 0,
+        "secs": 300
+      },
+      "new_work_below": 90,
+      "projects_root": null,
+      "retire_after_age": {
+        "nanos": 0,
+        "secs": 14400
+      },
+      "retire_after_tasks": 10,
+      "retire_at_context": 70,
+      "run_without_sandbox": false,
+      "sandbox_programs": [],
+      "stall_timeout": {
+        "nanos": 0,
+        "secs": 300
+      },
+      "start_pack_share": 50,
+      "terminal_drivers_per_login": 4,
+      "turns_without_progress": 1
+    }
+  },
+  "projects": {
+    "prj_01M6SBQ500NHFSQPXH084S0285": {
+      "actions": {
+        "act_01M6SBQ5000SGWH7AWPRAQXH16": {
+          "agent": "agt_01M6SBQ500K8F02DAB24J2NVXD",
+          "error": "the proxy refuses 127.0.0.1",
+          "request": "egress",
+          "state": "Failed"
+        },
+        "act_01M6SBQ5003HTDC0D3RER9P270": {
+          "agent": "agt_01M6SBQ500K8F02DAB24J2NVXD",
+          "error": "connecting to registry.npmjs.org:45134: Connection refused (os error 111)",
+          "request": "egress",
+          "state": "Failed"
+        },
+        "act_01M6SBQ5006BT1Q2RHY9DKKY7C": {
+          "agent": "agt_01M6SBQ500K8F02DAB24J2NVXD",
+          "error": null,
+          "request": "egress",
+          "state": "Held"
+        },
+        "act_01M6SBQ5006S8JBNJD7W43FZ6F": {
+          "agent": "agt_01M6SBQ500K8F02DAB24J2NVXD",
+          "error": null,
+          "request": "egress",
+          "state": "CarriedOut"
+        },
+        "act_01M6SBQ500EEGQFGHGN75WVEM5": {
+          "agent": "agt_01M6SBQ500K8F02DAB24J2NVXD",
+          "error": null,
+          "request": "tool",
+          "state": "CarriedOut"
+        },
+        "act_01M6SBQ500GJVKY24QGRV8DGF6": {
+          "agent": "agt_01M6SBQ500K8F02DAB24J2NVXD",
+          "error": null,
+          "request": "egress",
+          "state": "CarriedOut"
+        },
+        "act_01M6SBQ500J1806QW5WPBXJ51X": {
+          "agent": "agt_01M6SBQ500K8F02DAB24J2NVXD",
+          "error": null,
+          "request": "egress",
+          "state": "CarriedOut"
+        },
+        "act_01M6SBQ500RPSRERDMPXKF643E": {
+          "agent": "agt_01M6SBQ500K8F02DAB24J2NVXD",
+          "error": null,
+          "request": "egress",
+          "state": "Denied"
+        }
+      },
+      "agents": {
+        "agt_01M6SBQ500K8F02DAB24J2NVXD": {
+          "cost": 0,
+          "drivers": 2,
+          "memories": [],
+          "open_tasks": 0,
+          "parent": null,
+          "position": "ceo",
+          "processes": [],
+          "retired": false,
+          "role": null,
+          "skills": 0,
+          "state": "Idle",
+          "waits": 0
+        }
+      },
+      "chat": [
+        "message",
+        "message",
+        "message",
+        "message",
+        "message",
+        "message",
+        "message",
+        "message",
+        "message",
+        "message"
+      ],
+      "chief": "agt_01M6SBQ500K8F02DAB24J2NVXD",
+      "code_dir": "/work/test/gated",
+      "drivers": {
+        "drv_01M6SBQ5006Q7A2X0PWMPYS556": {
+          "agent": "agt_01M6SBQ500K8F02DAB24J2NVXD",
+          "cost": 0,
+          "ended": true,
+          "harness": "hns_01M6SBQ500WH2G0NX482PXV5S3",
+          "model": "fake-small",
+          "purpose": "work",
+          "state": "Ended",
+          "turns": 4,
+          "why": "wake"
+        },
+        "drv_01M6SBQ50071KNMKNAZCR67D3F": {
+          "agent": "agt_01M6SBQ500K8F02DAB24J2NVXD",
+          "cost": 0,
+          "ended": true,
+          "harness": "hns_01M6SBQ500WH2G0NX482PXV5S3",
+          "model": "fake-small",
+          "purpose": "work",
+          "state": "Ended",
+          "turns": 3,
+          "why": "wake"
+        }
+      },
+      "events": 92,
+      "files": {},
+      "homebox": false,
+      "intent": null,
+      "jobs": {
+        "job_01M6SBQ5004340EEFVY8P7ADZK": {
+          "does": "routine",
+          "fired": 0,
+          "state": "Cancelled"
+        },
+        "job_01M6SBQ500EK7RK2QJM96YTZVC": {
+          "does": "routine",
+          "fired": 0,
+          "state": "Cancelled"
+        },
+        "job_01M6SBQ500G91WYQ5JX1MREVHN": {
+          "does": "routine",
+          "fired": 0,
+          "state": "Cancelled"
+        },
+        "job_01M6SBQ500P50XR2J1C4VCETP5": {
+          "does": "routine",
+          "fired": 0,
+          "state": "Cancelled"
+        },
+        "job_01M6SBQ500Q8XFEWY8NKE0VS92": {
+          "does": "routine",
+          "fired": 0,
+          "state": "Cancelled"
+        },
+        "job_01M6SBQ500QCSZ1VD1GN4JXJ5S": {
+          "does": "routine",
+          "fired": 0,
+          "state": "Cancelled"
+        },
+        "job_01M6SBQ500ZYGSX5RKVK4XCD2B": {
+          "does": "routine",
+          "fired": 0,
+          "state": "Cancelled"
+        }
+      },
+      "messages": {
+        "msg_01M6SBQ5002AEN62EF55VRCQSE": {
+          "attachments": 0,
+          "awaited": false,
+          "body": "SPEC",
+          "in_reply_to": null,
+          "reply": null,
+          "route": "builder_to_ceo"
+        },
+        "msg_01M6SBQ5002C3R9RV6VJVVNDXD": {
+          "attachments": 0,
+          "awaited": false,
+          "body": "The chief ended its turns without answering \"FETCH\". Ask again, or see the Log for what it did.",
+          "in_reply_to": null,
+          "reply": null,
+          "route": "daemon_to_builder"
+        },
+        "msg_01M6SBQ5004D5SR6F70DFZS9FW": {
+          "attachments": 0,
+          "awaited": false,
+          "body": "The chief ended its turns without answering \"MAIL\". Ask again, or see the Log for what it did.",
+          "in_reply_to": null,
+          "reply": null,
+          "route": "daemon_to_builder"
+        },
+        "msg_01M6SBQ5007SC9AAMWK8PK2FNE": {
+          "attachments": 0,
+          "awaited": false,
+          "body": "FETCH\nPort: 45882",
+          "in_reply_to": null,
+          "reply": null,
+          "route": "builder_to_ceo"
+        },
+        "msg_01M6SBQ500JX3XWA8H60EHSACB": {
+          "attachments": 0,
+          "awaited": false,
+          "body": "The chief ended its turns without answering \"AUDIT\". Ask again, or see the Log for what it did.",
+          "in_reply_to": null,
+          "reply": null,
+          "route": "daemon_to_builder"
+        },
+        "msg_01M6SBQ500K8W2RD1T9PDNJRTS": {
+          "attachments": 0,
+          "awaited": false,
+          "body": "MAIL\nPort: 45882",
+          "in_reply_to": null,
+          "reply": null,
+          "route": "builder_to_ceo"
+        },
+        "msg_01M6SBQ500KKJTNV7DPEVSVE8W": {
+          "attachments": 0,
+          "awaited": false,
+          "body": "The chief ended its turns without answering \"DEPLOY\". Ask again, or see the Log for what it did.",
+          "in_reply_to": null,
+          "reply": null,
+          "route": "daemon_to_builder"
+        },
+        "msg_01M6SBQ500QXG3TQ4HMVY9HWBD": {
+          "attachments": 0,
+          "awaited": false,
+          "body": "AUDIT\nPort: 45882\nClosed: 45134",
+          "in_reply_to": null,
+          "reply": null,
+          "route": "builder_to_ceo"
+        },
+        "msg_01M6SBQ500RQ6GVR5DY1A54KP5": {
+          "attachments": 0,
+          "awaited": false,
+          "body": "DEPLOY\nPort: 45882",
+          "in_reply_to": null,
+          "reply": null,
+          "route": "builder_to_ceo"
+        },
+        "msg_01M6SBQ500VP1ZREF2PM8N9RPP": {
+          "attachments": 0,
+          "awaited": false,
+          "body": "The chief ended its turns without answering \"SPEC\". Ask again, or see the Log for what it did.",
+          "in_reply_to": null,
+          "reply": null,
+          "route": "daemon_to_builder"
+        }
+      },
+      "name": null,
+      "preview": null,
+      "reflections": [],
+      "repository": null,
+      "settings": {
+        "allowed": [
+          {
+            "harness": "hns_01M6SBQ500WH2G0NX482PXV5S3",
+            "model": "fake-small"
+          }
+        ],
+        "ask_me_about": "high_risk_only",
+        "budget": 50000000,
+        "lab_share": 10,
+        "reflection": {
+          "after_accepted": true,
+          "at_round_end": true,
+          "every": "off",
+          "when_stalled": true
+        },
+        "trial_before_commit": false
+      },
+      "signals": {
+        "denied": 1
+      },
+      "skills": [
+        {
+          "name": "executive-summary",
+          "scope": "shared"
+        }
+      ],
+      "specs": {
+        "\"brd\"": {
+          "author": "agt_01M6SBQ500K8F02DAB24J2NVXD",
+          "revision": 1,
+          "status": "draft"
+        }
+      },
+      "tasks": {},
+      "terminals": {},
+      "transcripts": {
+        "agt_01M6SBQ500K8F02DAB24J2NVXD": {
+          "driver_changed": 2,
+          "start_pack": 2,
+          "text": 3,
+          "tool_call": 6,
+          "tool_result": 6,
+          "turn_ended": 7,
+          "turn_started": 7
+        }
+      },
+      "trials": {}
+    }
+  }
+}

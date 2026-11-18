@@ -262,15 +262,40 @@ fn an_agents_page_lists_its_notes_and_skills_from_the_repositories() {
                 .map(|s| (s.section, s.count, s.open))
         })
     };
+    // The signals are the state's own, about this agent's work, newest first.
+    let mine: Vec<_> = w.snapshot.projects[&FERNLEAF]
+        .signals()
+        .iter()
+        .rev()
+        .filter(|s| s.agent == Some(w.agent))
+        .collect();
+    assert!(
+        !mine.is_empty(),
+        "Fernleaf signals something about this agent"
+    );
+    assert_eq!(listed.signals.len(), mine.len());
+    assert!(
+        listed.signals[0]
+            .subtitle
+            .contains(&format!("event {}", mine[0].seq.0)),
+        "{:#?}",
+        listed.signals[0]
+    );
     assert_eq!(
         counts(&vcx),
         [
             (Section::Memories, 2, false),
             (Section::Skills, 3, false),
-            (Section::Trials, 1, false)
+            (Section::Trials, 1, false),
+            (Section::Signals, mine.len(), false)
         ]
     );
-    for row in ["section-memories", "section-skills", "section-trials"] {
+    for row in [
+        "section-memories",
+        "section-skills",
+        "section-trials",
+        "section-signals",
+    ] {
         assert!(vcx.debug_bounds(row).is_some(), "{row}");
     }
     for card in ["note-0", "skill-0", "trial-0"] {
@@ -298,7 +323,13 @@ fn an_agents_page_lists_its_notes_and_skills_from_the_repositories() {
     assert!(vcx.debug_bounds("skill-2").is_some());
     click(&mut vcx, "section-trials");
     assert!(vcx.debug_bounds("trial-0").is_some());
-    assert_eq!(counts(&vcx).map(|(_, _, open)| open), [true, true, true]);
+    assert!(vcx.debug_bounds("signal-0").is_none());
+    click(&mut vcx, "section-signals");
+    assert!(vcx.debug_bounds("signal-0").is_some());
+    assert_eq!(
+        counts(&vcx).map(|(_, _, open)| open),
+        [true, true, true, true]
+    );
 
     // Data arriving again leaves them open, and a second click folds one.
     vcx.update(|_, cx| view.update(cx, |_, cx| cx.notify()));

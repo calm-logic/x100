@@ -38,6 +38,7 @@ use x100_core::id::{AgentId, DriverId, InboxItemId, TaskId};
 use x100_core::job::{Job, ProjectJob, ProjectRoutine};
 use x100_core::objective::{RoundEvent, RoundNo, RoundState};
 use x100_core::party::Actor;
+use x100_core::project::SettingChange;
 use x100_core::task::{TaskEvent, Verdict};
 use x100_core::time::Timestamp;
 use x100_drivers::terminal::Size;
@@ -215,6 +216,7 @@ impl Loop {
             let mut events = settle::reconcile(s, clock);
             events.extend(crate::decide::unfinished(s, clock));
             events.extend(crate::lab::unfinished(s));
+            events.extend(crate::reflect::schedule_job(s, clock));
             events
         })
         .await;
@@ -256,6 +258,9 @@ impl Loop {
                         ProjectEvent::Round { round, event: RoundEvent::Ended(_) } => {
                             self.score(*round);
                             self.no_driver.clear();
+                        }
+                        ProjectEvent::SettingChanged(SettingChange::ReflectEvery(_)) => {
+                            self.commit(crate::reflect::schedule_job).await;
                         }
                         other if could_help(other) => {
                             self.no_driver.clear();

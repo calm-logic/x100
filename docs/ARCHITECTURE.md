@@ -41,6 +41,7 @@ Two rules hold throughout:
 | [Integrations](#integrations) | Homebox and GitHub, and deploying. |
 | [Memory, skills and reflection](#memory-skills-and-reflection) | Per-agent memory, skills and the files on disk. |
 | [Evals, trials and the lab](#evals-trials-and-the-lab) | Testing a change before committing it. |
+| [Outcome signals and reflection without a button](#outcome-signals-and-reflection-without-a-button) | What reflection learns from, and when the chief reflects by itself. |
 | [Store](#store), [Protocol](#protocol), [API resources](#api-resources) | Persistence and what clients talk to. |
 | [Interface](#interface) | The desktop app and the terminal interface. |
 | [Multi-device and remote machines (later)](#multi-device-and-remote-machines-later) | After v1. |
@@ -859,7 +860,7 @@ delay, or on a repeat), and what it does then, which is one of three things:
 |---|---|
 | Wake an agent | A note goes to its inbox. An agent waiting on the job is woken by it, and an idle one starts work. |
 | Delegate a task | A fresh task from the same description at every firing, as if the job's owner had delegated it. "Run the smoke tests every morning" is a repeating job of the chief that delegates to the QA lead. |
-| Run a daemon routine | End a warm driver's warm period, end a cool-off, end a wait at its deadline, end a round of the objective at its time limit. Later, scheduled reflection is a repeating job that delegates a reflection task to the chief. |
+| Run a daemon routine | End a warm driver's warm period, end a cool-off, end a wait at its deadline, end a round of the objective at its time limit, and the builder's reflection schedule: a repeating job whose firing starts a reflection if there is anything new (R2). |
 
 **proposed** An agent schedules jobs with `schedule`, for itself and for its own children, the agents it may
 delegate to. The builder asks the chief for one, and can cancel any job an agent scheduled. The daemon schedules
@@ -968,7 +969,8 @@ by something no agent can reach.
 `ProjectRoutine::RoundTime { round }`; `Incompatible::RoundOver(round)`. A log with none of them folds and runs
 exactly as before.
 
-**Not built, and not to be assumed.** Reflection at a round's end and team changes between rounds (R2 and R3);
+**Not built, and not to be assumed.** Team changes between rounds by the chief itself (R3); reflection at a round's
+end is built by R2, in [Outcome signals and reflection without a button](#outcome-signals-and-reflection-without-a-button);
 a run that stops by itself after a number of rounds (the project's budget ends it); more than one objective per
 project; scoring anything but main.
 
@@ -1347,8 +1349,9 @@ work twice with two teams.
 
 **As built (M14).** `x100-lab` holds the eval set's checks and the commit rule. `x100-orch` runs the trials.
 
-- **Reflect now** opens a reflection task for the chief, which gets `read_log` and `propose_change`. It is refused
-  while the chief holds another task of the builder's. With the setting off, each proposal is committed at once with
+- **Reflect now** opens a reflection task for the chief, which gets `read_log` and `propose_change`. Since R2 it
+  runs beside the chief's other work and is refused only while another reflection is open; see
+  [Outcome signals and reflection without a button](#outcome-signals-and-reflection-without-a-button). With the setting off, each proposal is committed at once with
   `trial: None`. With it on, a skill edit, a new skill or a compaction becomes a trial. A correction must cite
   events in the log and is committed directly under either setting.
 - **Eval set.** The daemon checks and completes the chief's set. At most 5 items, and 3 to 10 runs per arm. A past
@@ -1380,6 +1383,157 @@ work twice with two teams.
 - **Limit.** A lab driver on a harness that uses an API key cannot reach its model, because the vault refuses
   lab drivers every credential, the provider's key included. Login harnesses work. Whether a lab route may use
   the key for its provider's host alone is the owner's call.
+
+## Outcome signals and reflection without a button
+
+**decided (owner, 2026-11-17)** What reflection learns from is named and recorded: a report sent back, work
+redone, an action denied, a correction or steering comment from the builder, a score that fell or stalled, cost
+against the effort stated. Reflection starts by itself at a round's end, when a score has stalled for two rounds,
+after the builder's task is accepted, and on a schedule the builder sets. This is the reflect step of the climb
+in `docs/BENCHMARK.md`, and what Track C, learning across tasks, measures.
+
+**proposed** How, as built in R2:
+
+- **Signals are derived, not stored.** The fold makes each signal from events the log already holds, so a log
+  written before signals existed has them too, and nothing new is stored for them. `ProjectState::signals` lists
+  them in log order. Each names the event that made it (its seq, by which it is cited), the task it is about, the
+  agent whose work it is about, the skills that agent had loaded by then, the model and effort of that agent's
+  latest work driver, the round, a strength (weak, medium, strong), a line of words of at most 240 characters,
+  and for a stalled score how many rounds it has been flat and whether it repeats one a reflection was told of.
+  A reflection's own task makes none, so reflecting cannot start the next reflection.
+- **The closed list.**
+
+  | Signal | Made by | About | Strength |
+  |---|---|---|---|
+  | Sent back | `review` with a send-back | the assignee | medium; strong from the second return of the same task |
+  | Redone | an accepted task's merge failing | the assignee | medium |
+  | Failed | a report with a failed outcome, the assignee's or the daemon's for it (drivers failing, no driver, no progress) | the assignee | strong |
+  | Denied | the builder's Deny of a held action | the agent that asked, and its current task | strong |
+  | Corrected | the builder's first message after the chief reported the builder's task | the chief and that task | medium |
+  | Steered | the builder's message while the chief works on the builder's task | the chief and that task | weak |
+  | Steering comment | the builder's comment (R6a's `Commented`) on a task, on a file an agent made, or on the builder's upload a task holds | the task and its owner; for an agent's file, that agent and the task it is evidence of; for an upload, the first task that holds it and its owner | weak on live work; medium on finished work |
+  | No evidence | a completed report on work that changed pages, with a reason in place of a recording | the assignee | weak |
+  | Score fell | a round scored worse than the round before it | the chief and the round | medium |
+  | Score stalled | a round scored with the best not improved over the last two scored rounds, with how many rounds it has been flat | the chief and the round | strong |
+  | Cost over effort | a task done costing over twice the median of at least three earlier done tasks at the same stated effort by agents in the same position (chief, lead or worker) | the assignee | medium |
+  | Handed off after a crash | a driver started to take over from one that failed, a daemon restart aside | the agent, with the failed driver's model | weak |
+  | Accepted first time | a delegator's accept of a report never sent back and never failed to merge | the assignee | medium, good |
+  | Score rose | a round that improved the best score | the chief and the round | medium, good |
+
+- **Corrections without a classifier.** Only when the builder wrote is read, never what. A builder's message that
+  answers a question of the chief's (`in_reply_to`, or while the chief waits on a reply) is neither. Otherwise a
+  message while the builder's task is in progress steers it, and the first message after the chief's report on
+  it corrects it. The limit: a "thanks" after a report reads as a correction, and a new request after one does
+  too. That is why both are weaker than a send-back, and why the reflection is given the builder's words to
+  judge.
+- **Steering comments.** A comment is the builder's other way to steer, so the builder's `Commented` makes a
+  signal of its own, derived like the rest, so a log R6a's build wrote has it too. It lands on the work the
+  comment is about, as R6a routes it, and stays on that task like every other signal. Its agent is the owner
+  of the work even if it has since retired, since the signal is about whose work it was, while the comment
+  itself is delivered up the team. The same rule as for messages tells an answer from a steer: a comment that
+  answers another in its thread (`in_reply_to`) is an answer, praise and thanks included, and makes none. An
+  agent's comment makes none; nor does one on an upload no task holds, which is no agent's work, nor one on a
+  reflection's task. A comment is never in the chat, so it never also reads as a message's correction or
+  steer: one act by the builder is one signal. When a file is removed, its thread goes with it (R6a), and so
+  do the signals its comments made.
+- **Stalled, exactly.** A scored round improves when its best score differs from the best of the scored round
+  before it, so a round whose eval failed improves nothing and counts towards a stall; it is not a fall, since it
+  has no score. A dropped round has no score record and is skipped. The best score stalls at a round when it and
+  the scored round before it both improved nothing: with 5, 5, 5 it stalls at round 3, and with two failed evals
+  at round 2. It is signalled at every such round, with the number of scored rounds the best has been flat, so a
+  log, a reflection and a later reader see how long a plateau has really lasted.
+- **A plateau reflects every second round, not every round.** **proposed (coordinator, 2026-11-18, for the owner
+  to confirm)** A stall is counted from the last time a reflection was told of it. A reflection is told of a
+  stall when a stall of the same plateau, since the best score last rose, is among the signals it was given.
+  From then the next stall needs two more scored rounds with no improvement, which gives whatever that
+  reflection changed two rounds to show. A stall made sooner is a repeat: the fold still makes it, marked
+  `Stall { rounds, repeat: true }`, but it is not new. It starts no `Stalled` reflection, and it does not
+  count as the new signal a `RoundEnd`, `Accepted` or scheduled one needs. A rise ends the plateau, so the
+  next stall is counted afresh. On a flat score with every trigger on, reflections start at rounds 1 (the
+  rise), 3, 5, 7 and 9, where before this rule they started at 1 and then every round from 3. A flat round
+  with another new signal, such as a failed report or a send-back, still starts its round's-end reflection,
+  which is told of the stall too, so the count starts again from it. Why the fold marks repeats rather than
+  making no signal: a signal is what happened, read from the log, so a log written before this rule has
+  the same stall signals as it had, the Signals sections and later milestones still count every flat
+  round, and a reflection is told the plateau's real length rather than a count reset by the last
+  reflection. The mark depends only on `ReflectionStarted` events, which every log that has reflections
+  already holds.
+- **Cost per task.** A turn's cost is charged to the task its agent held as current when the turn started
+  (`DriverRecord::task`), and a task's `spent` sums them, lab runs aside. The effort weighed is the one stated
+  when it was delegated (`TaskRecord::stated`). x100 records no kind of task, so position and effort stand in
+  for one.
+- **A reflection is its own task.** `ProjectEvent::ReflectionStarted(Reflection { task, trigger })` follows the
+  `TaskOpened` of a task the builder, or the builder's settings, delegates to the chief. It is not the builder's
+  task: `builder_task_open` passes over it, so a round still opens its task; it goes to the front of the chief's
+  open tasks, so it is the chief's current task only when the chief holds nothing else; its report closes it
+  with `TaskEvent::Closed`, In review to Done with nothing to merge, since it changes notes and skills, never
+  code, and so it never ends a round; a failed report closes it too. One that started by itself shows in the
+  Log, not the chat. At most one is open at a time.
+- **A reflection in the tree.** Its task opens at the top naming no spec, which only the daemon does: an agent's
+  `raise_task` and the builder's `tasks.raise` at the top must name a spec, and no tool opens a reflection. No
+  work goes under it, so `delegate` with no `parent` passes over it and one naming it is refused: it merges
+  nothing, and work on the product goes under the task it serves. Holding a reflection is not holding the
+  builder's work, so a chief that holds only a reflection and leaves the builder's message unanswered is
+  reminded, and a reflection's report answers nothing the builder said. Signals stay on the task that earned
+  them and its assignee: a story's send-back is about the story's lead, not its epic's chief, and nothing rolls
+  up.
+- **Triggers.** `Trigger::{Builder, RoundEnd, Stalled, Accepted, Schedule}`. A round's score starts one in the
+  score's own append: `Stalled` when the stall trigger is on and the best has stalled with a stall that is not
+  a repeat, otherwise `RoundEnd` when that trigger is on. A round's end that is also a stall is one reflection,
+  the stall's, since its ask says what a stall usually needs. The merge into main of the chief's report on the builder's task starts `Accepted` in the
+  merge's append, unless that merge ended a round, whose score will start one. The builder's task is the one
+  the builder delegates, which is the work the chief takes up with `start_task` (an epic, or a follow-up under
+  finished work) and the first task `set_up_project` opens: only these merge into main. A story or task below
+  merges into its parent's branch and starts none, since the epic's acceptance covers its signals, and a
+  question answered in a line opens no task and so starts none. The schedule is a repeating
+  daemon routine, `ProjectRoutine::Reflect`, which the project's loop brings in line with the setting when it
+  changes and when the project is attached. A job kept in the log survives a restart: attaching finds it at the
+  same interval and keeps its due time, so a daemon stopped in the middle of a period reflects once, at the
+  period's end. Each automatic start needs its trigger on, no reflection open, and at least one signal since the
+  last reflection started that is not a repeated stall; Reflect now needs only no reflection open. Two
+  triggers that fall due at one moment in separate appends, such as the schedule firing as the builder's task
+  is accepted, make one reflection: the first to be committed starts it, with its own reason in its ask, and
+  the second finds it open and starts none. What the second brought after the first started waits for the
+  next reflection. The setting gates starts only: turning a trigger off leaves a reflection it started
+  running until the chief reports it.
+- **Settings.** `Settings::reflection: ReflectionSettings { at_round_end, when_stalled, after_accepted, every }`,
+  changed by `SettingChange::Reflect { when, on }` and `SettingChange::ReflectEvery(Off | SixHours | Daily)`.
+  A new project has the three work triggers on and no schedule: they follow the work, so a project being worked
+  on reflects at the moments that matter, and a quiet one spends nothing. A project stored before R2 reads as all
+  off, which is what it meant then.
+- **What bounds the cost.** Nothing but the project's budget and, under an objective, the round's: there is no
+  cap per reflection. Within those, one reflection runs at a time, none starts without a new signal, and a
+  flat score alone is not new more often than every second round. The schedule's shortest interval
+  is six hours; a reflection's turns are charged like any other, to the project's budget and, under an objective,
+  to the open round's, whose rule stops turns; trials stay under the lab's cap; and the daemon's turns-without-
+  progress rule ends one that stalls. There is no cap of its own per reflection: cost is metered per turn, not
+  per task, and the chief may be doing round work in the same turn. Under capacity (R9) a reflection's turns are
+  the chief's: they rank as the chief's, at the priority of the chief's current task, which for a reflection
+  held alone is normal, and start only below `chief_and_leads_below` unless already begun; a turn refused for
+  capacity is queued like any other. No turn starts while an ended round waits for its score (the router's rule
+  6), so one never runs between rounds: a round's reflection starts in the score's append and runs in the next
+  round, on its budget.
+- **What it is given.** The task's ask carries the trigger, why it matters (a stall names a team change as the
+  usual fix), and the signals since the last reflection, strongest and newest first: by agent with each signal's
+  event, kind, strength, task and words, then the events by skill, by model and effort, and counts by kind, cut at
+  6,000 characters with the rest left to `read_log`. The ask is in the log, so what the chief was given is
+  recorded; it reaches a warm driver in the turn's input, and a new one in its start pack, which shows an open
+  reflection that is not the current task under "YOUR REFLECTION, BESIDE YOUR OTHER WORK".
+- **What comes out.** The same as Reflect now: corrections, compactions, skill edits and new skills, and team
+  changes held for the builder. Each `Proposal` carries `signals: Vec<Seq>`, stored with a default of none. Each
+  cited event must have made a signal, and while a reflection that was given signals is open a proposal must cite
+  at least one. The fold lists the chief's proposals under the open reflection. The chief applying team changes
+  itself is R3.
+- **What the builder sees.** The Log says why each reflection started and on how many signals, each proposal with
+  the events it cites, and at its end what it proposed and how each fared. An agent's page has a Signals section,
+  a task's row its signals, and Settings the three switches and the schedule, in the app and the terminal
+  interface.
+
+What later milestones can rely on: R3 can take a stalled score's reflection and the signals a team change cites
+from the proposal. R10 can count, per model and effort and per agent, accepted first time against sent back,
+redone and failed, and cost against stated effort, from the signals of any log; it cannot rely on a kind of task,
+which x100 does not record. R11 can find the builder's corrections and steers by timing and their words, not by
+a judgement that they were corrections.
 
 ## Store
 

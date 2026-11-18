@@ -30,8 +30,8 @@ pub use project::{
 };
 pub use records::{
     ActionRecord, AgentRecord, Answer, ChatEntry, ChatItem, DriverRecord, FileRecord, JobRecord,
-    LoadedSkill, MessageRecord, RunningProcess, SkillRecord, SpecRecord, Spent, TaskRecord,
-    TrialRecord,
+    LoadedSkill, MessageRecord, ReflectionRecord, RunningProcess, SkillRecord, SpecRecord, Spent,
+    TaskRecord, TrialRecord,
 };
 pub use views::{BudgetLine, BudgetView, TeamRow};
 

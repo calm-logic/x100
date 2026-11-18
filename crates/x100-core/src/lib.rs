@@ -37,6 +37,7 @@ pub mod party;
 pub mod process;
 pub mod project;
 pub mod settings;
+pub mod signal;
 pub mod spec;
 pub mod task;
 pub mod team;

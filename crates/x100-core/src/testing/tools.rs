@@ -148,6 +148,7 @@ impl LogBuilder {
         let call = ToolCall::ProposeChange(Proposal::Trial {
             change: change.clone(),
             eval: eval.clone(),
+            signals: Vec::new(),
         });
         self.tool(ceo_driver, call, |b| {
             let trial = Trial {

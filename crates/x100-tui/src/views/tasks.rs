@@ -60,6 +60,15 @@ pub fn page(c: &Ctx) -> Page {
             ]),
             Target::Task(id),
         );
+        let signals: Vec<String> =
+            c.p.signals()
+                .iter()
+                .filter(|s| s.task == Some(id))
+                .map(|s| format!("{} #{}", s.kind.words(), s.seq.0))
+                .collect();
+        if !signals.is_empty() {
+            page.styled(format!("      {}", signals.join(", ")), DIM);
+        }
     }
     if page.targets().is_empty() {
         page.text("No tasks yet.");

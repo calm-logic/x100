@@ -7,7 +7,7 @@ use x100_proto::{Memories, Skills};
 
 use super::Ctx;
 use super::settings::{trial_change, trial_state};
-use crate::page::{BOLD, DIM, Page, Target, span, spans};
+use crate::page::{BOLD, DIM, GOOD, Page, Target, WARN, span, spans};
 
 pub fn memories(c: &Ctx, loaded: &Option<Result<Memories, String>>) -> Page {
     let mut page = Page::new();
@@ -101,6 +101,39 @@ pub fn trials(c: &Ctx, agent: AgentId) -> Page {
     page
 }
 
+/// The signals on the agent's work, newest first: what went well and badly, from the log.
+pub fn signals(c: &Ctx, agent: AgentId) -> Page {
+    let mut page = Page::new();
+    let mine: Vec<_> =
+        c.p.signals()
+            .iter()
+            .rev()
+            .filter(|s| s.agent == Some(agent))
+            .collect();
+    if mine.is_empty() {
+        page.text("Nothing has been signalled about its work yet.");
+        return page;
+    }
+    let good = mine.iter().filter(|s| s.kind.good()).count();
+    page.styled(
+        format!(
+            "{} went badly and {good} went well. Reflection reads these.",
+            mine.len() - good
+        ),
+        DIM,
+    );
+    page.blank();
+    for s in mine {
+        let style = if s.kind.good() { GOOD } else { WARN };
+        let mut line = vec![span(format!("{} ", words::signal(s)), style)];
+        if let Some(t) = s.task.and_then(|t| c.p.task(t)) {
+            line.push(span(format!("· {}", t.task.title), DIM));
+        }
+        page.line(spans(line));
+    }
+    page
+}
+
 #[cfg(test)]
 mod tests {
     use x100_core::fold::{DaemonState, ProjectState};
@@ -163,6 +196,42 @@ mod tests {
         assert!(
             failed.contains("could not be read: no repository"),
             "{failed}"
+        );
+    }
+
+    /// The builder's comment on an agent's work shows on its page in its own words, beside the
+    /// comment's text.
+    #[test]
+    fn a_steering_comment_shows_on_the_agents_page() {
+        use x100_core::comment::{Comment, Target};
+        use x100_core::event::{Envelope, ProjectEvent, Seq};
+        use x100_core::id::CommentId;
+        use x100_core::party::{Actor, Party};
+        let f = x100_core::testing::fernleaf();
+        let mut p = ProjectState::fold(&f.log).expect("the scenario folds");
+        let seq = Seq(p.seq().unwrap().0 + 1);
+        p.apply(&Envelope {
+            seq,
+            at: f.log.last().unwrap().at,
+            by: Actor::Builder,
+            event: ProjectEvent::Commented(Comment {
+                id: CommentId::from_u128(955),
+                on: Target::Task(f.site),
+                by: Party::Builder,
+                body: "The hero image is too tall.".into(),
+                in_reply_to: None,
+            }),
+        })
+        .expect("the comment folds");
+        let owner = p.task_owner(f.site).unwrap();
+        let d = DaemonState::default();
+        let text = signals(&ctx(&p, &d), owner).plain();
+        assert!(
+            text.contains(&format!(
+                "#{} a steering comment from the builder, weak: The hero image is too tall.",
+                seq.0
+            )),
+            "{text}"
         );
     }
 }

@@ -254,6 +254,7 @@ fn every_tool(f: &x100_core::testing::Fernleaf) -> Vec<(ToolCall, &'static str)>
                     items: vec![],
                     runs_per_arm: 3,
                 },
+                signals: Vec::new(),
             }),
             "tool.routine",
         ),
@@ -263,6 +264,7 @@ fn every_tool(f: &x100_core::testing::Fernleaf) -> Vec<(ToolCall, &'static str)>
                 note: x100_core::memory::NoteName("deploys".into()),
                 body: "b".into(),
                 sources: vec![x100_core::event::Seq(1)],
+                signals: Vec::new(),
             }),
             "tool.routine",
         ),
@@ -271,6 +273,7 @@ fn every_tool(f: &x100_core::testing::Fernleaf) -> Vec<(ToolCall, &'static str)>
                 changes: vec![TeamChange::Retire { agent: f.research }],
                 telemetry: "t".into(),
                 team_toml: String::new(),
+                signals: Vec::new(),
             }),
             "tool.team_change",
         ),
@@ -383,6 +386,7 @@ fn the_team_after_the_first_is_held_at_every_level() {
             changes: vec![TeamChange::Retire { agent: f.research }],
             telemetry: "t".into(),
             team_toml: String::new(),
+            signals: Vec::new(),
         });
         assert!(ruling(&state, &tool(f.ceo, propose)).is_held(), "{level:?}");
     }
@@ -686,6 +690,7 @@ fn a_team_change_shows_its_changes_and_its_telemetry() {
         ],
         telemetry: "Research was idle for 9 of the last 10 tasks (events 40 to 90).".into(),
         team_toml: String::new(),
+        signals: Vec::new(),
     });
     let action = tool(f.ceo, call);
     let r = ruling(&state, &action);

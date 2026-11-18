@@ -10,17 +10,17 @@ for the session that orchestrates it. The full running log, run by run, is in `g
 - **Proven on real models:** the end-to-end run passed on 2026-11-13, on Codex. A builder's brief became a todo
   app on the project's main branch, and a follow-up edit was deployed through Homebox. The chief worked alone, so no
   team has run on a real model. See [The owner's goal](#the-owners-goal-of-2026-11-12-met).
-- **Latest whole-workspace runs recorded:** after R6a, the orchestrator's run on 2026-11-17 with browser and
-  sandbox tests forced on: 875 passed, 0 failed, 15 ignored (the real-provider and real-login tests), clippy
-  and fmt clean. Earlier runs are in each milestone's entry below.
+- **Latest whole-workspace runs recorded:** after R2, the orchestrator's run on 2026-11-18 with browser and sandbox
+  tests forced on: 927 passed, 0 failed, 15 ignored (the real-provider and real-login tests), clippy and fmt clean.
+  Earlier runs are in each milestone's entry below.
 - **In progress:** the roadmap to the mission in `docs/V1_PLAN.md`, by the owner's decision of 2026-11-17, run as
-  a loop of Opus builders and Sonnet verifiers. R0, R9, R1 and R6a are landed. R2 (signals and reflection) is
-  built and is being brought onto them, then goes to its verifier. R3 to R5, R6b, R7, R8 and R10 to R14 are not
-  started.
-- **Next:** R2 landed, then R3 and R4, the rest of the path to the climb running end to end, with R8 beside them.
-- **Waiting on the owner:** two decisions on the Preview tab's page inside the panel, and whether to keep the
-  rule for a builder's message the chief leaves unanswered (see [Open questions](#open-questions)). Nothing
-  blocks.
+  a loop of Opus builders and Sonnet verifiers. R0, R9, R1, R6a and R2 are landed. R8 (what needs the builder,
+  stop and pause) failed its first verification, and its second round is built and not yet verified. R3 to R5,
+  R6b, R7 and R10 to R14 are not started.
+- **Next:** R8's second verification, R5, then R3 and R4, the rest of the path to the climb running end to end.
+- **Waiting on the owner:** two decisions on the Preview tab's page inside the panel, whether to keep the
+  rule for a builder's message the chief leaves unanswered, and six defaults of how reflection starts and
+  what it may spend (see [Open questions](#open-questions)). Nothing blocks.
 
 ## How a milestone is accepted
 
@@ -884,6 +884,184 @@ In the order they were accepted.
     `8d35c3c`, browser and sandbox tests forced on, no `CHROME`: build exit 0; 875 passed, 0 failed, 15
     ignored; clippy and fmt clean. `capture-e2e.sh --dry-run` on a private Xvfb exited 0, with no notice of an
     unanswered message in its Log. Not verified on macOS.
+- **R2. Outcome signals, and reflection without a button, 2026-11-17.** Built by a subagent on branch
+  `r2-signals-reflection` on an early R1 (`d4a14f0`), before R1's second and third rounds, then rebased by another
+  subagent onto R6a (`r6a-task-tree` at `e0b47ea`) and then onto `main` at `5383351`, where R6a landed with R9 and R1.
+  Its first verification failed, its second passed, and the orchestrator's run is at the end of this entry. The design
+  is in `docs/ARCHITECTURE.md` "Outcome signals and reflection without a button" and `docs/PRODUCT.md` "Automatic
+  reflection and evolution". What now works, by the first builder's run unless said otherwise:
+  - Signals: `x100-core/tests/signals.rs` makes each of the thirteen R2 was built with on a scripted log and checks a
+    near miss makes none: accepted first time is not sent back, a clean merge is not redone, a completed report is not
+    failed, an approved action is not denied, the second message after a report is not a correction, an answer to the
+    chief's question is not a steer, a planned handoff is not a crash, a task under twice the median is not over its
+    effort, one round without gain is not a stall and a failed eval is not a fall. A reflection's own failed report
+    makes no signal.
+  - Triggers, as the state decides them (`x100-orch/src/reflect/start/tests.rs`): each of the four starts a
+    reflection while on and none once its setting is off, the others unaffected; none starts with nothing new
+    since the last or while one is open; a reflection never stands in for the builder's task or becomes the
+    chief's current task beside it; a stall is reflected on as a stall, and as a round's end with that switch
+    off; the schedule's job follows the setting and running the check twice changes nothing.
+  - Scripted runs (`x100-orch/tests/reflection.rs`): under an objective whose score is a constant, round 1 rises
+    and is reflected on, round 2 makes no signal and starts none, and round 3's stall starts a second reflection
+    with no Reflect now, whose task carries the stall and not the first one's signals, which the chief's turn
+    read. With no objective, the builder's task accepted starts a reflection in the merge's own append, a new
+    driver's start pack carries its signals, and the builder's next request is taken up and answered while the
+    reflection is still open. The acceptance trigger turned off starts none though there are signals. The
+    schedule, set to every 6 hours, fires on the fake clock, starts one reflection, and six hours later finds
+    nothing new and starts none.
+  - Proposals cite signals: a cited event that made none is refused, and in a reflection given signals a
+    proposal citing none is refused (`x100-orch/src/tools/tests/reflect.rs`).
+  - Stored logs: every earlier fixture folds as before, and its signals are derived (fernleaf has accepted
+    first time, handoff a handoff after a crash, high-risk a denial, objective a score that rose);
+    `logs_from_builds_before_signals_have_them_derived` in `x100-store/tests/stored_logs.rs`. The facts record
+    signal counts and reflections, so a later fixture pins them. The first builder saved
+    `x100-store/tests/stored_logs/c2bf676` from its build on the early R1, with reflections started by
+    acceptance, by a round's end and by Reflect now; its tasks were stored flat, so the rebase added it to
+    `FLAT`.
+  - Views: the Log's lines (`x100-client/src/wording/tests.rs`), the agent page's Signals section and the
+    Settings switches in the app (`x100-app/tests/reflection.rs`, `x100-app/tests/lab.rs`), and the same in the
+    terminal interface. The real window under WSLg on X11, by the first builder:
+    `crates/x100-app/screenshots/capture-reflection.sh` climbs an objective whose score is a constant and
+    captured `reflection-chief.png`, `reflection-log.png`, `reflection-log-started.png`,
+    `reflection-tasks.png` and `reflection-settings.png`.
+  - Mutations by the first builder, each failing its tests and then restored: no stall signal, reflections
+    counted as the builder's task, the trigger settings ignored.
+  - The first builder's workspace run on `755b9be`, on the early R1: build exit 0, 811 passed, 4 failed (three
+    in `x100-app/tests/agent_terminal.rs` and one in `x100-app/tests/evidence.rs`, each passing alone), 15
+    ignored, clippy and fmt clean.
+  - A new project's triggers are on, so scripts whose chief meets a reflection gained a rule for it: the e2e dry
+    run's (`screenshots/e2e-dry-run.toml`) and the fake provider's replies in `x100-app/tests/real_e2e.rs`.
+  - Where R2 meets R6a, by the rebasing subagent: the builder's task whose acceptance starts a reflection is
+    the work the chief takes up for the builder (an epic or a follow-up, with `start_task`), the only work that
+    merges into main; a story under it starts none, and a question answered in a line opens no task and starts
+    none (`a_question_answered_in_a_line_opens_no_task_and_starts_no_reflection`). A reflection's task opens
+    at the top naming no spec, which only the daemon does, and no work is delegated under it
+    (`x100-orch/src/tools/tests/reflect.rs` `no_work_is_delegated_under_a_reflection`). A reflection is not the
+    builder's work for the unanswered rule: a chief holding only a reflection is reminded of a message it left
+    unanswered (`a_chief_holding_only_a_reflection_is_reminded_of_a_message_it_left_unanswered`), and a
+    reflection's report answers nothing (`x100-core/tests/tree.rs`
+    `a_reflections_report_is_no_answer_to_the_builder`). Signals stay on the task that earned them, and a
+    failed report sent back is one entry in the thread with a signal for each event
+    (`a_failed_report_sent_back_is_one_thread_entry_and_its_signals_stay_on_its_task`).
+  - The rebasing subagent's checks. Each test it added failed under a mutation that removed what it shows,
+    and passed once restored: the reminder (holding any task suppresses it), the reflection's report (counted
+    as an answer), and the delegation (a reflection taken as the parent, either way). The fixtures of this
+    build held no stored shape that no earlier fixture set holds, by a key-path comparison of every row, so no
+    new set was kept. `capture-reflection.sh` on a private Xvfb display, after its Set button moved below R1's
+    network switch: the stall's reflection started by x100 and ended in the Log, the chief's Signals, the Tasks
+    tab and Settings' switches beside the objective and its network, looked at. `capture-e2e.sh --dry-run` on
+    its own Xvfb: exit 0, a reflection after the brief's epic and one after the follow-up, no reminder and no
+    notice. The whole workspace at `5cd78e5`, browser and sandbox tests forced on, no `CHROME`, another
+    agent's builds beside it: build exit 0; 902 passed, 3 failed, 15 ignored; clippy and fmt clean. The three
+    were `x100-app/tests/window.rs`, timed out at a load average near 15, and passed three times of three
+    alone. Not verified on macOS.
+  - The builder's comment as a signal, built on the coordinator's request by the rebasing subagent, after
+    R6a landed comments: `SignalKind::SteeringComment`, derived from R6a's `Commented` with nothing new
+    stored. Tests in `x100-core/tests/signals.rs`: a comment on a live task lands on it and its owner, weak,
+    and makes no message signal; on an agent's recording it lands on that agent and the task it is evidence
+    of; on finished work it is medium; on an upload a task holds it lands on that task and its owner. Near
+    misses: an agent's comment, an agent's reply, the builder's own reply in the thread ("Thanks,
+    perfect."), a comment on an upload no task holds, and a comment on a file since removed each leave no
+    signal. The reflection's start pack carries it, citing the comment's event and words
+    (`x100-orch/src/pack/tests.rs`); the agent's page shows it in its own words in the terminal interface
+    (`x100-tui/src/views/agent.rs`) and as its own card in the app (`x100-app/src/reflection.rs`). In R6a's
+    saved logs (`20df3de`, `077ba0f`), the one comment is the builder's on a sketch sent with a message and
+    then removed, so the replay derives no signal from it, which `stored_logs.rs` now checks; the stored-logs
+    tests pass. Each new test in `signals.rs`, the pack and the two pages failed under a mutation of the rule
+    it shows and passed once restored; the stored-log check fails only with both the upload rule and the
+    removal broken.
+  - **First verification, by the verifier's run on `560eb0e`: failed on five must-fixes.** Its four checks
+    passed (912 passed, 0 failed, 15 ignored, clippy and fmt clean) and the code behaved as designed in every run
+    and mutation it tried. What failed: five mutations of cost over effort passed every test; nothing failed
+    when a round's task being accepted started a reflection, which would open in the round's end and defeat
+    the stall at its score; the terminal interface's switches were untested and the app's test clicked two
+    controls; the owner's open choices were only in agents' reports; and a flat score reflected every round
+    from the third, nine times in ten rounds, bounded only by the budgets, which no document said.
+  - **Round 2, by the round's builder (a subagent).**
+    - A plateau reflects every second round (`proposed`, the coordinator's default of 2026-11-18): the fold
+      still makes a stall signal every flat round, now with `Stall { rounds, repeat }`, and a stall within two
+      scored rounds of a reflection told of the same plateau is a repeat that starts nothing by itself.
+      `x100-orch/tests/reflection.rs`: ten flat rounds with every work trigger on reflect at rounds 1, 3, 5, 7
+      and 9 (before: 1 and 3 to 10); with a rise at round 6, at 1, 3, 5, 6, 8 and 10; the same lower-is-better.
+      On the fake harness a turn that also reflects costs $0.075 more than a round's alone; spend at round 10's
+      score was $1.875 with the rule and $2.10 without it, five reflections against nine started by then
+      (eight of them run by then). Unit tests: the stall trigger alone reflects at 3, 5, 7 and 9, and a flat
+      round with a steer still reflects at its end and restarts the count. Mutations, each failing those tests:
+      the repeat mark removed, the new-signal test counting repeats, the stall trigger counting repeats.
+    - A round's task accepted starts no reflection: with the stall and acceptance triggers on, a climb of 5,
+      4, 4, 4, 4 reflects at rounds 3 and 5 only. With the exclusion removed it made three acceptance
+      reflections and none at round 3.
+    - Cost over effort near misses in `x100-core/tests/signals.rs`: two earlier tasks, another effort, a lead
+      against workers, and failed peers each make no signal, and each failed when that part of the rule was
+      removed. A task with no stated effort cannot be done: every task is delegated with an effort before it
+      can be reported, so those two mutations change nothing and no test can tell them apart.
+    - Every reflection control in both interfaces against a real daemon: `x100-tui/tests/reflection.rs` turns
+      each trigger off and on and sets each schedule; `x100-app/tests/lab.rs` clicks every switch and
+      segment. Making any one of the four terminal controls or six app controls do nothing failed its test.
+    - Scripted on the fake clock: a daemon stopped and started three hours into a six-hour period keeps its job
+      and reflects once at the period's end and not three hours later (fails if the job is remade or kept
+      twice); the schedule falling due as the builder's task is accepted starts one reflection, the
+      schedule's, and the acceptance's signal waits for the next (with a second allowed to start, the fold
+      refuses the merge's append and the test times out); turning the
+      acceptance trigger off leaves the reflection it started running to its report. That last has no code to
+      remove: the setting is read only where a reflection starts. A round's end that is also a stall is one
+      reflection, the stall's: making the round's end win failed four tests.
+    - Stored logs: `x100d/tests/signals.rs` climbs a flat score with a send-back each round, a stall reflection and a
+      failed round, and `scripts/save-stored-log.sh` keeps it as the `signals` scenario. The round saved
+      `x100-store/tests/stored_logs/66e0132` from that commit, and `stored_logs.rs` requires its replay to derive a
+      send-back, a failed report and a stall; removing the send-back or the stall signal failed it. Old-log derivation
+      is now pinned for nine kinds: accepted first time, denied, corrected, no evidence, score rose, handed off, sent
+      back, failed and stalled. Not pinned: redone, steered, a steering comment, a score that fell and cost over
+      effort. R2's first build changed `stored_logs/fixture.rs` only to add derived signal counts and reflections to
+      the facts a fixture records; facts are compared by the stored keys, so no earlier build's facts changed. A
+      redone merge is still in no stored log: no scripted run makes a merge conflict.
+    - The round's builder's checks on `cf06940`, browser and sandbox tests forced on, no `CHROME`, at a load
+      average near 5: build exit 0; 927 passed, 0 failed, 15 ignored, nothing rerun; clippy and fmt clean. The
+      same-moment test first failed in two runs of two: the two jobs due at one moment reach the chief in
+      either order, and when it saw the reflection beside the lead's report nothing held the reflection
+      after. A rule in its script now does; it then passed six runs of six alone. Not verified on macOS.
+  - **Second verification, by a fresh verifier's run on `ada53e1`: passed.** Its four checks: build exit 0; 927
+    passed, 0 failed, 15 ignored, nothing rerun, at a load average of about 30 at the start and 3 to 8 later; clippy
+    and fmt clean. Every mutation of the signals it ran failed a test but one. The one that passed every test is the
+    boundary of cost over effort: a task at exactly twice the median is tested on neither side, only 1.9 and 3.0
+    times. Each of the five must-fixes of the first verification now holds by its own mutations: the four parts of the
+    cost rule, a round's task accepted starting a reflection (`let accepted = true` fails
+    `a_rounds_task_accepted_starts_no_reflection_so_the_stall_at_its_score_still_does`), each of the four terminal and
+    six app controls made to do nothing, the open choices in Open questions, and the plateau rule. It agreed by
+    reading that no log can hold a finished task with no stated effort: the fold states one for every delegated
+    opening, in logs from before R2 too.
+    - The plateau rule, by temporary tests it added and removed: a flat score with only the stall trigger reflects at
+      rounds 3, 5, 7 and 9; with only the round's-end trigger at 1, 3, 5, 7 and 9; a failed eval inside a plateau
+      counts as flat; a rise by a hair at round 4 and then flat reflects at 1, 3, 4, 5, 6, 8 and 10, since the fall
+      back and the new plateau are each new; and a stall that falls due while a reflection is open is reflected on
+      when that one closes. Ten flat rounds with every work trigger on made 5 reflections, about $0.075 each on the
+      fake harness. No real provider's cost was observed.
+    - The real window, on its own Xvfb display: `capture-reflection.sh` exited 0, and it looked at the Log (a
+      reflection started because the score had not improved, and ended changing nothing), the chief's Signals section,
+      the Tasks tab's rows and Settings' three switches and schedule row. `capture-e2e.sh --dry-run` exited 0 with two
+      reflections in its Log.
+    - What it did not verify: the script rule that forces one order of the two jobs in the same-moment test, so it
+      cannot say that test covers both orders, though with a second reflection allowed the fold refuses it whichever
+      job comes first; one mutation of the schedule's job passed the restart test once in 3 seconds and failed it
+      twice after, which it did not explain; the stored-log replay under a broken derivation, which the first
+      verification and the round's builder each ran; macOS and any real provider.
+  - **The orchestrator's runs on `main` with R2 staged, 2026-11-18,** browser and sandbox tests forced on, no
+    `CHROME`, no other build running, load averages of 3 to 7. Three whole-workspace runs, since each of the first two
+    had one failure: fmt, build and clippy exit 0 in all three. First: 926 passed, 1 failed, 15 ignored;
+    `x100d/tests/gate.rs` `the_level_decides_what_waits` read an approved action as "approved" where it expected
+    "carried out" (line 581). Second: 926 passed, 1 failed, 15 ignored; `x100d/tests/handoff_planned.rs`
+    `a_driver_below_its_agents_narrowed_range_hands_off` found no start pack for the driver after the handoff
+    (`handoff/rig.rs` line 293). Third: 927 passed, 0 failed, 15 ignored. Neither failure came back: the gate file
+    passed 61 runs of 61 alone and straight after the file before it, and the planned-handoff file 127 of 127, 72 of
+    them six at a time. R2 changed neither test and neither the code that carries an approved action out nor the code
+    that starts a driver and records its pack, by the orchestrator's reading of the diff. What R2 does add to the
+    handoff tests is a reflection that starts once the chief's report is merged, which the saved `66e0132/handoff` log
+    shows, so the chief has a turn after the point where those tests stop waiting. Whether that plays a part was not
+    traced. Both are in the flaky list below. Before R2 the orchestrator's three quiet runs on `main` had no failure,
+    and with R2 two of three had one, which is too few runs to say R2 raised the rate and enough to watch for. The
+    orchestrator moved one doc comment in `x100-core/src/tool.rs` above the attributes it had been written under, and
+    in PRODUCT moved the schedule's intervals from the owner's label to the proposed one, since the plan's words name
+    a schedule and not its intervals. Not verified on macOS.
 
 The marketing site at `https://x100.dev` is deployed by hand through Homebox, not through x100.
 
@@ -934,6 +1112,25 @@ The marketing site at `https://x100.dev` is deployed by hand through Homebox, no
   should count as having handled a new message, as it does now (with an objective set it nearly always holds
   the round's task); and whether at the limit the builder should get only the notice, as now, or the daemon
   should open the request as work itself.
+- **Pending, the owner's: how reflection starts and what it may spend.** R2 built reflection without a button,
+  as the owner decided on 2026-11-17. These parts of how are R2's defaults, marked **proposed** in PRODUCT and
+  ARCHITECTURE, and each is built now as stated:
+  - A new project starts with the three work triggers on (a round's end, a stall, the builder's task accepted)
+    and no schedule. A project stored before R2 has all four off, which is what their absence meant.
+  - Reflect now no longer waits for the chief to finish the builder's task. It starts at once beside the
+    chief's other work, and is refused only while another reflection is open.
+  - There is no money cap per reflection. A reflection spends the chief's turns, charged to the project's
+    budget and, under an objective, to the open round's.
+  - A reflection may use the chief's reserve of a usage window, between 90% and 97% spent, which the capacity
+    design meant for the chief and the leads reviewing work and telling the builder. Its turns rank as the
+    chief's, at the priority of the chief's current task.
+  - The builder's first message after the chief's report reads as a correction, and a message while the chief
+    works reads as steering, even if it only says thanks: the words are never read. A comment is read the same
+    way, and only a reply in its thread is no signal.
+  - A flat score reflects every second round, not every round. After a reflection is told of a stall, the next
+    stall reflection waits for two more rounds with no improvement, and a rise starts the count again. On ten
+    flat rounds with every trigger on that is 5 reflections where R2's first build made 9. The coordinator's
+    default of 2026-11-18.
 - **Pending, the owner's: the benchmark.** `docs/BENCHMARK.md` is the orchestrator's recommendation of
   2026-11-17 for showing whether x100 meets its mission: a hill-climbing track after Evolving Agent Teams, with
   x100 against itself with evolution off as the first comparison, and two smaller tracks for running the fleet
@@ -1002,6 +1199,14 @@ The marketing site at `https://x100.dev` is deployed by hand through Homebox, no
   no test that fails without them: the refusal of a worker's task under a task below its own work, and
   `!woken` in the idle check of `x100-orch/src/turns.rs`. Nothing keeps the guides, the start pack's fixed
   lines, inbox wording and refusals free of runs of spaces; the test covers tool and schema descriptions.
+- **Signals and reflection (R2):** "corrected" and "steered" are read from when the builder wrote, not what, so
+  thanks after a report reads as a correction. A steering comment is read the same way: by where the builder
+  wrote, and an answer in a thread is no signal whatever it says. x100 records no kind of task; position and
+  effort stand in for one when cost is weighed. A turn's cost goes to the task its agent held as current when
+  the turn began, so a reflection handled in the same turn as a round's task is charged to that task. Nothing
+  but the project's and the round's budgets bounds what reflection spends: one runs at a time, none starts
+  without a new signal, and a flat score alone is new every second round. Old projects have every trigger off,
+  as their logs meant. The open choices are under [Open questions](#open-questions).
 - **Files over 600 lines:** `desk.rs`, `pack/mod.rs`, `team/mod.rs`, `settings/mod.rs`, `driver/mod.rs` (613) and
   two integration test files.
 
@@ -1050,7 +1255,8 @@ Each failed under heavy load and passed alone.
 - `x100-app/tests/evidence.rs`, `a_recorded_page_shows_in_files_as_evidence_of_its_task`: "the builder's task is
   done: Timeout" after 60 s (line 121). In whole-workspace runs on 2026-11-17 at load averages of 10 to 42, in
   three different runs; alone it takes 10 to 30 s and passed 14 of 15 times. R6a's first verification hit it
-  once more, at a load average of 10 to 22, and it passed five of six times alone.
+  once more, at a load average of 10 to 22, and it passed five of six times alone. R2's first builder's run hit
+  it once more, and it passed alone after.
 - `x100-sandbox/tests/contract.rs`, `container::a_served_port_is_reachable_on_the_hosts_loopback_only`: the page
   read "from a" where "again" was expected (line 591). Once in a whole-workspace run on 2026-11-17 at a load
   average near 40; three passes alone after.
@@ -1061,6 +1267,22 @@ Each failed under heavy load and passed alone.
   `x100-app/tests/tabs.rs` (three tests, the scripted run did not settle in time),
   `x100d/tests/handoff_restart.rs` (two tests, a report not in time) and `x100-store/tests/crash.rs` (the child
   rarely got anywhere before it was killed). Each file passed alone right after.
+- `x100-app/tests/window.rs`, all three tests: the scripted run did not settle within 60 s (`common/mod.rs`
+  lines 286 and 351). Once in R2's rebased whole-workspace run on 2026-11-17, at a load average near 15 with
+  another agent's builds beside it; three passes alone after.
+- `x100-app/tests/agent_terminal.rs`, all three tests: the screen was never drawn and the view did not settle.
+  Once each in R2's first builder's whole-workspace run on 2026-11-17, with other agents' builds beside it; all
+  three passed alone after.
+- `x100d/tests/gate.rs`, `the_level_decides_what_waits`: straight after the builder's approval was answered, the
+  action read "approved" where "carried out" was expected (line 581). Once in the orchestrator's first whole-workspace
+  run with R2 staged on 2026-11-18, with nothing else building; 61 passes of 61 after. By reading and not traced: the
+  test reads the client's copy of the project as soon as the request is answered, without waiting for that copy to
+  hold what the approved call did.
+- `x100d/tests/handoff_planned.rs`, `a_driver_below_its_agents_narrowed_range_hands_off`: "no start pack for driver"
+  for the driver after the handoff (`handoff/rig.rs` line 293). Once in the orchestrator's second whole-workspace run
+  with R2 staged on 2026-11-18, with nothing else building; 127 passes of 127 after. A driver writes its pack to the
+  transcript before it can act, so the driver the test took as the new one had not got that far, or never did. Not
+  traced.
 
 ## Resolved incidents
 

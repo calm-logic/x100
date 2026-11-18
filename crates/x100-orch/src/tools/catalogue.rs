@@ -417,7 +417,9 @@ impl Tool {
                  least three times, and committed only if it helps, and the verdict comes to \
                  your inbox. `correction`: rewrite a note the log shows to be wrong, citing the \
                  events that show it; never put on trial. `team`: a change to the team, with the \
-                 telemetry that prompted it; it waits for the builder's approval."
+                 telemetry that prompted it; it waits for the builder's approval. Each names in \
+                 `signals` the event numbers of the signals your reflection task lists that \
+                 prompted it, so the builder can see why."
             }
             Tool::SetUpProject => {
                 "Chief only. Name a new project and say what it is for, once the builder has told \

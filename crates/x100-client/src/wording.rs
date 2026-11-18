@@ -388,6 +388,19 @@ fn text(event: &ProjectEvent, n: &Names) -> String {
             ),
             RoundEvent::Dropped => format!("Dropped round {round} with the objective"),
         },
+        P::ReflectionStarted(r) => {
+            let covered = n.project.reflection_of(r.task).map_or(0, |rec| rec.signals);
+            format!(
+                "Started a reflection, {}, because {}, on {}",
+                n.task(r.task),
+                trigger(n, r.trigger),
+                match covered {
+                    0 => "no new signals".to_owned(),
+                    1 => "1 signal since the last".to_owned(),
+                    k => format!("{k} signals since the last"),
+                }
+            )
+        }
         P::CredentialUsed(u) => {
             let name = n
                 .daemon
@@ -443,6 +456,59 @@ fn setting(n: &Names, change: &SettingChange) -> String {
         SettingChange::Repository(full) => {
             format!("Published the project to the GitHub repository {full}")
         }
+        SettingChange::Reflect { when, on } => format!(
+            "Turned {} reflection {}",
+            if *on { "on" } else { "off" },
+            words::auto_trigger(*when)
+        ),
+        SettingChange::ReflectEvery(every) => {
+            format!(
+                "Set the reflection schedule to {}",
+                words::reflect_every(*every)
+            )
+        }
+    }
+}
+
+fn trigger(n: &Names, t: x100_core::signal::Trigger) -> String {
+    use x100_core::signal::Trigger as T;
+    match t {
+        T::Builder => "the builder asked".into(),
+        T::RoundEnd { round } => format!("round {round} was scored"),
+        T::Stalled { round } => {
+            format!("the score has not improved for two rounds, at round {round}")
+        }
+        T::Accepted { task } => format!("{} was accepted", n.task(task)),
+        T::Schedule => "the schedule came round".into(),
+    }
+}
+
+/// What a reflection proposed while it was open, each with the signals it cites.
+fn reflection_end(n: &Names, task: TaskId) -> String {
+    let title = n.task(task);
+    let Some(r) = n.project.reflection_of(task) else {
+        return format!("Closed {title}");
+    };
+    let done: Vec<String> = r
+        .proposals
+        .iter()
+        .filter_map(|a| n.project.action(*a))
+        .map(|a| {
+            let mut what = request(n, &a.action.request);
+            let state = match a.state {
+                x100_core::action::ActionState::Held => " (waiting for you)",
+                x100_core::action::ActionState::Denied => " (you denied it)",
+                x100_core::action::ActionState::Failed => " (refused)",
+                _ => "",
+            };
+            what.push_str(state);
+            what
+        })
+        .collect();
+    if done.is_empty() {
+        format!("Ended the reflection {title}, changing nothing")
+    } else {
+        format!("Ended the reflection {title}: {}", done.join("; "))
     }
 }
 
@@ -574,6 +640,7 @@ fn task_event(n: &Names, task: TaskId, event: &TaskEvent) -> String {
         }
         TaskEvent::Merged { .. } => format!("Merged the work on {title}"),
         TaskEvent::MergeFailed { .. } => format!("The merge of {title} hit a conflict"),
+        TaskEvent::Closed => reflection_end(n, task),
     }
 }
 
@@ -597,6 +664,7 @@ pub fn job(n: &Names, does: &ProjectJob) -> String {
         ProjectJob::Routine(ProjectRoutine::RoundTime { round }) => {
             format!("the end of round {round}'s time")
         }
+        ProjectJob::Routine(ProjectRoutine::Reflect) => "the scheduled reflection".into(),
     }
 }
 

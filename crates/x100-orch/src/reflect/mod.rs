@@ -1,19 +1,21 @@
-//! Reflect now, and the file and log work of reflection's calls that need no lab: reading the log,
-//! correcting a note, and committing a change straight to main when the project does not trial
-//! changes. Each call returns the events it caused and what the CEO reads. Everything in the
-//! repositories goes through `x100-memory`.
+//! Reflection: when it starts ([`start`]), what it is given ([`given`]), and the file and log work
+//! of its calls that need no lab: reading the log, correcting a note, and committing a change
+//! straight to main when the project does not trial changes. Each call returns the events it
+//! caused and what the chief reads. Everything in the repositories goes through `x100-memory`.
+
+mod given;
+mod start;
+
+pub(crate) use start::{at_score, reflect, schedule_job, scheduled, started};
 
 use x100_core::event::{ProjectEvent, Seq};
-use x100_core::id::{AgentId, TaskId};
-use x100_core::inbox::InboxItem;
+use x100_core::id::AgentId;
 use x100_core::memory::NoteName;
-use x100_core::party::Actor;
 use x100_core::time::Timestamp;
 use x100_core::trial::TrialChange;
 use x100_memory::{Memory, Target};
 use x100_store::ProjectStore;
 
-use crate::builder::Refused;
 use crate::recall::{Done, readable};
 use crate::tools::{READ_LOG_MAX, who};
 
@@ -193,121 +195,4 @@ pub(crate) fn size(s: x100_memory::Size) -> x100_lab::rule::MemorySize {
         bytes: s.bytes,
         unlisted: s.unlisted,
     }
-}
-
-/// What the first line of a reflection task says, which is also its title.
-pub(crate) const REFLECTION: &str = "Reflect on the last piece of work";
-
-/// Reflect now: the builder delegates a reflection task to the CEO, over the log since the last
-/// one. Refused before the project is set up, and while the CEO holds another task of the
-/// builder's, since reflection is on finished work. Blocks.
-pub(crate) fn reflect(ctx: &crate::ctx::ProjectCtx) -> Result<x100_core::id::TaskId, Refused> {
-    let since = last_reflection(ctx);
-    ctx.commit(|s, clock| {
-        let decided = || -> Result<(TaskId, Vec<(Actor, ProjectEvent)>), Refused> {
-            let p = s
-                .project()
-                .ok_or_else(|| Refused::NotFound("the project has no chief".into()))?;
-            if !p.is_set_up() || p.code_dir.is_none() {
-                return Err(Refused::WrongState(
-                    "the project is not set up yet, so there is no work to reflect on".into(),
-                ));
-            }
-            if let Some(task) = crate::builder::builder_task_open(s, p.ceo) {
-                return Err(Refused::WrongState(format!(
-                    "the chief is still working on {task}: reflect once it is done"
-                )));
-            }
-            let to = s.seq().map_or(1, |q| q.0);
-            let from = since.map_or(1, |q| (q.0 + 1).min(to));
-            let ask = ask(from, to, p.settings.trial_before_commit, &accepted(s));
-            let (task, opened) = crate::builder::builder_task(
-                s,
-                clock,
-                p.ceo,
-                REFLECTION.into(),
-                &ask,
-                Vec::new(),
-                None,
-            );
-            let told = crate::settle::deliver(clock, p.ceo, InboxItem::Task { task });
-            Ok((task, vec![opened, told]))
-        };
-        match decided() {
-            Ok((task, events)) => (events, Ok(task)),
-            Err(e) => (Vec::new(), Err(e)),
-        }
-    })?
-}
-
-/// Where the last reflection task was opened in the log, if there was one.
-fn last_reflection(ctx: &crate::ctx::ProjectCtx) -> Option<Seq> {
-    let mut before = None;
-    loop {
-        let page = ctx.store.log.read_before(before, 500).ok()?;
-        let last = page.last()?.seq;
-        for e in &page {
-            if let ProjectEvent::TaskOpened { task, .. } = &e.event
-                && task.raised_by == x100_core::party::Party::Builder
-                && task.title == REFLECTION
-            {
-                return Some(e.seq);
-            }
-        }
-        before = Some(last);
-    }
-}
-
-/// How many accepted tasks a reflection task lists.
-const ACCEPTED: usize = 20;
-
-/// The newest tasks that ended in an accepted result, reflections aside, as lines a trial's eval
-/// set can name them by.
-fn accepted(state: &x100_core::fold::ProjectState) -> String {
-    let mut done: Vec<_> = state
-        .tasks()
-        .filter(|t| {
-            matches!(&t.state, x100_core::task::TaskState::Done(_, r)
-                if r.outcome == x100_core::task::Outcome::Completed)
-                && t.task.title != REFLECTION
-        })
-        .collect();
-    done.sort_by_key(|t| std::cmp::Reverse(t.seq));
-    done.iter()
-        .take(ACCEPTED)
-        .map(|t| format!("Accepted: {} ({})\n", t.task.id, t.task.title))
-        .collect()
-}
-
-fn ask(from: u64, to: u64, trials: bool, accepted: &str) -> String {
-    let accepted = if accepted.is_empty() {
-        "No task has ended accepted yet, so there is nothing to replay.\n".to_owned()
-    } else {
-        format!("Tasks that ended accepted, newest first, which a trial can replay:\n{accepted}")
-    };
-    let setting = if trials {
-        "on: each skill change or compaction you propose is tried in the lab, on past tasks or \
-         probe questions, with and without it, and committed only if it helps"
-    } else {
-        "off: each skill change or compaction you propose is committed at once, as a commit the \
-         builder can see and revert"
-    };
-    format!(
-        "{REFLECTION}\n\n\
-         Read the log of the work, events {from} to {to}, with `read_log`, and what your agents \
-         remember, with `read_memories`. The log is the ground truth. Then:\n\
-         - Check each note against the log. Correct a note the log shows to be wrong with \
-         `propose_change` (a correction), citing the events that show it. Corrections are never \
-         put on trial.\n\
-         - Compact a memory that has grown, keeping what is used: `propose_change` (a trial of \
-         compact_memory), with probe questions whose answers are in the notes now.\n\
-         - Improve a skill that would have helped, or write a new one: `propose_change` (a trial \
-         of edit_skill or new_skill), with past tasks that ended accepted and checks to run on \
-         them.\n\
-         - Propose a change to the team only with the telemetry that shows the need: \
-         `propose_change` (team). The builder decides it.\n\
-         The project's \"trial before commit\" setting is {setting}. Quote decisions and terms \
-         word for word rather than summarise them. Report this task when you are done, saying \
-         what you changed and why.\n\n{accepted}"
-    )
 }

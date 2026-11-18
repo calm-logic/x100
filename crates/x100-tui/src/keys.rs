@@ -478,6 +478,7 @@ impl App {
                     'm' => AgentMode::Memories,
                     'k' => AgentMode::Skills,
                     't' => AgentMode::Trials,
+                    'g' => AgentMode::Signals,
                     _ => return,
                 };
                 self.set_mode(mode);

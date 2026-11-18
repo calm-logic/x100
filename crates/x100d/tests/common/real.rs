@@ -204,6 +204,7 @@ impl Real {
             budget: Money::from_dollars(5),
             lab_share: Percent::new(10).unwrap(),
             trial_before_commit: false,
+            reflection: Default::default(),
             allowed: Default::default(),
         };
         let project = self

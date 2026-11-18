@@ -118,6 +118,7 @@ pub fn settings() -> Settings {
         budget: Money::from_dollars(50),
         lab_share: Percent::new(10).unwrap(),
         trial_before_commit: false,
+        reflection: Default::default(),
         allowed: BTreeSet::from([HarnessModel {
             harness: id(HarnessId::new, 2),
             model: ModelName("claude-sonnet".into()),

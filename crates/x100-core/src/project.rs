@@ -8,6 +8,7 @@ use crate::action::AskMeAbout;
 use crate::harness::HarnessModel;
 use crate::integration::HomeboxLink;
 use crate::money::{Money, Percent};
+use crate::signal::{AutoTrigger, ReflectEvery, ReflectionSettings};
 
 /// What a project is called and what it is for. A new project has neither: its CEO sets them with
 /// `set_up_project` once the builder has said enough, and the CEO or the builder may change them
@@ -33,6 +34,9 @@ pub struct Settings {
     pub trial_before_commit: bool,
     /// Harnesses and models the builder allows in this project.
     pub allowed: BTreeSet<HarnessModel>,
+    /// When the chief reflects by itself. A project stored before these existed has them off.
+    #[serde(default)]
+    pub reflection: ReflectionSettings,
 }
 
 impl Settings {
@@ -57,4 +61,11 @@ pub enum SettingChange {
     Homebox(Option<HomeboxLink>),
     /// The hosted repository, `owner/name` on GitHub, that x100 published its main branch to.
     Repository(String),
+    /// One of the triggers on which the chief reflects by itself, turned on or off.
+    Reflect {
+        when: AutoTrigger,
+        on: bool,
+    },
+    /// How often the chief reflects on a schedule, or never.
+    ReflectEvery(ReflectEvery),
 }

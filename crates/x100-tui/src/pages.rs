@@ -66,6 +66,7 @@ impl App {
                 (AgentMode::Memories, "m notes"),
                 (AgentMode::Skills, "k skills"),
                 (AgentMode::Trials, "t trials"),
+                (AgentMode::Signals, "g signals"),
             ];
             let bar = modes
                 .iter()
@@ -109,6 +110,7 @@ impl App {
                         AgentMode::Memories => views::agent::memories(&c, &a.memories),
                         AgentMode::Skills => views::agent::skills(&c, a.id, &a.skills),
                         AgentMode::Trials => views::agent::trials(&c, a.id),
+                        AgentMode::Signals => views::agent::signals(&c, a.id),
                     },
                 },
                 Tab::Specs => views::specs::page(&c, ui.spec),

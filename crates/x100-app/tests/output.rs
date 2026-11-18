@@ -214,9 +214,9 @@ fn an_agent_that_runs_agents_shows_its_own_output_too() {
             r.read(cx).sections(cx).map(|s| s.open)
         })
     };
-    assert_eq!(open_sections(&vcx, &team), [false; 3]);
+    assert_eq!(open_sections(&vcx, &team), [false; 4]);
     click(&mut vcx, "section-skills");
-    assert_eq!(open_sections(&vcx, &team), [false, true, false]);
+    assert_eq!(open_sections(&vcx, &team), [false, true, false, false]);
     click(&mut vcx, "shown-Agents");
     assert!(vcx.read(|cx| team.read(cx).output()).is_none());
     assert!(bounds(&mut vcx, "agent-Tech").is_some());
@@ -228,7 +228,7 @@ fn an_agent_that_runs_agents_shows_its_own_output_too() {
     let tech = role(&state(&client, project), "Tech");
     assert_eq!(
         open_sections(&vcx, &team),
-        [false; 3],
+        [false; 4],
         "another agent opens with all folded"
     );
     let output = vcx

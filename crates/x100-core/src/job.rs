@@ -107,6 +107,8 @@ pub enum ProjectRoutine {
     DriverWaitDeadline { agent: AgentId },
     /// A round of the objective reached its time limit and ends, if it is still open.
     RoundTime { round: RoundNo },
+    /// The builder's schedule for reflection: the chief reflects if there is anything new.
+    Reflect,
 }
 
 /// What a job in the daemon's log does. These belong to no project.

@@ -290,3 +290,20 @@ steps = [
 when = { input_contains = "The deploy failed" }
 repeat = true
 steps = [{ call = { message = { to = "builder", body = "{{input}}", attachments = [] } } }]
+
+# The chief reflects by itself once the builder's task is accepted. Last, so a builder's message in
+# the same turn is answered first; a reflection left over is reported when the daemon nudges it.
+[[turn]]
+when = { start_pack_contains = "ROLE: Chief\n", input_contains = "Reflection: " }
+repeat = true
+steps = [
+  { call = { report = { task = "{{input:Reflection}}", outcome = "completed", summary = "Read the signals; nothing to change." } } },
+  { usage = { input = 1200, output = 60, cost_micros = 1000 } },
+]
+
+[[turn]]
+when = { start_pack_contains = "ROLE: Chief\n", input_contains = "neither reported nor waited on" }
+repeat = true
+steps = [
+  { call = { report = { task = "{{input:Task}}", outcome = "completed", summary = "Read the signals; nothing to change." } } },
+]

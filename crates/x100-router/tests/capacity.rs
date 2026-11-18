@@ -498,3 +498,94 @@ fn a_full_window_with_no_reset_time_clears_the_fallback_after_it_was_heard() {
     apply(&mut fresh, START + fallback, vec![(Actor::Daemon, reset)]);
     assert_eq!(fresh.windows(&account())[0].window.used, Percent::ZERO);
 }
+
+/// R2's reflection is the chief's work like any other in R9's queue: a chief that holds only a
+/// reflection ranks as the chief at normal priority, starts below the chief's share of a window
+/// and waits above it, and starts no turn while an ended round waits for its score.
+#[test]
+fn a_reflection_held_alone_queues_as_the_chiefs_work_and_waits_out_a_rounds_end() {
+    let mut p = Project::new(
+        &[small(), mid()],
+        EffortRange::FULL,
+        Money::from_dollars(10),
+        Money::from_dollars(50),
+    );
+    let task =
+        p.b.open_delegated(Party::Builder, p.ceo, "Reflect", "Reflect.", Effort::Medium);
+    p.b.push(
+        Actor::Daemon,
+        ProjectEvent::ReflectionStarted(x100_core::signal::Reflection {
+            task,
+            trigger: x100_core::signal::Trigger::Schedule,
+        }),
+    );
+    let chief = need(p.ceo);
+    assert_eq!(
+        rank(p.state(), &chief),
+        Rank {
+            in_flight: false,
+            role: Role::Chief,
+            priority: Priority::Normal,
+            work: true,
+        }
+    );
+    let installed = installed();
+    let occupancy = occupied(0, None);
+    let decide = |p: &Project, used| {
+        let d = daemon_reporting(vec![window("5-hour", used, Some(HOUR))]);
+        choose(&world(&d, p.state(), &installed, &occupancy, START), &chief).map_err(|why| {
+            why.into_iter()
+                .filter(|i| *i != Incompatible::NothingAllowed)
+                .collect::<Vec<_>>()
+        })
+    };
+    started(decide(&p, 96));
+    let why = decide(&p, 97).unwrap_err();
+    assert!(
+        matches!(why[..], [Incompatible::Allowance { stops_at, .. }] if stops_at.value() == 97),
+        "{why:?}"
+    );
+    assert_eq!(Incompatible::expected_start(&why), Some(START + HOUR));
+
+    p.b.push(
+        Actor::Builder,
+        ProjectEvent::CodeDirSet {
+            dir: "/code/shop".into(),
+        },
+    );
+    p.b.push(
+        Actor::Builder,
+        ProjectEvent::ObjectiveSet {
+            objective: Objective {
+                command: "cat score".into(),
+                dir: "".into(),
+                direction: Direction::Higher,
+                eval_limit: Duration::from_secs(60),
+                round_budget: Money::from_dollars(1),
+                round_time: None,
+                network: false,
+            },
+            hidden: "/data/p/objective".into(),
+        },
+    );
+    p.b.push(
+        Actor::Daemon,
+        ProjectEvent::RoundOpened(Round {
+            number: RoundNo(1),
+            budget: Money::from_dollars(1),
+            time: None,
+        }),
+    );
+    p.b.push(
+        Actor::Daemon,
+        ProjectEvent::Round {
+            round: RoundNo(1),
+            event: RoundEvent::Ended(RoundEnd::Time),
+        },
+    );
+    assert_eq!(
+        decide(&p, 10).unwrap_err(),
+        vec![Incompatible::RoundOver(RoundNo(1))],
+        "no turn between a round's end and its score"
+    );
+}

@@ -275,12 +275,17 @@ pub enum JobRequest {
 /// before commit" setting is on, and is committed directly when it is off. A correction is
 /// never put on trial. A team change goes to the builder as a held action, with the telemetry
 /// that prompted it.
+///
+/// Each cites in `signals` the events of the signals that prompted it, so the builder can see why.
+/// A proposal stored before signals existed cites none.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Proposal {
     Trial {
         change: TrialChange,
         eval: EvalSet,
+        #[serde(default)]
+        signals: Vec<Seq>,
     },
     /// A note the log shows to be wrong, rewritten. `sources` are the events that show it, which
     /// must be in the log.
@@ -289,10 +294,25 @@ pub enum Proposal {
         note: NoteName,
         body: String,
         sources: Vec<Seq>,
+        #[serde(default)]
+        signals: Vec<Seq>,
     },
     Team {
         changes: Vec<TeamChange>,
         telemetry: String,
         team_toml: String,
+        #[serde(default)]
+        signals: Vec<Seq>,
     },
+}
+
+impl Proposal {
+    /// The events of the signals it cites.
+    pub fn signals(&self) -> &[Seq] {
+        match self {
+            Proposal::Trial { signals, .. }
+            | Proposal::Correction { signals, .. }
+            | Proposal::Team { signals, .. } => signals,
+        }
+    }
 }

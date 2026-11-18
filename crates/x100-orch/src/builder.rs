@@ -141,10 +141,15 @@ pub(crate) fn builder_effort(state: &ProjectState, ceo: AgentId) -> Effort {
         .clamp(Effort::High)
 }
 
-/// The task the CEO has in progress for the builder, if any.
+/// The task the CEO has in progress for the builder, if any. A reflection is not one: it runs
+/// beside the builder's work and never keeps a round's task from opening.
 pub(crate) fn builder_task_open(state: &ProjectState, ceo: AgentId) -> Option<TaskId> {
     state.tasks().find_map(|t| match &t.state {
-        TaskState::InProgress(a) if a.delegator == Party::Builder && a.assignee == ceo => {
+        TaskState::InProgress(a)
+            if a.delegator == Party::Builder
+                && a.assignee == ceo
+                && state.reflection_of(t.task.id).is_none() =>
+        {
             Some(t.task.id)
         }
         _ => None,

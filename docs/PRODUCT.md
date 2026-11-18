@@ -320,7 +320,11 @@ Each item is tagged:
   other servers the builder runs. Settings says so beside the switch. Settings shows the folder for the eval's
   hidden files, which no agent can see, and what the command can rely on: `X100_HIDDEN`, `X100_CHECKOUT` and
   `X100_ROUND`. A refusal from x100 shows beside Set.
-- **later** Reflection schedule: every 6 hours, daily, or off.
+- **v1 (owner, 2026-11-17)** When the chief reflects by itself: at the end of each round, when the score
+  stalls, after the builder's task is accepted, and on a schedule the builder sets. Each is on or off.
+  - **proposed (R2, for the owner to confirm)** A new project has the first three on and no schedule. The
+    schedule is every 6 hours, daily, or off, the choices this document listed before R2. A project stored
+    before R2 has all four off, which is what it meant then.
 
 ### Objective and rounds
 
@@ -340,7 +344,9 @@ of a hidden acceptance suite, a speed-up, an accuracy on held-out data. `docs/BE
   for them.
 - A failed, slow or silent eval records why and does not change the best score.
 - A project with no objective works exactly as one did before objectives existed.
-- **later** Reflection at each round's end, and team changes between rounds, by the chief itself.
+- **v1 (owner, 2026-11-17)** Reflection at each round's end, and when the score has not improved for two rounds,
+  by the chief itself (see [Automatic reflection](#automatic-reflection-and-evolution)).
+- **later** Team changes between rounds by the chief itself.
 
 ### Bring your own tools, agents, stack, O/S
 
@@ -392,9 +398,37 @@ of a hidden acceptance suite, a speed-up, an accuracy on held-out data. `docs/BE
 
 - **v1** Each agent's memories and skills are stored in a repository of their own, in a documented format.
 - **v1** A skill written once can be loaded by any agent in the project.
-- **v1** Reflect now. On request, the chief reads the log and telemetry of the last piece of work across all
-  leads and workers, then compacts memories, improves existing skills, writes new ones, and proposes changes to
-  the team. It waits its turn: it is refused while the chief is still on another task from the builder.
+- **v1** Reflect now. On request, the chief reads the log and the signals of the work since it last reflected,
+  across all leads and workers, then compacts memories, improves existing skills, writes new ones, and proposes
+  changes to the team. **proposed (R2, for the owner to confirm)** It runs beside the chief's other work and is
+  refused only while another reflection is open. Before R2 it waited until the chief had finished the
+  builder's task.
+- **v1 (owner, 2026-11-17)** Outcome signals. x100 names what reflection learns from: a report sent back, work
+  redone, an action the builder denied, a correction or steering comment from the builder, a score that fell or
+  stalled, and cost against the effort stated.
+  - **proposed (R2)** How each is read, from what already happened: work sent back, redone after a failed merge;
+    the builder's message after the chief's report as a correction, and one while the chief works as a steer; a
+    comment from the builder on a task or a file; a task that cost over twice what is usual at its effort. And
+    five more beside the owner's list: work that failed, a report with no evidence, a score that rose, a driver
+    taken over after a crash, and work accepted first time. An agent's page and a task's row show them.
+- **v1 (owner, 2026-11-17)** Reflection without a button. The chief reflects by itself at each round's end, when
+  the score has not improved for two rounds, after the builder's task is accepted, and on the builder's schedule,
+  each a setting the builder can turn off.
+- **proposed (R2)** How it reflects by itself: only when something was signalled since it last reflected. A
+  reflection never comes before the builder: a message from the builder is answered, or taken up as work, while
+  the chief reflects, and a chief that leaves it unanswered is reminded even while it reflects. "The builder's
+  task" is the work the chief takes up for the builder, not each story under it, so a question answered in a
+  line starts no reflection. Each change it makes says which signals prompted it, and the Log shows why each reflection
+  started and what it changed.
+  Turning a trigger off stops it starting reflections; one it already started runs until the chief reports it.
+  A round's end that is also a stall starts one reflection, about the stall.
+- **v1 proposed (coordinator, 2026-11-18, for the owner to confirm)** A flat score is reflected on every second
+  round, not every round. Once the chief has reflected on a stalled score, the next stall reflection waits for
+  two more rounds with no improvement, so whatever the reflection changed has two rounds to show; a rise starts
+  the count again. A flat round with something else new, such as failed work, still starts a reflection at the
+  round's end. The stall is still shown every flat round, with how many rounds the score has been flat. What
+  bounds reflection's spend is then the project's budget and the round's, with one reflection at a time and
+  none without something new: there is no cap per reflection.
 - **v1** Reflection checks its notes against the log. A note the log shows to be wrong is corrected, with the
   events that show it.
 - **v1** Trial before commit, a project setting, off by default.
@@ -409,7 +443,6 @@ of a hidden acceptance suite, a speed-up, an accuracy on held-out data. `docs/BE
 - **v1** Trials are visible. For each one the builder can see what was proposed, what it was tested on, how
   each side scored, and whether it was committed or dropped. The chief runs trials in the background without
   asking, but never out of sight.
-- **later** Reflection on a schedule, in the background.
 - **later** Sharing a skill across projects. Who approves a share is open.
 - **later** The chief applies team changes itself. In v1 it proposes them, with the evidence from its telemetry,
   and the builder accepts.

@@ -82,6 +82,10 @@ pub(crate) fn fired(
         ProjectJob::Routine(ProjectRoutine::RoundTime { round }) => {
             out.extend(crate::rounds::ended_by_time(state, *round));
         }
+        ProjectJob::Routine(ProjectRoutine::Reflect) => {
+            let reflection = crate::reflect::scheduled(state, clock, &out);
+            out.extend(reflection);
+        }
         // A wait's own deadline is closed by `settle`, like any other event that ends a wait.
         ProjectJob::Routine(
             ProjectRoutine::WaitDeadline { .. } | ProjectRoutine::EndWarmPeriod { .. },

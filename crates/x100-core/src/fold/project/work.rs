@@ -16,6 +16,7 @@ use crate::id::{ActionId, AgentId, FileId, JobId, MessageId, TaskId, TrialId};
 use crate::job::{self, Job, JobEvent, ProjectJob};
 use crate::memory::{NoteName, SkillRef, SkillScope, SkillVersion};
 use crate::message::Route;
+use crate::money::Money;
 use crate::party::Party;
 use crate::spec::SpecRevision;
 use crate::task::{self, Opening, Task, TaskEvent, TaskState, Verdict};
@@ -66,6 +67,19 @@ impl ProjectState {
             return Err((Some(Record::Action(a.id)), Corrupt::Duplicate));
         }
         self.agent_mut(a.agent)?;
+        let proposal = matches!(
+            &a.request,
+            action::Request::Tool {
+                call: crate::tool::ToolCall::ProposeChange(_),
+                ..
+            }
+        );
+        if proposal
+            && self.project.as_ref().is_some_and(|p| p.ceo == a.agent)
+            && let Some(open) = self.open_reflection_mut()
+        {
+            open.proposals.push(a.id);
+        }
         self.actions.insert(
             a.id,
             ActionRecord {
@@ -126,6 +140,7 @@ impl ProjectState {
         if let Some(e) = &removed.file.evidence {
             self.evidence_removed(e.task, *file, ch);
         }
+        self.file_thread_removed(&removed.thread, ch);
         file_changed(*file, removed.file.attached_to.is_some(), ch);
         Ok(())
     }
@@ -308,6 +323,9 @@ impl ProjectState {
                 merged: None,
                 children: Vec::new(),
                 thread: Vec::new(),
+                returns: 0,
+                stated: state_effort(opening),
+                spent: Money::ZERO,
             },
         );
         ch.part(ProjectPart::Tasks).record(record);
@@ -339,16 +357,25 @@ impl ProjectState {
             }
             ch.part(ProjectPart::Team).record(Record::Agent(assignee));
         }
-        let to_builder = next
-            .assignment()
-            .is_some_and(|a| a.delegator == Party::Builder);
+        let reflection = self
+            .reflection_of(id)
+            .map(|r| r.reflection.trigger.automatic());
+        // A reflection's report is about the team, not an answer to anything the builder said.
+        let to_builder = reflection.is_none()
+            && next
+                .assignment()
+                .is_some_and(|a| a.delegator == Party::Builder);
         if to_builder && matches!(event, TaskEvent::Delegated(_) | TaskEvent::Reported(_)) {
             self.builder_answered(ch);
         }
+        let automatic = reflection == Some(true);
         let rec = self.tasks.get_mut(&id).ok_or(unknown(record))?;
         match event {
             TaskEvent::ProgressNoted(p) => rec.progress = Some(p.clone()),
             TaskEvent::PrioritySet(p) => rec.priority = *p,
+            TaskEvent::Delegated(a) => {
+                rec.stated.get_or_insert(a.effort);
+            }
             TaskEvent::Reported(report) => {
                 rec.sent_back = None;
                 rec.conflict = None;
@@ -362,9 +389,11 @@ impl ProjectState {
                         },
                     });
                 }
-                if next
-                    .assignment()
-                    .is_some_and(|a| a.delegator == Party::Builder)
+                // A reflection that started by itself shows in the Log, not in the chat.
+                if !automatic
+                    && next
+                        .assignment()
+                        .is_some_and(|a| a.delegator == Party::Builder)
                 {
                     self.chat.push(ChatEntry {
                         seq: s.seq,
@@ -379,8 +408,12 @@ impl ProjectState {
             }
             TaskEvent::Reviewed(Verdict::SendBack { note, .. }) => {
                 rec.sent_back = Some(note.clone());
+                rec.returns += 1;
             }
-            TaskEvent::MergeFailed { conflict } => rec.conflict = Some(conflict.clone()),
+            TaskEvent::MergeFailed { conflict } => {
+                rec.conflict = Some(conflict.clone());
+                rec.returns += 1;
+            }
             TaskEvent::Merged { commit } => rec.merged = Some(commit.clone()),
             _ => {}
         }
@@ -517,6 +550,14 @@ impl ProjectState {
             Some(t) if t.state == TrialState::Committed => Ok(()),
             Some(_) => Err((Some(record), Corrupt::TrialNotCommitted)),
         }
+    }
+}
+
+/// The effort a task was delegated at when it opened delegated.
+fn state_effort(opening: &Opening) -> Option<crate::effort::Effort> {
+    match opening {
+        Opening::Raised => None,
+        Opening::Delegated(a) => Some(a.effort),
     }
 }
 

@@ -76,6 +76,7 @@ impl ProjectState {
                 turns: 0,
                 context: None,
                 spent: Spent::default(),
+                task: None,
             },
         );
         ch.part(ProjectPart::Team)
@@ -260,9 +261,16 @@ impl ProjectState {
                 _ => {}
             }
         }
+        let current = self
+            .agents
+            .get(&agent)
+            .and_then(|a| a.open_tasks.last().copied());
         let rec = self.drivers.get_mut(&id).ok_or(unknown(record))?;
         match event {
-            DriverEvent::TurnStarted { .. } => rec.turns += 1,
+            DriverEvent::TurnStarted { .. } => {
+                rec.turns += 1;
+                rec.task = current;
+            }
             DriverEvent::ContextReported(fill) => rec.context = Some(*fill),
             _ => {}
         }
@@ -284,8 +292,12 @@ impl ProjectState {
                 .get_mut(&driver)
                 .ok_or(unknown(Record::Driver(driver)))?;
             d.spent.add(c.cost, c.usage);
+            let task = d.task;
             if c.payer != Payer::Lab {
                 self.agent_mut(agent)?.spent.add(c.cost, c.usage);
+                if let Some(t) = task.and_then(|t| self.tasks.get_mut(&t)) {
+                    t.spent += c.cost;
+                }
             }
             ch.part(ProjectPart::Team)
                 .record(Record::Driver(driver))

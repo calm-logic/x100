@@ -106,6 +106,7 @@ async fn kill_test(first: Program, second: Program) {
         budget: Money::from_dollars(5),
         lab_share: Percent::new(10).unwrap(),
         trial_before_commit: false,
+        reflection: Default::default(),
         allowed: BTreeSet::from([model(first)]),
     };
     let project = client
