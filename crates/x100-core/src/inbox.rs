@@ -11,6 +11,7 @@ use serde::{Deserialize, Serialize};
 use crate::action::Decision;
 use crate::comment::Target;
 use crate::driver::Incompatible;
+use crate::event::Seq;
 use crate::id::{
     ActionId, AgentId, CommentId, DriverId, InboxItemId, JobId, MessageId, TaskId, WaitId,
 };
@@ -70,6 +71,8 @@ pub enum InboxItem {
     /// The builder stopped a task it delegated: its drivers have ended and its work is on its
     /// assignee's branch. It stays stopped until the builder starts it again.
     Stopped { task: TaskId },
+    /// For the chief: the builder reverted the change to the team made at event `change`.
+    TeamReverted { change: Seq },
 }
 
 /// Which items an agent has been given and not yet handled.

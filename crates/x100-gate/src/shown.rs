@@ -293,6 +293,11 @@ fn team_change(state: &ProjectState, change: &x100_core::team::TeamChange) -> St
         }
         C::Promote { worker, .. } => format!("make {} a lead", agent(state, *worker)),
         C::Retire { agent: a } => format!("retire {}", agent(state, *a)),
+        C::Charter { agent: a, charter } => format!(
+            "rewrite {}'s charter as \"{}\"",
+            agent(state, *a),
+            shorten(charter, 200)
+        ),
     }
 }
 

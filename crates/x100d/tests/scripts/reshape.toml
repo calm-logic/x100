@@ -1,0 +1,128 @@
+# A climb on a score that never moves, for R3's tests: the chief forms Tech, each round's work
+# goes to Tech and its Writer, round 3 stalls, and the stall's reflection comes with round 4's
+# task. With the project's setting on, that turn adds a Research lead and gives it round 4's
+# work. The daemon's test swaps the round 4 turn for one that proposes the lead and waits for
+# the builder, then gives Research the same work once it is approved.
+#
+# A name saved with `save` lives only in the driver that saved it, so the chief's turns after
+# round 1 read Tech's id from the start pack when the driver is new since the team was formed,
+# as one is after a restart or a handoff, and from the saved name when it is the same driver.
+
+[harness]
+name = "fake-anthropic"
+
+[[model]]
+model = "fake-small"
+context_window = 200000
+efforts = ["low", "medium", "high"]
+price = { input = 1.0, output = 5.0 }
+
+# Round 4, with the stall's reflection.
+[[turn]]
+when = { input_contains = "A task for you: Round 4 of the objective" }
+steps = [
+  { call = { propose_change = { team = { changes = [{ add_lead = { role = "Research", charter = "Finds out why the score is flat.", effort = { min = "low", max = "high" }, budget = 5000000 } }], telemetry = "The best score has been 5 for three rounds.", team_toml = "", signals = ["{{input:Stall signal}}"] } } }, save = "reshaped" },
+  { call = { report = { task = "{{input:Reflection}}", outcome = "completed", summary = "Added a Research lead." } } },
+  { call = { delegate = { to = { child = "{{reshaped.Research}}" }, task = { new = { title = "Find out why", ask = "Add a line.", attachments = [] } }, effort = "low" } }, save = "find" },
+  { call = { wait = { on = { report = "{{find.task}}" }, task = "{{input:Current task}}", progress = { note = "With Research.", done = 10 } } } },
+]
+
+# Every other turn.
+[[turn]]
+when = { start_pack_contains = "Lead Tech: ", input_contains = "Reflection: " }
+repeat = true
+steps = [
+  { call = { report = { task = "{{input:Reflection}}", outcome = "completed", summary = "Read the signals." } } },
+  { call = { delegate = { to = { child = "{{pack:Lead Tech}}" }, task = { new = { title = "Raise the score", ask = "Add a line.", attachments = [] } }, effort = "low" } }, save = "raise" },
+  { call = { wait = { on = { report = "{{raise.task}}" }, task = "{{input:Current task}}", progress = { note = "With Tech.", done = 10 } } } },
+]
+
+[[turn]]
+when = { start_pack_contains = "ROLE: Chief\n", input_contains = "Reflection: " }
+repeat = true
+steps = [
+  { call = { report = { task = "{{input:Reflection}}", outcome = "completed", summary = "Read the signals." } } },
+  { call = { delegate = { to = { child = "{{team.Tech}}" }, task = { new = { title = "Raise the score", ask = "Add a line.", attachments = [] } }, effort = "low" } }, save = "raise" },
+  { call = { wait = { on = { report = "{{raise.task}}" }, task = "{{input:Current task}}", progress = { note = "With Tech.", done = 10 } } } },
+]
+
+[[turn]]
+when = { input_contains = "A task for you: Round 1 of the objective" }
+steps = [
+  { call = { form_team = { leads = [{ role = "Tech", charter = "Raises the score.", effort = { min = "low", max = "high" }, budget = 20000000 }] } }, save = "team" },
+  { call = { delegate = { to = { child = "{{team.Tech}}" }, task = { new = { title = "Raise the score", ask = "Add a line.", attachments = [] } }, effort = "low" } }, save = "raise" },
+  { call = { wait = { on = { report = "{{raise.task}}" }, task = "{{input:Current task}}", progress = { note = "With Tech.", done = 10 } } } },
+]
+
+[[turn]]
+when = { start_pack_contains = "Lead Tech: ", input_contains = "A task for you: Round" }
+repeat = true
+steps = [
+  { call = { delegate = { to = { child = "{{pack:Lead Tech}}" }, task = { new = { title = "Raise the score", ask = "Add a line.", attachments = [] } }, effort = "low" } }, save = "raise" },
+  { call = { wait = { on = { report = "{{raise.task}}" }, task = "{{input:Current task}}", progress = { note = "With Tech.", done = 10 } } } },
+]
+
+[[turn]]
+when = { start_pack_contains = "ROLE: Chief\n", input_contains = "A task for you: Round" }
+repeat = true
+steps = [
+  { call = { delegate = { to = { child = "{{team.Tech}}" }, task = { new = { title = "Raise the score", ask = "Add a line.", attachments = [] } }, effort = "low" } }, save = "raise" },
+  { call = { wait = { on = { report = "{{raise.task}}" }, task = "{{input:Current task}}", progress = { note = "With Tech.", done = 10 } } } },
+]
+
+[[turn]]
+when = { start_pack_contains = "ROLE: Tech\n", input_contains = "A task for you: Raise the score" }
+repeat = true
+steps = [
+  { call = { delegate = { to = { new_worker = { role = "Writer", charter = "Adds a line." } }, task = { new = { title = "Add a line", ask = "Add a line to notes.txt.", attachments = [] } }, effort = "low" } }, save = "add" },
+  { call = { wait = { on = { report = "{{add.task}}" }, task = "{{input:Current task}}", progress = { note = "With a worker.", done = 10 } } } },
+]
+
+[[turn]]
+when = { start_pack_contains = "ROLE: Research\n", input_contains = "A task for you: Find out why" }
+repeat = true
+steps = [
+  { call = { delegate = { to = { new_worker = { role = "Writer", charter = "Adds a line." } }, task = { new = { title = "Add a line", ask = "Add a line to notes.txt.", attachments = [] } }, effort = "low" } }, save = "add" },
+  { call = { wait = { on = { report = "{{add.task}}" }, task = "{{input:Current task}}", progress = { note = "With a worker.", done = 10 } } } },
+]
+
+[[turn]]
+when = { start_pack_contains = "ROLE: Writer\n" }
+repeat = true
+steps = [
+  { run = "echo line >> notes.txt" },
+  { call = { report = { task = "{{input:Task}}", outcome = "completed", summary = "Added a line." } } },
+]
+
+[[turn]]
+when = { input_contains = "Added a line." }
+repeat = true
+steps = [
+  { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
+  { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "Raised." } } },
+]
+
+[[turn]]
+when = { start_pack_contains = "ROLE: Chief\n", input_contains = "Raised." }
+repeat = true
+steps = [
+  { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
+  { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "Round done." } } },
+]
+
+[[turn]]
+when = { input_contains = "A message from the builder." }
+steps = [
+  { call = { set_up_project = { name = "Climb", intent = "Raise a number.", brief = "Raise a number." } } },
+  { call = { message = { to = "builder", body = "set up", attachments = [] } } },
+]
+
+[[turn]]
+when = { input_contains = "A task for you: SETUP" }
+steps = [
+  { call = { report = { task = "{{input:Task}}", outcome = "completed", summary = "Set up." } } },
+]
+
+[[turn]]
+repeat = true
+steps = [{ text = "nothing to do" }]

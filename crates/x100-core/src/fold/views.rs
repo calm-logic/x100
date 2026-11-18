@@ -65,6 +65,11 @@ impl ProjectState {
         self.project.as_ref()
     }
 
+    /// What has been spent, by the project, the lab and each lead's branch.
+    pub fn spend(&self) -> &crate::ledger::Spend {
+        &self.spend
+    }
+
     pub fn agents(&self) -> impl Iterator<Item = &AgentRecord> {
         self.agents.values()
     }

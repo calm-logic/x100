@@ -76,10 +76,47 @@ pub fn page(c: &Ctx) -> Page {
     let Some(project) = c.p.project() else {
         return page;
     };
-    page.styled("Enter opens an agent.  d lists drivers.", DIM);
+    page.styled(
+        "Enter opens an agent.  d lists drivers.  x reverts the selected change to the team.",
+        DIM,
+    );
     page.blank();
     tree(c, &mut page, project.ceo, 0);
+    history(c, &mut page);
     page
+}
+
+/// Every change to the team, newest first, with the signals behind it and whether it can be
+/// reverted now.
+fn history(c: &Ctx, page: &mut Page) {
+    page.blank().heading("History of the team");
+    let lines = x100_client::history::lines(c.p);
+    if lines.is_empty() {
+        page.text("  No team yet.");
+    }
+    for l in lines {
+        let round = l
+            .round
+            .map_or_else(String::new, |r| format!(" · round {r}"));
+        page.row(
+            spans(vec![
+                span(format!("  #{} ", l.seq.0), DIM),
+                span(format!("{} · {}{round}", l.when, l.by), DIM),
+            ]),
+            Target::TeamChange(l.seq),
+        );
+        page.paragraph(&l.what, "    ", c.width);
+        if !l.why.is_empty() {
+            page.paragraph(&format!("Why: {}", l.why), "    ", c.width);
+        }
+        for s in &l.signals {
+            page.paragraph(&format!("Signal {s}"), "    ", c.width);
+        }
+        match &l.revert {
+            Ok(()) => page.styled("    x reverts it.", GOOD),
+            Err(why) => page.styled(format!("    {why}"), DIM),
+        };
+    }
 }
 
 /// Every live and warm driver of the project.

@@ -341,6 +341,13 @@ methods! {
     /// `wrong_state`.
     SetAppearance, "agents.set_appearance", SetAppearance => Done, [NotFound, WrongState];
 
+    /// Reverts a change to the team from its history, named by the event that made it. The
+    /// change that undoes it is worked out from the log and applied as one event, and the chief
+    /// is told. A change the team has moved on from, because an agent it touched is at work,
+    /// has moved or has had its charter rewritten since, or one already reverted, is
+    /// `wrong_state` with why. The first team is not reverted.
+    RevertTeamChange, "team.revert", RevertTeamChange => Done, [NotFound, WrongState];
+
     /// Replaces the driver acting for an agent. The work hands off the way any handoff does.
     ReplaceDriver, "agents.replace_driver", ReplaceDriver => Done, [NotFound, WrongState];
 

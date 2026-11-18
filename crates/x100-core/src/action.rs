@@ -80,8 +80,12 @@ pub enum ActionKind {
     SendOutside,
     ChangeCredentials,
     ForcePush,
-    /// Any change to the team after the first. Always held in v1.
+    /// Any change to the team after the first, held whatever the level, but for
+    /// [`ActionKind::TeamChangeByChief`].
     TeamChange,
+    /// A team change the project lets the chief apply itself, from a reflection and within the
+    /// gate's bounds. It waits only where the level holds its risk.
+    TeamChangeByChief,
     Merge,
     Other,
 }

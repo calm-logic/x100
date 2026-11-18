@@ -1,15 +1,16 @@
 //! Reflection's tools, `read_log` and `propose_change`, as the folded state alone decides them:
 //! the setting chooses between committing at once and a trial, a correction cites the log, and a
-//! team change is the events the builder's approval would append.
+//! team change is the one event the builder's approval, or the chief under the project's setting,
+//! appends.
 
-use x100_core::agent::{AgentEvent, AgentState};
+use x100_core::agent::AgentState;
 use x100_core::effort::EffortRange;
 use x100_core::event::{Envelope, ProjectEvent, Seq};
 use x100_core::memory::NoteName;
 use x100_core::money::Money;
 use x100_core::party::Actor;
 use x100_core::project::SettingChange;
-use x100_core::team::{LeadSpec, TeamChange};
+use x100_core::team::{LeadSpec, TeamChange, TeamStep};
 use x100_core::testing::deploy_skill;
 use x100_core::tool::{Proposal, ToolCall};
 use x100_core::trial::{EvalItem, EvalSet, TrialChange};
@@ -17,7 +18,7 @@ use x100_core::trial::{EvalItem, EvalSet, TrialChange};
 use super::{Scene, scene};
 use crate::tools::MemoryPlan;
 
-fn edit() -> ToolCall {
+pub(super) fn edit() -> ToolCall {
     ToolCall::ProposeChange(Proposal::Trial {
         change: TrialChange::EditSkill {
             skill: deploy_skill(),
@@ -137,14 +138,14 @@ fn a_correction_cites_events_in_the_log_and_is_never_a_trial() {
 }
 
 #[test]
-fn a_team_change_is_the_events_its_approval_appends() {
+fn a_team_change_is_the_one_event_its_approval_appends() {
     let s = scene();
     let team = |changes: Vec<TeamChange>, telemetry: &str| {
         ToolCall::ProposeChange(Proposal::Team {
             changes,
             telemetry: telemetry.into(),
             team_toml: String::new(),
-            signals: Vec::new(),
+            signals: vec![super::signal()],
         })
     };
     let lead = TeamChange::AddLead(LeadSpec {
@@ -197,10 +198,7 @@ fn a_team_change_is_the_events_its_approval_appends() {
         .unwrap();
     assert!(plan.events.iter().any(|(_, e)| matches!(
         e,
-        ProjectEvent::Agent {
-            event: AgentEvent::Retired,
-            ..
-        }
+        ProjectEvent::TeamChanged(c) if c.steps == [TeamStep::Retire { agent: idle.id }]
     )));
     // A lead's workers fold into another lead, never into the chief, which runs no workers.
     let idle_lead = s

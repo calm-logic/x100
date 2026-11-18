@@ -160,6 +160,12 @@ Each item is tagged:
   included, from the agent's page in the Team tab. The chief's face appears only where it says who acted or whose
   page it is, never on the first screen or in the chat.
 - **v1** An agent's page shows its notes and its skills, read from the files. The builder can write a skill.
+- **v1 (owner, 2026-11-17)** The history of the team: every change after the chief was created, newest first,
+  with when it was made, by whom (the chief forming the team, the chief by the project's setting, the builder's
+  approval or the builder's revert), in which round, what it did, what prompted it and the signals behind it in
+  words. Each change the team has not moved on from has Revert, which puts the team back as the change found
+  it; one that cannot be reverted says why. In the app it is the Team tab's History; in the terminal interface,
+  under the Team tab's tree.
 - **v1** The Team tab can list drivers instead of agents: every live and warm driver in the project, with its
   agent, harness, model, effort, machine, state, how full its context is, and what it has cost.
 - **v1** There is one chat per project, with the chief. The builder does not message leads or workers. A request
@@ -343,6 +349,8 @@ Each item is tagged:
   `X100_ROUND`. A refusal from x100 shows beside Set.
 - **v1 (owner, 2026-11-17)** When the chief reflects by itself: at the end of each round, when the score
   stalls, after the builder's task is accepted, and on a schedule the builder sets. Each is on or off.
+- **v1 (owner, 2026-11-17)** The chief reshapes the team: on or off, off for a new project. On, the team changes
+  the chief's reflections call for are applied without the builder's approval. Only the builder sets it.
   - **proposed (R2, for the owner to confirm)** A new project has the first three on and no schedule. The
     schedule is every 6 hours, daily, or off, the choices this document listed before R2. A project stored
     before R2 has all four off, which is what it meant then.
@@ -367,7 +375,8 @@ of a hidden acceptance suite, a speed-up, an accuracy on held-out data. `docs/BE
 - A project with no objective works exactly as one did before objectives existed.
 - **v1 (owner, 2026-11-17)** Reflection at each round's end, and when the score has not improved for two rounds,
   by the chief itself (see [Automatic reflection](#automatic-reflection-and-evolution)).
-- **later** Team changes between rounds by the chief itself.
+- **v1 (owner, 2026-11-17)** Team changes between rounds by the chief itself, where the builder allows it (see
+  [Automatic reflection](#automatic-reflection-and-evolution)).
 
 ### Bring your own tools, agents, stack, O/S
 
@@ -505,8 +514,18 @@ of a hidden acceptance suite, a speed-up, an accuracy on held-out data. `docs/BE
   each side scored, and whether it was committed or dropped. The chief runs trials in the background without
   asking, but never out of sight.
 - **later** Sharing a skill across projects. Who approves a share is open.
-- **later** The chief applies team changes itself. In v1 it proposes them, with the evidence from its telemetry,
-  and the builder accepts.
+- **v1 (owner, 2026-11-17)** The chief applies team changes itself where a project setting allows it, off unless
+  the builder turns it on: adding a lead, folding one into another, retiring one, rewriting a charter. Each
+  change says which signals prompted it, shows in the history of the team, and can be reverted by the builder.
+  With the setting off, the chief proposes them with the evidence from its telemetry, and the builder accepts.
+  - **proposed (R3, for the owner to confirm)** The chief applies a change itself only from a reflection,
+    citing only signals that reflection was given, and at most one per reflection. Each change is small: at
+    most three changes at once, no more than six leads, at least a dollar for a lead it adds, and never a team
+    left with no lead. A new lead's budget must come from money no lead holds and no retired lead spent.
+    Anything outside that waits for the builder, as it does with the setting off, and the builder can still
+    approve it. The limits on the team apply either way, among them a charter of at most 2,000 characters.
+    Only the builder reverts; the chief undoes its own change with a new one. "Ask me about" holds the chief's
+    own change only at "Every decision".
 - **later** Trials of team shape: the same work run by two different teams and compared.
 
 ### Maximum performance
@@ -540,8 +559,9 @@ these by number.
 
 1. **Which roles exist.** Can the chief invent any lead role, or does it choose from a list the builder can edit?
    Recommended: any role, described in a short charter the builder can read.
-2. **What reflection may change without asking.** Recommended for v1: memories and skills freely, team shape
-   only with the builder's agreement.
+2. **What reflection may change without asking.** Answered by the owner's decision of 2026-11-17: memories and
+   skills freely (or after a trial, by "trial before commit"), and team shape only with the builder's agreement
+   unless the builder turns on "The chief reshapes the team".
 3. **Sharing skills across projects.** What is shared, and who approves it.
 4. **Name of the category.** The website's title and FAQ still say "Agency Management Environment". Its first
    section says "agentic management environment". Pick one.

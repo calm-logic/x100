@@ -17,8 +17,8 @@ use x100_proto::{
     AddCredential, ChangeProjectSetting, ConnectDecisionModel, DecideAction,
     DisconnectDecisionModel, ListMemories, ListSkills, ListTrials, LogId, LogPage, Memories, Page,
     PostComment, RaiseTask, ReadLog, Reflect, RemoveCredential, RemoveFile, RenameProject,
-    ReplaceCredential, ResizeTerminal, ScopeCredential, Secret, SetAppearance, SetEffortRange,
-    SetLeadBudget, SetObjective, SkillWritten, Skills, Trials, WriteSkill,
+    ReplaceCredential, ResizeTerminal, RevertTeamChange, ScopeCredential, Secret, SetAppearance,
+    SetEffortRange, SetLeadBudget, SetObjective, SkillWritten, Skills, Trials, WriteSkill,
 };
 
 use crate::{Client, ClientError};
@@ -215,6 +215,16 @@ impl Client {
             appearance,
         })
         .await?;
+        Ok(())
+    }
+
+    /// Reverts the change to the team made at event `change`.
+    pub async fn revert_team_change(
+        &self,
+        project: ProjectId,
+        change: x100_core::event::Seq,
+    ) -> Result<(), ClientError> {
+        self.request(RevertTeamChange { project, change }).await?;
         Ok(())
     }
 

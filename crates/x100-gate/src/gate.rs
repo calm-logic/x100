@@ -54,7 +54,8 @@ pub enum Verdict {
 }
 
 /// Whether an action with this classification waits for the builder at `level`. A change to the
-/// team after the first waits at every level.
+/// team after the first waits at every level. The chief's own under the project's setting is of
+/// another kind, and waits only where the level holds its risk.
 pub fn holds(level: AskMeAbout, classification: &Classification) -> bool {
     classification.kind == ActionKind::TeamChange || level.holds(classification.risk)
 }

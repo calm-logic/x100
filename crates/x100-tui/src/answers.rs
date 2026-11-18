@@ -55,6 +55,10 @@ impl App {
                         project,
                         SettingChange::TrialBeforeCommit(!settings.trial_before_commit),
                     ),
+                    Setting::ReshapeTeam => self.change(
+                        project,
+                        SettingChange::ReshapeTeam(!settings.reflection.reshape_team),
+                    ),
                     Setting::Reflect(when) => self.change(
                         project,
                         SettingChange::Reflect {
@@ -248,6 +252,11 @@ impl App {
             Then::Objective(asked) => self.objective_answered(project, asked, text),
             Then::ClearObjective if yes => self.clear_objective(project),
             Then::ClearObjective => {}
+            Then::RevertTeamChange(change) if yes => self.spawn(async move {
+                client.revert_team_change(project, change).await?;
+                Ok(format!("Reverted the change to the team at #{}", change.0))
+            }),
+            Then::RevertTeamChange(_) => {}
         }
     }
 

@@ -68,4 +68,7 @@ pub enum SettingChange {
     },
     /// How often the chief reflects on a schedule, or never.
     ReflectEvery(ReflectEvery),
+    /// Whether the chief applies its reflections' team changes itself. The builder's alone: the
+    /// log refuses it from anyone else.
+    ReshapeTeam(bool),
 }

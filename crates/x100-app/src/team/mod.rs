@@ -3,7 +3,8 @@
 //! left corner with the trail back to the CEO, and everything below that row its live output. An
 //! agent that runs agents is opened on their rows, with a switch in the top row to its own output,
 //! since it works in a terminal of its own too. A CEO with no leads has nothing else to show, so
-//! the top level is its drilldown. Another switch lists the project's live drivers instead.
+//! the top level is its drilldown. Another switch lists the project's live drivers instead, or
+//! the history of the team, where a change is reverted.
 //!
 //! The view itself is not cached and redraws cheaply whenever anything under it does. Each agent
 //! and each driver is a cached view of its own. When an event changes the Team part (core's
@@ -12,6 +13,7 @@
 
 mod drivers;
 use x100_client::output_log as log;
+mod history;
 mod look;
 mod output;
 mod row;
@@ -27,6 +29,7 @@ use x100_core::fold::{ProjectPart, ProjectState};
 use x100_core::id::{AgentId, DriverId, ProjectId};
 
 pub use drivers::{DriverModel, DriverRow};
+pub use history::TeamHistory;
 pub use look::{LookPicker, LookTab};
 pub use output::{AgentOutput, SegmentShown};
 pub use row::{AgentHeader, AgentModel, AgentRow, RowEvent};
@@ -40,6 +43,8 @@ use crate::{face, theme, widgets, words};
 pub enum Listing {
     Agents,
     Drivers,
+    /// Every change to the team, with Revert.
+    History,
 }
 
 /// What an agent that runs agents is opened on.
@@ -73,6 +78,7 @@ pub struct TeamView {
     picker: Option<(Entity<LookPicker>, Subscription)>,
     /// What the stop button says beside itself while its request is out or was refused.
     stopping: Option<crate::notice::Outcome>,
+    history: Entity<TeamHistory>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -83,7 +89,9 @@ impl TeamView {
                 this.changed(change, cx);
             }
         });
+        let history = cx.new(|cx| TeamHistory::new(session.clone(), project, cx));
         let mut view = Self {
+            history,
             session,
             project,
             listing: Listing::Agents,
@@ -111,6 +119,10 @@ impl TeamView {
 
     pub fn listing(&self) -> Listing {
         self.listing
+    }
+
+    pub fn history(&self) -> Entity<TeamHistory> {
+        self.history.clone()
     }
 
     pub fn shown(&self) -> Shown {
@@ -445,7 +457,7 @@ impl TeamView {
 
     fn switch(&self, cx: &mut Context<Self>) -> AnyElement {
         let on = self.listing;
-        let listings = [Listing::Agents, Listing::Drivers];
+        let listings = [Listing::Agents, Listing::Drivers, Listing::History];
         let at = listings.iter().position(|l| *l == on);
         widgets::segments(
             "listing",
@@ -454,6 +466,7 @@ impl TeamView {
                 let label = match listing {
                     Listing::Agents => "Agents",
                     Listing::Drivers => "Drivers",
+                    Listing::History => "History",
                 };
                 widgets::segment(label, label, on == listing)
                     .debug_selector(move || format!("listing-{label}"))
@@ -632,6 +645,7 @@ impl Render for TeamView {
                 .overflow_y_scroll()
                 .child(self.drivers())
                 .into_any_element(),
+            Listing::History => self.history.clone().into_any_element(),
         };
         let left = if drilled {
             self.corner(cx)

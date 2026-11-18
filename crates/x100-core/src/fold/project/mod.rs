@@ -2,6 +2,7 @@
 
 mod control;
 mod gate;
+mod history;
 mod rating;
 mod rounds;
 mod signals;
@@ -11,6 +12,7 @@ mod waiting;
 mod work;
 
 pub use control::StopRecord;
+pub use history::{CannotRevert, ChangedBy, TeamChangeRecord};
 pub use rating::FirstMessage;
 pub use tree::Rollup;
 pub use waiting::{Act, Key, Stuck, Waiting, WaitingKind};
@@ -36,6 +38,7 @@ use crate::job::ProjectJob;
 use crate::ledger::{Budgets, Spend};
 use crate::money::Usage;
 use crate::objective::RoundNo;
+use crate::party::Actor;
 use crate::project::{Identity, SettingChange, Settings};
 use crate::spec::SpecKind;
 use crate::team::{Team, TeamOp};
@@ -152,6 +155,9 @@ pub struct ProjectState {
     /// last did, and whether anything has reached it since.
     #[serde(default)]
     pub(super) failures_in_row: BTreeMap<AgentId, (u32, Timestamp, bool)>,
+    /// Every change to the team after the chief was created, oldest first.
+    #[serde(default)]
+    pub(super) team_history: Vec<history::TeamChangeRecord>,
     /// Not on the wire, so the protocol's snapshot is unchanged.
     #[serde(skip)]
     pub(super) gate: GateIndex,
@@ -201,6 +207,7 @@ mod pairs {
 pub(super) struct Stamp {
     pub(super) seq: Seq,
     pub(super) at: Timestamp,
+    pub(super) by: Actor,
 }
 
 impl AgentRecord {
@@ -259,13 +266,18 @@ impl ProjectState {
         let stamp = Stamp {
             seq: e.seq,
             at: e.at,
+            by: e.by,
         };
+        let bare = self.bare_team_step(&e.event);
         self.event(stamp, &e.event, &mut ch)
             .map_err(|(record, cause)| FoldError {
                 seq: e.seq,
                 record,
                 cause,
             })?;
+        if let Some(step) = bare {
+            self.bare_team_history(stamp, step);
+        }
         self.signals_of(stamp, &e.event, &mut ch);
         self.first_message_after(&e.event);
         self.seq = Some(e.seq);
@@ -288,6 +300,9 @@ impl ProjectState {
             P::CodeDirSet { dir } => self.code_dir_set(dir, ch),
             P::SetUp(identity) => self.identify(identity, false, ch),
             P::Renamed(identity) => self.identify(identity, true, ch),
+            P::SettingChanged(SettingChange::ReshapeTeam(_)) if s.by != Actor::Builder => {
+                Err((None, Corrupt::BuildersOnly))
+            }
             P::SettingChanged(change) => self.setting(change, ch),
             P::PreviewSet { url } => {
                 self.project_mut()?.preview = Some(url.clone());
@@ -356,6 +371,7 @@ impl ProjectState {
             P::Resumed => self.resumed(s, ch),
             P::Stopped(stop) => self.stopped(s, stop, ch),
             P::StartedAgain { target } => self.started_again(*target, ch),
+            P::TeamChanged(c) => self.team_changed(s, c, ch),
         }?;
         if matches!(
             event,
@@ -472,6 +488,7 @@ impl ProjectState {
             SettingChange::Repository(full_name) => project.repository = Some(full_name.clone()),
             SettingChange::Reflect { when, on } => settings.reflection.set(*when, *on),
             SettingChange::ReflectEvery(every) => settings.reflection.every = *every,
+            SettingChange::ReshapeTeam(on) => settings.reflection.reshape_team = *on,
         }
         Budgets::in_force(&settings, &project.team)
             .check_leads()

@@ -434,6 +434,7 @@ fn every_method_is_real_and_listed_here() {
         "projects.stop",
         "projects.start_again",
         "daemon.stop_everything",
+        "team.revert",
     ];
     let mut named: Vec<&str> = real.to_vec();
     named.sort_unstable();

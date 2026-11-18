@@ -10,20 +10,20 @@ for the session that orchestrates it. The full running log, run by run, is in `g
 - **Proven on real models:** the end-to-end run passed on 2026-11-13, on Codex. A builder's brief became a todo
   app on the project's main branch, and a follow-up edit was deployed through Homebox. The chief worked alone, so no
   team has run on a real model. See [The owner's goal](#the-owners-goal-of-2026-11-12-met).
-- **Latest whole-workspace runs recorded:** after R6b, the orchestrator's run on 2026-11-18 with browser, sandbox and
-  session-bus tests forced on: 1016 passed, 0 failed, 15 ignored (the real-provider and real-login tests), clippy and
+- **Latest whole-workspace runs recorded:** after R3, the orchestrator's run on 2026-11-18 with browser, sandbox and
+  session-bus tests forced on: 1055 passed, 0 failed, 15 ignored (the real-provider and real-login tests), clippy and
   fmt clean. Earlier runs are in each milestone's entry below.
 - **In progress:** the roadmap to the mission in `docs/V1_PLAN.md`, by the owner's decision of 2026-11-17, run as a
-  loop of Opus builders and Sonnet verifiers. R0, R9, R1, R6a, R2, R5, R8 and R6b are landed, so R6 is whole. R3 (the
-  chief reshapes the team) failed two verifications and passed its third, on its branch on `main` with R8; it is
-  merged next. R4, R7 and R10 to R14 are not started.
-- **Next:** R3 onto `main`, then R7 (review before merge) and R4 (the benchmark runner) side by side, the rest of the
-  path to the climb running end to end and to x100 building x100. Two daemon tests that fail without cause are being
-  traced (see [Known flaky tests](#known-flaky-tests-not-traced)).
+  loop of Opus builders and Sonnet verifiers. R0, R9, R1, R6a, R2, R5, R8, R6b and R3 are landed. R4, R7 and R10 to
+  R14 are not started.
+- **Next:** R7 (review before merge) and R4 (the benchmark runner) side by side; then R12 (x100 builds x100), which
+  needs R7. Two daemon tests that failed without cause are traced, and their fix is next onto `main`; four
+  more are to be traced (see [Known flaky tests](#known-flaky-tests-not-traced)).
 - **Waiting on the owner:** two decisions on the Preview tab's page inside the panel, whether to keep the rule for a
   builder's message the chief leaves unanswered, six defaults of how reflection starts and what it may spend, which
-  models a new project allows its chief, since by default the rating can only choose among the cheapest, and R8's
-  choices on pause, stop and the list (see [Open questions](#open-questions)). Nothing blocks.
+  models a new project allows its chief, since by default the rating can only choose among the cheapest, R8's choices
+  on pause, stop and the list, R3's bounds on what the chief may change by itself, and how the roadmap folds (see
+  [Open questions](#open-questions)). Nothing blocks.
 
 ## How a milestone is accepted
 
@@ -1441,6 +1441,190 @@ In the order they were accepted.
     nothing outside the app, the terminal interface, the client, the roll-up and the two test files in `x100-orch`. It
     looked at the committed thread screenshot itself. Not verified on macOS.
 
+- **R3. The chief reshapes the team itself where allowed, 2026-11-18.** Built by a subagent on branch
+  `r3-chief-reshapes-team` on `main` at `9aa6e20`. Its first two verifications failed, its third passed, and
+  the orchestrator's run is at the end of this entry. The design is in `docs/ARCHITECTURE.md`
+  "The chief reshapes the team" and `docs/PRODUCT.md` "Team", "Settings" and "Automatic reflection". What now
+  works, by the builder's run:
+  - A project setting, "The chief reshapes the team" (`ReflectionSettings::reshape_team`, off by default and for
+    every stored project), set only by the builder: the log refuses it from an agent. With it on, the chief's
+    team change from an open reflection that cites a signal that reflection was given is allowed by the gate's
+    row `tool.team_change.chief`, once per reflection, when its new budgets come from money no lead holds or
+    spent; anything else is held as before, with why. A change is one `TeamChanged` event that records each
+    step and what it replaced, with the signals and telemetry. `TeamChange::Charter` is new.
+  - The Check, through the daemon on the fake harness (`x100d/tests/reshape.rs`): with the setting on, round 3
+    of a flat climb stalls, the stall's reflection adds a Research lead with no held action, the change cites
+    the stall's signal and is recorded in round 4, and round 4's work, under round 4's task, goes to Research,
+    which finishes it. Killed and started again, the change is in the log once; the builder then reverts it
+    through `team.revert` and only Tech is left; a second revert is refused. With the setting off the same
+    proposal is held, survives a kill and restart, and Approve gives the same leads, applied once.
+  - Each kind applied and reverted (`x100-orch/src/tools/tests/reshape.rs`), the live team compared whole:
+    add a lead, fold one into another, promote a worker, retire one, rewrite a charter. A charter rewritten
+    twice reverts latest first; a lead added is retired with the idle worker it took on, and not while that
+    worker is at work; a fold whose worker moved since is refused; the first team is not reverted; a step
+    that misstates what it replaced does not fold; one proposal changes the team once at most; the limits
+    refuse a lead over the budget, retiring an agent at work, a fold into the chief and a rewrite of the
+    chief's charter with the setting on. With the setting and "trial before commit" on, a skill edit still
+    goes on trial.
+  - The gate (`x100-gate/tests/reshape.rs`): the chief's own change waits only at "Every decision"; with the
+    setting off it is held at every level; outside a reflection, citing nothing, recycling a retired lead's
+    budget, or a second in one reflection, it is held and says why.
+  - Saved logs: every earlier fixture replays, and a new test shows each derives its team's history, every lead
+    in a change and the first one the formed team. Fixtures from this build at `be16546`, with `reshape` and
+    `approved`.
+  - The app (`x100-app/tests/team_history.rs`) shows the history newest first with the signal behind the
+    chief's change and sends `team.revert` on Revert; the terminal interface (`x100-tui/tests/reshape.rs`), on
+    a daemon, turns the setting on in Settings, shows the chief's change with the stall's signal under the Team
+    tab and reverts it with `x`.
+  - Mutations, each restored: the gate never allowing the chief's change failed the setting-on daemon test;
+    ignoring the setting failed the gate's and the setting-off daemon test; a retirement undone by another
+    retirement failed two revert tests; a move undone the same way failed the kinds test; the setting skipping
+    trials failed the lab test; the fold taking a second application of one proposal failed its test.
+  - The real window on a private Xvfb display, by `crates/x100-app/screenshots/capture-reshape.sh`:
+    `reshape-settings.png` (the switch on), `reshape-history.png` (Team, History: "The chief, by the project's
+    setting · round 4", "Added Research as a lead", its telemetry and "Signal #401 score stalled, strong", the
+    first team with why it is not reverted) and `reshape-reverted.png` (the revert at the top, the change
+    marked "Reverted at #1174").
+  - The builder's whole-workspace run at `dcf146a`, browser and sandbox tests forced on, at load averages of 3 to
+    7: build exit 0; 968 passed, 0 failed, 15 ignored; clippy and fmt clean. The run before it, at `87f9cb8`,
+    had one failure, `x100d/tests/protocol.rs` listing the daemon's real methods without `team.revert`, which
+    `dcf146a` adds.
+  - Not verified on macOS.
+  - First verification, by a fresh verifier's run on `1466607`: failed on one must-fix. The gate tested a cited
+    event by range, not by membership in the reflection's signals, so zero, the setting's own event and the
+    reflection's own event let the chief's change through with a "signal" that was none. Notes: nothing capped
+    a change's size (500 leads at a millionth of a dollar each were allowed in one proposal); the gate's
+    decision rested on the reason's words; nothing tested that the reflection must be open; lenient parsing of
+    cited events sat on the stored `Proposal`; no test showed a rewritten charter reaching the agent; after a
+    chain of reverts the refusal named a revert that was itself undone; the daemon's tests compared only the
+    leads; the capture's climb failed round 10, which showed in the screenshots; the docs did not say what a
+    held change does when the setting is turned on. The verifier's four workspace checks passed but for the
+    three known flaky tests of the app's terminal view, which passed alone.
+  - Round 2, by the round's builder (a subagent), not yet verified. What changed, by the builder's run:
+    - The gate holds the chief's change unless every cited number is the event of a signal the open reflection
+      was given and at least one is cited; one bad number among good ones holds it whole, naming the number
+      (`x100-gate/tests/reshape.rs`: zero, a number past the log, the setting's event inside the window, the
+      reflection's own event, a signal an earlier reflection was given, each alone and among good ones), and
+      through the daemon (`x100d/tests/reshape.rs`: with the stall's reflection open, citing the stall and
+      round 1's rise is held naming the rise's event, and the stall alone is applied). A non-signal never
+      reaches the record: the planner refuses any cited event that made no signal before the gate is asked,
+      and the gate is the only way a change becomes the chief's, so no fold check was added.
+    - Bounds, each **proposed** in ARCHITECTURE with its number: at most 3 changes in one proposal the chief
+      applies itself, at most 6 leads reached by its changes, at least a dollar for a lead it adds or promotes,
+      never no lead where there was one; past any, the change is held for the builder with why. A charter a
+      team change writes is at most 2,000 characters, for the chief's change and an approved one alike;
+      `form_team` has no such limit. Ten stalled rounds with a chief adding a lead at every stall's reflection
+      (`x100-orch/tests/reshape.rs`) end with six leads holding $21; the fourth proposal is held, and the team
+      at each round's opening, folded from the log, has 0, 3, 3, 3, 4, 4, 5, 5, 6 and 6 leads.
+    - The chief's own change has its own kind, `ActionKind::TeamChangeByChief`; `gate::holds` reads the kind,
+      and the match on the reason's words is gone. A test closes the reflection and shows a later change held.
+    - `Proposal.signals` reads numbers only, as on `main`; `ToolCall::from_model` reads `"123"` and `"#123"` as
+      numbers where a model's call comes in, over MCP and in the fake harness, with the same refusal for text
+      that is no number.
+    - A rewritten charter reaches the agent: a start pack test, and through the orchestrator an idle lead whose
+      charter was rewritten twice is woken with work and its start pack gives the second charter only.
+    - A change reverted already names the last revert of its chain as the one to revert, in the refusal and
+      the history; the daemon's test reverts three times through `team.revert` and reads both back.
+    - The daemon's two tests of the Check compare the whole live team, workers included, at the moment
+      Research finishes round 4's work: with the setting off, round 4 now waits for Approve and then gives
+      Research the same work, so both settings give the same team.
+    - Through the orchestrator's revert, which `team.revert` calls: each refusal with its reason (an agent at
+      work, a worker moved since, a charter rewritten since, budgets that would not fit, reverted already, the
+      first team), and a lead whose report waits for review is idle, so the revert retires it and its worker;
+      the report waits, and the chief's acceptance merges its branch and the work reaches main.
+    - The climb's script reads Tech's id from the start pack when the chief's driver is new, so a driver
+      started after a restart or a handoff carries on; the captured climb runs past round 13 with no failure
+      and the three screenshots are new. Lifting the fake harness's limit would mean keeping saved names per
+      agent outside the driver process, in the harness's own files; nothing stored would change. Not done.
+    - Fixtures from this build at `2d1e6ab`, every scenario, with `reshape` holding the new kind; `be16546` is
+      untouched and still replays.
+    - The round's builder's whole-workspace run at `694ded9`, browser and sandbox tests forced on, at load
+      averages of 5 to 14: build exit 0; 977 passed, 0 failed, 15 ignored; clippy and fmt clean. The run before
+      it, at `5820ca6`, had one failure: the ten-round test compared a log and a state read at different moments
+      of a climb that runs on; `694ded9` reads the team from one read of the log.
+    - Not verified on macOS.
+  - Second verification, by a fresh verifier's run on `85158ac`: failed on one must-fix. The setting-off test of
+    the Check failed in the verifier's whole-workspace run and in 2 of 6 runs alone at load averages of 6 to 8:
+    the test killed the daemon as soon as the change was held, before the chief's turn reported and waited, so
+    the next driver played the turn again, proposed a second time, and waited on that copy while the test
+    approved the first. It found holding: the first verification's must-fix (every probe of a cited number
+    held, naming it), each bound by its own gate probes, the action kind deciding the hold, the lenient parse
+    only at the model's boundary, every revert refusal through the orchestrator, the saved logs replaying, and
+    the capture. Its notes: the fold was no second check on the chief's signals; three bounds had no test that
+    failed without them; cited signals were stored as given, 20,000 copies of one included; no revert refusal
+    but "reverted already" went over `team.revert`; a restart in the middle of the chief's turn leaves two held
+    copies of one proposal; and three of round 2's choices were missing from the owner's list.
+  - Round 3, brought onto `main` with R8, by the round's builder (a subagent). What changed,
+    by the builder's run:
+    - The setting-off test of the Check kills the daemon once the chief's turn has ended on its wait for the
+      decision (its driver warm), and asserts the proposal is held once before and after the restart. The
+      verifier's reading was reproduced first: alone beside four copies of itself, it failed once in three runs
+      at load 4, the second driver's copy held while the first was approved. With the fix, 40 runs alone beside
+      four copies at load averages of 3 to 12 passed, and 40 more after the rebase at load averages of 8 to 18;
+      with the warm check removed, 2 of 2 failed. Every other R3 test that restarts a daemon or approves a held
+      change after a wait, and the two new ones of the stop and the pause, passed 10 of 10 under the same load.
+    - A restart in the middle of the chief's turn plays the turn again, as a turn cut off by a restart has been
+      since M12: on `main`'s code a held `schedule` was held twice the same way. Approving both copies of a team
+      change added two Research leads; a new lead's role must now be one no live lead has, checked by the plan,
+      which runs again on approval, so the second approval is refused with why
+      (`x100d/tests/reshape.rs`). With the setting on the second copy is refused by the plan before the gate.
+    - The fold refuses a change credited to the chief that cites no signal or an event that made none
+      (`Corrupt::NotSignals`); every saved log still replays.
+    - Tests for three bounds that held untested: a signal made during the reflection, a swap on a team over six
+      leads, and a change past a bound approved by the builder and recorded as approved.
+    - A cited signal is stored once, in the order first cited, and the chief's own change citing more than 10
+      distinct signals is held (`CHIEF_SIGNALS`, **proposed**).
+    - Through `team.revert`, reverting the first team is refused and the client reads why.
+    - Rebased onto `main` at `f26f3ed`. Where R3 meets R8: a paused project applies no team change (the gate
+      holds the chief's change with "the project is paused", it is listed with why, stays held on resume, and
+      approval applies it); the builder's revert in a pause starts no turn and reaches the chief on resume; an
+      agent a stop holds is at work for a team change and a revert; a change the chief applied is in no list;
+      a retired agent brought back by a revert is not listed for drivers that failed before; the capture
+      sources `lib.sh`. Fixtures from this build at `e122e1e`, every scenario of both milestones.
+    - The round's builder's whole-workspace run at `a1cfc3f`, browser, sandbox and session-bus tests forced on,
+      at load averages of 8 to 35: build exit 0; 1033 passed, 0 failed, 15 ignored, nothing rerun; clippy and
+      fmt clean. The capture ran on a private Xvfb display and its three screenshots are new.
+    - Not verified on macOS.
+  - **Third verification, by a fresh verifier's run on `c0167ca`: passed, with no must-fix.** Its four checks, with
+    browser, sandbox and session-bus tests forced on, at load averages of 5 to 35 with another verifier beside it:
+    build, clippy and fmt exit 0; 1032 passed, 1 failed, 15 ignored. The failure was `x100-tui/tests/reflection.rs`
+    `each_trigger_and_each_schedule_is_set_from_settings_and_held_by_the_daemon` at line 19, the test's own read of
+    the project straight after creating it, which is in the flaky list and which R3 does not touch; it then passed 3
+    of 3 alone and 15 of 15 under load.
+    - The second verification's must-fix: the setting-off test of the Check, alone 20 times with three copies of
+      itself beside it at loads of 8 to 12, did not fail, and its fix added two assertions and removed none. Every
+      test file R3 added or changed, 5 times each under the same load: no failure.
+    - By its own mutations, each failing a test: the one-role rule off (both tests of a change held twice by a
+      restart); the fold's check of a chief's signals removed; a signal made during the reflection counted; growth
+      allowed on a team over six leads; the bound on cited signals and their de-duplication; an approved change
+      credited to the chief; the pause condition taken out of the gate; the stop check on a fold's workers and on a
+      revert's demotion; the clearing of driver failures at retirement. With the one-role rule on, a second copy of a
+      retire, a fold, a charter and a promote is each refused by the plan with a reason.
+    - The real window on its own Xvfb display: `capture-reshape.sh` exited 0, with the setting on, the chief's change
+      in the history with its round and its signal in words, the revert, "Needs you" at 0 and no failed round.
+      `capture-e2e.sh --dry-run` exited 0.
+    - Its notes, none a must-fix. The one-role rule compares roles exactly, so "Product" and "product" are two roles:
+      the replay after a restart sends the same text, so the fault it fixes is closed, and a chief that respells a
+      role is not stopped by it. A held change the builder approves while the project is paused is applied in the
+      pause, which is what the docs say of the builder's own acts. When a second approval is refused by the plan, the
+      decide call answers OK and the Log shows only "(refused)" on the reflection's line, as for any approved call
+      that fails when run. What it did not run: a pixel comparison of the screenshots, `x100 waiting` itself, the
+      terminal interface by hand, its own test of a multi-step change's list, R2's pause check turned off, macOS and
+      any real provider.
+  - **The orchestrator's run on `main` with R3 staged on R6b, 2026-11-18.** R6b landed while R3 was with its verifier.
+    The two changed seven files in common (the client's exports, three files of the terminal interface's keys, and
+    three documents), which git merged without a conflict; the keys do not meet, R3's `x` in the Team tab beside R6b's
+    in Tasks. Browser, sandbox and session-bus tests forced on, no `CHROME`: three whole-workspace runs, since each of
+    the first two had one failure in a test R3 does not touch; fmt, build and clippy exit 0 in all three. First, at
+    load averages of 8 to 17 with a subagent tracing other tests beside it: 1054 passed, 1 failed, 15 ignored, the
+    failure being `x100-app/tests/evidence.rs` `a_recorded_page_shows_in_files_as_evidence_of_its_task` ("the
+    builder's task is done: Timeout", in the flaky list; 3 of 3 alone after). Second, with nothing else running: 1054
+    passed, 1 failed, the failure being `x100-preview/tests/helper.rs`
+    `the_helper_hears_commands_answers_and_stops_when_dropped`, which could not start the stand-in program it had just
+    written ("Text file busy", line 71; 6 of 6 alone after). Third, with nothing else running: 1055 passed, 0 failed,
+    15 ignored. The orchestrator scanned the staged diff: no assertion removed from a test file, no `#[ignore]` or
+    `todo!` added, no saved log changed. Not verified on macOS.
+
 The marketing site at `https://x100.dev` is deployed by hand through Homebox, not through x100.
 
 ## The owner's goal of 2026-11-12: met
@@ -1490,6 +1674,29 @@ The marketing site at `https://x100.dev` is deployed by hand through Homebox, no
   should count as having handled a new message, as it does now (with an objective set it nearly always holds
   the round's task); and whether at the limit the builder should get only the notice, as now, or the daemon
   should open the request as work itself.
+- **Pending, the owner's: the bounds on the chief reshaping the team (R3).** Built and marked **proposed**:
+  one switch for every kind of change, not one per kind; only from a reflection, citing only signals it was
+  given; at most one change per reflection; a new lead's budget from money no lead holds and no retired lead
+  spent; the chief cannot revert, only make a new change; the setting held only at "Every decision", so a
+  builder at "High risk only" or "Medium and up" who turns it on has team changes applied unasked. From round
+  2: at most 3 changes in one proposal, at most 6 leads, at least $1 for a lead the chief adds, never no lead;
+  a charter at most 2,000 characters in a team change, while `form_team` has no limit; a change past any bound
+  is held for the builder, not refused, so the builder can still approve it; one cited number that is no
+  signal the reflection was given holds the whole change, naming it, rather than being dropped. From round 3:
+  the fold refuses a chief's change that cites no signal or an event that made none (`Corrupt::NotSignals`),
+  where round 2 left the gate as the only check; at most 10 distinct cited signals, each stored once in the
+  order first cited; a new lead's role must be one no live lead has, which is what makes a proposal approved
+  twice add its lead once. Each can be changed without touching what is stored.
+- **Pending, the owner's: the chief reshaping the team under R8's pause and stop (R3, round 3).** The round's
+  builder's defaults, marked **proposed** in ARCHITECTURE: a change of the chief's from a turn running when the
+  pause landed is held, saying the project is paused, and stays held on resume until the builder decides it,
+  rather than being run through the gate again; the builder's revert goes through in a pause, as an approval
+  does, and the chief reads it on resume; an agent a stop holds, on a task or not, is at work for a team change,
+  so retiring, folding or demoting it, or folding the lead of a stopped worker, is refused naming the stop,
+  while a revert that brings an agent back or moves a stopped worker back goes through; a held change's item in
+  the list says why it waits, by the action's classification. A change the chief applied itself is no item and
+  sends no desktop notification, since the list is for what waits, and the Log and the team's history carry
+  it; the alternative is a desktop notification with no item.
 - **Pending, the owner's: how reflection starts and what it may spend.** R2 built reflection without a button,
   as the owner decided on 2026-11-17. These parts of how are R2's defaults, marked **proposed** in PRODUCT and
   ARCHITECTURE, and each is built now as stated:
@@ -1690,6 +1897,25 @@ The marketing site at `https://x100.dev` is deployed by hand through Homebox, no
   for the range does not say the rating set it. Nothing tests that a lab driver, started for an arm of a
   trial and not for work, is left out of the tier rule. R5 committed no capture script: the one its builder and
   verifier ran is not in the repository.
+- **The chief reshapes the team (R3):** a charter rewritten while its agent works reaches that agent only at its next
+  start pack. A lead the builder reverts keeps no record of why beyond the revert itself. The chief may apply one
+  change per reflection, within the bounds above; the builder's own `form_team` is not bounded by them. A change the
+  chief applied is in the Log and the history, and in no list of what needs the builder and no desktop notification. A
+  revert of a lead's promotion is refused while it holds a task. The fake harness keeps a name saved with `save` only
+  in the driver that saved it, so a script that must survive a new driver reads ids from the start pack. A daemon
+  killed with a driver live can leave the data directory held for a moment, so the daemon's R3 test waits for the
+  killed daemon's drivers and sandboxes to end before starting it again. A fold of a lead with many workers is one
+  change, however many it moves. A swap (retire a lead, add one) at six leads is allowed at every reflection, so churn
+  is bounded only by money and one change per reflection. The chief's `set_budget`, which existed before R3, can raise
+  a lead it added at $1 outside a reflection, within the project's total and held at "Medium and up" and "Every
+  decision". After a revert the history does not show that a retired lead's report still waits for review, though
+  nothing is lost: the report stays in review and accepting it merges the branch. A restart in the middle of the
+  chief's turn plays the turn again, so a proposal can be held twice; approving both adds a new lead once, and the
+  second is refused with "the team has a lead Research already", in the action's error, which the builder reads in the
+  Log. The rule that a new lead takes a role no live lead has compares the text exactly, so a role respelled or in
+  another case passes. A held team change the builder approves in a pause is applied in the pause. When the plan
+  refuses an approved change, the builder's decision is answered OK and the reason is only in the daemon's own output;
+  the Log says "(refused)".
 - **Files over 600 lines:** `desk.rs`, `pack/mod.rs`, `team/mod.rs`, `settings/mod.rs`, `driver/mod.rs` (613) and
   two integration test files.
 
@@ -1789,6 +2015,10 @@ Each failed under heavy load and passed alone.
   accepted its worker's second report and reported its own task, then new drivers of the lead were started three times
   and each played the script's "send back once" rule again on the task already done, while the chief sat idle with the
   lead's report unreviewed. Why the lead was woken again is not traced. Being traced by a subagent as this is written.
+- `x100-preview/tests/helper.rs`, `the_helper_hears_commands_answers_and_stops_when_dropped`: "the helper starts: Os {
+  code: 26, kind: ExecutableFileBusy, message: \"Text file busy\" }" at line 71. Once in the orchestrator's second
+  whole-workspace run with R3 staged on 2026-11-18, with nothing else running; 6 of 6 alone after. The test writes a
+  stand-in program and starts it at once, beside another test in the same binary that does the same. Not traced.
 
 ## Resolved incidents
 

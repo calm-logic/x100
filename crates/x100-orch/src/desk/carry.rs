@@ -154,6 +154,7 @@ pub(super) fn plan(
     w.read(|s| {
         let ctx = Ctx {
             agent: action.agent,
+            action: action.id,
             now: clock.now(),
             settings: &using.settings,
             clock,

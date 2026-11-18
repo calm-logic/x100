@@ -91,6 +91,7 @@ pub async fn call(hub: &Hub, call: Call) -> Result<Value, RpcError> {
         Call::SetLeadBudget(p) => out(agents::set_budget(hub, p).await),
         Call::SetEffortRange(p) => out(agents::set_effort(hub, p).await),
         Call::SetAppearance(p) => out(agents::set_appearance(hub, p).await),
+        Call::RevertTeamChange(p) => out(agents::revert_team_change(hub, p).await),
         Call::SetMachineCap(p) => out(daemon::set_cap(hub, p).await),
         Call::GetRoom(p) => out(Ok(daemon::room(hub, p))),
         Call::RescanHarnesses(p) => out(daemon::rescan(hub, p).await),

@@ -660,6 +660,54 @@ fn project_events() -> Vec<ProjectEvent> {
         P::StartedAgain {
             target: x100_core::control::StopTarget::Agent(agent(2)),
         },
+        P::SettingChanged(SettingChange::ReshapeTeam(true)),
+        P::TeamChanged(x100_core::team::TeamChanged {
+            action: Some(ActionId::from_u128(1)),
+            signals: vec![Seq(40)],
+            why: "The score stalled for two rounds.".into(),
+            steps: vec![
+                x100_core::team::TeamStep::Charter {
+                    agent: AgentId::from_u128(2),
+                    from: "Builds the site.".into(),
+                    to: "Builds and measures the site.".into(),
+                },
+                x100_core::team::TeamStep::Reinstate {
+                    agent: AgentId::from_u128(3),
+                },
+                x100_core::team::TeamStep::Demote {
+                    agent: AgentId::from_u128(3),
+                    parent: AgentId::from_u128(2),
+                    worker_effort: None,
+                    effort: EffortRange::new(Effort::Low, Effort::High).unwrap(),
+                    budget: Money::from_dollars(5),
+                },
+            ],
+            reverts: Some(Seq(41)),
+        }),
+        P::Agent {
+            agent: AgentId::from_u128(3),
+            event: AgentEvent::Reinstated,
+        },
+        P::Agent {
+            agent: AgentId::from_u128(3),
+            event: AgentEvent::Demoted {
+                parent: AgentId::from_u128(2),
+                effort: None,
+            },
+        },
+        P::Agent {
+            agent: AgentId::from_u128(2),
+            event: AgentEvent::CharterSet {
+                charter: "Builds and measures the site.".into(),
+            },
+        },
+        P::Agent {
+            agent: AgentId::from_u128(1),
+            event: AgentEvent::Delivered {
+                item: InboxItemId::from_u128(9),
+                what: InboxItem::TeamReverted { change: Seq(41) },
+            },
+        },
     ]
 }
 
@@ -858,6 +906,7 @@ fn project_variant(e: &ProjectEvent) -> &'static str {
         P::Resumed => "Resumed",
         P::Stopped(_) => "Stopped",
         P::StartedAgain { .. } => "StartedAgain",
+        P::TeamChanged(_) => "TeamChanged",
     }
 }
 
@@ -907,7 +956,7 @@ where
 
 #[test]
 fn every_project_event_round_trips() {
-    round_trip(&project_events(), project_variant, 48);
+    round_trip(&project_events(), project_variant, 49);
 }
 
 #[test]

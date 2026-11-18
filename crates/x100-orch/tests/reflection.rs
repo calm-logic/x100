@@ -169,6 +169,7 @@ async fn a_score_stalled_for_two_rounds_starts_a_reflection_with_the_signals_sin
         when_stalled: true,
         after_accepted: true,
         every: ReflectEvery::Off,
+        reshape_team: false,
     };
     let w = World::new(setup(script(&[HARNESS, ROUNDS]), on)).await;
     let objective = Objective {
@@ -639,6 +640,7 @@ const WORK_TRIGGERS: ReflectionSettings = ReflectionSettings {
     when_stalled: true,
     after_accepted: true,
     every: ReflectEvery::Off,
+    reshape_team: false,
 };
 
 #[tokio::test(flavor = "multi_thread")]
@@ -766,6 +768,7 @@ async fn a_rounds_task_accepted_starts_no_reflection_so_the_stall_at_its_score_s
         when_stalled: true,
         after_accepted: true,
         every: ReflectEvery::Off,
+        reshape_team: false,
     };
     // Round 1 rises and round 2 falls, so each of rounds 2 and 3 ends with something new: had its
     // task's acceptance started a reflection, round 3's would be open at its score, which would

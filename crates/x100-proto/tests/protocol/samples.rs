@@ -620,6 +620,13 @@ pub fn samples() -> Vec<Sample> {
             Done {},
         ),
         s(
+            RevertTeamChange {
+                project: prj,
+                change: Seq(42),
+            },
+            Done {},
+        ),
+        s(
             ReplaceDriver {
                 project: prj,
                 agent: agt,

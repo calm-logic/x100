@@ -194,7 +194,7 @@ impl Protocol for FakeProtocol {
                 daemon,
             } => {
                 if daemon {
-                    match serde_json::from_value::<ToolCall>(input.clone()) {
+                    match ToolCall::from_model(input.clone()) {
                         Ok(call) => fx.daemon_calls.push((id.clone(), call)),
                         Err(e) => {
                             fx.emit(DriverOutput::Failed(Failure::Error {

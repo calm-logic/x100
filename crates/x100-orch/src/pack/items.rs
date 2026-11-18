@@ -201,6 +201,18 @@ pub fn describe(state: &ProjectState, item: &InboxItem) -> String {
             who(state, Party::Agent(*lead))
         ),
         InboxItem::Scored { round } => crate::rounds::words(state, *round),
+        InboxItem::TeamReverted { change } => {
+            let name = |a| who(state, Party::Agent(a));
+            let undone = state.team_change(*change).map_or_else(String::new, |c| {
+                let steps: Vec<String> = c.change.steps.iter().map(|s| s.words(&name)).collect();
+                format!(": it had {}", steps.join(", "))
+            });
+            format!(
+                "The builder reverted the change to the team made at event #{}{undone}. The team \
+                 is as it was before it; plan with the team as it is now.",
+                change.0
+            )
+        }
         InboxItem::Unanswered { messages, turns } => {
             let said: Vec<String> = messages
                 .iter()

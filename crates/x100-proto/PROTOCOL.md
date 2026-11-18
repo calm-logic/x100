@@ -397,6 +397,7 @@ Errors: rejected
               "after_accepted": false,
               "at_round_end": false,
               "every": "off",
+              "reshape_team": false,
               "when_stalled": false
             },
             "trial_before_commit": false
@@ -432,6 +433,7 @@ Errors: rejected
         },
         "stops": [],
         "tasks": {},
+        "team_history": [],
         "trials": {},
         "usage": {
           "cache_read": 0,
@@ -522,6 +524,7 @@ Errors: not_found
               "after_accepted": false,
               "at_round_end": false,
               "every": "off",
+              "reshape_team": false,
               "when_stalled": false
             },
             "trial_before_commit": false
@@ -1291,6 +1294,7 @@ Errors: not_found
         "after_accepted": false,
         "at_round_end": false,
         "every": "off",
+        "reshape_team": false,
         "when_stalled": false
       },
       "trial_before_commit": false
@@ -1326,6 +1330,7 @@ Errors: not_found
   },
   "stops": [],
   "tasks": {},
+  "team_history": [],
   "trials": {},
   "usage": {
     "cache_read": 0,
@@ -1362,6 +1367,7 @@ Errors: rejected, unavailable
       "after_accepted": false,
       "at_round_end": false,
       "every": "off",
+      "reshape_team": false,
       "when_stalled": false
     },
     "trial_before_commit": false
@@ -1886,6 +1892,25 @@ Errors: not_found, wrong_state
     "hue": "teal",
     "outline": "hexagon"
   },
+  "project": "prj_01M74XBRM00000000000000001"
+}
+```
+
+```json result
+{}
+```
+
+### `team.revert`
+
+Reverts a change to the team from its history, named by the event that made it. The change that undoes it is worked out from the log and applied as one event, and the chief is told. A change the team has moved on from, because an agent it touched is at work, has moved or has had its charter rewritten since, or one already reverted, is `wrong_state` with why. The first team is not reverted.
+
+Params type `RevertTeamChange`, result type `Done`.
+
+Errors: not_found, wrong_state
+
+```json params
+{
+  "change": 42,
   "project": "prj_01M74XBRM00000000000000001"
 }
 ```

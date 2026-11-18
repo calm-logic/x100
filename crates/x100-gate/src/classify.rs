@@ -420,6 +420,7 @@ pub(crate) fn words(kind: ActionKind) -> &'static str {
         ActionKind::ChangeCredentials => "changing credentials",
         ActionKind::ForcePush => "force-pushing",
         ActionKind::TeamChange => "a change to the team",
+        ActionKind::TeamChangeByChief => "a change to the team the chief may make itself",
         ActionKind::Merge => "a merge",
         ActionKind::Other => "an action of no named kind",
     }

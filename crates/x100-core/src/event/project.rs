@@ -25,6 +25,7 @@ use crate::rating::ChiefRating;
 use crate::signal::Reflection;
 use crate::spec::SpecRevision;
 use crate::task::{Opening, Task, TaskEvent};
+use crate::team::TeamChanged;
 use crate::trial::{Trial, TrialEvent};
 
 /// An event in one project's log.
@@ -217,4 +218,9 @@ pub enum ProjectEvent {
     StartedAgain {
         target: StopTarget,
     },
+
+    /// A change to the team after the first, applied whole: approved by the builder, applied by
+    /// the chief under the project's setting, or a revert by the builder. Its steps are applied
+    /// as the events they stand for. Before R3 an approved change was those events alone.
+    TeamChanged(TeamChanged),
 }

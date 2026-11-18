@@ -212,6 +212,32 @@ pub fn page(c: &Ctx, ig: &crate::integrations::Integrations) -> Page {
         "  Each starts only when something new was signalled since the last reflection.",
         DIM,
     );
+    page.row(
+        spans(vec![
+            span(
+                cell("  The chief reshapes the team", 32),
+                Default::default(),
+            ),
+            span(
+                if s.reflection.reshape_team {
+                    "On"
+                } else {
+                    "Off"
+                },
+                BOLD,
+            ),
+        ]),
+        Target::Setting(Setting::ReshapeTeam),
+    );
+    page.styled(
+        if s.reflection.reshape_team {
+            "  On: a team change from a reflection, citing its signals, is applied at once. \
+             Team shows each one, where x reverts it."
+        } else {
+            "  Off: each team change the chief proposes waits for your approval."
+        },
+        DIM,
+    );
     let mut trials: Vec<_> = c.p.trials().collect();
     trials.sort_by_key(|t| (t.proposed, t.trial.id));
     if trials.is_empty() {

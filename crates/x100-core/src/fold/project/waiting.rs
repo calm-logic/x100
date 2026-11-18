@@ -488,6 +488,10 @@ impl ProjectState {
                 {
                     f.2 = true;
                 }
+                // A retired agent's failures end with it: one a revert brings back starts afresh.
+                if matches!(event, AgentEvent::Retired) {
+                    self.failures_in_row.remove(agent);
+                }
                 if let Some((agent, why)) = ran_out {
                     self.driver_wait_ran_out.insert(agent, (at, why));
                 } else if self

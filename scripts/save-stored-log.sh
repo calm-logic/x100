@@ -51,6 +51,8 @@ stop           control       stopping_a_task_ends_its_drivers_keeps_its_work_and
 pause          control       a_paused_project_starts_no_turn_holds_its_timers_and_resumes_where_it_was
 refused        needs_drivers a_refused_key_is_listed_at_once_and_the_chief_whose_wait_ran_out_until_it_reads
 crashes        needs_drivers a_chief_whose_drivers_failed_three_times_is_listed_until_a_turn_of_its_ends
+reshape        reshape       with_the_setting_on_the_stalls_reflection_adds_a_lead_that_round_four_works_with
+approved       reshape       with_the_setting_off_the_same_change_waits_for_approve_and_gives_the_same_team
 "
 
 mkdir -p "$root/target/tmp"

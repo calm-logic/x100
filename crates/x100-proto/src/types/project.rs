@@ -238,6 +238,14 @@ pub struct SetAppearance {
     pub appearance: Appearance,
 }
 
+/// The builder reverts a change to the team, named by the event that made it, as the team's
+/// history lists it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RevertTeamChange {
+    pub project: ProjectId,
+    pub change: x100_core::event::Seq,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ReplaceDriver {
     pub project: ProjectId,

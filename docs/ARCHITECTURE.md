@@ -43,6 +43,7 @@ Two rules hold throughout:
 | [Memory, skills and reflection](#memory-skills-and-reflection) | Per-agent memory, skills and the files on disk. |
 | [Evals, trials and the lab](#evals-trials-and-the-lab) | Testing a change before committing it. |
 | [Outcome signals and reflection without a button](#outcome-signals-and-reflection-without-a-button) | What reflection learns from, and when the chief reflects by itself. |
+| [The chief reshapes the team](#the-chief-reshapes-the-team) | Team changes the chief applies itself under a setting, their history, and revert. |
 | [Store](#store), [Protocol](#protocol), [API resources](#api-resources) | Persistence and what clients talk to. |
 | [Interface](#interface) | The desktop app and the terminal interface. |
 | [Multi-device and remote machines (later)](#multi-device-and-remote-machines-later) | After v1. |
@@ -721,7 +722,9 @@ one lead - e.g. Tech (for a web app/tech project), Marketing, Data (for a data a
 the CEO can focus on task curation and interfacing with the user". So the chief curates the tasks and talks to
 the builder, the leads run the work, and workers do it. Before it hands out any work, the chief forms a lead
 named for the work's area with `form_team`: one is enough for a small project. More leads come as the project
-grows, through a team change the builder approves. The chief still answers the builder's questions itself,
+grows, through a team change the builder approves, or that the chief applies itself from a
+reflection where the project's setting allows it (see
+[The chief reshapes the team](#the-chief-reshapes-the-team)). The chief still answers the builder's questions itself,
 and it may read the code, run it and use its own harness to look into something it has to decide; in the
 owner's words, "he manages tasks but does not execute on them". The chief's own changes reach nothing, by the
 rule below.
@@ -859,9 +862,11 @@ the chief can `message` the builder. Waiting for the builder's answer is a wait 
 event and an `Action`, an entry in `/actions/`, which is where the gate sits.
 
 **proposed** `form_team` names the leads, each with a role, a charter, an effort range and a budget. A lead it
-names is Planned until work reaches it. The first team needs no approval. In v1 any later change to the team
-(adding a lead, folding one into another, promoting a worker, retiring one) is always a held action, whatever
-the "Ask me about" level, and carries the telemetry that prompted it.
+names is Planned until work reaches it. The first team needs no approval. Any later change to the team (adding a
+lead, folding one into another, promoting a worker, retiring one, rewriting a charter) carries the telemetry and
+the signals that prompted it, and is a held action whatever the "Ask me about" level, unless the project lets
+the chief reshape its team and the change comes from a reflection (R3, see
+[The chief reshapes the team](#the-chief-reshapes-the-team)).
 
 ## The task tree and threads
 
@@ -1354,8 +1359,8 @@ by something no agent can reach.
 `ProjectRoutine::RoundTime { round }`; `Incompatible::RoundOver(round)`. A log with none of them folds and runs
 exactly as before.
 
-**Not built, and not to be assumed.** Team changes between rounds by the chief itself (R3); reflection at a round's
-end is built by R2, in [Outcome signals and reflection without a button](#outcome-signals-and-reflection-without-a-button);
+**Not built, and not to be assumed.** Team changes between rounds by the chief itself are built by R3, in
+[The chief reshapes the team](#the-chief-reshapes-the-team); reflection at a round's end is built by R2, in [Outcome signals and reflection without a button](#outcome-signals-and-reflection-without-a-button);
 a run that stops by itself after a number of rounds (the project's budget ends it); more than one objective per
 project; scoring anything but main.
 
@@ -1728,9 +1733,9 @@ under either setting. The default may change after experiments with both.
 - **Seeing it.** Trials appear in the Log, and each agent's view lists the trials that changed its skills or
   memories, with both arms' scores.
 
-In v1, trials can gate skills and memories. A team change is still proposed to the builder as a held action, with
-the telemetry that prompted it attached. Trials of team shape come later, since each one means running the same
-work twice with two teams.
+In v1, trials can gate skills and memories. A team change is proposed to the builder as a held action, with the
+telemetry that prompted it attached, unless the project lets the chief apply it itself (R3). Trials of team shape
+come later, since each one means running the same work twice with two teams.
 
 **As built (M14).** `x100-lab` holds the eval set's checks and the commit rule. `x100-orch` runs the trials.
 
@@ -1761,7 +1766,8 @@ work twice with two teams.
 - **One trial per project at a time.** A trial cut off by the daemon stopping is Stopped on the next start and
   its branch deleted. A merge conflict discards the change with the reason.
 - **Team change.** A held action that shows each change and the telemetry behind it. Approving it appends the
-  events. An agent at work is not retired.
+  change as one event. An agent at work is not retired. Since R3 the chief may apply it itself under a setting:
+  see [The chief reshapes the team](#the-chief-reshapes-the-team).
 - **Seeing it.** `trials.list` gives every trial with both arms' scores. The chief's page lists them all, since a
   new shared skill belongs to no agent until one loads it. Lab drivers' transcripts are kept for the builder and
   left out of work packs.
@@ -1909,7 +1915,7 @@ in `docs/BENCHMARK.md`, and what Track C, learning across tasks, measures.
   changes held for the builder. Each `Proposal` carries `signals: Vec<Seq>`, stored with a default of none. Each
   cited event must have made a signal, and while a reflection that was given signals is open a proposal must cite
   at least one. The fold lists the chief's proposals under the open reflection. The chief applying team changes
-  itself is R3.
+  itself is R3, in [The chief reshapes the team](#the-chief-reshapes-the-team).
 - **What the builder sees.** The Log says why each reflection started and on how many signals, each proposal with
   the events it cites, and at its end what it proposed and how each fared. An agent's page has a Signals section,
   a task's row its signals, and Settings the three switches and the schedule, in the app and the terminal
@@ -1920,6 +1926,144 @@ from the proposal. R10 can count, per model and effort and per agent, accepted f
 redone and failed, and cost against stated effort, from the signals of any log; it cannot rely on a kind of task,
 which x100 does not record. R11 can find the builder's corrections and steers by timing and their words, not by
 a judgement that they were corrections.
+
+## The chief reshapes the team
+
+**decided (owner, 2026-11-17)** A project setting lets the chief apply team changes without asking: add a lead
+or a role, fold one into another, retire one, rewrite a charter. Each change is an event with the signals that
+prompted it, can be reverted, and shows in a history of the team. With the setting off, changes are held for
+the builder as before. It is what the evolving arm of `docs/BENCHMARK.md` needs: a team that changes between
+rounds while the builder is away.
+
+**proposed (R3, 2026-11-18)** How:
+
+- **The setting.** One switch, `ReflectionSettings::reshape_team`, changed by `SettingChange::ReshapeTeam(bool)`
+  and stored with a default of off, so a new project and every project stored before R3 have it off. It sits
+  with reflection's settings because it governs only what a reflection may do. It is one switch, not one per
+  kind of change: every kind passes the same limits, is recorded the same way and is reverted the same way, and
+  a builder who wants a new lead but not a retirement has Revert. Only the builder sets it: no tool does, and
+  the log refuses it from anyone else (`Corrupt::BuildersOnly`). Settings shows it under Reflection, in the app
+  and the terminal interface.
+- **The changes.** `TeamChange::{AddLead, Fold, Promote, Retire, Charter}`. `Charter` is new: a lead's or a
+  worker's charter rewritten. The chief's own charter is the builder's and is refused. An agent at work keeps
+  the charter its driver started with; its next start pack reads the new one, and nothing is sent to a warm
+  driver.
+- **One event.** `ProjectEvent::TeamChanged(TeamChanged { action, signals, why, steps, reverts })`, appended
+  whole. `signals` are the proposal's, `why` its telemetry. Each step says what it replaced:
+  `TeamStep::{Join(Agent), Retire, Reinstate, Move { from, to }, Promote { parent, worker_effort, effort,
+  budget }, Demote { .. }, Charter { from, to }}`. The fold applies each step as the agent event it stands for
+  (`AgentEvent::Reinstated`, `Demoted` and `CharterSet` are new, and `Retired → Idle` on `Reinstated` is the
+  agent machine's one new move), and refuses a step whose recorded "from" is not what the log holds
+  (`Corrupt::NotAsStated`), so a revert worked out from the steps restores what was there. Before R3 an approved
+  change was bare agent events; they still fold.
+- **Who applied it.** Read from the log, not stored: `ChangedBy::Approved` when the builder decided its action,
+  `Chief` when the gate allowed it, `Reverted` for a revert, and `Formed` for the first team.
+- **When the chief applies it.** The gate's row `tool.team_change.chief` allows the chief's `propose_change` of
+  a team when the setting is on, the project is not paused, a reflection is open, the proposal cites at least one signal and every number
+  it cites is the event of a signal that reflection was given (made after the reflection before it started and
+  before this one did), the chief has applied no change since that reflection started, the change is within the
+  bounds below, and its new budgets come from money no lead holds and no retired lead spent. One cited number
+  that is no such signal holds the whole change, naming the number: applied, the history would show a reason the
+  chief was never given, and dropping the number would change what the chief said. Every condition is in one
+  function, `chief_reshapes` in `x100-gate`, so a later one is one more check. The row's kind is `ActionKind::TeamChangeByChief` at low risk, and that kind is what lets the action
+  through: `ActionKind::TeamChange` is held at every level, and the decision reads the kind, never the reason's
+  words. Anything else falls to `tool.team_change`, held at every level, with the reason in the action's
+  classification, which the chief reads. Low risk means only "Every decision" holds the chief's own change: "High
+  risk only" and "Medium and up" let it through, so a builder at either level who turns the setting on has team
+  changes applied without being asked. Only from a reflection,
+  because the change must carry the signals that prompted it, and because reflections are bounded already: one
+  at a time, none without a new signal, and a flat score new only every second round. `form_team` after the
+  first team stays held. The same limits apply whoever applies it: the tree's rules, the leads' budgets within
+  the project's, an agent at work is not retired, no fold into the chief, no rewrite of the chief's charter, and
+  a charter a team change writes, for a new lead or an agent on the team, of at most 2,000 characters, since
+  every start pack of that agent carries it. A change they refuse is refused with the setting on too, and the
+  reply says why. A model may cite events as text, `"#123"`, as a reflection's ask shows them;
+  `ToolCall::from_model` reads them as numbers where a model's call comes in, over MCP and from the fake
+  harness alike, so a stored proposal holds numbers only, each cited once, in the order first cited.
+- **The setting turned on with a change held.** A change held before the setting was turned on stays held: the
+  gate is not run again. The builder decides it, and an approved one is recorded as approved, not as the chief's.
+- **Bounds.** At most one change by the chief per reflection, and reflections need new signals. Within it, each
+  **proposed (R3, 2026-11-18)**, with the numbers in `x100-gate`: at most 3 changes in one proposal
+  (`CHIEF_CHANGES`); at most 10 distinct cited signals (`CHIEF_SIGNALS`, round 3), since the history shows each
+  in words as the change's reason and a plateau's fix rests on a few; at most 6 live leads reached by the chief's own changes (`CHIEF_LEADS`), so a team the
+  builder or the first `form_team` made larger keeps its leads but the chief adds none past it; at least one
+  dollar for a lead the chief adds or promotes (`CHIEF_LEAST_BUDGET`); and never a change that leaves no lead
+  where there was one. A proposal past any of them is held for the builder with the reason, not refused, so the
+  builder can still approve a larger change. The numbers come from the evolving arm of `docs/BENCHMARK.md`: a
+  plateau's fix is a new role, a different split or a corrected measurement, which is one or two changes and a
+  charter; the pilot's budget is about fifty dollars an arm, and six leads at a few dollars each is as many as
+  that money and one machine can keep busy; a lead with less than a dollar cannot finish a task on a real model,
+  so a budget under it would make money no bound on how many the chief adds. A new lead's budget is an
+  allocation, not spend: it must fit the project's total less the live leads' budgets and less what retired
+  leads spent, so retiring a lead that ran out and adding another is not a way round its budget. Its turns are
+  paid from its own budget line and count against the project's budget and the round's, like every other turn.
+  Ten stalled rounds with a chief that adds a lead at every stall's reflection end at six leads.
+- **Once or not at all.** The chief's change is in the same append as its action's proposal, ruling and end;
+  an approved one in the append of the approval. The store writes an append as one transaction. The fold takes
+  a `TeamChanged` only while its action is allowed or approved and not yet ended, so one proposal changes the
+  team once at most, whatever a restart replays. A restart in the middle of the chief's turn plays the turn
+  again on its next driver, as for every tool call since M12, so a proposal can be made twice: with the setting
+  off both copies are held. The plan runs again when the builder approves, and a new lead's role must be one
+  no live lead has (round 3), so approving both adds the lead once and the second is refused with why; with
+  the setting on, the second copy is refused by the plan before the gate is asked.
+- **The fold stands behind the gate (round 3).** A `TeamChanged` credited to the chief (its action allowed,
+  not decided) must cite at least one signal and only events that made one, or it does not fold
+  (`Corrupt::NotSignals`), so a later build's planner cannot record a reason the chief was never given. The
+  fold checks that each cited event made a signal; that it was one the open reflection was given is the
+  gate's.
+- **Revert.** `team.revert { project, change }`, the builder's alone: the log refuses a revert from anyone
+  else. `ProjectState::revert(seq)` works it out from the log: each step undone, last first. A lead that
+  joined is retired with the idle workers it took on since; a fold's lead is brought back and its workers moved
+  back; a retired agent is brought back; a promoted worker is made a worker under its old parent again; a
+  charter gets its old text. It is refused whole, with why, when an agent it touches is at work, a worker it
+  moved has moved since, a charter it wrote was rewritten since (revert the later change first), the leads'
+  budgets would pass the project's, it was reverted already, or it is the first team. A change reverted
+  already names the revert to make now: the last of its chain of reverts (`ProjectState::last_revert`), since a
+  revert that was itself reverted no longer stands; the history says the same. A revert is a
+  `TeamChanged` with `reverts`, in the history like any change, and can itself be reverted. The chief is told
+  with `InboxItem::TeamReverted`. What a reverted lead did stays done: its tasks, its merged work and its spend.
+  A lead whose report waits for its delegator's review holds no open task and is idle, so a revert retires it;
+  the report stays for review, and accepting it merges the lead's branch as before.
+- **The chief does not revert.** No tool reverts. To undo its own change, such as a role after which the score
+  fell, the chief proposes a new one, retiring or folding that role, which passes the same bounds and cites the
+  signals behind it. A revert restores exactly and is the builder's override; the chief's change moves forward
+  and is bounded.
+- **The history.** `ProjectState::team_history()`, a list of `TeamChangeRecord { seq, ends, at, by, round,
+  change, reverted_by }` the fold derives: each `TeamChanged`, and for a log from before R3 each run of adjacent
+  bare events of a lead joining, a worker moving or promoted, or an agent retired, as one change, since
+  `form_team` and an approved change appended theirs together. A worker joining by delegation is not a change
+  to the team. The app shows it as Team, History, and the terminal interface under the Team tab's tree: each
+  change, when, by whom, in which round, its steps, its telemetry and its signals in words, and Revert, or why
+  not.
+- **Rounds.** A change takes effect at once: the open round's next delegation can go to a new lead. A stall's
+  reflection starts in the score's append that opens the next round, so a change from it is made in that next
+  round, which runs with it. The record keeps the round open when it was made, so a later reader, and R4's
+  runner, tie a change of score to a change of team; the team at a round's opening is the log folded to it.
+- **Pause, stop and the list (R8).** **proposed (R3, round 3, 2026-11-18)**
+  - *A paused project applies no team change.* A reflection does not start in a pause, so the chief's change
+    reaches a paused project only from a turn that was running when the pause landed, which R8 lets end.
+    `chief_reshapes` holds it then, saying the project is paused. It stays held when the project resumes, as
+    every held action does: the gate is not run again, as with a change held before the setting was turned on,
+    and the builder who paused to look decides it.
+  - *The builder's revert in a pause* goes through, as an approval does: it is the builder's own act. The chief's
+    `InboxItem::TeamReverted` waits in its inbox, since nothing starts a turn, and its first turn after the
+    resume is given it.
+  - *A stop.* An agent a stop holds is at work for a team change, even one on no task: the stop keeps its work
+    for the builder's start again. The plan refuses to retire or fold it, or to fold the lead of a stopped
+    worker, whether the chief applies the change itself or the builder approves it, since the plan runs again on
+    approval; a revert refuses to retire or demote it. Each refusal names the stop. A revert that brings an
+    agent back, or moves a stopped worker back under the lead it left, goes through: nothing it holds is lost,
+    and the stop still holds it. So start again never finds its agent retired, and no stop names one.
+  - *The list.* A held change of the chief's is a held action, and its item says it is a change to the team and
+    why it waits: the action's classification, which names the bound it passed, the signal it should not have
+    cited, or the pause. A change the chief applied itself is not an item, since the list is for what waits,
+    and sends no desktop notification; the Log and the team's history carry it. The alternative is a
+    notification with no item.
+  - *Stuck agents.* A retired agent is never listed as stuck. Its drivers' failures end with its retirement, as
+    its wait for a driver does, so one a revert brings back is not listed for what came before; what reached it
+    then waits unread for its next driver.
+- **Skills and memory.** Unchanged by this setting: with "trial before commit" on, a skill change or a
+  compaction still goes on trial.
 
 ## Store
 
@@ -2054,7 +2198,7 @@ selectors; and the Infra map's providers and services.
 - Handoffs: a handoff is the new driver naming the one it replaced, and why.
 - Reports: a report is how a task ends.
 - Reflections: Reflect now is a task delegated to the chief, its changes are commits and events, and a team change
-  it proposes is a held action.
+  it proposes is a held action, or under the project's setting one event the chief applies.
 - `team.toml`: it describes the same team as `/agents/`. The event log is the truth. `team.toml` is written from
   it for people to read, and a proposed team change carries a new one.
 - Settings: they are fields of the project. Lead budgets and effort ranges show in the Team, Budget and Settings

@@ -25,7 +25,7 @@ use x100_core::appearance::{Appearance, Outline};
 use x100_core::dice::Dice;
 use x100_core::event::ProjectEvent;
 use x100_core::fold::{AgentRecord, Project, ProjectState};
-use x100_core::id::{AgentId, FileId, TaskId};
+use x100_core::id::{ActionId, AgentId, FileId, TaskId};
 use x100_core::party::Party;
 use x100_core::settings::DaemonSettings;
 use x100_core::task::{TaskEvent, TaskState};
@@ -46,6 +46,8 @@ pub(crate) use work::{merged, report_failed};
 /// Who is calling, and what the call may assume about the world outside the log.
 pub(crate) struct Ctx<'a> {
     pub agent: AgentId,
+    /// The action the call is carried out as, which a team change names.
+    pub action: ActionId,
     pub now: Timestamp,
     pub settings: &'a DaemonSettings,
     pub clock: &'a dyn Clock,
@@ -409,6 +411,20 @@ pub(crate) fn reply(call: &ToolCall, events: &[ProjectEvent]) -> String {
                 })
                 .collect();
             Value::Object(leads)
+        }
+        ToolCall::ProposeChange(x100_core::tool::Proposal::Team { .. }) => {
+            let mut out = serde_json::Map::new();
+            for e in events {
+                if let ProjectEvent::TeamChanged(c) = e {
+                    out.insert("changed".into(), json!(true));
+                    for step in &c.steps {
+                        if let x100_core::team::TeamStep::Join(a) = step {
+                            out.insert(a.role.clone(), json!(a.id));
+                        }
+                    }
+                }
+            }
+            Value::Object(out)
         }
         ToolCall::SetEffort { agent, .. } => json!({ "agent": agent }),
         ToolCall::SetBudget { lead, .. } => json!({ "agent": lead }),

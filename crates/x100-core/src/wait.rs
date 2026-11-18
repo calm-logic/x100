@@ -91,6 +91,12 @@ impl Wait {
                     event: AgentEvent::Retired,
                 },
             ) if from == *agent => Some(WaitEnd::CannotHappen),
+            // A team change is one event, so a retirement inside it ends the wait as one alone
+            // would.
+            (WaitOn::Reply { .. }, P::TeamChanged(change)) => change
+                .steps
+                .iter()
+                .find_map(|step| self.ended_by(&step.event())),
             (
                 WaitOn::Decision(on),
                 P::Action {

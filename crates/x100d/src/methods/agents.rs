@@ -2,8 +2,8 @@ use x100_drivers::terminal::Size;
 use x100_orch::DriverError;
 use x100_proto::{
     CancelJob, DecideAction, Done, ErrorCode, Inbox, InboxEntry, ReadInbox, ReadStartPack,
-    ReadWaits, ReplaceDriver, ResizeTerminal, RpcError, SetAppearance, SetEffortRange,
-    SetLeadBudget, StartPack, StopDriver, Waits,
+    ReadWaits, ReplaceDriver, ResizeTerminal, RevertTeamChange, RpcError, SetAppearance,
+    SetEffortRange, SetLeadBudget, StartPack, StopDriver, Waits,
 };
 
 use super::{project, refused, terminal_of};
@@ -173,6 +173,15 @@ pub async fn set_appearance(hub: &Hub, p: SetAppearance) -> Result<Done, RpcErro
     project(hub, p.project)?;
     hub.orch
         .set_appearance(p.project, p.agent, p.appearance)
+        .await
+        .map_err(refused)?;
+    Ok(Done {})
+}
+
+pub async fn revert_team_change(hub: &Hub, p: RevertTeamChange) -> Result<Done, RpcError> {
+    project(hub, p.project)?;
+    hub.orch
+        .revert_team_change(p.project, p.change)
         .await
         .map_err(refused)?;
     Ok(Done {})

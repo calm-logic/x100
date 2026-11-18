@@ -306,6 +306,38 @@ pub enum Proposal {
     },
 }
 
+impl ToolCall {
+    /// A call as a model wrote it, `{ "<tool>": <arguments> }`. A model may cite events in a
+    /// proposal's `signals` as text, `"123"` or `"#123"`, the form a reflection's ask shows them
+    /// in; they are read as numbers here, where a model's output comes in, so a stored call holds
+    /// numbers only, each cited once, in the order first cited.
+    pub fn from_model(mut call: serde_json::Value) -> Result<ToolCall, String> {
+        let proposal = call
+            .get_mut("propose_change")
+            .and_then(serde_json::Value::as_object_mut);
+        for variant in proposal.into_iter().flat_map(|p| p.values_mut()) {
+            let cited = variant
+                .get_mut("signals")
+                .and_then(serde_json::Value::as_array_mut);
+            if let Some(list) = cited {
+                for n in list.iter_mut() {
+                    if let serde_json::Value::String(text) = n {
+                        let seq: u64 = text
+                            .trim()
+                            .trim_start_matches('#')
+                            .parse()
+                            .map_err(|_| format!("{text:?} is not an event number"))?;
+                        *n = serde_json::Value::from(seq);
+                    }
+                }
+                let mut seen = std::collections::BTreeSet::new();
+                list.retain(|n| seen.insert(n.to_string()));
+            }
+        }
+        serde_json::from_value(call).map_err(|e| e.to_string())
+    }
+}
+
 impl Proposal {
     /// The events of the signals it cites.
     pub fn signals(&self) -> &[Seq] {

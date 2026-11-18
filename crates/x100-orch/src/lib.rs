@@ -402,6 +402,16 @@ impl Orchestrator {
         blocking(move || rounds::set(&ctx, objective)).await
     }
 
+    /// The builder reverts the change to the team made at event `change`.
+    pub async fn revert_team_change(
+        &self,
+        project: ProjectId,
+        change: x100_core::event::Seq,
+    ) -> Result<(), Refused> {
+        let ctx = self.ctx(project)?;
+        blocking(move || builder::revert_team_change(&ctx, change)).await
+    }
+
     /// The builder cancels a job. Any wait on it ends.
     pub async fn cancel_job(&self, project: ProjectId, job: JobId) -> Result<(), Refused> {
         let ctx = self.ctx(project)?;

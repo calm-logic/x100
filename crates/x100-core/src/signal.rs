@@ -213,6 +213,11 @@ pub struct ReflectionSettings {
     /// When the chief's report on the builder's task is accepted, outside an objective's rounds.
     pub after_accepted: bool,
     pub every: ReflectEvery,
+    /// The chief applies the team changes its reflections call for, without the builder's
+    /// approval. Only the builder sets it. Off for a new project, and for one stored before it
+    /// existed, which is what that meant then.
+    #[serde(default)]
+    pub reshape_team: bool,
 }
 
 impl ReflectionSettings {
@@ -223,6 +228,7 @@ impl ReflectionSettings {
         when_stalled: true,
         after_accepted: true,
         every: ReflectEvery::Off,
+        reshape_team: false,
     };
 
     pub fn on(&self, trigger: AutoTrigger) -> bool {

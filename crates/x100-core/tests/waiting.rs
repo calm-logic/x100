@@ -787,3 +787,89 @@ fn the_builders_own_task_given_up_waits_until_the_builder_writes_to_the_chief() 
     );
     assert!(!has(b.state(), gave_up), "{:?}", keys(b.state()));
 }
+
+/// With R3's team changes: a retired agent is never listed as stuck, and one a revert brings back
+/// is not listed for what came before its retirement, though what reached it then still waits
+/// unread in its inbox for its next driver: its drivers' failures end with its retirement, and so
+/// does its wait for a driver that ran out.
+#[test]
+fn an_agent_retired_and_brought_back_by_a_revert_is_not_listed_for_what_came_before() {
+    use x100_core::driver::{DriverEvent, Failure, StartReason};
+    use x100_core::inbox::InboxItem;
+    let f = fernleaf();
+    let mut b = chief_without_drivers(&f);
+    let on = on_of(b.state());
+    let agent = b
+        .state()
+        .agents()
+        .find(|a| {
+            a.id != f.ceo
+                && a.state == x100_core::agent::AgentState::Idle
+                && a.open_tasks.is_empty()
+                && a.drivers
+                    .iter()
+                    .all(|d| !b.state().driver(*d).unwrap().state.is_live())
+        })
+        .map(|a| a.id)
+        .expect("an idle agent on no task in Fernleaf");
+    b.deliver(
+        agent,
+        InboxItem::Message {
+            message: f.lead_question,
+        },
+    );
+    for _ in 0..3 {
+        let d = b.start_driver(
+            agent,
+            on.clone(),
+            x100_core::effort::Effort::High,
+            StartReason::Wake,
+        );
+        b.push(
+            Actor::Daemon,
+            ProjectEvent::Driver {
+                driver: d,
+                event: DriverEvent::Failed(Failure::StreamBroke),
+            },
+        );
+    }
+    let why = vec![Incompatible::HarnessBlocked(on.harness)];
+    for event in [AgentEvent::NoDriver(why), AgentEvent::WentIdle] {
+        b.push(Actor::Daemon, ProjectEvent::Agent { agent, event });
+    }
+    assert!(
+        has(b.state(), Key::DriversFailed(agent)),
+        "{:?}",
+        keys(b.state())
+    );
+    assert!(
+        has(b.state(), Key::WaitRanOut(agent)),
+        "{:?}",
+        keys(b.state())
+    );
+
+    // Retired, as an approved change before R3 appended it: never listed as stuck.
+    b.push(
+        Actor::Agent(f.ceo),
+        ProjectEvent::Agent {
+            agent,
+            event: AgentEvent::Retired,
+        },
+    );
+    let stuck = |s: &ProjectState| {
+        s.waiting()
+            .into_iter()
+            .filter(|w| matches!(w.kind, WaitingKind::Stuck { agent: a, .. } if a == agent))
+            .count()
+    };
+    assert_eq!(stuck(b.state()), 0, "{:?}", keys(b.state()));
+
+    // Brought back by the builder's revert, with the old message still unread.
+    let retired = b.state().team_history().last().unwrap().seq;
+    let undo = b.state().revert(retired).expect("revertible");
+    b.push(Actor::Builder, ProjectEvent::TeamChanged(undo));
+    let s = b.state();
+    assert!(!s.project().unwrap().team.is_retired(agent));
+    assert!(s.agent(agent).unwrap().inbox.waiting().next().is_some());
+    assert_eq!(stuck(s), 0, "{:?}", keys(s));
+}

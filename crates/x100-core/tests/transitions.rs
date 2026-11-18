@@ -159,6 +159,13 @@ fn agent_transitions() {
             budget: Money::from_dollars(5),
         },
         E::AppearanceSet(x100_core::appearance::Appearance::default()),
+        E::Demoted {
+            parent: AgentId::from_u128(9),
+            effort: None,
+        },
+        E::CharterSet {
+            charter: "Measures the site.".into(),
+        },
     ];
     let mut events = vec![
         delivered.clone(),
@@ -169,6 +176,7 @@ fn agent_transitions() {
         E::StillWaiting,
         E::WentIdle,
         E::Retired,
+        E::Reinstated,
     ];
     events.extend(team_changes.iter().cloned());
 
@@ -196,6 +204,8 @@ fn agent_transitions() {
         (S::Idle, E::Retired, S::Retired),
         // A planned lead a team change removes before any work reached it.
         (S::Planned, E::Retired, S::Retired),
+        // The builder reverted the change that retired it: back, with nothing to do yet.
+        (S::Retired, E::Reinstated, S::Idle),
     ];
     for s in [S::Working, on_waits.clone(), for_driver.clone()] {
         accepted.push((s.clone(), wait_ended.clone(), s));

@@ -1,5 +1,5 @@
 //! "An agent has exactly one parent and the tree has one root", over every sequence of team changes
-//! among a CEO and three other agents.
+//! among a CEO and three other agents, reverts of retirements and promotions included.
 
 use stateright::{Model, Property};
 
@@ -46,7 +46,13 @@ impl Model for Teams {
                 budget: Money::ZERO,
             });
             actions.push(TeamOp::Retire { agent });
+            actions.push(TeamOp::Reinstate { agent });
             for p in 0..=OTHERS {
+                actions.push(TeamOp::Demote {
+                    agent,
+                    parent: id(p),
+                    effort: None,
+                });
                 actions.push(TeamOp::Join {
                     agent,
                     position: Position::Worker {

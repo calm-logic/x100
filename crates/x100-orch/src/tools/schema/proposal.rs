@@ -112,6 +112,16 @@ pub(super) fn proposal() -> Value {
                 ),
             ),
             variant("retire", object(&[("agent", agent("The agent."))], &[])),
+            variant(
+                "charter",
+                object(
+                    &[
+                        ("agent", agent("A lead or a worker, not the chief.")),
+                        ("charter", text("What it is for, as it should read now.")),
+                    ],
+                    &[],
+                ),
+            ),
         ],
         "A change to the team.",
     );

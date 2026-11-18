@@ -92,6 +92,7 @@ fn call(
         ..DaemonSettings::default()
     };
     let ctx = Ctx {
+        action: x100_core::id::ActionId::from_u128(1),
         agent,
         now: clock.now(),
         settings: &settings,

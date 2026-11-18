@@ -12,7 +12,7 @@ use x100_core::agent::{AgentEvent, AgentState};
 use x100_core::appearance::Appearance;
 use x100_core::comment::Target;
 use x100_core::effort::{Effort, EffortRange};
-use x100_core::event::ProjectEvent;
+use x100_core::event::{ProjectEvent, Seq};
 use x100_core::fold::ProjectState;
 use x100_core::id::{AgentId, CommentId, FileId, JobId, MessageId, TaskId};
 use x100_core::inbox::InboxItem;
@@ -294,6 +294,32 @@ pub(crate) fn cancel_job(ctx: &ProjectCtx, job: JobId) -> Result<(), Refused> {
                 other.name()
             ))),
         }
+    })?
+}
+
+/// The builder reverts a change to the team from its history: the change that undoes it, worked
+/// out from the log alone, appended as one event with word of it to the chief. A change the team
+/// has moved on from is refused with why. Blocks.
+pub(crate) fn revert_team_change(ctx: &ProjectCtx, change: Seq) -> Result<(), Refused> {
+    ctx.commit(|s, clock| -> Decided<()> {
+        if s.team_change(change).is_none() {
+            return refused(Refused::NotFound(format!(
+                "there is no change to the team at event {}",
+                change.0
+            )));
+        }
+        let undo = match s.revert(change) {
+            Ok(undo) => undo,
+            Err(why) => return refused(Refused::WrongState(why.0)),
+        };
+        let Some(ceo) = s.project().map(|p| p.team.ceo()) else {
+            return refused(Refused::NotFound("no project".into()));
+        };
+        let events = vec![
+            (Actor::Builder, ProjectEvent::TeamChanged(undo)),
+            deliver(clock, ceo, InboxItem::TeamReverted { change }),
+        ];
+        (events, Ok(()))
     })?
 }
 

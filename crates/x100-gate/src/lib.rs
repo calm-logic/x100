@@ -35,3 +35,4 @@ pub use gate::{Ruling, Verdict, assess, holds, judge};
 pub use once::{AllowedOnce, Grant};
 pub use resume::{AtOnce, Effect, Resume, resume, tell_agent};
 pub use shown::{Shown, TaskLine, Who};
+pub use tools::{CHIEF_CHANGES, CHIEF_LEADS, CHIEF_LEAST_BUDGET, CHIEF_SIGNALS};

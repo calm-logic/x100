@@ -121,7 +121,18 @@ pub fn title(project: Option<&ProjectState>, daemon: &DaemonState, w: &Waiting) 
     let project = n.project;
     match &w.kind {
         WaitingKind::Held { action, agent } => {
-            format!("{} wants to {}", n.agent(*agent), n.action(*action))
+            let what = format!("{} wants to {}", n.agent(*agent), n.action(*action));
+            // A change to the team waits for a reason of its own, such as a bound it passed or a
+            // pause, which the builder needs to decide it.
+            match project
+                .action(*action)
+                .and_then(|a| a.classification.as_ref())
+            {
+                Some(c) if c.kind == x100_core::action::ActionKind::TeamChange => {
+                    format!("{what}: {}", c.why)
+                }
+                _ => what,
+            }
         }
         WaitingKind::Merge { task, .. } => {
             let into = match project

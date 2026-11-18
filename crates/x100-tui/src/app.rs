@@ -132,6 +132,7 @@ pub enum Then {
     Integration(crate::integrations::Asked),
     Objective(crate::objective_edits::Asked),
     ClearObjective,
+    RevertTeamChange(x100_core::event::Seq),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

@@ -568,6 +568,50 @@ fn an_id_of_the_wrong_kind_is_refused() {
     assert!(Tool::CancelJob.parse(task).is_err());
 }
 
+/// A model may cite events as the reflection's ask writes them, as text. The call reads them as
+/// numbers, and a cite that is no number is refused, saying so.
+#[test]
+fn a_proposal_reads_event_numbers_written_as_text() {
+    let team = |signals: Value| {
+        json!({ "team": {
+            "changes": [{ "retire": { "agent": AgentId::from_u128(1) } }],
+            "telemetry": "t",
+            "team_toml": "",
+            "signals": signals,
+        }})
+    };
+    let call = Tool::ProposeChange
+        .parse(team(json!([12, "13", "#14", " #15 "])))
+        .unwrap();
+    let ToolCall::ProposeChange(p) = call else {
+        panic!("{call:?}")
+    };
+    assert_eq!(p.signals(), [Seq(12), Seq(13), Seq(14), Seq(15)]);
+    // Each cited once, in the order first cited, however often the model repeats one.
+    let cited = |signals: Value| {
+        let call = Tool::ProposeChange.parse(team(signals)).unwrap();
+        let ToolCall::ProposeChange(p) = call else {
+            panic!("{call:?}")
+        };
+        p.signals().to_vec()
+    };
+    assert_eq!(
+        cited(json!([14, "#12", 14, "14", " #12", 9])),
+        [Seq(14), Seq(12), Seq(9)]
+    );
+    assert_eq!(cited(json!(vec![json!("#7"); 20_000])), [Seq(7)]);
+    for bad in ["the stall", "", "-1"] {
+        let refused = Tool::ProposeChange.parse(team(json!([bad]))).unwrap_err();
+        assert!(
+            refused.contains(&format!("{bad:?} is not an event number")),
+            "{refused}"
+        );
+    }
+    // What is stored reads numbers only, as before.
+    let stored = json!({ "propose_change": team(json!(["13"])) });
+    assert!(serde_json::from_value::<ToolCall>(stored).is_err());
+}
+
 /// Every string in a schema that a model reads: descriptions, and nothing else that holds prose.
 fn descriptions(schema: &Value, out: &mut Vec<String>) {
     match schema {

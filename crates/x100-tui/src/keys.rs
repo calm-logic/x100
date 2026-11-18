@@ -527,6 +527,14 @@ impl App {
                     self.open_agent(id);
                 }
             }
+            (None, KeyCode::Char('x')) if !ui.drivers => {
+                if let Some(Target::TeamChange(change)) = self.selected() {
+                    self.ask(
+                        &format!("Revert the change to the team at #{}? (y/n)", change.0),
+                        Then::RevertTeamChange(change),
+                    );
+                }
+            }
             (None, KeyCode::Char('s')) if ui.drivers => {
                 if let Some(Target::Driver(driver)) = self.selected() {
                     let (project, client) = (ui.id, self.client.clone());

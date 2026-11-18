@@ -260,3 +260,82 @@ fn a_reflection_is_given_the_builders_steering_comment() {
     );
     assert!(pack.contains("The hero image is too tall."), "{pack}");
 }
+
+/// A charter the team's history rewrote is the one a lead's or a worker's next start pack gives
+/// it, and the old one is gone.
+#[test]
+fn a_rewritten_charter_is_the_one_the_next_start_pack_gives() {
+    use x100_core::action::{
+        Action, ActionEvent, ActionKind, Classification, ClassifiedBy, Request, Risk,
+    };
+    use x100_core::team::{TeamChanged, TeamStep};
+    let (f, mut s) = scenario();
+    let action = x100_core::id::ActionId::from_u128(0xc4a);
+    let rewrites = [
+        (f.product, "Only ship small changes, one a round."),
+        (f.frontend, "Write the page's copy, and nothing else."),
+    ];
+    let steps: Vec<TeamStep> = rewrites
+        .iter()
+        .map(|(agent, to)| TeamStep::Charter {
+            agent: *agent,
+            from: s.agent(*agent).unwrap().charter.clone(),
+            to: (*to).into(),
+        })
+        .collect();
+    let old: Vec<String> = rewrites
+        .iter()
+        .map(|(a, _)| s.agent(*a).unwrap().charter.clone())
+        .collect();
+    let cited = s.signals()[0].seq;
+    let call = x100_core::tool::ToolCall::ListIntegrations {};
+    push(
+        &mut s,
+        &f,
+        Actor::Agent(f.ceo),
+        ProjectEvent::ActionProposed(Action {
+            id: action,
+            agent: f.ceo,
+            request: Request::Tool {
+                driver: x100_core::id::DriverId::from_u128(0xd),
+                call,
+            },
+        }),
+    );
+    for event in [
+        ActionEvent::Classified(Classification {
+            kind: ActionKind::TeamChangeByChief,
+            risk: Risk::Low,
+            by: ClassifiedBy::Rules,
+            why: "test".into(),
+        }),
+        ActionEvent::Allowed,
+    ] {
+        push(
+            &mut s,
+            &f,
+            Actor::Daemon,
+            ProjectEvent::Action { action, event },
+        );
+    }
+    push(
+        &mut s,
+        &f,
+        Actor::Agent(f.ceo),
+        ProjectEvent::TeamChanged(TeamChanged {
+            action: Some(action),
+            signals: vec![cited],
+            why: "The copy was sent back twice.".into(),
+            steps,
+            reverts: None,
+        }),
+    );
+    for ((agent, new), old) in rewrites.iter().zip(&old) {
+        let pack = pack_of(&s, *agent);
+        assert!(pack.contains(&format!("CHARTER:\n{new}\n")), "{pack}");
+        assert!(
+            !pack.contains(old.as_str()),
+            "the old charter is gone: {pack}"
+        );
+    }
+}

@@ -1,6 +1,6 @@
 //! Settings, Reflection: the project's "trial before commit" setting, when the chief reflects by
 //! itself (at a round's end, when the score stalls, after the builder's task is accepted, and on a
-//! schedule), and Reflect now, which gives the chief a task to look back on the last piece of
+//! schedule), whether the chief applies its reflections' team changes itself, and Reflect now, which gives the chief a task to look back on the last piece of
 //! work. Each says beside itself what the daemon answered: Reflect now the task it opened, or why
 //! it would not.
 
@@ -339,5 +339,27 @@ impl ReflectionPart {
                 switch(AutoTrigger::Accepted, "reflect-accepted", cx),
             ))
             .child(widgets::row("On a schedule", None, schedule))
+            .child(widgets::row(
+                "The chief reshapes the team",
+                Some(
+                    "On, a reflection's team change is applied at once; Team, History reverts it."
+                        .into(),
+                ),
+                {
+                    let on = settings.reshape_team;
+                    widgets::segments(
+                        "reshape-team-switch",
+                        on.then_some(0),
+                        [
+                            widgets::segment("reshape-team", if on { "On" } else { "Off" }, on)
+                                .debug_selector(|| "reshape-team".to_owned())
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    this.change_trigger(SettingChange::ReshapeTeam(!on), cx)
+                                }))
+                                .into_any_element(),
+                        ],
+                    )
+                },
+            ))
     }
 }

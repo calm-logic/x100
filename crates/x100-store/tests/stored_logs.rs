@@ -269,3 +269,58 @@ fn a_wait_that_ran_out_and_drivers_that_kept_failing_are_listed_from_any_build()
         "a chief whose drivers kept failing is listed: {failed:?}"
     );
 }
+
+/// Logs from builds before R3 have the history of their team derived: every lead that ever
+/// joined is a step of a change in it, and the first change of a project with leads is the team
+/// its chief formed. A fixture from R3's build holds a change the chief made by the setting and
+/// the builder's revert of it.
+#[test]
+fn logs_from_builds_before_r3_have_their_teams_history_derived() {
+    use x100_core::agent::Position;
+    use x100_core::fold::ChangedBy;
+    use x100_core::team::TeamStep;
+    let (mut with_leads, mut by_chief, mut reverted) = (0, 0, 0);
+    for f in fixtures() {
+        let name = f.strip_prefix(FIXTURES).unwrap().display().to_string();
+        let data = tempfile::tempdir().unwrap();
+        fixture::restore(&f, data.path());
+        for p in fixture::states(data.path()) {
+            let team = &p.project().unwrap().team;
+            let leads: Vec<_> = team
+                .members()
+                .filter(|(_, pos)| matches!(pos, Position::Lead { .. }))
+                .map(|(a, _)| a)
+                .collect();
+            let history = p.team_history();
+            let joined: Vec<_> = history
+                .iter()
+                .flat_map(|c| &c.change.steps)
+                .filter_map(|s| match s {
+                    TeamStep::Join(a) => Some(a.id),
+                    _ => None,
+                })
+                .collect();
+            for lead in &leads {
+                let promoted = history
+                    .iter()
+                    .flat_map(|c| &c.change.steps)
+                    .any(|s| matches!(s, TeamStep::Promote { agent, .. } if agent == lead));
+                assert!(
+                    joined.contains(lead) || promoted,
+                    "{name}: lead {lead} is in no change: {history:#?}"
+                );
+            }
+            if !leads.is_empty() {
+                with_leads += 1;
+                assert_eq!(history[0].by, ChangedBy::Formed, "{name}: {history:#?}");
+            }
+            by_chief += history.iter().filter(|c| c.by == ChangedBy::Chief).count();
+            reverted += history
+                .iter()
+                .filter(|c| c.by == ChangedBy::Reverted)
+                .count();
+        }
+    }
+    assert!(with_leads > 0, "no fixture has a team");
+    assert!(by_chief > 0 && reverted > 0, "no fixture from R3's build");
+}

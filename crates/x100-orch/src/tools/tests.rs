@@ -36,6 +36,12 @@ struct Scene {
     pages: Vec<String>,
 }
 
+/// A signal of the scene's log, for a chief's team change to cite: the fold takes the chief's own
+/// change only with one.
+fn signal() -> Seq {
+    scene().state.signals()[0].seq
+}
+
 fn scene() -> Scene {
     let f = fernleaf();
     let state = ProjectState::fold(&f.log).expect("the scenario folds");
@@ -55,6 +61,7 @@ impl Scene {
     fn call(&self, agent: AgentId, call: &ToolCall) -> Result<Plan, String> {
         let ctx = Ctx {
             agent,
+            action: self.action(),
             now: self.clock.now(),
             settings: &self.settings,
             clock: &self.clock,
@@ -75,12 +82,46 @@ impl Scene {
         }
     }
 
-    /// Applies an allowed call's events to the state, as the store would.
+    /// The action a call is carried out as: a new one for each state the scene reaches.
+    fn action(&self) -> x100_core::id::ActionId {
+        let at = self.state.seq().map_or(0, |s| s.0);
+        x100_core::id::ActionId::from_u128(0xac00_0000 + u128::from(at))
+    }
+
+    /// Applies an allowed call's events to the state, as the store would, after the action that
+    /// carries them, as the desk records it.
     fn folds(&self, agent: AgentId, call: &ToolCall) -> ProjectState {
         let plan = self.call(agent, call).expect("allowed");
         let mut state = self.state.clone();
         let mut seq = state.seq().unwrap().0;
-        for (by, event) in plan.events {
+        let proposed = x100_core::event::ProjectEvent::ActionProposed(x100_core::action::Action {
+            id: self.action(),
+            agent,
+            request: x100_core::action::Request::Tool {
+                driver: x100_core::id::DriverId::from_u128(0xd),
+                call: call.clone(),
+            },
+        });
+        let ruled = |event| x100_core::event::ProjectEvent::Action {
+            action: self.action(),
+            event,
+        };
+        let classified =
+            x100_core::action::ActionEvent::Classified(x100_core::action::Classification {
+                kind: x100_core::action::ActionKind::Other,
+                risk: x100_core::action::Risk::Low,
+                by: x100_core::action::ClassifiedBy::Rules,
+                why: "allowed".into(),
+            });
+        let head = [
+            (x100_core::party::Actor::Agent(agent), proposed),
+            (x100_core::party::Actor::Daemon, ruled(classified)),
+            (
+                x100_core::party::Actor::Daemon,
+                ruled(x100_core::action::ActionEvent::Allowed),
+            ),
+        ];
+        for (by, event) in head.into_iter().chain(plan.events) {
             seq += 1;
             let e = Envelope {
                 seq: Seq(seq),
@@ -720,6 +761,7 @@ fn a_process_is_started_once_by_name_and_stopped_only_while_it_runs() {
 mod evidence;
 mod memory;
 mod reflect;
+mod reshape;
 mod tree;
 
 /// Pause, resume, stop and start again are the builder's own controls: the daemon serves them to

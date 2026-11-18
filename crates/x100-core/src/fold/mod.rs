@@ -28,8 +28,9 @@ pub use daemon::{
     BlockedRecord, CoolOffRecord, CredentialRecord, DaemonPart, DaemonState, ProjectEntry,
 };
 pub use project::{
-    Act, CurvePoint, FirstMessage, Key, ObjectiveRecord, Project, ProjectPart, ProjectState,
-    Rollup, RoundRecord, StopRecord, Stuck, Waiting, WaitingKind,
+    Act, CannotRevert, ChangedBy, CurvePoint, FirstMessage, Key, ObjectiveRecord, Project,
+    ProjectPart, ProjectState, Rollup, RoundRecord, StopRecord, Stuck, TeamChangeRecord, Waiting,
+    WaitingKind,
 };
 pub use records::{
     ActionRecord, AgentRecord, Answer, ChatEntry, ChatItem, DriverRecord, FileRecord, JobRecord,
@@ -187,6 +188,14 @@ pub enum Corrupt {
     AlreadyStopped,
     #[error("that is not stopped")]
     NotStopped,
+    #[error("only the builder does this")]
+    BuildersOnly,
+    #[error("the change to the team at event {} cannot be reverted", .0.0)]
+    NotRevertible(Seq),
+    #[error("a team change's step does not match what it says it replaced")]
+    NotAsStated,
+    #[error("the chief's own change to the team cites no signal, or an event that made none")]
+    NotSignals,
 }
 
 /// A fold step's failure before the event's place in the log is known.

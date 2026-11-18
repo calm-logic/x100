@@ -24,6 +24,8 @@ pub enum Target {
     Setting(Setting),
     Credential(CredentialRef),
     Skill(x100_core::memory::SkillRef),
+    /// A change in the history of the team, by the event that made it.
+    TeamChange(x100_core::event::Seq),
 }
 
 /// A control in Settings.
@@ -33,6 +35,8 @@ pub enum Setting {
     Budget,
     LabShare,
     TrialBeforeCommit,
+    /// Whether the chief applies its reflections' team changes itself.
+    ReshapeTeam,
     /// One of the triggers on which the chief reflects by itself.
     Reflect(x100_core::signal::AutoTrigger),
     ReflectEvery,

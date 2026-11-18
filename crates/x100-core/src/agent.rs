@@ -115,6 +115,17 @@ pub enum AgentEvent {
         effort: EffortRange,
         budget: Money,
     },
+    /// A retired agent back on the team where it was, by a revert of its retirement.
+    Reinstated,
+    /// A lead made a worker under `parent` again, by a revert of its promotion.
+    Demoted {
+        parent: AgentId,
+        effort: Option<EffortRange>,
+    },
+    /// Its charter rewritten by a team change.
+    CharterSet {
+        charter: String,
+    },
     /// The builder changed how it looks.
     AppearanceSet(Appearance),
 }
@@ -134,6 +145,9 @@ impl AgentEvent {
             AgentEvent::BudgetSet(_) => "BudgetSet",
             AgentEvent::Moved { .. } => "Moved",
             AgentEvent::Promoted { .. } => "Promoted",
+            AgentEvent::Reinstated => "Reinstated",
+            AgentEvent::Demoted { .. } => "Demoted",
+            AgentEvent::CharterSet { .. } => "CharterSet",
             AgentEvent::AppearanceSet(_) => "AppearanceSet",
         }
     }
@@ -146,7 +160,8 @@ impl AgentEvent {
 /// open another wait while it is Waiting on its waits. Working → Idle; Idle → Working when
 /// anything reaches its inbox. Waiting for a driver → Idle when that wait reached its deadline and the task was
 /// reported failed. Idle → Retired, and Planned → Retired for a lead a team change removes before
-/// any work reached it. There is no Failed state: drivers fail, agents do not.
+/// any work reached it. Retired → Idle only when the builder reverts the change that retired it.
+/// There is no Failed state: drivers fail, agents do not.
 ///
 /// Changes to the agent's place in the team, and to how it looks, leave its state as it is, and
 /// are refused once it is retired. Whether they are allowed by the team's shape is
@@ -155,6 +170,7 @@ pub fn next(state: &AgentState, event: &AgentEvent) -> Result<AgentState, Reject
     use AgentEvent as E;
     use AgentState as S;
     let next = match (state, event) {
+        (S::Retired, E::Reinstated) => Some(S::Idle),
         (S::Retired, _) => None,
         (_, E::Delivered { .. }) => Some(S::Working),
         (S::Working | S::Waiting(Waiting::OnWaits), E::WaitOpened(_))
@@ -173,6 +189,8 @@ pub fn next(state: &AgentState, event: &AgentEvent) -> Result<AgentState, Reject
             | E::BudgetSet(_)
             | E::Moved { .. }
             | E::Promoted { .. }
+            | E::Demoted { .. }
+            | E::CharterSet { .. }
             | E::AppearanceSet(_),
         ) => Some(state.clone()),
         _ => None,

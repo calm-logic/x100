@@ -45,11 +45,17 @@ fn why(s: &ProjectState, trigger: Trigger) -> String {
                 .rev()
                 .find_map(|g| g.stall.filter(|_| g.round == Some(round)))
                 .map_or(x100_core::signal::STALL_ROUNDS, |st| st.rounds);
+            let stall = s
+                .signals()
+                .iter()
+                .rev()
+                .find(|g| g.stall.is_some() && g.round == Some(round))
+                .map_or(String::new(), |g| format!("\nStall signal: #{}", g.seq.0));
             format!(
                 "round {round} was scored and the best score has not improved for {rounds} \
                  scored rounds. When a score stalls the fix is usually a different team: a new \
                  role, a different split of the work, or a corrected measurement. Propose a team \
-                 change if the signals show where."
+                 change if the signals show where.{stall}"
             )
         }
         Trigger::Accepted { .. } => "your report on the builder's task was accepted.".into(),
@@ -66,6 +72,17 @@ pub(crate) fn ask(s: &ProjectState, trigger: Trigger, title: &str, from: Seq, to
     } else {
         "off: each skill change or compaction you propose is committed at once, as a commit the \
          builder can see and revert"
+    };
+    let team = if s
+        .project()
+        .is_some_and(|p| p.settings.reflection.reshape_team)
+    {
+        "The project lets you change the team yourself: one team change from this reflection \
+         that cites its signals is applied at once, when you propose it, and the builder sees it \
+         in the team's history and can revert it. A new lead's budget must come from money no \
+         lead holds."
+    } else {
+        "The builder decides it."
     };
     let accepted = accepted(s);
     let accepted = if accepted.is_empty() {
@@ -86,7 +103,8 @@ pub(crate) fn ask(s: &ProjectState, trigger: Trigger, title: &str, from: Seq, to
          of edit_skill or new_skill), with past tasks that ended accepted and checks to run on \
          them.\n\
          - Propose a change to the team only with the telemetry that shows the need: \
-         `propose_change` (team). The builder decides it.\n\
+         `propose_change` (team): add a lead, fold one into another, promote a worker, retire \
+         one, or rewrite a charter. {team}\n\
          Each proposal names in `signals` the events of the signals above that prompted it, so \
          the builder can see why. The project's \"trial before commit\" setting is {setting}. \
          Quote decisions and terms word for word rather than summarise them.\n\

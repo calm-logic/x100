@@ -221,7 +221,7 @@ impl Tool {
                 self.name()
             ));
         }
-        let call: ToolCall = serde_json::from_value(json!({ self.name(): arguments }))
+        let call = ToolCall::from_model(json!({ self.name(): arguments }))
             .map_err(|e| format!("the arguments do not fit `{}`: {e}", self.name()))?;
         debug_assert_eq!(Tool::of(&call), self);
         Ok(call)
@@ -416,8 +416,11 @@ impl Tool {
                  once; if it is on, it is tried in the lab, both with and without it, each at \
                  least three times, and committed only if it helps, and the verdict comes to \
                  your inbox. `correction`: rewrite a note the log shows to be wrong, citing the \
-                 events that show it; never put on trial. `team`: a change to the team, with the \
-                 telemetry that prompted it; it waits for the builder's approval. Each names in \
+                 events that show it; never put on trial. `team`: a change to the team (add a lead, fold \
+                 one into another, promote a worker, retire one, rewrite a charter), with the \
+                 telemetry that prompted it; it waits for the builder's approval, unless the project \
+                 lets you change the team yourself, when one change a reflection proposes is \
+                 applied at once. Each names in \
                  `signals` the event numbers of the signals your reflection task lists that \
                  prompted it, so the builder can see why."
             }

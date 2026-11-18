@@ -28,6 +28,7 @@ const ALL_ON: ReflectionSettings = ReflectionSettings {
     when_stalled: true,
     after_accepted: true,
     every: ReflectEvery::Daily,
+    reshape_team: false,
 };
 
 struct Scene {

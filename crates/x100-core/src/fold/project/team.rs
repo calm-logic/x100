@@ -206,16 +206,23 @@ impl ProjectState {
             AgentEvent::EffortSet(_) => {
                 ch.part(ProjectPart::Settings);
             }
-            AgentEvent::BudgetSet(_) | AgentEvent::Promoted { .. } => {
+            AgentEvent::BudgetSet(_) | AgentEvent::Promoted { .. } | AgentEvent::Reinstated => {
                 ch.part(ProjectPart::Settings).part(ProjectPart::Budget);
             }
             AgentEvent::AppearanceSet(look) => {
                 rec.appearance = *look;
                 ch.part(ProjectPart::Looks);
             }
+            AgentEvent::CharterSet { charter } => rec.charter = charter.clone(),
+            AgentEvent::Demoted { .. } => {
+                ch.part(ProjectPart::Settings).part(ProjectPart::Budget);
+            }
             _ => {}
         }
-        if was_working != (next == AgentState::Working) || next == AgentState::Retired {
+        if was_working != (next == AgentState::Working)
+            || next == AgentState::Retired
+            || matches!(event, AgentEvent::Reinstated)
+        {
             ch.part(ProjectPart::Sidebar);
         }
         rec.state = next;

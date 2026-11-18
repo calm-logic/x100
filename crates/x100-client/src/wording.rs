@@ -19,6 +19,7 @@ use x100_core::party::{Actor, Party};
 use x100_core::process::ProcessEnd;
 use x100_core::project::SettingChange;
 use x100_core::task::{Opening, Outcome, TaskEvent, Verdict};
+use x100_core::team::TeamChanged;
 use x100_core::trial::{TrialChange, TrialEvent, Verdict as TrialVerdict};
 use x100_core::wait::{WaitEnd, WaitOn};
 
@@ -421,6 +422,7 @@ fn text(event: &ProjectEvent, n: &Names) -> String {
             stop.agents.len()
         ),
         P::StartedAgain { target } => format!("Started {} again", n.stopped(*target)),
+        P::TeamChanged(c) => team_changed(n, c),
         P::CredentialUsed(u) => {
             let name = n
                 .daemon
@@ -439,6 +441,30 @@ fn text(event: &ProjectEvent, n: &Names) -> String {
             }
         }
     }
+}
+
+/// A change to the team: what it did, and why or what it undid.
+pub fn team_changed(n: &Names, c: &TeamChanged) -> String {
+    let name = |a| n.agent(a);
+    let steps: Vec<String> = c.steps.iter().map(|s| s.words(&name)).collect();
+    let steps = steps.join(", ");
+    if let Some(undone) = c.reverts {
+        return format!(
+            "Reverted the change to the team at event #{}: {steps}",
+            undone.0
+        );
+    }
+    let how = match c.action.and_then(|a| n.project.action(a)) {
+        Some(a) if a.decided.is_some() => "with the builder's approval",
+        _ => "by the project's setting",
+    };
+    let cites = if c.signals.is_empty() {
+        String::new()
+    } else {
+        let seqs: Vec<String> = c.signals.iter().map(|q| format!("#{}", q.0)).collect();
+        format!(", on signals {}", seqs.join(", "))
+    };
+    format!("Changed the team {how}: {steps}{cites}")
 }
 
 fn setting(n: &Names, change: &SettingChange) -> String {
@@ -475,6 +501,12 @@ fn setting(n: &Names, change: &SettingChange) -> String {
         SettingChange::Homebox(None) => "Unlinked the project from Homebox".into(),
         SettingChange::Repository(full) => {
             format!("Published the project to the GitHub repository {full}")
+        }
+        SettingChange::ReshapeTeam(true) => {
+            "Let the chief change the team itself from its reflections".into()
+        }
+        SettingChange::ReshapeTeam(false) => {
+            "Left changes to the team to the builder's approval".into()
         }
         SettingChange::Reflect { when, on } => format!(
             "Turned {} reflection {}",
@@ -583,6 +615,13 @@ fn agent_event(n: &Names, agent: AgentId, event: &AgentEvent) -> String {
             words::money(*budget)
         ),
         AgentEvent::AppearanceSet(look) => format!("Made {who} {}", words::look(*look)),
+        AgentEvent::Reinstated => format!("Brought {who} back"),
+        AgentEvent::Demoted { parent, .. } => {
+            format!("Made {who} a worker under {} again", n.agent(*parent))
+        }
+        AgentEvent::CharterSet { charter } => {
+            format!("Rewrote {who}'s charter: {}", snippet(charter))
+        }
     }
 }
 
@@ -610,6 +649,9 @@ pub fn inbox(n: &Names, item: &InboxItem) -> String {
         }
         InboxItem::Nudge { task, .. } => format!("a nudge on {}", n.task(*task)),
         InboxItem::Scored { round } => format!("the score of round {round}"),
+        InboxItem::TeamReverted { change } => {
+            format!("word that the builder reverted team change #{}", change.0)
+        }
         InboxItem::Unanswered { .. } => "a reminder of the builder's unanswered message".into(),
         InboxItem::Raised { task } => format!("the raised task {}", n.task(*task)),
         InboxItem::Stopped { task } => format!("word that the builder stopped {}", n.task(*task)),
