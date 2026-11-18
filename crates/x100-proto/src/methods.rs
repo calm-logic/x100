@@ -270,12 +270,19 @@ methods! {
     Reflect, "projects.reflect", Reflect => Reflecting, [NotFound, WrongState, Unavailable];
 
     /// Sends a message to the chief, with files already uploaded attached. The builder talks to no
-    /// one else. Once the project is set up, a message opens a task for the chief when it holds none
-    /// from the builder; before, it is only a message, which the chief answers.
+    /// one else. A message opens no task: the chief answers it in the chat, adds it to work under
+    /// way, or opens new work in the task tree.
     SendChat, "chat.send", SendChat => ChatSent, [NotFound];
 
-    /// Raises a task as a new idea.
-    RaiseTask, "tasks.raise", RaiseTask => TaskRaised, [NotFound];
+    /// Raises a task as a new idea, under the task it belongs to, or at the top of the tree naming
+    /// the part of a spec it serves. One with neither, or naming a section the spec does not
+    /// have, is `rejected` with what to do.
+    RaiseTask, "tasks.raise", RaiseTask => TaskRaised, [NotFound, Rejected];
+
+    /// Comments on a task at any level, or on a file. The agent that owns it is woken to act on
+    /// the comment and answer in the same thread. A target that is not in the project is
+    /// `not_found`; an empty comment, or a reply to a comment not in that thread, `rejected`.
+    PostComment, "comments.post", PostComment => CommentPosted, [NotFound, Rejected];
 
     /// Uploads a file's bytes (base64 in `data`) and records it. Returns the file with its hash, to
     /// attach to a message or a task.

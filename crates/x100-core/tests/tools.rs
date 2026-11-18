@@ -1,6 +1,7 @@
 //! Every tool an agent calls, and every inbox item and routine, survives the trip to JSON and back.
 
 use x100_core::action::{Action, Request};
+use x100_core::comment::Target;
 use x100_core::driver::Incompatible;
 use x100_core::effort::{Effort, EffortRange};
 use x100_core::event::Seq;
@@ -12,7 +13,7 @@ use x100_core::memory::{NoteName, SkillName, SkillRef, SkillScope};
 use x100_core::money::{Money, Percent};
 use x100_core::party::Party;
 use x100_core::process::ProcessName;
-use x100_core::spec::{SpecKind, SpecStatus};
+use x100_core::spec::{SpecKind, SpecPart, SpecStatus};
 use x100_core::task::{Progress, Verdict};
 use x100_core::team::{LeadSpec, TeamChange};
 use x100_core::time::Timestamp;
@@ -97,6 +98,19 @@ fn every_tool_call_round_trips_inside_an_action() {
             ask: "Button overlaps.".into(),
             part: None,
             attachments: vec![FileId::from_u128(2)],
+            parent: Some(TaskId::from_u128(1)),
+            serves: Some(SpecPart {
+                spec: SpecKind::Prd,
+                section: Some("Checkout".into()),
+            }),
+        },
+        ToolCall::StartTask {
+            task: TaskId::from_u128(1),
+        },
+        ToolCall::Comment {
+            on: Target::File(FileId::from_u128(2)),
+            body: "Replaced the screenshot.".into(),
+            in_reply_to: Some(CommentId::from_u128(1)),
         },
         ToolCall::UpdateTask {
             task: TaskId::from_u128(1),
@@ -225,6 +239,13 @@ fn inbox_items_and_routines_round_trip() {
             turns: 2,
         },
         InboxItem::BudgetReached { lead: agent(1) },
+        InboxItem::Raised {
+            task: TaskId::from_u128(2),
+        },
+        InboxItem::Comment {
+            on: Target::Task(TaskId::from_u128(1)),
+            comment: CommentId::from_u128(1),
+        },
     ];
     for item in items {
         let json = serde_json::to_string(&item).unwrap();

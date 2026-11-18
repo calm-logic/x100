@@ -1,19 +1,20 @@
 //! What the builder's requests do to a project's log. There is one chat per project, with the
 //! CEO: the builder's messages go to the CEO only.
 //!
-//! A new project is not set up: its messages open no task, and the CEO answers them until it
-//! knows enough to set the project up, which opens the builder's task from the conversation
-//! ([`crate::tools`]). Once it is set up, the builder delegates to the CEO: a message opens a task
-//! when the CEO has none in progress from the builder, so the CEO always works under a task with a
-//! progress note. Such a message is still delivered as the message it is: the CEO answers the
-//! builder, and finds the task it opened in its records.
+//! A message opens no task. A new project is not set up, and the chief answers until it knows
+//! enough to set the project up, which opens the builder's first task from the conversation
+//! ([`crate::tools`]). After that the chief decides, message by message, whether one is answered
+//! in the chat, joins work under way, or opens new work, which it raises at the top of the tree
+//! and takes up with `start_task`. Only the last makes a task, so a short answer leaves the task
+//! list as it was.
 
 use x100_core::agent::{AgentEvent, AgentState};
 use x100_core::appearance::Appearance;
+use x100_core::comment::Target;
 use x100_core::effort::{Effort, EffortRange};
 use x100_core::event::ProjectEvent;
 use x100_core::fold::ProjectState;
-use x100_core::id::{AgentId, FileId, JobId, MessageId, TaskId};
+use x100_core::id::{AgentId, CommentId, FileId, JobId, MessageId, TaskId};
 use x100_core::inbox::InboxItem;
 use x100_core::job::{JobEvent, JobState};
 use x100_core::ledger::Budgets;
@@ -21,6 +22,7 @@ use x100_core::message::{Message, Route};
 use x100_core::money::Money;
 use x100_core::party::{Actor, Party};
 use x100_core::project::Identity;
+use x100_core::spec::SpecPart;
 use x100_core::task::{Assignment, Opening, Task, TaskState};
 use x100_core::team::TeamOp;
 use x100_core::time::Clock;
@@ -95,8 +97,10 @@ pub(crate) fn title(words: &str) -> Option<String> {
     Some(first.to_uppercase().chain(chars).collect())
 }
 
-/// A task the builder delegates to the CEO. `title` is what the builder sees it as and `ask` what
-/// the CEO works from, which may be the CEO's own wording of the request.
+/// A task the builder delegates to the CEO, at the top of the tree. `title` is what the builder
+/// sees it as and `ask` what the CEO works from, which may be the CEO's own wording of the
+/// request. `serves` is the part of a spec it is for, which reflection, being about the team
+/// rather than the product, has none of.
 pub(crate) fn builder_task(
     state: &ProjectState,
     clock: &dyn Clock,
@@ -104,12 +108,9 @@ pub(crate) fn builder_task(
     title: String,
     ask: &str,
     attachments: Vec<FileId>,
+    serves: Option<SpecPart>,
 ) -> (TaskId, (Actor, ProjectEvent)) {
     let id = new_id(clock, TaskId::new);
-    let range = state
-        .project()
-        .and_then(|p| p.team.effort(ceo))
-        .unwrap_or(EffortRange::FULL);
     let task = Task {
         id,
         title,
@@ -117,16 +118,27 @@ pub(crate) fn builder_task(
         part: None,
         raised_by: Party::Builder,
         attachments,
+        parent: None,
+        serves,
     };
     let opening = Opening::Delegated(Assignment {
         delegator: Party::Builder,
         assignee: ceo,
-        effort: range.clamp(Effort::High),
+        effort: builder_effort(state, ceo),
     });
     (
         id,
         (Actor::Builder, ProjectEvent::TaskOpened { task, opening }),
     )
+}
+
+/// The effort the builder's work starts at: high, within the chief's range.
+pub(crate) fn builder_effort(state: &ProjectState, ceo: AgentId) -> Effort {
+    state
+        .project()
+        .and_then(|p| p.team.effort(ceo))
+        .unwrap_or(EffortRange::FULL)
+        .clamp(Effort::High)
 }
 
 /// The task the CEO has in progress for the builder, if any.
@@ -139,8 +151,7 @@ pub(crate) fn builder_task_open(state: &ProjectState, ceo: AgentId) -> Option<Ta
     })
 }
 
-/// The builder's message to the CEO, delivered to its inbox, with a task when the project is set
-/// up and the CEO has none open from the builder. Blocks.
+/// The builder's message to the chief, delivered to its inbox. Blocks.
 pub(crate) fn send_chat(
     ctx: &ProjectCtx,
     body: String,
@@ -166,14 +177,10 @@ pub(crate) fn send_chat(
             attachments: attachments.clone(),
             in_reply_to,
         };
-        let mut events = vec![(Actor::Builder, ProjectEvent::MessageSent(message))];
-        let set_up = s.project().is_some_and(|p| p.is_set_up());
-        if set_up && builder_task_open(s, ceo).is_none() {
-            let named = title(&body).unwrap_or_else(|| "The brief".into());
-            let (_, opened) = builder_task(s, clock, ceo, named, &body, attachments.clone());
-            events.push(opened);
-        }
-        events.push(deliver(clock, ceo, InboxItem::Message { message: id }));
+        let events = vec![
+            (Actor::Builder, ProjectEvent::MessageSent(message)),
+            deliver(clock, ceo, InboxItem::Message { message: id }),
+        ];
         (events, Ok(id))
     })?
 }
@@ -202,32 +209,65 @@ pub(crate) fn rename(ctx: &ProjectCtx, name: String) -> Result<(), Refused> {
     })?
 }
 
+/// A task the builder raises: what it asks, and where it goes in the tree.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Raise {
+    pub title: String,
+    pub ask: String,
+    pub part: Option<String>,
+    pub attachments: Vec<FileId>,
+    /// The task it belongs to.
+    pub parent: Option<TaskId>,
+    /// The part of a spec it serves, which a task at the top of the tree must name.
+    pub serves: Option<SpecPart>,
+}
+
 /// A task raised as a new idea. It is nobody's until it is delegated. Blocks.
-pub(crate) fn raise_task(
-    ctx: &ProjectCtx,
-    title: String,
-    ask: String,
-    part: Option<String>,
-    attachments: Vec<FileId>,
-) -> Result<TaskId, Refused> {
+pub(crate) fn raise_task(ctx: &ProjectCtx, r: Raise) -> Result<TaskId, Refused> {
     ctx.commit(|s, clock| -> Decided<TaskId> {
-        if let Err(e) = check_attachments(s, &attachments) {
+        if let Err(e) = check_attachments(s, &r.attachments) {
             return refused(e);
         }
+        if r.title.trim().is_empty() {
+            return refused(Refused::Rejected("a task needs a title".into()));
+        }
+        let (parent, serves) =
+            match crate::tree::raised(s, Party::Builder, r.parent, r.serves.as_ref()) {
+                Ok(placed) => placed,
+                Err(e) => return refused(Refused::Rejected(e)),
+            };
         let id = new_id(clock, TaskId::new);
         let task = Task {
             id,
-            title: title.clone(),
-            ask: ask.clone(),
-            part: part.clone(),
+            title: r.title.clone(),
+            ask: r.ask.clone(),
+            part: r.part.clone(),
             raised_by: Party::Builder,
-            attachments: attachments.clone(),
+            attachments: r.attachments.clone(),
+            parent,
+            serves,
         };
         let event = ProjectEvent::TaskOpened {
             task,
             opening: Opening::Raised,
         };
         (vec![(Actor::Builder, event)], Ok(id))
+    })?
+}
+
+/// The builder comments on a task or a file, which wakes its owner. Blocks.
+pub(crate) fn comment(
+    ctx: &ProjectCtx,
+    on: Target,
+    body: String,
+    in_reply_to: Option<CommentId>,
+) -> Result<CommentId, Refused> {
+    ctx.commit(|s, clock| -> Decided<CommentId> {
+        match crate::comments::post(s, clock, Party::Builder, on, &body, in_reply_to) {
+            Ok((id, events)) => (events, Ok(id)),
+            Err(e) if s.thread(on).is_none() => refused(Refused::NotFound(e)),
+            Err(e) => refused(Refused::Rejected(e)),
+        }
     })?
 }
 

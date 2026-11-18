@@ -242,11 +242,12 @@ fn a_pipeline_makes_a_project_talks_to_its_ceo_and_reads_the_log() {
         .spawn()
         .expect("x100 runs");
     let until = std::time::Instant::now() + WAIT;
+    let under = run.client.project(project).unwrap().roots()[0].task.id;
     let status = loop {
         run.rt
             .block_on(
                 run.client
-                    .raise_task(project, "Follow me", "From the test", None),
+                    .raise_task(project, "Follow me", "From the test", under),
             )
             .unwrap();
         std::thread::sleep(std::time::Duration::from_millis(300));

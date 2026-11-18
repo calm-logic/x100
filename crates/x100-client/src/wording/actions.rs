@@ -41,6 +41,11 @@ fn tool(n: &Names, call: &ToolCall) -> String {
         ToolCall::Schedule { .. } => "schedule a job".into(),
         ToolCall::CancelJob { job } => format!("cancel {}", n.job(*job)),
         ToolCall::RaiseTask { title, .. } => format!("raise the task {}", quote(title)),
+        ToolCall::StartTask { task } => format!("take up {} for the builder", n.task(*task)),
+        ToolCall::Comment { on, .. } => match on {
+            x100_core::comment::Target::Task(t) => format!("comment on {}", n.task(*t)),
+            x100_core::comment::Target::File(f) => format!("comment on {}", n.file(*f)),
+        },
         ToolCall::UpdateTask { task, .. } => format!("update {}", n.task(*task)),
         ToolCall::WriteSpec { spec, .. } => {
             format!("write the {}", words::spec_name(*spec).to_lowercase())

@@ -3,19 +3,22 @@
 
 use x100_core::action::Decision;
 use x100_core::appearance::Appearance;
+use x100_core::comment::Target;
 use x100_core::credential::CredentialScope;
 use x100_core::decision::DecisionProvider;
 use x100_core::effort::EffortRange;
 use x100_core::event::{Envelope, ProjectEvent, Seq};
-use x100_core::id::{ActionId, AgentId, CredentialRef, DriverId, FileId, ProjectId, TaskId};
+use x100_core::id::{
+    ActionId, AgentId, CommentId, CredentialRef, DriverId, FileId, ProjectId, TaskId,
+};
 use x100_core::money::Money;
 use x100_core::project::SettingChange;
 use x100_proto::{
     AddCredential, ChangeProjectSetting, ConnectDecisionModel, DecideAction,
     DisconnectDecisionModel, ListMemories, ListSkills, ListTrials, LogId, LogPage, Memories, Page,
-    RaiseTask, ReadLog, Reflect, RemoveCredential, RemoveFile, RenameProject, ReplaceCredential,
-    ResizeTerminal, ScopeCredential, Secret, SetAppearance, SetEffortRange, SetLeadBudget,
-    SetObjective, SkillWritten, Skills, Trials, WriteSkill,
+    PostComment, RaiseTask, ReadLog, Reflect, RemoveCredential, RemoveFile, RenameProject,
+    ReplaceCredential, ResizeTerminal, ScopeCredential, Secret, SetAppearance, SetEffortRange,
+    SetLeadBudget, SetObjective, SkillWritten, Skills, Trials, WriteSkill,
 };
 
 use crate::{Client, ClientError};
@@ -107,21 +110,23 @@ impl Client {
             .await
     }
 
-    /// Raises a task as a new idea.
+    /// Raises a task as a new idea under `parent`, the task it belongs to.
     pub async fn raise_task(
         &self,
         project: ProjectId,
         title: impl Into<String>,
         ask: impl Into<String>,
-        part: Option<String>,
+        parent: TaskId,
     ) -> Result<TaskId, ClientError> {
         let raised = self
             .request(RaiseTask {
                 project,
                 title: title.into(),
                 ask: ask.into(),
-                part,
+                part: None,
                 attachments: Vec::new(),
+                parent: Some(parent),
+                serves: None,
             })
             .await?;
         Ok(raised.task)
@@ -130,6 +135,25 @@ impl Client {
     /// The machine's free memory and disk now, and its live drivers.
     pub async fn machine_room(&self) -> Result<x100_proto::MachineRoom, ClientError> {
         self.request(x100_proto::GetRoom {}).await
+    }
+
+    /// Comments on a task or a file, or answers a comment in its thread. Its owner is woken.
+    pub async fn comment(
+        &self,
+        project: ProjectId,
+        on: Target,
+        body: impl Into<String>,
+        in_reply_to: Option<CommentId>,
+    ) -> Result<CommentId, ClientError> {
+        let posted = self
+            .request(PostComment {
+                project,
+                on,
+                body: body.into(),
+                in_reply_to,
+            })
+            .await?;
+        Ok(posted.comment)
     }
 
     pub async fn remove_file(&self, project: ProjectId, file: FileId) -> Result<(), ClientError> {

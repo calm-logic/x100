@@ -3,7 +3,10 @@
 mod gate;
 mod rounds;
 mod team;
+mod tree;
 mod work;
+
+pub use tree::Rollup;
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -247,6 +250,7 @@ impl ProjectState {
             }
             P::TaskOpened { task, opening } => self.task_opened(s.at, task, opening, ch),
             P::Task { task, event } => self.task_event(s, *task, event, ch),
+            P::Commented(c) => self.commented(s, c, ch),
             P::MessageSent(m) => self.message_sent(s, m, ch),
             P::JobScheduled(j) => self.job_scheduled(s, j, ch),
             P::Job { job, event } => self.job_event(job, event, ch),

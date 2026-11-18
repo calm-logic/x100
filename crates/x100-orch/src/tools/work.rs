@@ -10,6 +10,7 @@ use x100_core::fold::ProjectState;
 use x100_core::id::{ActionId, AgentId, FileId, TaskId};
 use x100_core::inbox::InboxItem;
 use x100_core::party::{Actor, Party};
+use x100_core::spec::SpecPart;
 use x100_core::task::{
     Assignment, Opening, Outcome, Progress, Report, Task, TaskEvent, TaskFailure, TaskState,
     Verdict,
@@ -138,11 +139,13 @@ pub(super) fn delegate(
             title,
             ask,
             attachments,
+            parent,
         } => {
             if title.trim().is_empty() {
                 return Err("a task needs a title".into());
             }
             at.files_exist(attachments)?;
+            let parent = delegated_parent(at, *parent)?;
             let id = new_id(at.ctx.clock, TaskId::new);
             let task = Task {
                 id,
@@ -151,6 +154,8 @@ pub(super) fn delegate(
                 part: None,
                 raised_by: Party::Agent(me),
                 attachments: attachments.clone(),
+                parent: Some(parent),
+                serves: None,
             };
             events.push((
                 Actor::Agent(me),
@@ -162,15 +167,30 @@ pub(super) fn delegate(
             id
         }
         Delegated::Raised(id) => {
-            match at.state.task(*id).map(|t| &t.state) {
-                Some(TaskState::NewIdea) => {}
-                Some(other) => {
+            let raised = at
+                .state
+                .task(*id)
+                .ok_or_else(|| format!("there is no task {id}"))?;
+            if !matches!(raised.state, TaskState::NewIdea) {
+                return Err(format!(
+                    "task {id} is {}: only a raised task that nobody holds can be delegated",
+                    raised.state.name()
+                ));
+            }
+            match raised.task.parent {
+                None if at.is_ceo() => {
                     return Err(format!(
-                        "task {id} is {}: only a raised task that nobody holds can be delegated",
-                        other.name()
+                        "task {id} is at the top of the tree, which is the builder's work: take \
+                         it up yourself with `start_task`, then delegate its parts to your leads"
                     ));
                 }
-                None => return Err(format!("there is no task {id}")),
+                Some(p) if at.state.holds_branch(me, p) => {}
+                _ => {
+                    return Err(format!(
+                        "task {id} is not part of a task you hold: you delegate only parts of \
+                         your own work. Its owner, who holds the task above it, hands it out"
+                    ));
+                }
             }
             events.push(task_event(
                 Actor::Agent(me),
@@ -327,17 +347,76 @@ pub(super) fn report(
     })
 }
 
+/// Where a task the caller delegates goes: under `parent`, which must be in a branch it holds,
+/// or under the one task it holds. Delegated work is always part of the delegator's own.
+fn delegated_parent(at: &At, parent: Option<TaskId>) -> Result<TaskId, Refusal> {
+    let me = at.id();
+    if let Some(p) = parent {
+        let rec = at
+            .state
+            .task(p)
+            .ok_or_else(|| format!("there is no task {p} to put it under"))?;
+        if !at.state.holds_branch(me, p) {
+            return Err(format!(
+                "task {p} ({}) is not part of a task you hold. Delegated work is a part of your \
+                 own: name as `parent` a task you hold, or a planned one under it. {}",
+                rec.task.title,
+                held(at)
+            ));
+        }
+        return Ok(p);
+    }
+    match at.me.open_tasks.as_slice() {
+        [one] => Ok(*one),
+        [] if at.is_ceo() => Err(
+            "You hold no task, and delegated work is always part of the \
+             task it serves. Open the work first: `raise_task` at the top of the tree with \
+             `serves`, the part of a spec it is for, then take it up with `start_task`, then \
+             delegate its parts under it."
+                .into(),
+        ),
+        [] => Err(
+            "You hold no task, and delegated work is always part of the task it \
+             serves, so you have nothing to delegate from."
+                .into(),
+        ),
+        _ => Err(format!(
+            "You hold more than one task: name the one this is part of in `parent`. {}",
+            held(at)
+        )),
+    }
+}
+
+/// The tasks the caller holds, for a refusal that asks it to name one.
+fn held(at: &At) -> String {
+    let tasks: Vec<String> = at
+        .me
+        .open_tasks
+        .iter()
+        .filter_map(|t| at.state.task(*t))
+        .map(|t| format!("{} ({})", t.task.id, t.task.title))
+        .collect();
+    if tasks.is_empty() {
+        "You hold none now.".into()
+    } else {
+        format!("You hold: {}.", tasks.join(", "))
+    }
+}
+
 pub(super) fn raise(
     at: &At,
     title: &str,
     ask: &str,
     part: &Option<String>,
     attachments: &[FileId],
+    parent: Option<TaskId>,
+    serves: Option<&SpecPart>,
 ) -> Result<Plan, Refusal> {
     if title.trim().is_empty() {
         return Err("a task needs a title".into());
     }
     at.files_exist(attachments)?;
+    let (parent, serves) = crate::tree::raised(at.state, Party::Agent(at.id()), parent, serves)?;
     let task = Task {
         id: new_id(at.ctx.clock, TaskId::new),
         title: title.to_owned(),
@@ -345,14 +424,64 @@ pub(super) fn raise(
         part: part.clone(),
         raised_by: Party::Agent(at.id()),
         attachments: attachments.to_vec(),
+        parent,
+        serves,
+    };
+    let id = task.id;
+    let mut events = vec![(
+        Actor::Agent(at.id()),
+        ProjectEvent::TaskOpened {
+            task,
+            opening: Opening::Raised,
+        },
+    )];
+    // Whoever would hand it out hears of it, so a bug a worker finds is not lost.
+    if let Some(owner) = parent.and(at.state.hands_out(parent))
+        && owner != at.id()
+    {
+        events.push(deliver(at.ctx.clock, owner, InboxItem::Raised { task: id }));
+    }
+    Ok(Plan {
+        events,
+        ..Plan::default()
+    })
+}
+
+/// The chief takes up planned work as the builder's: a task at the top of the tree, or a
+/// follow-up under work that is finished. Anything under live work is a lead's to be given.
+pub(super) fn start(at: &At, task: TaskId) -> Result<Plan, Refusal> {
+    let rec = at
+        .state
+        .task(task)
+        .ok_or_else(|| format!("there is no task {task}"))?;
+    if !matches!(rec.state, TaskState::NewIdea) {
+        return Err(format!(
+            "task {task} is {}: only a planned task nobody holds is taken up",
+            rec.state.name()
+        ));
+    }
+    let live_above = at.state.ancestry(task).into_iter().skip(1).find(|t| {
+        at.state
+            .task(*t)
+            .is_some_and(|r| !matches!(r.state, TaskState::Done(..)))
+    });
+    if let Some(above) = live_above {
+        return Err(format!(
+            "task {task} is part of {above}, which is not finished: work under live work is \
+             handed out by whoever holds it. If that is you, `delegate` it to a lead."
+        ));
+    }
+    let me = at.id();
+    let assignment = Assignment {
+        delegator: Party::Builder,
+        assignee: me,
+        effort: crate::builder::builder_effort(at.state, me),
     };
     Ok(Plan {
-        events: vec![(
-            Actor::Agent(at.id()),
-            ProjectEvent::TaskOpened {
-                task,
-                opening: Opening::Raised,
-            },
+        events: vec![task_event(
+            Actor::Agent(me),
+            task,
+            TaskEvent::Delegated(assignment),
         )],
         ..Plan::default()
     })

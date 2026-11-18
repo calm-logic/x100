@@ -10,8 +10,9 @@ use x100_core::agent::{AgentEvent, AgentState};
 use x100_core::driver::{Driver, DriverEvent, PlannedReason};
 use x100_core::event::ProjectEvent;
 use x100_core::fold::ProjectState;
+use x100_core::fold::{Answer, ChatItem};
 use x100_core::git::CommitId;
-use x100_core::id::{AgentId, DriverId, InboxItemId, JobId, TaskId};
+use x100_core::id::{AgentId, DriverId, InboxItemId, JobId, MessageId, TaskId};
 use x100_core::inbox::InboxItem;
 use x100_core::job::{Job, JobEvent, JobState, ProjectJob, ProjectRoutine, Schedule};
 use x100_core::party::Actor;
@@ -248,6 +249,18 @@ pub(crate) fn ended(state: &ProjectState, clock: &dyn Clock, e: Ending) -> Event
             }
         }
         let open = a.open_tasks.iter().any(|t| Some(*t) != closed);
+        let woken = match unanswered(state, e.agent, &e.given) {
+            Some((messages, turns)) if turns >= e.limit => {
+                out.push(route::notice(clock, not_answered(state, &messages)));
+                false
+            }
+            Some((messages, turns)) => {
+                let what = InboxItem::Unanswered { messages, turns };
+                out.push(deliver(clock, e.agent, what));
+                true
+            }
+            None => false,
+        };
         // After `TurnEnded` the inbox holds only what waits for a turn, since this turn's items
         // are then handled.
         let nothing_waiting = a.inbox.waiting().next().is_none();
@@ -257,7 +270,8 @@ pub(crate) fn ended(state: &ProjectState, clock: &dyn Clock, e: Ending) -> Event
         } else {
             (!open).then_some(AgentEvent::WentIdle)
         };
-        if let Some(event) = next.filter(|_| a.state == AgentState::Working && nothing_waiting) {
+        let idle = a.state == AgentState::Working && nothing_waiting && !woken;
+        if let Some(event) = next.filter(|_| idle) {
             out.push((
                 Actor::Daemon,
                 ProjectEvent::Agent {
@@ -276,6 +290,70 @@ pub(crate) fn ended(state: &ProjectState, clock: &dyn Clock, e: Ending) -> Event
         out.push((Actor::Daemon, ProjectEvent::JobScheduled(job)));
     }
     out
+}
+
+/// The builder's messages a turn of the chief's was given, read and left neither answered nor
+/// taken up as work, with the count of turns in a row that left them so. Only messages the turn
+/// was given are judged, so a message from before, in a log an earlier build wrote, is never
+/// brought up again; one that arrived during the turn waits for the turn it is given to. A chief
+/// that holds a task has taken the message into that work, whose report answers it.
+fn unanswered(
+    state: &ProjectState,
+    agent: AgentId,
+    given: &[InboxItemId],
+) -> Option<(Vec<MessageId>, u32)> {
+    let project = state.project()?;
+    let a = state.agent(agent)?;
+    if project.ceo != agent || !a.open_tasks.is_empty() {
+        return None;
+    }
+    let mut before = 0;
+    let mut messages: Vec<MessageId> = Vec::new();
+    for item in given.iter().filter_map(|i| a.items.get(i)) {
+        match item {
+            InboxItem::Message { message } => messages.push(*message),
+            InboxItem::Unanswered { messages: m, turns } => {
+                before = before.max(*turns);
+                messages.extend(m);
+            }
+            _ => {}
+        }
+    }
+    // In the order the builder wrote them: ids made in the same millisecond do not sort so.
+    let place = |m: &MessageId| {
+        state
+            .chat()
+            .iter()
+            .position(|c| c.item == ChatItem::Message(*m))
+    };
+    messages.sort_by_key(place);
+    messages.dedup();
+    messages.retain(|m| state.message(*m).is_some_and(|r| r.answer == Answer::Read));
+    (!messages.is_empty()).then_some((messages, before + 1))
+}
+
+/// The chat's notice that the chief stopped without answering, in the builder's words.
+fn not_answered(state: &ProjectState, messages: &[MessageId]) -> String {
+    let quoted: Vec<String> = messages
+        .iter()
+        .filter_map(|m| state.message(*m))
+        .map(|m| format!("\"{}\"", clip(&m.message.body)))
+        .collect();
+    format!(
+        "The chief ended its turns without answering {}. Ask again, or see the Log for what it \
+         did.",
+        quoted.join(" and ")
+    )
+}
+
+/// The first line of a message, cut short, to name it in a notice.
+fn clip(body: &str) -> String {
+    const CHARS: usize = 80;
+    let line = body.lines().next().unwrap_or_default();
+    match line.char_indices().nth(CHARS) {
+        Some((end, _)) => format!("{}…", &line[..end]),
+        None => line.to_owned(),
+    }
 }
 
 /// How many turns in a row had already ended without progress on `task`, as the nudge this turn

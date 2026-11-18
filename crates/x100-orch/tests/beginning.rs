@@ -7,14 +7,14 @@ mod common;
 use std::path::Path;
 
 use common::*;
-use x100_core::agent::AgentState;
+use x100_core::agent::{AgentEvent, AgentState};
 use x100_core::driver::{DriverState, EndReason, RetireReason, StartReason};
 use x100_core::event::ProjectEvent;
 use x100_core::file::{ContentHash, FileRef};
 use x100_core::fold::{ChatItem, ProjectState};
 use x100_core::id::FileId;
 use x100_core::inbox::InboxItem;
-use x100_core::message::Route;
+use x100_core::message::{Message, Route};
 use x100_core::party::{Actor, Party};
 use x100_core::task::TaskState;
 use x100_core::transcript::Item;
@@ -86,11 +86,18 @@ steps = [
   { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "index.html is on main." } } },
 ]
 
+# A short request and a question after the work is done are answered in a line: no task.
 [[turn]]
 when = { input_contains = "call it Tasks" }
 steps = [
   { call = { set_up_project = { name = "Tasks", intent = "A todo list in one page." } } },
-  { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "Renamed." } } },
+  { call = { message = { to = "builder", body = "Done: it is called Tasks now.", attachments = [], in_reply_to = "{{input:Message}}" } } },
+]
+
+[[turn]]
+when = { input_contains = "Where are the todos kept?" }
+steps = [
+  { call = { message = { to = "builder", body = "In the browser's storage, so a reload keeps them.", attachments = [], in_reply_to = "{{input:Message}}" } } },
 ]
 "#;
 
@@ -324,22 +331,24 @@ async fn a_clear_brief_as_the_first_message_sets_the_project_up_at_once() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_later_call_renames_the_project_and_moves_nothing() {
+async fn a_rename_and_a_question_are_answered_in_a_line_and_open_no_task() {
     let w = world(Start::New).await;
     let sketch = upload(&w);
     w.say_with(BRIEF, vec![sketch]).await;
     w.settle().await;
     let before = w.project_dir();
 
+    let tasks = |s: &ProjectState| -> Vec<_> { s.tasks().map(|t| t.task.id).collect() };
+    let before_tasks = tasks(&w.state());
     w.say("Please call it Tasks.").await;
     w.settle().await;
     let s = w.state();
     let project = s.project().unwrap();
     assert_eq!(project.name(), Some("Tasks"));
-    let titles: Vec<&str> = s.tasks().map(|t| t.task.title.as_str()).collect();
-    assert!(
-        titles.contains(&"Please call it Tasks"),
-        "a message opens a task titled in its own words: {titles:?}"
+    assert_eq!(
+        tasks(&s),
+        before_tasks,
+        "a request answered in a line leaves the task list unchanged"
     );
     assert_eq!(project.code_dir.as_deref(), Some(before.as_path()));
     assert!(before.join("index.html").exists());
@@ -356,6 +365,39 @@ async fn a_later_call_renames_the_project_and_moves_nothing() {
         w.log()
             .iter()
             .any(|e| matches!(&e.event, ProjectEvent::Renamed(i) if i.name == "Tasks"))
+    );
+
+    w.say("Where are the todos kept?").await;
+    w.settle().await;
+    let s = w.state();
+    assert_eq!(
+        tasks(&s),
+        before_tasks,
+        "a question answered in a line leaves the task list unchanged"
+    );
+    let replied = replies(&s);
+    for answer in [
+        "Done: it is called Tasks now.",
+        "In the browser's storage, so a reload keeps them.",
+    ] {
+        assert!(replied.iter().any(|r| r == answer), "{replied:?}");
+    }
+    assert!(!nudged(&w), "a chief holding no task is not nudged");
+    assert!(
+        !w.log().iter().any(|e| matches!(
+            &e.event,
+            ProjectEvent::Agent {
+                event: AgentEvent::Delivered {
+                    what: InboxItem::Unanswered { .. },
+                    ..
+                },
+                ..
+            } | ProjectEvent::MessageSent(Message {
+                route: Route::DaemonToBuilder,
+                ..
+            })
+        )),
+        "a message answered in a line brings no reminder and no notice"
     );
     w.finish().await;
 }

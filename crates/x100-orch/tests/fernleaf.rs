@@ -17,8 +17,8 @@ use x100_core::inbox::InboxItem;
 use x100_core::job::{JobState, ProjectJob, ProjectRoutine};
 use x100_core::message::Route;
 use x100_core::party::Party;
-use x100_core::spec::{SpecKind, SpecStatus};
-use x100_core::task::{Opening, Outcome, TaskState};
+use x100_core::spec::{SpecKind, SpecPart, SpecStatus};
+use x100_core::task::{Opening, Outcome, Phase, TaskState};
 use x100_core::wait::{WaitEnd, WaitOn};
 
 const SCRIPT: &str = include_str!("scripts/fernleaf.toml");
@@ -325,6 +325,39 @@ async fn fernleaf_runs_as_an_organisation() {
         assert_eq!((asg.delegator, asg.assignee), (Party::Agent(ceo), tech));
     }
 
+    // The tasks form one tree: the builder's first task at the top, serving the BRD, and every
+    // other task under it. The bug Frontend found sits under the story it belongs to, and reached
+    // Tech, which holds that story, to hand out.
+    let roots = s.roots();
+    assert_eq!(roots.len(), 1, "one epic");
+    let epic = roots[0].task.id;
+    assert_eq!(
+        roots[0].task.serves,
+        Some(SpecPart {
+            spec: SpecKind::Brd,
+            section: None
+        })
+    );
+    for t in s.tasks() {
+        assert_eq!(
+            s.ancestry(t.task.id).last(),
+            Some(&epic),
+            "{} is not under the epic",
+            t.task.title
+        );
+    }
+    assert_eq!(s.tasks().count(), 12, "the same work as before, no more");
+    let (site, mobile) = (
+        task(&s, "Build the site"),
+        task(&s, "Check the mobile layout"),
+    );
+    assert_eq!(s.task(mobile).unwrap().task.parent, Some(site));
+    assert_eq!(s.task(site).unwrap().task.parent, Some(epic));
+    assert!(log.iter().any(|e| matches!(&e.event,
+        ProjectEvent::Agent { agent, event: AgentEvent::Delivered { what: InboxItem::Raised { task }, .. } }
+            if *agent == tech && *task == mobile)));
+    assert_eq!(s.rollup(epic).unwrap().phase, Phase::Done);
+
     assert_invariants(&s, &log);
     w.finish().await;
 }
@@ -527,6 +560,25 @@ fn print_summary(s: &ProjectState, log: &[Envelope<ProjectEvent>]) {
         *counts.entry(k).or_default() += 1;
     }
     eprintln!("Fernleaf: {} events", log.len());
+    fn tasks(s: &ProjectState, t: &x100_core::fold::TaskRecord, depth: usize) {
+        eprintln!(
+            "{}{} ({}){}",
+            "  ".repeat(depth + 1),
+            t.task.title,
+            t.state.name(),
+            t.task
+                .serves
+                .as_ref()
+                .map_or(String::new(), |p| format!(", serves the {p}"))
+        );
+        for c in s.subtasks(t.task.id) {
+            tasks(s, c, depth + 1);
+        }
+    }
+    eprintln!("Task tree:");
+    for r in s.roots() {
+        tasks(s, r, 0);
+    }
     for (k, n) in &counts {
         eprintln!("  {n:4} {k}");
     }

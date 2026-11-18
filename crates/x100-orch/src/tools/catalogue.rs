@@ -16,6 +16,8 @@ pub(crate) enum Tool {
     Schedule,
     CancelJob,
     RaiseTask,
+    StartTask,
+    Comment,
     UpdateTask,
     WriteSpec,
     AddFile,
@@ -59,7 +61,7 @@ pub(crate) const ON_MAIN: &str = "Your work is on the project's main branch now.
      inbox.";
 
 impl Tool {
-    pub const ALL: [Tool; 30] = [
+    pub const ALL: [Tool; 32] = [
         Tool::Delegate,
         Tool::Review,
         Tool::Report,
@@ -68,6 +70,8 @@ impl Tool {
         Tool::Schedule,
         Tool::CancelJob,
         Tool::RaiseTask,
+        Tool::StartTask,
+        Tool::Comment,
         Tool::UpdateTask,
         Tool::WriteSpec,
         Tool::AddFile,
@@ -102,6 +106,8 @@ impl Tool {
             ToolCall::Schedule { .. } => Tool::Schedule,
             ToolCall::CancelJob { .. } => Tool::CancelJob,
             ToolCall::RaiseTask { .. } => Tool::RaiseTask,
+            ToolCall::StartTask { .. } => Tool::StartTask,
+            ToolCall::Comment { .. } => Tool::Comment,
             ToolCall::UpdateTask { .. } => Tool::UpdateTask,
             ToolCall::WriteSpec { .. } => Tool::WriteSpec,
             ToolCall::AddFile { .. } => Tool::AddFile,
@@ -142,6 +148,8 @@ impl Tool {
             Tool::Schedule => "schedule",
             Tool::CancelJob => "cancel_job",
             Tool::RaiseTask => "raise_task",
+            Tool::StartTask => "start_task",
+            Tool::Comment => "comment",
             Tool::UpdateTask => "update_task",
             Tool::WriteSpec => "write_spec",
             Tool::AddFile => "add_file",
@@ -172,6 +180,7 @@ impl Tool {
         matches!(
             self,
             Tool::FormTeam
+                | Tool::StartTask
                 | Tool::SetEffort
                 | Tool::SetBudget
                 | Tool::ReadLog
@@ -229,8 +238,9 @@ impl Tool {
                  task's effort is clamped into the assignee's range. When the logins' usage or \
                  the machine runs short, work is queued, and `priority` orders the queue: mark \
                  what the builder is waiting on urgent and background work later. Returns the \
-                 task's id and the assignee's id. The report comes to your inbox; `wait` on it \
-                 when you have nothing else to do."
+                 task's id and the assignee's id. The task goes under the one you hold, as a part \
+                 of it; holding more than one, name it as `parent`. The report comes to your \
+                 inbox; `wait` on it when you have nothing else to do."
             }
             Tool::Review => {
                 "Accept the report on a task you delegated, or send the task back with a note \
@@ -275,8 +285,25 @@ impl Tool {
                  ends. Returns the job's id."
             }
             Tool::RaiseTask => {
-                "Write down a task nobody holds yet, as an idea to delegate later. Returns the new \
-                 task's id."
+                "Write down a task nobody holds yet, to delegate later: a part of the work you \
+                 plan to hand out, or a bug or an idea outside your own task. Put it under the \
+                 task it belongs to with `parent`, such as the story or the epic a bug is in. \
+                 Only the chief puts work at the top of the tree, naming in `serves` the part of \
+                 a spec it is for. Never raise the steps of your own work: they are progress on \
+                 your task, for `update_task`. Returns the new task's id."
+            }
+            Tool::StartTask => {
+                "Chief only. Take up a planned task as the builder's work: one at the top of the \
+                 tree that you raised, or a follow-up you raised under finished work. You hold \
+                 it from then on, delegate its parts to your leads, and its report goes to the \
+                 builder and merges into the project's main branch. Returns the task's id."
+            }
+            Tool::Comment => {
+                "Say something in the thread of a task or a file, which its owner and the \
+                 builder read. Answer a comment there with `in_reply_to`, saying what you did \
+                 about it; a comment that reaches you asks you to act and to answer. On a task \
+                 or a file you do not own, your comment reaches its owner. Returns the \
+                 comment's id."
             }
             Tool::UpdateTask => {
                 "Bring the progress note of a task you hold up to date: what is done, what is \
@@ -395,8 +422,9 @@ impl Tool {
             Tool::SetUpProject => {
                 "Chief only. Name a new project and say what it is for, once the builder has told \
                  you enough to know. The first call sets the project up: it records the name and \
-                 the intent, makes the project's code directory, and opens the builder's task \
-                 with `brief` as what is asked, carrying the files the builder attached. Your \
+                 the intent, makes the project's code directory, and opens the builder's first \
+                 task with `brief` as what is asked, carrying the files the builder attached; \
+                 it serves the BRD, which you write first. Your \
                  work then continues on your next turn, in the project's working directory. \
                  Until this is called there is no task: do not plan, write specs or form a team \
                  before it. Call it again later only to change the name or the intent; that \

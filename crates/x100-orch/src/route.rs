@@ -447,7 +447,7 @@ pub(crate) fn cool_off(shared: &Shared, of: HarnessModel, why: ProviderFailure) 
     }
 }
 
-fn notice(clock: &dyn Clock, body: String) -> (Actor, ProjectEvent) {
+pub(crate) fn notice(clock: &dyn Clock, body: String) -> (Actor, ProjectEvent) {
     (
         Actor::Daemon,
         ProjectEvent::MessageSent(Message {

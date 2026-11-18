@@ -208,7 +208,12 @@ impl App {
                     Tab::Specs => self.key_specs(key),
                     Tab::Tasks => {
                         if key.code == KeyCode::Char('n') {
-                            self.ask("Title of the task", Then::RaiseTitle);
+                            match self.selected() {
+                                Some(Target::Task(parent)) => {
+                                    self.ask("Title of the task", Then::RaiseTitle(parent))
+                                }
+                                _ => self.fail("Select the task it belongs to: n raises under it"),
+                            }
                         }
                     }
                     Tab::Files => self.key_files(key),

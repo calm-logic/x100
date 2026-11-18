@@ -49,6 +49,7 @@ pub(crate) fn fired(
             title,
             ask,
             effort,
+            parent,
         } => {
             let still_its = team.parent(*to) == Some(*scheduled_by) && !team.is_retired(*to);
             if let (true, Some(range)) = (still_its, team.effort(*to)) {
@@ -60,6 +61,8 @@ pub(crate) fn fired(
                     part: None,
                     raised_by: Party::Agent(*scheduled_by),
                     attachments: Vec::new(),
+                    parent: parent.filter(|p| state.task(*p).is_some()),
+                    serves: None,
                 };
                 let opening = Opening::Delegated(Assignment {
                     delegator: Party::Agent(*scheduled_by),

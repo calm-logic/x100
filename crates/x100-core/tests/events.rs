@@ -10,6 +10,7 @@ use x100_core::action::{
 use x100_core::agent::{Agent, AgentEvent, Position};
 use x100_core::appearance::{Appearance, Hue, Outline};
 use x100_core::capacity::{Account, UsageWindow};
+use x100_core::comment::{Comment, Target};
 use x100_core::credential::{
     Credential, CredentialScope, CredentialUse, Projects, Refusal, UseOutcome, Via,
 };
@@ -42,7 +43,7 @@ use x100_core::party::{Actor, Party};
 use x100_core::process::{Exposed, Process, ProcessEnd, ProcessName};
 use x100_core::project::{Identity, SettingChange, Settings};
 use x100_core::settings::DaemonSetting;
-use x100_core::spec::{SpecKind, SpecRevision, SpecStatus};
+use x100_core::spec::{SpecKind, SpecPart, SpecRevision, SpecStatus};
 use x100_core::task::{Assignment, Opening, Outcome, Report, Task, TaskEvent, TaskFailure};
 use x100_core::time::Timestamp;
 use x100_core::tool::{Delegated, Delegatee, ToolCall};
@@ -273,9 +274,41 @@ fn project_events() -> Vec<ProjectEvent> {
                 part: Some("Website".into()),
                 raised_by: Party::Builder,
                 attachments: vec![FileId::from_u128(1)],
+                parent: None,
+                serves: None,
             },
-            opening: Opening::Delegated(assignment),
+            opening: Opening::Delegated(assignment.clone()),
         },
+        P::TaskOpened {
+            task: Task {
+                id: TaskId::from_u128(2),
+                title: "Sign-up flow".into(),
+                ask: "The waitlist form.".into(),
+                part: None,
+                raised_by: Party::Agent(AgentId::from_u128(1)),
+                attachments: vec![],
+                parent: Some(TaskId::from_u128(1)),
+                serves: Some(SpecPart {
+                    spec: SpecKind::Brd,
+                    section: Some("Waitlist".into()),
+                }),
+            },
+            opening: Opening::Raised,
+        },
+        P::Commented(Comment {
+            id: CommentId::from_u128(1),
+            on: Target::Task(TaskId::from_u128(2)),
+            by: Party::Builder,
+            body: "Ask for the email only.".into(),
+            in_reply_to: None,
+        }),
+        P::Commented(Comment {
+            id: CommentId::from_u128(2),
+            on: Target::Task(TaskId::from_u128(2)),
+            by: Party::Agent(AgentId::from_u128(1)),
+            body: "Done: one field now.".into(),
+            in_reply_to: Some(CommentId::from_u128(1)),
+        }),
         P::Task {
             task: TaskId::from_u128(1),
             event: TaskEvent::Reported(Report {
@@ -305,6 +338,7 @@ fn project_events() -> Vec<ProjectEvent> {
                 title: "Smoke tests".into(),
                 ask: "Run them.".into(),
                 effort: Effort::Low,
+                parent: Some(TaskId::from_u128(1)),
             },
         }),
         P::Job {
@@ -326,6 +360,7 @@ fn project_events() -> Vec<ProjectEvent> {
                         title: "Test".into(),
                         ask: "Test it.".into(),
                         attachments: vec![],
+                        parent: None,
                     },
                     effort: Effort::Medium,
                     priority: Default::default(),
@@ -727,6 +762,7 @@ fn project_variant(e: &ProjectEvent) -> &'static str {
         P::BudgetReached(_) => "BudgetReached",
         P::TaskOpened { .. } => "TaskOpened",
         P::Task { .. } => "Task",
+        P::Commented(_) => "Commented",
         P::MessageSent(_) => "MessageSent",
         P::JobScheduled(_) => "JobScheduled",
         P::Job { .. } => "Job",
@@ -795,7 +831,7 @@ where
 
 #[test]
 fn every_project_event_round_trips() {
-    round_trip(&project_events(), project_variant, 41);
+    round_trip(&project_events(), project_variant, 42);
 }
 
 #[test]

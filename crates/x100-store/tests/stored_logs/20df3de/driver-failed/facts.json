@@ -1,0 +1,178 @@
+{
+  "daemon": {
+    "cool_offs": 0,
+    "credentials": {},
+    "events": 4,
+    "harnesses": {
+      "hns_01M7NS06J55XC3ZVJ9HJGAEQEV": {
+        "kind": {
+          "custom": {
+            "name": "fake-anthropic"
+          }
+        },
+        "models": [
+          "fake-small"
+        ]
+      }
+    },
+    "jobs": {},
+    "machines": {
+      "mch_01M7NS06J51AJMKE02726ZFR7E": {
+        "cap": 16,
+        "harnesses": 1,
+        "name": "local"
+      }
+    },
+    "projects": [
+      "prj_01M7NS0AN4BVZJJ1MTXRQQSQ1H"
+    ],
+    "settings": {
+      "cool_off": {
+        "nanos": 0,
+        "secs": 600
+      },
+      "decision_model": null,
+      "decision_threshold": 70,
+      "default_wait_deadline": {
+        "nanos": 0,
+        "secs": 86400
+      },
+      "github": null,
+      "homebox": null,
+      "last_turn_limit": {
+        "nanos": 0,
+        "secs": 180
+      },
+      "minimum_repeat": {
+        "nanos": 0,
+        "secs": 300
+      },
+      "projects_root": null,
+      "retire_after_age": {
+        "nanos": 0,
+        "secs": 14400
+      },
+      "retire_after_tasks": 10,
+      "retire_at_context": 70,
+      "run_without_sandbox": false,
+      "sandbox_programs": [],
+      "stall_timeout": {
+        "nanos": 0,
+        "secs": 300
+      },
+      "start_pack_share": 50,
+      "terminal_drivers_per_login": 4,
+      "turns_without_progress": 1
+    }
+  },
+  "projects": {
+    "prj_01M7NS0AN4BVZJJ1MTXRQQSQ1H": {
+      "actions": {},
+      "agents": {
+        "agt_01M7NS0KFT9SRKYBQW0J2460SD": {
+          "cost": 0,
+          "drivers": 3,
+          "memories": [],
+          "open_tasks": 0,
+          "parent": null,
+          "position": "ceo",
+          "processes": [],
+          "retired": false,
+          "role": null,
+          "skills": 0,
+          "state": "Working",
+          "waits": 0
+        }
+      },
+      "chat": [
+        "message"
+      ],
+      "chief": "agt_01M7NS0KFT9SRKYBQW0J2460SD",
+      "code_dir": "/work/test/crash",
+      "drivers": {
+        "drv_01M7NS0KHHQXH54SXGFPPT5PRD": {
+          "agent": "agt_01M7NS0KFT9SRKYBQW0J2460SD",
+          "cost": 0,
+          "ended": true,
+          "harness": "hns_01M7NS06J55XC3ZVJ9HJGAEQEV",
+          "model": "fake-small",
+          "purpose": "work",
+          "state": "Failed",
+          "turns": 1,
+          "why": "wake"
+        },
+        "drv_01M7NS0WR09HYEH0HJ87CVJJ48": {
+          "agent": "agt_01M7NS0KFT9SRKYBQW0J2460SD",
+          "cost": 0,
+          "ended": true,
+          "harness": "hns_01M7NS06J55XC3ZVJ9HJGAEQEV",
+          "model": "fake-small",
+          "purpose": "work",
+          "state": "Failed",
+          "turns": 1,
+          "why": "wake"
+        },
+        "drv_01M7NS0X6Z60CFJP3671MN10TH": {
+          "agent": "agt_01M7NS0KFT9SRKYBQW0J2460SD",
+          "cost": 0,
+          "ended": true,
+          "harness": "hns_01M7NS06J55XC3ZVJ9HJGAEQEV",
+          "model": "fake-small",
+          "purpose": "work",
+          "state": "Failed",
+          "turns": 1,
+          "why": "wake"
+        }
+      },
+      "events": 17,
+      "files": {},
+      "homebox": false,
+      "intent": null,
+      "jobs": {},
+      "messages": {
+        "msg_01M7NS0KGJ03QWMFDM30NFEDQQ": {
+          "attachments": 0,
+          "awaited": false,
+          "body": "CRASH",
+          "in_reply_to": null,
+          "reply": null,
+          "route": "builder_to_ceo"
+        }
+      },
+      "name": null,
+      "preview": null,
+      "repository": null,
+      "settings": {
+        "allowed": [
+          {
+            "harness": "hns_01M7NS06J55XC3ZVJ9HJGAEQEV",
+            "model": "fake-small"
+          }
+        ],
+        "ask_me_about": "high_risk_only",
+        "budget": 50000000,
+        "lab_share": 10,
+        "trial_before_commit": false
+      },
+      "skills": [
+        {
+          "name": "executive-summary",
+          "scope": "shared"
+        }
+      ],
+      "specs": {},
+      "tasks": {},
+      "terminals": {},
+      "transcripts": {
+        "agt_01M7NS0KFT9SRKYBQW0J2460SD": {
+          "driver_changed": 3,
+          "start_pack": 3,
+          "text": 3,
+          "turn_ended": 3,
+          "turn_started": 3
+        }
+      },
+      "trials": {}
+    }
+  }
+}

@@ -186,7 +186,26 @@ pub(crate) fn plan(state: &ProjectState, ctx: &Ctx, call: &ToolCall) -> Result<P
             ask,
             part,
             attachments,
-        } => work::raise(&at, title, ask, part, attachments),
+            parent,
+            serves,
+        } => work::raise(&at, title, ask, part, attachments, *parent, serves.as_ref()),
+        ToolCall::StartTask { task } => work::start(&at, *task),
+        ToolCall::Comment {
+            on,
+            body,
+            in_reply_to,
+        } => crate::comments::post(
+            state,
+            ctx.clock,
+            Party::Agent(ctx.agent),
+            *on,
+            body,
+            *in_reply_to,
+        )
+        .map(|(_, events)| Plan {
+            events,
+            ..Plan::default()
+        }),
         ToolCall::UpdateTask {
             task,
             progress,
@@ -350,6 +369,13 @@ pub(crate) fn reply(call: &ToolCall, events: &[ProjectEvent]) -> String {
         }
         ToolCall::Review { task, .. } | ToolCall::Report { task, .. } => json!({ "task": task }),
         ToolCall::RaiseTask { .. } => json!({ "task": task() }),
+        ToolCall::StartTask { task } => json!({ "task": task }),
+        ToolCall::Comment { .. } => json!({
+            "comment": events.iter().find_map(|e| match e {
+                ProjectEvent::Commented(c) => Some(c.id),
+                _ => None,
+            })
+        }),
         ToolCall::UpdateTask { task, .. } => json!({ "task": task }),
         ToolCall::Message { .. } => json!({
             "message": events.iter().find_map(|e| match e {

@@ -216,12 +216,18 @@ pub(super) fn schedule(at: &At, when: Schedule, does: &JobRequest) -> Result<Pla
             if title.trim().is_empty() {
                 return Err("a task needs a title".into());
             }
+            // Each firing's task is part of the work the scheduler is doing now.
+            let parent = at.state.current_task(me).map(|t| t.task.id).ok_or(
+                "you hold no task, and a scheduled task is part of the task it serves: \
+                 schedule it while you hold that task",
+            )?;
             ProjectJob::Delegate {
                 scheduled_by: me,
                 to,
                 title,
                 ask,
                 effort,
+                parent: Some(parent),
             }
         }
     };

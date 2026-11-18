@@ -219,11 +219,15 @@ pub fn fernleaf() -> Fernleaf {
         b.load_skill(df, deploy_skill(), 2);
         screenshot = b.add_file(df, "hero-overlap.png", 120_004);
         bug = b.id(TaskId::new);
+        // A bug is raised under the story it belongs to, not as a step of Frontend's own task.
+        let site = b.state().task(landing).and_then(|t| t.task.parent);
         let call = ToolCall::RaiseTask {
             title: "Hero image overlaps the nav on mobile".into(),
             ask: "Seen at 375px.".into(),
             part: Some("Website".into()),
             attachments: vec![screenshot],
+            parent: site,
+            serves: None,
         };
         let task = Task {
             id: bug,
@@ -232,6 +236,8 @@ pub fn fernleaf() -> Fernleaf {
             part: Some("Website".into()),
             raised_by: Party::Agent(frontend),
             attachments: vec![screenshot],
+            parent: site,
+            serves: None,
         };
         b.tool(df, call, |b| {
             let opening = TaskOpening::Raised;

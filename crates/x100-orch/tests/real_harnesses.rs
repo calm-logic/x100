@@ -216,9 +216,37 @@ impl Run {
         }
     }
 
-    /// The builder's message opens the CEO's task; the model's replies, which name it, are queued
-    /// before the CEO's driver may start.
+    /// The builder's message, which the CEO takes up as the builder's task, opened here as
+    /// `start_task` would before the message wakes it; the model's replies, which name the task,
+    /// are queued before the CEO's driver may start.
     async fn brief(&self, replies: impl FnOnce(TaskId) -> Vec<Reply>) -> TaskId {
+        let ceo = self
+            .store
+            .log
+            .with_state(|s| s.project().map(|p| p.ceo))
+            .expect("a chief");
+        let task = TaskId::from_u128(0x5eed);
+        let opened = ProjectEvent::TaskOpened {
+            task: x100_core::task::Task {
+                id: task,
+                title: "Write the BRD".into(),
+                ask: "Write the BRD, then report.".into(),
+                part: None,
+                raised_by: x100_core::party::Party::Agent(ceo),
+                attachments: vec![],
+                parent: None,
+                serves: Some(x100_core::spec::SpecPart {
+                    spec: SpecKind::Brd,
+                    section: None,
+                }),
+            },
+            opening: x100_core::task::Opening::Delegated(x100_core::task::Assignment {
+                delegator: x100_core::party::Party::Builder,
+                assignee: ceo,
+                effort: x100_core::effort::Effort::High,
+            }),
+        };
+        self.store.log.append(Actor::Agent(ceo), opened).unwrap();
         self.orch
             .send_chat(
                 self.project,
@@ -228,11 +256,6 @@ impl Run {
             )
             .await
             .unwrap();
-        let task = self
-            .store
-            .log
-            .with_state(|s| s.tasks().map(|t| t.task.id).last())
-            .expect("the message opened a task");
         for reply in replies(task) {
             self.provider.reply(reply);
         }

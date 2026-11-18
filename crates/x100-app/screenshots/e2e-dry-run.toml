@@ -7,7 +7,9 @@
 # its work changed a page. The chief accepts Tech's report and reports the brief. On the
 # follow-up the chief hands the button to Tech, whose third worker adds it and records it the same
 # way; Tech and then the chief accept it, the chief reports so the change is on main, and asks for
-# the deploy. Once the deploy's result arrives it tells the builder the address.
+# the deploy. The follow-up is a task the chief raises under the app's epic and takes up itself,
+# since the builder's messages open no task. Once the deploy's result arrives it tells the builder
+# the address.
 
 [harness]
 name = "fake-e2e"
@@ -178,14 +180,18 @@ steps = [
   { usage = { input = 2200, output = 300, cost_micros = 4000 } },
 ]
 
-# The follow-up: the chief hands the button to Tech, whose worker adds it, and the chief deploys
-# once it is on main.
+# The follow-up is new work on the finished app: the chief raises it under the app's epic, takes
+# it up for the builder, and hands the button to Tech, whose worker adds it; the chief deploys once
+# it is on main. The message opens no task, so the chief's warm driver plays this turn: Tech's id
+# is the one it saved when it formed the team, and the epic is in the pack it started from.
 [[turn]]
 when = { start_pack_contains = "ROLE: Chief\n", input_contains = "then deploy it with Homebox" }
 steps = [
   { call = { message = { to = "builder", body = "Adding a Clear completed button, then deploying it with Homebox.", attachments = [] } } },
-  { call = { delegate = { to = { child = "{{pack:Lead Tech}}" }, task = { new = { title = "Add a Clear completed button", ask = "A Clear completed button in index.html that deletes the done todos through the API.", attachments = [] } }, effort = "low" } }, save = "button" },
-  { call = { wait = { on = { report = "{{button.task}}" }, task = "{{input:Current task}}", progress = { note = "The button is with Tech; then the deploy.", done = 20 } } } },
+  { call = { raise_task = { title = "Clear completed, then a deploy", ask = "A Clear completed button that deletes the done todos, deployed with Homebox.", attachments = [], parent = "{{pack:Epic}}" } }, save = "followup" },
+  { call = { start_task = { task = "{{followup.task}}" } } },
+  { call = { delegate = { to = { child = "{{team.Tech}}" }, task = { new = { title = "Add a Clear completed button", ask = "A Clear completed button in index.html that deletes the done todos through the API.", attachments = [], parent = "{{followup.task}}" } }, effort = "low" } }, save = "button" },
+  { call = { wait = { on = { report = "{{button.task}}" }, task = "{{followup.task}}", progress = { note = "The button is with Tech; then the deploy.", done = 20 } } } },
   { usage = { input = 2400, output = 300, cost_micros = 4000 } },
 ]
 

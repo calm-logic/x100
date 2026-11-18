@@ -114,6 +114,8 @@ ids! {
     ActionId => "act";
     /// A file the project holds outside the code.
     FileId => "fil";
+    /// A comment on a task or a file.
+    CommentId => "cmt";
     /// A reflection trial.
     TrialId => "trl";
     /// A single model turn with no tools and no agent, made by the gate's classifier or the lab's

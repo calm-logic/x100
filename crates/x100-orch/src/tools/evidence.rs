@@ -5,10 +5,10 @@
 
 use std::path::{Component, Path};
 
+use x100_core::comment::{Said, Target as CommentTarget};
 use x100_core::evidence::{Evidence, MAX_STEPS, Shown, Step, Target};
 use x100_core::fold::ProjectState;
-use x100_core::id::{AgentId, FileId, TaskId};
-use x100_core::party::Party;
+use x100_core::id::{FileId, TaskId};
 use x100_core::task::{Outcome, TaskState};
 use x100_recorder::Start;
 use x100_store::Git;
@@ -121,7 +121,9 @@ fn slug(title: &str) -> String {
 }
 
 /// What a report on `task` by its assignee says about recordings, or why it is refused. `pages`
-/// are the page files the assignee's work changed against its delegator's.
+/// are the page files the assignee's work changed against its delegator's. The recordings are
+/// those of the task's own thread and of every task under it, so a report carries up the
+/// evidence of the work it is made of, and nothing of work elsewhere.
 pub(super) fn shown(
     at: &At,
     task: TaskId,
@@ -132,17 +134,15 @@ pub(super) fn shown(
     if *outcome != Outcome::Completed {
         return Ok(Shown::Nothing);
     }
-    let opened = at.state.task(task).map(|t| t.opened);
-    let mine = |party: Party| match party {
-        Party::Agent(a) => under(at.state, a, at.id()),
-        Party::Builder => false,
-    };
-    let recorded: Vec<FileId> = at
-        .state
-        .files()
-        .filter(|f| f.file.evidence.is_some() && mine(f.file.added_by))
-        .filter(|f| opened.is_some_and(|o| f.added >= o))
-        .map(|f| f.file.id)
+    let branch = branch(at.state, task);
+    let recorded: Vec<FileId> = branch
+        .iter()
+        .filter_map(|t| at.state.thread(CommentTarget::Task(*t)))
+        .flatten()
+        .filter_map(|e| match e.said {
+            Said::Evidence { file, .. } => Some(file),
+            _ => None,
+        })
         .collect();
     if !recorded.is_empty() {
         return Ok(Shown::Recorded(recorded));
@@ -152,26 +152,21 @@ pub(super) fn shown(
     }
     let why = match no_evidence.map(str::trim).filter(|w| !w.is_empty()) {
         Some(why) => why.to_owned(),
-        // An agent the reporter handed work to said why its part has none, and that holds for
+        // An agent the reporter handed a part to said why its part has none, and that holds for
         // this one too. Its own report already carries the reasons from below it, so only the
-        // reporter's own tasks are read, and a lead between a worker and the chief does not
-        // repeat the worker's reason.
+        // task's own parts are read, and a lead between a worker and the chief does not repeat
+        // the worker's reason.
         None => {
             let said: Vec<String> = at
                 .state
-                .tasks()
-                .filter(|t| t.task.id != task && opened.is_some_and(|o| t.opened >= o))
+                .subtasks(task)
                 .filter_map(|t| match &t.state {
-                    TaskState::InReview(a, r)
-                    | TaskState::Promoting(a, r)
-                    | TaskState::Done(a, r)
-                        if a.delegator == Party::Agent(at.id()) =>
-                    {
-                        match &r.shown {
-                            Shown::Missing { why, .. } => Some(why.clone()),
-                            _ => None,
-                        }
-                    }
+                    TaskState::InReview(_, r)
+                    | TaskState::Promoting(_, r)
+                    | TaskState::Done(_, r) => match &r.shown {
+                        Shown::Missing { why, .. } => Some(why.clone()),
+                        _ => None,
+                    },
                     _ => None,
                 })
                 .collect();
@@ -185,6 +180,17 @@ pub(super) fn shown(
         pages: pages.to_vec(),
         why,
     })
+}
+
+/// `task` and every task under it.
+fn branch(state: &ProjectState, task: TaskId) -> Vec<TaskId> {
+    let mut out = vec![task];
+    let mut i = 0;
+    while let Some(t) = out.get(i).copied() {
+        out.extend(state.subtasks(t).map(|c| c.task.id));
+        i += 1;
+    }
+    out
 }
 
 fn missing(task: TaskId, pages: &[String]) -> Refusal {
@@ -209,21 +215,6 @@ fn list(pages: &[String]) -> String {
         out.push_str(&format!(" and {} more", pages.len() - SHOWN));
     }
     out
-}
-
-/// Whether `agent` is `top` or under it in the team.
-fn under(state: &ProjectState, agent: AgentId, top: AgentId) -> bool {
-    let Some(team) = state.project().map(|p| &p.team) else {
-        return false;
-    };
-    let mut at = Some(agent);
-    while let Some(a) = at {
-        if a == top {
-            return true;
-        }
-        at = team.parent(a);
-    }
-    false
 }
 
 #[cfg(test)]

@@ -90,6 +90,8 @@ pub fn rule(
         | T::Wait { .. }
         | T::CancelJob { .. }
         | T::RaiseTask { .. }
+        | T::StartTask { .. }
+        | T::Comment { .. }
         | T::UpdateTask { .. }
         | T::WriteSpec { .. }
         | T::AddFile { .. }

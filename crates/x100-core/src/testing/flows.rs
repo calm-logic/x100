@@ -183,6 +183,23 @@ impl LogBuilder {
         ask: &str,
         effort: Effort,
     ) -> TaskId {
+        // Delegated work is part of the task the delegator holds, as the daemon places it.
+        let parent = match from {
+            Party::Agent(a) => self.state.current_task(a).map(|t| t.task.id),
+            Party::Builder => None,
+        };
+        self.open_under(from, to, title, ask, effort, parent)
+    }
+
+    fn open_under(
+        &mut self,
+        from: Party,
+        to: AgentId,
+        title: &str,
+        ask: &str,
+        effort: Effort,
+        parent: Option<TaskId>,
+    ) -> TaskId {
         let id = self.id(TaskId::new);
         let task = Task {
             id,
@@ -191,6 +208,8 @@ impl LogBuilder {
             part: Some("Website".into()),
             raised_by: from,
             attachments: vec![],
+            parent,
+            serves: None,
         };
         let opening = TaskOpening::Delegated(Assignment {
             delegator: from,
@@ -336,9 +355,10 @@ impl LogBuilder {
                 title,
                 ask,
                 effort,
+                parent,
             } => {
                 let from = Party::Agent(scheduled_by);
-                Some(self.open_delegated(from, to, &title, &ask, effort))
+                Some(self.open_under(from, to, &title, &ask, effort, parent))
             }
             ProjectJob::Routine(_) => None,
         }
@@ -370,6 +390,7 @@ fn delegate_call(to: Delegatee, title: &str, ask: &str, effort: Effort) -> ToolC
             title: title.into(),
             ask: ask.into(),
             attachments: vec![],
+            parent: None,
         },
         effort,
         priority: Default::default(),

@@ -22,11 +22,11 @@ use std::fmt::Write as _;
 use x100_core::agent::Position;
 use x100_core::driver::StartReason;
 use x100_core::fold::ProjectState;
-use x100_core::id::{AgentId, DriverId};
+use x100_core::id::{AgentId, DriverId, TaskId};
 use x100_core::job::{JobState, ProjectJob};
 use x100_core::message::Route;
 use x100_core::party::Party;
-use x100_core::task::TaskState;
+use x100_core::task::{Phase, TaskState};
 use x100_core::transcript::{Entry, Item};
 use x100_core::wait::WaitOn;
 use x100_store::{Git, ProjectStore};
@@ -49,6 +49,10 @@ const RECENT_TASKS: usize = 5;
 /// How many of the latest chat messages a CEO's pack recalls, and how much of each.
 const CHAT_MESSAGES: usize = 20;
 const CHAT_CHARS: usize = 2_000;
+/// How many of the latest epics a chief's pack lists.
+const EPICS: usize = 10;
+/// How many of its task's latest thread entries an agent's pack carries.
+const THREAD: usize = 10;
 
 /// What a start pack is built for, besides the agent's records.
 pub(crate) struct Pack {
@@ -301,6 +305,7 @@ fn head(
             let _ = writeln!(p, "Delegated by: {}", party(state, a.delegator));
             let _ = writeln!(p, "Effort: {:?}", a.effort);
         }
+        p.push_str(&place(state, t.task.id));
         let _ = writeln!(p, "{}", t.task.ask);
         match &t.progress {
             Some(pr) => {
@@ -311,6 +316,13 @@ fn head(
                 let _ = writeln!(p, "Progress note{done}: {}", pr.note);
             }
             None => p.push_str("No progress note yet.\n"),
+        }
+        if !t.thread.is_empty() {
+            let _ = writeln!(
+                p,
+                "Its thread, latest last:\n{}",
+                items::thread_lines(state, &t.thread, THREAD)
+            );
         }
     }
     let others: Vec<_> = a.open_tasks.iter().rev().skip(1).collect();
@@ -335,6 +347,14 @@ fn head(
         if !chat.is_empty() {
             let _ = write!(p, "\nYOUR CHAT WITH THE BUILDER, LATEST LAST:\n{chat}");
         }
+        let epics = epics(state);
+        if !epics.is_empty() {
+            let _ = write!(
+                p,
+                "\nTHE EPICS AT THE TOP OF THE TASK TREE, LATEST LAST (new work for one of them goes \
+                 under it):\n{epics}"
+            );
+        }
     }
     let business = open_business(state, agent);
     if !business.is_empty() {
@@ -354,6 +374,38 @@ fn head(
         why::reason(state, agent, &for_.why, history)
     );
     p
+}
+
+/// Where a task sits in the tree, as labelled lines: the tasks above it, and the part of a spec
+/// its branch serves. Nothing for a task at the top that names no spec.
+fn place(state: &ProjectState, task: TaskId) -> String {
+    let ancestry = state.ancestry(task);
+    let mut out = String::new();
+    let above: Vec<String> = ancestry
+        .iter()
+        .skip(1)
+        .rev()
+        .filter_map(|t| state.task(*t))
+        .map(|t| format!("{} ({})", t.task.id, t.task.title))
+        .collect();
+    if !above.is_empty() {
+        let _ = writeln!(out, "Part of: {}", above.join(" > "));
+    }
+    let serves = ancestry
+        .iter()
+        .find_map(|t| state.task(*t)?.task.serves.as_ref());
+    if let Some(part) = serves {
+        let gone = state
+            .spec(part.spec)
+            .is_some_and(|latest| !part.found_in(&latest.spec));
+        let note = if gone {
+            " (a section the spec's latest revision no longer has)"
+        } else {
+            ""
+        };
+        let _ = writeln!(out, "Serves: {part}{note}");
+    }
+    out
 }
 
 /// The tasks `agent` reported most recently, each with its report and the last progress note.
@@ -389,6 +441,32 @@ fn recent_tasks(state: &ProjectState, agent: AgentId) -> String {
         if let Some(note) = &t.progress {
             let _ = writeln!(out, "  Last note: {}", note.note);
         }
+    }
+    out
+}
+
+/// The latest tasks at the top of the tree, with how each branch stands and what it serves, so
+/// the chief can tell whether the builder's message belongs to work it already has.
+fn epics(state: &ProjectState) -> String {
+    let roots = state.roots();
+    let skip = roots.len().saturating_sub(EPICS);
+    let mut out = String::new();
+    for t in &roots[skip..] {
+        let phase = match state.rollup(t.task.id).map(|r| r.phase) {
+            Some(Phase::Active) => "in progress",
+            Some(Phase::Planned) => "planned",
+            _ => "done",
+        };
+        let serves = t
+            .task
+            .serves
+            .as_ref()
+            .map_or(String::new(), |p| format!(", serves the {p}"));
+        let _ = writeln!(
+            out,
+            "Epic: {} ({}), {phase}{serves}",
+            t.task.id, t.task.title
+        );
     }
     out
 }
@@ -609,3 +687,6 @@ fn entry_line(entry: &Entry) -> Option<String> {
         Item::StartPack { .. } | Item::ToolOutput { .. } | Item::Usage { .. } => return None,
     })
 }
+
+#[cfg(test)]
+mod tests;

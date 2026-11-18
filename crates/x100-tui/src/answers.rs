@@ -134,12 +134,16 @@ impl App {
                 }),
                 None => self.fail("Give two efforts, lowest first: low, medium, high or max"),
             },
-            Then::RaiseTitle if !text.is_empty() => {
-                self.ask("What is asked", Then::RaiseAsk { title: text })
-            }
-            Then::RaiseTitle => {}
-            Then::RaiseAsk { title } => self.spawn(async move {
-                client.raise_task(project, title, text, None).await?;
+            Then::RaiseTitle(parent) if !text.is_empty() => self.ask(
+                "What is asked",
+                Then::RaiseAsk {
+                    title: text,
+                    parent,
+                },
+            ),
+            Then::RaiseTitle(_) => {}
+            Then::RaiseAsk { title, parent } => self.spawn(async move {
+                client.raise_task(project, title, text, parent).await?;
                 Ok("Raised the task".into())
             }),
             Then::RemoveFile(file) if yes => self.spawn(async move {

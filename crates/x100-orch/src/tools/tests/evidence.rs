@@ -136,7 +136,7 @@ fn work_that_changed_no_pages_needs_no_recording() {
 }
 
 #[test]
-fn a_recording_by_the_reporter_or_an_agent_under_it_is_the_reports_evidence() {
+fn a_recording_in_the_reported_branch_is_the_reports_evidence() {
     let mut s = scene();
     s.pages = vec!["web/index.html".into()];
     let file = {
@@ -146,20 +146,55 @@ fn a_recording_by_the_reporter_or_an_agent_under_it_is_the_reports_evidence() {
     let after = s.folds(s.f.backend, &report(s.f.api, None));
     assert_eq!(reported(&after, s.f.api), Shown::Recorded(vec![file]));
 
-    // Tech is above Backend, so Backend's recording is evidence for Tech's own task too.
+    // Backend's task is under Tech's story, so its recording is evidence for Tech's report too.
     let after = s.folds(s.f.tech, &report(s.f.site, None));
     assert_eq!(reported(&after, s.f.site), Shown::Recorded(vec![file]));
 
-    // A recording by an agent beside the reporter, not under it, is not its evidence.
+    // A recording of work elsewhere in the tree is not this report's evidence.
     let mut s = scene();
     s.pages = vec!["web/index.html".into()];
     {
-        let (a, t) = (s.f.product, s.f.api);
+        let (a, t) = (s.f.research, s.f.competitors);
         evidence_by(&mut s, a, t, 901)
     };
     assert!(
         s.refused(s.f.backend, &report(s.f.api, None))
             .contains("record_evidence")
+    );
+}
+
+#[test]
+fn a_removed_recording_is_no_reports_evidence() {
+    let mut s = scene();
+    s.pages = vec!["web/index.html".into()];
+    let (kept, gone) = {
+        let (a, t) = (s.f.backend, s.f.api);
+        (
+            evidence_by(&mut s, a, t, 903),
+            evidence_by(&mut s, a, t, 904),
+        )
+    };
+    push(
+        &mut s,
+        vec![(Actor::Builder, ProjectEvent::FileRemoved { file: gone })],
+    );
+    let after = s.folds(s.f.backend, &report(s.f.api, None));
+    assert_eq!(reported(&after, s.f.api), Shown::Recorded(vec![kept]));
+    let after = s.folds(s.f.tech, &report(s.f.site, None));
+    assert_eq!(
+        reported(&after, s.f.site),
+        Shown::Recorded(vec![kept]),
+        "nor of the report above it"
+    );
+
+    push(
+        &mut s,
+        vec![(Actor::Builder, ProjectEvent::FileRemoved { file: kept })],
+    );
+    assert!(
+        s.refused(s.f.backend, &report(s.f.api, None))
+            .contains("record_evidence"),
+        "with every recording removed, the work has none"
     );
 }
 

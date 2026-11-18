@@ -43,6 +43,7 @@ fn every_tool(f: &x100_core::testing::Fernleaf) -> Vec<(ToolCall, &'static str)>
         title: "t".into(),
         ask: "a".into(),
         attachments: vec![],
+        parent: None,
     };
     vec![
         (
@@ -112,6 +113,17 @@ fn every_tool(f: &x100_core::testing::Fernleaf) -> Vec<(ToolCall, &'static str)>
                 ask: "a".into(),
                 part: None,
                 attachments: vec![],
+                parent: Some(t),
+                serves: None,
+            },
+            "tool.routine",
+        ),
+        (ToolCall::StartTask { task: t }, "tool.routine"),
+        (
+            ToolCall::Comment {
+                on: x100_core::comment::Target::Task(t),
+                body: "Done.".into(),
+                in_reply_to: None,
             },
             "tool.routine",
         ),
@@ -323,6 +335,8 @@ fn variant_index(call: &ToolCall) -> usize {
         ToolCall::SearchNotes { .. } => 27,
         ToolCall::SearchLog { .. } => 28,
         ToolCall::RecordEvidence { .. } => 32,
+        ToolCall::StartTask { .. } => 33,
+        ToolCall::Comment { .. } => 34,
     }
 }
 
@@ -334,7 +348,7 @@ fn every_tool_variant_has_a_rule() {
     seen.sort_unstable();
     assert_eq!(
         seen,
-        (0..33).collect::<Vec<_>>(),
+        (0..35).collect::<Vec<_>>(),
         "a case per variant and kind of proposal"
     );
     for (call, expected) in calls {
@@ -484,6 +498,7 @@ fn delegating_at_max_effort_is_spend() {
                     title: "t".into(),
                     ask: "a".into(),
                     attachments: vec![],
+                    parent: None,
                 },
                 effort,
                 priority: Default::default(),
@@ -504,6 +519,7 @@ fn delegating_at_max_effort_is_spend() {
                 title: "t".into(),
                 ask: "a".into(),
                 attachments: vec![],
+                parent: None,
             },
             effort: Effort::Low,
             priority: Default::default(),

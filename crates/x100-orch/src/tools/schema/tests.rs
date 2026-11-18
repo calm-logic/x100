@@ -6,18 +6,19 @@
 use std::time::Duration;
 
 use serde_json::{Value, json};
+use x100_core::comment::Target as CommentTarget;
 use x100_core::effort::{Effort, EffortRange};
 use x100_core::event::Seq;
 use x100_core::evidence::{Step, Target};
 use x100_core::file::ContentHash;
 use x100_core::git::CommitId;
-use x100_core::id::{ActionId, AgentId, FileId, JobId, MessageId, TaskId};
+use x100_core::id::{ActionId, AgentId, CommentId, FileId, JobId, MessageId, TaskId};
 use x100_core::job::{Interval, Schedule};
 use x100_core::memory::{NoteName, SkillName, SkillRef, SkillScope};
 use x100_core::money::{Money, Percent};
 use x100_core::party::Party;
 use x100_core::process::ProcessName;
-use x100_core::spec::{SpecKind, SpecStatus};
+use x100_core::spec::{SpecKind, SpecPart, SpecStatus};
 use x100_core::task::{Progress, Verdict};
 use x100_core::team::{LeadSpec, TeamChange};
 use x100_core::time::Timestamp;
@@ -69,6 +70,7 @@ fn samples(tool: Tool) -> Vec<ToolCall> {
                     title: "Build it".into(),
                     ask: "All of it.".into(),
                     attachments: vec![FileId::from_u128(3)],
+                    parent: Some(task),
                 },
                 effort: Effort::Medium,
                 priority: Default::default(),
@@ -214,12 +216,43 @@ fn samples(tool: Tool) -> Vec<ToolCall> {
                 ask: "Add it.".into(),
                 part: Some("Site".into()),
                 attachments: vec![],
+                parent: Some(task),
+                serves: None,
             },
             ToolCall::RaiseTask {
                 title: "Dark mode".into(),
                 ask: "Add it.".into(),
                 part: None,
                 attachments: vec![FileId::from_u128(3)],
+                parent: None,
+                serves: Some(SpecPart {
+                    spec: SpecKind::Prd,
+                    section: Some("Themes".into()),
+                }),
+            },
+            ToolCall::RaiseTask {
+                title: "Dark mode".into(),
+                ask: "Add it.".into(),
+                part: None,
+                attachments: vec![],
+                parent: None,
+                serves: Some(SpecPart {
+                    spec: SpecKind::Add,
+                    section: None,
+                }),
+            },
+        ],
+        Tool::StartTask => vec![ToolCall::StartTask { task }],
+        Tool::Comment => vec![
+            ToolCall::Comment {
+                on: CommentTarget::Task(task),
+                body: "Why two steps?".into(),
+                in_reply_to: None,
+            },
+            ToolCall::Comment {
+                on: CommentTarget::File(FileId::from_u128(3)),
+                body: "One now.".into(),
+                in_reply_to: Some(CommentId::from_u128(1)),
             },
         ],
         Tool::UpdateTask => vec![
@@ -528,4 +561,49 @@ fn an_id_of_the_wrong_kind_is_refused() {
     let task = json!({ "job": TaskId::from_u128(5) });
     assert!(!valid.is_valid(&task));
     assert!(Tool::CancelJob.parse(task).is_err());
+}
+
+/// Every string in a schema that a model reads: descriptions, and nothing else that holds prose.
+fn descriptions(schema: &Value, out: &mut Vec<String>) {
+    match schema {
+        Value::Object(map) => {
+            for (key, value) in map {
+                match value {
+                    Value::String(s) if key == "description" => out.push(s.clone()),
+                    other => descriptions(other, out),
+                }
+            }
+        }
+        Value::Array(items) => items.iter().for_each(|v| descriptions(v, out)),
+        _ => {}
+    }
+}
+
+/// A string continued across source lines with a missing `\` keeps the next line's indent, and a
+/// stray line break reads as broken text: both reach the model as they are.
+#[test]
+fn no_text_a_model_reads_about_its_tools_has_a_run_of_spaces_or_a_line_break() {
+    let mut texts: Vec<(String, String)> = vec![
+        ("SET_UP".into(), crate::tools::catalogue::SET_UP.into()),
+        (
+            "END_THE_TURN".into(),
+            crate::tools::catalogue::END_THE_TURN.into(),
+        ),
+        ("ON_MAIN".into(), crate::tools::catalogue::ON_MAIN.into()),
+    ];
+    for tool in Tool::ALL {
+        texts.push((tool.name().into(), tool.description().into()));
+        let mut found = Vec::new();
+        descriptions(&schema(tool), &mut found);
+        texts.extend(
+            found
+                .into_iter()
+                .map(|d| (format!("{}'s schema", tool.name()), d)),
+        );
+    }
+    let bad: Vec<_> = texts
+        .iter()
+        .filter(|(_, t)| t.contains("  ") || t.contains('\n') || t.trim() != t)
+        .collect();
+    assert!(bad.is_empty(), "{bad:#?}");
 }

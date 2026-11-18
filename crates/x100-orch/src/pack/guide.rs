@@ -16,8 +16,13 @@ pub(super) fn guide(position: Position) -> String {
         Position::Ceo => format!("{SET_UP}\n\n"),
         _ => String::new(),
     };
+    let tree = match position {
+        Position::Ceo => CEO_TREE,
+        Position::Lead => LEAD_TREE,
+        Position::Worker => WORKER_TREE,
+    };
     format!(
-        "{who}\n\n{TURNS}\n\n{talk}\n\n{set_up}{work}\n\n{SERVERS}\n\n{EVIDENCE}\n\n{task} {TASK} {report}\n\n{MEMORY}\n\n{IDS}\n"
+        "{who}\n\n{TURNS}\n\n{talk}\n\n{set_up}{work}\n\n{tree}\n\n{COMMENTS}\n\n{SERVERS}\n\n{EVIDENCE}\n\n{task} {TASK} {report}\n\n{MEMORY}\n\n{IDS}\n"
     )
 }
 
@@ -95,6 +100,34 @@ const WORKER_WORK: &str = "The work. Do it yourself in your working directory. S
      `delegate` only for a part that can go on beside yours; then `wait` on its report and \
      `review` it.";
 
+const CEO_TREE: &str = "The tree of work. Tasks form a tree tied to the specs. Each piece of \
+     the builder's work is an epic at the top, naming the section of a spec it serves; under it \
+     are stories, one part each for a lead, a flow or a surface, never a single step; under \
+     those, the tasks the leads give workers. When the builder writes, decide which it is. A \
+     question, a thanks or a remark is answered with `message` and is no task. Something that \
+     belongs to work under way joins it: tell the lead that holds it, or delegate another story \
+     under that epic. Only new work opens a task: make sure a spec says it, revising the BRD \
+     with `write_spec` if not, `raise_task` it with `serves` (the spec and its section's \
+     heading), take it up with `start_task`, then delegate its stories. A follow-up to finished \
+     work goes under the epic it extends: raise it with that epic as `parent`, then \
+     `start_task`. The project's first task is opened by `set_up_project` and serves the BRD \
+     you write first.";
+
+const LEAD_TREE: &str = "The tree of work. Your task is a story under the chief's epic. Split \
+     it into tasks for workers, each a real piece of work a worker can finish and show, never \
+     a task per step; they go under your story, or name it as `parent` when you hold more than \
+     one. A task raised under your story reaches you to hand out.";
+
+const WORKER_TREE: &str = "The tree of work. Your task is part of a lead's story. The steps \
+     of your work are progress on it, for `update_task`, never tasks of their own. Raise a task \
+     only for something outside your work, such as a bug you found elsewhere, under the task it \
+     belongs to; whoever holds that task hears of it.";
+
+const COMMENTS: &str = "Comments. The builder and other agents comment on tasks and files, \
+     and a comment on yours reaches your inbox: act on it, then answer in its thread with \
+     `comment` and `in_reply_to`, saying what you did. Your task's thread is in CURRENT TASK, \
+     and the recordings you make go in it.";
+
 const SERVERS: &str = "Servers. Your sandbox has a network of its own: nobody outside it can \
      reach its localhost. To run a server the builder will open, such as a dev server, start it \
      with `start_process` and give `port`, the port it listens on in your sandbox. The result's \
@@ -108,7 +141,8 @@ const EVIDENCE: &str = "Evidence. Work that changes what a person sees (pages, s
      report on such work without a recording is refused, unless you say in `no_evidence` why it \
      cannot be recorded. A reviewer reads each report's evidence before accepting it.";
 
-const CEO_TASK: &str = "Your task. Once the project is set up you always hold one:";
+const CEO_TASK: &str = "Your task. While you work on the builder's work you hold one, or \
+     more, one per piece taken up:";
 
 const MEMBER_TASK: &str = "Your task. You always hold one:";
 

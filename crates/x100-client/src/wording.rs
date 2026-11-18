@@ -5,6 +5,7 @@ use std::collections::HashMap;
 
 use x100_core::action::Decision;
 use x100_core::agent::{AgentEvent, Position};
+use x100_core::comment::Target;
 use x100_core::credential::{UseOutcome, Via};
 use x100_core::driver::{Incompatible, Purpose, StartReason};
 use x100_core::event::{Envelope, ProjectEvent};
@@ -237,14 +238,33 @@ fn text(event: &ProjectEvent, n: &Names) -> String {
             BudgetReached::Lead(lead) => format!("{} reached its budget", n.agent(*lead)),
             BudgetReached::Lab => "The lab reached its cap".into(),
         },
-        P::TaskOpened { task, opening } => match opening {
-            Opening::Raised => format!("Raised the task {}", quote(&task.title)),
-            Opening::Delegated(a) => format!(
-                "Gave {} the task {}",
-                n.agent(a.assignee),
-                quote(&task.title)
-            ),
-        },
+        P::TaskOpened { task, opening } => {
+            let place = match (task.parent, &task.serves) {
+                (Some(p), _) => format!(" under {}", n.task(p)),
+                (None, Some(part)) => format!(", for the {part}"),
+                (None, None) => String::new(),
+            };
+            match opening {
+                Opening::Raised => format!("Raised the task {}{place}", quote(&task.title)),
+                Opening::Delegated(a) => format!(
+                    "Gave {} the task {}{place}",
+                    n.agent(a.assignee),
+                    quote(&task.title)
+                ),
+            }
+        }
+        P::Commented(c) => {
+            let on = match c.on {
+                Target::Task(t) => n.task(t),
+                Target::File(f) => n.file(f),
+            };
+            let verb = if c.in_reply_to.is_some() {
+                "Answered a comment on"
+            } else {
+                "Commented on"
+            };
+            format!("{verb} {on}: {}", snippet(&c.body))
+        }
         P::Task { task, event } => task_event(n, *task, event),
         P::MessageSent(m) => match m.route {
             x100_core::message::Route::BuilderToCeo => {
@@ -504,6 +524,12 @@ pub fn inbox(n: &Names, item: &InboxItem) -> String {
         }
         InboxItem::Nudge { task, .. } => format!("a nudge on {}", n.task(*task)),
         InboxItem::Scored { round } => format!("the score of round {round}"),
+        InboxItem::Unanswered { .. } => "a reminder of the builder's unanswered message".into(),
+        InboxItem::Raised { task } => format!("the raised task {}", n.task(*task)),
+        InboxItem::Comment { on, .. } => match on {
+            Target::Task(t) => format!("a comment on {}", n.task(*t)),
+            Target::File(f) => format!("a comment on {}", n.file(*f)),
+        },
     }
 }
 

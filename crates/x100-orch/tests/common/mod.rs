@@ -391,15 +391,41 @@ impl World {
             .expect("the message is sent")
     }
 
-    /// A message to a project that is set up, and the task it opens for the CEO.
+    /// A message to a project that is set up, which the chief takes up as new work: the builder's
+    /// task, as `start_task` would make it, then the message, which wakes the chief with that task
+    /// current. A message alone opens no task; this stands in for the chief's decision, for tests
+    /// about what comes after it.
     pub async fn send(&self, body: &str) -> TaskId {
+        let task = TaskId::new(x100_core::id::Ulid::from_parts(
+            self.clock.now().as_millis(),
+            id_bits(body),
+        ));
+        let opened = ProjectEvent::TaskOpened {
+            task: x100_core::task::Task {
+                id: task,
+                title: body.lines().next().unwrap_or(body).to_owned(),
+                ask: body.to_owned(),
+                part: None,
+                raised_by: x100_core::party::Party::Agent(self.ceo),
+                attachments: vec![],
+                parent: None,
+                serves: Some(x100_core::spec::SpecPart {
+                    spec: x100_core::spec::SpecKind::Brd,
+                    section: None,
+                }),
+            },
+            opening: x100_core::task::Opening::Delegated(x100_core::task::Assignment {
+                delegator: x100_core::party::Party::Builder,
+                assignee: self.ceo,
+                effort: x100_core::effort::Effort::High,
+            }),
+        };
+        self.store
+            .log
+            .append(Actor::Agent(self.ceo), opened)
+            .expect("the task opens");
         self.say(body).await;
-        self.state()
-            .tasks()
-            .filter(|t| t.task.raised_by == x100_core::party::Party::Builder)
-            .map(|t| t.task.id)
-            .last()
-            .expect("the message opened a task")
+        task
     }
 
     /// Waits until nothing more happens without the builder or the clock: no turn running or
@@ -649,4 +675,12 @@ impl Harness for Recording {
         }
         self.inner.start(spec).await
     }
+}
+
+/// A number from a message's words, for a task id that differs between messages sent in the same
+/// millisecond and is the same on every run.
+fn id_bits(body: &str) -> u128 {
+    body.bytes().fold(0xcbf2_9ce4_8422_2325_u128, |h, b| {
+        (h ^ u128::from(b)).wrapping_mul(0x1_0000_01b3)
+    }) & ((1 << 80) - 1)
 }

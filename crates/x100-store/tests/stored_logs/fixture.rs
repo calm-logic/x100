@@ -272,6 +272,18 @@ pub fn facts(data: &Path) -> Result<Value, String> {
     Ok(Value::Object(out))
 }
 
+/// Each project's folded state, as the daemon opens it from `data`.
+pub fn states(data: &Path) -> Vec<ProjectState> {
+    let daemon = open_daemon_log(data, clock()).expect("the daemon log opens");
+    let ids: Vec<_> = daemon.state().projects().map(|(id, _)| id).collect();
+    ids.into_iter()
+        .map(|id| {
+            let store = ProjectStore::open(&project_dir(data, id), clock()).expect("the store");
+            store.log.state()
+        })
+        .collect()
+}
+
 fn name<T: Serialize>(v: &T) -> Value {
     // An enum's variant name, whatever it carries: the facts compare what a record is, and its
     // payload is compared field by field where it matters.
@@ -372,6 +384,9 @@ fn project_facts(s: &ProjectState) -> Map<String, Value> {
                 "summary": report.map(|r| r.summary.clone()),
                 "progress": t.progress.is_some(),
                 "merged": t.merged.is_some(),
+                "parent": t.task.parent.map(|p| p.to_string()),
+                "serves": t.task.serves.as_ref().map(|p| p.to_string()),
+                "thread": t.thread.len(),
             }))
         })),
         "messages": keyed(s.messages().map(|m| (m.message.id.to_string(), json!({

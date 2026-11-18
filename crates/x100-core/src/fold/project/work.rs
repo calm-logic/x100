@@ -4,14 +4,15 @@
 use super::{Ch, ProjectPart, ProjectState, Stamp};
 use crate::action::{self, Action, ActionEvent, RoutineEgress};
 use crate::capacity::Priority;
+use crate::comment::{Said, ThreadEntry};
 use crate::file::FileRef;
 use crate::fold::records::{
-    ActionRecord, ChatEntry, ChatItem, FileRecord, JobRecord, LoadedSkill, MessageRecord,
+    ActionRecord, Answer, ChatEntry, ChatItem, FileRecord, JobRecord, LoadedSkill, MessageRecord,
     SkillRecord, SpecRecord, TaskRecord, TrialRecord,
 };
 use crate::fold::{Corrupt, Fail, Record, on, unknown};
 use crate::git::CommitId;
-use crate::id::{ActionId, AgentId, FileId, JobId, TaskId, TrialId};
+use crate::id::{ActionId, AgentId, FileId, JobId, MessageId, TaskId, TrialId};
 use crate::job::{self, Job, JobEvent, ProjectJob};
 use crate::memory::{NoteName, SkillRef, SkillScope, SkillVersion};
 use crate::message::Route;
@@ -107,8 +108,12 @@ impl ProjectState {
             FileRecord {
                 file: f.clone(),
                 added: s.at,
+                thread: Vec::new(),
             },
         );
+        if let Some(e) = &f.evidence {
+            self.evidence_recorded(s, e.task, f, ch);
+        }
         file_changed(f.id, f.attached_to.is_some(), ch);
         Ok(())
     }
@@ -118,6 +123,9 @@ impl ProjectState {
             .files
             .remove(file)
             .ok_or(unknown(Record::File(*file)))?;
+        if let Some(e) = &removed.file.evidence {
+            self.evidence_removed(e.task, *file, ch);
+        }
         file_changed(*file, removed.file.attached_to.is_some(), ch);
         Ok(())
     }
@@ -264,6 +272,19 @@ impl ProjectState {
         if self.tasks.contains_key(&task.id) {
             return Err((Some(record), Corrupt::Duplicate));
         }
+        // Only work the chief opens answers the builder: a round's task the daemon opens for the
+        // builder's objective says nothing to a message.
+        if Some(task.raised_by) == self.project.as_ref().map(|p| Party::Agent(p.ceo)) {
+            self.builder_answered(ch);
+        }
+        if let Some(parent) = task.parent {
+            let whole = self
+                .tasks
+                .get_mut(&parent)
+                .ok_or(unknown(Record::Task(parent)))?;
+            whole.children.push(task.id);
+            ch.record(Record::Task(parent));
+        }
         let state = TaskState::initial(opening);
         if let Some(a) = state.assignment() {
             self.gate.assigned(a.assignee);
@@ -285,6 +306,8 @@ impl ProjectState {
                 sent_back: None,
                 conflict: None,
                 merged: None,
+                children: Vec::new(),
+                thread: Vec::new(),
             },
         );
         ch.part(ProjectPart::Tasks).record(record);
@@ -316,6 +339,12 @@ impl ProjectState {
             }
             ch.part(ProjectPart::Team).record(Record::Agent(assignee));
         }
+        let to_builder = next
+            .assignment()
+            .is_some_and(|a| a.delegator == Party::Builder);
+        if to_builder && matches!(event, TaskEvent::Delegated(_) | TaskEvent::Reported(_)) {
+            self.builder_answered(ch);
+        }
         let rec = self.tasks.get_mut(&id).ok_or(unknown(record))?;
         match event {
             TaskEvent::ProgressNoted(p) => rec.progress = Some(p.clone()),
@@ -323,6 +352,16 @@ impl ProjectState {
             TaskEvent::Reported(report) => {
                 rec.sent_back = None;
                 rec.conflict = None;
+                if let Some(a) = next.assignment() {
+                    rec.thread.push(ThreadEntry {
+                        seq: s.seq,
+                        at: s.at,
+                        said: Said::Report {
+                            by: a.assignee,
+                            report: report.clone(),
+                        },
+                    });
+                }
                 if next
                     .assignment()
                     .is_some_and(|a| a.delegator == Party::Builder)
@@ -381,8 +420,12 @@ impl ProjectState {
                 at: s.at,
                 awaited: false,
                 reply: None,
+                answer: Answer::Unread,
             },
         );
+        if m.route == Route::CeoToBuilder {
+            self.builder_answered(ch);
+        }
         if !matches!(m.route, Route::Between { .. }) {
             self.chat.push(ChatEntry {
                 seq: s.seq,
@@ -441,6 +484,30 @@ impl ProjectState {
             self.action_event(s.at, r.action, &step, ch)?;
         }
         Ok(())
+    }
+
+    /// The chief answered the builder, or opened or took up work: every message of the builder's
+    /// it had read by then is handled.
+    fn builder_answered(&mut self, ch: &mut Ch) {
+        for (id, m) in &mut self.messages {
+            if m.answer == Answer::Read {
+                m.answer = Answer::Handled;
+                ch.record(Record::Message(*id));
+            }
+        }
+    }
+
+    /// A turn of the chief's was given these items: the builder's messages among them are read.
+    pub(super) fn builder_read(&mut self, messages: &[MessageId], ch: &mut Ch) {
+        for id in messages {
+            if let Some(m) = self.messages.get_mut(id)
+                && m.message.route == Route::BuilderToCeo
+                && m.answer == Answer::Unread
+            {
+                m.answer = Answer::Read;
+                ch.record(Record::Message(*id));
+            }
+        }
     }
 
     pub(super) fn committed_trial(&self, trial: TrialId) -> Result<(), Fail> {

@@ -89,6 +89,7 @@ impl LogBuilder {
                     title,
                     ask,
                     effort,
+                    parent: self.state().current_task(by).map(|t| t.task.id),
                 },
             },
         };

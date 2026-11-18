@@ -70,3 +70,47 @@ fn every_stored_log_from_an_earlier_build_folds_to_what_its_build_folded() {
         failed.join("\n")
     );
 }
+
+/// The builds that wrote fixtures before tasks became a tree on 2026-11-17, whose tasks were a
+/// flat list.
+const FLAT: [&str; 6] = [
+    "4cc6ad7", "6288e5d", "6d0837c", "6fe050a", "9edcaf5", "f00d2b4",
+];
+
+#[test]
+fn tasks_stored_before_the_tree_show_as_they_were_at_its_top() {
+    let mut flat_tasks = 0;
+    for f in fixtures() {
+        let build = f.parent().unwrap().file_name().unwrap().to_str().unwrap();
+        let data = tempfile::tempdir().unwrap();
+        fixture::restore(&f, data.path());
+        for s in fixture::states(data.path()) {
+            // Every task is shown: the tree from its roots reaches all of them.
+            let mut shown = 0;
+            let mut stack: Vec<_> = s.roots().iter().map(|t| t.task.id).collect();
+            while let Some(t) = stack.pop() {
+                shown += 1;
+                assert!(s.rollup(t).is_some());
+                stack.extend(s.subtasks(t).map(|c| c.task.id));
+            }
+            assert_eq!(
+                shown,
+                s.tasks().count(),
+                "{}: a task is not in the tree",
+                f.display()
+            );
+            if FLAT.contains(&build) {
+                for t in s.tasks() {
+                    assert!(
+                        t.task.parent.is_none() && t.task.serves.is_none(),
+                        "{}: {} was stored flat",
+                        f.display(),
+                        t.task.title
+                    );
+                    flat_tasks += 1;
+                }
+            }
+        }
+    }
+    assert!(flat_tasks > 0, "the flat fixtures hold tasks");
+}

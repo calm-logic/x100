@@ -101,7 +101,7 @@ steps = [
 when = { start_pack_contains = "ROLE: Frontend\n", input_contains = "Build the landing page" }
 steps = [
   { write = "site/index.html", content = "<h1>Fernleaf</h1>\n" },
-  { call = { raise_task = { title = "Check the mobile layout", ask = "The grid breaks under 400px.", attachments = [] } }, save = "idea" },
+  { call = { raise_task = { title = "Check the mobile layout", ask = "The grid breaks under 400px.", attachments = [], parent = "{{input:Under}}" } }, save = "idea" },
   { call = { report = { task = "{{input:Task}}", outcome = "completed", summary = "Landing page built.\nRaised: {{idea.task}}", no_evidence = "The scenario has no browser." } } },
   { usage = { input = 2000, output = 600, cost_micros = 20000 } },
 ]

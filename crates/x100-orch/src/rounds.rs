@@ -164,7 +164,9 @@ fn open(
         && builder_task_open(s, ceo).is_none()
     {
         let title = format!("Round {number} of the objective");
-        let (task, (_, opened)) = builder_task(s, clock, ceo, title, &ask(objective), Vec::new());
+        // A round's task serves the builder's objective, which is no section of a spec.
+        let (task, (_, opened)) =
+            builder_task(s, clock, ceo, title, &ask(objective), Vec::new(), None);
         events.push((by, opened));
         events.push(deliver(clock, ceo, InboxItem::Task { task }));
     }

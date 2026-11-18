@@ -3,13 +3,14 @@
 //! Every id an agent needs to act on an item is on a labelled line, `Task: tsk_...`, ahead of any
 //! text someone else wrote, so a model reads it as prose and a script can look it up.
 
+use x100_core::comment::{Said, Target, ThreadEntry};
 use x100_core::evidence::{Shown, Step};
 use x100_core::fold::ProjectState;
-use x100_core::id::{AgentId, FileId, InboxItemId};
+use x100_core::id::{AgentId, CommentId, FileId, InboxItemId};
 use x100_core::inbox::InboxItem;
 use x100_core::message::Route;
 use x100_core::party::Party;
-use x100_core::task::{Outcome, TaskFailure};
+use x100_core::task::{Outcome, TaskFailure, TaskState};
 use x100_core::wait::WaitEnd;
 
 use crate::tools::who;
@@ -46,6 +47,11 @@ pub fn describe(state: &ProjectState, item: &InboxItem) -> String {
         InboxItem::Task { task } => match state.task(*task) {
             Some(t) => {
                 let mut text = format!("A task for you: {}\nTask: {task}", t.task.title);
+                // The id alone: the title of the task above is in the start pack's CURRENT TASK,
+                // and here it would read as if that task had arrived too.
+                if let Some(p) = t.task.parent {
+                    text.push_str(&format!("\nUnder: {p}"));
+                }
                 if let Some(a) = t.state.assignment() {
                     text.push_str(&format!(
                         "\nDelegated by: {}\nEffort: {:?}",
@@ -133,6 +139,28 @@ pub fn describe(state: &ProjectState, item: &InboxItem) -> String {
             }
             None => format!("A report on a task that is not in the log.\nReport on: {task}"),
         },
+        InboxItem::Raised { task } => match state.task(*task) {
+            Some(t) => {
+                let by = party(state, t.task.raised_by);
+                let mut text = format!(
+                    "A task was raised for you to hand out: {}\nTask: {task}",
+                    t.task.title
+                );
+                if let Some(p) = t.task.parent {
+                    text.push_str(&format!("\nUnder: {p}"));
+                }
+                text.push_str(&format!(
+                    "\nRaised by: {by}\n{}{}\nIt is planned work under yours. Hand it out with \
+                     `delegate` when its turn comes, or leave it planned. The chief takes up one \
+                     under finished work with `start_task`.",
+                    t.task.ask,
+                    attachments(state, &t.task.attachments)
+                ));
+                text
+            }
+            None => format!("A raised task that is not in the log.\nTask: {task}"),
+        },
+        InboxItem::Comment { on, comment } => comment_text(state, *on, *comment),
         InboxItem::Decision {
             action,
             decision,
@@ -170,12 +198,116 @@ pub fn describe(state: &ProjectState, item: &InboxItem) -> String {
             who(state, Party::Agent(*lead))
         ),
         InboxItem::Scored { round } => crate::rounds::words(state, *round),
+        InboxItem::Unanswered { messages, turns } => {
+            let said: Vec<String> = messages
+                .iter()
+                .filter_map(|m| state.message(*m))
+                .map(|m| {
+                    format!(
+                        "- {} ({})",
+                        m.message.body.replace('\n', "\n  "),
+                        m.message.id
+                    )
+                })
+                .collect();
+            format!(
+                "The builder's message has had no answer: your last {turns} turn(s) ended with it \
+                 neither answered nor taken up as work, and the builder is still waiting.\n{}\n\
+                 Answer it now. A question or a small request is answered in a line with \
+                 `message` to the builder. New work is opened: `raise_task` at the top of the \
+                 tree with `serves`, take it up with `start_task`, then delegate its parts to \
+                 your leads, and tell the builder.",
+                said.join("\n")
+            )
+        }
         InboxItem::Nudge { task, turns } => format!(
             "Your last {turns} turn(s) ended with your task neither reported nor waited on. If \
              its work is done, `report` it now. If it needs something first, `wait` for that. \
              Otherwise carry on, and end this turn with one of the two.\nTask: {task}"
         ),
     }
+}
+
+/// A comment that reached the owner of what it is on, with the thread before it, so the owner
+/// can act on it and answer.
+fn comment_text(state: &ProjectState, on: Target, id: CommentId) -> String {
+    // Only a file goes away: the builder may remove one before its owner reads the comment.
+    let Some(thread) = state.thread(on) else {
+        return format!(
+            "A comment on {on}, which has since been removed. There is nothing left to act on or \
+             answer.\nComment: {id}"
+        );
+    };
+    let Some(at) = thread
+        .iter()
+        .position(|e| e.comment().is_some_and(|c| c.id == id))
+    else {
+        return format!("A comment that is not in the log.\nComment: {id}");
+    };
+    let Some(c) = thread[at].comment() else {
+        return format!("A comment that is not in the log.\nComment: {id}");
+    };
+    let what = match on {
+        Target::Task(t) => state.task(t).map_or(format!("task {t}"), |r| {
+            format!("the task \"{}\"", r.task.title)
+        }),
+        Target::File(f) => state
+            .file(f)
+            .map_or(format!("file {f}"), |r| format!("the file {}", r.file.name)),
+    };
+    let mut text = format!(
+        "A comment from {} on {what}.\nComment: {id}\nOn: {on}\nFrom: {}",
+        who(state, c.by),
+        party(state, c.by)
+    );
+    if let Some(r) = c.in_reply_to {
+        text.push_str(&format!("\nIn reply to: {r}"));
+    }
+    text.push_str(&format!("\n{}", c.body));
+    let earlier = thread_lines(state, &thread[..at], THREAD_BEFORE);
+    if !earlier.is_empty() {
+        text.push_str(&format!("\nEarlier in its thread:\n{earlier}"));
+    }
+    let finished = matches!(on, Target::Task(t)
+        if state.task(t).is_some_and(|r| matches!(r.state, TaskState::Done(..))));
+    let chief = state.project().map(|p| p.ceo);
+    text.push_str(if finished && state.comment_route(on) == chief {
+        "\nThat work is finished. Answer in its thread with `comment` and `in_reply_to`. If the \
+         comment asks for a change, the change is new work: raise it with `raise_task` under that \
+         task, take it up with `start_task` and hand it to a lead, and say so in your answer."
+    } else if finished {
+        "\nThat work is finished. Answer in its thread with `comment` and `in_reply_to`. If the \
+         comment asks for a change, the change is new work: raise it with `raise_task` under that \
+         task, which reaches the chief to take up, and say so in your answer."
+    } else {
+        "\nAct on it in your work, then answer in its thread with `comment` and `in_reply_to`, \
+         saying what you did. Hand a change on to whoever does the work, as you hand out any."
+    });
+    text
+}
+
+/// How many entries before a comment its reader is shown.
+const THREAD_BEFORE: usize = 6;
+
+/// The last `n` entries of a thread as lines: comments with who wrote them, recordings and
+/// reports by name.
+pub(crate) fn thread_lines(state: &ProjectState, thread: &[ThreadEntry], n: usize) -> String {
+    let skip = thread.len().saturating_sub(n);
+    thread[skip..]
+        .iter()
+        .filter_map(|e| match &e.said {
+            Said::Comment(c) => Some(format!("- {} ({}): {}", who(state, c.by), c.id, c.body)),
+            Said::Evidence { file, .. } => state
+                .file(*file)
+                .map(|f| format!("- Recording {} ({file})", f.file.name)),
+            Said::Report { by, report } => Some(format!(
+                "- Report by {}: {}",
+                who(state, Party::Agent(*by)),
+                report.summary
+            )),
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
 }
 
 /// A party as the value of a labelled line: its id first, so a lookup reads the id, or `builder`.
@@ -208,7 +340,7 @@ fn shown(state: &ProjectState, shown: &Shown) -> String {
     match shown {
         Shown::Nothing => String::new(),
         Shown::Recorded(files) => {
-            let each: Vec<String> = files
+            let mut each: Vec<String> = files
                 .iter()
                 .filter_map(|f| state.file(*f))
                 .map(|f| {
@@ -219,6 +351,12 @@ fn shown(state: &ProjectState, shown: &Shown) -> String {
                     format!("{} ({}{what})", f.file.name, f.file.id)
                 })
                 .collect();
+            // The report names what was there when it was made; the builder may remove a file
+            // before its reviewer reads it.
+            let gone = files.len() - each.len();
+            if gone > 0 {
+                each.push(format!("{gone} removed since it was reported"));
+            }
             format!("\nEvidence: {}", each.join("; "))
         }
         Shown::Missing { pages, why } => format!(

@@ -4,16 +4,17 @@
 use serde::{Deserialize, Serialize};
 
 use crate::capacity::Priority;
+use crate::comment::Target as CommentTarget;
 use crate::effort::{Effort, EffortRange};
 use crate::event::Seq;
 use crate::evidence::{Step, Target};
 use crate::file::ContentHash;
-use crate::id::{AgentId, FileId, JobId, MessageId, TaskId};
+use crate::id::{AgentId, CommentId, FileId, JobId, MessageId, TaskId};
 use crate::job::Schedule;
 use crate::memory::{NoteName, SkillRef};
 use crate::money::Money;
 use crate::process::ProcessName;
-use crate::spec::{SpecKind, SpecStatus};
+use crate::spec::{SpecKind, SpecPart, SpecStatus};
 use crate::task::{Progress, Verdict};
 use crate::team::{LeadSpec, TeamChange};
 use crate::time::Timestamp;
@@ -75,11 +76,30 @@ pub enum ToolCall {
     CancelJob {
         job: JobId,
     },
+    /// Write down a task nobody holds yet, under the task it belongs to, or, for the chief, at
+    /// the top of the tree with the part of a spec it serves.
     RaiseTask {
         title: String,
         ask: String,
         part: Option<String>,
         attachments: Vec<FileId>,
+        #[serde(default)]
+        parent: Option<TaskId>,
+        #[serde(default)]
+        serves: Option<SpecPart>,
+    },
+    /// The chief only. Take up a planned task as the builder's work: a task at the top of the
+    /// tree, or a follow-up under finished work. The chief holds it, and its report goes to the
+    /// builder and merges into the project's main branch.
+    StartTask {
+        task: TaskId,
+    },
+    /// Say something in the thread of a task or a file: answer a comment there, or tell its owner.
+    Comment {
+        on: CommentTarget,
+        body: String,
+        #[serde(default)]
+        in_reply_to: Option<CommentId>,
     },
     /// `effort` is set when the assignee says the task needs a different effort. The daemon clamps
     /// it into the agent's range and records it as [`crate::task::TaskEvent::EffortChanged`].
@@ -210,6 +230,10 @@ pub enum Delegated {
         title: String,
         ask: String,
         attachments: Vec<FileId>,
+        /// The task it is part of: one the delegator holds, or a planned one under it. Left out,
+        /// it is the one task the delegator holds.
+        #[serde(default)]
+        parent: Option<TaskId>,
     },
     /// A task raised earlier as a new idea.
     Raised(TaskId),

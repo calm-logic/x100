@@ -9,6 +9,7 @@ use std::time::Duration;
 use serde_json::Value;
 use x100_core::action::{AskMeAbout, Decision};
 use x100_core::appearance::{Appearance, Hue, Outline};
+use x100_core::comment::Target;
 use x100_core::credential::{CredentialScope, Projects};
 use x100_core::effort::{Effort, EffortRange};
 use x100_core::event::{Envelope, Seq};
@@ -26,6 +27,7 @@ use x100_core::money::{Money, Percent};
 use x100_core::party::Party;
 use x100_core::project::{SettingChange, Settings};
 use x100_core::settings::DaemonSetting;
+use x100_core::spec::{SpecKind, SpecPart};
 use x100_core::terminal::{Chunk, ChunkKind, TermPos};
 use x100_core::testing::fernleaf;
 use x100_core::time::Timestamp;
@@ -512,8 +514,24 @@ pub fn samples() -> Vec<Sample> {
                 ask: "The footer links 404 on mobile.".into(),
                 part: Some("Website".into()),
                 attachments: vec![fil],
+                parent: Some(tsk),
+                serves: Some(SpecPart {
+                    spec: SpecKind::Prd,
+                    section: Some("Footer".into()),
+                }),
             },
             TaskRaised { task: tsk },
+        ),
+        s(
+            PostComment {
+                project: prj,
+                on: Target::Task(tsk),
+                body: "Keep the links in one row.".into(),
+                in_reply_to: Some(CommentId::from_u128(1)),
+            },
+            CommentPosted {
+                comment: CommentId::from_u128(2),
+            },
         ),
         s(
             UploadFile {

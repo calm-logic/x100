@@ -27,6 +27,7 @@ mod admit;
 mod branches;
 mod builder;
 mod classify;
+mod comments;
 mod ctx;
 mod decide;
 mod desk;
@@ -57,6 +58,7 @@ mod shelf;
 mod spec;
 mod store;
 mod tools;
+mod tree;
 mod turns;
 mod workdir;
 
@@ -83,7 +85,7 @@ use x100_jobs::Scheduler;
 use x100_router::Installed;
 use x100_store::{DaemonLog, ProjectStore};
 
-pub use builder::Refused;
+pub use builder::{Raise, Refused};
 pub use desk::{Desk, Refusal};
 pub use egress::EgressEnd;
 pub use ids::{OsDice, new_id};
@@ -302,8 +304,8 @@ impl Orchestrator {
             .map(|p| p.ctl.clone())
     }
 
-    /// The builder's message to the CEO. Once the project is set up, it opens a task for the CEO
-    /// when it has none from the builder; before, it is only a message.
+    /// The builder's message to the chief, which opens no task: the chief decides whether it is
+    /// answered in the chat, joins work under way, or opens new work.
     pub async fn send_chat(
         &self,
         project: ProjectId,
@@ -321,16 +323,23 @@ impl Orchestrator {
         blocking(move || builder::rename(&ctx, name)).await
     }
 
-    pub async fn raise_task(
+    /// The builder raises a task as a new idea, under the task it belongs to or at the top of
+    /// the tree with the part of a spec it serves.
+    pub async fn raise_task(&self, project: ProjectId, raise: Raise) -> Result<TaskId, Refused> {
+        let ctx = self.ctx(project)?;
+        blocking(move || builder::raise_task(&ctx, raise)).await
+    }
+
+    /// The builder comments on a task or a file. Its owner is woken to act on it.
+    pub async fn comment(
         &self,
         project: ProjectId,
-        title: String,
-        ask: String,
-        part: Option<String>,
-        attachments: Vec<FileId>,
-    ) -> Result<TaskId, Refused> {
+        on: x100_core::comment::Target,
+        body: String,
+        in_reply_to: Option<x100_core::id::CommentId>,
+    ) -> Result<x100_core::id::CommentId, Refused> {
         let ctx = self.ctx(project)?;
-        blocking(move || builder::raise_task(&ctx, title, ask, part, attachments)).await
+        blocking(move || builder::comment(&ctx, on, body, in_reply_to)).await
     }
 
     /// An agent's notes as they stand on its main branch, newest first.

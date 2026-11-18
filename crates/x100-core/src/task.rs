@@ -11,8 +11,10 @@ use crate::id::{AgentId, FileId, TaskId};
 use crate::machine::{MachineKind, Rejected};
 use crate::money::Percent;
 use crate::party::Party;
+use crate::spec::SpecPart;
 
-/// A task as it is opened: what is asked and by whom. Never changes.
+/// A task as it is opened: what is asked, by whom, and where it sits in the project's tree of
+/// work. Never changes.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct Task {
     pub id: TaskId,
@@ -22,6 +24,68 @@ pub struct Task {
     pub part: Option<String>,
     pub raised_by: Party,
     pub attachments: Vec<FileId>,
+    /// The task it is part of. `None` at the top of the tree, which every task an earlier build
+    /// opened is, since tasks were a flat list then.
+    #[serde(default)]
+    pub parent: Option<TaskId>,
+    /// The part of a spec it serves. Every task at the top of the tree names one, but those an
+    /// earlier build opened and the daemon's reflection tasks, which serve the team rather than
+    /// the product.
+    #[serde(default)]
+    pub serves: Option<SpecPart>,
+}
+
+/// What a task is called by its depth in the tree: the top is an epic, such as a product surface
+/// or the builder's request; under it are stories, each a flow through it; anything deeper is a
+/// task. Only the names are fixed: the tree may be as deep as the work.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Level {
+    Epic,
+    Story,
+    Task,
+}
+
+impl Level {
+    /// The level at `depth`, the top being 0.
+    pub fn at(depth: usize) -> Level {
+        match depth {
+            0 => Level::Epic,
+            1 => Level::Story,
+            _ => Level::Task,
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Level::Epic => "Epic",
+            Level::Story => "Story",
+            Level::Task => "Task",
+        }
+    }
+}
+
+/// Where a branch of the tree stands as a roadmap shows it: something in it is being worked on,
+/// or nothing is and something is still planned, or all of it is done.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Phase {
+    Done,
+    Planned,
+    Active,
+}
+
+impl TaskState {
+    /// This task's own phase, before its subtasks are counted.
+    pub fn phase(&self) -> Phase {
+        match self {
+            TaskState::NewIdea => Phase::Planned,
+            TaskState::InProgress(_) | TaskState::InReview(..) | TaskState::Promoting(..) => {
+                Phase::Active
+            }
+            TaskState::Done(..) => Phase::Done,
+        }
+    }
 }
 
 /// How a task is opened: raised as a new idea, or delegated straight away, which starts it In

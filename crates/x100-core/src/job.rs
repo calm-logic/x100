@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 use crate::capacity::Account;
 use crate::effort::Effort;
 use crate::harness::HarnessModel;
-use crate::id::{AgentId, DriverId, JobId, WaitId};
+use crate::id::{AgentId, DriverId, JobId, TaskId, WaitId};
 use crate::machine::{MachineKind, Rejected};
 use crate::objective::RoundNo;
 use crate::party::Actor;
@@ -87,6 +87,10 @@ pub enum ProjectJob {
         title: String,
         ask: String,
         effort: Effort,
+        /// The task each fresh one goes under: the one the scheduler held when it scheduled the
+        /// job. `None` for a job an earlier build scheduled, whose tasks sit at the top.
+        #[serde(default)]
+        parent: Option<TaskId>,
     },
     /// One of the daemon's own routines.
     Routine(ProjectRoutine),

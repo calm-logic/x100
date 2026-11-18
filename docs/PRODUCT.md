@@ -186,12 +186,34 @@ Each item is tagged:
 
 ### Tasks
 
-- **v1** A flat list: an id, a title with a live dot while an agent is on it, a status, the part of the product
-  it belongs to, and who raised it.
+- **v1** Tasks form a tree tied to the specs. **Decided (owner, 2026-11-14 and 2026-11-17).** In the owner's
+  words: "high-level epic size task like new product surfaces consisting of multiple story/flow size tasks",
+  and "I want tasks to represent meaningful work that is either directly related to a spec or is a subtask or
+  descendant of a task that is related to specs". A task at the top of the tree is an epic and names the part
+  of a spec it serves, a section of the BRD, PRD or ADD by its heading. Under an epic are stories, a flow or a
+  surface each, and under a story the tasks its lead gives workers. Only the top two levels have names; the
+  tree is as deep as the work. A task that names no spec and has no parent is refused, with words that say
+  what to do. Tasks from before the tree (2026-11-17) stay as they were, at the top, naming no spec.
+- **v1** Small steps of an agent's own work are progress on its task, not tasks. A short answer to the builder
+  opens no task: the chief decides, for each message, whether it is answered in the chat, joins work under
+  way, or opens new work, and only new work makes a task (the owner: "it shouldnt be one task per user
+  message", "dont pollute task space").
+- **v1, proposed (the coordinator's default, 2026-11-17, for the owner to confirm)** No message of the
+  builder's is dropped. A chief that ends its turn without answering it or taking it up as work is woken again
+  with a reminder, as many times as a stalled task is nudged; then the chat tells the builder that the chief
+  ended its turns without answering, so they can ask again or read the Log.
+- **v1** Every task has a thread: the comments on it, from the builder and from agents, the recordings agents
+  made of its work, and the reports on it, in order. A file has a thread of comments too. A comment on a task
+  at any level, or on a file, reaches the agent that owns it and wakes it; the agent acts on it and answers in
+  the same thread. The owner calls these steering comments.
+- **v1** Status rolls up the tree: a branch is in progress while anything in it is, planned while nothing is
+  and something is a new idea, and done once all of it is. How the Tasks tab draws this as a living roadmap
+  is R6b's; until then it lists every task, as before.
 - **v1** Statuses, in order: New idea, In progress, In review, Promoting, Done.
-- **v1** Agents raise tasks. A QA worker can raise a bug with a screenshot. The builder asks the chief, which
-  organises the work into tasks; the desktop app has no button to raise one (the owner's decision of
-  2026-11-14). The terminal interface still raises one with `n`.
+- **v1** Agents raise tasks. A QA worker can raise a bug with a screenshot, under the story or epic it belongs
+  to, and whoever holds that task hears of it. The builder asks the chief, which organises the work into
+  tasks; the desktop app has no button to raise one (the owner's decision of 2026-11-14). The terminal
+  interface still raises one with `n`, under the task selected.
 - **v1** Finished work comes with evidence. **Decided (owner, 2026-11-14).** When a worker reports a new app or a
   feature for one as done, x100 has a short recording of it working on the builder's machine, made with a headless
   browser, and keeps it with the task. A report on work that changed what a person sees is refused until it has
@@ -199,7 +221,7 @@ Each item is tagged:
   recording it has, or why there is none, and the chief's report on the builder's task carries the same.
   Recording needs Google Chrome or Chromium on the builder's machine; without one the agent is told what to
   install and reports why there is no recording.
-- **v1** The builder's task is titled in the builder's own words, shortened to fit.
+- **v1** The builder's first task is titled in the builder's own words, shortened to fit.
 - **later** Board view, filters, and linking tasks to a map of the product's parts.
 
 ### Files
@@ -210,7 +232,11 @@ Each item is tagged:
   GIF, tagged "Evidence" with the title of the task it shows and what was done on the page.
 - **later** Evidence is deleted after a number of days the builder picks (the page's mock offers 7, 30 or 90).
   Until then it is kept like any file and removed by hand.
-- **v1** The builder can remove a file to save space. Removal is logged.
+- **v1** The builder can remove a file to save space. Removal is logged, and a removed recording leaves its
+  task's thread.
+- **v1** The builder comments on a file, and the comment reaches the agent that added it, or for one the
+  builder added, the owner of the task it is attached to. A recording's comments show in its file's thread;
+  the recording itself is in its task's thread.
 
 ### Budget
 

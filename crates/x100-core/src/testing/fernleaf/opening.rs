@@ -15,7 +15,7 @@ use crate::message::{Message, Route};
 use crate::money::{Money, Percent};
 use crate::party::{Actor, Party};
 use crate::project::{Identity, Settings};
-use crate::spec::{SpecKind, SpecStatus};
+use crate::spec::{SpecKind, SpecPart, SpecStatus};
 use crate::task::{Assignment, Opening as TaskOpening, Task};
 use crate::team::LeadSpec;
 use crate::testing::{LogBuilder, gpt, opus, sonnet};
@@ -136,6 +136,12 @@ pub(super) fn opening(b: &mut LogBuilder) -> Opening {
                         part: None,
                         raised_by: Party::Builder,
                         attachments: vec![sketch],
+                        parent: None,
+                        // The first task names the BRD whole: the chief starts it by writing it.
+                        serves: Some(SpecPart {
+                            spec: SpecKind::Brd,
+                            section: None,
+                        }),
                     },
                     opening: TaskOpening::Delegated(Assignment {
                         delegator: Party::Builder,

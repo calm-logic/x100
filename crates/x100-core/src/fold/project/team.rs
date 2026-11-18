@@ -6,7 +6,8 @@ use crate::driver::{self, Driver, DriverEvent, Purpose};
 use crate::event::ProjectEvent;
 use crate::fold::records::{AgentRecord, DriverRecord, RunningProcess, Spent};
 use crate::fold::{Corrupt, Fail, Record, on, unknown};
-use crate::id::{AgentId, DriverId};
+use crate::id::{AgentId, DriverId, MessageId};
+use crate::inbox::InboxItem;
 use crate::ledger::{Charge, ChargeSource, Payer};
 use crate::machine::{MachineKind, Rejected};
 use crate::party::Party;
@@ -238,7 +239,15 @@ impl ProjectState {
             let a = self.agent_mut(agent)?;
             match event {
                 DriverEvent::TurnStarted { given } => {
-                    a.inbox.give(given, id).map_err(on(record))?
+                    a.inbox.give(given, id).map_err(on(record))?;
+                    let read: Vec<MessageId> = given
+                        .iter()
+                        .filter_map(|i| match a.items.get(i) {
+                            Some(InboxItem::Message { message }) => Some(*message),
+                            _ => None,
+                        })
+                        .collect();
+                    self.builder_read(&read, ch);
                 }
                 DriverEvent::TurnEnded => {
                     for item in a.inbox.turn_completed(id) {

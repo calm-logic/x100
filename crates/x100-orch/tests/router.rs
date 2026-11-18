@@ -168,11 +168,9 @@ async fn world_on(
     World::new(setup).await
 }
 
+/// A further request, which the chief takes up as new work.
 async fn say(w: &World, body: &str) {
-    w.orch
-        .send_chat(w.project, body.into(), vec![], None)
-        .await
-        .expect("the message is sent");
+    w.send(body).await;
 }
 
 fn drivers(s: &ProjectState, agent: AgentId) -> Vec<&DriverRecord> {

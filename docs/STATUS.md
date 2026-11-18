@@ -10,16 +10,17 @@ for the session that orchestrates it. The full running log, run by run, is in `g
 - **Proven on real models:** the end-to-end run passed on 2026-11-13, on Codex. A builder's brief became a todo
   app on the project's main branch, and a follow-up edit was deployed through Homebox. The chief worked alone, so no
   team has run on a real model. See [The owner's goal](#the-owners-goal-of-2026-11-12-met).
-- **Latest whole-workspace runs recorded:** after R9, the orchestrator's run on 2026-11-17 with browser and
-  sandbox tests forced on: 790 passed, 0 failed, 15 ignored (the real-provider and real-login tests), clippy and
-  fmt clean. Earlier runs are in each milestone's entry below.
+- **Latest whole-workspace runs recorded:** after R6a, the orchestrator's run on 2026-11-17 with browser and
+  sandbox tests forced on: 875 passed, 0 failed, 15 ignored (the real-provider and real-login tests), clippy
+  and fmt clean. Earlier runs are in each milestone's entry below.
 - **In progress:** the roadmap to the mission in `docs/V1_PLAN.md`, by the owner's decision of 2026-11-17, run as
-  a loop of Opus builders and Sonnet verifiers. R0, R9 and R1 are landed. R6a (the task tree and its threads)
-  failed its first verification on one point and is in its second round. R2 (signals and reflection) is built
-  and waits to be brought onto R1 and verified. R3 to R5, R6b, R7, R8 and R10 to R14 are not started.
-- **Next:** R6a and R2 landed, then R3 and R4, the rest of the path to the climb running end to end, and R8.
-- **Waiting on the owner:** two decisions on the Preview tab's page inside the panel (see
-  [Open questions](#open-questions)). Nothing else blocks.
+  a loop of Opus builders and Sonnet verifiers. R0, R9, R1 and R6a are landed. R2 (signals and reflection) is
+  built and is being brought onto them, then goes to its verifier. R3 to R5, R6b, R7, R8 and R10 to R14 are not
+  started.
+- **Next:** R2 landed, then R3 and R4, the rest of the path to the climb running end to end, with R8 beside them.
+- **Waiting on the owner:** two decisions on the Preview tab's page inside the panel, and whether to keep the
+  rule for a builder's message the chief leaves unanswered (see [Open questions](#open-questions)). Nothing
+  blocks.
 
 ## How a milestone is accepted
 
@@ -786,6 +787,103 @@ In the order they were accepted.
     24 passed). The other two passed alone after, at a load average near 20: `x100-app/tests/evidence.rs`
     (four runs) and `x100-drivers/tests/codex_terminal.rs` (once). After the last change (`932641a`, in the
     orchestrator) the orchestrator's, daemon's, router's and core's tests ran again: 336 passed, 0 failed.
+- **R6a. The task tree, its threads and their rules, 2026-11-17.** Built by a subagent on branch
+  `r6a-task-tree`, first on `95ed103`, then rebased by another subagent onto R9 (`524e236`), and by the
+  second builder onto `main` at `f28ccf1`, with R1. The first independent verification failed on one must-fix;
+  a second builder's round 2 answers it, and a second verification passed. What now works, by the first
+  builder's run unless said otherwise:
+  - Tasks are a tree tied to the specs. A task names its `parent`, or at the top the part of a spec it
+    `serves` (a section by its heading). The chief raises new work at the top and takes it up with
+    `start_task`; delegated work goes under the delegator's own task; a worker's own steps are refused as
+    tasks and sent to `update_task`; a bug a worker raises reaches whoever holds the task above it. A
+    builder's message opens no task. Tests: `x100-core/tests/tree.rs`, `x100-orch/src/tools/tests/tree.rs`,
+    `x100-orch/tests/beginning.rs` (a rename and a question answered in a line leave the task list as it was),
+    `x100-orch/tests/steps.rs` (a worker's three steps raised as tasks: before, three tasks; now none).
+  - Threads. A comment on a task or a file (`comments.post`, the `comment` tool) reaches its owner and wakes
+    it, and the answer joins the thread, which also holds the task's recordings and reports in order. A comment
+    on finished work reopens nothing: the owner answers and raises the change under it, which reaches the chief
+    to take up. Test: `x100-orch/tests/threads.rs`, end to end on the fake harness, the change on main.
+  - Fernleaf (`x100-orch/tests/fernleaf.rs`): 12 tasks before and after, now one epic serving the BRD with
+    every task under it; the mobile-layout bug sits under "Build the site" and reached Tech.
+  - Saved logs: every fixture still folds and reads as its build read it; a new test shows every task of the
+    builds that stored tasks flat at the top of the tree, naming no spec. `FLAT` in
+    `x100-store/tests/stored_logs.rs` lists four such builds: the three before R6a and R9's `4cc6ad7`, added
+    by the rebase.
+  - Eight mutations, each reverted after: a message opening a task again, a root with no spec allowed, worker
+    steps allowed, comments not delivered, recordings left out of threads, roll-up of the task alone, roots
+    hiding tasks with no spec, delegation under any task. Each failed the test named for it.
+  - The builder's workspace run on `a66df9b`: 768 passed, 8 failed, 15 ignored, with sandbox and browser
+    required and other agents' builds beside it. The eight passed alone after: two were real and fixed in
+    `a66df9b` (`x100d/tests/protocol.rs`, which lists every method and counts the chief's inbox), the other
+    six were timeouts under load (`x100-app/tests/tabs.rs` three, `x100d/tests/handoff_restart.rs` two,
+    `x100-store/tests/crash.rs` one) that passed alone. The builder's final run, on `d8af6eb` with sandbox
+    and browser required: build exit 0, 776 passed, 0 failed, 15 ignored, clippy and fmt clean.
+  - `capture-e2e.sh --dry-run`, on a private Xvfb display the script started: exit 0, 7 tasks as before (the
+    brief's epic, Tech's story and its two workers' tasks; the follow-up raised under the epic and taken up by
+    the chief, Tech's story and its worker's task), no driver failed, the deploy approved and done.
+  - Not verified: macOS. The Tasks tab still lists tasks flat; drawing the tree and threads is R6b.
+  - The first verification, by a separate subagent on `de5b547` after the rebase: FAIL on one must-fix. A file
+    the builder removed stayed in its task's thread as a recording, so the roll-up above it still counted it
+    and the start pack printed "a removed file". Every other part of the Check was shown by a test that failed
+    under the verifier's own mutation. Its workspace run: 871 passed, 1 failed (`x100-app/tests/evidence.rs`,
+    a timeout under load, five of six passes alone), 16 ignored; clippy and fmt clean. It also noted runs of
+    spaces in four tool descriptions, and three cases nobody had run.
+  - Round 2, by a second builder subagent: a removed recording leaves its task's thread, every count above it,
+    later reports' evidence and the start pack (`x100-core/tests/tree.rs`
+    `a_removed_recording_leaves_its_tasks_thread_and_every_count_above_it`,
+    `x100-orch/src/tools/tests/evidence.rs` `a_removed_recording_is_no_reports_evidence`,
+    `x100-orch/src/pack/tests.rs`). A reviewer is told how many of a report's recordings were removed since, a
+    comment on a file removed before its owner reads it says so, and a task whose spec section a revision
+    dropped says so in its start pack. A test over every tool description, every description in the schemas
+    and the catalogue's fixed replies fails on a run of spaces or a line break; it found only the four strings
+    the verifier named. `x100-orch/tests/thread_edges.rs` runs, on the fake harness, a comment on a retired
+    owner's task (it reaches the lead above, which answers; the retired worker is not woken), one on an upload
+    no task holds (it reaches the chief), and a chief that never calls `start_task` (first recorded as a
+    loss, now closed: see below).
+    `SpecPart.section` defaults to the whole document, which a test pins. Each new test failed under a
+    mutation of the round-2 builder's and passed once it was restored. Crate tests only so far; the
+    workspace checks wait for the rebase onto R1.
+  - A builder's message cannot be dropped (the coordinator's default of 2026-11-17, proposed for the owner),
+    by the second builder subagent's run. The fold marks each builder's message read when a turn of the
+    chief's is given it, and handled once the chief replies, reports to the builder, or opens or takes up work
+    after that. A turn that ends with one it was given unhandled, and no task held, puts an `Unanswered` item
+    in the chief's inbox, counted like a task's nudge; at the same limit the chat shows a notice from the
+    daemon instead. Tests, each failing under a mutation that removes what it shows:
+    `x100-orch/tests/thread_edges.rs` (a chief whose `delegate` is refused is reminded once, then takes the
+    request up with `start_task` and reports it), `x100-orch/tests/unanswered.rs` (two reminders then the
+    notice and nothing more; a second message makes one reminder naming both; a message that arrives during a
+    turn, before the chief's answer to another, is judged by the turn that reads it; one that joins work the
+    chief holds brings none; a read, unanswered message from an earlier build is never brought up),
+    `x100-orch/tests/beginning.rs` (a rename and a question answered in a line bring neither), and
+    `x100d/tests/unanswered.rs` through the daemon. The new stored shape is the inbox item
+    `InboxItem::Unanswered`; `MessageRecord.answer` is derived by the fold, never stored. The fixture set
+    `stored_logs/077ba0f` holds the new scenario.
+  - For R6b: `Rollup.done_below` counts a task whose failed report was accepted as done.
+  - The second verification, by a third subagent that had seen none of it, on `e0b47ea`: PASS. Its run with
+    browser and sandbox tests forced on: 875 passed, 0 failed, 15 ignored, clippy and fmt clean. Each of the
+    Check's seven parts failed a test under a break of its own, except that its break of the refusal of a
+    worker's own steps (`holds_branch` looking at the task alone) failed nothing: the behaviour is right, by a
+    temporary test of its own, and no kept test shows it for a task below the worker's own. Undoing round 1's
+    fix failed the thread, count and report tests. Each test of the unanswered rule failed under a break of
+    its own, and five cases it ran by hand brought no false reminder: an answer in the same turn, a question
+    to the builder, work opened with no message, a driver killed mid-turn, and two messages read in one turn.
+    Its e2e dry run exited 0 with no reminder and no notice in its Log. No fixture of an earlier build shows a
+    reminder or a notice. R1's and R9's seven test files are unchanged from `main`. Not exercised by it: a
+    daemon restart between a message and the turn's end, a message that arrives while the chief is queued for
+    capacity, macOS.
+  - The orchestrator's run on `main` with R6a merged, browser and sandbox tests forced on, while one other subagent was
+    building: fmt, build and clippy clean; 875 passed, 0 failed, 15 ignored.
+  - On R1, by the second builder subagent's run. A round's task of the objective opens at the top of the tree
+    naming no spec, as Reflection's does, and is not the chief's answer to the builder: only work the chief
+    opens is (`x100-core/tests/tree.rs`
+    `a_builders_message_is_handled_by_work_the_chief_opens_not_by_a_task_opened_for_it`). A chief that reads a
+    builder's message, holds no task, and leaves it as the round ends at its budget is reminded; no turn starts
+    while the round is scored, and the reminder comes with the score and the next round's task
+    (`x100-orch/tests/unanswered.rs` `a_reminder_at_a_rounds_end_waits_for_the_score_and_comes_with_the_next_round`).
+    R1's saved logs `f00d2b4` and `6d0837c` join `FLAT`. R1's tests pass as written. The whole workspace at
+    `8d35c3c`, browser and sandbox tests forced on, no `CHROME`: build exit 0; 875 passed, 0 failed, 15
+    ignored; clippy and fmt clean. `capture-e2e.sh --dry-run` on a private Xvfb exited 0, with no notice of an
+    unanswered message in its Log. Not verified on macOS.
 
 The marketing site at `https://x100.dev` is deployed by hand through Homebox, not through x100.
 
@@ -828,6 +926,14 @@ The marketing site at `https://x100.dev` is deployed by hand through Homebox, no
 
 ## Open questions
 
+- **Pending, the owner's: a builder's message the chief leaves unanswered.** R6a stopped opening a task for
+  every message, which left nothing to bring back a request the chief neither answered nor took up. The
+  orchestrator's default of 2026-11-17, built and marked **proposed** in ARCHITECTURE and PRODUCT: the chief is
+  reminded at the end of such a turn, twice by default, and then the chat tells the builder the chief ended
+  its turns without answering. Three questions: whether to keep the rule; whether a chief that holds a task
+  should count as having handled a new message, as it does now (with an objective set it nearly always holds
+  the round's task); and whether at the limit the builder should get only the notice, as now, or the daemon
+  should open the request as work itself.
 - **Pending, the owner's: the benchmark.** `docs/BENCHMARK.md` is the orchestrator's recommendation of
   2026-11-17 for showing whether x100 meets its mission: a hill-climbing track after Evolving Agent Teams, with
   x100 against itself with evolution off as the first comparison, and two smaller tracks for running the fleet
@@ -885,6 +991,17 @@ The marketing site at `https://x100.dev` is deployed by hand through Homebox, no
   by its budget or time is scored on main as the chief last reported it.
   The round machine is checked by an exhaustive table of its states and events, not by a Stateright model. The
   daemon's message when it reaps a killed daemon's eval calls it a driver.
+- **Task tree (R6a):** a builder's message the chief leaves unanswered is handled by the coordinator's
+  proposed rule, which the owner has yet to confirm. A chief that keeps ignoring one gets as many reminders as a
+  stalled task gets nudges, and then the builder is told in the chat; the request itself is still not opened as
+  work. A chief that holds a task is taken to have folded the message into it, so a message it ignores while
+  waiting on a lead brings no reminder; the report on that work is the answer. A chief that reads two
+  messages and answers one is taken to have answered both. A message that needs no reply, met with silence,
+  costs up to three turns of the chief's and ends in a notice. A chief that ends a turn with text only, and
+  no `message`, counts as not having answered, since a turn's own text never reaches the chat. Two guards have
+  no test that fails without them: the refusal of a worker's task under a task below its own work, and
+  `!woken` in the idle check of `x100-orch/src/turns.rs`. Nothing keeps the guides, the start pack's fixed
+  lines, inbox wording and refusals free of runs of spaces; the test covers tool and schema descriptions.
 - **Files over 600 lines:** `desk.rs`, `pack/mod.rs`, `team/mod.rs`, `settings/mod.rs`, `driver/mod.rs` (613) and
   two integration test files.
 
@@ -927,15 +1044,23 @@ Each failed under heavy load and passed alone.
 - `x100d/tests/memory.rs`, `remember_and_load_skill_round_trip_through_the_files_and_each_is_a_commit_and_an_event`:
   the chief's report was missing (line 306). Once in a whole-workspace run on 2026-11-17, minutes after the
   machine restarted; the thousand-notes test above failed beside it, and the file passed three times alone.
+  Once more while R6a's fixtures were saved, at a load average of 42; three passes alone after. The test takes
+  the last of the chief's replies by id, and ids made in the same millisecond do not sort in the order they
+  were made.
 - `x100-app/tests/evidence.rs`, `a_recorded_page_shows_in_files_as_evidence_of_its_task`: "the builder's task is
   done: Timeout" after 60 s (line 121). In whole-workspace runs on 2026-11-17 at load averages of 10 to 42, in
-  three different runs; alone it takes 10 to 30 s and passed 14 of 15 times.
+  three different runs; alone it takes 10 to 30 s and passed 14 of 15 times. R6a's first verification hit it
+  once more, at a load average of 10 to 22, and it passed five of six times alone.
 - `x100-sandbox/tests/contract.rs`, `container::a_served_port_is_reachable_on_the_hosts_loopback_only`: the page
   read "from a" where "again" was expected (line 591). Once in a whole-workspace run on 2026-11-17 at a load
   average near 40; three passes alone after.
 - `x100-app/tests/integrations.rs`, `homebox_and_github_connect_from_settings_and_a_project_is_linked`: a control
   moved between mouse down and up (line 75), the case its earlier fix reports at once. Once in a whole-workspace
   run on 2026-11-14, with a second agent's build running beside it; three passes alone after.
+- In R6a's builder run on 2026-11-17, with other agents' builds beside it and the disk near full:
+  `x100-app/tests/tabs.rs` (three tests, the scripted run did not settle in time),
+  `x100d/tests/handoff_restart.rs` (two tests, a report not in time) and `x100-store/tests/crash.rs` (the child
+  rarely got anywhere before it was killed). Each file passed alone right after.
 
 ## Resolved incidents
 

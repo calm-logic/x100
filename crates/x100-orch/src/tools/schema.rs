@@ -10,7 +10,7 @@ use serde::Serialize;
 use serde_json::{Map, Value, json};
 use x100_core::capacity::Priority;
 use x100_core::effort::Effort;
-use x100_core::id::{ActionId, AgentId, FileId, JobId, MessageId, TaskId};
+use x100_core::id::{ActionId, AgentId, CommentId, FileId, JobId, MessageId, TaskId};
 use x100_core::spec::{SpecKind, SpecStatus};
 
 use super::Tool;
@@ -94,9 +94,53 @@ pub(crate) fn schema(tool: Tool) -> Value {
                 ("ask", text("What the task asks for.")),
                 ("attachments", files()),
             ],
+            &[
+                (
+                    "part",
+                    text("The part of the project it belongs to, if any."),
+                ),
+                (
+                    "parent",
+                    id(
+                        TaskId::PREFIX,
+                        "The task it belongs to, such as the epic or story a bug is in. Leave it \
+                         out only for the chief's new work at the top of the tree.",
+                    ),
+                ),
+                ("serves", spec_part()),
+            ],
+        ),
+        Tool::StartTask => object(
             &[(
-                "part",
-                text("The part of the project it belongs to, if any."),
+                "task",
+                id(
+                    TaskId::PREFIX,
+                    "A planned task at the top of the tree, or one under finished work.",
+                ),
+            )],
+            &[],
+        ),
+        Tool::Comment => object(
+            &[
+                (
+                    "on",
+                    json!({
+                        "type": "string",
+                        "pattern": format!(
+                            "^({}|{})_[0-9A-HJKMNP-TV-Z]{{26}}$",
+                            TaskId::PREFIX,
+                            FileId::PREFIX
+                        ),
+                        "description": "The task or the file whose thread it goes in: its id, \
+                                        `tsk_` or `fil_` and 26 letters and digits, as you \
+                                        were given it.",
+                    }),
+                ),
+                ("body", text("What you say.")),
+            ],
+            &[(
+                "in_reply_to",
+                id(CommentId::PREFIX, "The comment in that thread you answer."),
             )],
         ),
         Tool::UpdateTask => object(
@@ -518,7 +562,14 @@ fn delegated() -> Value {
                         ("ask", text("What the task asks for, in full.")),
                         ("attachments", files()),
                     ],
-                    &[],
+                    &[(
+                        "parent",
+                        id(
+                            TaskId::PREFIX,
+                            "The task it is part of: one you hold, or a planned one under it. \
+                             Leave it out when you hold one task, which it then goes under.",
+                        ),
+                    )],
                 ),
             ),
             variant(
@@ -528,6 +579,27 @@ fn delegated() -> Value {
         ],
         "The task: a new one, or one raised earlier.",
     )
+}
+
+fn spec_part() -> Value {
+    let mut part = object(
+        &[(
+            "spec",
+            one_of_values([SpecKind::Brd, SpecKind::Prd, SpecKind::Add], "Which spec."),
+        )],
+        &[(
+            "section",
+            text(
+                "A heading of that spec, as it is written there. Leave it out only for a spec with \
+                 no headings.",
+            ),
+        )],
+    );
+    part["description"] = json!(
+        "The part of a spec it serves. The chief's work at the top of the tree names one, after \
+         the spec is written; a task under another may name one too."
+    );
+    part
 }
 
 fn verdict() -> Value {

@@ -3,16 +3,19 @@
 use serde::{Deserialize, Serialize};
 use x100_core::action::Decision;
 use x100_core::appearance::Appearance;
+use x100_core::comment::Target;
 use x100_core::effort::EffortRange;
 use x100_core::file::FileRef;
 use x100_core::git::CommitId;
 use x100_core::id::{
-    ActionId, AgentId, DriverId, FileId, InboxItemId, JobId, MessageId, ProjectId, TaskId,
+    ActionId, AgentId, CommentId, DriverId, FileId, InboxItemId, JobId, MessageId, ProjectId,
+    TaskId,
 };
 use x100_core::inbox::InboxItem;
 use x100_core::memory::{NoteName, SkillRef, SkillScope, SkillVersion};
 use x100_core::money::Money;
 use x100_core::project::{SettingChange, Settings};
+use x100_core::spec::SpecPart;
 use x100_core::wait::Wait;
 
 use x100_core::bytes::Bytes;
@@ -111,11 +114,35 @@ pub struct RaiseTask {
     pub ask: String,
     pub part: Option<String>,
     pub attachments: Vec<FileId>,
+    /// The task it belongs to.
+    #[serde(default)]
+    pub parent: Option<TaskId>,
+    /// The part of a spec it serves, which a task at the top of the tree must name.
+    #[serde(default)]
+    pub serves: Option<SpecPart>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TaskRaised {
     pub task: TaskId,
+}
+
+/// A comment in the thread of a task or a file. Read a thread from the project's folded state,
+/// which every client keeps: `ProjectState::thread`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PostComment {
+    pub project: ProjectId,
+    /// The task's or the file's id.
+    pub on: Target,
+    pub body: String,
+    /// The comment in the same thread it answers.
+    #[serde(default)]
+    pub in_reply_to: Option<CommentId>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CommentPosted {
+    pub comment: CommentId,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

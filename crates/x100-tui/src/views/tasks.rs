@@ -27,7 +27,10 @@ pub fn ordered(p: &ProjectState) -> Vec<TaskId> {
 
 pub fn page(c: &Ctx) -> Page {
     let mut page = Page::new();
-    page.styled("n raises a task as a new idea.", DIM);
+    page.styled(
+        "n raises a task as a new idea, under the selected one.",
+        DIM,
+    );
     page.styled(
         format!(
             "{}{}{}{}{}",

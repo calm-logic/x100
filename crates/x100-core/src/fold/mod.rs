@@ -25,9 +25,11 @@ use std::fmt;
 use serde::{Deserialize, Serialize};
 
 pub use daemon::{CoolOffRecord, CredentialRecord, DaemonPart, DaemonState, ProjectEntry};
-pub use project::{CurvePoint, ObjectiveRecord, Project, ProjectPart, ProjectState, RoundRecord};
+pub use project::{
+    CurvePoint, ObjectiveRecord, Project, ProjectPart, ProjectState, Rollup, RoundRecord,
+};
 pub use records::{
-    ActionRecord, AgentRecord, ChatEntry, ChatItem, DriverRecord, FileRecord, JobRecord,
+    ActionRecord, AgentRecord, Answer, ChatEntry, ChatItem, DriverRecord, FileRecord, JobRecord,
     LoadedSkill, MessageRecord, RunningProcess, SkillRecord, SpecRecord, Spent, TaskRecord,
     TrialRecord,
 };

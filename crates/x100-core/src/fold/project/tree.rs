@@ -1,0 +1,233 @@
+//! The tree of work and its threads: where a task sits, how its branch stands, who owns it, and
+//! where a comment on a task or a file goes.
+
+use super::{Ch, ProjectPart, ProjectState, Stamp};
+use crate::agent::AgentState;
+use crate::comment::{Comment, Said, Target, ThreadEntry};
+use crate::file::FileRef;
+use crate::fold::records::TaskRecord;
+use crate::fold::{Corrupt, Fail, Record, unknown};
+use crate::id::{AgentId, FileId, TaskId};
+use crate::party::Party;
+use crate::task::{Level, Phase, TaskState};
+
+/// How a branch of the tree stands, counted over the task and everything under it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Rollup {
+    /// The most live phase in the branch: Active if anything in it is being worked on, Planned
+    /// if nothing is and something is a new idea, Done once all of it is.
+    pub phase: Phase,
+    /// The tasks under it, and how many of those are done.
+    pub below: usize,
+    pub done_below: usize,
+    /// Recordings in the threads of the tasks under it, its own left out.
+    pub evidence_below: usize,
+}
+
+impl ProjectState {
+    pub(super) fn evidence_recorded(&mut self, s: Stamp, task: TaskId, f: &FileRef, ch: &mut Ch) {
+        // A recording names a task that exists in every log a build wrote, but the fold refuses
+        // nothing it never refused before.
+        if let Some(rec) = self.tasks.get_mut(&task) {
+            rec.thread.push(ThreadEntry {
+                seq: s.seq,
+                at: s.at,
+                said: Said::Evidence {
+                    file: f.id,
+                    by: f.added_by,
+                },
+            });
+            ch.part(ProjectPart::Tasks).record(Record::Task(task));
+        }
+    }
+
+    /// The thread places a recording the file holds, so a removed file leaves no entry behind and
+    /// nothing above it counts it. The log keeps the removal.
+    pub(super) fn evidence_removed(&mut self, task: TaskId, file: FileId, ch: &mut Ch) {
+        if let Some(rec) = self.tasks.get_mut(&task) {
+            rec.thread
+                .retain(|e| !matches!(e.said, Said::Evidence { file: f, .. } if f == file));
+            ch.part(ProjectPart::Tasks).record(Record::Task(task));
+        }
+    }
+
+    pub(super) fn commented(&mut self, s: Stamp, c: &Comment, ch: &mut Ch) -> Result<(), Fail> {
+        if let Party::Agent(a) = c.by {
+            self.agent_mut(a)?;
+        }
+        let (thread, record, part) = match c.on {
+            Target::Task(t) => (
+                self.tasks.get_mut(&t).map(|r| &mut r.thread),
+                Record::Task(t),
+                ProjectPart::Tasks,
+            ),
+            Target::File(f) => (
+                self.files.get_mut(&f).map(|r| &mut r.thread),
+                Record::File(f),
+                ProjectPart::Files,
+            ),
+        };
+        let thread = thread.ok_or(unknown(record))?;
+        let has = |id| {
+            thread
+                .iter()
+                .filter_map(ThreadEntry::comment)
+                .any(|k| k.id == id)
+        };
+        if has(c.id) {
+            return Err((Some(record), Corrupt::Duplicate));
+        }
+        if c.in_reply_to.is_some_and(|r| !has(r)) {
+            return Err((Some(record), Corrupt::Unknown));
+        }
+        thread.push(ThreadEntry {
+            seq: s.seq,
+            at: s.at,
+            said: Said::Comment(c.clone()),
+        });
+        ch.part(part).record(record);
+        Ok(())
+    }
+
+    /// The tasks at the top of the tree, in the order they were opened. Those an earlier build
+    /// opened are all here, since tasks were a flat list then; they name no spec.
+    pub fn roots(&self) -> Vec<&TaskRecord> {
+        let mut top: Vec<_> = self
+            .tasks
+            .values()
+            .filter(|t| t.task.parent.is_none())
+            .collect();
+        top.sort_by_key(|t| t.seq);
+        top
+    }
+
+    /// The tasks opened under `task`, in the order they were opened.
+    pub fn subtasks(&self, task: TaskId) -> impl Iterator<Item = &TaskRecord> {
+        self.tasks
+            .get(&task)
+            .into_iter()
+            .flat_map(|t| &t.children)
+            .filter_map(|c| self.tasks.get(c))
+    }
+
+    /// `task` and the tasks it is part of, up to the top of the tree.
+    pub fn ancestry(&self, task: TaskId) -> Vec<TaskId> {
+        // A parent is opened before its children, so the walk always ends.
+        std::iter::successors(Some(task), |t| self.tasks.get(t)?.task.parent)
+            .filter(|t| self.tasks.contains_key(t))
+            .collect()
+    }
+
+    /// What `task` is called by its depth: an epic at the top, a story under it, then tasks.
+    pub fn level(&self, task: TaskId) -> Option<Level> {
+        self.tasks
+            .contains_key(&task)
+            .then(|| Level::at(self.ancestry(task).len() - 1))
+    }
+
+    /// How the branch under `task` stands, `task` included.
+    pub fn rollup(&self, task: TaskId) -> Option<Rollup> {
+        let rec = self.tasks.get(&task)?;
+        let mut out = Rollup {
+            phase: rec.state.phase(),
+            below: 0,
+            done_below: 0,
+            evidence_below: 0,
+        };
+        for c in &rec.children {
+            let Some(child) = self.rollup(*c) else {
+                continue;
+            };
+            let own = self.tasks.get(c).map(|t| t.state.phase());
+            out.phase = out.phase.max(child.phase);
+            out.below += 1 + child.below;
+            out.done_below += usize::from(own == Some(Phase::Done)) + child.done_below;
+            out.evidence_below += self.evidence_in(*c) + child.evidence_below;
+        }
+        Some(out)
+    }
+
+    fn evidence_in(&self, task: TaskId) -> usize {
+        self.tasks.get(&task).map_or(0, |t| {
+            t.thread
+                .iter()
+                .filter(|e| matches!(e.said, Said::Evidence { .. }))
+                .count()
+        })
+    }
+
+    /// The agent that owns `task`: the one it was given to, whatever has become of it since. A new
+    /// idea is nobody's yet, so it is owned by whoever would hand it out: the agent working on the
+    /// nearest task above it, or the chief, which takes up work at the top of the tree and
+    /// follow-ups under finished work.
+    pub fn task_owner(&self, task: TaskId) -> Option<AgentId> {
+        let rec = self.tasks.get(&task)?;
+        match rec.state.assignment() {
+            Some(a) => Some(a.assignee),
+            None => self.hands_out(rec.task.parent),
+        }
+    }
+
+    /// Who hands out a new idea under `parent`: the agent working on `parent` or the nearest
+    /// task above it, or the chief.
+    pub fn hands_out(&self, parent: Option<TaskId>) -> Option<AgentId> {
+        let chief = self.project.as_ref()?.ceo;
+        let holder = parent
+            .into_iter()
+            .flat_map(|p| self.ancestry(p))
+            .find_map(|t| {
+                let state = &self.tasks.get(&t)?.state;
+                (state.phase() == Phase::Active).then(|| state.assignment().map(|a| a.assignee))?
+            });
+        Some(holder.unwrap_or(chief))
+    }
+
+    /// The agent a comment on `on` goes to: a task's owner, or for a file, the agent that added
+    /// it, or the owner of a task it is attached to, or the chief. An owner that retired hands its
+    /// comments up the team to the nearest agent still on it. `None` when there is no such task
+    /// or file.
+    pub fn comment_route(&self, on: Target) -> Option<AgentId> {
+        let project = self.project.as_ref()?;
+        let owner = match on {
+            Target::Task(t) => {
+                self.tasks.get(&t)?;
+                self.task_owner(t)
+            }
+            Target::File(f) => match self.files.get(&f)?.file.added_by {
+                Party::Agent(a) => Some(a),
+                Party::Builder => self
+                    .tasks
+                    .values()
+                    .filter(|t| t.task.attachments.contains(&f))
+                    .find_map(|t| self.task_owner(t.task.id)),
+            },
+        };
+        let live = |a: AgentId| {
+            self.agents
+                .get(&a)
+                .is_some_and(|r| r.state != AgentState::Retired)
+        };
+        let mut at = owner.unwrap_or(project.ceo);
+        while at != project.ceo && !live(at) {
+            at = project.team.parent(at).unwrap_or(project.ceo);
+        }
+        Some(at)
+    }
+
+    /// What has been said about a task or a file, oldest first. `None` when there is no such
+    /// task or file.
+    pub fn thread(&self, on: Target) -> Option<&[ThreadEntry]> {
+        match on {
+            Target::Task(t) => self.tasks.get(&t).map(|r| r.thread.as_slice()),
+            Target::File(f) => self.files.get(&f).map(|r| r.thread.as_slice()),
+        }
+    }
+
+    /// Whether `agent` holds `task` or a task above it, in progress: the branch it may organise.
+    pub fn holds_branch(&self, agent: AgentId, task: TaskId) -> bool {
+        self.ancestry(task).into_iter().any(|t| {
+            matches!(self.tasks.get(&t).map(|r| &r.state),
+                Some(TaskState::InProgress(a)) if a.assignee == agent)
+        })
+    }
+}

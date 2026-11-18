@@ -6,6 +6,7 @@ use x100_core::id::FileId;
 use x100_core::message::Route;
 use x100_core::party::Actor;
 use x100_core::project::Identity;
+use x100_core::spec::{SpecKind, SpecPart};
 
 use super::{At, NewCodeDir, Plan, Refusal};
 use crate::builder::{builder_task, title};
@@ -56,7 +57,21 @@ pub(super) fn set_up(
     };
     let ceo = at.id();
     let named = builders_words(at).unwrap_or_else(|| identity.name.clone());
-    let (task, opened) = builder_task(at.state, at.ctx.clock, ceo, named, brief, attachments(at));
+    // The first task comes before any spec, so it names the BRD whole: the chief starts it by
+    // writing the BRD, and later work names the BRD's sections.
+    let brd = SpecPart {
+        spec: SpecKind::Brd,
+        section: None,
+    };
+    let (task, opened) = builder_task(
+        at.state,
+        at.ctx.clock,
+        ceo,
+        named,
+        brief,
+        attachments(at),
+        Some(brd),
+    );
     Ok(Plan {
         events: vec![
             (me, ProjectEvent::SetUp(identity)),

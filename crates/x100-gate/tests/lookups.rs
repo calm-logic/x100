@@ -248,6 +248,8 @@ impl Run {
             part: None,
             raised_by: Party::Builder,
             attachments: Vec::new(),
+            parent: None,
+            serves: None,
         };
         let opening = Opening::Delegated(Assignment {
             delegator: Party::Builder,

@@ -9,8 +9,11 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 
 use crate::action::Decision;
+use crate::comment::Target;
 use crate::driver::Incompatible;
-use crate::id::{ActionId, AgentId, DriverId, InboxItemId, JobId, MessageId, TaskId, WaitId};
+use crate::id::{
+    ActionId, AgentId, CommentId, DriverId, InboxItemId, JobId, MessageId, TaskId, WaitId,
+};
 use crate::objective::RoundNo;
 use crate::wait::WaitEnd;
 
@@ -23,6 +26,10 @@ pub enum InboxItem {
     Message { message: MessageId },
     /// The report on a task it delegated.
     Report { task: TaskId },
+    /// A task another agent raised that is its to hand out, or for the chief, to take up.
+    Raised { task: TaskId },
+    /// A comment on a task or a file it owns, to act on and answer in the thread.
+    Comment { on: Target, comment: CommentId },
     /// The decision on one of its held actions. It reaches the agent even if its driver changed
     /// meanwhile.
     Decision {
@@ -54,6 +61,12 @@ pub enum InboxItem {
     /// For the chief: a round of the project's objective was scored. The round's record holds
     /// the score, the best so far, what was spent and the public summary; the next round is open.
     Scored { round: RoundNo },
+    /// For the chief: its last `turns` turns ended with these messages of the builder's neither
+    /// answered nor taken up as work.
+    Unanswered {
+        messages: Vec<MessageId>,
+        turns: u32,
+    },
 }
 
 /// Which items an agent has been given and not yet handled.

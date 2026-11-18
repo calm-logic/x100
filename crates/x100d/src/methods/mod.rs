@@ -70,6 +70,7 @@ pub async fn call(hub: &Hub, call: Call) -> Result<Value, RpcError> {
         Call::SetObjective(p) => out(projects::set_objective(hub, p).await),
         Call::SendChat(p) => out(chat::send(hub, p).await),
         Call::RaiseTask(p) => out(chat::raise(hub, p).await),
+        Call::PostComment(p) => out(chat::comment(hub, p).await),
         Call::UploadFile(p) => out(files::upload(hub, p).await),
         Call::ReadFile(p) => out(files::read(hub, p).await),
         Call::RemoveFile(p) => out(files::remove(hub, p).await),

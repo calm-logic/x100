@@ -221,8 +221,15 @@ pub(crate) fn reflect(ctx: &crate::ctx::ProjectCtx) -> Result<x100_core::id::Tas
             let to = s.seq().map_or(1, |q| q.0);
             let from = since.map_or(1, |q| (q.0 + 1).min(to));
             let ask = ask(from, to, p.settings.trial_before_commit, &accepted(s));
-            let (task, opened) =
-                crate::builder::builder_task(s, clock, p.ceo, REFLECTION.into(), &ask, Vec::new());
+            let (task, opened) = crate::builder::builder_task(
+                s,
+                clock,
+                p.ceo,
+                REFLECTION.into(),
+                &ask,
+                Vec::new(),
+                None,
+            );
             let told = crate::settle::deliver(clock, p.ceo, InboxItem::Task { task });
             Ok((task, vec![opened, told]))
         };

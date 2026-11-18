@@ -62,8 +62,9 @@ fn endpoint(w: &World, driver: DriverId) -> ToolEndpoint {
 }
 
 /// The tools a later milestone builds, which do nothing yet.
-const CEO_ONLY: [&str; 10] = [
+const CEO_ONLY: [&str; 11] = [
     "read_log",
+    "start_task",
     "propose_change",
     "read_memories",
     "form_team",
@@ -190,7 +191,7 @@ async fn two_drivers_reach_their_own_tools_over_http_at_once() {
     expected.sort();
     got.sort();
     assert_eq!(got, expected, "a lead gets every other tool the CEO gets");
-    assert_eq!(ceo_names.len(), 30, "every tool is offered to the CEO");
+    assert_eq!(ceo_names.len(), 32, "every tool is offered to the CEO");
 
     assert_eq!(parsed(&spec)["revision"], 1);
     assert_eq!(parsed(&update)["task"], json!(tech_task));

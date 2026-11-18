@@ -99,6 +99,7 @@ fn new_task(title: &str) -> Delegated {
         title: title.into(),
         ask: "Do it.".into(),
         attachments: vec![],
+        parent: None,
     }
 }
 
@@ -305,11 +306,11 @@ fn an_agent_delegates_only_to_its_own_agents_or_a_new_worker() {
         charter: "Test it.".into(),
         effort,
     };
-    let after = s.folds(s.f.frontend, &delegate(worker(None), Effort::Low));
+    let after = s.folds(s.f.backend, &delegate(worker(None), Effort::Low));
     let qa = after.agents().find(|a| a.role == "QA").expect("started").id;
-    assert_eq!(after.project().unwrap().team.parent(qa), Some(s.f.frontend));
+    assert_eq!(after.project().unwrap().team.parent(qa), Some(s.f.backend));
     let ranged = s.refused(
-        s.f.frontend,
+        s.f.backend,
         &delegate(worker(Some(EffortRange::FULL)), Effort::Low),
     );
     assert!(ranged.contains("leave `effort` out"), "{ranged}");
@@ -627,6 +628,8 @@ fn specs_files_and_previews_follow_their_rules() {
         ask: "Add it.".into(),
         part: None,
         attachments,
+        parent: Some(s.f.brief),
+        serves: None,
     };
     let ghost = x100_core::id::FileId::from_u128(404);
     assert!(
@@ -717,3 +720,4 @@ fn a_process_is_started_once_by_name_and_stopped_only_while_it_runs() {
 mod evidence;
 mod memory;
 mod reflect;
+mod tree;

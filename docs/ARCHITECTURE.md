@@ -33,6 +33,7 @@ Two rules hold throughout:
 | [Reuse, compaction and retirement](#reuse-compaction-and-retirement) | Keeping a driver between tasks, and when to end it. |
 | [Handoff](#handoff) | Moving an agent's work to another driver. |
 | [Delegation, the inbox and waiting](#delegation-the-inbox-and-waiting) | How work moves through the tree, and the agents' tools. |
+| [The task tree and threads](#the-task-tree-and-threads) | Tasks tied to the specs, their threads, and where a comment goes. |
 | [Scheduled jobs](#scheduled-jobs) | The one clock that fires everything time-based. |
 | [Objective and rounds](#objective-and-rounds) | A number the builder wants moved, scored in a sandbox of its own at each round's end. |
 | [Sandbox](#sandbox), [Vault and auth proxy](#vault-and-auth-proxy), [Gate](#gate) | Containment, credentials and approval. |
@@ -138,7 +139,8 @@ Core entities:
 |---|---|
 | `Agent` | Kind (chief, lead or worker), parent, role, charter, effort range, and a budget for a lead. |
 | `Driver` | One harness running one model at one effort level on one machine, for one agent. |
-| `Task` | What is asked, delegator, assignee, effort needed, status, progress note and share done, report. |
+| `Task` | What is asked, its parent in the task tree or the spec part it serves, delegator, assignee, effort needed, status, progress note and share done, report, and its thread. |
+| `Comment` | A note on a task or a file, by the builder or an agent, maybe answering another in the same thread. |
 | `Spec` | BRD, PRD or ADD, with revision and status. |
 | `Action` | What an agent wants to do, with its classification and decision. |
 | `Project`, `Harness`, `Machine`, `Message`, `Job`, `Wait`, `FileRef`, `Ledger`, `Skill`, `Memory` | Described in the sections below. |
@@ -324,7 +326,7 @@ agent's lead or the project, the judge's to the lab line. The judge asks a score
 | Record | What it holds |
 |---|---|
 | The agent | Role, charter, parent, children, effort range, memories and skills. |
-| Its tasks | What each asks, who delegated it, the effort it needs, its status, and its progress note. |
+| Its tasks | What each asks, where it sits in the task tree, who delegated it, the effort it needs, its status, its progress note and its thread. |
 | Its inbox | Everything delivered to it and not yet handled. |
 | Its open business | Waits, jobs it scheduled, tasks it delegated and has not accepted, messages awaiting a reply, held actions. |
 | Its transcript | Every turn of every driver it has had (text, tool calls, results, usage), recorded by the daemon in x100's own format as the driver streams it. No provider's own transcript is relied on. |
@@ -337,7 +339,9 @@ was decided. Drivers keep it current with `update_task`, and `wait` cannot be ca
 **proposed** Every driver starts from a **start pack** the daemon builds from those records:
 
 1. The charter, memories and skills.
-2. The current task and its progress note.
+2. The current task, its place in the task tree (the tasks above it and the spec part its branch serves),
+   its progress note and the end of its thread. The chief's pack also lists the latest epics at the top of the
+   tree and how each stands, so it can tell whether the builder's message belongs to work it already has.
 3. Every daemon tool call made in the task, with its result, so nothing is done twice.
 4. As much of the transcript's tail as fits.
 5. The worktree's diff since the task began, and any processes still running in the sandbox.
@@ -706,11 +710,32 @@ The task's ask is the chief's brief, or the message itself.
 retires that driver, and the task starts a new one in the worktree, whose start pack carries the chat so far. A
 project started on an existing folder has its code directory from the start.
 
-**proposed** The builder delegates to the chief. Once a project is set up, a message from the builder opens a task
-for the chief if it has none open from the builder, and so does Reflect now, so the chief always works under a task
-with a progress note. The builder has no review step. A task the builder delegated is accepted when the chief
-reports it, the report appears in the chat, and the chief's branch is merged into the project's main branch, which
-the gate can hold.
+**decided (owner, 2026-11-17)** A builder's message opens no task by itself. The chief decides, for each one,
+whether it is answered in the chat, joins work under way, or opens new work; only new work makes a task.
+
+**proposed (the coordinator's default, 2026-11-17, for the owner to confirm)** A builder's message cannot be
+dropped. It is handled once the chief, after a turn has given it the message, replies in the chat (a `message`
+to the builder, a question included), reports on the builder's work, or opens or takes up work: raises a task,
+delegates one, or takes one up with `start_task`. A chief that holds a task has taken the message into that
+work, whose report answers it. When a turn of the chief's that was given builder messages ends with any of them
+not handled and no task held, the daemon puts an `Unanswered` item in its inbox, which names the messages and
+counts the turns, and wakes it with words that say what handles them. The count rides on the item, as a task's
+nudge does, and has the same limit: when the turns without progress reach it, the chat shows the builder a
+notice from the daemon that the chief ended its turns without answering, and nothing more is sent. The fold
+keeps, on each builder's message, whether the chief has read it and handled it since (`MessageRecord.answer`,
+derived, never stored). Only messages the ending turn was given are judged, so a message in a log an earlier
+build wrote is never brought up, and one that arrives during a turn waits for the turn it is given to: an
+answer the chief gave before reading it does not count. A task the daemon opens for the builder, as each round
+of the objective has, is not the chief's answer. With an objective set the chief holds a round's task nearly
+always, so a message it reads then joins that work; a reminder the chief earns as a round ends waits, like any
+item, until the round is scored and the next one opens.
+
+**proposed** The builder delegates to the chief. The builder's tasks are the ones the chief holds with the builder
+as delegator: the first, opened by `set_up_project`; each piece of new work the chief raises at the top of the
+tree and takes up with `start_task`; a follow-up it raises under finished work and takes up the same way; and
+Reflect now's reflection task. Between them the chief may hold none. The builder has no review step. A task the
+builder delegated is accepted when the chief reports it, the report appears in the chat, and the chief's branch is
+merged into the project's main branch, which the gate can hold.
 
 **proposed** Everything that can make an agent act reaches it through its **inbox**: a task delegated to it, a
 message, a report on a task it delegated, a reply from the builder, a decision on one of its held actions, a job
@@ -737,7 +762,7 @@ acts on one of the [API resources](#api-resources):
 | Acts on | Every agent | The chief as well |
 |---|---|---|
 | `/projects/` | `set_preview` | `set_up_project` |
-| `/tasks/` | `delegate`, `review`, `raise_task`, `update_task`, `report` | |
+| `/tasks/` | `delegate`, `review`, `raise_task`, `update_task`, `report`, `comment` | `start_task` |
 | `/messages/` | `message` | |
 | An agent's waits | `wait` | |
 | `/jobs/` | `schedule`, `cancel_job` | |
@@ -758,6 +783,68 @@ event and an `Action`, an entry in `/actions/`, which is where the gate sits.
 names is Planned until work reaches it. The first team needs no approval. In v1 any later change to the team
 (adding a lead, folding one into another, promoting a worker, retiring one) is always a held action, whatever
 the "Ask me about" level, and carries the telemetry that prompted it.
+
+## The task tree and threads
+
+**decided (owner, 2026-11-14 and 2026-11-17)** Tasks are a tree the chief organises: epics, such as product
+surfaces, made of stories, each a flow. Every task is tied to the project's specs, directly or through a task
+above it. Small steps of an agent's own work are progress on its task, and a short answer to the builder is
+no task. Every task has a thread holding its comments and all the evidence agents produce for it, and a
+comment on a task at any level, or on a file, steers the agent that owns it. The how below is **proposed**.
+
+**Events.** `Task` gains `parent` and `serves` (a `SpecPart`: the spec, and a section named by its heading,
+or none for the whole document). Both default to `None`, which is what a task an earlier build stored means:
+tasks were a flat list, so every one is a root naming no spec, and the fold shows them as they were. A comment
+is `ProjectEvent::Commented(Comment)`: an id, its target (a task or a file, written as that record's id), its
+author (the builder or an agent), its text, and the comment it answers in the same thread, if any. The fold
+refuses a task under a task not in the log and a reply to a comment not in its thread; it refuses nothing an
+earlier build wrote. `ProjectJob::Delegate` gains `parent`, the task each firing goes under. The inbox gains
+`Comment` and `Raised`.
+
+**The tree.** A parent is set when a task opens and never moves, and is opened before its children, so the
+tree has no cycles. Depth names the level: an epic at the top, a story under it, a task below; only the names
+are fixed. Who may put a task where:
+
+| Opening | Rule, enforced by the daemon |
+|---|---|
+| At the top | The chief alone (and the builder through `tasks.raise`), naming a section of a written spec. The first task, opened by `set_up_project` before any spec, names the BRD whole: the chief writes it first. Reflection's task names none: it is about the team, not the product. Nor does a round's task of the objective, which serves the builder's objective rather than a part of a spec. |
+| `delegate` | The new task goes under a task the delegator holds, or a planned one under it; left out, under the one task it holds. A raised task is delegated only by whoever holds the task above it, and one at the top only by the chief, with `start_task`. |
+| `raise_task` | Under any task, except that a worker may not raise under its own work: its steps are `update_task` progress. Whoever holds the task above it, or the chief, gets `Raised` in its inbox. |
+| `start_task` | The chief takes up a planned task at the top, or a follow-up under finished work, as the builder's. Under live work the holder delegates it instead. |
+| A scheduled delegation | Under the task the scheduler held when it scheduled the job. |
+
+What is left to judgement, guided by the prompts: how big a story or a task is (never a step), whether a
+builder's message joins work under way or is new work, and which section of a spec new work serves. A
+section is matched by its heading's words. A revision that keeps the heading keeps every link to it; one that
+renames or drops it leaves the task naming a part the spec no longer has, which `SpecPart::found_in` tells, and
+the task stays where it is.
+
+**Threads.** A task's thread holds, in log order, its comments, the recordings made for it (a
+`FileAdded` whose `evidence` names the task) and the reports on it. The file stays the one record of a
+recording: the thread places it. Evidence lives in its own task's thread only; an ancestor counts it in its
+roll-up, and the reports up the tree carry it, since a report's recordings are those of its task's branch. A
+file's thread holds comments only. When the builder removes a file, its recording leaves its task's thread,
+and with it every count above it and the start pack, and the file's own thread goes with the file. The thread
+keeps no mark of the removal: the log holds the removal, and the Log shows it. A report already made still
+names the recordings it had; its reviewer is told how many of them were removed since. A comment on a file
+removed before its owner reads it says so, and asks nothing of it. A link to a section of a spec is kept as
+the task named it, and when a later revision drops or renames that heading, the start pack says the section
+is gone.
+
+**Routing.** A comment reaches the target's owner in the same append, unless the owner wrote it, and wakes it
+as any inbox item does. A task's owner is its assignee, whatever its state, so the chief owns its epics and a
+lead its stories. A planned task is owned by whoever would hand it out: the holder of the nearest live task
+above it, or the chief. A file's owner is the agent that added it, or for one the builder added, the owner of a
+task it is attached to, or the chief. A retired owner's comments go up the team. The comment's inbox text
+carries the thread before it and asks the agent to act and to answer with `comment` and `in_reply_to`; the
+start pack carries the current task's place in the tree and the end of its thread. A comment on finished work
+reopens nothing: it reaches the owner, which answers, and a change it asks for is new work, raised under the
+finished task, which reaches the chief to take up with `start_task`. The chief and the leads still hand the
+work out.
+
+**Roll-up.** `ProjectState::rollup` gives each task's phase over its branch: Active while anything in it is in
+progress, in review or promoting, Planned while nothing is and something is a new idea, Done once all of it is,
+with the count of tasks under it, how many are done, and the recordings under it.
 
 ## Scheduled jobs
 
@@ -988,13 +1075,15 @@ is linked to its task by construction.
   end. The caller's tool call waits for it and reads the file's id and name. A call the builder approved after a
   hold is told through its inbox.
 - **The file.** A `FileRef` whose `evidence` names the task, the target and the steps, named after the task's
-  title, of type `image/gif`, added by the agent.
+  title, of type `image/gif`, added by the agent. The fold places it in its task's thread (see
+  [The task tree and threads](#the-task-tree-and-threads)).
 - **The rule at `report`.** Before a completed report is planned, the desk reads which files the reporter's
   work adds or changes against its delegator's branch: a worker's worktree, or a chief's or lead's settled work.
   If any is a page (HTML, CSS and its preprocessors, JSX, TSX, Vue, Svelte, Astro), the report needs a recording
-  made since the task opened, by the reporter or an agent under it. Without one it is refused, saying what to do,
-  unless the agent gives `no_evidence` with a reason. A reason in the report of an agent the reporter handed work
-  to holds for the reporter too, so when a lead's UI worker could not record, the lead and then the chief pass its
+  in the thread of its task or of a task under it (since 2026-11-17, when tasks became a tree; before, any made
+  since the task opened by the reporter or an agent under it). Without one it is refused, saying what to do,
+  unless the agent gives `no_evidence` with a reason. A reason in the report on a task directly under the
+  reporter's holds for the reporter too, so when a lead's UI worker could not record, the lead and then the chief pass its
   reason on to the builder, once each, since each reads only the reports on the tasks it handed out. A
   chief's or lead's own changes are refused first, as that section says. The report records what was found:
   `Shown::Recorded` with the files, `Shown::Missing` with the pages and the reason, or `Shown::Nothing`. A plain
@@ -1397,12 +1486,12 @@ written as paths here. The first four belong to the daemon, the rest to one proj
 | `/agents/{id}/transcript` | The agent's work across all its drivers, in x100's own format, with each handoff marked. Following it is the live view. |
 | `/drivers/{id}/terminal` | A terminal driver's screen: the bytes its program wrote, recorded and followed live. |
 | `/drivers/` | Every driver, live or ended: agent, harness, model, effort, machine, state, context fill, cost, its start pack, the driver it replaced, and why it ended. Stopping one hands its work on. |
-| `/tasks/` | Raised and delegated work: what is asked, delegator, assignee, effort needed, status, progress note, report. |
+| `/tasks/` | Raised and delegated work, as a tree tied to the specs: what is asked, its parent or the spec part it serves, delegator, assignee, effort needed, status, progress note, report, and its thread of comments, recordings and reports. |
 | `/messages/` | Messages between agents, and between the builder and the chief, which is the chat. |
 | `/jobs/` | Scheduled jobs: owner, when and how often, what it does, next firing, state. |
 | `/actions/` | Everything agents asked to do, with kind, risk and decision. Held ones take Approve or Deny. |
 | `/specs/` | BRD, PRD and ADD, with author, revision and status. |
-| `/files/` | Files the project holds outside the code, chat attachments included, and evidence: a recording that names the task it shows. |
+| `/files/` | Files the project holds outside the code, chat attachments included, and evidence: a recording that names the task it shows. Each has a thread of comments. |
 | `/ledger/` | Every charge: driver, agent, lead, tokens, cost. With the budgets on projects and leads, it makes the Budget tab. |
 | `/memories/` | Each agent's notes. Read-only in the agent's view. |
 | `/skills/` | Shared and per-agent skills, with versions. Read-only in the agent's view. |
@@ -1633,6 +1722,12 @@ None of these blocks work. Each is built as written unless the owner says otherw
 17. Without an OS keychain the vault's key is a file only the builder's user can read.
 18. A round of the objective that ends by its budget or its time merges nothing the chief has not reported,
     and is scored on main as it stands.
+19. The task tree names only its top two levels, epic and story, and is as deep as the work. Only the chief, or
+    the builder through `tasks.raise`, opens work at the top, and it must name a section of a spec already
+    written; the project's first task names the BRD whole.
+20. A comment on finished work reopens nothing. It reaches the owner, which answers; a change it asks for is a
+    follow-up the owner raises under the finished task, and the chief takes it up as new builder's work.
+21. Evidence lives in its own task's thread; an epic counts the recordings under it rather than listing them.
 
 One question is left for V2: whether a relay run by the x100 project is acceptable for phones (see
 [Multi-device and remote machines](#multi-device-and-remote-machines-later)).

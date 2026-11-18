@@ -9,6 +9,7 @@ use crate::action::{Action, ActionState, Classification};
 use crate::agent::AgentState;
 use crate::appearance::Appearance;
 use crate::capacity::Priority;
+use crate::comment::ThreadEntry;
 use crate::driver::{ContextFill, Driver, DriverState};
 use crate::event::Seq;
 use crate::file::FileRef;
@@ -114,6 +115,10 @@ pub struct TaskRecord {
     /// The conflict of the last failed merge, while it is back in progress.
     pub conflict: Option<String>,
     pub merged: Option<CommitId>,
+    /// The tasks opened under it, in the order they were opened.
+    pub children: Vec<TaskId>,
+    /// Its comments, its recordings and its reports, in the order the log made them.
+    pub thread: Vec<ThreadEntry>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -124,6 +129,24 @@ pub struct MessageRecord {
     pub awaited: bool,
     /// The first message sent in reply to it.
     pub reply: Option<MessageId>,
+    /// For a message of the builder's to the chief: whether the chief has read it in a turn,
+    /// and handled it since.
+    #[serde(default)]
+    pub answer: Answer,
+}
+
+/// Where a message of the builder's stands with the chief. It is handled once the chief, after
+/// reading it, replies in the chat, reports on the builder's work, or opens or takes up work. The
+/// fold derives it, so a log written before it reads the same: the daemon only judges messages a
+/// turn that ends was given.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Answer {
+    /// Not yet in a turn of the chief's, or not the builder's message to the chief.
+    #[default]
+    Unread,
+    Read,
+    Handled,
 }
 
 /// One line of the chat between the builder and the CEO.
@@ -192,6 +215,8 @@ pub struct SpecRecord {
 pub struct FileRecord {
     pub file: FileRef,
     pub added: Timestamp,
+    /// The comments on it.
+    pub thread: Vec<ThreadEntry>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

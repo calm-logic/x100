@@ -412,9 +412,10 @@ fn tab_keys_and_dots() {
     // A task raised from elsewhere puts a dot on Tasks while Team is open.
     o.screen.press(KeyCode::Char('3'));
     let client = o.run.client.clone();
+    let under = o.state().roots()[0].task.id;
     o.run
         .rt
-        .block_on(client.raise_task(o.project, "Dot me", "Raised elsewhere", None))
+        .block_on(client.raise_task(o.project, "Dot me", "Raised elsewhere", under))
         .unwrap();
     let text = o.wait("Tasks has a dot", |s| s.contains("5 Tasks•"));
     shows(&text, "5 Tasks•");

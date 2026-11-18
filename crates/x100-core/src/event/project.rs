@@ -4,6 +4,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::action::{Action, ActionEvent, RoutineEgress};
 use crate::agent::{Agent, AgentEvent};
+use crate::comment::Comment;
 use crate::credential::CredentialUse;
 use crate::driver::{Driver, DriverEvent};
 use crate::effort::EffortRange;
@@ -110,6 +111,9 @@ pub enum ProjectEvent {
         task: TaskId,
         event: TaskEvent,
     },
+    /// A comment on a task or a file, by the builder or an agent. The agent that owns what it is
+    /// on is told in the same append, unless it wrote the comment itself.
+    Commented(Comment),
     MessageSent(Message),
     JobScheduled(Job<ProjectJob>),
     Job {

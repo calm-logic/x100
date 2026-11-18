@@ -427,6 +427,7 @@ fn every_method_is_real_and_listed_here() {
         "projects.reflect",
         "projects.set_objective",
         "trials.list",
+        "comments.post",
     ];
     let mut named: Vec<&str> = real.to_vec();
     named.sort_unstable();
@@ -593,6 +594,47 @@ async fn projects_files_tasks_and_settings_work_through_the_protocol() {
         reply.message.body
     );
 
+    // The builder comments on the file: it joins the file's thread and reaches the chief, which
+    // owns a file the builder added that no task carries. A reply to nothing is rejected.
+    let on = x100_core::comment::Target::File(up.file.id);
+    let posted = c
+        .request(PostComment {
+            project,
+            on,
+            body: "Use this one for the hero.".into(),
+            in_reply_to: None,
+        })
+        .await
+        .unwrap();
+    let thread = c
+        .wait_for(WAIT, |s| {
+            let p = &s.projects[&project];
+            p.thread(on).filter(|t| !t.is_empty()).map(|t| t.to_vec())
+        })
+        .await
+        .unwrap();
+    assert_eq!(thread[0].comment().map(|k| k.id), Some(posted.comment));
+    let stray = c
+        .request(PostComment {
+            project,
+            on,
+            body: "Answering nothing.".into(),
+            in_reply_to: Some(x100_core::id::CommentId::from_u128(9)),
+        })
+        .await
+        .unwrap_err();
+    assert_eq!(rpc_code(stray), ErrorCode::Rejected);
+    let missing = c
+        .request(PostComment {
+            project,
+            on: x100_core::comment::Target::File(ghost),
+            body: "On nothing.".into(),
+            in_reply_to: None,
+        })
+        .await
+        .unwrap_err();
+    assert_eq!(rpc_code(missing), ErrorCode::NotFound);
+
     c.request(RemoveFile {
         project,
         file: up.file.id,
@@ -608,20 +650,27 @@ async fn projects_files_tasks_and_settings_work_through_the_protocol() {
         .unwrap_err();
     assert_eq!(rpc_code(gone), ErrorCode::NotFound);
 
-    // A raised task is nobody's yet.
-    let raised = c
-        .request(RaiseTask {
-            project,
-            title: "Dark mode".into(),
-            ask: "Add it.".into(),
-            part: None,
-            attachments: vec![],
-        })
-        .await
-        .unwrap();
-    c.wait_for(WAIT, |s| s.projects[&project].task(raised.task).map(|_| ()))
-        .await
-        .unwrap();
+    // A task the builder raises says where it goes in the tree: under a task, or at the top
+    // naming a part of a written spec. This project has neither yet, so both are rejected.
+    let raise = |parent, serves| RaiseTask {
+        project,
+        title: "Dark mode".into(),
+        ask: "Add it.".into(),
+        part: None,
+        attachments: vec![],
+        parent,
+        serves,
+    };
+    let nowhere = c.request(raise(None, None)).await.unwrap_err();
+    assert_eq!(rpc_code(nowhere), ErrorCode::Rejected);
+    let brd = x100_core::spec::SpecPart {
+        spec: x100_core::spec::SpecKind::Brd,
+        section: None,
+    };
+    let unwritten = c.request(raise(None, Some(brd))).await.unwrap_err();
+    let words = unwritten.to_string();
+    assert_eq!(rpc_code(unwritten), ErrorCode::Rejected);
+    assert!(words.contains("not written yet"), "{words}");
 
     // The log reads back a page at a time, newest first.
     let page = c
@@ -662,7 +711,8 @@ async fn projects_files_tasks_and_settings_work_through_the_protocol() {
         })
         .await
         .unwrap();
-    assert!(inbox.items.len() <= 1);
+    // Its message and the builder's comment, at most, each waiting for or in a turn.
+    assert!(inbox.items.len() <= 2, "{:?}", inbox.items);
 
     // The CEO's driver started from a start pack, which reads back as it was given.
     let driver = s.agent(ceo).unwrap().drivers[0];

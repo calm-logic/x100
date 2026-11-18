@@ -102,9 +102,11 @@ pub enum Then {
     LabShare,
     LeadBudget(AgentId),
     LeadRange(AgentId),
-    RaiseTitle,
+    /// The task the raised one goes under.
+    RaiseTitle(x100_core::id::TaskId),
     RaiseAsk {
         title: String,
+        parent: x100_core::id::TaskId,
     },
     RemoveFile(x100_core::id::FileId),
     CredentialName,

@@ -43,6 +43,7 @@ controls       protocol      the_builders_controls_for_drivers_work_through_the_
 capacity       capacity      a_nearly_spent_window_queues_new_workers_until_its_reset_then_starts_them_in_order
 limit          capacity      a_limit_through_the_daemon_spends_the_login_until_the_time_in_the_zone_it_names
 objective      objective     a_daemon_killed_while_a_round_is_scored_scores_it_once_when_it_starts_again
+unanswered     unanswered    a_message_the_chief_leaves_unanswered_brings_a_reminder_then_a_notice_in_the_chat
 "
 
 mkdir -p "$root/target/tmp"

@@ -217,6 +217,7 @@ The view closes, and the client ends the transcript subscription.
 {"jsonrpc":"2.0","id":5,"result":{}}
 ```
 
+
 ## Methods
 
 ### `hello`
@@ -1470,7 +1471,7 @@ Errors: not_found, wrong_state, unavailable
 
 ### `chat.send`
 
-Sends a message to the chief, with files already uploaded attached. The builder talks to no one else. Once the project is set up, a message opens a task for the chief when it holds none from the builder; before, it is only a message, which the chief answers.
+Sends a message to the chief, with files already uploaded attached. The builder talks to no one else. A message opens no task: the chief answers it in the chat, adds it to work under way, or opens new work in the task tree.
 
 Params type `SendChat`, result type `ChatSent`.
 
@@ -1493,11 +1494,11 @@ Errors: not_found
 
 ### `tasks.raise`
 
-Raises a task as a new idea.
+Raises a task as a new idea, under the task it belongs to, or at the top of the tree naming the part of a spec it serves. One with neither, or naming a section the spec does not have, is `rejected` with what to do.
 
 Params type `RaiseTask`, result type `TaskRaised`.
 
-Errors: not_found
+Errors: not_found, rejected
 
 ```json params
 {
@@ -1505,8 +1506,13 @@ Errors: not_found
   "attachments": [
     "fil_01M74XBRM00000000000000003"
   ],
+  "parent": "tsk_01M74XBRM00000000000000005",
   "part": "Website",
   "project": "prj_01M74XBRM00000000000000001",
+  "serves": {
+    "section": "Footer",
+    "spec": "prd"
+  },
   "title": "Footer links are broken"
 }
 ```
@@ -1514,6 +1520,29 @@ Errors: not_found
 ```json result
 {
   "task": "tsk_01M74XBRM00000000000000005"
+}
+```
+
+### `comments.post`
+
+Comments on a task at any level, or on a file. The agent that owns it is woken to act on the comment and answer in the same thread. A target that is not in the project is `not_found`; an empty comment, or a reply to a comment not in that thread, `rejected`.
+
+Params type `PostComment`, result type `CommentPosted`.
+
+Errors: not_found, rejected
+
+```json params
+{
+  "body": "Keep the links in one row.",
+  "in_reply_to": "cmt_00000000000000000000000001",
+  "on": "tsk_01M74XBRM00000000000000005",
+  "project": "prj_01M74XBRM00000000000000001"
+}
+```
+
+```json result
+{
+  "comment": "cmt_00000000000000000000000002"
 }
 ```
 
@@ -2056,12 +2085,12 @@ which appends events; the client sees the result in the stream, not in the respo
 | `/agents/{id}/transcript` | `transcript.read`, `transcript.subscribe` | by the daemon |
 | `/drivers/{id}/terminal` | `terminal.read`, `terminal.subscribe` | by the daemon |
 | `/drivers/` | snapshot, `drivers.start_pack` | `drivers.stop` |
-| `/tasks/` | snapshot | `chat.send`, `tasks.raise` |
+| `/tasks/` | snapshot: the tree (`ProjectState::roots`, `subtasks`, `rollup`) and each task's thread (`ProjectState::thread`) | `tasks.raise`, `comments.post`; the chief opens the builder's work |
 | `/messages/` | snapshot (the chat) | `chat.send` |
 | `/jobs/` | snapshot | `jobs.cancel` |
 | `/actions/` | snapshot | `actions.decide` |
 | `/specs/` | snapshot | by agents |
-| `/files/` | snapshot, `files.read` | `files.upload`, `files.remove` |
+| `/files/` | snapshot (each file's thread with `ProjectState::thread`), `files.read` | `files.upload`, `files.remove`, `comments.post` |
 | `/ledger/` | snapshot (spend per project, lead and agent, tokens); each charge is an event, read with `events.read` | by the daemon |
 | `/memories/` | `memories.list` | by agents |
 | `/skills/` | snapshot (loaded skills and committed versions), `skills.list` | by agents and trials |

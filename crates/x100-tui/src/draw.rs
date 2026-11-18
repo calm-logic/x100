@@ -93,7 +93,7 @@ fn hints(app: &App) -> String {
                     None => "Enter opens · d drivers",
                 },
                 Tab::Specs => "←/→ switch document · ↑/↓ scroll",
-                Tab::Tasks => "n raise a task",
+                Tab::Tasks => "n raise a task under the selected one",
                 Tab::Files => "u add · x remove",
                 Tab::Budget => "b project budget · e lead budget",
                 Tab::Log => "↑/↓ PgUp/PgDn scroll",
