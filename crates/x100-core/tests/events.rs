@@ -9,6 +9,7 @@ use x100_core::action::{
 };
 use x100_core::agent::{Agent, AgentEvent, Position};
 use x100_core::appearance::{Appearance, Hue, Outline};
+use x100_core::capacity::{Account, UsageWindow};
 use x100_core::credential::{
     Credential, CredentialScope, CredentialUse, Projects, Refusal, UseOutcome, Via,
 };
@@ -308,6 +309,7 @@ fn project_events() -> Vec<ProjectEvent> {
                         attachments: vec![],
                     },
                     effort: Effort::Medium,
+                    priority: Default::default(),
                 },
             },
         }),
@@ -543,6 +545,19 @@ fn daemon_events() -> Vec<DaemonEvent> {
             ends: JobId::from_u128(1),
         },
         D::CoolOffEnded(hm()),
+        D::UsageReported {
+            account: Account::Login(Login("/home/b/.claude".into())),
+            windows: vec![UsageWindow {
+                name: "5-hour".into(),
+                used: Percent::ALL,
+                resets_at: Some(at(3_600_000)),
+            }],
+            limit: Some("You've hit your 5-hour limit \u{b7} resets 11pm".into()),
+        },
+        D::WindowReset {
+            account: Account::Login(Login("/home/b/.claude".into())),
+            window: "5-hour".into(),
+        },
         D::CredentialAdded(Credential {
             reference: CredentialRef::from_u128(1),
             name: "Stripe".into(),
@@ -637,6 +652,8 @@ fn daemon_variant(e: &DaemonEvent) -> &'static str {
         D::HarnessUpdated(_) => "HarnessUpdated",
         D::CoolOffStarted { .. } => "CoolOffStarted",
         D::CoolOffEnded(_) => "CoolOffEnded",
+        D::UsageReported { .. } => "UsageReported",
+        D::WindowReset { .. } => "WindowReset",
         D::CredentialAdded(_) => "CredentialAdded",
         D::CredentialReplaced { .. } => "CredentialReplaced",
         D::CredentialScopeSet { .. } => "CredentialScopeSet",
@@ -674,7 +691,7 @@ fn every_project_event_round_trips() {
 
 #[test]
 fn every_daemon_event_round_trips() {
-    round_trip(&daemon_events(), daemon_variant, 15);
+    round_trip(&daemon_events(), daemon_variant, 17);
 }
 
 /// A project's log outlives the build that wrote it: a report recorded before recordings existed

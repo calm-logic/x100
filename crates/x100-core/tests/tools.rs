@@ -50,6 +50,7 @@ fn every_tool_call_round_trips_inside_an_action() {
             to: Delegatee::Child(agent(2)),
             task: Delegated::Raised(TaskId::from_u128(3)),
             effort: Effort::Low,
+            priority: Default::default(),
         },
         ToolCall::Review {
             task: TaskId::from_u128(1),

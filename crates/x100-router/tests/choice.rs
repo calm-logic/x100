@@ -136,6 +136,7 @@ fn run(s: &Setup) -> Expect {
         },
         warm,
         avoid: s.avoid.iter().cloned().collect(),
+        in_flight: false,
     };
     let w = world(&daemon, p.state(), &installed, &occupancy, START);
     let model = |c: &x100_router::Choice| HarnessModel {

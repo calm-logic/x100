@@ -162,6 +162,10 @@ methods! {
     /// Sets the most live drivers a machine may run.
     SetMachineCap, "machines.set_cap", SetMachineCap => Done, [NotFound];
 
+    /// The machine's free memory and disk now, and its live drivers. A client polls it while it
+    /// shows them: room is measured, not recorded.
+    GetRoom, "machines.room", GetRoom => MachineRoom, [];
+
     /// Looks for harnesses on this machine again, and returns every one found.
     RescanHarnesses, "harnesses.rescan", RescanHarnesses => Rescanned, [Unavailable];
 

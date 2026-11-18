@@ -1,0 +1,407 @@
+//! Capacity in the orchestrator: a turn that stops on a subscription's usage limit spends its
+//! login until the time the words name and hands the work to another allowed harness, or queues it
+//! until then, with no retry; and the machine's floors of free memory and disk hold a driver back
+//! until there is room.
+
+mod common;
+
+use std::time::Duration;
+
+use common::*;
+use x100_core::agent::{AgentState, Waiting};
+use x100_core::capacity::{Account, ByteCount, Room};
+use x100_core::driver::{DriverState, Failure, Incompatible};
+use x100_core::fold::{DriverRecord, ProjectState};
+use x100_core::harness::{Login, ProviderFailure};
+use x100_core::id::AgentId;
+use x100_core::job::{DaemonJob, JobState};
+use x100_core::settings::DaemonSettings;
+use x100_core::task::TaskState;
+
+const LOGIN: &str = "/home/builder/.claude";
+const FIVE_HOUR: &str = "You've hit your 5-hour limit \u{b7} resets 11pm";
+const WEEKLY: &str = "You've hit your weekly limit \u{b7} resets Nov 16, 11pm";
+
+/// The chief forms a lead, Dev, and hands it the builder's work. On the subscription harness a
+/// first driver of Dev stops on `limit`; a driver that takes over from it, on either harness,
+/// finishes the task.
+fn subscription(limit: &str) -> String {
+    format!(
+        r#"
+[harness]
+name = "fake-subscription"
+
+[[model]]
+model = "sub"
+context_window = 200000
+efforts = ["low", "medium", "high"]
+price = {{ input = 1.0, output = 5.0 }}
+
+[[turn]]
+when = {{ start_pack_contains = "previous driver", input_contains = "Task: " }}
+repeat = true
+steps = [{{ call = {{ report = {{ task = "{{{{input:Task}}}}", outcome = "completed", summary = "Done after the reset." }} }} }}]
+
+[[turn]]
+when = {{ start_pack_contains = "ROLE: Dev\n" }}
+repeat = true
+steps = [{{ text = "Working." }}, {{ fail = "usage_limit", detail = "{limit}" }}]
+{TURNS}"#
+    )
+}
+
+const KEY: &str = r#"
+[harness]
+name = "fake-key"
+
+[[model]]
+model = "key"
+context_window = 200000
+efforts = ["low", "medium", "high"]
+price = { input = 5.0, output = 25.0 }
+
+[[turn]]
+when = { start_pack_contains = "ROLE: Dev\n" }
+repeat = true
+steps = [{ call = { report = { task = "{{input:Task}}", outcome = "completed", summary = "Done on a key." } } }]
+"#;
+
+const TURNS: &str = r#"
+[[turn]]
+when = { start_pack_contains = "ROLE: Chief\n", input_contains = "Start: " }
+steps = [
+  { call = { form_team = { leads = [{ role = "Dev", charter = "Does the work.", effort = { min = "low", max = "high" }, budget = 1000000 }] } }, save = "team" },
+  { call = { delegate = { to = { child = "{{team.Dev}}" }, task = { new = { title = "{{input:Start}}", ask = "As named.", attachments = [] } }, effort = "low" } } },
+  { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "Handed to Dev." } } },
+]
+
+[[turn]]
+when = { start_pack_contains = "ROLE: Chief\n", input_contains = "Report on: " }
+repeat = true
+steps = [{ call = { review = { task = "{{input:Report on}}", verdict = "accept" } } }]
+
+[[turn]]
+when = { start_pack_contains = "ROLE: Chief\n" }
+repeat = true
+steps = [{ text = "Noted." }]
+"#;
+
+fn account() -> Account {
+    Account::Login(Login(LOGIN.into()))
+}
+
+async fn world(limit: &str, key_allowed: bool) -> World {
+    let script = subscription(limit);
+    let key = format!("{KEY}{TURNS}");
+    let providers = [key.as_str()];
+    let mut setup = Setup::new(&script);
+    setup.providers = &providers;
+    setup.logins = &[(0, LOGIN)];
+    let only_subscription = [(0, "sub")];
+    if !key_allowed {
+        setup.allowed = Some(&only_subscription);
+    }
+    World::new(setup).await
+}
+
+fn devs(s: &ProjectState) -> Vec<&DriverRecord> {
+    let dev = s.agents().find(|a| a.role == "Dev").unwrap();
+    dev.drivers.iter().filter_map(|d| s.driver(*d)).collect()
+}
+
+fn dev(s: &ProjectState) -> AgentId {
+    s.agents().find(|a| a.role == "Dev").unwrap().id
+}
+
+fn done(s: &ProjectState, title: &str) -> bool {
+    s.tasks()
+        .any(|t| t.task.title == title && matches!(t.state, TaskState::Done(..)))
+}
+
+fn spent_until(said: &str) -> x100_core::time::Timestamp {
+    x100_drivers::limits::read_limit(said, START)
+        .resets_at
+        .expect("the words name a time")
+}
+
+/// What stopped three builders on one login at once on 2026-11-17, a 429 of type `rate_limit`.
+const CHICAGO: &str = "You've hit your 5-hour limit \u{b7} resets 1:20pm (America/Chicago)";
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_limit_in_claude_codes_words_spends_the_login_and_the_work_moves_to_a_key() {
+    moves_to_a_key(FIVE_HOUR).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_limit_naming_its_time_zone_spends_the_login_until_then_in_that_zone() {
+    moves_to_a_key(CHICAGO).await;
+}
+
+async fn moves_to_a_key(limit: &str) {
+    let w = world(limit, true).await;
+    w.send("Start: limit-a").await;
+    w.until("Dev's task is done", |s| done(s, "limit-a")).await;
+    w.settle().await;
+    let s = w.state();
+    let ds = devs(&s);
+    assert_eq!(
+        ds.len(),
+        2,
+        "one driver stopped on the limit, one took over"
+    );
+    assert_eq!(ds[0].driver.harness, w.harnesses[0]);
+    assert!(matches!(
+        &ds[0].state,
+        DriverState::Failed(Failure::Error {
+            provider: Some(ProviderFailure::UsageLimit { said, .. }),
+            ..
+        }) if said == limit
+    ));
+    assert_eq!(ds[1].driver.harness, w.harnesses[1], "the key took it");
+    // The login is spent until 11pm in the machine's time zone, with a job to say when it resets,
+    // and nothing cooled off: a limit is not an outage.
+    let until = spent_until(limit);
+    w.daemon.with_state(|d| {
+        let windows = d.windows(&account());
+        assert_eq!(windows.len(), 1);
+        assert_eq!(windows[0].window.name, "5-hour");
+        assert_eq!(windows[0].window.used.value(), 100);
+        assert_eq!(windows[0].window.resets_at, Some(until));
+        assert_eq!(windows[0].limit.as_deref(), Some(limit));
+        assert!(d.cool_offs().is_empty());
+        assert!(
+            d.jobs()
+                .any(|j| matches!(&j.job.does, DaemonJob::ResetWindow { .. })
+                    && matches!(j.state, JobState::Scheduled { due, .. } if due == until))
+        );
+    });
+    // No retry loop: the subscription started no other driver for anyone after the limit.
+    let failed_at = ds[0].started;
+    let later_on_subscription = s
+        .drivers()
+        .filter(|d| d.driver.harness == w.harnesses[0] && d.started > failed_at)
+        .count();
+    assert_eq!(later_on_subscription, 0);
+    w.finish().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn with_nothing_else_allowed_the_work_waits_for_the_weekly_reset_and_then_finishes() {
+    let w = world(WEEKLY, false).await;
+    w.send("Start: limit-b").await;
+    w.until("Dev waits for the reset", |s| {
+        s.agents().any(|a| {
+            a.role == "Dev" && matches!(a.state, AgentState::Waiting(Waiting::ForDriver(_)))
+        })
+    })
+    .await;
+    w.settle().await;
+    let until = spent_until(WEEKLY);
+    let s = w.state();
+    let AgentState::Waiting(Waiting::ForDriver(why)) = &s.agent(dev(&s)).unwrap().state else {
+        unreachable!()
+    };
+    assert!(
+        why.iter().any(|i| matches!(i,
+            Incompatible::Allowance { window, used, resets_at: Some(at), .. }
+                if window == "7-day" && used.value() == 100 && *at == until)),
+        "{why:?}"
+    );
+    assert_eq!(Incompatible::expected_start(why), Some(until));
+    assert_eq!(devs(&s).len(), 1, "nothing retried before the reset");
+    // A day passes: still nothing, and the wait's deadline is past the reset, not a day away.
+    w.clock_to(START + Duration::from_secs(24 * 3600)).await;
+    w.settle().await;
+    assert_eq!(devs(&w.state()).len(), 1);
+    assert!(!done(&w.state(), "limit-b"));
+    w.clock_to(until).await;
+    w.until("Dev's task is done", |s| done(s, "limit-b")).await;
+    let s = w.state();
+    let ds = devs(&s);
+    assert_eq!(ds.len(), 2);
+    assert!(ds[1].started >= until);
+    w.finish().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_floors_hold_a_driver_back_while_free_space_looks_low_and_start_it_once_it_recovers() {
+    let script = format!("{KEY}{TURNS}");
+    let mut setup = Setup::new(&script);
+    setup.settings = DaemonSettings {
+        memory_floor: ByteCount::gib(3),
+        disk_floor: ByteCount::gib(20),
+        ..setup.settings
+    };
+    let w = World::new(setup).await;
+    let room = |memory, disk| Room {
+        memory_free: ByteCount::gib(memory),
+        memory_total: ByteCount::gib(32),
+        disk_free: ByteCount::gib(disk),
+        disk_total: ByteCount::gib(1000),
+    };
+    *w.room.lock().unwrap() = Some(room(1, 500));
+    w.send("Start: floors").await;
+    let low_memory = |s: &ProjectState| {
+        s.agent(s.project().unwrap().ceo).is_some_and(|a| {
+            matches!(&a.state, AgentState::Waiting(Waiting::ForDriver(why))
+                if why.contains(&Incompatible::MemoryLow { free: ByteCount::gib(1), floor: ByteCount::gib(3) }))
+        })
+    };
+    w.until("the chief waits for memory", low_memory).await;
+    assert!(w.state().drivers().next().is_none(), "no driver started");
+    // Memory frees, but the disk is now short: the next try says so.
+    *w.room.lock().unwrap() = Some(room(8, 5));
+    w.until("the chief waits for disk", |s| {
+        s.agent(s.project().unwrap().ceo).is_some_and(|a| {
+            matches!(&a.state, AgentState::Waiting(Waiting::ForDriver(why))
+                if why.contains(&Incompatible::DiskLow { free: ByteCount::gib(5), floor: ByteCount::gib(20) }))
+        })
+    })
+    .await;
+    assert!(w.state().drivers().next().is_none());
+    *w.room.lock().unwrap() = Some(room(8, 500));
+    w.until("the work is done", |s| done(s, "floors")).await;
+    w.finish().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_chief_with_no_task_whose_drivers_fail_stops_after_three() {
+    let script = r#"
+[harness]
+name = "fake-broken"
+
+[[model]]
+model = "broken"
+context_window = 200000
+efforts = ["low", "medium", "high"]
+price = { input = 1.0, output = 5.0 }
+
+[[turn]]
+repeat = true
+steps = [{ fail = "run", detail = "broken" }]
+"#;
+    let mut setup = Setup::new(script);
+    setup.start = Start::New;
+    let w = World::new(setup).await;
+    w.say("hello").await;
+    let ceo = w.ceo;
+    w.until("three drivers failed", move |s| {
+        s.agent(ceo).unwrap().drivers.len() >= 3
+    })
+    .await;
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    let s = w.state();
+    let drivers = &s.agent(ceo).unwrap().drivers;
+    assert_eq!(drivers.len(), 3, "no fourth driver");
+    assert!(
+        drivers
+            .iter()
+            .all(|d| matches!(s.driver(*d).unwrap().state, DriverState::Failed(_)))
+    );
+    w.finish().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn limits_in_a_row_never_give_the_task_up_and_each_waits_for_its_reset() {
+    let script = format!(
+        r#"
+[harness]
+name = "fake-subscription"
+
+[[model]]
+model = "sub"
+context_window = 200000
+efforts = ["low", "medium", "high"]
+price = {{ input = 1.0, output = 5.0 }}
+
+[[turn]]
+when = {{ start_pack_contains = "ROLE: Dev\n" }}
+repeat = true
+steps = [{{ fail = "usage_limit", detail = "You've hit your usage limit · try again in 1 hour" }}]
+{TURNS}"#
+    );
+    let mut setup = Setup::new(&script);
+    setup.logins = &[(0, LOGIN)];
+    let w = World::new(setup).await;
+    w.send("Start: again").await;
+    let mut at = START;
+    for limits in 1..=5 {
+        w.until("Dev waits for the reset", move |s| {
+            s.agents().any(|a| {
+                a.role == "Dev"
+                    && a.drivers.len() == limits
+                    && matches!(a.state, AgentState::Waiting(Waiting::ForDriver(_)))
+            })
+        })
+        .await;
+        w.settle().await;
+        let s = w.state();
+        assert_eq!(devs(&s).len(), limits, "nothing retried before the reset");
+        let task = s.tasks().find(|t| t.task.title == "again").unwrap();
+        assert!(
+            matches!(task.state, TaskState::InProgress(_)),
+            "the task is not given up after {limits} limits"
+        );
+        at = at + Duration::from_secs(3600 + 1);
+        w.clock_to(at).await;
+    }
+    w.finish().await;
+}
+
+/// What can end a queued agent's task today besides capacity freeing: its wait's deadline. A
+/// project cannot be deleted and a builder cannot withdraw a task, so nothing else can.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_queued_agent_whose_wait_runs_out_reports_its_task_failed_and_leaves_the_queue() {
+    // The chief's driver stays warm all week and holds the machine's one slot.
+    let script = format!(
+        "{}{TURNS}",
+        KEY.replace("efforts", "cache_lifetime_secs = 604800\nefforts")
+    );
+    let mut setup = Setup::new(&script);
+    setup.settings.default_wait_deadline = HOUR;
+    let w = World::new(setup).await;
+    w.daemon
+        .append(
+            x100_core::party::Actor::Builder,
+            x100_core::event::DaemonEvent::MachineCapSet {
+                machine: MACHINE,
+                cap: 1,
+            },
+        )
+        .unwrap();
+    w.send("Start: capped").await;
+    w.until("Dev is queued for the machine", |s| {
+        s.agents().any(|a| {
+            a.role == "Dev"
+                && matches!(&a.state, AgentState::Waiting(Waiting::ForDriver(why))
+                    if why.iter().any(|i| matches!(i, Incompatible::MachineFull { .. })))
+        })
+    })
+    .await;
+    w.settle().await;
+    w.clock_to(START + HOUR).await;
+    w.until("Dev's task is reported failed", |s| {
+        s.tasks()
+            .any(|t| t.task.title == "capped" && !matches!(t.state, TaskState::InProgress(_)))
+    })
+    .await;
+    let s = w.state();
+    let task = s.tasks().find(|t| t.task.title == "capped").unwrap();
+    let report = match &task.state {
+        TaskState::InReview(_, r) | TaskState::Promoting(_, r) | TaskState::Done(_, r) => r,
+        other => panic!("{other:?}"),
+    };
+    assert!(
+        matches!(&report.outcome, x100_core::task::Outcome::Failed(x100_core::task::TaskFailure::NoDriver(why))
+            if why.iter().any(|i| matches!(i, Incompatible::MachineFull { .. }))),
+        "{:?}",
+        report.outcome
+    );
+    assert_eq!(
+        s.agent(dev(&s)).unwrap().state,
+        AgentState::Idle,
+        "out of the queue"
+    );
+    assert!(devs(&s).is_empty(), "it never started");
+    w.finish().await;
+}

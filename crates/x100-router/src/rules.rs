@@ -8,21 +8,23 @@
 //! | 1 | Its effort is inside the agent's range and at least what the task needs, clamped into it | `NoEffortInRange` |
 //! | 2 | The builder allows its harness and model in the project | `NothingAllowed` |
 //! | 3 | Its harness and model are not cooling off | `CoolingOff` |
-//! | 4 | Its machine is under its cap on live drivers, and a terminal driver's login under its cap | `MachineFull`, `LoginFull` |
-//! | 5 | The budget that pays for it, and the project's total, admit another turn | `Budget` |
+//! | 4 | Every usage window of the account it runs on is below where this work stops, by its [`crate::Rank`] | `Allowance` |
+//! | 5 | Its machine is under its cap on live drivers and above its floors of free memory and disk, and a terminal driver's login under its cap | `MachineFull`, `MemoryLow`, `DiskLow`, `LoginFull` |
+//! | 6 | The budget that pays for it, and the project's total, admit another turn | `Budget` |
 //!
 //! Cheapest compares a blended list price: what a reference turn of three input tokens to every
 //! output token costs at the model's base rates for that effort level. Ties go to the lower effort,
 //! then the harness id, the model name and the machine id, so the same state always gives the same
 //! driver.
 
+use x100_core::capacity::Account;
 use x100_core::driver::Incompatible;
 use x100_core::effort::{Effort, EffortRange};
 use x100_core::fold::{Project, ProjectState};
 use x100_core::harness::{HarnessModel, Login, ModelName, ModelOffer};
 use x100_core::id::{AgentId, HarnessId, MachineId};
 use x100_core::ledger::{BudgetReached, Budgets, Payer, Spend};
-use x100_core::money::Price;
+use x100_core::money::{Percent, Price};
 
 use crate::world::{Occupancy, World};
 
@@ -35,6 +37,8 @@ pub(crate) struct Candidate<'a> {
     pub price: Option<&'a Price>,
     pub machine: MachineId,
     pub login: Option<&'a Login>,
+    /// Whose usage windows it draws on. `None` for a harness the daemon's log no longer has.
+    pub account: Option<Account>,
     /// A warm driver already holds its room on the machine.
     pub holds_slot: bool,
 }
@@ -79,6 +83,8 @@ pub(crate) struct Ask<'a> {
     pub budgets: Budgets,
     pub spend: Spend,
     pub occupancy: Occupancy,
+    /// Where a usage window stops this work from starting.
+    pub stops_at: Percent,
 }
 
 impl<'a> Ask<'a> {
@@ -88,6 +94,7 @@ impl<'a> Ask<'a> {
         range: EffortRange,
         needs: Effort,
         payer: Payer,
+        stops_at: Percent,
     ) -> Self {
         let view = world.project.budget();
         let spend = view.map(|v| Spend {
@@ -104,6 +111,7 @@ impl<'a> Ask<'a> {
             budgets: Budgets::in_force(&project.settings, &project.team),
             spend: spend.unwrap_or_default(),
             occupancy: world.occupancy.clone(),
+            stops_at,
         }
     }
 
@@ -117,7 +125,7 @@ pub(crate) type Rule = fn(&Ask, &Candidate) -> Result<(), Incompatible>;
 
 /// The rules in the order the documents list them. A candidate's first failure is why it was
 /// excluded.
-pub(crate) const RULES: [Rule; 5] = [effort, allowed, cool_off, machine, budget];
+pub(crate) const RULES: [Rule; 6] = [effort, allowed, cool_off, allowance, machine, budget];
 
 pub(crate) fn effort(ask: &Ask, c: &Candidate) -> Result<(), Incompatible> {
     if ask.range.admits(c.effort, ask.needs) {
@@ -143,6 +151,33 @@ pub(crate) fn cool_off(ask: &Ask, c: &Candidate) -> Result<(), Incompatible> {
     }
 }
 
+/// The window that holds this work back, if any: of those at or past where it stops, the one
+/// that resets last, since the work waits for all of them.
+pub(crate) fn allowance(ask: &Ask, c: &Candidate) -> Result<(), Incompatible> {
+    let Some(account) = &c.account else {
+        return Ok(());
+    };
+    let now = ask.world.now;
+    let fallback = ask.world.daemon.settings().limit_fallback;
+    let held = ask
+        .world
+        .daemon
+        .windows(account)
+        .iter()
+        .filter(|w| w.used_at(now, fallback) >= ask.stops_at)
+        .max_by_key(|w| w.clears_at(fallback));
+    match held {
+        Some(w) => Err(Incompatible::Allowance {
+            account: account.clone(),
+            window: w.window.name.clone(),
+            used: w.used_at(now, fallback),
+            stops_at: ask.stops_at,
+            resets_at: Some(w.clears_at(fallback)),
+        }),
+        None => Ok(()),
+    }
+}
+
 pub(crate) fn machine(ask: &Ask, c: &Candidate) -> Result<(), Incompatible> {
     if c.holds_slot {
         return Ok(());
@@ -154,6 +189,21 @@ pub(crate) fn machine(ask: &Ask, c: &Candidate) -> Result<(), Incompatible> {
         .map_or(0, |m| m.cap);
     if ask.occupancy.on_machine(c.machine) >= cap {
         return Err(Incompatible::MachineFull { machine: c.machine });
+    }
+    let settings = daemon.settings();
+    if let Some(room) = ask.world.room {
+        if room.memory_free < settings.memory_floor {
+            return Err(Incompatible::MemoryLow {
+                free: room.memory_free,
+                floor: settings.memory_floor,
+            });
+        }
+        if room.disk_free < settings.disk_floor {
+            return Err(Incompatible::DiskLow {
+                free: room.disk_free,
+                floor: settings.disk_floor,
+            });
+        }
     }
     match c.login {
         Some(login)
@@ -184,9 +234,10 @@ pub(crate) fn candidates<'a>(ask: &Ask<'a>) -> (Vec<Candidate<'a>>, bool) {
         .harnesses()
         .filter(|h| on_machine && installed.harnesses.contains(&h.id));
     for h in harnesses {
+        let account = Account::of(h);
         for offer in &h.models {
             let before = out.len();
-            out.extend(levels(ask, h.id, h.login.as_ref(), offer));
+            out.extend(levels(ask, h.id, h.login.as_ref(), &account, offer));
             no_level |= out.len() == before;
         }
     }
@@ -198,6 +249,7 @@ fn levels<'a>(
     ask: &Ask<'a>,
     harness: HarnessId,
     login: Option<&'a Login>,
+    account: &Account,
     offer: &'a ModelOffer,
 ) -> Vec<Candidate<'a>> {
     let installed = ask.world.installed;
@@ -211,6 +263,7 @@ fn levels<'a>(
             price: Some(price),
             machine: installed.machine,
             login,
+            account: Some(account.clone()),
             holds_slot: false,
         })
         .filter(|c| effort(ask, c).is_ok())

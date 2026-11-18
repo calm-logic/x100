@@ -7,8 +7,11 @@ use std::time::Duration;
 
 use common::fake::*;
 use common::*;
+use x100_core::capacity::UsageWindow;
 use x100_core::driver::Failure;
 use x100_core::harness::ProviderFailure;
+use x100_core::money::Percent;
+use x100_core::time::Clock;
 use x100_drivers::{DriverOutput, Harness, InputError, group_is_empty};
 
 #[tokio::test]
@@ -107,6 +110,13 @@ async fn a_provider_error_in_the_script_is_reported_as_that_provider_failure() {
         ),
         ("key_refused", Some(ProviderFailure::KeyRefused)),
         (
+            "usage_limit",
+            Some(ProviderFailure::UsageLimit {
+                said: "boom".into(),
+                resets_at: None,
+            }),
+        ),
+        (
             "outage",
             Some(ProviderFailure::Outage {
                 detail: "boom".into(),
@@ -128,6 +138,37 @@ async fn a_provider_error_in_the_script_is_reported_as_that_provider_failure() {
             })]
         );
     }
+}
+
+#[tokio::test]
+async fn usage_windows_in_the_script_reset_counting_from_the_drivers_clock() {
+    let s = setup(
+        r#"[[turn]]
+steps = [{ windows = [{ name = "5-hour", used = 96, resets_in_secs = 600 }, { name = "7-day", used = 30 }] }]"#,
+    );
+    let mut handle = s.harness.start(spec_in(&s.work)).await.unwrap();
+    handle.turn("go").await.unwrap();
+    let ends = until_end(&mut handle).await;
+    let reported = ends.iter().find_map(|o| match o {
+        DriverOutput::Usage(w) => Some(w.clone()),
+        _ => None,
+    });
+    let now = s.clock.now();
+    assert_eq!(
+        reported,
+        Some(vec![
+            UsageWindow {
+                name: "5-hour".into(),
+                used: Percent::new(96).unwrap(),
+                resets_at: Some(now + Duration::from_secs(600)),
+            },
+            UsageWindow {
+                name: "7-day".into(),
+                used: Percent::new(30).unwrap(),
+                resets_at: None,
+            },
+        ])
+    );
 }
 
 #[tokio::test]

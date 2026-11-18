@@ -107,6 +107,7 @@ fn delegate(to: Delegatee, effort: Effort) -> ToolCall {
         to,
         task: new_task("A task"),
         effort,
+        priority: Default::default(),
     }
 }
 
@@ -373,6 +374,7 @@ fn a_raised_task_is_delegated_only_while_nobody_holds_it() {
         to: Delegatee::Child(s.f.frontend),
         task: Delegated::Raised(task),
         effort: Effort::Low,
+        priority: Default::default(),
     };
     let after = s.folds(s.f.tech, &raised(s.f.bug));
     assert!(matches!(

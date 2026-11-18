@@ -3,6 +3,7 @@
 
 use super::{Ch, ProjectPart, ProjectState, Stamp};
 use crate::action::{self, Action, ActionEvent, RoutineEgress};
+use crate::capacity::Priority;
 use crate::file::FileRef;
 use crate::fold::records::{
     ActionRecord, ChatEntry, ChatItem, FileRecord, JobRecord, LoadedSkill, MessageRecord,
@@ -280,6 +281,7 @@ impl ProjectState {
                 // Tasks are never removed, so this counts every task opened before it.
                 seq: self.tasks.len(),
                 progress: None,
+                priority: Priority::Normal,
                 sent_back: None,
                 conflict: None,
                 merged: None,
@@ -317,6 +319,7 @@ impl ProjectState {
         let rec = self.tasks.get_mut(&id).ok_or(unknown(record))?;
         match event {
             TaskEvent::ProgressNoted(p) => rec.progress = Some(p.clone()),
+            TaskEvent::PrioritySet(p) => rec.priority = *p,
             TaskEvent::Reported(report) => {
                 rec.sent_back = None;
                 rec.conflict = None;

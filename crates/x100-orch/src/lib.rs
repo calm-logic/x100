@@ -47,6 +47,7 @@ mod recall;
 mod recover;
 mod redact;
 mod reflect;
+mod room;
 mod route;
 mod sandbox;
 mod settle;
@@ -87,6 +88,7 @@ pub use ids::{OsDice, new_id};
 pub use mcp::ToolServer;
 pub use processes::{ProcessRegistry, Reaped};
 pub use recover::recover;
+pub use room::{RoomProbe, measure_room};
 pub use sandbox::Containment;
 
 use ctx::ProjectCtx;
@@ -153,6 +155,12 @@ pub struct Config {
     /// next. Agents' processes run concurrently, so only this makes a log made on the fake
     /// harness the same on every run. The daemon runs turns side by side.
     pub serial: bool,
+    /// The machine's free memory and disk, read before a driver starts: [`measure_room`], or a
+    /// stand-in in tests.
+    pub room: RoomProbe,
+    /// How often an agent waiting for memory or disk is tried again. Room can free by itself,
+    /// as another program on the machine ends, so the end of a driver is not the only cue.
+    pub room_recheck: std::time::Duration,
 }
 
 pub(crate) struct Shared {
@@ -170,6 +178,8 @@ pub(crate) struct Shared {
     pub sandboxes: Arc<sandbox::Sandboxes>,
     pub redactor: Redactor,
     pub serial: bool,
+    pub room: RoomProbe,
+    pub room_recheck: std::time::Duration,
     /// Requests out the gate let go whose report must do more than end an action already
     /// recorded: one using an approval, and one recorded only once it has ended.
     pub in_flight: Mutex<HashMap<ActionId, admit::LetOut>>,
@@ -244,6 +254,8 @@ impl Orchestrator {
                 sandboxes,
                 redactor: config.redactor,
                 serial: config.serial,
+                room: config.room,
+                room_recheck: config.room_recheck,
                 in_flight: Mutex::new(HashMap::new()),
             }),
             projects: Arc::new(Mutex::new(HashMap::new())),
@@ -517,22 +529,38 @@ impl Orchestrator {
         blocking(move || decide::decide(&shared, &ctx, action, decision)).await
     }
 
-    /// A job of the daemon's log fired: a cool-off ends, if that job is still what ends it, and
-    /// agents waiting for a driver try again. Blocks on the store briefly.
+    /// A job of the daemon's log fired: a cool-off ends, if that job is still what ends it, or a
+    /// usage window resets, if its reset is still due; and agents waiting for a driver try again,
+    /// queued ones first by rank. Blocks on the store briefly.
     pub async fn daemon_job_fired(&self, job: Job<DaemonJob>) {
         let shared = Arc::clone(&self.shared);
         blocking(move || {
-            let over = shared
-                .daemon
-                .with_state(|d| x100_router::cool_off_over(d, &job));
+            let now = shared.clock.now();
+            let over = shared.daemon.with_state(|d| match &job.does {
+                DaemonJob::EndCoolOff(_) => x100_router::cool_off_over(d, &job),
+                DaemonJob::ResetWindow { .. } => x100_router::window_reset(d, &job, now),
+            });
             if let Some(event) = over
                 && let Err(e) = shared.daemon.append(Actor::Daemon, event)
             {
-                eprintln!("x100: the end of a cool-off could not be recorded: {e}");
+                eprintln!("x100: the end of a cool-off or a window could not be recorded: {e}");
             }
         })
         .await;
         self.reconsider();
+    }
+
+    /// The machine this daemon's drivers run on.
+    pub fn machine(&self) -> MachineId {
+        self.shared.machine
+    }
+
+    /// The machine's room as the router sees it now, and how many drivers are live on it.
+    pub fn room(&self) -> (Option<x100_core::capacity::Room>, u32) {
+        (
+            (self.shared.room)(),
+            self.shared.fleet.live_on(self.shared.machine),
+        )
     }
 
     /// Stops every driver, recording a warm one as ended and a running one as failed, both

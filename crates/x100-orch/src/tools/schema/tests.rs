@@ -71,6 +71,7 @@ fn samples(tool: Tool) -> Vec<ToolCall> {
                     attachments: vec![FileId::from_u128(3)],
                 },
                 effort: Effort::Medium,
+                priority: Default::default(),
             },
             ToolCall::Delegate {
                 to: Delegatee::NewWorker {
@@ -80,6 +81,7 @@ fn samples(tool: Tool) -> Vec<ToolCall> {
                 },
                 task: Delegated::Raised(task),
                 effort: Effort::Max,
+                priority: Default::default(),
             },
             ToolCall::Delegate {
                 to: Delegatee::NewWorker {
@@ -89,6 +91,7 @@ fn samples(tool: Tool) -> Vec<ToolCall> {
                 },
                 task: Delegated::Raised(task),
                 effort: Effort::Low,
+                priority: Default::default(),
             },
         ],
         Tool::Review => vec![

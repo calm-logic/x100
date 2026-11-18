@@ -40,6 +40,8 @@ deploy         integrations  a_deploy_from_the_chat_waits_for_approve_and_the_ce
 decision       decision      the_threshold_decides_which_answers_are_raised_and_survives_a_restart
 files          protocol      projects_files_tasks_and_settings_work_through_the_protocol
 controls       protocol      the_builders_controls_for_drivers_work_through_the_protocol
+capacity       capacity      a_nearly_spent_window_queues_new_workers_until_its_reset_then_starts_them_in_order
+limit          capacity      a_limit_through_the_daemon_spends_the_login_until_the_time_in_the_zone_it_names
 "
 
 mkdir -p "$root/target/tmp"

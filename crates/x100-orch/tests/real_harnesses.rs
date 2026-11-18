@@ -176,6 +176,8 @@ impl Run {
             containment: common::uncontained(dir.path()),
             redactor: x100_vault::Redactor::for_values(&[]),
             serial: true,
+            room: Arc::new(|| None),
+            room_recheck: std::time::Duration::from_secs(30),
         });
         let project = ProjectId::from_u128(1);
         orch.attach(

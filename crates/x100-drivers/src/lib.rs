@@ -24,6 +24,7 @@ pub mod fake;
 mod handle;
 mod harness;
 mod http;
+pub mod limits;
 mod output;
 mod process;
 mod protocol;

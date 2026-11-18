@@ -17,14 +17,16 @@ use std::time::Duration;
 
 use serde_json::{Value, json};
 use tokio::sync::oneshot;
+use x100_core::capacity::UsageWindow;
 use x100_core::driver::{ContextFill, Failure};
 use x100_core::harness::ProviderFailure;
 use x100_core::ledger::CostBasis;
 use x100_core::money::{Money, Price, Usage};
 
 use super::transcript::Transcript;
-use crate::failure::{classify_claude, limit_warning};
+use crate::failure::classify_claude;
 use crate::handle::InputError;
+use crate::limits::{self, looks_like_usage_limit, window_name};
 use crate::output::{Decision, DriverOutput, PermissionId, PermissionRequest, Spent, TurnEnd};
 use crate::protocol::{Effects, HookCall, Input, Key, Protocol, Ready};
 use crate::terminal::pty::Screen;
@@ -78,7 +80,6 @@ pub(crate) struct Setup {
 pub(crate) struct ClaudeTerminal {
     setup: Setup,
     screen: Screen,
-    limits_warned: Vec<String>,
     idle: bool,
     ready: bool,
     phase: Option<Phase>,
@@ -96,7 +97,6 @@ impl ClaudeTerminal {
         Self {
             setup,
             screen,
-            limits_warned: Vec::new(),
             idle: false,
             ready: false,
             phase: None,
@@ -161,33 +161,37 @@ impl ClaudeTerminal {
         })
     }
 
-    /// Warns once for each of the login's usage windows that is nearly used up.
-    fn check_limits(&mut self, fx: &mut Effects) {
+    /// Passes on the login's usage windows from what the status line last recorded, at every
+    /// turn's end, so the daemon hears them even unchanged and records when it last did. Claude
+    /// Code runs its status line only now and then, so the record may be a turn old.
+    fn report_windows(&mut self, fx: &mut Effects) {
         let Ok(text) = std::fs::read_to_string(&self.setup.status) else {
             return;
         };
         let Ok(status) = serde_json::from_str::<Value>(&text) else {
             return;
         };
-        for window in ["five_hour", "seven_day"] {
-            let limit = &status["rate_limits"][window];
-            let Some(used) = limit["used_percentage"].as_f64() else {
-                continue;
-            };
-            if self.limits_warned.iter().any(|w| w == window) {
-                continue;
-            }
-            let name = window.replace('_', "-");
-            let resets = limit["resets_at"].as_i64();
-            if let Some(warning) = limit_warning("Claude Code", &name, used, resets) {
-                self.limits_warned.push(window.to_owned());
-                fx.emit(DriverOutput::Warning(warning));
-            }
+        let Some(reported) = status["rate_limits"].as_object() else {
+            return;
+        };
+        let windows: Vec<UsageWindow> = reported
+            .iter()
+            .filter_map(|(key, w)| {
+                let used = w["used_percentage"].as_f64()?;
+                Some(limits::window(
+                    window_name(key),
+                    used,
+                    w["resets_at"].as_i64(),
+                ))
+            })
+            .collect();
+        if !windows.is_empty() {
+            fx.emit(DriverOutput::Usage(windows));
         }
     }
 
     fn end_turn(&mut self, fx: &mut Effects) {
-        self.check_limits(fx);
+        self.report_windows(fx);
         let interrupted = std::mem::take(&mut self.interrupting);
         self.phase = None;
         self.waiting = None;
@@ -235,13 +239,27 @@ impl ClaudeTerminal {
         fx.emit(DriverOutput::Failed(Failure::Error { detail, provider }));
     }
 
-    /// A failed turn's category, or failing that what the program said and showed: a usage limit
-    /// reached on a subscription is a rate limit, though its category may say nothing.
+    /// A failed turn's usage limit, read from what the program said or showed before its
+    /// category: a subscription's limit may come with the category `rate_limit` or with none,
+    /// and it is not a rate limit to cool off from but a window spent until it resets. Its words
+    /// say when; [`crate::limits::read_limit`] reads them where the clock is.
     fn classify(&self, category: Option<&str>, detail: &str) -> Option<ProviderFailure> {
-        classify_claude(category, None, detail).or_else(|| {
-            (looks_like_usage_limit(detail) || looks_like_usage_limit(&self.screen.text()))
-                .then_some(ProviderFailure::RateLimited { retry_after: None })
-        })
+        let screen = self.screen.text();
+        let said = if looks_like_usage_limit(detail) {
+            Some(detail.trim().to_owned())
+        } else {
+            screen
+                .lines()
+                .find(|l| looks_like_usage_limit(l))
+                .map(|l| l.trim().to_owned())
+        };
+        match said {
+            Some(said) => Some(ProviderFailure::UsageLimit {
+                said,
+                resets_at: None,
+            }),
+            None => classify_claude(category, None, detail),
+        }
     }
 
     fn tool_output(response: &Value) -> String {
@@ -267,13 +285,6 @@ impl ClaudeTerminal {
             other => other.to_string(),
         }
     }
-}
-
-/// Whether text reads like a subscription's usage limit, as Claude Code words it on screen.
-pub(crate) fn looks_like_usage_limit(text: &str) -> bool {
-    let text = text.to_lowercase();
-    text.contains("limit")
-        && (text.contains("usage") || text.contains("hit your") || text.contains("reset"))
 }
 
 impl Protocol for ClaudeTerminal {
@@ -482,7 +493,7 @@ mod tests {
     use crate::terminal::Size;
 
     #[test]
-    fn a_nearly_used_window_is_warned_about_once_at_a_turn_end() {
+    fn the_windows_are_passed_on_at_every_turn_end() {
         let dir = tempfile::tempdir().unwrap();
         let status = dir.path().join("status.json");
         let price = crate::claude::models()[3].levels[0].1;
@@ -517,34 +528,60 @@ mod tests {
             fx.emit
                 .into_iter()
                 .filter_map(|o| match o {
-                    DriverOutput::Warning(w) => Some(w),
+                    DriverOutput::Usage(w) => Some(w),
                     _ => None,
                 })
                 .collect::<Vec<_>>()
         };
-        assert!(turn(&mut claude, 70).is_empty());
+        let window = |name: &str, used: u8, resets: u64| UsageWindow {
+            name: name.into(),
+            used: x100_core::money::Percent::new(used).unwrap(),
+            resets_at: Some(x100_core::time::Timestamp::from_millis(resets * 1000)),
+        };
+        assert_eq!(
+            turn(&mut claude, 70),
+            vec![vec![
+                window("5-hour", 67, 1794480600),
+                window("7-day", 70, 1794891600),
+            ]]
+        );
+        assert_eq!(turn(&mut claude, 70).len(), 1, "unchanged, and heard again");
         let said = turn(&mut claude, 92);
         assert_eq!(said.len(), 1, "{said:?}");
-        assert!(
-            said[0].contains("seven-day") && said[0].contains("92%"),
-            "{said:?}"
-        );
-        assert!(turn(&mut claude, 97).is_empty(), "said once");
+        assert_eq!(said[0][1], window("7-day", 92, 1794891600));
     }
 
     #[test]
-    fn usage_limits_are_told_from_other_errors() {
-        assert!(looks_like_usage_limit(
-            "You've hit your session limit · resets 3pm"
-        ));
-        assert!(looks_like_usage_limit(
-            "Claude usage limit reached. Your limit will reset at 3pm"
-        ));
-        assert!(!looks_like_usage_limit(
-            "API Error: 500 fake api_error. This is a server-side issue"
-        ));
-        assert!(!looks_like_usage_limit(
-            "Please run /login · API Error: 401"
-        ));
+    fn a_turn_stopped_on_a_limit_is_a_usage_limit_with_its_words() {
+        let dir = tempfile::tempdir().unwrap();
+        let price = crate::claude::models()[3].levels[0].1;
+        let setup = Setup {
+            version: "2.1.322".into(),
+            warnings: Vec::new(),
+            session: "s".into(),
+            price,
+            window: 1_000_000,
+            status: dir.path().join("status.json"),
+        };
+        let mut claude = ClaudeTerminal::new(setup, Screen::blank(Size::default()));
+        let mut fx = Effects::default();
+        claude.input(Input::Turn("go".into()), &mut fx).unwrap();
+        let said = "You've hit your 5-hour limit \u{b7} resets 11pm";
+        let stop = HookCall {
+            event: "StopFailure".into(),
+            body: json!({ "error": "rate_limit", "last_assistant_message": said }),
+            reply: None,
+        };
+        claude.hook(stop, &mut fx);
+        assert_eq!(
+            fx.emit.last(),
+            Some(&DriverOutput::Failed(Failure::Error {
+                detail: said.into(),
+                provider: Some(ProviderFailure::UsageLimit {
+                    said: said.into(),
+                    resets_at: None,
+                }),
+            }))
+        );
     }
 }

@@ -312,6 +312,19 @@ pub fn samples() -> Vec<Sample> {
             Done {},
         ),
         s(
+            GetRoom {},
+            MachineRoom {
+                machine: id(MachineId::new, 12),
+                room: Some(x100_core::capacity::Room {
+                    memory_free: x100_core::capacity::ByteCount::gib(12),
+                    memory_total: x100_core::capacity::ByteCount::gib(32),
+                    disk_free: x100_core::capacity::ByteCount::gib(310),
+                    disk_total: x100_core::capacity::ByteCount::gib(1000),
+                }),
+                live: 5,
+            },
+        ),
+        s(
             RescanHarnesses {},
             Rescanned {
                 harnesses: vec![id(HarnessId::new, 2), id(HarnessId::new, 13)],

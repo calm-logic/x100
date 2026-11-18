@@ -168,6 +168,11 @@ impl Daemon {
             redactor: opened.vault.redactor(),
             // Turns run side by side, except where a fake clock asks for a repeatable run.
             serial: config.fake_clock.is_some(),
+            room: x100_orch::measure_room(vec![
+                config.data_dir.clone(),
+                config.projects_root.clone(),
+            ]),
+            room_recheck: std::time::Duration::from_secs(30),
         });
         // Before any driver starts: until then the proxy lets nothing out.
         opened.proxy.admit_with(orch.admission());

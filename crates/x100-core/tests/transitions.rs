@@ -180,6 +180,12 @@ fn agent_transitions() {
         (S::Working, E::StillWaiting, on_waits.clone()),
         (
             S::Working,
+            no_driver.clone(),
+            S::Waiting(Waiting::ForDriver(vec![Incompatible::NothingAllowed])),
+        ),
+        // Tried again while it waits, it takes the latest reasons.
+        (
+            for_driver.clone(),
             no_driver,
             S::Waiting(Waiting::ForDriver(vec![Incompatible::NothingAllowed])),
         ),

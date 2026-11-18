@@ -200,7 +200,8 @@ fn every_tab_shows_what_the_client_holds_after_the_script() {
 
     // Budget: the project line, each lead's, each agent's spend, the lab.
     let budget = o.open::<BudgetTab>(Tab::Budget);
-    let want = BudgetModel::read(&state).expect("a budget");
+    let daemon = o.client.state().daemon;
+    let want = BudgetModel::read(&state, &daemon, None).expect("a budget");
     assert_eq!(want.view.leads.len(), 3);
     assert!(
         want.view.project.spent.micros() > 0,
@@ -210,9 +211,19 @@ fn every_tab_shows_what_the_client_holds_after_the_script() {
         want.view.project.budget,
         x100_core::money::Money::from_dollars(50)
     );
+    // The machine's room is measured, not recorded, so it is checked only for being there.
     o.pump_until("the budget is shown", |vcx| {
-        vcx.read(|cx| budget.read(cx).shown().cloned()) == Some(want.clone())
+        vcx.read(|cx| {
+            budget.read(cx).shown().cloned().is_some_and(|mut shown| {
+                let machine = shown.capacity.machine.take();
+                machine.is_some_and(|m| m.cap > 0) && shown == want
+            })
+        })
     });
+    // The project's one harness reports no windows, and nothing is queued.
+    assert_eq!(want.capacity.allowances.len(), 1);
+    assert!(want.capacity.allowances[0].windows.is_empty());
+    assert!(want.capacity.queue.is_empty());
 
     // Preview and Infra: no address, so a plain line; the map is not in v1.
     let preview = o.open::<PreviewView>(Tab::Preview);

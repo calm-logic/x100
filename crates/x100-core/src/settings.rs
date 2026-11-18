@@ -10,6 +10,7 @@ use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 
+use crate::capacity::ByteCount;
 use crate::decision::DecisionModel;
 use crate::integration::{GitHubConnection, HomeboxConnection};
 use crate::job::Interval;
@@ -44,6 +45,20 @@ pub struct DaemonSettings {
     /// The most terminal drivers that may run at once on one provider login, across every
     /// project. A subscription's limits assume one person's use.
     pub terminal_drivers_per_login: u32,
+    /// Past this share of any of a login's usage windows, new work below the chief and the leads
+    /// is queued until the window resets. The rest of the window is the reserve.
+    pub new_work_below: Percent,
+    /// Past this share, the chief's and the leads' turns are queued as well. What is left above it
+    /// is kept for work already in flight, which runs until the window is spent.
+    pub chief_and_leads_below: Percent,
+    /// How long a login is taken to be spent when its harness stops on a limit and gives no reset
+    /// time x100 can read.
+    pub limit_fallback: Duration,
+    /// No driver starts while the machine has less free memory than this.
+    pub memory_floor: ByteCount,
+    /// No driver starts while the disk that holds the daemon's data or the projects' code has
+    /// less free space than this.
+    pub disk_floor: ByteCount,
     /// Where a new project's code directory is made when it is set up, as
     /// `<projects root>/<its name as a slug>`. `None` is the daemon's own default, `~/x100`, which
     /// the daemon works out since this crate reads no environment.
@@ -86,6 +101,11 @@ impl Default for DaemonSettings {
             turns_without_progress: 3,
             cool_off: minutes(10),
             terminal_drivers_per_login: 4,
+            new_work_below: percent(90),
+            chief_and_leads_below: percent(97),
+            limit_fallback: minutes(60),
+            memory_floor: ByteCount::gib(2),
+            disk_floor: ByteCount::gib(50),
             projects_root: None,
             run_without_sandbox: false,
             sandbox_programs: Vec::new(),
@@ -116,6 +136,11 @@ pub enum DaemonSetting {
     TurnsWithoutProgress(u32),
     CoolOff(Duration),
     TerminalDriversPerLogin(u32),
+    NewWorkBelow(Percent),
+    ChiefAndLeadsBelow(Percent),
+    LimitFallback(Duration),
+    MemoryFloor(ByteCount),
+    DiskFloor(ByteCount),
     ProjectsRoot(PathBuf),
     RunWithoutSandbox(bool),
     SandboxPrograms(Vec<PathBuf>),
@@ -140,6 +165,11 @@ impl DaemonSettings {
             S::TurnsWithoutProgress(v) => self.turns_without_progress = v,
             S::CoolOff(v) => self.cool_off = v,
             S::TerminalDriversPerLogin(v) => self.terminal_drivers_per_login = v,
+            S::NewWorkBelow(v) => self.new_work_below = v,
+            S::ChiefAndLeadsBelow(v) => self.chief_and_leads_below = v,
+            S::LimitFallback(v) => self.limit_fallback = v,
+            S::MemoryFloor(v) => self.memory_floor = v,
+            S::DiskFloor(v) => self.disk_floor = v,
             S::ProjectsRoot(v) => self.projects_root = Some(v),
             S::RunWithoutSandbox(v) => self.run_without_sandbox = v,
             S::SandboxPrograms(v) => self.sandbox_programs = v,

@@ -5,6 +5,7 @@ use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 
+use crate::capacity::Account;
 use crate::effort::Effort;
 use crate::harness::HarnessModel;
 use crate::id::{AgentId, DriverId, JobId, WaitId};
@@ -106,6 +107,11 @@ pub enum ProjectRoutine {
 #[serde(rename_all = "snake_case")]
 pub enum DaemonJob {
     EndCoolOff(HarnessModel),
+    /// A usage window of an account resets: work queued for it starts again, in order.
+    ResetWindow {
+        account: Account,
+        window: String,
+    },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]

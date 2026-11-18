@@ -220,6 +220,15 @@ Each item is tagged:
   can set or change it directly. A lead's workers spend from that lead's budget. The tab shows each lead's
   spend against its own budget.
 - **v1** A lead that reaches its budget stops starting work and tells the chief.
+- **v1** **Decided (owner, 2026-11-17).** Capacity, beside the money: each login's usage windows (a subscription's
+  five-hour and weekly ones) with how full each is and when it resets, the work queued because a window or the
+  machine is short, with why and when it is expected to start, and the machine's free memory and disk against the
+  floors below which no new agent starts. Also in the terminal interface.
+- **v1** **Decided (owner, 2026-11-17).** x100 slows before a window is spent: past 90% no new worker starts, past
+  97% the chief and the leads wait too, and work already begun runs to the end of the window. A turn that stops on
+  a limit anyway moves its work to another allowed harness, or queues it until the time the limit names; nothing
+  is retried in a loop. When the window resets, queued work starts in order: work in flight, the chief, the leads,
+  then workers, urgent before normal before later as the delegator marked them. The thresholds are settings.
 - **later** An estimate of what per-task model choice saved against running everything at maximum effort. The
   website's figure for this is invented.
 

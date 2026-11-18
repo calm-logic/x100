@@ -226,9 +226,11 @@ impl Tool {
                  work, it forms one first. A lead hands out all of its work to workers it starts \
                  this way; a worker uses it for work that should go on beside its own or needs \
                  another role. Leads ask each other for help with `message`, not with this. The \
-                 task's effort is clamped into the assignee's range. Returns the task's id and \
-                 the assignee's id. The report comes to your inbox; `wait` on it when you have \
-                 nothing else to do."
+                 task's effort is clamped into the assignee's range. When the logins' usage or \
+                 the machine runs short, work is queued, and `priority` orders the queue: mark \
+                 what the builder is waiting on urgent and background work later. Returns the \
+                 task's id and the assignee's id. The report comes to your inbox; `wait` on it \
+                 when you have nothing else to do."
             }
             Tool::Review => {
                 "Accept the report on a task you delegated, or send the task back with a note \

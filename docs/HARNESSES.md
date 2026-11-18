@@ -225,4 +225,22 @@ second turn that kept context, compacted on `/compact`, and stopped with nothing
   it with a real run.
 - Whether the proxy must pass each provider's login hosts untouched, since ending TLS there would show x100
   the token.
-- The screens for a usage limit and an expired login.
+- The screens for a usage limit and an expired login. What is known of the first, from the owner's own logins
+  in the week of 2026-11-17 and not from a run x100 made: Claude Code stops with "You've hit your 5-hour limit ·
+  resets 11pm" or "You've hit your weekly limit · resets Nov 16, 11pm", in the machine's local time, and older
+  versions with "Claude usage limit reached. Your limit will reset at 3pm". Whether the turn's `StopFailure`
+  carries these words, a category, or neither, and whether Codex's `usageLimitExceeded` comes with its windows
+  at 100%, a real login at its limit settles. The drivers read the words from the hook first and the screen
+  second (`crates/x100-drivers/src/limits.rs`).
+
+### Usage windows (R9)
+
+- **Claude Code** gives only its status line the login's windows: `rate_limits.five_hour` and
+  `rate_limits.seven_day`, each `used_percentage` and `resets_at` in Unix seconds (seen on a Max login on
+  2026-11-12). The terminal driver records what the status line was last given and passes it on at every turn's
+  end, and the daemon records it when it says something new. The status line runs only now and then, so the
+  figure can be a turn old.
+- **Codex** sends `account/rateLimits/updated` with `primary` and `secondary`, each `usedPercent`,
+  `windowDurationMins` and `resetsAt` (one seven-day window on a ChatGPT business login on 2026-11-12). A window
+  is named by its length: 300 minutes is "5-hour", 10080 "7-day".
+- A key has no windows. x100 records a key's account only if a limit message reaches it.

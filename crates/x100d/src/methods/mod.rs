@@ -84,6 +84,7 @@ pub async fn call(hub: &Hub, call: Call) -> Result<Value, RpcError> {
         Call::SetEffortRange(p) => out(agents::set_effort(hub, p).await),
         Call::SetAppearance(p) => out(agents::set_appearance(hub, p).await),
         Call::SetMachineCap(p) => out(daemon::set_cap(hub, p).await),
+        Call::GetRoom(p) => out(Ok(daemon::room(hub, p))),
         Call::RescanHarnesses(p) => out(daemon::rescan(hub, p).await),
         Call::AddCredential(p) => out(credentials::add(hub, p).await),
         Call::ReplaceCredential(p) => out(credentials::replace(hub, p).await),

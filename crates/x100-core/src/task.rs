@@ -2,6 +2,7 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::capacity::Priority;
 use crate::driver::{Failure, Incompatible};
 use crate::effort::Effort;
 use crate::evidence::Shown;
@@ -141,6 +142,8 @@ pub enum TaskEvent {
     Delegated(Assignment),
     ProgressNoted(Progress),
     EffortChanged(Effort),
+    /// Its delegator marked its place in the queue when capacity is short.
+    PrioritySet(Priority),
     Reported(Report),
     Reviewed(Verdict),
     Merged {
@@ -158,6 +161,7 @@ impl TaskEvent {
             TaskEvent::Delegated(_) => "Delegated",
             TaskEvent::ProgressNoted(_) => "ProgressNoted",
             TaskEvent::EffortChanged(_) => "EffortChanged",
+            TaskEvent::PrioritySet(_) => "PrioritySet",
             TaskEvent::Reported(_) => "Reported",
             TaskEvent::Reviewed(Verdict::Accept) => "Reviewed(Accept)",
             TaskEvent::Reviewed(Verdict::SendBack { .. }) => "Reviewed(SendBack)",
@@ -175,7 +179,9 @@ pub fn next(state: &TaskState, event: &TaskEvent) -> Result<TaskState, Rejected>
     use TaskState as S;
     let next = match (state, event) {
         (S::NewIdea, E::Delegated(a)) => Some(S::InProgress(a.clone())),
-        (S::InProgress(a), E::ProgressNoted(_)) => Some(S::InProgress(a.clone())),
+        (S::InProgress(a), E::ProgressNoted(_) | E::PrioritySet(_)) => {
+            Some(S::InProgress(a.clone()))
+        }
         (S::InProgress(a), E::EffortChanged(effort)) => Some(S::InProgress(Assignment {
             effort: *effort,
             ..a.clone()

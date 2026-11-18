@@ -50,6 +50,7 @@ fn every_tool(f: &x100_core::testing::Fernleaf) -> Vec<(ToolCall, &'static str)>
                 to: child.clone(),
                 task: new_task(),
                 effort: Effort::High,
+                priority: Default::default(),
             },
             "tool.delegate",
         ),
@@ -485,6 +486,7 @@ fn delegating_at_max_effort_is_spend() {
                     attachments: vec![],
                 },
                 effort,
+                priority: Default::default(),
             },
         )
     };
@@ -504,6 +506,7 @@ fn delegating_at_max_effort_is_spend() {
                 attachments: vec![],
             },
             effort: Effort::Low,
+            priority: Default::default(),
         },
     );
     assert_eq!(

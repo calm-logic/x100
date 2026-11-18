@@ -7,6 +7,8 @@
 use serde_json::Value;
 use x100_core::harness::ProviderFailure;
 
+use crate::limits::looks_like_usage_limit;
+
 fn by_status(status: u16, detail: &str) -> Option<ProviderFailure> {
     match status {
         401 | 403 => Some(ProviderFailure::KeyRefused),
@@ -19,12 +21,20 @@ fn by_status(status: u16, detail: &str) -> Option<ProviderFailure> {
 }
 
 /// Claude Code's error category (`assistant.error`, `api_retry.error`) and, as a fallback, the
-/// HTTP status it reports as `api_error_status`.
+/// HTTP status it reports as `api_error_status`. A subscription's usage limit comes as a 429 of
+/// category `rate_limit` too, and only its words tell it from a provider's throttling: it is a
+/// window spent until it resets, not a rate limit to cool off from.
 pub fn classify_claude(
     category: Option<&str>,
     status: Option<u16>,
     detail: &str,
 ) -> Option<ProviderFailure> {
+    if looks_like_usage_limit(detail) {
+        return Some(ProviderFailure::UsageLimit {
+            said: detail.trim().to_owned(),
+            resets_at: None,
+        });
+    }
     let by_category = match category {
         Some(
             "authentication_failed"
@@ -51,9 +61,12 @@ pub fn classify_codex(info: &Value, detail: &str) -> Option<ProviderFailure> {
     match info {
         Value::String(name) => match name.as_str() {
             "unauthorized" => Some(ProviderFailure::KeyRefused),
-            "rateLimitExceeded" | "usageLimitExceeded" => {
-                Some(ProviderFailure::RateLimited { retry_after: None })
-            }
+            "rateLimitExceeded" => Some(ProviderFailure::RateLimited { retry_after: None }),
+            // The driver fills in the reset from the windows Codex last reported.
+            "usageLimitExceeded" => Some(ProviderFailure::UsageLimit {
+                said: detail.to_owned(),
+                resets_at: None,
+            }),
             "serverOverloaded" | "internalServerError" => Some(ProviderFailure::Outage {
                 detail: detail.to_owned(),
             }),
@@ -81,23 +94,6 @@ pub fn classify_codex(info: &Value, detail: &str) -> Option<ProviderFailure> {
         }
         _ => None,
     }
-}
-
-/// How used a subscription's usage window may get before the driver says so.
-pub(crate) const LIMIT_WARNING_PERCENT: f64 = 90.0;
-
-/// A warning that one of a subscription login's usage windows is nearly used up, so the daemon
-/// can move work elsewhere before the harness stops on it.
-pub(crate) fn limit_warning(
-    harness: &str,
-    window: &str,
-    used: f64,
-    resets_at: Option<i64>,
-) -> Option<String> {
-    (used >= LIMIT_WARNING_PERCENT).then(|| {
-        let resets = resets_at.map_or(String::new(), |t| format!("; it resets at {t} (Unix time)"));
-        format!("{harness}: the login's {window} usage window is {used:.0}% used{resets}")
-    })
 }
 
 #[cfg(test)]
@@ -140,6 +136,15 @@ mod tests {
             None
         );
         assert_eq!(classify_claude(None, Some(503), "d"), outage("d"));
+        // The shape three builders on one login hit on 2026-11-17: a 429 of type `rate_limit`.
+        let said = "You've hit your 5-hour limit \u{b7} resets 1:20pm (America/Chicago)";
+        assert_eq!(
+            classify_claude(Some("rate_limit"), Some(429), said),
+            Some(ProviderFailure::UsageLimit {
+                said: said.into(),
+                resets_at: None,
+            })
+        );
     }
 
     #[test]

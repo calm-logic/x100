@@ -143,6 +143,15 @@ pub struct Percent(u8);
 pub struct NotAPercent(pub u8);
 
 impl Percent {
+    pub const ZERO: Percent = Percent(0);
+    pub const ALL: Percent = Percent(100);
+
+    /// A share reported as a fraction of a hundred, rounded to the nearest whole and held to 0 to
+    /// 100, as a harness's usage report gives it.
+    pub fn clamped(value: f64) -> Self {
+        Self(value.round().clamp(0.0, 100.0) as u8)
+    }
+
     pub fn new(value: u8) -> Result<Self, NotAPercent> {
         if value <= 100 {
             Ok(Self(value))

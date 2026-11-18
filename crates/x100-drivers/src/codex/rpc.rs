@@ -4,14 +4,17 @@
 use std::collections::HashMap;
 
 use serde_json::{Value, json};
+use x100_core::capacity::UsageWindow;
 use x100_core::driver::{ContextFill, Failure};
+use x100_core::harness::ProviderFailure;
 use x100_core::ledger::CostBasis;
 use x100_core::money::{Money, Price, Usage};
 
 use super::{VERSIONS, effort_name};
-use crate::failure::{classify_codex, limit_warning};
+use crate::failure::classify_codex;
 use crate::handle::InputError;
 use crate::harness::{DriverSpec, Permissions};
+use crate::limits::{self, window_of_minutes};
 use crate::output::{Decision, DriverOutput, PermissionId, PermissionRequest, Spent, TurnEnd};
 use crate::protocol::{Effects, Input, Protocol, Ready};
 use crate::terminal::{Reported, Status};
@@ -59,8 +62,8 @@ pub(crate) struct CodexRpc {
     changes: HashMap<String, Value>,
     /// Pending approvals: the id x100 gave each, and the JSON-RPC id to answer.
     approvals: HashMap<String, Value>,
-    /// The subscription usage windows already warned about, so each is said once.
-    limits_warned: Vec<String>,
+    /// The login's usage windows as Codex last reported them. A key has none.
+    windows: Vec<UsageWindow>,
 }
 
 /// The note that stores an attached thread.
@@ -103,7 +106,7 @@ impl CodexRpc {
             last: None,
             changes: HashMap::new(),
             approvals: HashMap::new(),
-            limits_warned: Vec::new(),
+            windows: Vec::new(),
         }
     }
 
@@ -344,7 +347,16 @@ impl CodexRpc {
                     .as_str()
                     .unwrap_or("the turn failed")
                     .to_owned();
-                let provider = classify_codex(&error["codexErrorInfo"], &detail);
+                let provider = match classify_codex(&error["codexErrorInfo"], &detail) {
+                    Some(ProviderFailure::UsageLimit {
+                        said,
+                        resets_at: None,
+                    }) => Some(ProviderFailure::UsageLimit {
+                        said,
+                        resets_at: limits::spent_reset(&self.windows),
+                    }),
+                    other => other,
+                };
                 fx.emit(DriverOutput::Failed(Failure::Error { detail, provider }));
             }
             Some("interrupted") => fx.emit(DriverOutput::TurnEnded(TurnEnd::Interrupted)),
@@ -387,25 +399,24 @@ impl CodexRpc {
         }
     }
 
-    /// On a subscription login, each usage window's share used. A key has no windows.
+    /// On a subscription login, each usage window's share used and its reset, passed on when
+    /// they change. A key has no windows.
     fn on_limits(&mut self, limits: &Value, fx: &mut Effects) {
-        for window in ["primary", "secondary"] {
-            let Some(used) = limits[window]["usedPercent"].as_f64() else {
-                continue;
-            };
-            let name = match limits[window]["windowDurationMins"].as_i64() {
-                Some(minutes) if minutes % 1440 == 0 => format!("{}-day", minutes / 1440),
-                Some(minutes) if minutes % 60 == 0 => format!("{}-hour", minutes / 60),
-                _ => window.to_owned(),
-            };
-            if self.limits_warned.contains(&name) {
-                continue;
-            }
-            let resets = limits[window]["resetsAt"].as_i64();
-            if let Some(warning) = limit_warning("Codex", &name, used, resets) {
-                self.limits_warned.push(name);
-                fx.emit(DriverOutput::Warning(warning));
-            }
+        let windows: Vec<UsageWindow> = ["primary", "secondary"]
+            .into_iter()
+            .filter_map(|key| {
+                let w = &limits[key];
+                let used = w["usedPercent"].as_f64()?;
+                let name = w["windowDurationMins"]
+                    .as_i64()
+                    .and_then(window_of_minutes)
+                    .unwrap_or_else(|| key.to_owned());
+                Some(limits::window(name, used, w["resetsAt"].as_i64()))
+            })
+            .collect();
+        if !windows.is_empty() && windows != self.windows {
+            self.windows = windows.clone();
+            fx.emit(DriverOutput::Usage(windows));
         }
     }
 
@@ -541,29 +552,57 @@ mod tests {
         .to_string()
     }
 
-    fn warnings(fx: &Effects) -> Vec<String> {
+    fn reported(fx: &Effects) -> Vec<Vec<UsageWindow>> {
         fx.emit
             .iter()
             .filter_map(|o| match o {
-                DriverOutput::Warning(w) => Some(w.clone()),
+                DriverOutput::Usage(w) => Some(w.clone()),
                 _ => None,
             })
             .collect()
     }
 
     #[test]
-    fn a_nearly_used_window_is_warned_about_once() {
+    fn the_windows_are_passed_on_when_they_change() {
         let mut rpc = rpc();
         let mut fx = Effects::default();
         rpc.line(&limits(9), &mut fx);
-        assert!(warnings(&fx).is_empty());
+        rpc.line(&limits(9), &mut fx);
         rpc.line(&limits(91), &mut fx);
-        rpc.line(&limits(95), &mut fx);
-        let said = warnings(&fx);
-        assert_eq!(said.len(), 1, "{said:?}");
-        assert!(
-            said[0].contains("7-day") && said[0].contains("91%"),
-            "{said:?}"
+        let said = reported(&fx);
+        assert_eq!(said.len(), 2, "{said:?}");
+        assert_eq!(
+            said[1],
+            vec![UsageWindow {
+                name: "7-day".into(),
+                used: x100_core::money::Percent::new(91).unwrap(),
+                resets_at: Some(x100_core::time::Timestamp::from_millis(1_794_975_976_000)),
+            }]
+        );
+    }
+
+    #[test]
+    fn a_turn_stopped_on_a_window_is_a_usage_limit_until_its_reset() {
+        let mut rpc = rpc();
+        let mut fx = Effects::default();
+        rpc.line(&limits(100), &mut fx);
+        rpc.on_turn_completed(
+            &json!({ "status": "failed", "error": {
+                "message": "You've hit your usage limit.",
+                "codexErrorInfo": "usageLimitExceeded",
+            }}),
+            &mut fx,
+        );
+        let failed = fx.emit.iter().find_map(|o| match o {
+            DriverOutput::Failed(Failure::Error { provider, .. }) => provider.clone(),
+            _ => None,
+        });
+        assert_eq!(
+            failed,
+            Some(ProviderFailure::UsageLimit {
+                said: "You've hit your usage limit.".into(),
+                resets_at: Some(x100_core::time::Timestamp::from_millis(1_794_975_976_000)),
+            })
         );
     }
 }

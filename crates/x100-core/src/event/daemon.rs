@@ -1,5 +1,6 @@
 use serde::{Deserialize, Serialize};
 
+use crate::capacity::{Account, UsageWindow};
 use crate::credential::{Credential, CredentialScope};
 use crate::harness::{CoolOff, Harness, HarnessModel, Machine, PassedOver};
 use crate::id::{CredentialRef, HarnessId, JobId, MachineId, ProjectId};
@@ -33,6 +34,23 @@ pub enum DaemonEvent {
         ends: JobId,
     },
     CoolOffEnded(HarnessModel),
+    /// What a harness reported of an account's usage windows. Each window named replaces what was
+    /// known of it, and windows not named stay as they were. Recorded when a window changes by a
+    /// whole point or more, when its reset time changes, or after a while unchanged, so the log
+    /// says when each was last heard without a line per turn.
+    UsageReported {
+        account: Account,
+        windows: Vec<UsageWindow>,
+        /// What the harness said when a turn stopped on one of these windows: the login is spent
+        /// until it resets. `None` for a report of how full the windows are.
+        #[serde(default)]
+        limit: Option<String>,
+    },
+    /// A usage window's reset time came: it is empty again.
+    WindowReset {
+        account: Account,
+        window: String,
+    },
     /// The value went to the vault. It is never in the log.
     CredentialAdded(Credential),
     /// A new value replaced the old one in the vault.

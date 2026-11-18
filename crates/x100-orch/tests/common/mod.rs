@@ -55,6 +55,8 @@ pub struct World {
     pub tools: Option<ToolServer>,
     /// Where each driver was told to reach the tools, as its harness was given it.
     pub endpoints: Endpoints,
+    /// The machine's room as the router is told it; `None` refuses nothing.
+    pub room: Arc<Mutex<Option<x100_core::capacity::Room>>>,
 }
 
 pub type Endpoints = Arc<Mutex<HashMap<DriverId, ToolEndpoint>>>;
@@ -182,6 +184,11 @@ fn all_settings(s: &DaemonSettings) -> Vec<DaemonSetting> {
         D::TurnsWithoutProgress(s.turns_without_progress),
         D::CoolOff(s.cool_off),
         D::TerminalDriversPerLogin(s.terminal_drivers_per_login),
+        D::NewWorkBelow(s.new_work_below),
+        D::ChiefAndLeadsBelow(s.chief_and_leads_below),
+        D::LimitFallback(s.limit_fallback),
+        D::MemoryFloor(s.memory_floor),
+        D::DiskFloor(s.disk_floor),
         D::RunWithoutSandbox(s.run_without_sandbox),
         D::SandboxPrograms(s.sandbox_programs.clone()),
     ]
@@ -314,6 +321,7 @@ impl World {
         add_harnesses(&daemon, &harnesses, &logins);
         let (processes, _) =
             ProcessRegistry::open_and_reap(dir.path().join("drivers.json")).expect("registry");
+        let room = Arc::new(Mutex::new(None));
         let orch = Orchestrator::new(Config {
             clock: Arc::clone(&shared),
             // Every run rolls the same looks, as a daemon started with `--seed` does.
@@ -328,6 +336,11 @@ impl World {
             containment: uncontained(dir.path()),
             redactor: x100_vault::Redactor::for_values(&[]),
             serial: true,
+            room: {
+                let room = Arc::clone(&room);
+                Arc::new(move || *room.lock().expect("room"))
+            },
+            room_recheck: Duration::from_millis(50),
         });
         let scheduler = Scheduler::new(store.log.clone(), shared);
         orch.attach(project, store.clone(), scheduler.clone());
@@ -345,6 +358,7 @@ impl World {
             desk,
             tools,
             endpoints,
+            room,
         }
     }
 

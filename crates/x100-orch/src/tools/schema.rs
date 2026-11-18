@@ -8,6 +8,7 @@
 
 use serde::Serialize;
 use serde_json::{Map, Value, json};
+use x100_core::capacity::Priority;
 use x100_core::effort::Effort;
 use x100_core::id::{ActionId, AgentId, FileId, JobId, MessageId, TaskId};
 use x100_core::spec::{SpecKind, SpecStatus};
@@ -24,7 +25,14 @@ pub(crate) fn schema(tool: Tool) -> Value {
                 ("task", delegated()),
                 ("effort", effort("The effort the task needs.")),
             ],
-            &[],
+            &[(
+                "priority",
+                one_of_values(
+                    [Priority::Urgent, Priority::Normal, Priority::Later],
+                    "Its place in the queue when the logins' usage or the machine runs short: \
+                     urgent goes before normal, later after. Leave it out for normal.",
+                ),
+            )],
         ),
         Tool::Review => object(
             &[

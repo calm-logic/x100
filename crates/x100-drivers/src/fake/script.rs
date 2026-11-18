@@ -35,11 +35,15 @@
 //!   { usage = { input = 1200, output = 300, cache_read = 0, cache_write_short = 0, cache_write_long = 0 } },
 //!   { usage = { input = 10, output = 5, cost_micros = 42 } },  # a reported cost instead of a listed one
 //!   { context = 15000 },                               # context fill, against the model's window
+//!   # The login's usage windows: a share used, and the reset this many seconds from the
+//!   # driver's clock, as a subscription harness reports them.
+//!   { windows = [{ name = "5-hour", used = 96, resets_in_secs = 3600 }] },
 //!   { sleep_ms = 50 },
 //!   # And the ways to fail, at any point:
 //!   # { crash = 3 }                                    # the process exits with this code
 //!   # { stall = true }                                 # it goes silent and never returns
 //!   # { fail = "rate_limited", detail = "slow down" }  # outage | rate_limited | key_refused | run
+//!   # { fail = "usage_limit", detail = "You've hit your 5-hour limit · resets 11pm" }
 //! ]
 //!
 //! [compaction]                     # optional: what a compaction does
@@ -193,12 +197,23 @@ pub struct UsageSpec {
     pub cost_micros: Option<u64>,
 }
 
+/// One usage window as the script reports it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct WindowSpec {
+    pub name: String,
+    pub used: u8,
+    pub resets_in_secs: Option<u64>,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum FailKind {
     Outage,
     RateLimited,
     KeyRefused,
+    /// A subscription's usage window is spent; `detail` is the harness's words.
+    UsageLimit,
     /// An error that is the run's, not the provider's.
     Run,
 }
@@ -225,6 +240,7 @@ pub enum Step {
     },
     Usage(UsageSpec),
     Context(u64),
+    Windows(Vec<WindowSpec>),
     Sleep(Duration),
     Crash(i32),
     Stall,
@@ -247,6 +263,7 @@ struct RawStep {
     input: Option<Value>,
     usage: Option<UsageSpec>,
     context: Option<u64>,
+    windows: Option<Vec<WindowSpec>>,
     sleep_ms: Option<u64>,
     crash: Option<i32>,
     stall: Option<bool>,
@@ -297,6 +314,9 @@ impl TryFrom<RawStep> for Step {
         if let Some(used) = raw.context {
             steps.push(Step::Context(used));
         }
+        if let Some(windows) = raw.windows {
+            steps.push(Step::Windows(windows));
+        }
         if let Some(ms) = raw.sleep_ms {
             steps.push(Step::Sleep(Duration::from_millis(ms)));
         }
@@ -316,7 +336,7 @@ impl TryFrom<RawStep> for Step {
         }
         match steps.len() {
             1 => Ok(steps.remove(0)),
-            0 => Err("a step needs one action: text, call, write, run, ask, usage, context, sleep_ms, crash, stall or fail".into()),
+            0 => Err("a step needs one action: text, call, write, run, ask, usage, context, windows, sleep_ms, crash, stall or fail".into()),
             _ => Err("a step has exactly one action".into()),
         }
     }

@@ -6,7 +6,15 @@
 //! that is reached stops the next turn and a warm driver that no longer fits gives way. Between
 //! turns the router also says whether a warm driver is kept, compacted or ended. An agent no
 //! driver fits waits for one until something that could help happens: a setting, a range, a
-//! budget, a cool-off ending, room freeing on the machine.
+//! budget, a cool-off ending, a usage window resetting, room freeing on the machine. One that
+//! waits for free memory or disk is also tried again every little while, since room can free
+//! by itself.
+//!
+//! Agents queued for capacity are tried first when anything frees, in the order of their
+//! [`x100_router::Rank`]: work in flight, then the chief, the leads and the workers, then what is
+//! marked urgent, then the project's work before the lab's, and the longest waiting first. Room is
+//! taken one start at a time, so a reset that frees a window starts queued work in that order up
+//! to the caps, not all at once.
 //!
 //! It also takes what the job clock fires, ends a warm driver when its warm period is over, and
 //! gives a task up for its agent when its drivers fail three times in a row.
@@ -22,8 +30,8 @@ use std::sync::Arc;
 
 use tokio::sync::{mpsc, oneshot, watch};
 use tokio::task::{JoinHandle, JoinSet};
-use x100_core::agent::{AgentEvent, AgentState};
-use x100_core::driver::{Failure, Handoff, RetireReason};
+use x100_core::agent::{AgentEvent, AgentState, Waiting};
+use x100_core::driver::{Failure, Handoff, Incompatible, Purpose, RetireReason};
 use x100_core::event::ProjectEvent;
 use x100_core::harness::HarnessModel;
 use x100_core::id::{AgentId, DriverId, InboxItemId, TaskId};
@@ -32,7 +40,7 @@ use x100_core::party::Actor;
 use x100_core::task::{TaskEvent, Verdict};
 use x100_core::time::Timestamp;
 use x100_drivers::terminal::Size;
-use x100_router::{Upkeep, Warm};
+use x100_router::{Need, Rank, Upkeep, Warm};
 
 use crate::Shared;
 use crate::ctx::ProjectCtx;
@@ -106,6 +114,9 @@ struct Loop {
     /// Agents no driver fits, until something that could help happens or something new reaches
     /// them.
     no_driver: HashSet<AgentId>,
+    /// An agent waits for free memory or disk, so the loop tries again after the daemon's
+    /// recheck interval.
+    room_wait: bool,
     /// Agents whose task was given up, after its drivers failed or its wait for a driver ran out,
     /// until something new reaches them. It keeps a driver that fails at once from being started
     /// again without end.
@@ -146,6 +157,7 @@ pub(crate) fn spawn(
         ctx,
         live: HashMap::new(),
         no_driver: HashSet::new(),
+        room_wait: false,
         gave_up: HashSet::new(),
         failures: HashMap::new(),
         handoffs: HashMap::new(),
@@ -225,6 +237,10 @@ impl Loop {
                     }
                 }
                 Ok(()) = self.changes.changed() => self.no_driver.clear(),
+                _ = tokio::time::sleep(self.shared.room_recheck), if self.room_wait => {
+                    self.room_wait = false;
+                    self.no_driver.clear();
+                }
                 Some(msg) = msgs.recv() => match msg {
                     Msg::TurnEnded { agent, driver, after } => {
                         self.failures.remove(&agent);
@@ -418,7 +434,9 @@ impl Loop {
     }
 
     /// For every agent with items waiting: give them to its warm driver, or start one, as the
-    /// router decides. One at a time when the orchestrator runs serially.
+    /// router decides. Agents queued for a driver go first, by rank, then the rest in the order
+    /// their items came. One turn at a time when the orchestrator runs serially: the first agent
+    /// that gets one.
     async fn evaluate(&mut self) {
         let serial = self.shared.serial;
         if serial && self.live.values().any(|l| l.busy) {
@@ -426,40 +444,61 @@ impl Loop {
         }
         let skip: HashSet<AgentId> = self.no_driver.union(&self.gave_up).copied().collect();
         let ctx = Arc::clone(&self.ctx);
-        let mut waiting: Vec<(AgentId, Vec<InboxItemId>)> = blocking(move || {
+        let warm: HashMap<AgentId, Warm> = self.live.iter().map(|(a, l)| (*a, l.warm())).collect();
+        let resuming: HashSet<AgentId> = self.handoffs.keys().copied().collect();
+        let mut waiting: Vec<(AgentId, Vec<InboxItemId>, Option<Rank>)> = blocking(move || {
             ctx.store.log.with_state(|s| {
                 s.agents()
                     .filter(|a| a.state != AgentState::Retired && !skip.contains(&a.id))
                     .filter_map(|a| {
                         let items: Vec<_> = a.inbox.waiting().collect();
-                        (!items.is_empty()).then_some((a.id, items))
+                        let queued = matches!(a.state, AgentState::Waiting(Waiting::ForDriver(_)));
+                        let rank = queued.then(|| {
+                            let need = Need {
+                                agent: a.id,
+                                purpose: Purpose::Work,
+                                warm: warm.get(&a.id).cloned(),
+                                avoid: Default::default(),
+                                in_flight: resuming.contains(&a.id),
+                            };
+                            x100_router::rank(s, &need)
+                        });
+                        (!items.is_empty()).then_some((a.id, items, rank))
                     })
                     .collect()
             })
         })
         .await;
         let arrived = |i: &InboxItemId| self.arrived.get(i).copied().unwrap_or(0);
-        for (_, items) in &mut waiting {
+        for (_, items, _) in &mut waiting {
             items.sort_by_key(arrived);
         }
-        if serial {
-            waiting.sort_by_key(|(_, items)| items.first().map(arrived));
-            waiting.truncate(1);
-        }
-        for (agent, items) in waiting {
+        waiting.sort_by_key(|(_, items, rank)| {
+            (
+                rank.is_none(),
+                std::cmp::Reverse(*rank),
+                items.first().map(arrived),
+            )
+        });
+        for (agent, items, _) in waiting {
             if self.live.get(&agent).is_some_and(|l| l.busy) {
                 continue;
             }
-            self.turn(agent, items).await;
+            if self.turn(agent, items).await && serial {
+                return;
+            }
         }
     }
 
-    async fn turn(&mut self, agent: AgentId, items: Vec<InboxItemId>) {
+    /// Puts `agent`'s next turn to the router and acts on the answer. `true` if a turn or a
+    /// compaction began.
+    async fn turn(&mut self, agent: AgentId, items: Vec<InboxItemId>) -> bool {
         let warm = self.live.get(&agent).map(Live::warm);
         let (shared, ctx) = (Arc::clone(&self.shared), Arc::clone(&self.ctx));
         let failed_on = self.failed_on.get(&agent).cloned();
+        let in_flight = self.handoffs.contains_key(&agent);
         let (planned, task) =
-            blocking(move || route::decide(&shared, &ctx, agent, warm, failed_on)).await;
+            blocking(move || route::decide(&shared, &ctx, agent, warm, failed_on, in_flight)).await;
         match planned {
             // The turn is decided again once the driver has compacted.
             Ok(Planned::Reuse { compact: true }) => {
@@ -467,6 +506,7 @@ impl Loop {
                     live.busy = true;
                     let _ = live.cmds.send(Cmd::Compact);
                 }
+                true
             }
             Ok(Planned::Reuse { compact: false }) => {
                 self.commit(move |s, _| route::found(s, agent)).await;
@@ -476,6 +516,7 @@ impl Loop {
                     let carried = live.carried.clone();
                     let _ = live.cmds.send(Cmd::Turn { items, carried });
                 }
+                true
             }
             Ok(Planned::Start {
                 driver,
@@ -487,12 +528,20 @@ impl Loop {
                 }
                 self.commit(move |s, _| route::found(s, agent)).await;
                 self.start(agent, driver, choice, items, task);
+                true
             }
             Err(why) => {
                 self.no_driver.insert(agent);
+                self.room_wait |= why.iter().any(|w| {
+                    matches!(
+                        w,
+                        Incompatible::MemoryLow { .. } | Incompatible::DiskLow { .. }
+                    )
+                });
                 let deadline = (self.shared.settings)().default_wait_deadline;
                 self.commit(move |s, clock| route::no_driver(s, clock, agent, why, deadline))
                     .await;
+                false
             }
         }
     }

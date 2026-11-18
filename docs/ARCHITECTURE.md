@@ -29,6 +29,7 @@ Two rules hold throughout:
 | [Harnesses](#harnesses) | The agent programs, and the two ways of running each. |
 | [What lives outside a driver](#what-lives-outside-a-driver) | The records and the start pack any driver rebuilds from. |
 | [Finding a driver](#finding-a-driver) | Compatibility, allocation, cool-offs and budgets. |
+| [Capacity](#capacity-usage-windows-room-and-the-queue) | Usage windows, the machine's room, and the queue when either is short. |
 | [Reuse, compaction and retirement](#reuse-compaction-and-retirement) | Keeping a driver between tasks, and when to end it. |
 | [Handoff](#handoff) | Moving an agent's work to another driver. |
 | [Delegation, the inbox and waiting](#delegation-the-inbox-and-waiting) | How work moves through the tree, and the agents' tools. |
@@ -357,8 +358,11 @@ work when all of these hold:
    inside the range.
 2. The builder allows its harness and model in the project.
 3. Its harness and model are not cooling off after a provider failure.
-4. Its machine can run the agent's sandbox and is under its cap on live drivers. In v1 there is one machine.
-5. The lead's budget and the project's both allow it.
+4. Every usage window of the login it runs on is below where this kind of work stops (see
+   [Capacity](#capacity-usage-windows-room-and-the-queue)).
+5. Its machine can run the agent's sandbox, is under its cap on live drivers, and has more free memory and disk
+   than its floors. In v1 there is one machine.
+6. The lead's budget and the project's both allow it.
 
 Every turn needs a compatible driver, a further turn on a warm one included, so a budget that is reached stops
 the next turn, not only the next driver.
@@ -397,6 +401,128 @@ total: a `form_team`, `set_budget` or builder's change that would pass it is ref
   pays.
 - When a lead reaches its budget, the daemon puts a notice in the chief's inbox. When the project reaches its
   total, the daemon posts the notice in the chat itself, since a chief turn to say so could not be paid for.
+
+## Capacity: usage windows, room and the queue
+
+**decided (owner, 2026-11-17)** x100 knows how much of each login's allowance is left where the harness reports
+it, slows before a window is spent, queues work by priority when capacity is short, and says when it will resume.
+A machine's cap covers memory and disk as well as drivers. In the week this was decided, two or three agents on
+one subscription used up its five-hour and then its weekly window and stopped with "You've hit your 5-hour limit
+· resets 11pm", and seven agents building at once filled a 1 TB disk. The rest of this section is **proposed
+(R9)**, the design as built.
+
+**A usage window as data.** A window belongs to an `Account`: the login terminal drivers share, or for a headless
+harness the account x100 knows only as that harness. Each window has a name ("5-hour", "7-day", or "limit" for a
+limit message that names none), a share used (`Percent`) and a reset time if the harness gave one. Claude Code
+gives its status line `rate_limits.five_hour` and `.seven_day` with `used_percentage` and `resets_at`, which the
+terminal driver reads at each turn's end; Codex sends `account/rateLimits/updated` with a primary and a secondary
+window. A harness that reports nothing has no windows, and x100 learns of them only from a limit message. Stored,
+in the daemon's log:
+
+- `UsageReported { account, windows, limit }`: each window named replaces what was known of it. `limit` (serde
+  default `None`) is what the harness said when a turn stopped on these windows. A report is recorded only when a
+  window moves by a whole point or its reset moves, or after ten minutes unchanged, so the log says when each was
+  last heard without a line for every turn.
+- `WindowReset { account, window }`, appended by the reset job.
+- The job `ResetWindow { account, window }`, scheduled at the reset of every window at or past the lowest share
+  where work stops.
+- The daemon's fold keeps each account's windows with when each was heard. A window whose reset time has passed
+  counts as empty whether or not its job has fired.
+
+Held only in memory: the windows a Codex driver last reported, which give a limit its reset time, and the
+machine's room, measured when it is needed. Claude Code's driver passes on its windows at every turn's end and
+the router decides what is new.
+
+**Slowing before the wall.** Three daemon settings, the same for every project because a login's windows are
+shared by every project on it, so a per-project threshold would let one project spend another's reserve:
+
+| Setting | Default | What |
+|---|---|---|
+| `new_work_below` | 90% | New work below the chief and the leads starts only while every window of its login is below this. |
+| `chief_and_leads_below` | 97% | The chief's and the leads' turns start only below this. |
+| (work in flight) | 100% | A task already begun (a turn of it ran, a progress note was written, or its driver ended mid-task) goes on until the window is spent. |
+
+The 90 matches where the drivers used to warn. Of the last tenth, seven points are for work already in flight
+to finish, and three for the chief and the leads to review it and tell the builder. These are guesses until a
+real login shows how much one turn of each kind uses (see `docs/STATUS.md`). A refusal names the window, how full
+it is, where this work stops and when the window resets, and the Log says it in those words.
+
+**Queueing by priority.** A refusal with any capacity reason (a usage window, the machine's room, a machine's or a
+login's cap, a cool-off) means an allowed driver will fit once it clears, so the agent is queued: it waits for a
+driver with the reasons, and the time it is expected to start is the earliest reset among them ("when a driver
+ends" for room). Its parent is not woken to hear of it: a lead's turn to note it would spend the reserve the
+queue waits for. Other refusals (a budget, nothing allowed, no effort in range) need a decision, and the parent is
+told as before. A queued agent's wait deadline is the daemon's default wait past its expected start, so a queue
+for a weekly window does not fail its work after a day. When anything frees, each project's turn loop tries its
+queued agents first, in rank order:
+
+1. Work in flight before new work.
+2. The chief, then the leads, then the workers.
+3. What the delegator marked with `delegate`'s `priority`: urgent, normal (the default), later. It is recorded as
+   `TaskEvent::PrioritySet`, and a `delegate` call recorded before priorities existed reads as normal.
+4. The project's work before the lab's.
+5. The longest waiting first.
+
+A turn is decided one at a time and each start takes its room, so a reset starts queued work in that order up to
+the caps, not all at once. The order holds within a project. Across projects, room goes to whichever project's
+loop asks first; a shared queue in the fleet that reserves freed room for a higher-ranked agent of another project
+is **proposed** and not built.
+
+**A limit reached anyway.** A turn that stops on a usage limit fails with `ProviderFailure::UsageLimit { said,
+resets_at }`. Claude Code reports a usage limit and a provider throttling every caller alike, as a 429 of
+category `rate_limit`, so only the words tell them apart. Any text with "limit" and "usage", "hit your" or
+"reset" beside it is a limit, broad on purpose since the wording changes between versions, except a provider's
+"(not your usage limit)", which is a rate limit that cools off. So "You've hit your 5-hour limit · resets 1:20pm
+(America/Chicago)" is a limit. Both Claude Code drivers read the turn's words, and the terminal driver its
+screen too; Codex's `usageLimitExceeded` gets its reset from the windows it last reported. A limit is not an
+outage, so nothing cools off, and not the work's fault, so it does not count toward the three failures that
+give a task up. The window it names is recorded at 100% until the time the words name, read by
+`x100_drivers::limits::read_limit` ("11pm", "Nov 16, 11pm", "1:20pm (America/Chicago)", "try again in 2
+hours"). A time with no zone named is in the machine's own zone, which is the one the harness wrote it in. A
+zone this machine's database does not know, a delay longer than 31 days or below zero, or a time out of range
+makes the time unreadable; the parser never panics on the provider's words. Words that name no window are taken
+to mean the account's fullest window that resets later; words with no time it can read fall back on that
+window's reset, and failing that on the daemon's `limit_fallback` (an hour), after which one turn tries again.
+The agent's next driver is a takeover as for any failure: the router skips every harness on the spent login, so
+the work goes to another allowed harness if one fits, or is queued until the reset. Nothing retries in a loop: a
+spent login is out of every choice until its reset job fires.
+
+**Resuming.** The reset is a job in the daemon's log. When it fires, `WindowReset` empties the window and every
+project's loop tries its queued agents, in rank order. A reset that fell due while the daemon was stopped fires
+as it starts, as every job does. A window at or past the lowest threshold whose harness gave no reset time
+would hold work back for ever, so it clears `limit_fallback` after it was last heard, by a job like any reset;
+a later report of the window replaces it either way.
+
+**A queued agent's task ending another way.** Today only its wait's deadline can end it: no project is deleted
+and the builder withdraws no task. When the deadline passes, the task is reported failed to its delegator with
+the reasons it waited for, and the agent goes idle and leaves the queue.
+
+**A machine's room.** Before a driver starts, the daemon measures free memory (`sysinfo`'s available memory) and
+free disk (`statvfs`, the least free of the daemon's data directory and the projects root). A start is refused
+when either is below the daemon's floor, `memory_floor` (2 GB) or `disk_floor` (50 GB), and the Log says how much
+is free against the floor. An agent held by room is tried again when a driver ends and every 30 seconds, since
+room also frees as other programs on the machine end. A further turn on a warm driver is not refused: its memory
+is already taken and its work is in flight. Room is never recorded.
+
+Measured (see `docs/STATUS.md`, R9): a fake driver in its bubblewrap sandbox, with its helper and its command,
+takes about 40 MB; a real Claude Code process on this machine 200 to 520 MB, Codex's app-server about 100 MB. The
+memory floor of 2 GB keeps room for about four real drivers beyond the floor's own margin. A worktree of a small
+project costs little, but its build output does not: x100's own worktree is 20 MB of source and grew a 65 GB
+`target` directory through one round of workspace builds and tests. The disk floor of 50 GB keeps one such build's
+room. The floor stops new drivers; it does not stop builds already running from filling the disk.
+
+**proposed, not built: a project's build output.** Three steps, cheapest first. A worker's ignored build output
+(`target`, `node_modules`, `.next`) is deleted when the worker is retired, since its branch holds the work and the
+next worker builds again. A project may name a shared cache its sandboxes mount, such as `sccache`'s directory for
+Rust, so a crate compiled once is reused by every worker; a shared `CARGO_TARGET_DIR` is not that cache, since
+cargo locks it for one build at a time. And a driver whose sandbox's disk use passes a per-worker quota is told to
+clean up before it is stopped.
+
+**What the builder sees.** The Budget tab, in the app and in the terminal interface, shows each account the
+project can run on with its windows (how full, when each resets, what it said when a turn stopped on it, in red
+past where new work stops), the queued agents in the order they will start with their task, why, and when they are
+expected to start, and the machine's memory and disk against the floors with its live drivers against its cap.
+Room comes from `machines.room`, which the tab asks for every five seconds while it is open.
 
 ## Reuse, compaction and retirement
 

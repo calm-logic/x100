@@ -3,6 +3,7 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::capacity::Priority;
 use crate::effort::{Effort, EffortRange};
 use crate::event::Seq;
 use crate::evidence::{Step, Target};
@@ -27,6 +28,10 @@ pub enum ToolCall {
         to: Delegatee,
         task: Delegated,
         effort: Effort,
+        /// Its place in the queue when capacity is short. A call recorded before priorities
+        /// existed made it normal.
+        #[serde(default, skip_serializing_if = "Priority::is_normal")]
+        priority: Priority,
     },
     /// Accept a report on a task the agent delegated, or send the task back.
     Review {

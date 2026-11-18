@@ -76,6 +76,7 @@ fn choose(
 ) -> Result<(DriverId, Choice), Vec<Incompatible>> {
     let installed = shared.installed();
     let now = shared.clock.now();
+    let room = (shared.room)();
     shared.fleet.allocate(|occupancy| {
         let decided = ctx.store.log.with_state(|p| {
             shared.daemon.with_state(|d| {
@@ -85,12 +86,14 @@ fn choose(
                     installed: &installed,
                     occupancy,
                     now,
+                    room,
                 };
                 let need = Need {
                     agent,
                     purpose,
                     warm: None,
                     avoid: Default::default(),
+                    in_flight: false,
                 };
                 x100_router::choose(&world, &need).map(|decision| match decision {
                     x100_router::Decision::Start { choice, .. } => {
@@ -414,6 +417,9 @@ impl Run {
                 DriverOutput::Context(fill) => {
                     let _ = append(ctx, vec![self.event(DriverEvent::ContextReported(fill))]).await;
                 }
+                // Not recorded from a lab run: the project's own drivers on the same login report
+                // the same windows at the end of each of their turns.
+                DriverOutput::Usage(_) => {}
                 DriverOutput::TurnEnded(TurnEnd::Completed) => return true,
                 DriverOutput::TurnEnded(TurnEnd::Interrupted) => {
                     let failure = Failure::Error {

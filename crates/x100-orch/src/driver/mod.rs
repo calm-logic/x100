@@ -508,6 +508,12 @@ impl Actor_ {
             DriverOutput::Context(fill) => {
                 self.event(DriverEvent::ContextReported(fill)).await?;
             }
+            DriverOutput::Usage(windows) => {
+                if let Some(harness) = self.record.as_ref().map(|r| r.harness) {
+                    let shared = Arc::clone(&self.shared);
+                    blocking(move || route::usage_heard(&shared, harness, windows, None)).await;
+                }
+            }
             DriverOutput::TurnEnded(TurnEnd::Completed) => {
                 self.open.clear();
                 if let Some((reason, _)) = self.handing_off {
@@ -530,8 +536,8 @@ impl Actor_ {
                     self.record_chunk(chunk).await;
                 }
             }
-            // Nothing in the log holds a warning yet, such as a login's usage window nearly used,
-            // so the daemon's own output is where the builder can see it.
+            // Nothing in the log holds a warning yet, such as a harness version x100 was not
+            // tested with, so the daemon's own output is where the builder can see it.
             DriverOutput::Warning(w) => eprintln!(
                 "x100: driver {}: {}",
                 self.driver,

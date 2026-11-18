@@ -114,7 +114,7 @@ impl App {
                 Tab::Specs => views::specs::page(&c, ui.spec),
                 Tab::Tasks => views::tasks::page(&c),
                 Tab::Files => views::files::page(&c),
-                Tab::Budget => views::budget::page(&c),
+                Tab::Budget => views::budget::page(&c, self.room.as_ref()),
                 Tab::Log => views::log::page(&ui.log, width),
                 Tab::Preview => views::preview::page(&c),
                 Tab::Settings => views::settings::page(&c, &self.integrations),

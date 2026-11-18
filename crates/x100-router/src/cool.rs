@@ -57,7 +57,9 @@ pub fn cool_off(
 
 /// The event that ends a cool-off when its job fires, if that job is still the one that ends it.
 pub fn cool_off_over(daemon: &DaemonState, job: &Job<DaemonJob>) -> Option<DaemonEvent> {
-    let DaemonJob::EndCoolOff(of) = &job.does;
+    let DaemonJob::EndCoolOff(of) = &job.does else {
+        return None;
+    };
     daemon
         .cooling_off(of)
         .filter(|c| c.ends == job.id)

@@ -4,7 +4,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use x100_core::effort::Effort;
 
-use super::script::{FailKind, UsageSpec};
+use super::script::{FailKind, UsageSpec, WindowSpec};
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -38,6 +38,7 @@ pub(crate) enum FromFake {
     Context {
         used: u64,
     },
+    Windows(Vec<WindowSpec>),
     TurnEnded {
         interrupted: bool,
     },

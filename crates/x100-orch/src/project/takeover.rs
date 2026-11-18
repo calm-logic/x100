@@ -50,6 +50,14 @@ impl Loop {
         })
         .await;
         let Some(task) = task else {
+            // An agent with no task, such as the chief between the builder's requests, has no
+            // handoff to make, but its failures still count, so a driver that fails at once is not
+            // started again without end.
+            if let Exit::Failed { failure, .. } = exit
+                && !failure.is_usage_limit()
+            {
+                self.failed(agent, failure).await;
+            }
             return;
         };
         self.handoffs.insert(
@@ -61,6 +69,11 @@ impl Loop {
             },
         );
         if let Exit::Failed { failure, .. } = exit {
+            // A spent login is not the driver's failing: the router keeps it out until it resets,
+            // and the attempts on a task are for failures the work itself might cause.
+            if failure.is_usage_limit() {
+                return;
+            }
             if let Some(of) = of.filter(|_| failure.counts_against_harness()) {
                 let entry = self
                     .failed_on
@@ -126,8 +139,9 @@ impl Loop {
         }
     }
 
-    /// Three failures in a row with no turn completed between: the agent stops trying, and its
-    /// task is reported failed to its delegator, with each failure.
+    /// Three failures in a row with no turn completed between: the agent stops trying until
+    /// something new reaches it, and its task, if it has one, is reported failed to its delegator,
+    /// with each failure.
     async fn failed(&mut self, agent: AgentId, failure: Failure) {
         let failures = self.failures.entry(agent).or_default();
         failures.push(failure);

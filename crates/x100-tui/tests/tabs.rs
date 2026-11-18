@@ -245,6 +245,14 @@ fn specs_tasks_files_budget_and_preview_show_the_held_state() {
     for a in p.agents() {
         shows(&text, &a.role);
     }
+    // Capacity: the harness reports no windows, nothing is queued, and the machine's room arrives
+    // from the daemon while the tab is open.
+    shows(&text, "USAGE WINDOWS");
+    shows(&text, "It reports no windows");
+    shows(&text, "Nothing is waiting for capacity.");
+    o.wait("the machine's room is shown", |s| {
+        s.contains("drivers live") && s.contains("free of") && s.contains("floor")
+    });
     // The selected lead's budget is set from the tab.
     let lead = *view
         .leads

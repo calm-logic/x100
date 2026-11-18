@@ -35,6 +35,21 @@ pub struct SetMachineCap {
     pub cap: u32,
 }
 
+/// Asks for the machine's room now: free memory and disk, measured as the router measures them
+/// before a driver starts, and how many drivers are live on it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct GetRoom {}
+
+/// The machine's room a moment ago. The floors the router holds it to are the daemon's settings.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MachineRoom {
+    pub machine: MachineId,
+    /// `None` when the daemon could not measure it, and then no floor refuses a driver.
+    pub room: Option<x100_core::capacity::Room>,
+    /// Drivers holding room on it now, across every project.
+    pub live: u32,
+}
+
 /// Looks for harnesses on this machine again.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub struct RescanHarnesses {}

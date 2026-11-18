@@ -6,11 +6,13 @@ use serde::{Deserialize, Serialize};
 
 use super::records::JobRecord;
 use super::{Changes, Corrupt, Fail, FoldError, Record, expected_after, on, unknown};
+use crate::capacity::{Account, UsageWindow};
 use crate::credential::Credential;
 use crate::event::{DaemonEvent, Envelope, Seq};
 use crate::harness::{CoolOff, Harness, HarnessModel, Machine};
 use crate::id::{CredentialRef, HarnessId, JobId, MachineId, ProjectId};
 use crate::job::{self, DaemonJob, JobEvent};
+use crate::money::Percent;
 use crate::settings::DaemonSettings;
 use crate::time::Timestamp;
 
@@ -25,6 +27,43 @@ pub enum DaemonPart {
     Projects,
     Settings,
     Jobs,
+    /// The accounts' usage windows.
+    Usage,
+}
+
+/// What is known of one usage window of an account.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WindowRecord {
+    pub window: UsageWindow,
+    /// When the harness last reported it, or the time of the limit message.
+    pub heard: Timestamp,
+    /// What the harness said when a turn stopped on it, until it resets.
+    pub limit: Option<String>,
+}
+
+impl WindowRecord {
+    /// When the window stops holding work back: its reset, or for a window whose harness gave no
+    /// reset time, `fallback` after it was last heard, since nothing else would ever clear it.
+    pub fn clears_at(&self, fallback: std::time::Duration) -> Timestamp {
+        self.window.resets_at.unwrap_or(self.heard + fallback)
+    }
+
+    /// How full it is at `now`: empty once it has cleared, whether or not the job that records
+    /// that has fired yet.
+    pub fn used_at(&self, now: Timestamp, fallback: std::time::Duration) -> Percent {
+        if self.clears_at(fallback) <= now {
+            Percent::ZERO
+        } else {
+            self.window.used
+        }
+    }
+}
+
+/// An account's usage windows, ordered by name.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Allowance {
+    pub account: Account,
+    pub windows: Vec<WindowRecord>,
 }
 
 /// A harness and model cooling off after a failure that looked like the provider's.
@@ -57,6 +96,8 @@ pub struct DaemonState {
     harnesses: BTreeMap<HarnessId, Harness>,
     /// At most one per harness and model, ordered by it.
     cool_offs: Vec<CoolOffRecord>,
+    /// One per account a harness has reported windows for, ordered by account.
+    allowances: Vec<Allowance>,
     credentials: BTreeMap<CredentialRef, CredentialRecord>,
     projects: BTreeMap<ProjectId, ProjectEntry>,
     settings: DaemonSettings,
@@ -154,6 +195,50 @@ impl DaemonState {
                 self.cool_offs.remove(i);
                 ch.part(DaemonPart::Harnesses).record(record);
             }
+            D::UsageReported {
+                account,
+                windows,
+                limit,
+            } => {
+                let i = match self.allowance_at(account) {
+                    Ok(i) => i,
+                    Err(i) => {
+                        let new = Allowance {
+                            account: account.clone(),
+                            windows: Vec::new(),
+                        };
+                        self.allowances.insert(i, new);
+                        i
+                    }
+                };
+                let known = &mut self.allowances[i].windows;
+                for w in windows {
+                    let record = WindowRecord {
+                        window: w.clone(),
+                        heard: at,
+                        limit: limit.clone(),
+                    };
+                    match known.binary_search_by(|k| k.window.name.cmp(&w.name)) {
+                        Ok(j) => known[j] = record,
+                        Err(j) => known.insert(j, record),
+                    }
+                }
+                ch.part(DaemonPart::Usage);
+            }
+            D::WindowReset { account, window } => {
+                let Ok(i) = self.allowance_at(account) else {
+                    return Err((None, Corrupt::Unknown));
+                };
+                let known = &mut self.allowances[i].windows;
+                let Ok(j) = known.binary_search_by(|k| k.window.name.cmp(window)) else {
+                    return Err((None, Corrupt::Unknown));
+                };
+                let w = &mut known[j];
+                w.window.used = Percent::ZERO;
+                w.window.resets_at = None;
+                w.limit = None;
+                ch.part(DaemonPart::Usage);
+            }
             D::CredentialAdded(c) => {
                 let record = Record::Credential(c.reference);
                 let new = CredentialRecord {
@@ -207,6 +292,10 @@ impl DaemonState {
         Ok(())
     }
 
+    fn allowance_at(&self, account: &Account) -> Result<usize, usize> {
+        self.allowances.binary_search_by(|a| a.account.cmp(account))
+    }
+
     fn cool_off_at(&self, of: &HarnessModel) -> Result<usize, usize> {
         self.cool_offs.binary_search_by(|c| c.cool_off.of.cmp(of))
     }
@@ -245,6 +334,17 @@ impl DaemonState {
 
     pub fn cooling_off(&self, of: &HarnessModel) -> Option<&CoolOffRecord> {
         self.cool_off_at(of).ok().map(|i| &self.cool_offs[i])
+    }
+
+    /// Every account's usage windows, as last reported.
+    pub fn allowances(&self) -> &[Allowance] {
+        &self.allowances
+    }
+
+    /// The usage windows of `account`, none if its harness never reported any.
+    pub fn windows(&self, account: &Account) -> &[WindowRecord] {
+        self.allowance_at(account)
+            .map_or(&[], |i| &self.allowances[i].windows)
     }
 
     pub fn credentials(&self) -> impl Iterator<Item = &CredentialRecord> {

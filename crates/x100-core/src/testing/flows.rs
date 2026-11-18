@@ -372,5 +372,6 @@ fn delegate_call(to: Delegatee, title: &str, ask: &str, effort: Effort) -> ToolC
             attachments: vec![],
         },
         effort,
+        priority: Default::default(),
     }
 }

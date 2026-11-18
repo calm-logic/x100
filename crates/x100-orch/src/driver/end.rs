@@ -15,7 +15,7 @@ use std::sync::Arc;
 use x100_core::driver::{DriverEvent, Failure, InFlight, PlannedReason, StopReason};
 use x100_core::event::ProjectEvent;
 use x100_core::git::CommitId;
-use x100_core::harness::HarnessModel;
+use x100_core::harness::{HarnessModel, ProviderFailure};
 use x100_core::id::AgentId;
 use x100_core::job::JobEvent;
 use x100_core::party::Actor;
@@ -49,8 +49,10 @@ pub(crate) enum Exit {
 
 impl Actor_ {
     /// The driver failed: the turn it was in is lost and its items wait for the next driver. A
-    /// failure that looks like the provider's cools its harness and model off for every project.
-    /// A failure in a planned handoff's last turn makes the handoff a takeover.
+    /// failure that looks like the provider's cools its harness and model off for every project,
+    /// except a usage limit, which spends its login's window until it resets. Either is recorded
+    /// before the driver's end, so the next driver is chosen knowing it. A failure in a planned
+    /// handoff's last turn makes the handoff a takeover.
     pub(super) async fn fail(&mut self, failure: Failure) -> Exit {
         let failure = if self.handing_off.is_some() {
             Failure::LastTurnFailed
@@ -70,12 +72,20 @@ impl Actor_ {
             Some(r),
         ) = (&failure, &self.record)
         {
-            let of = HarnessModel {
-                harness: r.harness,
-                model: r.model.clone(),
-            };
-            let (shared, why) = (Arc::clone(&self.shared), why.clone());
-            blocking(move || route::cool_off(&shared, of, why)).await;
+            let shared = Arc::clone(&self.shared);
+            match why.clone() {
+                ProviderFailure::UsageLimit { said, resets_at } => {
+                    let harness = r.harness;
+                    blocking(move || route::limit_reached(&shared, harness, said, resets_at)).await;
+                }
+                why => {
+                    let of = HarnessModel {
+                        harness: r.harness,
+                        model: r.model.clone(),
+                    };
+                    blocking(move || route::cool_off(&shared, of, why)).await;
+                }
+            }
         }
         if self.turn.take().is_some() {
             let detail = format!("{failure:?}");

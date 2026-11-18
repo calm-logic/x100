@@ -311,6 +311,7 @@ pub fn world<'a>(
         installed,
         occupancy,
         now,
+        room: None,
     }
 }
 

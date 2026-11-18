@@ -160,7 +160,10 @@ pub fn next(state: &AgentState, event: &AgentEvent) -> Result<AgentState, Reject
         (S::Working | S::Waiting(Waiting::OnWaits), E::WaitOpened(_))
         | (S::Working, E::StillWaiting) => Some(S::Waiting(Waiting::OnWaits)),
         (S::Working | S::Waiting(_), E::WaitEnded { .. }) => Some(state.clone()),
-        (S::Working, E::NoDriver(why)) => Some(S::Waiting(Waiting::ForDriver(why.clone()))),
+        // Waiting for a driver, it is given the reasons of the latest try.
+        (S::Working | S::Waiting(Waiting::ForDriver(_)), E::NoDriver(why)) => {
+            Some(S::Waiting(Waiting::ForDriver(why.clone())))
+        }
         (S::Waiting(Waiting::ForDriver(_)), E::DriverFound) => Some(S::Working),
         (S::Working | S::Waiting(Waiting::ForDriver(_)), E::WentIdle) => Some(S::Idle),
         (S::Planned | S::Idle, E::Retired) => Some(S::Retired),

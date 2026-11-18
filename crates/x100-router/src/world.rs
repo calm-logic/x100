@@ -2,6 +2,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use x100_core::capacity::Room;
 use x100_core::fold::{DaemonState, ProjectState};
 use x100_core::harness::Login;
 use x100_core::id::{HarnessId, MachineId};
@@ -87,4 +88,7 @@ pub struct World<'a> {
     pub installed: &'a Installed,
     pub occupancy: &'a Occupancy,
     pub now: Timestamp,
+    /// The machine's free memory and disk, measured a moment ago. `None` when it could not be
+    /// measured, which no floor refuses.
+    pub room: Option<Room>,
 }

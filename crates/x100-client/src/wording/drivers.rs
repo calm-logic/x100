@@ -7,11 +7,12 @@ use x100_core::driver::{
 use x100_core::harness::{OneOffCall, OneOffPurpose};
 use x100_core::id::DriverId;
 use x100_core::ledger::BudgetReached;
+use x100_core::money::Percent;
 
 use super::{Names, duration, snippet};
 use crate::words;
 
-pub(super) fn incompatible(n: &Names, why: &Incompatible) -> String {
+pub fn incompatible(n: &Names, why: &Incompatible) -> String {
     match why {
         Incompatible::NoEffortInRange => "no allowed driver offers an effort in its range".into(),
         Incompatible::NothingAllowed => "no harness and model is allowed".into(),
@@ -27,6 +28,35 @@ pub(super) fn incompatible(n: &Names, why: &Incompatible) -> String {
             BudgetReached::Lead(lead) => format!("{} is at its budget", n.agent(*lead)),
             BudgetReached::Lab => "the lab is at its cap".into(),
         },
+        Incompatible::Allowance {
+            account,
+            window,
+            used,
+            stops_at,
+            resets_at,
+        } => {
+            let whose = words::account(n.daemon, account);
+            let resets = resets_at.map_or_else(
+                || ", and its reset time is not known".into(),
+                |at| format!(", until it resets at {}", words::moment(at)),
+            );
+            if *used >= Percent::ALL {
+                format!("the {whose} has used up its {window} window{resets}")
+            } else {
+                format!(
+                    "the {whose} has used {}% of its {window} window and this work starts only \
+                     below {}%{resets}",
+                    used.value(),
+                    stops_at.value()
+                )
+            }
+        }
+        Incompatible::MemoryLow { free, floor } => {
+            format!("the machine has {free} of memory free, under its floor of {floor}")
+        }
+        Incompatible::DiskLow { free, floor } => {
+            format!("the disk has {free} free, under its floor of {floor}")
+        }
     }
 }
 
@@ -71,6 +101,7 @@ pub(crate) fn unfit(u: Unfit) -> &'static str {
     match u {
         Unfit::Disallowed => "the builder stopped allowing it",
         Unfit::CoolingOff => "its model is cooling off",
+        Unfit::Allowance => "its login has used what this work may use of a usage window",
         Unfit::RangeNarrowed => "the effort range was narrowed",
         Unfit::EffortChanged => "the task needs more effort than it runs at",
     }

@@ -3,12 +3,14 @@
 
 use std::collections::BTreeSet;
 
+use x100_core::capacity::Account;
 use x100_core::driver::{Incompatible, Purpose, RetireReason, Unfit};
 use x100_core::effort::Effort;
 use x100_core::harness::{HarnessModel, ModelName};
 use x100_core::id::{AgentId, DriverId, HarnessId, MachineId, TaskId};
 use x100_core::ledger::Payer;
 
+use crate::rank::rank;
 use crate::rules::{self, Ask, Candidate, RULES};
 use crate::upkeep::worn;
 use crate::world::{World, slot};
@@ -43,6 +45,8 @@ pub struct Need {
     /// driver avoids them while anything else is compatible, and falls back on them when nothing
     /// is, so the limit of three failures is what ends the attempts.
     pub avoid: BTreeSet<HarnessModel>,
+    /// The agent's last driver ended mid-task, so its next turn carries on work in flight.
+    pub in_flight: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -80,12 +84,14 @@ pub fn choose(world: &World, need: &Need) -> Result<Decision, Vec<Incompatible>>
         Purpose::Lab { .. } => Some(Payer::Lab),
     }
     .ok_or_else(|| vec![Incompatible::NothingAllowed])?;
+    let stops_at = rank(world.project, need).stops_at(world.daemon.settings());
     let ask = Ask::new(
         *world,
         project,
         range,
         rules::needs(world.project, need.agent, range),
         payer,
+        stops_at,
     );
     let mut ending = None;
     if let Some(warm) = &need.warm {
@@ -134,6 +140,7 @@ fn keep(ask: &Ask, agent: AgentId, warm: &Warm) -> Result<bool, RetireReason> {
         price,
         machine: d.machine,
         login: None,
+        account: ask.world.daemon.harness(d.harness).map(Account::of),
         holds_slot: true,
     };
     if rules::effort(ask, &c).is_err() {
@@ -164,11 +171,13 @@ fn keep(ask: &Ask, agent: AgentId, warm: &Warm) -> Result<bool, RetireReason> {
     }
 }
 
-/// Rules 2 and 3 for a driver that is already running: one the builder turned off, or one whose
-/// harness and model are cooling off, takes no more turns.
+/// Rules 2 to 4 for a driver that is already running: one the builder turned off, one whose
+/// harness and model are cooling off, or one whose account is past where this work stops, takes
+/// no more turns.
 pub(crate) fn unfit(ask: &Ask, c: &Candidate) -> Result<(), RetireReason> {
     rules::allowed(ask, c).map_err(|_| RetireReason::Unfit(Unfit::Disallowed))?;
-    rules::cool_off(ask, c).map_err(|_| RetireReason::Unfit(Unfit::CoolingOff))
+    rules::cool_off(ask, c).map_err(|_| RetireReason::Unfit(Unfit::CoolingOff))?;
+    rules::allowance(ask, c).map_err(|_| RetireReason::Unfit(Unfit::Allowance))
 }
 
 fn allocate(

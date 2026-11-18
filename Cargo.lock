@@ -3846,6 +3846,7 @@ dependencies = [
  "portable-atomic",
  "portable-atomic-util",
  "serde_core",
+ "windows-link 0.2.1",
 ]
 
 [[package]]
@@ -8943,6 +8944,7 @@ dependencies = [
  "async-trait",
  "base64 0.22.1",
  "futures-util",
+ "jiff",
  "nix 0.29.0",
  "pty-process",
  "serde",
@@ -9024,6 +9026,7 @@ dependencies = [
  "rmcp",
  "serde",
  "serde_json",
+ "sysinfo",
  "tempfile",
  "thiserror 2.0.21",
  "tokio",

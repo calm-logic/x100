@@ -6,7 +6,7 @@ use std::collections::HashMap;
 use x100_core::action::Decision;
 use x100_core::agent::{AgentEvent, Position};
 use x100_core::credential::{UseOutcome, Via};
-use x100_core::driver::{Purpose, StartReason};
+use x100_core::driver::{Incompatible, Purpose, StartReason};
 use x100_core::event::{Envelope, ProjectEvent};
 use x100_core::fold::{DaemonState, ProjectState};
 use x100_core::id::{ActionId, AgentId, DriverId, FileId, JobId, TaskId, TrialId};
@@ -27,8 +27,9 @@ pub use actions::{kind, request};
 
 use crate::words;
 use actions::{action_event, routine_egress};
+pub use drivers::incompatible;
 pub(crate) use drivers::unfit;
-use drivers::{driver_event, handoff, incompatible, one_off};
+use drivers::{driver_event, handoff, one_off};
 
 /// One line of the Log: who did it, and what, as a sentence without a full stop.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -419,13 +420,22 @@ fn agent_event(n: &Names, agent: AgentId, event: &AgentEvent) -> String {
                 WaitEnd::CannotHappen => "can no longer be satisfied",
             }
         ),
-        AgentEvent::NoDriver(why) => format!(
-            "No driver fits {who}: {}",
-            why.iter()
+        AgentEvent::NoDriver(why) => {
+            let reasons = why
+                .iter()
                 .map(|i| incompatible(n, i))
                 .collect::<Vec<_>>()
-                .join("; ")
-        ),
+                .join("; ");
+            if why.iter().any(|w| w.is_capacity()) {
+                let expected = Incompatible::expected_start(why).map_or_else(
+                    || "when a driver ends".into(),
+                    |at| format!("at {}", words::moment(at)),
+                );
+                format!("Queued {who}'s next turn, expected to start {expected}: {reasons}")
+            } else {
+                format!("No driver fits {who}: {reasons}")
+            }
+        }
         AgentEvent::DriverFound => format!("Found a driver for {who} again"),
         AgentEvent::StillWaiting => format!("{who} is still waiting"),
         AgentEvent::WentIdle => format!("{who} went idle"),
@@ -496,6 +506,9 @@ fn task_event(n: &Names, task: TaskId, event: &TaskEvent) -> String {
         },
         TaskEvent::EffortChanged(e) => {
             format!("Changed the effort {title} needs to {}", words::effort(*e))
+        }
+        TaskEvent::PrioritySet(p) => {
+            format!("Marked {title} {} in the queue", words::priority(*p))
         }
         TaskEvent::Reported(r) => format!(
             "Reported on {title}, {}: {}",

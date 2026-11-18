@@ -402,6 +402,7 @@ fn every_method_is_real_and_listed_here() {
         "agents.replace_driver",
         "daemon.set_clock",
         "machines.set_cap",
+        "machines.room",
         "harnesses.rescan",
         "agents.set_budget",
         "agents.set_effort",
@@ -794,6 +795,31 @@ async fn the_builders_controls_for_drivers_work_through_the_protocol() {
         ),
         ErrorCode::NotFound
     );
+
+    // The machine's room, measured now, with the drivers live on it.
+    let room = c.request(x100_proto::GetRoom {}).await.unwrap();
+    assert_eq!(room.machine, machine);
+    let measured = room.room.expect("this machine can be measured");
+    assert!(measured.memory_free <= measured.memory_total && measured.memory_total.0 > 0);
+    assert!(measured.disk_free <= measured.disk_total && measured.disk_total.0 > 0);
+    // The reserve for the chief and the leads stays above where new work stops.
+    use x100_core::settings::DaemonSetting;
+    let set = |setting| x100_proto::SetDaemonSetting { setting };
+    let pct = |n| x100_core::money::Percent::new(n).unwrap();
+    assert_eq!(
+        code(c.request(set(DaemonSetting::NewWorkBelow(pct(98)))).await),
+        ErrorCode::Rejected
+    );
+    assert_eq!(
+        code(
+            c.request(set(DaemonSetting::ChiefAndLeadsBelow(pct(40))))
+                .await
+        ),
+        ErrorCode::Rejected
+    );
+    c.request(set(DaemonSetting::NewWorkBelow(pct(85))))
+        .await
+        .unwrap();
 
     // A rescan finds the same harnesses again, under the ids the log already gave them.
     let known: Vec<_> = c.with_state(|s| s.daemon.harnesses().map(|h| h.id).collect());

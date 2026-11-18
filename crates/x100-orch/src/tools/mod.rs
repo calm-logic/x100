@@ -163,7 +163,12 @@ pub(crate) fn plan(state: &ProjectState, ctx: &Ctx, call: &ToolCall) -> Result<P
         return Err(format!("only the chief calls `{}`", tool.name()));
     }
     match call {
-        ToolCall::Delegate { to, task, effort } => work::delegate(&at, to, task, *effort),
+        ToolCall::Delegate {
+            to,
+            task,
+            effort,
+            priority,
+        } => work::delegate(&at, to, task, *effort, *priority),
         ToolCall::Review { task, verdict } => work::review(&at, *task, verdict),
         ToolCall::Report {
             task,

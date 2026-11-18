@@ -116,6 +116,11 @@ impl Client {
         Ok(raised.task)
     }
 
+    /// The machine's free memory and disk now, and its live drivers.
+    pub async fn machine_room(&self) -> Result<x100_proto::MachineRoom, ClientError> {
+        self.request(x100_proto::GetRoom {}).await
+    }
+
     pub async fn remove_file(&self, project: ProjectId, file: FileId) -> Result<(), ClientError> {
         self.request(RemoveFile { project, file }).await?;
         Ok(())

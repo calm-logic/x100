@@ -1,11 +1,19 @@
 //! The Budget tab: spend against the project's budget, each lead's spend against its own, spend per
-//! agent, tokens used, the lab's line, and which lines are stopped at their budget.
+//! agent, tokens used, the lab's line, and which lines are stopped at their budget. Beside the
+//! money, capacity: each login's usage windows, the work queued for capacity with why and when it
+//! is expected to start, and the machine's free memory and disk against the daemon's floors,
+//! which the tab asks the daemon for every few seconds while it is open.
 
-use gpui::{Context, Entity, FontWeight, Subscription, Window, div, prelude::*, px};
+use std::time::Duration;
+
+use gpui::{Context, Entity, FontWeight, Subscription, Task, Window, div, prelude::*, px};
 use x100_client::Change;
+use x100_client::capacity::CapacityView;
+use x100_core::fold::DaemonPart;
 use x100_core::fold::{BudgetLine, BudgetView, ProjectPart, ProjectState};
 use x100_core::id::{AgentId, ProjectId};
 use x100_core::money::Money;
+use x100_proto::MachineRoom;
 
 use crate::session::{Session, SessionEvent};
 use crate::{face, widgets};
@@ -18,16 +26,25 @@ pub struct BudgetModel {
     /// Every agent by name and look, the CEO first and then in the order they joined.
     pub agents: Vec<(AgentId, String, Appearance)>,
     pub ceo: AgentId,
+    pub capacity: CapacityView,
 }
 
+/// How often the open tab asks for the machine's room.
+const ROOM_EVERY: Duration = Duration::from_secs(5);
+
 impl BudgetModel {
-    pub fn read(p: &ProjectState) -> Option<BudgetModel> {
+    pub fn read(
+        p: &ProjectState,
+        daemon: &x100_core::fold::DaemonState,
+        room: Option<&MachineRoom>,
+    ) -> Option<BudgetModel> {
         let view = p.budget()?;
         let mut agents: Vec<_> = p.agents().collect();
         let ceo = p.project()?.ceo;
         agents.sort_by_key(|a| (a.id != ceo, a.joined, a.role.clone()));
         Some(BudgetModel {
             ceo,
+            capacity: CapacityView::read(p, daemon, room),
             view,
             agents: agents
                 .into_iter()
@@ -41,7 +58,9 @@ pub struct BudgetTab {
     session: Entity<Session>,
     project: ProjectId,
     model: Option<BudgetModel>,
+    room: Option<MachineRoom>,
     _subscription: Subscription,
+    _poll: Task<()>,
 }
 
 impl BudgetTab {
@@ -54,17 +73,43 @@ impl BudgetTab {
                             || changes.parts.contains(&ProjectPart::Looks))
                 }
                 SessionEvent::Changed(Change::Reset) => true,
+                SessionEvent::Changed(Change::Daemon(changes)) => {
+                    changes.parts.contains(&DaemonPart::Usage)
+                        || changes.parts.contains(&DaemonPart::Settings)
+                        || changes.parts.contains(&DaemonPart::Machines)
+                }
                 _ => false,
             };
             if ours {
                 this.refresh(cx);
             }
         });
+        let poll = cx.spawn(async move |this, cx| {
+            loop {
+                let Ok(client) = this.update(cx, |v, cx| v.session.read(cx).client().clone())
+                else {
+                    return;
+                };
+                let room = client.machine_room().await.ok();
+                if this
+                    .update(cx, |v, cx| {
+                        v.room = room;
+                        v.refresh(cx);
+                    })
+                    .is_err()
+                {
+                    return;
+                }
+                cx.background_executor().timer(ROOM_EVERY).await;
+            }
+        });
         let mut view = Self {
             session,
             project,
             model: None,
+            room: None,
             _subscription: subscription,
+            _poll: poll,
         };
         view.refresh(cx);
         view
@@ -78,7 +123,9 @@ impl BudgetTab {
         let now = self
             .session
             .read(cx)
-            .project(self.project, |p, _| BudgetModel::read(p))
+            .project(self.project, |p, d| {
+                BudgetModel::read(p, d, self.room.as_ref())
+            })
             .flatten();
         if now != self.model {
             self.model = now;
@@ -139,6 +186,111 @@ fn line(
                 .text_color(theme::body())
                 .child(amount),
         )
+}
+
+/// A name, a meter and words beside it, in the error colour when it holds work back.
+fn gauge(name: String, meter: u8, words: String, warn: bool) -> impl IntoElement {
+    div()
+        .flex()
+        .items_center()
+        .gap(px(12.))
+        .py(px(4.))
+        .text_size(px(theme::TEXT))
+        .child(div().flex_none().w(px(120.)).child(name))
+        .child(div().flex_1().child(widgets::meter(meter)))
+        .child(
+            div()
+                .flex_none()
+                .w(px(300.))
+                .flex()
+                .justify_end()
+                .text_size(px(theme::SMALL))
+                .text_color(if warn { theme::error() } else { theme::body() })
+                .child(words),
+        )
+}
+
+fn note(text: String) -> impl IntoElement {
+    div()
+        .text_size(px(theme::SMALL))
+        .text_color(theme::dim())
+        .child(text)
+}
+
+/// Usage windows by login, the queue, and the machine's room.
+fn capacity(c: &CapacityView) -> impl IntoElement {
+    let mut out = div().flex().flex_col().child(section("Usage windows"));
+    for a in &c.allowances {
+        out = out.child(
+            div()
+                .pt(px(4.))
+                .text_size(px(theme::SMALL))
+                .text_color(theme::muted())
+                .child(a.name.clone()),
+        );
+        if a.windows.is_empty() {
+            out = out.child(note(
+                "Its harness reports no windows; x100 learns of a limit when a turn stops on one."
+                    .into(),
+            ));
+        }
+        for w in &a.windows {
+            out = out.child(gauge(w.name.clone(), w.used, w.summary(), w.holding));
+            if let Some(said) = &w.limit {
+                out = out.child(note(format!("It said: {said}")));
+            }
+        }
+    }
+    out = out.child(section("Queued"));
+    if c.queue.is_empty() {
+        out = out.child(note("Nothing is waiting for capacity.".into()));
+    }
+    for q in &c.queue {
+        out = out.child(
+            div()
+                .flex()
+                .flex_col()
+                .py(px(4.))
+                .child(
+                    div()
+                        .flex()
+                        .gap(px(8.))
+                        .text_size(px(theme::TEXT))
+                        .child(q.agent.clone())
+                        .child(
+                            div()
+                                .text_color(theme::muted())
+                                .child(q.task.clone().unwrap_or_default()),
+                        )
+                        .child(
+                            div()
+                                .flex_1()
+                                .flex()
+                                .justify_end()
+                                .text_size(px(theme::SMALL))
+                                .text_color(theme::ask())
+                                .child(q.expected()),
+                        ),
+                )
+                .child(note(q.why.clone())),
+        );
+    }
+    if let Some(m) = &c.machine {
+        out = out
+            .child(section("Machine"))
+            .child(note(format!(
+                "{}: {} of {} drivers live",
+                m.name, m.live, m.cap
+            )))
+            .child(gauge(
+                "Memory".into(),
+                m.memory_used(),
+                m.memory(),
+                m.memory_low(),
+            ))
+            .child(gauge("Disk".into(), m.disk_used(), m.disk(), m.disk_low()));
+    }
+    out
 }
 
 fn of(line: &BudgetLine) -> String {
@@ -222,6 +374,7 @@ impl Render for BudgetTab {
                     words::tokens(u.cache_write_short + u.cache_write_long),
                 )),
         )
+        .child(capacity(&m.capacity))
         .child(section("Leads"))
         .children(v.leads.iter().map(|(id, l)| {
             line(

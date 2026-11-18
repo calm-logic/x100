@@ -15,11 +15,14 @@ use std::pin::Pin;
 use std::sync::Arc;
 
 use async_trait::async_trait;
+use std::time::Duration;
+
+use x100_core::capacity::UsageWindow;
 use x100_core::driver::{ContextFill, Failure};
 use x100_core::harness::{HarnessKind, ModelOffer, ProviderFailure, Support};
 use x100_core::id::DriverId;
 use x100_core::ledger::CostBasis;
-use x100_core::money::{Money, Price, Usage};
+use x100_core::money::{Money, Percent, Price, Usage};
 use x100_core::time::Clock;
 use x100_core::tool::ToolCall;
 
@@ -130,6 +133,7 @@ impl Harness for FakeHarness {
             },
             window: offer.context_window,
             price,
+            clock: Arc::clone(&self.clock),
         };
         let launch = Launch {
             support: self.supports(),
@@ -155,6 +159,8 @@ struct FakeProtocol {
     start: ToFake,
     window: u64,
     price: Price,
+    /// What a script's reset times count from.
+    clock: Arc<dyn Clock>,
 }
 
 fn send(fx: &mut Effects, message: &ToFake) {
@@ -224,6 +230,19 @@ impl Protocol for FakeProtocol {
                 used,
                 window: self.window,
             }),
+            FromFake::Windows(windows) => {
+                let now = self.clock.now();
+                DriverOutput::Usage(
+                    windows
+                        .into_iter()
+                        .map(|w| UsageWindow {
+                            name: w.name,
+                            used: Percent::clamped(f64::from(w.used)),
+                            resets_at: w.resets_in_secs.map(|s| now + Duration::from_secs(s)),
+                        })
+                        .collect(),
+                )
+            }
             FromFake::TurnEnded { interrupted } => DriverOutput::TurnEnded(if interrupted {
                 TurnEnd::Interrupted
             } else {
@@ -239,6 +258,10 @@ impl Protocol for FakeProtocol {
                         Some(ProviderFailure::RateLimited { retry_after: None })
                     }
                     FailKind::KeyRefused => Some(ProviderFailure::KeyRefused),
+                    FailKind::UsageLimit => Some(ProviderFailure::UsageLimit {
+                        said: detail.clone(),
+                        resets_at: None,
+                    }),
                     FailKind::Run => None,
                 };
                 DriverOutput::Failed(Failure::Error { detail, provider })

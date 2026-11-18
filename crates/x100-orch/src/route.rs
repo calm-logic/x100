@@ -1,20 +1,29 @@
 //! Where the orchestrator asks the router, and what it records of the answers: the wait for a
-//! driver, its deadline and who is told, the charge for a turn and the notices it causes, and
-//! cool-offs. The rules themselves are all in `x100-router`.
+//! driver, its deadline and who is told, the charge for a turn and the notices it causes,
+//! cool-offs, and what harnesses report of their logins' usage windows. The rules themselves are
+//! all in `x100-router`.
+//!
+//! An agent refused for want of capacity (a usage window, the machine's room, a cap, a cool-off)
+//! is queued: it waits with the reasons and the time it is expected to start, and the daemon
+//! starts it when capacity frees, in the order of [`x100_router::Rank`]. Its parent is not woken
+//! to hear of it, since a lead's turn to say "noted" would spend the very window the queue waits
+//! for. Every other refusal (a budget, nothing allowed, no effort in range) needs someone to
+//! decide something, so the parent is told.
 
 use std::collections::BTreeSet;
 
 use x100_core::agent::{AgentEvent, AgentState, Waiting};
+use x100_core::capacity::{Account, UsageWindow};
 use x100_core::driver::{Driver, Incompatible, PlannedReason, Purpose};
 use x100_core::event::ProjectEvent;
 use x100_core::fold::ProjectState;
 use x100_core::harness::{HarnessModel, ProviderFailure};
-use x100_core::id::{AgentId, DriverId, JobId, MessageId, TaskId};
+use x100_core::id::{AgentId, DriverId, HarnessId, JobId, MessageId, TaskId};
 use x100_core::inbox::InboxItem;
 use x100_core::job::{Job, JobEvent, JobState, ProjectJob, ProjectRoutine, Schedule};
 use x100_core::ledger::{BudgetReached, CostBasis};
 use x100_core::message::{Message, Route};
-use x100_core::money::{Money, Usage};
+use x100_core::money::{Money, Percent, Usage};
 use x100_core::party::Actor;
 use x100_core::task::TaskFailure;
 use x100_core::time::Clock;
@@ -47,9 +56,11 @@ pub(crate) fn decide(
     agent: AgentId,
     warm: Option<Warm>,
     failed_on: Option<(TaskId, BTreeSet<HarnessModel>)>,
+    in_flight: bool,
 ) -> (Result<Planned, Vec<Incompatible>>, Option<TaskId>) {
     let installed = shared.installed();
     let now = shared.clock.now();
+    let room = (shared.room)();
     shared.fleet.allocate(|occupancy| {
         let (decision, task) = ctx.store.log.with_state(|p| {
             let task = p.current_task(agent).map(|t| t.task.id);
@@ -64,12 +75,14 @@ pub(crate) fn decide(
                     installed: &installed,
                     occupancy,
                     now,
+                    room,
                 };
                 let need = Need {
                     agent,
                     purpose: Purpose::Work,
                     warm,
                     avoid,
+                    in_flight,
                 };
                 x100_router::choose(&world, &need).map(|decision| {
                     let slot = match &decision {
@@ -125,6 +138,7 @@ pub(crate) fn upkeep_in(
             installed: &installed,
             occupancy: &occupancy,
             now,
+            room: None,
         };
         x100_router::upkeep(&world, warm)
     })
@@ -147,13 +161,17 @@ pub(crate) fn hand_off_in(
             installed: &installed,
             occupancy: &occupancy,
             now,
+            room: None,
         };
         x100_router::hand_off(&world, driver)
     })
 }
 
-/// The agent waits for a driver: why, its parent told why, and a deadline. Only an agent that was
-/// working begins a wait; one already waiting keeps the reasons it was given.
+/// The agent waits for a driver: why, who is told, and a deadline. An agent that was working
+/// begins a wait; one already waiting takes the reasons of this try if they differ, and nobody is
+/// told again. The deadline is at least the daemon's default wait from now, and that long past
+/// the time the work is expected to start, so a queue for a weekly window does not fail its work
+/// after a day.
 pub(crate) fn no_driver(
     state: &ProjectState,
     clock: &dyn Clock,
@@ -164,9 +182,11 @@ pub(crate) fn no_driver(
     let Some(a) = state.agent(agent) else {
         return Vec::new();
     };
-    if a.state != AgentState::Working {
-        return Vec::new();
-    }
+    let again = match &a.state {
+        AgentState::Working => false,
+        AgentState::Waiting(Waiting::ForDriver(old)) if *old != why => true,
+        _ => return Vec::new(),
+    };
     let mut out = vec![(
         Actor::Daemon,
         ProjectEvent::Agent {
@@ -174,8 +194,38 @@ pub(crate) fn no_driver(
             event: AgentEvent::NoDriver(why.clone()),
         },
     )];
+    let set = deadlines(state, agent);
+    let now = clock.now();
+    let due = match Incompatible::expected_start(&why) {
+        Some(at) => Some(at.max(now) + deadline).filter(|due| set.iter().all(|(_, d)| d < due)),
+        None => set.is_empty().then_some(now + deadline),
+    };
+    if let Some(due) = due {
+        out.extend(set.iter().map(|(job, _)| {
+            (
+                Actor::Daemon,
+                ProjectEvent::Job {
+                    job: *job,
+                    event: JobEvent::Cancelled { by: Actor::Daemon },
+                },
+            )
+        }));
+        out.push((
+            Actor::Daemon,
+            ProjectEvent::JobScheduled(Job {
+                id: new_id(clock, JobId::new),
+                when: Schedule::Once { at: due },
+                does: ProjectJob::Routine(ProjectRoutine::DriverWaitDeadline { agent }),
+            }),
+        ));
+    }
+    if again {
+        return out;
+    }
+    let queued = why.iter().any(Incompatible::is_capacity);
     let parent = state.project().and_then(|p| p.team.parent(agent));
     match parent {
+        Some(_) if queued => {}
         Some(parent) => {
             let item = InboxItem::NoDriver {
                 agent,
@@ -189,6 +239,14 @@ pub(crate) fn no_driver(
             }
         }
         // The CEO answers to the builder, and could not be paid to say so itself.
+        None if queued => out.push(notice(
+            clock,
+            format!(
+                "The chief's next turn is queued: {}. It starts by itself when that clears; the \
+                 Budget tab shows when.",
+                reasons(state, &why)
+            ),
+        )),
         None => out.push(notice(
             clock,
             format!(
@@ -196,18 +254,6 @@ pub(crate) fn no_driver(
                 reasons(state, &why)
             ),
         )),
-    }
-    if deadlines(state, agent).is_empty() {
-        out.push((
-            Actor::Daemon,
-            ProjectEvent::JobScheduled(Job {
-                id: new_id(clock, JobId::new),
-                when: Schedule::Once {
-                    at: clock.now() + deadline,
-                },
-                does: ProjectJob::Routine(ProjectRoutine::DriverWaitDeadline { agent }),
-            }),
-        ));
     }
     out
 }
@@ -227,7 +273,7 @@ pub(crate) fn found(state: &ProjectState, agent: AgentId) -> Events {
             },
         ));
     }
-    for job in deadlines(state, agent) {
+    for (job, _) in deadlines(state, agent) {
         out.push((
             Actor::Daemon,
             ProjectEvent::Job {
@@ -239,16 +285,17 @@ pub(crate) fn found(state: &ProjectState, agent: AgentId) -> Events {
     out
 }
 
-/// The deadline jobs of `agent`'s wait for a driver that can still fire.
-fn deadlines(state: &ProjectState, agent: AgentId) -> Vec<JobId> {
+/// The deadline jobs of `agent`'s wait for a driver that can still fire, with when each is due.
+fn deadlines(state: &ProjectState, agent: AgentId) -> Vec<(JobId, x100_core::time::Timestamp)> {
     state
         .jobs()
-        .filter(|j| matches!(j.state, JobState::Scheduled { .. }))
-        .filter(|j| {
-            matches!(&j.job.does, ProjectJob::Routine(ProjectRoutine::DriverWaitDeadline { agent: of })
-                if *of == agent)
+        .filter_map(|j| match (&j.job.does, j.state) {
+            (
+                ProjectJob::Routine(ProjectRoutine::DriverWaitDeadline { agent: of }),
+                JobState::Scheduled { due, .. },
+            ) if *of == agent => Some((j.job.id, due)),
+            _ => None,
         })
-        .map(|j| j.job.id)
         .collect()
 }
 
@@ -322,6 +369,58 @@ pub(crate) fn charged(
     out
 }
 
+/// What a harness reported of its account's usage windows: recorded in the daemon's log if it
+/// says something new, with a reset job for each window that holds work back. Blocks.
+pub(crate) fn usage_heard(
+    shared: &Shared,
+    harness: HarnessId,
+    windows: Vec<UsageWindow>,
+    limit: Option<String>,
+) {
+    let now = shared.clock.now();
+    let events = shared.daemon.with_state(|d| {
+        let Some(account) = d.harness(harness).map(Account::of) else {
+            return Vec::new();
+        };
+        x100_router::heard(d, &account, windows, limit, now, || {
+            new_id(&*shared.clock, JobId::new)
+        })
+    });
+    if events.is_empty() {
+        return;
+    }
+    match shared.daemon.append_all(events) {
+        Ok(_) => shared.daemon_jobs.wake(),
+        Err(e) => eprintln!("x100: a usage report could not be recorded: {e}"),
+    }
+}
+
+/// A turn stopped on a usage limit: the window it names is spent until the time it says, or
+/// until what the router falls back on. Nothing cools off and nothing retries: the router keeps
+/// every harness and model on the account out of new turns until the reset job fires. Blocks.
+pub(crate) fn limit_reached(
+    shared: &Shared,
+    harness: HarnessId,
+    said: String,
+    resets_at: Option<x100_core::time::Timestamp>,
+) {
+    let now = shared.clock.now();
+    let read = x100_drivers::limits::read_limit(&said, now);
+    let window = shared.daemon.with_state(|d| {
+        let account = d.harness(harness).map(Account::of)?;
+        Some(x100_router::spent(
+            d,
+            &account,
+            read.window,
+            resets_at.or(read.resets_at),
+            now,
+        ))
+    });
+    if let Some(window) = window {
+        usage_heard(shared, harness, vec![window], Some(said));
+    }
+}
+
 /// A harness and model failed in a way that looks like the provider's: they cool off for every
 /// project, and the daemon's job clock is told of the job that ends it. Blocks.
 pub(crate) fn cool_off(shared: &Shared, of: HarnessModel, why: ProviderFailure) {
@@ -375,6 +474,34 @@ fn reasons(state: &ProjectState, why: &[Incompatible]) -> String {
                 who(state, x100_core::party::Party::Agent(*lead))
             ),
             Incompatible::Budget(BudgetReached::Lab) => "the lab has reached its cap".into(),
+            Incompatible::Allowance {
+                account,
+                window,
+                used,
+                stops_at,
+                ..
+            } => {
+                let whose = match account {
+                    Account::Login(login) => format!("the login at {}", login.0),
+                    Account::Harness(h) => format!("the account of harness {h}"),
+                };
+                if *used >= Percent::ALL {
+                    format!("{whose} has used up its {window} window")
+                } else {
+                    format!(
+                        "{whose} has used {}% of its {window} window, and this work starts only \
+                         below {}%",
+                        used.value(),
+                        stops_at.value()
+                    )
+                }
+            }
+            Incompatible::MemoryLow { free, floor } => {
+                format!("the machine has {free} of memory free, below its floor of {floor}")
+            }
+            Incompatible::DiskLow { free, floor } => {
+                format!("the disk has {free} free, below its floor of {floor}")
+            }
         })
         .collect();
     words.join("; ")

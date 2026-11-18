@@ -229,6 +229,7 @@ impl Run {
             purpose: x100_core::driver::Purpose::Work,
             warm: warm.clone(),
             avoid: Default::default(),
+            in_flight: false,
         };
         let decision = choose(
             &world(&daemon, self.state(), &installed, &occupancy, START),

@@ -6,9 +6,9 @@ use x100_core::id::{DriverId, ProjectId};
 use x100_core::party::Actor;
 use x100_core::settings::DaemonSetting;
 use x100_proto::{
-    Done, ErrorCode, LogId, LogPage, Page, PositionedChunk, PositionedEntry, ReadLog, ReadTerminal,
-    ReadTranscript, RescanHarnesses, Rescanned, RpcError, SetClock, SetDaemonSetting,
-    SetMachineCap, TerminalPage, TranscriptPage,
+    Done, ErrorCode, GetRoom, LogId, LogPage, MachineRoom, Page, PositionedChunk, PositionedEntry,
+    ReadLog, ReadTerminal, ReadTranscript, RescanHarnesses, Rescanned, RpcError, SetClock,
+    SetDaemonSetting, SetMachineCap, TerminalPage, TranscriptPage,
 };
 use x100_store::ProjectStore;
 
@@ -117,6 +117,21 @@ pub async fn set_setting(hub: &Hub, p: SetDaemonSetting) -> Result<Done, RpcErro
     if let Some(why) = invalid(&p.setting) {
         return Err(RpcError::new(ErrorCode::Rejected, why));
     }
+    let order = hub.log.with_state(|d| {
+        let s = d.settings();
+        match &p.setting {
+            DaemonSetting::NewWorkBelow(v) => *v > s.chief_and_leads_below,
+            DaemonSetting::ChiefAndLeadsBelow(v) => *v < s.new_work_below,
+            _ => false,
+        }
+    });
+    if order {
+        return Err(RpcError::new(
+            ErrorCode::Rejected,
+            "new work must stop at or below where the chief's and the leads' turns stop, so the \
+             reserve is theirs",
+        ));
+    }
     let log = hub.log.clone();
     let sandbox = matches!(p.setting, DaemonSetting::RunWithoutSandbox(_));
     blocking(move || log.append(Actor::Builder, DaemonEvent::SettingChanged(p.setting)))
@@ -143,6 +158,10 @@ fn invalid(setting: &DaemonSetting) -> Option<&'static str> {
             if zero(d) =>
         {
             Some("a duration must be above zero")
+        }
+        DaemonSetting::LimitFallback(d) if zero(d) => Some("a duration must be above zero"),
+        DaemonSetting::NewWorkBelow(p) | DaemonSetting::ChiefAndLeadsBelow(p) if p.value() < 50 => {
+            Some("a usage threshold below half a window would leave most of it unused")
         }
         DaemonSetting::RetireAfterTasks(0)
         | DaemonSetting::TurnsWithoutProgress(0)
@@ -227,6 +246,15 @@ pub async fn set_cap(hub: &Hub, p: SetMachineCap) -> Result<Done, RpcError> {
         .map_err(|e| store_error(&e))?;
     hub.orch.reconsider();
     Ok(Done {})
+}
+
+pub fn room(hub: &Hub, _: GetRoom) -> MachineRoom {
+    let (room, live) = hub.orch.room();
+    MachineRoom {
+        machine: hub.orch.machine(),
+        room,
+        live,
+    }
 }
 
 /// Looks for harnesses again, records what changed, and lets the router use what was found.

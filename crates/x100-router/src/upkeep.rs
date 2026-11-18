@@ -11,9 +11,11 @@
 
 use std::time::Duration;
 
+use x100_core::capacity::Account;
 use x100_core::driver::{Driver, PlannedReason, RetireReason};
 use x100_core::fold::{DaemonState, DriverRecord};
 use x100_core::id::DriverId;
+use x100_core::money::Percent;
 use x100_core::time::Timestamp;
 
 use crate::choose::{Warm, unfit};
@@ -58,7 +60,9 @@ pub fn upkeep(world: &World, warm: &Warm) -> Upkeep {
     let Some(payer) = project.team.payer(d.agent) else {
         return Upkeep::Keep;
     };
-    let ask = Ask::new(*world, project, range, range.min(), payer);
+    // Between turns only a spent window retires it: whether the agent's next turn may use what is
+    // left of one is decided when that turn is.
+    let ask = Ask::new(*world, project, range, range.min(), payer, Percent::ALL);
     let c = Candidate {
         harness: d.harness,
         model: &d.model,
@@ -66,6 +70,7 @@ pub fn upkeep(world: &World, warm: &Warm) -> Upkeep {
         price: None,
         machine: d.machine,
         login: None,
+        account: world.daemon.harness(d.harness).map(Account::of),
         holds_slot: true,
     };
     if let Err(why) = unfit(&ask, &c) {
@@ -93,7 +98,7 @@ pub fn hand_off(world: &World, driver: DriverId) -> Option<PlannedReason> {
     let range = project.team.effort(d.agent)?;
     let payer = project.team.payer(d.agent)?;
     let needs = crate::rules::needs(world.project, d.agent, range);
-    let ask = Ask::new(*world, project, range, needs, payer);
+    let ask = Ask::new(*world, project, range, needs, payer, Percent::ALL);
     let c = Candidate {
         harness: d.harness,
         model: &d.model,
@@ -101,6 +106,7 @@ pub fn hand_off(world: &World, driver: DriverId) -> Option<PlannedReason> {
         price: None,
         machine: d.machine,
         login: None,
+        account: None,
         holds_slot: true,
     };
     if crate::rules::effort(&ask, &c).is_err() {

@@ -170,7 +170,7 @@ The client subscribes with no cursor. The result carries the snapshot: the daemo
 ```
 
 ```json daemon
-{"jsonrpc":"2.0","id":2,"result":{"snapshot":{"daemon":{"cool_offs":[],"credentials":{},"harnesses":{},"jobs":{},"machines":{},"projects":{},"seq":null,"settings":{"cool_off":{"nanos":0,"secs":600},"decision_model":null,"decision_threshold":70,"default_wait_deadline":{"nanos":0,"secs":86400},"github":null,"homebox":null,"last_turn_limit":{"nanos":0,"secs":180},"minimum_repeat":{"nanos":0,"secs":300},"projects_root":null,"retire_after_age":{"nanos":0,"secs":14400},"retire_after_tasks":10,"retire_at_context":70,"run_without_sandbox":false,"sandbox_programs":[],"stall_timeout":{"nanos":0,"secs":300},"start_pack_share":50,"terminal_drivers_per_login":4,"turns_without_progress":3}},"projects":{"prj_01M74XBRM00000000000000001":{"actions":{},"agents":{"agt_01M74XBRM00000000000000001":{"appearance":{"hue":null,"outline":"circle"},"charter":"Own Fernleaf's launch, from brief to a live site.","drivers":[],"id":"agt_01M74XBRM00000000000000001","inbox":{"items":{}},"items":{},"joined":1794387601000,"memories":{},"open_tasks":[],"processes":{},"role":"Chief","skills":[],"spent":{"cost":0,"usage":{"cache_read":0,"cache_write_long":0,"cache_write_short":0,"input":0,"output":0}},"state":"planned","waits":{}}},"chat":[],"drivers":{},"files":{},"jobs":{},"messages":{},"project":{"ceo":"agt_01M74XBRM00000000000000001","code_dir":null,"created":1794387601000,"homebox":null,"identity":null,"preview":null,"repository":null,"settings":{"allowed":[{"harness":"hns_00000000000000000000000002","model":"claude-opus"},{"harness":"hns_00000000000000000000000002","model":"claude-sonnet"},{"harness":"hns_00000000000000000000000003","model":"gpt-codex"}],"ask_me_about":"high_risk_only","budget":50000000,"lab_share":10,"trial_before_commit":false},"team":{"ceo":"agt_01M74XBRM00000000000000001","members":{"agt_01M74XBRM00000000000000001":{"position":{"ceo":{"effort":{"max":"max","min":"low"}}},"retired":false}}}},"seq":1,"skills":[],"specs":{},"spend":{"lab":0,"leads":{},"project":0},"tasks":{},"trials":{},"usage":{"cache_read":0,"cache_write_long":0,"cache_write_short":0,"input":0,"output":0}}}},"subscription":1}}
+{"jsonrpc":"2.0","id":2,"result":{"snapshot":{"daemon":{"allowances":[],"cool_offs":[],"credentials":{},"harnesses":{},"jobs":{},"machines":{},"projects":{},"seq":null,"settings":{"chief_and_leads_below":97,"cool_off":{"nanos":0,"secs":600},"decision_model":null,"decision_threshold":70,"default_wait_deadline":{"nanos":0,"secs":86400},"disk_floor":53687091200,"github":null,"homebox":null,"last_turn_limit":{"nanos":0,"secs":180},"limit_fallback":{"nanos":0,"secs":3600},"memory_floor":2147483648,"minimum_repeat":{"nanos":0,"secs":300},"new_work_below":90,"projects_root":null,"retire_after_age":{"nanos":0,"secs":14400},"retire_after_tasks":10,"retire_at_context":70,"run_without_sandbox":false,"sandbox_programs":[],"stall_timeout":{"nanos":0,"secs":300},"start_pack_share":50,"terminal_drivers_per_login":4,"turns_without_progress":3}},"projects":{"prj_01M74XBRM00000000000000001":{"actions":{},"agents":{"agt_01M74XBRM00000000000000001":{"appearance":{"hue":null,"outline":"circle"},"charter":"Own Fernleaf's launch, from brief to a live site.","drivers":[],"id":"agt_01M74XBRM00000000000000001","inbox":{"items":{}},"items":{},"joined":1794387601000,"memories":{},"open_tasks":[],"processes":{},"role":"Chief","skills":[],"spent":{"cost":0,"usage":{"cache_read":0,"cache_write_long":0,"cache_write_short":0,"input":0,"output":0}},"state":"planned","waits":{}}},"chat":[],"drivers":{},"files":{},"jobs":{},"messages":{},"project":{"ceo":"agt_01M74XBRM00000000000000001","code_dir":null,"created":1794387601000,"homebox":null,"identity":null,"preview":null,"repository":null,"settings":{"allowed":[{"harness":"hns_00000000000000000000000002","model":"claude-opus"},{"harness":"hns_00000000000000000000000002","model":"claude-sonnet"},{"harness":"hns_00000000000000000000000003","model":"gpt-codex"}],"ask_me_about":"high_risk_only","budget":50000000,"lab_share":10,"trial_before_commit":false},"team":{"ceo":"agt_01M74XBRM00000000000000001","members":{"agt_01M74XBRM00000000000000001":{"position":{"ceo":{"effort":{"max":"max","min":"low"}}},"retired":false}}}},"seq":1,"skills":[],"specs":{},"spend":{"lab":0,"leads":{},"project":0},"tasks":{},"trials":{},"usage":{"cache_read":0,"cache_write_long":0,"cache_write_short":0,"input":0,"output":0}}}},"subscription":1}}
 ```
 
 Every event after the snapshot follows as a notification, in order, once. The next two events of the project's log are 2 and 3.
@@ -261,6 +261,7 @@ Errors: rejected
 {
   "snapshot": {
     "daemon": {
+      "allowances": [],
       "cool_offs": [],
       "credentials": {},
       "harnesses": {},
@@ -269,6 +270,7 @@ Errors: rejected
       "projects": {},
       "seq": null,
       "settings": {
+        "chief_and_leads_below": 97,
         "cool_off": {
           "nanos": 0,
           "secs": 600
@@ -279,16 +281,23 @@ Errors: rejected
           "nanos": 0,
           "secs": 86400
         },
+        "disk_floor": 53687091200,
         "github": null,
         "homebox": null,
         "last_turn_limit": {
           "nanos": 0,
           "secs": 180
         },
+        "limit_fallback": {
+          "nanos": 0,
+          "secs": 3600
+        },
+        "memory_floor": 2147483648,
         "minimum_repeat": {
           "nanos": 0,
           "secs": 300
         },
+        "new_work_below": 90,
         "projects_root": null,
         "retire_after_age": {
           "nanos": 0,
@@ -675,6 +684,7 @@ Errors: none
 
 ```json result
 {
+  "allowances": [],
   "cool_offs": [],
   "credentials": {},
   "harnesses": {},
@@ -683,6 +693,7 @@ Errors: none
   "projects": {},
   "seq": null,
   "settings": {
+    "chief_and_leads_below": 97,
     "cool_off": {
       "nanos": 0,
       "secs": 600
@@ -693,16 +704,23 @@ Errors: none
       "nanos": 0,
       "secs": 86400
     },
+    "disk_floor": 53687091200,
     "github": null,
     "homebox": null,
     "last_turn_limit": {
       "nanos": 0,
       "secs": 180
     },
+    "limit_fallback": {
+      "nanos": 0,
+      "secs": 3600
+    },
+    "memory_floor": 2147483648,
     "minimum_repeat": {
       "nanos": 0,
       "secs": 300
     },
+    "new_work_below": 90,
     "projects_root": null,
     "retire_after_age": {
       "nanos": 0,
@@ -781,6 +799,31 @@ Errors: not_found
 
 ```json result
 {}
+```
+
+### `machines.room`
+
+The machine's free memory and disk now, and its live drivers. A client polls it while it shows them: room is measured, not recorded.
+
+Params type `GetRoom`, result type `MachineRoom`.
+
+Errors: none
+
+```json params
+{}
+```
+
+```json result
+{
+  "live": 5,
+  "machine": "mch_01M74XBRM0000000000000000C",
+  "room": {
+    "disk_free": 332859965440,
+    "disk_total": 1073741824000,
+    "memory_free": 12884901888,
+    "memory_total": 34359738368
+  }
+}
 ```
 
 ### `harnesses.rescan`

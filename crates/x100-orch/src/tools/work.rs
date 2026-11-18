@@ -2,6 +2,7 @@
 //! outcome does to an accepted task.
 
 use x100_core::agent::{Agent, Position};
+use x100_core::capacity::Priority;
 use x100_core::effort::Effort;
 use x100_core::event::ProjectEvent;
 use x100_core::evidence::Shown;
@@ -74,6 +75,7 @@ pub(super) fn delegate(
     to: &Delegatee,
     task: &Delegated,
     effort: Effort,
+    priority: Priority,
 ) -> Result<Plan, Refusal> {
     let me = at.id();
     let team = &at.project.team;
@@ -178,6 +180,13 @@ pub(super) fn delegate(
             *id
         }
     };
+    if !priority.is_normal() {
+        events.push(task_event(
+            Actor::Agent(me),
+            id,
+            TaskEvent::PrioritySet(priority),
+        ));
+    }
     events.push(deliver(
         at.ctx.clock,
         assignee,

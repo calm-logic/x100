@@ -1,0 +1,439 @@
+//! Capacity: a usage window that holds new work back while what is in flight and the agents that
+//! coordinate go on, the machine's floors of free memory and disk, the order of the queue, and
+//! what is recorded of a harness's reports.
+
+mod common;
+
+use std::time::Duration;
+
+use common::*;
+use x100_core::agent::{Agent, Position};
+use x100_core::capacity::{Account, ByteCount, Priority, Room, UsageWindow};
+use x100_core::driver::{Incompatible, Purpose};
+use x100_core::effort::{Effort, EffortRange};
+use x100_core::event::{DaemonEvent, Envelope, ProjectEvent, Seq};
+use x100_core::fold::DaemonState;
+use x100_core::harness::Login;
+use x100_core::id::{AgentId, JobId, TaskId, TrialId};
+use x100_core::job::{DaemonJob, Job, Schedule};
+use x100_core::money::{Money, Percent};
+use x100_core::party::{Actor, Party};
+use x100_core::task::{Progress, TaskEvent};
+use x100_core::testing::START;
+use x100_core::time::Timestamp;
+use x100_core::trial::Arm;
+use x100_router::{Choice, Decision, Need, Rank, Role, choose, heard, rank, spent, window_reset};
+
+const LOGIN: &str = "/home/builder/.claude";
+const HOUR: Duration = Duration::from_secs(3600);
+const WORKER: AgentId = AgentId::from_u128(3);
+
+fn account() -> Account {
+    Account::Login(Login(LOGIN.into()))
+}
+
+fn window(name: &str, used: u8, resets_in: Option<Duration>) -> UsageWindow {
+    UsageWindow {
+        name: name.into(),
+        used: Percent::new(used).unwrap(),
+        resets_at: resets_in.map(|d| START + d),
+    }
+}
+
+/// The cheap harness on the builder's login, the dear one on a key, and the login's windows as
+/// reported at the start.
+fn daemon_reporting(windows: Vec<UsageWindow>) -> DaemonState {
+    let base = daemon_on_login(8, &[], true, Some((LOGIN, 8)));
+    let mut d = base;
+    let next = d.seq().map_or(1, |s| s.0 + 1);
+    let report = Envelope {
+        seq: Seq(next),
+        at: START,
+        by: Actor::Daemon,
+        event: DaemonEvent::UsageReported {
+            account: account(),
+            windows,
+            limit: None,
+        },
+    };
+    d.apply(&report).expect("the report folds");
+    d
+}
+
+/// The CEO, a lead and a worker under it, each with a task, and only the cheap harness allowed
+/// unless `dear` is.
+struct Team {
+    p: Project,
+    worker_task: TaskId,
+}
+
+fn team(dear: bool) -> Team {
+    let mut allowed = vec![small(), mid()];
+    if dear {
+        allowed.push(large());
+    }
+    let mut p = Project::new(
+        &allowed,
+        EffortRange::FULL,
+        Money::from_dollars(10),
+        Money::from_dollars(50),
+    );
+    p.b.push(
+        Actor::Agent(p.lead),
+        ProjectEvent::AgentAdded(Agent {
+            id: WORKER,
+            role: "Dev".into(),
+            charter: "c".into(),
+            position: Position::Worker {
+                parent: p.lead,
+                effort: None,
+            },
+            appearance: Default::default(),
+        }),
+    );
+    p.task(Effort::Low);
+    let worker_task =
+        p.b.open_delegated(Party::Agent(p.lead), WORKER, "w", "a", Effort::Low);
+    Team { p, worker_task }
+}
+
+fn need(agent: AgentId) -> Need {
+    Need {
+        agent,
+        purpose: Purpose::Work,
+        warm: None,
+        avoid: Default::default(),
+        in_flight: false,
+    }
+}
+
+fn decide(
+    daemon: &DaemonState,
+    t: &Team,
+    need: &Need,
+    room: Option<Room>,
+    now: Timestamp,
+) -> Result<Decision, Vec<Incompatible>> {
+    let installed = installed();
+    let occupancy = occupied(0, None);
+    let mut w = world(daemon, t.p.state(), &installed, &occupancy, now);
+    w.room = room;
+    // The dear harness is installed but, in most of these, not allowed, which every refusal says.
+    choose(&w, need).map_err(|why| {
+        why.into_iter()
+            .filter(|i| *i != Incompatible::NothingAllowed)
+            .collect()
+    })
+}
+
+fn started(d: Result<Decision, Vec<Incompatible>>) -> Choice {
+    match d {
+        Ok(Decision::Start { choice, .. }) => choice,
+        other => panic!("expected a start, got {other:?}"),
+    }
+}
+
+#[test]
+fn a_window_past_where_new_work_stops_queues_a_new_worker_until_it_resets() {
+    let d = daemon_reporting(vec![
+        window("5-hour", 96, Some(2 * HOUR)),
+        window("7-day", 40, Some(90 * HOUR)),
+    ]);
+    let t = team(false);
+    let why = decide(&d, &t, &need(WORKER), None, START).unwrap_err();
+    assert_eq!(
+        why,
+        vec![Incompatible::Allowance {
+            account: account(),
+            window: "5-hour".into(),
+            used: Percent::new(96).unwrap(),
+            stops_at: Percent::new(90).unwrap(),
+            resets_at: Some(START + 2 * HOUR),
+        }]
+    );
+    assert_eq!(Incompatible::expected_start(&why), Some(START + 2 * HOUR));
+    // Once the reset time has passed, the window holds nothing back, job or no job.
+    let after = started(decide(&d, &t, &need(WORKER), None, START + 2 * HOUR));
+    assert_eq!(after.harness, CHEAP);
+}
+
+#[test]
+fn the_reserve_above_it_is_for_the_chief_the_leads_and_work_in_flight() {
+    let t = team(false);
+    let at = |used| daemon_reporting(vec![window("5-hour", used, Some(HOUR))]);
+    // At 96 the lead and the chief still start; at 97 they wait.
+    started(decide(&at(96), &t, &need(t.p.lead), None, START));
+    started(decide(&at(96), &t, &need(t.p.ceo), None, START));
+    assert!(matches!(
+        decide(&at(97), &t, &need(t.p.lead), None, START).unwrap_err()[..],
+        [Incompatible::Allowance { stops_at, .. }] if stops_at.value() == 97
+    ));
+    // A worker whose task is begun goes on until the window is spent.
+    let mut t = t;
+    t.p.b.push(
+        Actor::Agent(WORKER),
+        ProjectEvent::Task {
+            task: t.worker_task,
+            event: TaskEvent::ProgressNoted(Progress {
+                note: "half".into(),
+                done: None,
+            }),
+        },
+    );
+    started(decide(&at(99), &t, &need(WORKER), None, START));
+    assert!(matches!(
+        decide(&at(100), &t, &need(WORKER), None, START).unwrap_err()[..],
+        [Incompatible::Allowance { stops_at, .. }] if stops_at == Percent::ALL
+    ));
+    // So does one whose last driver ended mid-task, as the turn loop says.
+    let fresh = team(false);
+    let resuming = Need {
+        in_flight: true,
+        ..need(WORKER)
+    };
+    started(decide(&at(99), &fresh, &resuming, None, START));
+}
+
+#[test]
+fn a_spent_login_hands_the_work_to_another_allowed_harness() {
+    let d = daemon_reporting(vec![window("5-hour", 100, Some(3 * HOUR))]);
+    let t = team(true);
+    let choice = started(decide(&d, &t, &need(WORKER), None, START));
+    assert_eq!(choice.harness, DEAR, "the dear harness runs on a key");
+}
+
+#[test]
+fn the_machine_floors_refuse_a_new_driver_until_there_is_room() {
+    let d = daemon_reporting(vec![]);
+    let t = team(false);
+    let room = |memory_gib, disk_gib| Room {
+        memory_free: ByteCount::gib(memory_gib),
+        memory_total: ByteCount::gib(32),
+        disk_free: ByteCount::gib(disk_gib),
+        disk_total: ByteCount::gib(1000),
+    };
+    let settings = d.settings();
+    assert_eq!(
+        decide(&d, &t, &need(WORKER), Some(room(1, 500)), START).unwrap_err(),
+        vec![Incompatible::MemoryLow {
+            free: ByteCount::gib(1),
+            floor: settings.memory_floor,
+        }]
+    );
+    assert_eq!(
+        decide(&d, &t, &need(WORKER), Some(room(16, 5)), START).unwrap_err(),
+        vec![Incompatible::DiskLow {
+            free: ByteCount::gib(5),
+            floor: settings.disk_floor,
+        }]
+    );
+    started(decide(&d, &t, &need(WORKER), Some(room(16, 500)), START));
+    // A machine that could not be measured is refused nothing.
+    started(decide(&d, &t, &need(WORKER), None, START));
+}
+
+#[test]
+fn the_queue_goes_in_flight_first_then_by_place_then_by_mark() {
+    let mut t = team(false);
+    let worker = |t: &Team| rank(t.p.state(), &need(WORKER));
+    let lead = rank(t.p.state(), &need(t.p.lead));
+    let chief = rank(t.p.state(), &need(t.p.ceo));
+    assert!(chief > lead && lead > worker(&t));
+    let lab = rank(
+        t.p.state(),
+        &Need {
+            purpose: Purpose::Lab {
+                trial: TrialId::from_u128(1),
+                arm: Arm::Changed,
+                run: 1,
+            },
+            ..need(WORKER)
+        },
+    );
+    assert!(worker(&t) > lab, "project work before the lab's");
+    let normal = worker(&t);
+    t.p.b.push(
+        Actor::Agent(t.p.lead),
+        ProjectEvent::Task {
+            task: t.worker_task,
+            event: TaskEvent::PrioritySet(Priority::Urgent),
+        },
+    );
+    assert!(worker(&t) > normal, "urgent before normal");
+    assert!(chief > worker(&t), "a mark orders within a place");
+    let resuming = rank(
+        t.p.state(),
+        &Need {
+            in_flight: true,
+            ..need(WORKER)
+        },
+    );
+    assert_eq!(
+        resuming,
+        Rank {
+            in_flight: true,
+            role: Role::Worker,
+            priority: Priority::Urgent,
+            work: true,
+        }
+    );
+    assert!(resuming > chief, "work in flight before anything new");
+}
+
+fn apply(d: &mut DaemonState, at: Timestamp, events: Vec<(Actor, DaemonEvent)>) {
+    for (by, event) in events {
+        let seq = Seq(d.seq().map_or(1, |s| s.0 + 1));
+        d.apply(&Envelope { seq, at, by, event })
+            .expect("the events fold");
+    }
+}
+
+fn scheduled_resets(d: &DaemonState) -> Vec<Timestamp> {
+    d.jobs()
+        .filter(|j| matches!(j.job.does, DaemonJob::ResetWindow { .. }))
+        .filter_map(|j| match j.state {
+            x100_core::job::JobState::Scheduled { due, .. } => Some(due),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn a_report_is_recorded_when_it_says_something_new_and_a_full_window_gets_its_reset() {
+    let mut d = daemon_reporting(vec![]);
+    let mut n = 0;
+    let mut job = || {
+        n += 1;
+        JobId::from_u128(500 + n)
+    };
+    let first = heard(
+        &d,
+        &account(),
+        vec![
+            window("5-hour", 92, Some(HOUR)),
+            window("7-day", 30, Some(90 * HOUR)),
+        ],
+        None,
+        START,
+        &mut job,
+    );
+    apply(&mut d, START, first);
+    assert_eq!(d.windows(&account()).len(), 2);
+    // Only the window that holds work back gets a reset job.
+    assert_eq!(scheduled_resets(&d), vec![START + HOUR]);
+    let same = || vec![window("5-hour", 92, Some(HOUR))];
+    assert!(
+        heard(
+            &d,
+            &account(),
+            same(),
+            None,
+            START + Duration::from_secs(60),
+            &mut job
+        )
+        .is_empty()
+    );
+    let later = START + x100_router::REHEAR;
+    let again = heard(&d, &account(), same(), None, later, &mut job);
+    assert_eq!(
+        again.len(),
+        1,
+        "heard again after a while, with no second job"
+    );
+    // The reset moved: the old job is called off and a new one scheduled.
+    let moved = heard(
+        &d,
+        &account(),
+        vec![window("5-hour", 93, Some(2 * HOUR))],
+        None,
+        START,
+        &mut job,
+    );
+    apply(&mut d, START, moved);
+    assert_eq!(scheduled_resets(&d), vec![START + 2 * HOUR]);
+}
+
+#[test]
+fn a_limit_spends_the_window_until_the_time_it_names_or_a_fallback() {
+    let d = daemon_reporting(vec![
+        window("5-hour", 97, Some(2 * HOUR)),
+        window("7-day", 60, Some(90 * HOUR)),
+    ]);
+    let named = spent(
+        &d,
+        &account(),
+        Some("7-day".into()),
+        Some(START + 80 * HOUR),
+        START,
+    );
+    assert_eq!(named, window("7-day", 100, Some(80 * HOUR)));
+    // Words that name no window: the fullest one that resets later is taken to be it.
+    let unnamed = spent(&d, &account(), None, None, START);
+    assert_eq!(unnamed, window("5-hour", 100, Some(2 * HOUR)));
+    // Nothing known at all: spent for the daemon's fallback.
+    let bare = daemon_reporting(vec![]);
+    let fallback = spent(&bare, &account(), None, None, START);
+    assert_eq!(fallback.name, "limit");
+    assert_eq!(
+        fallback.resets_at,
+        Some(START + bare.settings().limit_fallback)
+    );
+}
+
+#[test]
+fn a_reset_job_records_the_reset_only_once_its_time_has_come() {
+    let d = daemon_reporting(vec![window("5-hour", 100, Some(HOUR))]);
+    let job = Job {
+        id: JobId::from_u128(9),
+        when: Schedule::Once { at: START + HOUR },
+        does: DaemonJob::ResetWindow {
+            account: account(),
+            window: "5-hour".into(),
+        },
+    };
+    assert_eq!(window_reset(&d, &job, START), None);
+    let reset = window_reset(&d, &job, START + HOUR).expect("the reset");
+    let mut d = d;
+    apply(&mut d, START + HOUR, vec![(Actor::Daemon, reset)]);
+    let w = &d.windows(&account())[0];
+    assert_eq!(w.window.used, Percent::ZERO);
+    assert_eq!(w.limit, None);
+}
+
+#[test]
+fn a_full_window_with_no_reset_time_clears_the_fallback_after_it_was_heard() {
+    let d = daemon_reporting(vec![window("5-hour", 95, None)]);
+    let fallback = d.settings().limit_fallback;
+    let t = team(false);
+    let why = decide(&d, &t, &need(WORKER), None, START).unwrap_err();
+    assert!(
+        matches!(&why[..], [Incompatible::Allowance { resets_at: Some(at), .. }] if *at == START + fallback),
+        "{why:?}"
+    );
+    started(decide(&d, &t, &need(WORKER), None, START + fallback));
+    // Its report schedules the job that clears it then, and the job records it.
+    let mut fresh = daemon_reporting(vec![]);
+    let events = heard(
+        &fresh,
+        &account(),
+        vec![window("5-hour", 95, None)],
+        None,
+        START,
+        || JobId::from_u128(77),
+    );
+    apply(&mut fresh, START, events);
+    assert_eq!(scheduled_resets(&fresh), vec![START + fallback]);
+    let job = fresh
+        .jobs()
+        .find(|j| j.job.id == JobId::from_u128(77))
+        .unwrap()
+        .job
+        .clone();
+    assert_eq!(
+        window_reset(&fresh, &job, START + fallback - HOUR / 2),
+        None
+    );
+    let reset = window_reset(&fresh, &job, START + fallback).expect("cleared");
+    apply(&mut fresh, START + fallback, vec![(Actor::Daemon, reset)]);
+    assert_eq!(fresh.windows(&account())[0].window.used, Percent::ZERO);
+}

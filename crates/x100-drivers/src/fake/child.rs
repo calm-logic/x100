@@ -261,6 +261,7 @@ impl Player {
             },
             Step::Usage(usage) => out(&FromFake::Usage(*usage)),
             Step::Context(used) => out(&FromFake::Context { used: *used }),
+            Step::Windows(windows) => out(&FromFake::Windows(windows.clone())),
             Step::Sleep(duration) => {
                 tokio::select! {
                     _ = tokio::time::sleep(*duration) => {}

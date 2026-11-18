@@ -10,13 +10,15 @@ for the session that orchestrates it. The full running log, run by run, is in `g
 - **Proven on real models:** the end-to-end run passed on 2026-11-13, on Codex. A builder's brief became a todo
   app on the project's main branch, and a follow-up edit was deployed through Homebox. The chief worked alone, so no
   team has run on a real model. See [The owner's goal](#the-owners-goal-of-2026-11-12-met).
-- **Latest whole-workspace runs recorded:** after R0, the orchestrator's run on 2026-11-17 with browser and
-  sandbox tests forced on, from an empty build cache: 759 passed, 0 failed, 15 ignored (the real-provider and
-  real-login tests), clippy and fmt clean. Earlier runs are in each milestone's entry below.
+- **Latest whole-workspace runs recorded:** after R9, the orchestrator's run on 2026-11-17 with browser and
+  sandbox tests forced on: 790 passed, 0 failed, 15 ignored (the real-provider and real-login tests), clippy and
+  fmt clean. Earlier runs are in each milestone's entry below.
 - **In progress:** the roadmap to the mission in `docs/V1_PLAN.md`, by the owner's decision of 2026-11-17, run as
-  a loop of Opus builders and Sonnet verifiers. R0 is landed. R1 (a project objective scored in rounds) and R9
-  (capacity) are in builders' hands. R2 to R8 and R10 to R14 are not started.
-- **Next:** R2 to R4, the rest of the path to the climb running end to end, then the plan's order.
+  a loop of Opus builders and Sonnet verifiers. R0 and R9 are landed. R1 (a project objective scored in rounds)
+  passed its third independent verification and is being brought onto R9. R6a (the task tree and its threads)
+  is built and with its verifier. R2 (signals and reflection) is built and waits for R1. R3 to R5, R6b, R7, R8
+  and R10 to R14 are not started.
+- **Next:** R1, R2 and R6a landed, then R3 and R4, the rest of the path to the climb running end to end, and R8.
 - **Waiting on the owner:** two decisions on the Preview tab's page inside the panel (see
   [Open questions](#open-questions)). Nothing else blocks.
 
@@ -596,6 +598,100 @@ In the order they were accepted.
   - Not verified: macOS, Windows (the relay was run on Linux only, and the build id's line endings rule was not
     tried on a Windows checkout), and the app's window under a real display: its test opens it in GPUI's test
     context.
+- **R9. Capacity: usage windows and queueing, 2026-11-17.** Built by a subagent on branch `r9-capacity`; everything
+  below is that subagent's run unless it says whose. The design is in `docs/ARCHITECTURE.md`,
+  [Capacity](ARCHITECTURE.md#capacity-usage-windows-room-and-the-queue).
+  - Verified in two rounds by Sonnet subagents that did not build it, then by the orchestrator. The first
+    verifier failed it, though the Check's two parts held under its own breaks: a delay such as "try again in
+    99999999999 days" panicked the parser, the limit classifier was narrower than the one it replaced, and this
+    entry sat inside R0's. It also listed behaviours with no test; round 2 below answers each. The second
+    verifier's run at `c47eb50`, with browser and sandbox tests forced on: 788 passed, 2 failed, 15 ignored,
+    clippy and fmt clean. Both failures passed alone and are in the flaky list (`expose.rs` and
+    `sandbox_real.rs`). Each round 2 fix failed its test when undone. About 320 hostile inputs to the limit
+    parser, with overflow checks on, panicked nowhere. Two logins both at their limit, over 19 simulated hours,
+    kept the same three drivers, left the work queued with the earliest reset as its expected start, and after
+    the reset one driver finished the task. A window at 100% with no reset time allowed one start per fallback
+    hour. The real window, on a private display, showed both windows, the queue in start order and the
+    machine's memory and disk against their floors. Not exercised by it: macOS, any real login.
+  - The orchestrator's run on `main` with R9 merged, browser and sandbox tests forced on: 790 passed, 0 failed,
+    15 ignored, clippy and fmt clean. A run three hours earlier had 7 failures, none from R9: the machine had
+    restarted uncleanly and snap Chromium could not start (five tests; see Resolved incidents), and two tests
+    of `x100d/tests/memory.rs` failed under load and passed three times alone.
+  - The check's first half, through a real daemon on the fake clock (`x100d/tests/capacity.rs`,
+    `a_nearly_spent_window_queues_new_workers_until_its_reset_then_starts_them_in_order`): a worker reports its
+    login's 5-hour window at 96%, and three new workers marked later, urgent and normal are queued with the reason
+    and the expected start (the reset an hour on); the worker in flight finishes its second turn, and the lead and
+    the chief, inside their reserve, review; nobody is woken to hear of the queue. At the reset the job records it
+    and the three start and report urgent, normal, later, none before the reset. The Log says, for each: "Queued
+    Urgent's next turn, expected to start at 11 Nov 10:00:00: the fake-subscription account has used 96% of its
+    5-hour window and this work starts only below 90%, until it resets at 11 Nov 10:00:00", and after the reset
+    "Found a driver for Urgent again".
+  - The check's second half (`twenty_agents_run_a_scripted_project_to_the_end_within_the_caps`): the chief, a lead
+    and eighteen workers on the fake harness, each driver in its bubblewrap sandbox, the machine's cap at 6, the
+    daemon on the real clock. Each worker writes 2 MB of build output into its worktree, works 0.4 s and reports.
+    All 18 reported in 15 s; at most 6 drivers were live at once, and the cap refused a start 15 times. Measured by
+    sampling `/proc` every 50 ms: the daemon's peak resident memory (`VmHWM`) 55 MB; everything it ran at once
+    (sandbox helpers, bubblewrap, fake harnesses and their commands, at most 60 processes) at most 247 MB, about
+    40 MB per live driver; the daemon's data directory 3 MB and the code directories 40 MB, of which 36 MB is the
+    workers' build output. Another agent's builds ran on the machine throughout.
+  - What a real driver costs, observed with `ps` on this machine and not in a sandbox: Claude Code processes 200 to
+    520 MB resident, Codex's app-server about 100 MB and its terminal 8 to 33 MB. What a worker's build output
+    costs: this worktree's source is 20 MB, and its `target` directory reached 65 GB after one round of workspace
+    builds and tests, 116 GB after several. So seven workers of x100 building at once need 450 GB or more, which
+    is the 1 TB disk of the incident. The floors' defaults (2 GB of memory, 50 GB of disk) come from these.
+  - A limit in Claude Code's words (`x100-orch/tests/capacity.rs`): "You've hit your 5-hour limit · resets 11pm"
+    spends the login's 5-hour window until 11pm in the machine's time zone, schedules its reset, cools nothing
+    off, and the work moves to an allowed harness on a key; the subscription starts no other driver. With nothing
+    else allowed, "You've hit your weekly limit · resets Nov 16, 11pm" queues the work until then, a day passes
+    with no retry, and at the reset a new driver on the same login finishes it. The floors: with 1 GB of memory
+    free against a 3 GB floor the chief is refused, then with 5 GB of disk against 20 GB, and it starts once both
+    recover, found by the 50 ms recheck the test sets.
+  - The real case the coordinator saw on 2026-11-17, three builders on one login stopped at once by "You've hit
+    your 5-hour limit · resets 1:20pm (America/Chicago)" as a 429 of type `rate_limit`, is a test of the
+    classifier (`x100-drivers/src/failure.rs`), of the reading of its time in the zone it names
+    (`limits.rs`), of the orchestrator, and of the daemon
+    (`a_limit_through_the_daemon_spends_the_login_until_the_time_in_the_zone_it_names`, whose Log line reads
+    "Queued Dev's next turn, expected to start at 11 Nov 19:20:00: the fake-subscription account has used up its
+    5-hour window, until it resets at 11 Nov 19:20:00"). The first whole-workspace run caught the classifier
+    taking Claude Code's "Server is temporarily limiting requests (not your usage limit)" for a usage limit; it
+    no longer does.
+  - Found while building and fixed: an agent with no task whose drivers failed at once was started again without
+    end, since its failures were not counted. They now count, and three stop it until something new reaches it
+    (`a_chief_with_no_task_whose_drivers_fail_stops_after_three`).
+  - Round 2's whole-workspace run, the subagent's, at `e23c79c` from an empty build directory, with browser and
+    sandbox tests forced on and `CARGO_INCREMENTAL=0`: 790 passed, 0 failed, 15 ignored, clippy and fmt clean.
+    The run before it, at `cbcc029`, had 19 failures, all timeouts, while the machine's disk stood at 98% full
+    with another agent's builds beside it; this worktree's `target` was then 120 GB, of which 16 GB was
+    incremental data. Rebuilt from nothing without incremental builds, one build, test and clippy of the
+    workspace left a 45 GB `target`. This is the case the disk floor is for.
+  - The first round's whole-workspace run at `ff6f109`, with browser and sandbox tests forced on and no incremental
+    build: 783 passed, 0 failed, 15 ignored, clippy and fmt clean. An earlier run of the same kind, before the
+    classifier fix above, had three failures: that classifier, `machines.room` missing from x100d's protocol test,
+    and `x100-tui/tests/tabs.rs`, `the_log_lists_the_projects_events_newest_first` (the log's newest event was two
+    past the state read), which passed three times alone after and is not traced.
+  - The Budget tab with a nearly spent window and a queue, in the real window under WSLg:
+    `crates/x100-app/screenshots/capture-capacity.sh` (the screenshot is not committed).
+  - Round 2, after the independent verification's findings, each with the break that shows its test:
+    - A delay in a limit message is counted in checked minutes and refused past 31 days or below zero; "try
+      again in 99999999999 days" had panicked the parser. Restoring the unchecked sum panics
+      `delays_a_provider_could_not_mean_are_unreadable_not_a_panic`.
+    - The classifier is as broad as before R9 ("limit" with "usage", "hit your" or "reset"), less a provider's
+      "(not your usage limit)". Restoring R9's first, narrower rule fails `usage_limits_are_told_from_other_errors`
+      on "5-hour limit reached ∙ resets 3pm".
+    - A zone the machine does not know makes the time unreadable; reading it in the machine's zone fails
+      `a_zone_this_machine_does_not_know_makes_the_time_unreadable`.
+    - Five limits in a row, each waited out to its reset, never give the task up; counting them as failures
+      fails `limits_in_a_row_never_give_the_task_up_and_each_waits_for_its_reset` at the third.
+    - A full window with no reset time clears `limit_fallback` after it was heard; leaving it held fails
+      `a_full_window_with_no_reset_time_clears_the_fallback_after_it_was_heard`.
+    - A reset that fell due while the daemon was stopped fires as it starts on the real clock and the queue
+      drains (`a_reset_that_fell_due_while_the_daemon_was_stopped_fires_when_it_starts_and_the_queue_drains`);
+      dropping the reset job's event fails it.
+    - A queued agent whose wait runs out reports its task failed with its reasons and leaves the queue;
+      scheduling no deadline for it fails
+      `a_queued_agent_whose_wait_runs_out_reports_its_task_failed_and_leaves_the_queue`.
+    - The terminal interface's Budget tab with a nearly spent window and three queued agents in start order
+      (`x100-tui/tests/budget.rs`); leaving capacity off the page fails it.
 
 The marketing site at `https://x100.dev` is deployed by hand through Homebox, not through x100.
 
@@ -680,6 +776,16 @@ The marketing site at `https://x100.dev` is deployed by hand through Homebox, no
 - **Evidence:** a feature that changes only a page's script, not its markup or styles, needs no recording. A
   recording of an app split over two exposed addresses reaches only the one it starts at. A recording's card in
   Files is dark for a few seconds while a debug build decodes the GIF. Not verified on macOS.
+- **Capacity (R9):** the queue's order holds within a project; across projects, freed room goes to whichever
+  project asks first. The usage thresholds are guesses until a real login shows what one turn uses of a window.
+  What Claude Code's `StopFailure` and Codex's `usageLimitExceeded` carry at a real limit, and whether Claude
+  Code's status line is current at a turn's end, were not seen: no real login was used. The disk floor stops new
+  drivers but not a build already running. Not verified on macOS (memory from `sysinfo`, disk from `statvfs`).
+  A limit message is read loosely where its form is unusual, and each such case falls back to the one-hour
+  wait: "1,000 minutes" reads as no delay, "5.5 hours" as 5, and a message naming two windows takes the window
+  from one and the time from the other. A chief with no task that hits a limit has no test of its own. The
+  test that restarts the daemon on the real clock takes about a minute and allows 20 s for the queue to form.
+  The Budget tab's bars for memory and disk show no mark at the floor.
 - **Files over 600 lines:** `desk.rs`, `pack/mod.rs`, `team/mod.rs`, `settings/mod.rs`, `driver/mod.rs` (613) and
   two integration test files.
 
@@ -711,6 +817,12 @@ Each failed under heavy load and passed alone.
   chief-through-leads subagent's run; its file passed twice alone after. The test's scenario was not changed.
 - `x100d/tests/expose.rs`, the same test as above, failed the same way once more in that run, and passed twice
   alone after.
+- `x100d/tests/sandbox_real.rs`, the same Codex test, failed another way in R9's second verification on
+  2026-11-17: "codex app-server did not open .../app.sock", then a 138 s timeout, with the load average at 11
+  to 19; three passes alone after. `expose.rs` above failed in that run too, at line 424.
+- `x100d/tests/memory.rs`, `remember_and_load_skill_round_trip_through_the_files_and_each_is_a_commit_and_an_event`:
+  the chief's report was missing (line 306). Once in a whole-workspace run on 2026-11-17, minutes after the
+  machine restarted; the thousand-notes test above failed beside it, and the file passed three times alone.
 - `x100-app/tests/integrations.rs`, `homebox_and_github_connect_from_settings_and_a_project_is_linked`: a control
   moved between mouse down and up (line 75), the case its earlier fix reports at once. Once in a whole-workspace
   run on 2026-11-14, with a second agent's build running beside it; three passes alone after.
@@ -740,6 +852,10 @@ One line each, kept because each changed something.
 - **Keys under WSLg:** keys sent through XTEST went to the Windows foreground window, so `xtest.py` sends them with
   `XSendEvent`.
 - **macOS path comparison:** `program_paths` compared a resolved path with an unresolved one.
+- **No browser after an unclean restart:** on 2026-11-17 the machine restarted without shutting down, the
+  user's systemd session failed as WSL started, and with no `/run/user/1000` snap Chromium would not run, so
+  five browser tests failed. `loginctl enable-linger` for the user brought the session back. The recorder
+  takes another browser through `CHROME`; `x100-app/tests/e2e` names `/snap/bin/chromium` and does not.
 - **CI failures,** each fixed when found: a macOS app test that pressed Ctrl+C where macOS uses Cmd+C; a sandbox
   test that panicked where `claude` and `codex` are not installed; a vault test using `base64 -w0` and `od`, which
   differ on macOS; the gate crate committed ahead of the core change it was built against; a Linux-only call in the

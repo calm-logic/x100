@@ -2,6 +2,7 @@
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use x100_core::capacity::UsageWindow;
 use x100_core::driver::{ContextFill, Failure};
 use x100_core::ledger::CostBasis;
 use x100_core::money::{Money, Usage};
@@ -32,6 +33,9 @@ pub enum DriverOutput {
     /// [`DriverOutput::Compacted`] it belongs to.
     Spent(Spent),
     Context(ContextFill),
+    /// How full the login's usage windows are, as the harness last reported them. Sent when it
+    /// reports them, which for Claude Code is at a turn's end.
+    Usage(Vec<UsageWindow>),
     TurnEnded(TurnEnd),
     Compacted,
     /// Something the daemon should record and a person may need to act on, such as a harness

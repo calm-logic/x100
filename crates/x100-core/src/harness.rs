@@ -98,14 +98,26 @@ pub struct HarnessModel {
     pub model: ModelName,
 }
 
-/// A failure that looks like the provider's, which makes a harness and model cool off for every
-/// project.
+/// A failure that looks like the provider's. Every kind but a usage limit makes a harness and
+/// model cool off for every project.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ProviderFailure {
-    Outage { detail: String },
-    RateLimited { retry_after: Option<Duration> },
+    Outage {
+        detail: String,
+    },
+    RateLimited {
+        retry_after: Option<Duration>,
+    },
     KeyRefused,
+    /// A subscription login used up one of its usage windows. It is neither a crash nor an
+    /// outage: the login is spent until the window resets, and every harness and model on it
+    /// waits for that, not for a cool-off. `said` is the harness's own words, from which the
+    /// reset is read when `resets_at` is not given.
+    UsageLimit {
+        said: String,
+        resets_at: Option<Timestamp>,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]

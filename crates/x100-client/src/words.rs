@@ -3,6 +3,7 @@
 use x100_core::action::{AskMeAbout, Risk};
 use x100_core::agent::{AgentState, Waiting};
 use x100_core::appearance::{Appearance, Hue, Outline};
+use x100_core::capacity::{Account, Priority};
 use x100_core::decision::DecisionProvider;
 use x100_core::driver::{ContextFill, DriverState};
 use x100_core::effort::Effort;
@@ -30,6 +31,33 @@ pub fn harness(daemon: &DaemonState, id: HarnessId) -> String {
         Some(HarnessKind::CodexTerminal) => "Codex, terminal".into(),
         Some(HarnessKind::Custom { name }) => name.clone(),
         None => "Unknown harness".into(),
+    }
+}
+
+/// Whose allowance a usage window is: the harnesses on a login, named with the login's
+/// directory, or a headless harness's own account.
+pub fn account(daemon: &DaemonState, account: &Account) -> String {
+    match account {
+        Account::Login(login) => {
+            let on: Vec<String> = daemon
+                .harnesses()
+                .filter(|h| h.login.as_ref() == Some(login))
+                .map(|h| harness(daemon, h.id))
+                .collect();
+            match on.is_empty() {
+                true => format!("the login at {}", login.0),
+                false => format!("{} login ({})", on.join(", "), login.0),
+            }
+        }
+        Account::Harness(id) => format!("{} account", harness(daemon, *id)),
+    }
+}
+
+pub fn priority(p: Priority) -> &'static str {
+    match p {
+        Priority::Urgent => "urgent",
+        Priority::Normal => "normal",
+        Priority::Later => "later",
     }
 }
 
@@ -92,6 +120,9 @@ pub fn agent_state(state: &AgentState) -> &'static str {
         AgentState::Planned => "Not started",
         AgentState::Working => "Working",
         AgentState::Waiting(Waiting::OnWaits) => "Waiting",
+        AgentState::Waiting(Waiting::ForDriver(why)) if why.iter().any(|w| w.is_capacity()) => {
+            "Queued"
+        }
         AgentState::Waiting(Waiting::ForDriver(_)) => "Waiting for a driver",
         AgentState::Idle => "Idle",
         AgentState::Retired => "Retired",

@@ -8,6 +8,7 @@ use serde::{Deserialize, Serialize};
 use crate::action::{Action, ActionState, Classification};
 use crate::agent::AgentState;
 use crate::appearance::Appearance;
+use crate::capacity::Priority;
 use crate::driver::{ContextFill, Driver, DriverState};
 use crate::event::Seq;
 use crate::file::FileRef;
@@ -106,6 +107,8 @@ pub struct TaskRecord {
     /// past the millisecond.
     pub seq: usize,
     pub progress: Option<Progress>,
+    /// Its place in the queue when capacity is short, as its delegator marked it.
+    pub priority: Priority,
     /// The note of the last time it was sent back, while it is back in progress.
     pub sent_back: Option<String>,
     /// The conflict of the last failed merge, while it is back in progress.

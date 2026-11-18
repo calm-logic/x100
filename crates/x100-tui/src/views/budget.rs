@@ -1,5 +1,7 @@
-//! The Budget tab: spend against the total, each lead's budget and each agent's spend.
+//! The Budget tab: spend against the total, each lead's budget and each agent's spend, and
+//! capacity: each login's usage windows, the work queued for it, and the machine's room.
 
+use x100_client::capacity::CapacityView;
 use x100_client::words;
 use x100_core::fold::BudgetLine;
 use x100_core::money::Money;
@@ -23,7 +25,61 @@ fn of(l: &BudgetLine) -> String {
     format!("{} of {}", words::money(l.spent), words::money(l.budget))
 }
 
-pub fn page(c: &Ctx) -> Page {
+fn capacity(page: &mut Page, c: &Ctx, room: Option<&x100_proto::MachineRoom>) {
+    let view = CapacityView::read(c.p, c.d, room);
+    page.blank().heading("Usage windows");
+    for a in &view.allowances {
+        page.text(format!("  {}", a.name));
+        if a.windows.is_empty() {
+            page.styled(
+                "    It reports no windows; a limit is learned when a turn stops on one.",
+                DIM,
+            );
+        }
+        for w in &a.windows {
+            let style = if w.holding { BAD } else { Default::default() };
+            page.line(spans(vec![
+                span(format!("    {}", cell(&w.name, 12)), Default::default()),
+                span(format!("{} ", meter(usize::from(w.used))), DIM),
+                span(w.summary(), style),
+            ]));
+            if let Some(said) = &w.limit {
+                page.styled(format!("      It said: {said}"), DIM);
+            }
+        }
+    }
+    page.blank().heading("Queued");
+    if view.queue.is_empty() {
+        page.text("  Nothing is waiting for capacity.");
+    }
+    for q in &view.queue {
+        page.line(spans(vec![
+            span(format!("  {}", cell(&q.agent, 14)), Default::default()),
+            span(cell(q.task.as_deref().unwrap_or(""), 24), DIM),
+            span(q.expected(), Default::default()),
+        ]));
+        page.paragraph(&q.why, "    ", c.width);
+    }
+    if let Some(m) = &view.machine {
+        page.blank().heading("Machine");
+        page.text(format!(
+            "  {}: {} of {} drivers live",
+            m.name, m.live, m.cap
+        ));
+        for (name, used, words, low) in [
+            ("Memory", m.memory_used(), m.memory(), m.memory_low()),
+            ("Disk", m.disk_used(), m.disk(), m.disk_low()),
+        ] {
+            page.line(spans(vec![
+                span(format!("  {}", cell(name, 14)), Default::default()),
+                span(format!("{} ", meter(usize::from(used))), DIM),
+                span(words, if low { BAD } else { Default::default() }),
+            ]));
+        }
+    }
+}
+
+pub fn page(c: &Ctx, room: Option<&x100_proto::MachineRoom>) -> Page {
     let mut page = Page::new();
     let Some(v) = c.p.budget() else {
         return page;
@@ -62,6 +118,7 @@ pub fn page(c: &Ctx) -> Page {
         "",
         c.width,
     );
+    capacity(&mut page, c, room);
     page.blank().heading("Leads");
     if v.leads.is_empty() {
         page.text("  No leads yet.");

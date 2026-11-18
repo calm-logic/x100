@@ -7,11 +7,14 @@ use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 
+use crate::capacity::{Account, ByteCount};
 use crate::effort::Effort;
 use crate::harness::{HarnessModel, Login, ModelName, ProviderFailure};
 use crate::id::{ActionId, AgentId, DriverId, HarnessId, InboxItemId, MachineId, TaskId, TrialId};
 use crate::ledger::BudgetReached;
 use crate::machine::{MachineKind, Rejected};
+use crate::money::Percent;
+use crate::time::Timestamp;
 use crate::trial::Arm;
 
 /// After this many driver failures in a row on one task, with no turn completed between them, the
@@ -148,6 +151,18 @@ impl Failure {
     pub fn counts_against_harness(&self) -> bool {
         !matches!(self, Failure::DaemonRestarted)
     }
+
+    /// Whether the turn stopped on a subscription's usage window: the login is spent, and
+    /// nothing about the work or the driver failed.
+    pub fn is_usage_limit(&self) -> bool {
+        matches!(
+            self,
+            Failure::Error {
+                provider: Some(ProviderFailure::UsageLimit { .. }),
+                ..
+            }
+        )
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -177,6 +192,9 @@ pub enum Unfit {
     Disallowed,
     /// Its harness and model are cooling off after a provider failure.
     CoolingOff,
+    /// The account it runs on is past where its agent's work may use one of its usage windows:
+    /// spent, for work in flight.
+    Allowance,
     /// The agent's effort range was narrowed and no longer holds it.
     RangeNarrowed,
     /// Its agent's task needs more effort than it runs at.
@@ -222,6 +240,60 @@ pub enum Incompatible {
         login: Login,
     },
     Budget(BudgetReached),
+    /// One of the account's usage windows is at or past the share at which this kind of work
+    /// stops starting: `stops_at` is that share, 100 for work already in flight.
+    Allowance {
+        account: Account,
+        window: String,
+        used: Percent,
+        stops_at: Percent,
+        resets_at: Option<Timestamp>,
+    },
+    /// The machine has less free memory than the daemon's floor.
+    MemoryLow {
+        free: ByteCount,
+        floor: ByteCount,
+    },
+    /// The disk that holds the daemon's data or the projects' code has less free space than the
+    /// daemon's floor.
+    DiskLow {
+        free: ByteCount,
+        floor: ByteCount,
+    },
+}
+
+impl Incompatible {
+    /// Whether the reason is shared capacity running short, which the daemon waits out by itself
+    /// and nobody can change by deciding something: a usage window, the machine's room, a login's
+    /// or a machine's cap, a cool-off. Reasons are given per driver, so work refused with any of
+    /// these has a driver it may use once that clears: it is queued, and nobody is woken to hear
+    /// of it.
+    pub fn is_capacity(&self) -> bool {
+        matches!(
+            self,
+            Incompatible::Allowance { .. }
+                | Incompatible::MemoryLow { .. }
+                | Incompatible::DiskLow { .. }
+                | Incompatible::MachineFull { .. }
+                | Incompatible::LoginFull { .. }
+                | Incompatible::CoolingOff(_)
+        )
+    }
+
+    /// When this reason is known to clear by itself: the reset of a usage window.
+    pub fn clears_at(&self) -> Option<Timestamp> {
+        match self {
+            Incompatible::Allowance { resets_at, .. } => *resets_at,
+            _ => None,
+        }
+    }
+
+    /// When queued work held by `why` is expected to start: the earliest reset among its reasons,
+    /// if any reason is a usage window. A machine's room has no such time: it frees when a driver
+    /// ends.
+    pub fn expected_start(why: &[Incompatible]) -> Option<Timestamp> {
+        why.iter().filter_map(Incompatible::clears_at).min()
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]

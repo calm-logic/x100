@@ -208,6 +208,9 @@ pub struct Notice {
     pub error: bool,
 }
 
+/// How often the open Budget tab asks for the machine's room.
+const ROOM_EVERY: std::time::Duration = std::time::Duration::from_secs(5);
+
 pub struct App {
     pub client: Client,
     pub(crate) handle: tokio::runtime::Handle,
@@ -225,6 +228,8 @@ pub struct App {
     next_token: u64,
     pub colours: crate::look::Colours,
     pub integrations: crate::integrations::Integrations,
+    /// The machine's room as last asked for, which the Budget tab shows.
+    pub room: Option<x100_proto::MachineRoom>,
 }
 
 impl App {
@@ -250,6 +255,7 @@ impl App {
             next_token: 1,
             colours: crate::look::Colours::from_env(),
             integrations: Default::default(),
+            room: None,
         };
         app.at = app.opening();
         if let Where::Project(ui) = &app.at {
@@ -320,6 +326,7 @@ impl App {
         self.saved();
         match tab {
             Tab::Log => self.sync_log_for(id),
+            Tab::Budget => self.ask_room(std::time::Duration::ZERO),
             Tab::Settings => {
                 // Opened again, Settings reads again, so an answer that failed is asked anew.
                 self.integrations.projects = None;
@@ -328,6 +335,15 @@ impl App {
             }
             _ => {}
         }
+    }
+
+    /// Asks the daemon for the machine's room after `after`.
+    fn ask_room(&mut self, after: std::time::Duration) {
+        let (client, tx) = (self.client.clone(), self.tx.clone());
+        self.handle.spawn(async move {
+            tokio::time::sleep(after).await;
+            let _ = tx.send(Msg::Room(client.machine_room().await));
+        });
     }
 
     pub fn fresh_token(&mut self) -> u64 {
@@ -427,6 +443,13 @@ impl App {
                 }
             }
             Msg::Integration(arrived) => self.integration_arrived(arrived),
+            Msg::Room(room) => {
+                self.room = room.ok();
+                // Asked again while the tab stays open: room is measured, not recorded.
+                if self.project_ui().is_some_and(|ui| ui.tab == Tab::Budget) {
+                    self.ask_room(ROOM_EVERY);
+                }
+            }
             Msg::TerminalRefused {
                 token,
                 driver,

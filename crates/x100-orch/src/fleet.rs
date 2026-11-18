@@ -57,6 +57,13 @@ impl Fleet {
         }
     }
 
+    /// How many drivers hold room on `machine`.
+    pub fn live_on(&self, machine: x100_core::id::MachineId) -> u32 {
+        let slots = self.slots.lock().expect("fleet lock");
+        let n = slots.values().filter(|s| s.machine == machine).count();
+        u32::try_from(n).unwrap_or(u32::MAX)
+    }
+
     pub fn changed(&self) {
         self.changed.send_modify(|n| *n += 1);
     }
