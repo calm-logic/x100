@@ -1,5 +1,6 @@
 //! Wording for drivers: why none fits, handoffs, failures and what a driver's events say.
 
+use x100_core::driver::Driver;
 use x100_core::driver::{
     DriverEvent, Failure, Handoff, HandoffCause, InFlight, Incompatible, PlannedReason,
     RetireReason, StopReason, TakeoverCause, Unfit,
@@ -8,6 +9,7 @@ use x100_core::harness::{OneOffCall, OneOffPurpose};
 use x100_core::id::DriverId;
 use x100_core::ledger::BudgetReached;
 use x100_core::money::Percent;
+use x100_core::rating::{ChiefRating, Rated};
 
 use super::{Names, duration, snippet};
 use crate::words;
@@ -163,5 +165,61 @@ pub(super) fn one_off(n: &Names, c: &OneOffCall) -> String {
             format!("Asked {by} to classify {}", n.action(action))
         }
         OneOffPurpose::Judge { .. } => format!("Asked {by} to judge a trial"),
+        OneOffPurpose::Rate { .. } => format!("Asked {by} how hard the builder's first message is"),
     }
+}
+
+/// What came of rating the builder's first message, and what it asks for.
+pub(super) fn rating(r: &ChiefRating) -> String {
+    let asks = match r.effort {
+        Some(e) => format!(
+            "{} at {} effort",
+            words::tier(r.tier),
+            words::effort(e).to_lowercase()
+        ),
+        None => format!("{} at the effort of its range", words::tier(r.tier)),
+    };
+    match &r.rated {
+        Rated::Answered {
+            difficulty,
+            confidence,
+            ..
+        } => format!(
+            "Rated the builder's first message {}, {}% sure: the chief gets {asks}",
+            words::difficulty(*difficulty),
+            confidence.value()
+        ),
+        Rated::NotConnected => format!(
+            "Did not rate the builder's first message, as no decision model is connected: the \
+             chief gets {asks}"
+        ),
+        Rated::NoAnswer { why, .. } => format!(
+            "Could not rate the builder's first message ({}): the chief gets {asks}",
+            snippet(why)
+        ),
+    }
+}
+
+/// For the chief's first driver after its rating: the tier it runs on and why, put first on the
+/// line that names its model and effort, so a narrow Log shows it. `None` for every other driver.
+pub(super) fn rated_choice(n: &Names, d: &Driver) -> Option<String> {
+    let r = n.project.chief_rating()?;
+    if n.project.first_rated_driver() != Some(d.id) {
+        return None;
+    }
+    let tier = n
+        .daemon
+        .harness(d.harness)
+        .and_then(|h| h.models.iter().find(|m| m.model == d.model))
+        .map(|m| m.tier)?;
+    let rated = match r.difficulty() {
+        Some(d) => format!(" for a first message rated {}", words::difficulty(d)),
+        None => ", as the first message was not rated".to_owned(),
+    };
+    let short = if tier < r.tier {
+        format!(", as the builder allows nothing on {}", words::tier(r.tier))
+    } else {
+        String::new()
+    };
+    Some(format!("{}{rated}{short}", words::tier(tier)))
 }

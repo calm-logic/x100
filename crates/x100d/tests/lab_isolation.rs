@@ -163,7 +163,7 @@ async fn a_lab_driver_is_refused_credentials_and_outbound_writes_and_cannot_go_a
         .iter()
         .filter(|e| {
             matches!(&e.event, ProjectEvent::CredentialUsed(u)
-                if lab_ids.contains(&u.driver)
+                if u.driver.is_some_and(|d| lab_ids.contains(&d))
                 && u.outcome == UseOutcome::Refused(Refusal::LabDriver)
                 && matches!(&u.via, Via::Proxy { host } if host == HOST))
         })
@@ -176,7 +176,7 @@ async fn a_lab_driver_is_refused_credentials_and_outbound_writes_and_cannot_go_a
         !events
             .iter()
             .any(|e| matches!(&e.event, ProjectEvent::CredentialUsed(u)
-            if lab_ids.contains(&u.driver) && u.outcome == UseOutcome::Injected)),
+            if u.driver.is_some_and(|d| lab_ids.contains(&d)) && u.outcome == UseOutcome::Injected)),
         "no lab driver was given a credential"
     );
     let proposed = |want: &'static str| -> Vec<_> {

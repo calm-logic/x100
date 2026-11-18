@@ -131,7 +131,7 @@ impl EgressReport {
             .map(|(credential, outcome)| CredentialUse {
                 credential: *credential,
                 agent: self.requester.agent,
-                driver: self.requester.driver,
+                driver: Some(self.requester.driver),
                 via: Via::Proxy {
                     host: self.host.clone(),
                 },

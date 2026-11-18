@@ -308,6 +308,7 @@ fn daemon_facts(s: &DaemonState) -> Value {
         "harnesses": keyed(s.harnesses().map(|h| (h.id.to_string(), json!({
             "kind": serde_json::to_value(&h.kind).unwrap(),
             "models": h.models.iter().map(|m| m.model.0.clone()).collect::<Vec<_>>(),
+            "tiers": h.models.iter().map(|m| name(&m.tier)).collect::<Vec<_>>(),
         })))),
         "credentials": keyed(s.credentials().map(|c| (c.credential.reference.to_string(), json!({
             "name": c.credential.name,
@@ -433,6 +434,10 @@ fn project_facts(s: &ProjectState) -> Map<String, Value> {
             "signals": r.signals,
             "proposals": r.proposals.len(),
         })).collect::<Vec<_>>(),
+        // Derived by the fold: whether the chief's next turn would rate the first message, and
+        // the rating once there is one.
+        "rating_due": s.rating_due().is_some(),
+        "chief_rating": s.chief_rating().map(|r| serde_json::to_value(r).unwrap()),
     });
     match facts {
         Value::Object(m) => m,

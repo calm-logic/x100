@@ -15,6 +15,8 @@
 //! - [`bill`]: who pays for a turn and which budgets the charge reaches.
 //! - [`cool_off`] and [`cool_off_over`]: a harness and model cooling off for every project.
 //! - [`rank`]: which work goes first when capacity is short, and where a usage window stops it.
+//! - [`floor`]: the least tier the chief's new drivers run on, from the rating of the
+//!   builder's first message.
 //! - [`heard`], [`spent`] and [`window_reset`]: an account's usage windows as its harness reports
 //!   them, a limit reached, and the reset that lets queued work start again.
 
@@ -23,6 +25,7 @@ mod cool;
 mod ledger;
 mod rank;
 mod rules;
+mod tier;
 mod upkeep;
 mod usage;
 mod world;
@@ -32,6 +35,7 @@ pub use cool::{cool_off, cool_off_over};
 pub use ledger::{Billed, bill};
 pub use rank::{Rank, Role, rank};
 pub use rules::{blended, needs};
+pub use tier::floor;
 pub use upkeep::{DEFAULT_WARM, Upkeep, hand_off, upkeep, warm_until};
 pub use usage::{REHEAR, heard, spent, window_reset};
 pub use world::{Installed, Occupancy, Slot, World, slot};

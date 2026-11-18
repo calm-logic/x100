@@ -26,7 +26,7 @@ use x100_core::file::{ContentHash, FileRef};
 use x100_core::git::CommitId;
 use x100_core::harness::{
     CoolOff, Harness, HarnessKind, HarnessModel, Login, Machine, ModelName, ModelOffer, OneOffCall,
-    OneOffPurpose, PassedOver, ProviderFailure, Support,
+    OneOffPurpose, PassedOver, ProviderFailure, Support, Tier,
 };
 use x100_core::id::*;
 use x100_core::inbox::InboxItem;
@@ -42,6 +42,7 @@ use x100_core::objective::{
 use x100_core::party::{Actor, Party};
 use x100_core::process::{Exposed, Process, ProcessEnd, ProcessName};
 use x100_core::project::{Identity, SettingChange, Settings};
+use x100_core::rating::{ChiefRating, Difficulty, Rated};
 use x100_core::settings::DaemonSetting;
 use x100_core::spec::{SpecKind, SpecPart, SpecRevision, SpecStatus};
 use x100_core::task::{Assignment, Opening, Outcome, Report, Task, TaskEvent, TaskFailure};
@@ -257,6 +258,22 @@ fn project_events() -> Vec<ProjectEvent> {
             provider: DecisionProvider::Jev,
             model: ModelName("jev-1.14.0".into()),
         }),
+        P::OneOffCalled(OneOffCall {
+            id: OneOffCallId::from_u128(2),
+            purpose: OneOffPurpose::Rate {
+                message: MessageId::from_u128(1),
+            },
+            provider: DecisionProvider::Gemini,
+            model: ModelName("gemini-decision-1".into()),
+        }),
+        P::ChiefRated(ChiefRating::new(
+            MessageId::from_u128(1),
+            Rated::Answered {
+                call: OneOffCallId::from_u128(2),
+                difficulty: Difficulty::VeryHard,
+                confidence: Percent::new(88).unwrap(),
+            },
+        )),
         P::Charged(Charge {
             payer: Payer::Lead(agent(1)),
             source: ChargeSource::Turn {
@@ -525,7 +542,7 @@ fn project_events() -> Vec<ProjectEvent> {
         P::CredentialUsed(CredentialUse {
             credential: CredentialRef::from_u128(1),
             agent: agent(1),
-            driver: DriverId::from_u128(2),
+            driver: Some(DriverId::from_u128(2)),
             via: Via::Proxy {
                 host: "api.example.com".into(),
             },
@@ -653,6 +670,7 @@ fn daemon_events() -> Vec<DaemonEvent> {
         },
         models: vec![ModelOffer {
             model: ModelName("model-a".into()),
+            tier: Tier::Mid,
             context_window: 200_000,
             cache_lifetime: Duration::from_secs(300),
             levels: vec![(Effort::Low, price)],
@@ -770,6 +788,7 @@ fn project_variant(e: &ProjectEvent) -> &'static str {
         P::Checkpointed { .. } => "Checkpointed",
         P::BranchRefreshed { .. } => "BranchRefreshed",
         P::OneOffCalled(_) => "OneOffCalled",
+        P::ChiefRated(_) => "ChiefRated",
         P::Charged(_) => "Charged",
         P::BudgetReached(_) => "BudgetReached",
         P::TaskOpened { .. } => "TaskOpened",
@@ -844,7 +863,7 @@ where
 
 #[test]
 fn every_project_event_round_trips() {
-    round_trip(&project_events(), project_variant, 43);
+    round_trip(&project_events(), project_variant, 44);
 }
 
 #[test]
@@ -860,4 +879,30 @@ fn a_report_stored_without_recordings_still_reads() {
     let report: x100_core::task::Report = serde_json::from_str(stored).expect("an older report");
     assert_eq!(report.shown, x100_core::evidence::Shown::Nothing);
     assert_eq!(report.summary, "Built the page.");
+}
+
+/// A harness recorded before catalogues stated tiers reads as mid tier, and a key's use recorded
+/// when every use had a driver still reads with its driver.
+#[test]
+fn a_model_stored_without_a_tier_and_a_use_stored_with_a_driver_still_read() {
+    let stored = r#"{"model":"m","context_window":1000,"cache_lifetime":{"secs":300,"nanos":0},
+        "levels":[]}"#;
+    let offer: ModelOffer = serde_json::from_str(stored).expect("an older model");
+    assert_eq!(offer.tier, Tier::Mid);
+    let driver = DriverId::from_u128(2);
+    let used = CredentialUse {
+        credential: CredentialRef::from_u128(1),
+        agent: AgentId::from_u128(1),
+        driver: Some(driver),
+        via: Via::Proxy {
+            host: "api.example.com".into(),
+        },
+        outcome: UseOutcome::Injected,
+    };
+    let stored = format!(
+        r#"{{"credential":"{}","agent":"{}","driver":"{driver}","via":{{"proxy":{{"host":"api.example.com"}}}},"outcome":"injected"}}"#,
+        used.credential, used.agent
+    );
+    let read: CredentialUse = serde_json::from_str(&stored).expect("an older use");
+    assert_eq!(read, used);
 }

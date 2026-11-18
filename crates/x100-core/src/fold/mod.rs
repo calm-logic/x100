@@ -26,7 +26,8 @@ use serde::{Deserialize, Serialize};
 
 pub use daemon::{CoolOffRecord, CredentialRecord, DaemonPart, DaemonState, ProjectEntry};
 pub use project::{
-    CurvePoint, ObjectiveRecord, Project, ProjectPart, ProjectState, Rollup, RoundRecord,
+    CurvePoint, FirstMessage, ObjectiveRecord, Project, ProjectPart, ProjectState, Rollup,
+    RoundRecord,
 };
 pub use records::{
     ActionRecord, AgentRecord, Answer, ChatEntry, ChatItem, DriverRecord, FileRecord, JobRecord,
@@ -174,6 +175,8 @@ pub enum Corrupt {
     RoundStillOn,
     #[error("there is no round {0}")]
     NoSuchRound(crate::objective::RoundNo),
+    #[error("no first message of the builder's waits for a rating")]
+    RatingNotDue,
 }
 
 /// A fold step's failure before the event's place in the log is known.

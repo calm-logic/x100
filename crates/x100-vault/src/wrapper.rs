@@ -255,7 +255,7 @@ impl Wrapper {
         let event = |outcome| CredentialUse {
             credential: req.credential,
             agent: req.requester.agent,
-            driver: req.requester.driver,
+            driver: Some(req.requester.driver),
             via: via.clone(),
             outcome,
         };

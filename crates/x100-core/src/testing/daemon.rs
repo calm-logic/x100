@@ -8,7 +8,7 @@ use crate::effort::Effort;
 use crate::event::{DaemonEvent, Envelope, Seq};
 use crate::harness::{
     CoolOff, Harness, HarnessKind, HarnessModel, Machine, ModelName, ModelOffer, ProviderFailure,
-    Support,
+    Support, Tier,
 };
 use crate::id::{CredentialRef, HarnessId, JobId, MachineId, ProjectId};
 use crate::job::{DaemonJob, Job, JobEvent, Schedule};
@@ -50,7 +50,14 @@ fn rates(input: u64, output: u64) -> Rates {
     }
 }
 
-fn offer(model: &str, levels: &[Effort], input: u64, output: u64, long: bool) -> ModelOffer {
+fn offer(
+    model: &str,
+    tier: Tier,
+    levels: &[Effort],
+    input: u64,
+    output: u64,
+    long: bool,
+) -> ModelOffer {
     let price = Price {
         rates: rates(input, output),
         long_context: long.then(|| LongContext {
@@ -60,6 +67,7 @@ fn offer(model: &str, levels: &[Effort], input: u64, output: u64, long: bool) ->
     };
     ModelOffer {
         model: ModelName(model.into()),
+        tier,
         context_window: if long { 1_000_000 } else { 200_000 },
         cache_lifetime: Duration::from_secs(300),
         levels: levels.iter().map(|e| (*e, price)).collect(),
@@ -79,6 +87,7 @@ fn claude() -> Harness {
         models: vec![
             offer(
                 "claude-opus",
+                Tier::Top,
                 &[Effort::High, Effort::Max],
                 5_000_000,
                 25_000_000,
@@ -86,6 +95,7 @@ fn claude() -> Harness {
             ),
             offer(
                 "claude-sonnet",
+                Tier::Mid,
                 &[Effort::Low, Effort::Medium],
                 3_000_000,
                 15_000_000,
@@ -97,7 +107,14 @@ fn claude() -> Harness {
 }
 
 fn codex(cache_lifetime: Duration) -> Harness {
-    let mut gpt = offer("gpt-codex", &Effort::ALL, 1_250_000, 10_000_000, false);
+    let mut gpt = offer(
+        "gpt-codex",
+        Tier::Mid,
+        &Effort::ALL,
+        1_250_000,
+        10_000_000,
+        false,
+    );
     gpt.cache_lifetime = cache_lifetime;
     Harness {
         id: CODEX,

@@ -4,6 +4,9 @@ What x100 needs to know to call the three decision models the gate's classifier 
 the adapters in `crates/x100-gate/src/decision`. The choice of these three is **decided (owner, 2026-11-12)** in
 `docs/ARCHITECTURE.md`. Read on 2026-11-12 from each vendor's own documentation.
 
+The same connected model also rates the builder's first message for difficulty (R5): one choice question with
+four options, through the same adapters and the same calling path as the classifier's two questions.
+
 A decision model takes an input and a set of typed questions and returns a typed answer with probabilities. It
 writes no text. All three take an API key only; none runs on a subscription login.
 

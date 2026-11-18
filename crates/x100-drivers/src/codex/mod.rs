@@ -18,7 +18,7 @@ use std::time::Duration;
 
 use async_trait::async_trait;
 use x100_core::effort::Effort;
-use x100_core::harness::{HarnessKind, ModelName, ModelOffer, Support};
+use x100_core::harness::{HarnessKind, ModelName, ModelOffer, Support, Tier};
 use x100_core::money::{LongContext, Money, Price, Rates};
 use x100_core::time::Clock;
 
@@ -96,20 +96,23 @@ fn price(input: u64, output: u64) -> Price {
     }
 }
 
-/// The listed prices of the current Codex models, 2026-11. The window is what gpt-6-luna
-/// reported as `modelContextWindow`; the others were not seen and are assumed to match.
+/// The listed prices of the current Codex models, 2026-11, and each one's tier, read from its
+/// price against Claude's: astra at the top, 6.1-sol in the middle at Sonnet's price, 6.1-terra
+/// and luna below. The window is what gpt-6-luna reported as `modelContextWindow`; the others were
+/// not seen and are assumed to match.
 pub fn models() -> Vec<ModelOffer> {
-    let offer = |model: &str, price: Price| ModelOffer {
+    let offer = |model: &str, tier: Tier, price: Price| ModelOffer {
         model: ModelName(model.to_owned()),
+        tier,
         context_window: 258_400,
         cache_lifetime: Duration::from_secs(5 * 60),
         levels: Effort::ALL.iter().map(|e| (*e, price)).collect(),
     };
     vec![
-        offer("gpt-6-astra", price(10_000_000, 50_000_000)),
-        offer("gpt-6.1-sol", price(2_000_000, 10_000_000)),
-        offer("gpt-6.1-terra", price(1_000_000, 5_000_000)),
-        offer("gpt-6-luna", price(100_000, 500_000)),
+        offer("gpt-6-astra", Tier::Top, price(10_000_000, 50_000_000)),
+        offer("gpt-6.1-sol", Tier::Mid, price(2_000_000, 10_000_000)),
+        offer("gpt-6.1-terra", Tier::Small, price(1_000_000, 5_000_000)),
+        offer("gpt-6-luna", Tier::Small, price(100_000, 500_000)),
     ]
 }
 

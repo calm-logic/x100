@@ -156,3 +156,49 @@ fn logs_from_builds_before_signals_have_them_derived() {
         );
     }
 }
+
+/// Logs from builds before ratings rate nothing: a project whose chief has had a driver has no
+/// rating due, so its chief's next turn starts as it did then, with no tier floor. Their harnesses
+/// read as mid tier until the daemon states its catalogue again. A fixture from a build with
+/// ratings keeps the rating its build made.
+#[test]
+fn logs_from_builds_before_ratings_rate_nothing() {
+    let mut rated = 0;
+    for f in fixtures() {
+        let name = f.strip_prefix(FIXTURES).unwrap().display().to_string();
+        let stored: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(f.join(fixture::FACTS)).unwrap())
+                .unwrap();
+        let before_ratings = stored["projects"]
+            .as_object()
+            .unwrap()
+            .values()
+            .all(|p| p.get("rating_due").is_none());
+        let data = tempfile::tempdir().unwrap();
+        fixture::restore(&f, data.path());
+        let found = fixture::facts(data.path()).unwrap_or_else(|e| panic!("{name}: {e}"));
+        for (id, p) in found["projects"].as_object().unwrap() {
+            let chief = p["chief"].as_str().unwrap();
+            let chief_drove = p["drivers"]
+                .as_object()
+                .unwrap()
+                .values()
+                .any(|d| d["agent"] == chief && d["purpose"] == "work");
+            if before_ratings {
+                assert!(p["chief_rating"].is_null(), "{name} {id}: rated");
+                if chief_drove {
+                    assert_eq!(p["rating_due"], false, "{name} {id}: a rating due");
+                }
+            } else if !p["chief_rating"].is_null() {
+                rated += 1;
+            }
+        }
+        if before_ratings {
+            for (id, h) in found["daemon"]["harnesses"].as_object().unwrap() {
+                let tiers = h["tiers"].as_array().unwrap();
+                assert!(tiers.iter().all(|t| t == "mid"), "{name} {id}: {tiers:?}");
+            }
+        }
+    }
+    assert!(rated > 0, "no fixture holds a rating");
+}

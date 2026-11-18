@@ -36,7 +36,9 @@ pub enum Projects {
 pub struct CredentialUse {
     pub credential: CredentialRef,
     pub agent: AgentId,
-    pub driver: DriverId,
+    /// The driver that made the request. A call the daemon makes for an agent that has no driver
+    /// yet, as the rating of the builder's first message is for the chief, has none.
+    pub driver: Option<DriverId>,
     pub via: Via,
     pub outcome: UseOutcome,
 }

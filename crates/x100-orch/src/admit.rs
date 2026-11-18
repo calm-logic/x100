@@ -22,7 +22,7 @@ use crate::Shared;
 use crate::ctx::ProjectCtx;
 use crate::ids::new_id;
 use crate::store::blocking;
-use crate::{classify, gate};
+use crate::{gate, oneoff};
 
 /// A request out the gate let go, until its report comes back.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -70,7 +70,7 @@ pub(crate) async fn admit(
     };
     let (asked, mut events) = match action.request {
         Request::Egress { driver, .. } | Request::Command { driver, .. } => {
-            classify::classify(shared, ctx, pending.question(), driver).await
+            oneoff::classify(shared, ctx, pending.question(), driver).await
         }
         // The rules settle these; one that ever reached here is held.
         Request::Tool { .. } | Request::Merge { .. } => {

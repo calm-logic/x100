@@ -269,7 +269,8 @@ Each item is tagged:
 ### Log
 
 - **v1** Every action by every agent, newest first: who, when, what. Includes driver choices and handoffs, jobs
-  scheduled and fired, workers started, files added or removed, deploys, and settings the builder changed.
+  scheduled and fired, workers started, files added or removed, deploys, settings the builder changed, and the
+  rating of the builder's first message with the chief's model and effort it chose.
 - **v1** Repeated routine network requests by one agent to the same host, such as package downloads, show as
   one line with a count. Anything held, approved, denied or failed always shows on its own lines. The record
   keeps every event.
@@ -308,8 +309,12 @@ Each item is tagged:
 - **v1** Credentials: add one, limit the hosts it may reach and the commands that may receive it, and choose
   which projects may use it. A value can be entered and replaced, never read back.
 - **v1** Decision model: connect Gemini Decision 1, OpenAI's Decisions API or TypeSafe AI's Jev with an API
-  key. It rates the risk of actions no rule covers. With none connected, such a read goes through and such a
-  write is held.
+  key. It rates the risk of actions no rule covers, and how hard the builder's first message is (see
+  [Drivers and handoff](#drivers-and-handoff)). With none connected, such a read goes through and such a
+  write is held, and the first message is not rated.
+  - **proposed (R5)** The rating has no switch of its own: it is one call per project, whose input is cut to
+    4,000 characters of the message, under a fiftieth of a cent at the listed prices, and disconnecting the
+    decision model stops it.
 - **v1 (owner, 2026-11-17)** Objective: a command, the directory it runs in, whether higher or lower is
   better, the eval's time limit, a round's budget, optionally a round's time limit, and whether the eval may
   use the network (off by default). The builder sets, changes and clears it; only the builder does, and the
@@ -362,6 +367,20 @@ of a hidden acceptance suite, a speed-up, an accuracy on held-out data. `docs/BE
 
 - **v1** x100 picks the driver for all work itself: the cheapest one the builder allows that meets the effort
   the work needs. Neither the builder nor the chief picks one by hand.
+- **v1 (owner, 2026-11-17, asked 2026-11-14)** The chief's model and effort fit what the builder asked for.
+  Before the chief's first turn, the decision model rates the builder's first message for difficulty, and the
+  chief's model is chosen from those the builder allows: the mid tier (Sonnet's class) at least, the top tier
+  (Opus's or Fable's class) only for hard and very hard work. The rating also sets the chief's effort. With no
+  decision model connected, the chief gets the mid tier at its default effort.
+  - **proposed (R5)** The scale is easy, medium, hard and very hard: easy is the mid tier at Low, medium the
+    mid tier at Medium, hard the top tier at High, very hard the top tier at Max. The chief's effort range
+    becomes that one level, unless the builder set the chief's range first, which stays. A rating that cannot
+    be had (no decision model, an error, a refusal, or no answer within five seconds) gives the mid tier and
+    leaves the chief's range as it was, Low to Medium for a new project. If the builder allows nothing on the
+    rated tier, the chief runs on the highest tier the builder does allow, so it always starts. Each harness
+    says which tier each of its models is in, so a harness with other model names maps onto the same tiers.
+    The Log has the rating and its reason, and the line for the chief's first driver names its model, effort
+    and tier and the rating that chose them. Only the first message is rated.
 - **v1** When a driver fails mid-task (it crashes, hangs, or its provider fails), x100 starts a compatible one,
   from another provider if need be, which carries on from where the work stood. The agent, its task, its files
   and its history are unchanged, and the Log says what happened.

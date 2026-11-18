@@ -21,7 +21,7 @@ use x100_core::capacity::Account;
 use x100_core::driver::Incompatible;
 use x100_core::effort::{Effort, EffortRange};
 use x100_core::fold::{Project, ProjectState};
-use x100_core::harness::{HarnessModel, Login, ModelName, ModelOffer};
+use x100_core::harness::{HarnessModel, Login, ModelName, ModelOffer, Tier};
 use x100_core::id::{AgentId, HarnessId, MachineId};
 use x100_core::ledger::{Budgets, Payer, Spend};
 use x100_core::money::{Percent, Price};
@@ -85,6 +85,8 @@ pub(crate) struct Ask<'a> {
     pub occupancy: Occupancy,
     /// Where a usage window stops this work from starting.
     pub stops_at: Percent,
+    /// The least tier a new driver may run on: the chief's, from its rating ([`crate::floor`]).
+    pub floor: Option<Tier>,
 }
 
 impl<'a> Ask<'a> {
@@ -112,6 +114,7 @@ impl<'a> Ask<'a> {
             spend: spend.unwrap_or_default(),
             occupancy: world.occupancy.clone(),
             stops_at,
+            floor: None,
         }
     }
 
@@ -229,7 +232,8 @@ pub(crate) fn budget(ask: &Ask, _: &Candidate) -> Result<(), Incompatible> {
 }
 
 /// Every new driver this daemon could start: each level of each model of each harness it can
-/// start, on its machine. A model none of whose levels passes rule 1 is left out, and named.
+/// start, on its machine, of a model at or above the tier floor. A model none of whose levels
+/// passes rule 1, or below the floor, is left out, and named.
 pub(crate) fn candidates<'a>(ask: &Ask<'a>) -> (Vec<Candidate<'a>>, bool) {
     let world = ask.world;
     let installed = world.installed;
@@ -242,7 +246,11 @@ pub(crate) fn candidates<'a>(ask: &Ask<'a>) -> (Vec<Candidate<'a>>, bool) {
         .filter(|h| on_machine && installed.harnesses.contains(&h.id));
     for h in harnesses {
         let account = Account::of(h);
-        for offer in &h.models {
+        for offer in h
+            .models
+            .iter()
+            .filter(|m| ask.floor.is_none_or(|f| m.tier >= f))
+        {
             let before = out.len();
             out.extend(levels(ask, h.id, h.login.as_ref(), &account, offer));
             no_level |= out.len() == before;

@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::decision::DecisionProvider;
 use crate::effort::Effort;
-use crate::id::{ActionId, HarnessId, MachineId, OneOffCallId, TrialId};
+use crate::id::{ActionId, HarnessId, MachineId, MessageId, OneOffCallId, TrialId};
 use crate::money::Price;
 use crate::time::Timestamp;
 
@@ -44,10 +44,37 @@ pub struct Support {
     pub permission_hook: bool,
 }
 
+/// How capable a model is, in classes every provider's catalogue maps onto, so a choice made by
+/// class holds whatever the harness calls its models. The chief's model is chosen by tier.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Tier {
+    /// Below the mid tier: Haiku's class. Never the chief's while a higher tier is allowed.
+    Small,
+    /// Sonnet's class: the least the chief runs on.
+    Mid,
+    /// Opus's or Fable's class: for hard work.
+    Top,
+}
+
+impl Tier {
+    pub const ALL: [Tier; 3] = [Tier::Small, Tier::Mid, Tier::Top];
+
+    /// A harness recorded before catalogues stated tiers is read as mid tier, which bars none of
+    /// its models from the chief, as nothing did then. The daemon states every harness's catalogue
+    /// afresh each time it starts, so this lasts only until then.
+    fn before_tiers() -> Tier {
+        Tier::Mid
+    }
+}
+
 /// One model a harness runs, at each effort level it offers, with that level's price.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct ModelOffer {
     pub model: ModelName,
+    /// Its class, as the harness's adapter states it.
+    #[serde(default = "Tier::before_tiers")]
+    pub tier: Tier,
     pub context_window: u64,
     /// How long the provider keeps this model's prompt cache. A driver of it is kept warm this
     /// long between turns, so a reused driver still finds its cache.
@@ -135,6 +162,9 @@ pub enum OneOffPurpose {
     Classify { action: ActionId },
     /// The lab's judge, scoring one run of a trial against a rubric.
     Judge { trial: TrialId },
+    /// Rating the builder's first message for difficulty, which picks the chief's tier and
+    /// effort. Charged to the project.
+    Rate { message: MessageId },
 }
 
 /// One request to a decision model, made by the daemon over HTTPS with the key's reference. It

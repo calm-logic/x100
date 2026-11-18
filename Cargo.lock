@@ -9098,6 +9098,7 @@ version = "0.0.0"
 dependencies = [
  "proptest",
  "x100-core",
+ "x100-drivers",
 ]
 
 [[package]]

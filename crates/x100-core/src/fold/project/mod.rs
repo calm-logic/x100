@@ -1,12 +1,14 @@
 //! The fold of one project's log into what its tabs and views show.
 
 mod gate;
+mod rating;
 mod rounds;
 mod signals;
 mod team;
 mod tree;
 mod work;
 
+pub use rating::FirstMessage;
 pub use tree::Rollup;
 
 use std::collections::BTreeMap;
@@ -118,6 +120,10 @@ pub struct ProjectState {
     pub(super) signals: Vec<crate::signal::Signal>,
     #[serde(default)]
     pub(super) reflections: Vec<ReflectionRecord>,
+    #[serde(default)]
+    pub(super) first_message: FirstMessage,
+    #[serde(default)]
+    pub(super) chief_range_set: bool,
     /// Not on the wire, so the protocol's snapshot is unchanged.
     #[serde(skip)]
     pub(super) gate: GateIndex,
@@ -210,6 +216,7 @@ impl ProjectState {
                 cause,
             })?;
         self.signals_of(stamp, &e.event, &mut ch);
+        self.first_message_after(&e.event);
         self.seq = Some(e.seq);
         Ok(ch)
     }
@@ -250,6 +257,7 @@ impl ProjectState {
                 self.agent_mut(*agent).map(|_| ())
             }
             P::OneOffCalled(_) | P::CredentialUsed(_) => Ok(()),
+            P::ChiefRated(r) => self.chief_rated(r, ch),
             P::Charged(c) => self.charged(c, ch),
             P::BudgetReached(_) => {
                 ch.part(ProjectPart::Budget);

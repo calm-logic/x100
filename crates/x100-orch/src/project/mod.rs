@@ -541,6 +541,7 @@ impl Loop {
     /// Puts `agent`'s next turn to the router and acts on the answer. `true` if a turn or a
     /// compaction began.
     async fn turn(&mut self, agent: AgentId, items: Vec<InboxItemId>) -> bool {
+        crate::rate::before_turn(&self.shared, &self.ctx, agent).await;
         let warm = self.live.get(&agent).map(Live::warm);
         let (shared, ctx) = (Arc::clone(&self.shared), Arc::clone(&self.ctx));
         let failed_on = self.failed_on.get(&agent).cloned();

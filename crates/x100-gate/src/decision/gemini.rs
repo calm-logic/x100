@@ -12,8 +12,9 @@ use serde_json::{Map, Value, json};
 use x100_core::decision::DecisionProvider;
 use x100_core::money::Price;
 
-use super::{ChoiceAnswer, DecisionModel, QUESTIONS, Reply, Unanswered, failed, json, labels};
-use crate::classify::Question;
+use super::{
+    Asking, ChoiceAnswer, DecisionModel, Reply, Unanswered, criteria, failed, json, picks,
+};
 
 const NAME: &str = "Gemini";
 
@@ -69,31 +70,27 @@ impl DecisionModel for Gemini {
         ("x-goog-api-key", key.to_owned())
     }
 
-    fn body(&self, question: &Question) -> Value {
-        let questions: Map<String, Value> = QUESTIONS
+    fn body(&self, asking: &Asking) -> Value {
+        let questions: Map<String, Value> = asking
+            .questions
             .iter()
             .map(|q| {
-                let criteria: Map<String, Value> = q
-                    .options
-                    .iter()
-                    .map(|(o, d)| ((*o).to_owned(), Value::from(*d)))
-                    .collect();
                 let asked = json!({
                     "type": "choice",
                     "instructions": q.instructions,
-                    "criteria": criteria,
+                    "criteria": criteria(q),
                 });
                 (q.key.to_owned(), asked)
             })
             .collect();
         json!({
             "model": self.model(),
-            "input": super::input(question),
+            "input": super::input(asking),
             "questions": questions,
         })
     }
 
-    fn read(&self, status: u16, body: &[u8]) -> Reply {
+    fn read(&self, asking: &Asking, status: u16, body: &[u8]) -> Reply {
         if status != 200 {
             let said = serde_json::from_slice::<Failure>(body).ok().map(|f| {
                 match (f.error.status, f.error.message) {
@@ -127,7 +124,7 @@ impl DecisionModel for Gemini {
         }
         let mut answers = answer.answers;
         Reply {
-            answer: labels(NAME, answers.remove("kind"), answers.remove("risk")),
+            answer: picks(NAME, asking, |key| answers.remove(key)),
             input_tokens,
         }
     }

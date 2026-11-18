@@ -1,0 +1,728 @@
+{
+  "daemon": {
+    "cool_offs": 0,
+    "credentials": {},
+    "events": 4,
+    "harnesses": {
+      "hns_01M6SBQ500KYAN2GXTCE38ZGRM": {
+        "kind": {
+          "custom": {
+            "name": "fake-anthropic"
+          }
+        },
+        "models": [
+          "fake-small"
+        ],
+        "tiers": [
+          "mid"
+        ]
+      }
+    },
+    "jobs": {},
+    "machines": {
+      "mch_01M6SBQ50075WEG8JC1T8DEKZ9": {
+        "cap": 16,
+        "harnesses": 1,
+        "name": "local"
+      }
+    },
+    "projects": [
+      "prj_01M6SBQ5004BMNNRGN6FE1YVTY"
+    ],
+    "settings": {
+      "chief_and_leads_below": 97,
+      "cool_off": {
+        "nanos": 0,
+        "secs": 600
+      },
+      "decision_model": null,
+      "decision_threshold": 70,
+      "default_wait_deadline": {
+        "nanos": 0,
+        "secs": 86400
+      },
+      "disk_floor": 53687091200,
+      "github": null,
+      "homebox": null,
+      "last_turn_limit": {
+        "nanos": 0,
+        "secs": 180
+      },
+      "limit_fallback": {
+        "nanos": 0,
+        "secs": 3600
+      },
+      "memory_floor": 2147483648,
+      "minimum_repeat": {
+        "nanos": 0,
+        "secs": 300
+      },
+      "new_work_below": 90,
+      "projects_root": null,
+      "retire_after_age": {
+        "nanos": 0,
+        "secs": 14400
+      },
+      "retire_after_tasks": 10,
+      "retire_at_context": 70,
+      "run_without_sandbox": false,
+      "sandbox_programs": [],
+      "stall_timeout": {
+        "nanos": 0,
+        "secs": 300
+      },
+      "start_pack_share": 50,
+      "terminal_drivers_per_login": 4,
+      "turns_without_progress": 1
+    }
+  },
+  "projects": {
+    "prj_01M6SBQ5004BMNNRGN6FE1YVTY": {
+      "actions": {
+        "act_01M6SBQ5002J21AGSWX0392NJ7": {
+          "agent": "agt_01M6SBQ500FXDH88510WC1V63G",
+          "error": null,
+          "request": "tool",
+          "state": "CarriedOut"
+        },
+        "act_01M6SBQ5003GPNVDEA9H1TN52P": {
+          "agent": "agt_01M6SBQ500FXDH88510WC1V63G",
+          "error": null,
+          "request": "tool",
+          "state": "CarriedOut"
+        },
+        "act_01M6SBQ50052HW4BSJ4XNPCFDZ": {
+          "agent": "agt_01M6SBQ500FXDH88510WC1V63G",
+          "error": null,
+          "request": "tool",
+          "state": "CarriedOut"
+        },
+        "act_01M6SBQ5009YPYHNN8TJJRXD0R": {
+          "agent": "agt_01M6SBQ500FXDH88510WC1V63G",
+          "error": null,
+          "request": "merge",
+          "state": "CarriedOut"
+        },
+        "act_01M6SBQ500A4Q1B0BFTTBCTKSG": {
+          "agent": "agt_01M6SBQ500GK2ZRDKM2VYJNNSM",
+          "error": null,
+          "request": "merge",
+          "state": "CarriedOut"
+        },
+        "act_01M6SBQ500AGVKCYWEA88EWXGV": {
+          "agent": "agt_01M6SBQ500GK2ZRDKM2VYJNNSM",
+          "error": null,
+          "request": "tool",
+          "state": "CarriedOut"
+        },
+        "act_01M6SBQ500CM79V9EMCQ8E3Y3C": {
+          "agent": "agt_01M6SBQ500FXDH88510WC1V63G",
+          "error": null,
+          "request": "tool",
+          "state": "CarriedOut"
+        },
+        "act_01M6SBQ500CN1H94DRB0VFH04Q": {
+          "agent": "agt_01M6SBQ500FXDH88510WC1V63G",
+          "error": null,
+          "request": "tool",
+          "state": "CarriedOut"
+        },
+        "act_01M6SBQ500DH7NGK0JC8G4P3E7": {
+          "agent": "agt_01M6SBQ500FXDH88510WC1V63G",
+          "error": null,
+          "request": "tool",
+          "state": "CarriedOut"
+        },
+        "act_01M6SBQ500DTME7407RFB31A8S": {
+          "agent": "agt_01M6SBQ500GK2ZRDKM2VYJNNSM",
+          "error": null,
+          "request": "tool",
+          "state": "CarriedOut"
+        },
+        "act_01M6SBQ500ETP54XX6EB1PNVKR": {
+          "agent": "agt_01M6SBQ500FXDH88510WC1V63G",
+          "error": null,
+          "request": "tool",
+          "state": "CarriedOut"
+        },
+        "act_01M6SBQ500KW6GWXYHS8QFQKWZ": {
+          "agent": "agt_01M6SBQ500GK2ZRDKM2VYJNNSM",
+          "error": null,
+          "request": "tool",
+          "state": "CarriedOut"
+        },
+        "act_01M6SBQ500NANDJ27GYW1Z3QC9": {
+          "agent": "agt_01M6SBQ500FXDH88510WC1V63G",
+          "error": null,
+          "request": "tool",
+          "state": "CarriedOut"
+        },
+        "act_01M6SBQ500NNRFN7TV0QMPBWRW": {
+          "agent": "agt_01M6SBQ500FXDH88510WC1V63G",
+          "error": null,
+          "request": "tool",
+          "state": "CarriedOut"
+        },
+        "act_01M6SBQ500QS7E2TEMY0C7QNJQ": {
+          "agent": "agt_01M6SBQ500GK2ZRDKM2VYJNNSM",
+          "error": null,
+          "request": "tool",
+          "state": "CarriedOut"
+        },
+        "act_01M6SBQ500SSW5QGG3QYJG65DK": {
+          "agent": "agt_01M6SBQ500FXDH88510WC1V63G",
+          "error": null,
+          "request": "tool",
+          "state": "CarriedOut"
+        },
+        "act_01M6SBQ500TP9PW6B8JWY60A4F": {
+          "agent": "agt_01M6SBQ500FXDH88510WC1V63G",
+          "error": null,
+          "request": "merge",
+          "state": "CarriedOut"
+        },
+        "act_01M6SBQ500VHE0JVQDE1VE9HGE": {
+          "agent": "agt_01M6SBQ500FXDH88510WC1V63G",
+          "error": null,
+          "request": "tool",
+          "state": "CarriedOut"
+        },
+        "act_01M6SBQ500W4RMGTW0H1B2HARK": {
+          "agent": "agt_01M6SBQ500FXDH88510WC1V63G",
+          "error": null,
+          "request": "tool",
+          "state": "CarriedOut"
+        },
+        "act_01M6SBQ500WFXPRADNHYEPSPJ4": {
+          "agent": "agt_01M6SBQ500FXDH88510WC1V63G",
+          "error": null,
+          "request": "tool",
+          "state": "CarriedOut"
+        },
+        "act_01M6SBQ500X8EPK2CHJRXMT1YN": {
+          "agent": "agt_01M6SBQ500Q9DNENZWSJR0YWA0",
+          "error": null,
+          "request": "tool",
+          "state": "CarriedOut"
+        },
+        "act_01M6SBQ500XNFWAPGD7D5ZHQ7X": {
+          "agent": "agt_01M6SBQ500FXDH88510WC1V63G",
+          "error": null,
+          "request": "tool",
+          "state": "CarriedOut"
+        },
+        "act_01M6SBQ500YD57NBPGMV0GRE5X": {
+          "agent": "agt_01M6SBQ500FXDH88510WC1V63G",
+          "error": null,
+          "request": "tool",
+          "state": "CarriedOut"
+        },
+        "act_01M6SBQ500ZCSCCJHGZV9C8EB5": {
+          "agent": "agt_01M6SBQ500FXDH88510WC1V63G",
+          "error": null,
+          "request": "tool",
+          "state": "CarriedOut"
+        }
+      },
+      "agents": {
+        "agt_01M6SBQ500FXDH88510WC1V63G": {
+          "cost": 1234,
+          "drivers": 14,
+          "memories": [
+            "deploys.md",
+            "host.md",
+            "lunch.md"
+          ],
+          "open_tasks": 0,
+          "parent": null,
+          "position": "ceo",
+          "processes": [],
+          "retired": false,
+          "role": null,
+          "skills": 0,
+          "state": "Idle",
+          "waits": 0
+        },
+        "agt_01M6SBQ500GK2ZRDKM2VYJNNSM": {
+          "cost": 0,
+          "drivers": 1,
+          "memories": [],
+          "open_tasks": 0,
+          "parent": "agt_01M6SBQ500FXDH88510WC1V63G",
+          "position": "lead",
+          "processes": [],
+          "retired": false,
+          "role": "Greetings",
+          "skills": 0,
+          "state": "Idle",
+          "waits": 0
+        },
+        "agt_01M6SBQ500Q9DNENZWSJR0YWA0": {
+          "cost": 0,
+          "drivers": 1,
+          "memories": [],
+          "open_tasks": 0,
+          "parent": "agt_01M6SBQ500GK2ZRDKM2VYJNNSM",
+          "position": "worker",
+          "processes": [],
+          "retired": false,
+          "role": "Greeter",
+          "skills": 0,
+          "state": "Idle",
+          "waits": 0
+        }
+      },
+      "chat": [
+        "message",
+        "report",
+        "report"
+      ],
+      "chief": "agt_01M6SBQ500FXDH88510WC1V63G",
+      "chief_rating": {
+        "effort": null,
+        "message": "msg_01M6SBQ500ACY418KN3X77SSZ3",
+        "rated": "not_connected",
+        "tier": "mid"
+      },
+      "code_dir": "/work/test/compact",
+      "drivers": {
+        "drv_01M6SBQ5001FC8RWKANMD9HB12": {
+          "agent": "agt_01M6SBQ500FXDH88510WC1V63G",
+          "cost": 1000,
+          "ended": true,
+          "harness": "hns_01M6SBQ500KYAN2GXTCE38ZGRM",
+          "model": "fake-small",
+          "purpose": "lab",
+          "state": "Ended",
+          "turns": 1,
+          "why": "wake"
+        },
+        "drv_01M6SBQ5002SMSDFFXB1WVT0E4": {
+          "agent": "agt_01M6SBQ500FXDH88510WC1V63G",
+          "cost": 0,
+          "ended": true,
+          "harness": "hns_01M6SBQ500KYAN2GXTCE38ZGRM",
+          "model": "fake-small",
+          "purpose": "work",
+          "state": "Ended",
+          "turns": 1,
+          "why": "wake"
+        },
+        "drv_01M6SBQ50032JGEC3ZDMA8JGTV": {
+          "agent": "agt_01M6SBQ500FXDH88510WC1V63G",
+          "cost": 1234,
+          "ended": false,
+          "harness": "hns_01M6SBQ500KYAN2GXTCE38ZGRM",
+          "model": "fake-small",
+          "purpose": "work",
+          "state": "Warm",
+          "turns": 6,
+          "why": "new_task"
+        },
+        "drv_01M6SBQ5003WNEE1XKNQ0XMFBZ": {
+          "agent": "agt_01M6SBQ500GK2ZRDKM2VYJNNSM",
+          "cost": 0,
+          "ended": false,
+          "harness": "hns_01M6SBQ500KYAN2GXTCE38ZGRM",
+          "model": "fake-small",
+          "purpose": "work",
+          "state": "Warm",
+          "turns": 2,
+          "why": "new_task"
+        },
+        "drv_01M6SBQ5003Z8VMPAQDTCEMJET": {
+          "agent": "agt_01M6SBQ500FXDH88510WC1V63G",
+          "cost": 1000,
+          "ended": true,
+          "harness": "hns_01M6SBQ500KYAN2GXTCE38ZGRM",
+          "model": "fake-small",
+          "purpose": "lab",
+          "state": "Ended",
+          "turns": 1,
+          "why": "wake"
+        },
+        "drv_01M6SBQ5004EG6RMVMF31E2K6T": {
+          "agent": "agt_01M6SBQ500FXDH88510WC1V63G",
+          "cost": 1000,
+          "ended": true,
+          "harness": "hns_01M6SBQ500KYAN2GXTCE38ZGRM",
+          "model": "fake-small",
+          "purpose": "lab",
+          "state": "Ended",
+          "turns": 1,
+          "why": "wake"
+        },
+        "drv_01M6SBQ5004V2QB1R565609X26": {
+          "agent": "agt_01M6SBQ500FXDH88510WC1V63G",
+          "cost": 1000,
+          "ended": true,
+          "harness": "hns_01M6SBQ500KYAN2GXTCE38ZGRM",
+          "model": "fake-small",
+          "purpose": "lab",
+          "state": "Ended",
+          "turns": 1,
+          "why": "wake"
+        },
+        "drv_01M6SBQ500B73R3Y5Z19W87MHT": {
+          "agent": "agt_01M6SBQ500FXDH88510WC1V63G",
+          "cost": 1000,
+          "ended": true,
+          "harness": "hns_01M6SBQ500KYAN2GXTCE38ZGRM",
+          "model": "fake-small",
+          "purpose": "lab",
+          "state": "Ended",
+          "turns": 1,
+          "why": "wake"
+        },
+        "drv_01M6SBQ500BKMNDE7VXX1Z6Y7F": {
+          "agent": "agt_01M6SBQ500FXDH88510WC1V63G",
+          "cost": 1000,
+          "ended": true,
+          "harness": "hns_01M6SBQ500KYAN2GXTCE38ZGRM",
+          "model": "fake-small",
+          "purpose": "lab",
+          "state": "Ended",
+          "turns": 1,
+          "why": "wake"
+        },
+        "drv_01M6SBQ500C4XZMFN6KZXJ3ZEQ": {
+          "agent": "agt_01M6SBQ500FXDH88510WC1V63G",
+          "cost": 1000,
+          "ended": true,
+          "harness": "hns_01M6SBQ500KYAN2GXTCE38ZGRM",
+          "model": "fake-small",
+          "purpose": "lab",
+          "state": "Ended",
+          "turns": 1,
+          "why": "wake"
+        },
+        "drv_01M6SBQ500CSHA39VQHKTMQ650": {
+          "agent": "agt_01M6SBQ500FXDH88510WC1V63G",
+          "cost": 1000,
+          "ended": true,
+          "harness": "hns_01M6SBQ500KYAN2GXTCE38ZGRM",
+          "model": "fake-small",
+          "purpose": "lab",
+          "state": "Ended",
+          "turns": 1,
+          "why": "wake"
+        },
+        "drv_01M6SBQ500DAB4KMP0SA0A1WV1": {
+          "agent": "agt_01M6SBQ500FXDH88510WC1V63G",
+          "cost": 1000,
+          "ended": true,
+          "harness": "hns_01M6SBQ500KYAN2GXTCE38ZGRM",
+          "model": "fake-small",
+          "purpose": "lab",
+          "state": "Ended",
+          "turns": 1,
+          "why": "wake"
+        },
+        "drv_01M6SBQ500G2JSVQFZXRR0AB0E": {
+          "agent": "agt_01M6SBQ500FXDH88510WC1V63G",
+          "cost": 1000,
+          "ended": true,
+          "harness": "hns_01M6SBQ500KYAN2GXTCE38ZGRM",
+          "model": "fake-small",
+          "purpose": "lab",
+          "state": "Ended",
+          "turns": 1,
+          "why": "wake"
+        },
+        "drv_01M6SBQ500S3NJQPN8TB5SPF8N": {
+          "agent": "agt_01M6SBQ500FXDH88510WC1V63G",
+          "cost": 1000,
+          "ended": true,
+          "harness": "hns_01M6SBQ500KYAN2GXTCE38ZGRM",
+          "model": "fake-small",
+          "purpose": "lab",
+          "state": "Ended",
+          "turns": 1,
+          "why": "wake"
+        },
+        "drv_01M6SBQ500SZR3FHZMVTF6YJQY": {
+          "agent": "agt_01M6SBQ500Q9DNENZWSJR0YWA0",
+          "cost": 0,
+          "ended": false,
+          "harness": "hns_01M6SBQ500KYAN2GXTCE38ZGRM",
+          "model": "fake-small",
+          "purpose": "work",
+          "state": "Warm",
+          "turns": 1,
+          "why": "new_task"
+        },
+        "drv_01M6SBQ500Y113E1K9VVVX2G99": {
+          "agent": "agt_01M6SBQ500FXDH88510WC1V63G",
+          "cost": 1000,
+          "ended": true,
+          "harness": "hns_01M6SBQ500KYAN2GXTCE38ZGRM",
+          "model": "fake-small",
+          "purpose": "lab",
+          "state": "Ended",
+          "turns": 1,
+          "why": "wake"
+        }
+      },
+      "events": 301,
+      "files": {},
+      "homebox": false,
+      "intent": "Try the lab.",
+      "jobs": {
+        "job_01M6SBQ5000KHWF0JJX7VAGCWF": {
+          "does": "routine",
+          "fired": 0,
+          "state": "Cancelled"
+        },
+        "job_01M6SBQ5000KWPP9PYDJEXY0DA": {
+          "does": "routine",
+          "fired": 0,
+          "state": "Scheduled"
+        },
+        "job_01M6SBQ500383E21T5RWNDKXHK": {
+          "does": "routine",
+          "fired": 0,
+          "state": "Cancelled"
+        },
+        "job_01M6SBQ50062EKFVY1B11SY1M7": {
+          "does": "routine",
+          "fired": 0,
+          "state": "Cancelled"
+        },
+        "job_01M6SBQ5007ATFQPWYCP2EW937": {
+          "does": "routine",
+          "fired": 0,
+          "state": "Cancelled"
+        },
+        "job_01M6SBQ5007EBJDFCR86AXKXVY": {
+          "does": "routine",
+          "fired": 0,
+          "state": "Scheduled"
+        },
+        "job_01M6SBQ5007G8GFBX27ESKM51F": {
+          "does": "routine",
+          "fired": 0,
+          "state": "Cancelled"
+        },
+        "job_01M6SBQ5008G3X1TCNDZ5ZZMVC": {
+          "does": "routine",
+          "fired": 0,
+          "state": "Cancelled"
+        },
+        "job_01M6SBQ500A2SWE5P06WV31VDA": {
+          "does": "routine",
+          "fired": 0,
+          "state": "Scheduled"
+        },
+        "job_01M6SBQ500C1P0QXC5A4EMP2MC": {
+          "does": "routine",
+          "fired": 0,
+          "state": "Cancelled"
+        },
+        "job_01M6SBQ500JRFGG0GB9BD417WY": {
+          "does": "routine",
+          "fired": 0,
+          "state": "Cancelled"
+        },
+        "job_01M6SBQ500QWJ4TC53AYARKK4A": {
+          "does": "routine",
+          "fired": 0,
+          "state": "Cancelled"
+        }
+      },
+      "messages": {
+        "msg_01M6SBQ500ACY418KN3X77SSZ3": {
+          "attachments": 0,
+          "awaited": false,
+          "body": "BRIEF",
+          "in_reply_to": null,
+          "reply": null,
+          "route": "builder_to_ceo"
+        }
+      },
+      "name": "Lab",
+      "preview": null,
+      "rating_due": false,
+      "reflections": [
+        {
+          "proposals": 0,
+          "signals": 2,
+          "trigger": "accepted"
+        },
+        {
+          "proposals": 4,
+          "signals": 0,
+          "trigger": "builder"
+        }
+      ],
+      "repository": null,
+      "settings": {
+        "allowed": [
+          {
+            "harness": "hns_01M6SBQ500KYAN2GXTCE38ZGRM",
+            "model": "fake-small"
+          }
+        ],
+        "ask_me_about": "high_risk_only",
+        "budget": 50000000,
+        "lab_share": 10,
+        "reflection": {
+          "after_accepted": true,
+          "at_round_end": true,
+          "every": "off",
+          "when_stalled": true
+        },
+        "trial_before_commit": true
+      },
+      "signals": {
+        "accepted_first_time": 2
+      },
+      "skills": [
+        {
+          "name": "executive-summary",
+          "scope": "shared"
+        }
+      ],
+      "specs": {},
+      "tasks": {
+        "tsk_01M6SBQ500E3T1CNG7HJRZ1BP7": {
+          "ask": "Reflect on the last piece of work\n\nWhy now: the builder asked for it with Reflect now.\n\nSIGNALS SINCE THE LAST REFLECTION: none. Nothing was sent back, failed, denied, corrected or scored since then.\nRead the log of the work, events 144 to 158, with `read_log`, and what your agents remember, with `read_memories`. The log is the ground truth. Then:\n- Check each note against the log. Correct a note the log shows to be wrong with `propose_change` (a correction), citing the events that show it. Corrections are never put on trial.\n- Compact a memory that has grown, keeping what is used: `propose_change` (a trial of compact_memory), with probe questions whose answers are in the notes now.\n- Improve a skill that would have helped, or write a new one: `propose_change` (a trial of edit_skill or new_skill), with past tasks that ended accepted and checks to run on them.\n- Propose a change to the team only with the telemetry that shows the need: `propose_change` (team). The builder decides it.\nEach proposal names in `signals` the events of the signals above that prompted it, so the builder can see why. The project's \"trial before commit\" setting is on: each skill change or compaction you propose is tried in the lab, on past tasks or probe questions, with and without it, and committed only if it helps. Quote decisions and terms word for word rather than summarise them.\nThis reflection runs beside your other work and never comes before the builder: a message or a task from the builder is answered first. You change notes and skills and propose team changes; the project's work stays with your leads. Report this task when you are done, saying what you changed and which signals prompted it.\n\nTasks that ended accepted, newest first, which a trial can replay:\nAccepted: tsk_01M6SBQ500XJDJPAYK8YSFGD89 (Write the greeting)\nAccepted: tsk_01M6SBQ500F99E98C1WKT9D3ZZ (Greet the builder)\nAccepted: tsk_01M6SBQ500Z9JQAZSF98VRMFX0 (BRIEF)\n",
+          "assignee": "agt_01M6SBQ500FXDH88510WC1V63G",
+          "delegator": "builder",
+          "merged": false,
+          "outcome": "completed",
+          "parent": null,
+          "progress": false,
+          "raised_by": "builder",
+          "serves": null,
+          "state": "Done",
+          "summary": "Reflected.",
+          "thread": 1,
+          "title": "Reflect on the last piece of work"
+        },
+        "tsk_01M6SBQ500F99E98C1WKT9D3ZZ": {
+          "ask": "A greeting in greeting.txt.",
+          "assignee": "agt_01M6SBQ500GK2ZRDKM2VYJNNSM",
+          "delegator": {
+            "agent": "agt_01M6SBQ500FXDH88510WC1V63G"
+          },
+          "merged": true,
+          "outcome": "completed",
+          "parent": "tsk_01M6SBQ500Z9JQAZSF98VRMFX0",
+          "progress": true,
+          "raised_by": {
+            "agent": "agt_01M6SBQ500FXDH88510WC1V63G"
+          },
+          "serves": null,
+          "state": "Done",
+          "summary": "The greeting is in.",
+          "thread": 1,
+          "title": "Greet the builder"
+        },
+        "tsk_01M6SBQ500Q9X45W7CJRJ69NAB": {
+          "ask": "Reflect on “BRIEF”\n\nWhy now: your report on the builder's task was accepted.\n\nSIGNALS SINCE THE LAST REFLECTION: 2 in all, 0 that went badly and 2 that went well, strongest and newest first. x100 records no kind of task, so an agent's role stands for one. Cite a signal by its event number.\n\nBy agent:\n- Greetings (agt_01M6SBQ500GK2ZRDKM2VYJNNSM) (agt_01M6SBQ500GK2ZRDKM2VYJNNSM): 0 went badly, 1 went well\n  - #125 accepted first time (Medium) on tsk_01M6SBQ500F99E98C1WKT9D3ZZ “Greet the builder”: Greet the builder\n- Greeter (agt_01M6SBQ500Q9DNENZWSJR0YWA0) (agt_01M6SBQ500Q9DNENZWSJR0YWA0): 0 went badly, 1 went well\n  - #101 accepted first time (Medium) on tsk_01M6SBQ500XJDJPAYK8YSFGD89 “Write the greeting”: Write the greeting\n\nBy model and effort (events):\n- fake-small at Low effort: #101, #125\n\nBy kind: accepted first time 2\n\nRead the log of the work, events 1 to 141, with `read_log`, and what your agents remember, with `read_memories`. The log is the ground truth. Then:\n- Check each note against the log. Correct a note the log shows to be wrong with `propose_change` (a correction), citing the events that show it. Corrections are never put on trial.\n- Compact a memory that has grown, keeping what is used: `propose_change` (a trial of compact_memory), with probe questions whose answers are in the notes now.\n- Improve a skill that would have helped, or write a new one: `propose_change` (a trial of edit_skill or new_skill), with past tasks that ended accepted and checks to run on them.\n- Propose a change to the team only with the telemetry that shows the need: `propose_change` (team). The builder decides it.\nEach proposal names in `signals` the events of the signals above that prompted it, so the builder can see why. The project's \"trial before commit\" setting is off: each skill change or compaction you propose is committed at once, as a commit the builder can see and revert. Quote decisions and terms word for word rather than summarise them.\nThis reflection runs beside your other work and never comes before the builder: a message or a task from the builder is answered first. You change notes and skills and propose team changes; the project's work stays with your leads. Report this task when you are done, saying what you changed and which signals prompted it.\n\nTasks that ended accepted, newest first, which a trial can replay:\nAccepted: tsk_01M6SBQ500XJDJPAYK8YSFGD89 (Write the greeting)\nAccepted: tsk_01M6SBQ500F99E98C1WKT9D3ZZ (Greet the builder)\nAccepted: tsk_01M6SBQ500Z9JQAZSF98VRMFX0 (BRIEF)\n",
+          "assignee": "agt_01M6SBQ500FXDH88510WC1V63G",
+          "delegator": "builder",
+          "merged": false,
+          "outcome": "failed",
+          "parent": null,
+          "progress": false,
+          "raised_by": "builder",
+          "serves": null,
+          "state": "Done",
+          "summary": "1 turns in a row ended with the task neither reported nor waited on.",
+          "thread": 1,
+          "title": "Reflect on “BRIEF”"
+        },
+        "tsk_01M6SBQ500XJDJPAYK8YSFGD89": {
+          "ask": "greeting.txt, saying hello.",
+          "assignee": "agt_01M6SBQ500Q9DNENZWSJR0YWA0",
+          "delegator": {
+            "agent": "agt_01M6SBQ500GK2ZRDKM2VYJNNSM"
+          },
+          "merged": true,
+          "outcome": "completed",
+          "parent": "tsk_01M6SBQ500F99E98C1WKT9D3ZZ",
+          "progress": false,
+          "raised_by": {
+            "agent": "agt_01M6SBQ500GK2ZRDKM2VYJNNSM"
+          },
+          "serves": null,
+          "state": "Done",
+          "summary": "Greeting written.",
+          "thread": 1,
+          "title": "Write the greeting"
+        },
+        "tsk_01M6SBQ500Z9JQAZSF98VRMFX0": {
+          "ask": "Write the greeting.",
+          "assignee": "agt_01M6SBQ500FXDH88510WC1V63G",
+          "delegator": "builder",
+          "merged": true,
+          "outcome": "completed",
+          "parent": null,
+          "progress": true,
+          "raised_by": "builder",
+          "serves": "BRD",
+          "state": "Done",
+          "summary": "Wrote the greeting.",
+          "thread": 1,
+          "title": "BRIEF"
+        }
+      },
+      "terminals": {},
+      "transcripts": {
+        "agt_01M6SBQ500FXDH88510WC1V63G": {
+          "driver_changed": 2,
+          "start_pack": 14,
+          "text": 3,
+          "tool_call": 40,
+          "tool_result": 40,
+          "turn_ended": 19,
+          "turn_started": 19,
+          "usage": 1
+        },
+        "agt_01M6SBQ500GK2ZRDKM2VYJNNSM": {
+          "driver_changed": 1,
+          "start_pack": 1,
+          "tool_call": 4,
+          "tool_result": 4,
+          "turn_ended": 2,
+          "turn_started": 2
+        },
+        "agt_01M6SBQ500Q9DNENZWSJR0YWA0": {
+          "driver_changed": 1,
+          "start_pack": 1,
+          "tool_call": 2,
+          "tool_result": 2,
+          "turn_ended": 1,
+          "turn_started": 1
+        }
+      },
+      "trials": {
+        "trl_01M6SBQ5006REWFWT2BS37GKXG": {
+          "change": "compact_memory",
+          "committed": false,
+          "runs": 0,
+          "state": "Discarded"
+        },
+        "trl_01M6SBQ500WVJHKBM7EFTE6W4G": {
+          "change": "compact_memory",
+          "committed": false,
+          "runs": 6,
+          "state": "Discarded"
+        },
+        "trl_01M6SBQ500Y26NMQXFS4SE5XGZ": {
+          "change": "compact_memory",
+          "committed": false,
+          "runs": 0,
+          "state": "Discarded"
+        },
+        "trl_01M6SBQ500ZGCPKCYXYDB9HJ4V": {
+          "change": "compact_memory",
+          "committed": true,
+          "runs": 6,
+          "state": "Committed"
+        }
+      }
+    }
+  }
+}

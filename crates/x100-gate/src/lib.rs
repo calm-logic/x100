@@ -10,6 +10,8 @@
 //! - [`assess`] and [`judge`]: rules, then the classifier, then the level.
 //! - [`decision`]: one trait and an adapter per decision model, which build the request and read
 //!   the answer.
+//! - [`rate`]: the question that rates the builder's first message, which picks the chief's tier
+//!   and effort.
 //! - [`Shown`]: what a held action shows the builder.
 //! - [`resume`]: what happens on Approve and on Deny, for each kind of request.
 //! - [`AllowedOnce`]: the record an Approve of a command or egress request leaves.
@@ -20,12 +22,13 @@ pub mod decision;
 mod egress;
 mod gate;
 mod once;
+pub mod rate;
 mod resume;
 pub mod rule;
 mod shown;
 mod tools;
 
-pub use classify::{Asked, Classifier, Labels, Pending, Question};
+pub use classify::{Asked, Classifier, Labels, Pending, Question, labels};
 pub use command::watched_programs;
 pub use egress::{Settled, settled};
 pub use gate::{Ruling, Verdict, assess, holds, judge};

@@ -181,9 +181,9 @@ methods! {
     /// Removes a credential and its value. Removing the decision model's key disconnects it.
     RemoveCredential, "credentials.remove", RemoveCredential => Done, [NotFound];
 
-    /// Connects a decision model to classify the actions no rule covers. The key goes to the
-    /// vault, scoped to the provider's host alone and to no project, so no agent can use it, and
-    /// is never returned by any method. A decision model already connected is replaced and its
+    /// Connects a decision model to classify the actions no rule covers and to rate each new
+    /// project's first message. The key goes to the vault, scoped to the provider's host alone and
+    /// to no project, so no agent can use it, and is never returned by any method. A decision model already connected is replaced and its
     /// key removed. A key too short to tell apart in output is `rejected`.
     ConnectDecisionModel, "decision_model.connect", ConnectDecisionModel => DecisionModelConnected, [Rejected];
 

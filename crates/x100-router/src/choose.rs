@@ -85,7 +85,7 @@ pub fn choose(world: &World, need: &Need) -> Result<Decision, Vec<Incompatible>>
     }
     .ok_or_else(|| vec![Incompatible::NothingAllowed])?;
     let stops_at = rank(world.project, need).stops_at(world.daemon.settings());
-    let ask = Ask::new(
+    let mut ask = Ask::new(
         *world,
         project,
         range,
@@ -93,6 +93,7 @@ pub fn choose(world: &World, need: &Need) -> Result<Decision, Vec<Incompatible>>
         payer,
         stops_at,
     );
+    ask.floor = crate::tier::floor(world, need.agent, need.purpose);
     let mut ending = None;
     if let Some(warm) = &need.warm {
         match keep(&ask, need.agent, warm) {

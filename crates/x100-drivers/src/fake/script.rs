@@ -72,7 +72,7 @@ use std::time::Duration;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use x100_core::effort::Effort;
-use x100_core::harness::{HarnessKind, ModelName, ModelOffer, Support};
+use x100_core::harness::{HarnessKind, ModelName, ModelOffer, Support, Tier};
 use x100_core::money::{Money, Price, Rates};
 use x100_core::tool::ToolCall;
 
@@ -126,11 +126,19 @@ impl Default for Supports {
 #[serde(deny_unknown_fields)]
 pub struct ModelSpec {
     pub model: String,
+    /// The model's tier. A script that does not say is scripting the mid tier, which the chief
+    /// runs on whatever its rating.
+    #[serde(default = "default_tier")]
+    pub tier: Tier,
     pub context_window: u64,
     #[serde(default = "default_cache_lifetime")]
     pub cache_lifetime_secs: u64,
     pub efforts: Vec<Effort>,
     pub price: PriceSpec,
+}
+
+fn default_tier() -> Tier {
+    Tier::Mid
 }
 
 fn default_cache_lifetime() -> u64 {
@@ -423,6 +431,7 @@ impl Script {
             .iter()
             .map(|m| ModelOffer {
                 model: ModelName(m.model.clone()),
+                tier: m.tier,
                 context_window: m.context_window,
                 cache_lifetime: Duration::from_secs(m.cache_lifetime_secs),
                 levels: m.efforts.iter().map(|e| (*e, m.price.price())).collect(),

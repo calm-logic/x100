@@ -54,6 +54,8 @@ M3's real runs settle the unknowns; delete each from this file once it is settle
 - **Prices per million tokens** (docs). Fable 5.2: 8 in, 40 out. Opus 5.5: 4 and 20. Sonnet 5.5: 2 and 10.
   Haiku 5.5: 0.10 and 0.50, five times that above 100K tokens of prompt. Cache writes cost 1.25 times input
   for five minutes, twice input for an hour. Build the table from `list_models` and the live pricing page.
+- **Tiers** (R5, x100's own reading). Fable and Opus are the top tier, Sonnet the mid tier, Haiku below it. The
+  chief's model is chosen by tier, so the catalogue states each one's.
 
 ### Codex
 
@@ -86,6 +88,8 @@ M3's real runs settle the unknowns; delete each from this file once it is settle
   `sandbox_mode="danger-full-access"`, `approval_policy="never"`, `check_for_update_on_startup=false`.
 - **Prices per million tokens** (docs). astra: 10 in, 50 out. 6.1-sol: 2 and 10. 6.1-terra: 1 and 5. luna:
   0.10 and 0.50. About double above 272K tokens of input.
+- **Tiers** (R5, x100's own reading, from the prices against Claude's). astra is the top tier, 6.1-sol the mid
+  tier at Sonnet's price, 6.1-terra and luna below it. No benchmark was run to place them.
 
 ### Settled by M3 against a local fake provider
 

@@ -10,17 +10,19 @@ for the session that orchestrates it. The full running log, run by run, is in `g
 - **Proven on real models:** the end-to-end run passed on 2026-11-13, on Codex. A builder's brief became a todo
   app on the project's main branch, and a follow-up edit was deployed through Homebox. The chief worked alone, so no
   team has run on a real model. See [The owner's goal](#the-owners-goal-of-2026-11-12-met).
-- **Latest whole-workspace runs recorded:** after R2, the orchestrator's run on 2026-11-18 with browser and sandbox
-  tests forced on: 927 passed, 0 failed, 15 ignored (the real-provider and real-login tests), clippy and fmt clean.
+- **Latest whole-workspace runs recorded:** after R5, the orchestrator's run on 2026-11-18 with browser and sandbox
+  tests forced on: 947 passed, 0 failed, 15 ignored (the real-provider and real-login tests), clippy and fmt clean.
   Earlier runs are in each milestone's entry below.
 - **In progress:** the roadmap to the mission in `docs/V1_PLAN.md`, by the owner's decision of 2026-11-17, run as
-  a loop of Opus builders and Sonnet verifiers. R0, R9, R1, R6a and R2 are landed. R8 (what needs the builder,
-  stop and pause) failed its first verification, and its second round is built and not yet verified. R3 to R5,
-  R6b, R7 and R10 to R14 are not started.
-- **Next:** R8's second verification, R5, then R3 and R4, the rest of the path to the climb running end to end.
+  a loop of Opus builders and Sonnet verifiers. R0, R9, R1, R6a, R2 and R5 are landed. R8 (what needs the
+  builder, stop and pause) failed its first verification; its second round is built, brought onto `main` with
+  R2, and with its second verifier. R3, R4, R6b, R7 and R10 to R14 are not started.
+- **Next:** R8's second verification, then R3 and R6b side by side, then R4 and R7, the rest of the path to the
+  climb running end to end and to x100 building x100.
 - **Waiting on the owner:** two decisions on the Preview tab's page inside the panel, whether to keep the
-  rule for a builder's message the chief leaves unanswered, and six defaults of how reflection starts and
-  what it may spend (see [Open questions](#open-questions)). Nothing blocks.
+  rule for a builder's message the chief leaves unanswered, six defaults of how reflection starts and what it
+  may spend, and which models a new project allows its chief, since by default the rating can only choose
+  among the cheapest (see [Open questions](#open-questions)). Nothing blocks.
 
 ## How a milestone is accepted
 
@@ -1062,6 +1064,89 @@ In the order they were accepted.
     orchestrator moved one doc comment in `x100-core/src/tool.rs` above the attributes it had been written under, and
     in PRODUCT moved the schedule's intervals from the owner's label to the proposed one, since the plan's words name
     a schedule and not its intervals. Not verified on macOS.
+- **R5. A classifier picks the chief's model and effort, 2026-11-18.** Built by a subagent on branch
+  `r5-chief-classifier` on `main` at `d9c0b12`. Its verification passed, and the orchestrator's run is at the
+  end of this entry. The design is in `docs/ARCHITECTURE.md` "The
+  chief's model and effort" and `docs/PRODUCT.md` "Drivers and handoff". What now works, by the builder's run:
+  - The decision model's adapters take any choice questions and return the option picked for each; the classifier's
+    two questions moved to `x100-gate/src/classify.rs` unchanged, and the rating's one is in `x100-gate/src/rate.rs`.
+    The classifier and the rating share one calling path, `x100-orch/src/oneoff.rs`. Before the chief's turn on
+    the builder's first message the daemon asks once, waits at most five seconds, and appends `ChiefRated` with
+    the call, its charge to the project, the key's use for the chief with no driver, and the chief's range set to
+    the rated effort unless its range was set first. The router keeps the chief's new drivers at or above the
+    rated tier (`x100-router/src/tier.rs`), falling back to the highest tier allowed.
+  - Scripted ratings through the daemon (`x100d/tests/rating.rs`), on two fake harnesses whose models have other
+    names: easy gives the mid model at Low, medium at Medium, hard the top model at High, very hard at Max, on
+    either harness, and a hard rating through each of the three providers. The call, its charge of 200 millionths
+    to the project, the project's spend and the key's use are checked, the Log line for the chief's first driver
+    is checked word for word, and after a restart the chief keeps its tier and effort with nothing asked again. No
+    decision model, a 500 and a stand-in that answers after eight seconds each give the mid tier at Low (the new
+    chief's range, Low to Medium) and the chief starts, the slow one inside eight seconds. A range the builder
+    set before the first message stays.
+  - The real Claude Code and Codex catalogues through the router (`x100-router/tests/tiers.rs`): each rating
+    gives claude-sonnet-5-5 or gpt-6.1-sol at Low and Medium, claude-opus-5-5 or gpt-6-astra at High and Max;
+    allowing nothing on the rated tier falls back, never stops the chief, and the Log says so
+    (`x100-client/src/wording/tests.rs`); leads are not chosen by tier; a log from before ratings chooses as before.
+  - Saved logs: every earlier fixture replays, and a new test (`logs_from_builds_before_ratings_rate_nothing`)
+    shows none has a rating due for a chief that has driven, and their harnesses read as mid tier.
+  - Mutations, each restored: the hard rating mapped to the mid tier failed the router's table test; the tier
+    filter removed failed four router tests; gpt-6-astra stated as mid failed the Codex row; the fake harness
+    ignoring a script's tier failed all four daemon tests; the Log line without the rating's part failed two;
+    no rating before the chief's turn failed all four; the rating overriding a range the builder set failed its
+    test.
+  - The real window, on a private Xvfb, with a stand-in for Gemini on loopback rating the first message hard: the
+    Log shows "Rated the builder's first message hard, 86% sure: the chief gets the top tier at high effort",
+    "Set Chief's effort to High to High" and "Chose the top tier for a first message rated hard: fake-openai ·
+    fake-astra at high effort for Chief to...", cut at the window's edge.
+  - Saved logs from this build at `43146c0`, with the new `rating` scenario.
+  - The builder's whole-workspace run at `5b82c92`, browser and sandbox tests forced on, another agent building
+    beside it: build exit 0; 946 passed, 1 failed, 15 ignored; clippy and fmt clean. The failure was
+    `x100d/tests/sandbox.rs` `every_driver_runs_contained_in_its_agents_sandbox` waiting 30 seconds for the
+    builder's task (line 355), at a load average near 19; the file passed twice alone straight after. Under the
+    same load `x100d/tests/lab.rs` `a_compaction_is_committed_only_when_it_is_smaller_fits_the_index_and_answers_every_probe`
+    timed out once inside `save-stored-log.sh` and passed three times alone. Neither test is about the rating, and
+    the rating adds one event to every new project's first turn and no call without a decision model.
+  - Not verified on macOS, nor against any real decision model.
+  - **Verification, by a fresh verifier's run on `f29b2d1`: passed.** Its four checks: build exit 0; 947 passed, 0
+    failed, 15 ignored, at load averages of 11 to 15 with another verifier's build beside it; clippy and fmt clean. It
+    broke each cell of the table in turn (each rating's tier and each one's effort, and "not rated" set to the top and
+    to the small tier) and a router test failed for each; stating gpt-6.1-sol as small failed two; removing the
+    default of a stored model's tier failed four replay tests, and making that default small failed the new one.
+    Removing the rule that only the chief is chosen by tier failed its test. Removing the rule that a lab driver is
+    not (`purpose != Work` in `x100-router/src/tier.rs`) failed nothing: that guard has no test.
+    - With the real Claude Code and Codex catalogues and a new project's default allowed models (claude-haiku-5-5 and
+      gpt-6-luna), by a temporary router test: every rating falls back to the small tier, on either harness or both,
+      and the chief always gets a driver. Easy runs it at Low, medium at Medium, hard at High and very hard at Max, on
+      the cheapest model, for the whole project. Every real catalogue model offers all four levels, so no real
+      combination of one allowed model and a rating leaves the chief waiting. Its judgement: the plan's "the mid tier
+      at least" does not hold for a default new project as built, and the owner should settle the default before
+      relying on the milestone.
+    - The bound, through a daemon and a stand-in of its own on loopback: an answer after 4 seconds was used and
+      charged; after 6 seconds, or never, the chief was "not rated" at 5.0 seconds with nothing spent; a closed
+      connection, a 500, a refusal and an option outside the scale each gave "not rated", the mid tier, the range
+      untouched and a first turn, each asked once. A refusal is charged, since its input was counted. An answer with
+      an extra key beside the one asked is read as the one asked. A first message of 11,000 Thai and emoji characters
+      was cut to 4,000 on a character boundary. A first message of only whitespace, or of only an attachment, still
+      spends a rating call. A second message was never rated, and one sent during the wait queued behind the rating.
+    - A daemon killed during the wait had appended nothing, asked again after the restart, and recorded and charged
+      the rating once; the provider saw two requests. Killed after the rating's append and before the first driver, it
+      asked nothing again and the chief started on the rated tier and effort.
+    - The real window on its own Xvfb display, by the builder's script: the three Log lines, the last cut only after
+      "for Chief to". The effort's line is credited to x100 and does not say the rating caused it; it sits under the
+      rating's line. `capture-e2e.sh --dry-run` exited 0.
+    - What it did not run: a project budget of zero or already reached (by its reading, a stopped budget skips the
+      call and the chief gets the mid tier); the rated tier's only model cooling off or in a full usage window (by the
+      docs and the code, the chief waits and does not drop a tier); a handoff or a takeover of the chief; two first
+      messages at once; a daemon started on a restored fixture; any mutation of the Log's wording; macOS and any real
+      decision model.
+  - **The orchestrator's run on `main` with R5 staged, 2026-11-18,** browser and sandbox tests forced on, no `CHROME`,
+    R8's verifier working in its own worktree beside it: one whole-workspace run. fmt, build and clippy exit 0; 947
+    passed, 0 failed, 15 ignored, nothing rerun, at load averages of 6 to 17. The orchestrator read the staged diff
+    for weakened tests: no assertion was removed, the two daemon tests that counted requests to the decision model now
+    count the rating's apart from the classifier's, and no saved log changed (`fixture.rs`, the replay test's own
+    reader, gained the tier and the rating). At landing it added the builder's unlisted choices to Open questions and
+    the verifier's notes to Known limits, and corrected ARCHITECTURE's sentence on logs from before R5. Not verified
+    on macOS.
 
 The marketing site at `https://x100.dev` is deployed by hand through Homebox, not through x100.
 
@@ -1131,6 +1216,26 @@ The marketing site at `https://x100.dev` is deployed by hand through Homebox, no
     stall reflection waits for two more rounds with no improvement, and a rise starts the count again. On ten
     flat rounds with every trigger on that is 5 reflections where R2's first build made 9. The coordinator's
     default of 2026-11-18.
+- **Pending, the owner's: which models a new project allows its chief.** R5 chooses the chief's model by tier from
+  what the builder allows, but a new project still allows only each terminal harness's cheapest model,
+  claude-haiku-5-5 and gpt-6-luna, both below the mid tier (`x100d/src/defaults.rs`, outside R5's crates). So out
+  of the box every rating falls back to the small tier, and the Log line for the chief's first driver says the
+  builder allows nothing on the rated tier. Allowing each terminal harness's mid and top models by default would
+  let the rating choose; on a subscription login they cost nothing extra, though budgets count them at list
+  price. R5 also places gpt-6.1-terra below the mid tier by its price, half Sonnet's. The verifier confirmed
+  the fall-back with the real catalogues: a default project's chief runs on the cheapest model at the rated
+  effort, so a hard first message means Max on Haiku for the whole project. The coordinator's recommendation of
+  2026-11-18: allow each terminal harness's mid and top models by default, since the plan's words are "the mid
+  tier at least"; it left the default alone because it changes what a new project may spend.
+- **Pending, the owner's: how the chief's rating works.** The plan fixes the rule (the mid tier at least, the
+  top tier only for hard and very hard work, the mid tier at a default effort with no decision model). These
+  are R5's builder's choices of 2026-11-18, each **proposed**: the scale has a fourth level, medium, which gives
+  the mid tier at Medium; the rating sets the chief's range to one level, and it lasts for the whole project
+  unless the builder changes it; the daemon waits at most five seconds for the rating and asks once; there is
+  no switch in Settings, since disconnecting the decision model turns the rating off and one call costs a
+  fraction of a cent; Codex's models are placed by price (astra top, 6.1-sol mid, 6.1-terra and luna small);
+  when the rated tier's only allowed model is cooling off or its usage window is full, the chief waits and does
+  not drop a tier.
 - **Pending, the owner's: the benchmark.** `docs/BENCHMARK.md` is the orchestrator's recommendation of
   2026-11-17 for showing whether x100 meets its mission: a hill-climbing track after Evolving Agent Teams, with
   x100 against itself with evolution off as the first comparison, and two smaller tracks for running the fleet
@@ -1207,6 +1312,20 @@ The marketing site at `https://x100.dev` is deployed by hand through Homebox, no
   but the project's and the round's budgets bounds what reflection spends: one runs at a time, none starts
   without a new signal, and a flat score alone is new every second round. Old projects have every trigger off,
   as their logs meant. The open choices are under [Open questions](#open-questions).
+- **The chief's rating (R5):** only the builder's first message is rated, so a project that opens with "hi" and
+  then asks for something hard keeps the rating of "hi" until the builder changes the chief's range or the
+  allowed models. A rated effort that no allowed model of the tier offers (a fake script that lists no `max`,
+  say) leaves the chief waiting with no effort in its range; Claude Code's and Codex's catalogues offer every
+  level. A warm driver is not ended for its tier, so a chief that had a driver before the builder's first message
+  (one woken by an objective set first) keeps it while its effort still fits. The confidence of a rating is
+  recorded and not acted on. The rating's question and its four descriptions are x100's own wording, never put
+  to a real decision model. Codex's tiers are read from its prices, not measured. A first message with nothing
+  to rate (only whitespace, or only an attachment) still spends the call. A log from before R5 that stops
+  between the builder's first message and the chief's first driver is rated when that chief first starts. The
+  chief's own `set_effort` can name the chief, as before R5, so it can move its rated range. The Log's line
+  for the range does not say the rating set it. Nothing tests that a lab driver, started for an arm of a
+  trial and not for work, is left out of the tier rule. R5 committed no capture script: the one its builder and
+  verifier ran is not in the repository.
 - **Files over 600 lines:** `desk.rs`, `pack/mod.rs`, `team/mod.rs`, `settings/mod.rs`, `driver/mod.rs` (613) and
   two integration test files.
 

@@ -341,7 +341,7 @@ pub fn fernleaf() -> Fernleaf {
         let used = CredentialUse {
             credential: CredentialRef::from_u128(21),
             agent: tech,
-            driver: dt,
+            driver: Some(dt),
             via: Via::Wrapper {
                 command: "wrangler".into(),
             },

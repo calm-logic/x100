@@ -31,7 +31,7 @@ use crate::words;
 use actions::{action_event, routine_egress};
 pub use drivers::incompatible;
 pub(crate) use drivers::unfit;
-use drivers::{driver_event, handoff, one_off};
+use drivers::{driver_event, handoff, one_off, rated_choice, rating};
 
 /// One line of the Log: who did it, and what, as a sentence without a full stop.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -181,7 +181,10 @@ fn text(event: &ProjectEvent, n: &Names) -> String {
                 StartReason::Handoff(h) => format!(", {}", handoff(n, h)),
             };
             match d.purpose {
-                Purpose::Work => format!("Chose {what}{why}"),
+                Purpose::Work => match rated_choice(n, d) {
+                    Some(tier) => format!("Chose {tier}: {what}{why}"),
+                    None => format!("Chose {what}{why}"),
+                },
                 Purpose::Lab { .. } => format!("Started a lab run on {what}"),
             }
         }
@@ -224,6 +227,7 @@ fn text(event: &ProjectEvent, n: &Names) -> String {
             n.party(*from)
         ),
         P::OneOffCalled(c) => one_off(n, c),
+        P::ChiefRated(r) => rating(r),
         P::Charged(c) => format!(
             "Charged {} to {} for {}",
             words::money(c.cost),

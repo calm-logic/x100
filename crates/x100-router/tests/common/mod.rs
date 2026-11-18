@@ -13,7 +13,7 @@ use x100_core::fold::{DaemonState, ProjectState};
 use x100_core::harness::Login;
 use x100_core::harness::{
     CoolOff, Harness, HarnessKind, HarnessModel, Machine, ModelName, ModelOffer, ProviderFailure,
-    Support,
+    Support, Tier,
 };
 use x100_core::id::{AgentId, DriverId, HarnessId, JobId, MachineId, OneOffCallId, TaskId};
 use x100_core::inbox::InboxItem;
@@ -62,9 +62,10 @@ fn price(input: u64, output: u64) -> Price {
     }
 }
 
-fn offer(model: &str, levels: &[Effort], input: u64, output: u64) -> ModelOffer {
+fn offer(model: &str, tier: Tier, levels: &[Effort], input: u64, output: u64) -> ModelOffer {
     ModelOffer {
         model: ModelName(model.into()),
+        tier,
         context_window: 200_000,
         cache_lifetime: Duration::from_secs(300),
         levels: levels.iter().map(|e| (*e, price(input, output))).collect(),
@@ -89,8 +90,8 @@ pub fn harnesses(compaction: bool) -> Vec<Harness> {
             },
             support,
             models: vec![
-                offer("small", &[Low, Medium], 1, 5),
-                offer("mid", &[Medium, High], 2, 10),
+                offer("small", Tier::Small, &[Low, Medium], 1, 5),
+                offer("mid", Tier::Mid, &[Medium, High], 2, 10),
             ],
             login: None,
         },
@@ -100,7 +101,7 @@ pub fn harnesses(compaction: bool) -> Vec<Harness> {
                 name: "dear".into(),
             },
             support,
-            models: vec![offer("large", &Effort::ALL, 5, 25)],
+            models: vec![offer("large", Tier::Top, &Effort::ALL, 5, 25)],
             login: None,
         },
     ]

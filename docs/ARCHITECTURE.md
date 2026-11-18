@@ -28,7 +28,7 @@ Two rules hold throughout:
 | [Agents and drivers](#agents-and-drivers) | The centre of the product: who owns the work and what does it. |
 | [Harnesses](#harnesses) | The agent programs, and the two ways of running each. |
 | [What lives outside a driver](#what-lives-outside-a-driver) | The records and the start pack any driver rebuilds from. |
-| [Finding a driver](#finding-a-driver) | Compatibility, allocation, cool-offs and budgets. |
+| [Finding a driver](#finding-a-driver) | Compatibility, allocation, cool-offs, budgets, and the chief's model and effort. |
 | [Capacity](#capacity-usage-windows-room-and-the-queue) | Usage windows, the machine's room, and the queue when either is short. |
 | [Reuse, compaction and retirement](#reuse-compaction-and-retirement) | Keeping a driver between tasks, and when to end it. |
 | [Handoff](#handoff) | Moving an agent's work to another driver. |
@@ -255,7 +255,7 @@ workers, each with its own sandbox and drivers.
 
 ```rust
 trait Harness {
-    fn models(&self) -> Vec<ModelInfo>;     // each model, the effort levels it can run at, and the price
+    fn models(&self) -> Vec<ModelInfo>;     // each model, its tier, the effort levels it can run at, and the price
     fn supports(&self) -> Support;          // further turns, compaction, context fill, permission hook
     async fn start(&self, spec: DriverSpec) -> Result<DriverHandle>;
 }
@@ -315,10 +315,18 @@ How one login is shared among many drivers is open until M3T tries it on a real 
 and their limits assume one person's use. So the builder sets how many terminal drivers may run at once on each
 login, 4 by default (the owner's choice, 2026-11-12), and the router counts it like a machine's cap.
 
-**proposed** Two parts of the daemon need a model's answer without an agent: the gate's classifier and the lab's
-judge. Neither runs in a harness. Each is a **one-off call** to a decision model (see [Gate](#gate)), made by the
-daemon. It is not a driver and belongs to no agent. It is an event and a charge: the classifier's to the acting
-agent's lead or the project, the judge's to the lab line. The judge asks a score question. M14 builds it.
+**proposed** Three parts of the daemon need a model's answer without an agent: the gate's classifier, the lab's
+judge, and the rating of the builder's first message (see [The chief's model and
+effort](#the-chiefs-model-and-effort)). None runs in a harness. Each is a **one-off call** to a decision model
+(see [Gate](#gate)), made by the daemon. It is not a driver and belongs to no agent. It is an event and a
+charge: the classifier's to the acting agent's lead or the project, the judge's to the lab line, the rating's
+to the project. The judge asks a score question. M14 builds it.
+
+**As built (R5).** The classifier and the rating share one calling path in `x100-orch/src/oneoff.rs`: the
+payer's budget is checked, the request goes through the vault's proxy, and the call, its charge and each use of
+the key are events. The adapters in `x100-gate/src/decision` take any set of choice questions and return the
+option picked for each, which the classifier and the rating each read in their own terms. A key's use for the
+rating names the chief and no driver, since the chief has none yet.
 
 ## What lives outside a driver
 
@@ -415,6 +423,67 @@ total: a `form_team`, `set_budget` or builder's change that would pass it is ref
   pays.
 - When a lead reaches its budget, the daemon puts a notice in the chief's inbox. When the project reaches its
   total, the daemon posts the notice in the chat itself, since a chief turn to say so could not be paid for.
+
+### The chief's model and effort
+
+**decided (owner, 2026-11-17, asked 2026-11-14)** The first message of a project is rated for difficulty, and
+the chief's model is chosen from those the builder allows: the mid tier (Sonnet's class) at least, the top tier
+(Opus's or Fable's class) only for hard and very hard work. The rating also sets the chief's effort. With no
+decision model connected, the chief gets the mid tier at a default effort.
+
+**proposed** How:
+
+- **Tiers.** Each harness's catalogue states a tier for each of its models, small, mid or top, which the adapter
+  fills in. Claude Code: Fable and Opus top, Sonnet mid, Haiku small. Codex, by price against Claude's: astra
+  top, 6.1-sol mid, 6.1-terra and luna small. A fake harness's script states it per model, mid if it does not
+  say. A harness with other model names maps onto the same tiers, and the router keeps no table of names.
+- **The rating.** One choice question to the decision model, "how hard is what the person asks for, for the
+  lead agent to plan and see through", on a closed scale with each option described: easy, medium, hard, very
+  hard. The input is the builder's first message, cut to 4,000 characters. The table, in
+  `x100_core::rating`:
+
+  | Rating | Tier | Effort |
+  |---|---|---|
+  | Easy | Mid | Low |
+  | Medium | Mid | Medium |
+  | Hard | Top | High |
+  | Very hard | Top | Max |
+  | Not rated | Mid | The chief's range as it stands: Low to Medium for a new project |
+
+- **When.** Before the chief's turn on the builder's first message, so its first driver already fits. The fold
+  keeps where the rating stands: awaited, due once the builder writes, rated, or passed when the chief had a
+  driver after the first message with no rating, which is every log written before R5 whose chief had started.
+  A passed project is never rated, and its chief chooses as before. A log that stops between the first message
+  and the chief's first driver is rated when that chief starts. Only the first message is rated; a project
+  that opens with "hi" and then asks for something hard keeps the rating of "hi" (see `docs/STATUS.md`, Known
+  limits).
+- **What it records.** One `ChiefRated` event holds the message, what came of asking (an answer with its
+  confidence, not connected, or no answer and why) and the tier and effort the table gave, in the same append
+  as the call, its charge and the key's use. The tier and effort are stored, so a later table does not change
+  what an earlier rating meant. The rating survives a restart and a takeover, since the router reads it from
+  the fold, and is never asked again.
+- **What it sets.** The chief's effort range becomes the rated effort alone, by an `EffortSet` from the daemon
+  in the same append, so the Team tab shows the range in force. The chief hands work only to leads, which have
+  ranges of their own, so no other agent inherits it. The tier is a floor on the chief's new drivers: the
+  router leaves out every model below it, and "cheapest" picks the lowest tier at or above it. Nothing else's
+  driver is chosen by tier, and a warm driver is not ended for its tier.
+- **What the builder allows.** If no allowed model on a harness the daemon can start is at or above the rated
+  tier, the floor drops to the highest tier the builder does allow, so the chief always starts. The Log line for
+  the chief's first driver says so. A tier the builder allows but that cannot run now (cooling off, a spent
+  window) does not lower the floor: the chief takes a higher tier if one can run, and otherwise waits as any
+  agent waits.
+- **The builder's choice wins.** A range the builder set for the chief before the first message is kept, and
+  the rating's tier still holds; a range set later replaces the rating's. One model allowed is the chief's
+  whatever the rating.
+- **No answer.** No decision model connected, an error, a refusal, or no answer within five seconds gives the
+  mid tier and leaves the chief's range as it is. The rating is asked once, with no second try, so the chief's
+  first turn waits at most five seconds for it. A provider that answers with an error or a refusal and counts
+  the input is charged for it; one that counts nothing is not.
+- **What the builder sees.** The Log has the rating ("Rated the builder's first message hard, 86% sure: the
+  chief gets the top tier at high effort", or why it was not rated) and, on the line that names the chief's
+  first driver, its tier and the rating that chose it, and when the builder allows nothing on the rated tier,
+  that. The app and the terminal interface show the same lines. There is no switch: the rating costs a
+  fraction of a cent per project, and disconnecting the decision model stops it.
 
 ## Capacity: usage windows, room and the queue
 
@@ -1853,7 +1922,10 @@ and everything it needs is written down in these documents, so they stand on the
 None of these blocks work. Each is built as written unless the owner says otherwise.
 
 1. The gate does not ask about every shell command inside a sandbox.
-2. The delegator, not a classifier, states the effort a task needs.
+2. The delegator, not a classifier, states the effort a task needs. The chief's own effort is the exception
+   (owner's request of 2026-11-14, decided 2026-11-17): the chief has no delegator but the builder, so the
+   rating of the builder's first message sets the chief's effort and the tier of its model, unless the builder
+   set the chief's range (see [The chief's model and effort](#the-chiefs-model-and-effort)).
 3. The terminal interface uses ratatui.
 4. An agent has one driver at a time. Work that should run in parallel goes to workers.
 5. A takeover always rebuilds the new driver's context from x100's own records, never from a provider's own

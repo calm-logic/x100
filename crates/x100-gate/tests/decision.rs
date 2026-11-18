@@ -9,7 +9,7 @@ use serde_json::{Value, json};
 use x100_core::action::{ActionKind, AskMeAbout, Risk};
 use x100_core::decision::DecisionProvider;
 use x100_core::money::{Money, Usage};
-use x100_gate::decision::{DecisionModel, Reply, model};
+use x100_gate::decision::{DecisionModel, Unanswered, model};
 use x100_gate::{Labels, Question, Verdict, assess};
 
 const KINDS: [&str; 7] = [
@@ -32,8 +32,22 @@ fn question() -> Question {
     p.question().clone()
 }
 
+/// What an answer to the classifier's two questions says, as labels.
+struct Reply {
+    answer: Result<Labels, Unanswered>,
+    input_tokens: Option<u64>,
+}
+
+fn read_bytes(m: &dyn DecisionModel, status: u16, body: &[u8]) -> Reply {
+    let r = m.read(&question().asking(), status, body);
+    Reply {
+        answer: r.answer.map(|picks| x100_gate::labels(&picks)),
+        input_tokens: r.input_tokens,
+    }
+}
+
 fn read(m: &dyn DecisionModel, status: u16, body: &Value) -> Reply {
-    m.read(status, body.to_string().as_bytes())
+    read_bytes(m, status, body.to_string().as_bytes())
 }
 
 fn labels(kind: ActionKind, risk: Risk, confidence: f64) -> Labels {
@@ -160,7 +174,7 @@ fn input_tokens_are_charged_at_each_providers_price_and_output_is_free() {
 fn gemini_request_and_answers() {
     let m = model(DecisionProvider::Gemini);
     let q = question();
-    let body = m.body(&q);
+    let body = m.body(&q.asking());
     assert_eq!(body["model"], "gemini-decision-1");
     assert_eq!(body["input"], q.input.as_str());
     let qs = body["questions"].as_object().unwrap();
@@ -216,7 +230,7 @@ fn gemini_request_and_answers() {
 fn openai_request_and_answers() {
     let m = model(DecisionProvider::OpenAi);
     let q = question();
-    let body = m.body(&q);
+    let body = m.body(&q.asking());
     assert_eq!(body["model"], "gpt-6-luna");
     assert_eq!(body["input"], q.input.as_str());
     let qs = body["questions"].as_array().unwrap();
@@ -269,7 +283,7 @@ fn openai_request_and_answers() {
         "OpenAI answered 403: Decision API is not enabled for this user"
     );
     // Error bodies are not documented, so whatever came is said.
-    let r = m.read(502, b"<html>Bad gateway</html>");
+    let r = read_bytes(m, 502, b"<html>Bad gateway</html>");
     assert_eq!(why(&r), "OpenAI answered 502: <html>Bad gateway</html>");
     assert!(r.answer.unwrap_err().again);
 
@@ -280,7 +294,7 @@ fn openai_request_and_answers() {
 fn jev_request_and_answers() {
     let m = model(DecisionProvider::Jev);
     let q = question();
-    let body = m.body(&q);
+    let body = m.body(&q.asking());
     assert_eq!(body["model"], "jev-1.14.0");
     assert_eq!(body["state"], q.input.as_str());
     assert!(body.get("input").is_none());
@@ -401,7 +415,7 @@ fn check_garbage(m: &dyn DecisionModel) {
         ),
     ];
     for (what, body) in bodies {
-        let r = m.read(200, &body);
+        let r = read_bytes(m, 200, &body);
         assert!(
             r.answer.is_err(),
             "{:?}: {what} was read as an answer",

@@ -20,6 +20,7 @@ use crate::objective::{Objective, Round, RoundEvent, RoundNo};
 use crate::party::Party;
 use crate::process::{Exposed, Process, ProcessEnd, ProcessName};
 use crate::project::{Identity, SettingChange, Settings};
+use crate::rating::ChiefRating;
 use crate::signal::Reflection;
 use crate::spec::SpecRevision;
 use crate::task::{Opening, Task, TaskEvent};
@@ -101,6 +102,10 @@ pub enum ProjectEvent {
         commit: CommitId,
     },
     OneOffCalled(OneOffCall),
+    /// The builder's first message was rated, or could not be, before the chief's turn on it. The
+    /// call and its charge, if one was made, and the chief's new effort range, unless its range
+    /// was set before, are in the same append.
+    ChiefRated(ChiefRating),
     Charged(Charge),
     BudgetReached(BudgetReached),
 

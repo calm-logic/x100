@@ -368,10 +368,12 @@ async fn each_decision_model_classifies_what_no_rule_covers() {
             assert_eq!(charged.is_some(), matches!(says, Says::Refuse), "{says:?}");
         }
 
-        // Every request carried the key in the provider's header, to the provider's host.
+        // Every request carried the key in the provider's header, to the provider's host: one
+        // rated the first message, and seven classified.
         let sent = &r.standin.received()[from..];
-        assert_eq!(sent.len(), 7);
-        for req in sent {
+        assert_eq!(sent.iter().filter(|q| q.is_rating()).count(), 1);
+        assert_eq!(sent.iter().filter(|q| !q.is_rating()).count(), 7);
+        for req in sent.iter().filter(|q| !q.is_rating()) {
             assert_eq!(req.host, provider.host());
             assert!(req.path.ends_with("decisions") || req.path == "/v1/systemone");
             // The action is the input; the key is in the header alone.
@@ -387,7 +389,8 @@ async fn each_decision_model_classifies_what_no_rule_covers() {
             };
             assert_eq!(header.as_deref(), Some(want.as_str()));
         }
-        // Each use of the key is recorded, for the agent whose action it was.
+        // Each use of the key is recorded, for the agent whose action it was. The rating's is
+        // the chief's too, before it had a driver.
         let uses: Vec<_> = project_events(&r.client, p.id)
             .await
             .into_iter()
@@ -396,7 +399,8 @@ async fn each_decision_model_classifies_what_no_rule_covers() {
                 _ => None,
             })
             .collect();
-        assert_eq!(uses.len(), 7);
+        assert_eq!(uses.len(), 8);
+        assert_eq!(uses.iter().filter(|u| u.driver.is_none()).count(), 1);
         assert!(uses.iter().all(|u| u.credential == credential
             && u.agent == p.ceo
             && u.outcome == UseOutcome::Injected
@@ -430,9 +434,18 @@ async fn each_decision_model_classifies_what_no_rule_covers() {
         risk: "low",
         confidence: 0.95,
     });
-    let asked = r.standin.received().len();
+    // The rating fails, which counts no input and charges nothing, so the budget is whole.
+    r.standin.rate(Says::Fail(500));
+    let classified = |r: &Rig| {
+        r.standin
+            .received()
+            .iter()
+            .filter(|q| !q.is_rating())
+            .count()
+    };
+    let asked = classified(&r);
     let both = act(&r, &p, "TWICE", MAIL_HOST, 2).await;
-    assert_eq!(r.standin.received().len(), asked + 1, "asked once");
+    assert_eq!(classified(&r), asked + 1, "asked once");
     let unasked = both
         .iter()
         .find(|a| a.state == ActionState::Held)

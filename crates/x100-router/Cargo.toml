@@ -13,4 +13,6 @@ x100-core = { path = "../x100-core" }
 
 [dev-dependencies]
 x100-core = { path = "../x100-core", features = ["testing"] }
+# The real catalogues, to show that harnesses with different model names map onto the same tiers.
+x100-drivers = { path = "../x100-drivers" }
 proptest = "1"

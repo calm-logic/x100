@@ -19,7 +19,7 @@ use std::time::Duration;
 
 use async_trait::async_trait;
 use x100_core::effort::Effort;
-use x100_core::harness::{HarnessKind, ModelName, ModelOffer, Support};
+use x100_core::harness::{HarnessKind, ModelName, ModelOffer, Support, Tier};
 use x100_core::money::{LongContext, Money, Price, Rates};
 use x100_core::time::Clock;
 
@@ -97,11 +97,13 @@ fn rates(input: u64, output: u64, cache_read: u64) -> Rates {
     }
 }
 
-/// The listed prices of the current Claude models, 2026-11. Claude Code reports its own cost, so
-/// these serve the router's choice, not the ledger.
+/// The listed prices of the current Claude models, 2026-11, and each one's tier: Fable and Opus at
+/// the top, Sonnet in the middle, Haiku below. Claude Code reports its own cost, so the prices
+/// serve the router's choice, not the ledger.
 pub fn models() -> Vec<ModelOffer> {
-    let offer = |model: &str, price: Price| ModelOffer {
+    let offer = |model: &str, tier: Tier, price: Price| ModelOffer {
         model: ModelName(model.to_owned()),
+        tier,
         context_window: 1_000_000,
         // Claude Code writes the five-minute cache.
         cache_lifetime: Duration::from_secs(5 * 60),
@@ -114,18 +116,22 @@ pub fn models() -> Vec<ModelOffer> {
     vec![
         offer(
             "claude-fable-5-2",
+            Tier::Top,
             flat(rates(8_000_000, 40_000_000, 200_000)),
         ),
         offer(
             "claude-opus-5-5",
+            Tier::Top,
             flat(rates(4_000_000, 20_000_000, 200_000)),
         ),
         offer(
             "claude-sonnet-5-5",
+            Tier::Mid,
             flat(rates(2_000_000, 10_000_000, 100_000)),
         ),
         offer(
             "claude-haiku-5-5",
+            Tier::Small,
             Price {
                 rates: rates(100_000, 500_000, 10_000),
                 long_context: Some(LongContext {

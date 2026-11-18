@@ -8,9 +8,10 @@ use x100_core::decision::DecisionProvider;
 use x100_core::driver::{ContextFill, DriverState};
 use x100_core::effort::Effort;
 use x100_core::fold::DaemonState;
-use x100_core::harness::HarnessKind;
+use x100_core::harness::{HarnessKind, Tier};
 use x100_core::id::{HarnessId, MachineId};
 use x100_core::money::Money;
+use x100_core::rating::Difficulty;
 use x100_core::spec::SpecKind;
 use x100_core::time::Timestamp;
 
@@ -20,6 +21,25 @@ pub fn effort(e: Effort) -> &'static str {
         Effort::Medium => "Medium",
         Effort::High => "High",
         Effort::Max => "Max",
+    }
+}
+
+/// A model's tier, as a noun phrase.
+pub fn tier(t: Tier) -> &'static str {
+    match t {
+        Tier::Small => "the small tier",
+        Tier::Mid => "the mid tier",
+        Tier::Top => "the top tier",
+    }
+}
+
+/// A rating of the builder's first message, as an adjective.
+pub fn difficulty(d: Difficulty) -> &'static str {
+    match d {
+        Difficulty::Easy => "easy",
+        Difficulty::Medium => "medium",
+        Difficulty::Hard => "hard",
+        Difficulty::VeryHard => "very hard",
     }
 }
 

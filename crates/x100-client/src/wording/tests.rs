@@ -231,3 +231,112 @@ fn a_reflection_reads_with_its_trigger_and_what_it_changed() {
         "{ended:?}"
     );
 }
+
+/// The rating's own line, and the line of the chief's first driver after it, which puts the tier
+/// and why first: for a rating, without one, and when the builder allows nothing on the rated
+/// tier. The chief's later drivers say nothing of it.
+#[test]
+fn the_chiefs_first_driver_after_its_rating_says_its_tier_and_why() {
+    use x100_core::effort::{Effort, EffortRange};
+    use x100_core::id::{AgentId, MessageId, OneOffCallId};
+    use x100_core::message::{Message, Route};
+    use x100_core::money::{Money, Percent};
+    use x100_core::project::Settings;
+    use x100_core::rating::{ChiefRating, Difficulty, Rated};
+    use x100_core::testing::{LogBuilder, START, opus, sonnet};
+
+    let daemon = DaemonState::fold(&daemon_log(START)).expect("folds");
+    let files = HashMap::new();
+    let ceo = AgentId::from_u128(1);
+    let lines = |rated: Rated, on: x100_core::harness::HarnessModel| -> Vec<String> {
+        let mut b = LogBuilder::new(START);
+        b.push(
+            Actor::Builder,
+            ProjectEvent::Created {
+                ceo,
+                charter: "c".into(),
+                effort: EffortRange::FULL,
+                settings: Settings {
+                    ask_me_about: x100_core::action::AskMeAbout::HighRiskOnly,
+                    budget: Money::from_dollars(50),
+                    lab_share: Percent::new(10).unwrap(),
+                    trial_before_commit: false,
+                    reflection: Default::default(),
+                    allowed: Default::default(),
+                },
+            },
+        );
+        let message = MessageId::from_u128(1);
+        b.push(
+            Actor::Builder,
+            ProjectEvent::MessageSent(Message {
+                id: message,
+                route: Route::BuilderToCeo,
+                body: "build it".into(),
+                attachments: Vec::new(),
+                in_reply_to: None,
+            }),
+        );
+        b.push(
+            Actor::Daemon,
+            ProjectEvent::ChiefRated(ChiefRating::new(message, rated)),
+        );
+        let first = b.start_driver(ceo, on.clone(), Effort::High, StartReason::Wake);
+        b.push(
+            Actor::Daemon,
+            ProjectEvent::Driver {
+                driver: first,
+                event: x100_core::driver::DriverEvent::Failed(
+                    x100_core::driver::Failure::StreamBroke,
+                ),
+            },
+        );
+        b.start_driver(ceo, on, Effort::High, StartReason::Wake);
+        let state = b.state().clone();
+        let names = Names {
+            project: &state,
+            daemon: &daemon,
+            files: &files,
+        };
+        let log = b.finish();
+        log[2..]
+            .iter()
+            .filter(|e| {
+                matches!(
+                    e.event,
+                    ProjectEvent::ChiefRated(_) | ProjectEvent::DriverStarted(_)
+                )
+            })
+            .map(|e| line(e, &names).text)
+            .collect()
+    };
+    let hard = Rated::Answered {
+        call: OneOffCallId::from_u128(1),
+        difficulty: Difficulty::Hard,
+        confidence: Percent::new(86).unwrap(),
+    };
+    assert_eq!(
+        lines(hard.clone(), opus()),
+        [
+            "Rated the builder's first message hard, 86% sure: the chief gets the top tier at \
+             high effort",
+            "Chose the top tier for a first message rated hard: Claude Code \u{b7} claude-opus \
+             at high effort for Chief to wake it",
+            "Chose Claude Code \u{b7} claude-opus at high effort for Chief to wake it",
+        ]
+    );
+    assert_eq!(
+        lines(hard, sonnet())[1],
+        "Chose the mid tier for a first message rated hard, as the builder allows nothing on \
+         the top tier: Claude Code \u{b7} claude-sonnet at high effort for Chief to wake it"
+    );
+    assert_eq!(
+        lines(Rated::NotConnected, sonnet())[..2],
+        [
+            "Did not rate the builder's first message, as no decision model is connected: the \
+             chief gets the mid tier at the effort of its range",
+            "Chose the mid tier, as the first message was not rated: Claude Code \u{b7} \
+             claude-sonnet at high effort for Chief to wake it",
+        ]
+    );
+}

@@ -3,9 +3,10 @@
 //! for the hosts agents send to.
 //!
 //! The stand-in checks that each request is the one its provider documents (the path, the pinned
-//! model, two choice questions and the input) and answers in that provider's shape with what the
-//! test told it to say. An error it gives quotes the key it was sent, as some providers do, so a
-//! test can see that the daemon redacts it.
+//! model, the input, and the choice questions: the classifier's two or the rating's one) and
+//! answers in that provider's shape with what the test told it to say, for the classifier and for
+//! the rating each. An error it gives quotes the key it was sent, as some providers do, so a test
+//! can see that the daemon redacts it.
 
 #![allow(dead_code)]
 
@@ -14,6 +15,7 @@ pub mod homebox;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use rcgen::{BasicConstraints, CertificateParams, IsCa, Issuer, KeyPair, KeyUsagePurpose};
 use rustls::pki_types::{CertificateDer, PrivateKeyDer, PrivatePkcs8KeyDer};
@@ -40,6 +42,13 @@ pub enum Says {
     Refuse,
     /// Closes the connection without a word.
     HangUp,
+    /// The rating's answer: how hard the builder's first message is.
+    Rating {
+        difficulty: &'static str,
+        confidence: f64,
+    },
+    /// Says nothing for this long, then hangs up.
+    Slow(Duration),
 }
 
 /// One request the stand-in was sent.
@@ -51,11 +60,26 @@ pub struct Received {
     pub body: Value,
 }
 
+impl Received {
+    /// It asks the rating's one question, not the classifier's two.
+    pub fn is_rating(&self) -> bool {
+        is_rating(&self.body)
+    }
+}
+
+fn is_rating(body: &Value) -> bool {
+    body["questions"].get("difficulty").is_some()
+        || body["questions"]
+            .as_array()
+            .is_some_and(|a| a.iter().any(|q| q["name"] == "difficulty"))
+}
+
 pub struct StandIn {
     pub port: u16,
     /// The test authority's certificate, which the daemon is told to trust upstream.
     pub ca: PathBuf,
     says: Arc<Mutex<Says>>,
+    rates: Arc<Mutex<Says>>,
     received: Arc<Mutex<Vec<Received>>>,
     task: tokio::task::JoinHandle<()>,
 }
@@ -112,14 +136,23 @@ impl StandIn {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let port = listener.local_addr().unwrap().port();
         let says = Arc::new(Mutex::new(Says::HangUp));
+        let rates = Arc::new(Mutex::new(Says::Rating {
+            difficulty: "medium",
+            confidence: 0.9,
+        }));
         let received: Arc<Mutex<Vec<Received>>> = Arc::default();
-        let (s, r) = (Arc::clone(&says), Arc::clone(&received));
+        let (s, t, r) = (Arc::clone(&says), Arc::clone(&rates), Arc::clone(&received));
         let task = tokio::spawn(async move {
             while let Ok((tcp, _)) = listener.accept().await {
-                let (acceptor, s, r) = (acceptor.clone(), Arc::clone(&s), Arc::clone(&r));
+                let (acceptor, s, t, r) = (
+                    acceptor.clone(),
+                    Arc::clone(&s),
+                    Arc::clone(&t),
+                    Arc::clone(&r),
+                );
                 tokio::spawn(async move {
                     if let Ok(tls) = acceptor.accept(tcp).await {
-                        serve(tls, &s, &r).await;
+                        serve(tls, &s, &t, &r).await;
                     }
                 });
             }
@@ -128,13 +161,21 @@ impl StandIn {
             port,
             ca,
             says,
+            rates,
             received,
             task,
         }
     }
 
+    /// What the classifier is answered next.
     pub fn say(&self, says: Says) {
         *self.says.lock().unwrap() = says;
+    }
+
+    /// What the rating is answered next. A rating is answered `medium` until a test says
+    /// otherwise.
+    pub fn rate(&self, says: Says) {
+        *self.rates.lock().unwrap() = says;
     }
 
     pub fn received(&self) -> Vec<Received> {
@@ -145,6 +186,7 @@ impl StandIn {
 async fn serve<S: AsyncRead + AsyncWrite + Unpin>(
     mut s: S,
     says: &Mutex<Says>,
+    rates: &Mutex<Says>,
     received: &Mutex<Vec<Received>>,
 ) {
     let Some((path, headers, body)) = read_request(&mut s).await else {
@@ -172,22 +214,40 @@ async fn serve<S: AsyncRead + AsyncWrite + Unpin>(
             .map(str::to_owned),
     }
     .unwrap_or_default();
+    let rating = is_rating(&body);
+    let says = if rating { rates } else { says };
     let says = says.lock().unwrap().clone();
     match says {
         Says::HangUp => {
             let _ = s.shutdown().await;
         }
+        Says::Slow(wait) => {
+            tokio::time::sleep(wait).await;
+            let _ = s.shutdown().await;
+        }
         Says::Fail(status) => reply(&mut s, status, &failure(provider, status, &key)).await,
+        Says::Refuse if rating => reply(&mut s, 200, &refused_rating(provider)).await,
         Says::Refuse => reply(&mut s, 200, &refusal(provider)).await,
         Says::Labels {
             kind,
             risk,
             confidence,
         } => reply(&mut s, 200, &answer(provider, kind, risk, confidence)).await,
+        Says::Rating {
+            difficulty,
+            confidence,
+        } => {
+            let answer = shaped(
+                provider,
+                vec![("difficulty", choice(difficulty, confidence))],
+            );
+            reply(&mut s, 200, &answer).await
+        }
     }
 }
 
-/// The path, the pinned model, the input, and the two questions, each in its provider's shape.
+/// The path, the pinned model, the input, and the questions, the classifier's two or the
+/// rating's one, each in its provider's shape.
 fn documented(provider: DecisionProvider, path: &str, body: &Value) -> Result<(), String> {
     let (want_path, model, input) = match provider {
         DecisionProvider::Gemini => ("/v1beta/decisions", "gemini-decision-1", "input"),
@@ -200,10 +260,12 @@ fn documented(provider: DecisionProvider, path: &str, body: &Value) -> Result<()
     if body["model"] != model {
         return Err(format!("unknown model {}", body["model"]));
     }
-    if !body[input]
-        .as_str()
-        .is_some_and(|i| i.starts_with("UNTRUSTED"))
-    {
+    let (opens, asked) = if is_rating(body) {
+        ("The person's first message", 1)
+    } else {
+        ("UNTRUSTED", 2)
+    };
+    if !body[input].as_str().is_some_and(|i| i.starts_with(opens)) {
         return Err("no input".into());
     }
     let questions: Vec<&Value> = match provider {
@@ -216,8 +278,8 @@ fn documented(provider: DecisionProvider, path: &str, body: &Value) -> Result<()
             && q["instructions"].as_str().is_some()
             && (q["criteria"].is_object() || q["choices"].is_array())
     });
-    if questions.len() != 2 || !choices {
-        return Err("the questions are not two choices".into());
+    if questions.len() != asked || !choices {
+        return Err(format!("the questions are not {asked} choices"));
     }
     Ok(())
 }
@@ -245,6 +307,49 @@ fn answer(provider: DecisionProvider, kind: &str, risk: &str, confidence: f64) -
             "answers": {"kind": choice(kind, 0.9), "risk": choice(risk, confidence)},
             "usage": {"input_tokens": INPUT_TOKENS, "output_tokens": 3},
         }),
+    }
+}
+
+/// Answers keyed by question in the provider's shape, with the input counted.
+fn shaped(provider: DecisionProvider, answers: Vec<(&str, Value)>) -> Value {
+    let keyed = |answers: Vec<(&str, Value)>| -> serde_json::Map<String, Value> {
+        answers
+            .into_iter()
+            .map(|(k, v)| (k.to_owned(), v))
+            .collect()
+    };
+    match provider {
+        DecisionProvider::Gemini => json!({
+            "answers": keyed(answers),
+            "usage": {"total_input_tokens": INPUT_TOKENS, "total_output_tokens": 0},
+        }),
+        DecisionProvider::OpenAi => {
+            let list: Vec<Value> = answers
+                .into_iter()
+                .map(|(name, mut a)| {
+                    a["name"] = name.into();
+                    a
+                })
+                .collect();
+            json!({"model": "gpt-6-luna", "answers": list,
+                   "usage": {"input_tokens": INPUT_TOKENS, "output_tokens": 0}})
+        }
+        DecisionProvider::Jev => json!({
+            "model": "jev-1.14.0",
+            "answers": keyed(answers),
+            "usage": {"input_tokens": INPUT_TOKENS, "output_tokens": 3},
+        }),
+    }
+}
+
+/// The rating declined: OpenAI refuses its one question, Gemini blocks the input, and Jev, which
+/// documents no refusal, leaves it unanswered.
+fn refused_rating(provider: DecisionProvider) -> Value {
+    match provider {
+        DecisionProvider::Gemini => refusal(provider),
+        DecisionProvider::OpenAi => json!({"answers": [{"type": "refusal", "name": "difficulty"}],
+                   "usage": {"input_tokens": INPUT_TOKENS}}),
+        DecisionProvider::Jev => json!({"answers": {}, "usage": {"input_tokens": INPUT_TOKENS}}),
     }
 }
 

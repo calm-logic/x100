@@ -11,8 +11,7 @@ use serde_json::{Value, json};
 use x100_core::decision::DecisionProvider;
 use x100_core::money::Price;
 
-use super::{ChoiceAnswer, DecisionModel, QUESTIONS, Reply, Unanswered, failed, json, labels};
-use crate::classify::Question;
+use super::{Asking, ChoiceAnswer, DecisionModel, Picked, Reply, Unanswered, failed, json, picks};
 
 const NAME: &str = "OpenAI";
 
@@ -61,8 +60,9 @@ impl DecisionModel for OpenAi {
         ("authorization", format!("Bearer {key}"))
     }
 
-    fn body(&self, question: &Question) -> Value {
-        let questions: Vec<Value> = QUESTIONS
+    fn body(&self, asking: &Asking) -> Value {
+        let questions: Vec<Value> = asking
+            .questions
             .iter()
             .map(|q| {
                 let choices: Vec<Value> = q
@@ -80,12 +80,12 @@ impl DecisionModel for OpenAi {
             .collect();
         json!({
             "model": self.model(),
-            "input": super::input(question),
+            "input": super::input(asking),
             "questions": questions,
         })
     }
 
-    fn read(&self, status: u16, body: &[u8]) -> Reply {
+    fn read(&self, asking: &Asking, status: u16, body: &[u8]) -> Reply {
         if status != 200 {
             let said = serde_json::from_slice::<Failure>(body)
                 .ok()
@@ -110,22 +110,22 @@ impl DecisionModel for OpenAi {
         };
         let input_tokens = answer.usage.and_then(|u| u.input_tokens);
         Reply {
-            answer: read_answers(answer.answers),
+            answer: read_answers(asking, answer.answers),
             input_tokens,
         }
     }
 }
 
-/// Finds each question's answer by its name. A refusal of either is no answer.
-fn read_answers(answers: Vec<Value>) -> Result<super::Labels, Unanswered> {
-    let mut found = [None, None];
+/// Finds each question's answer by its name. A refusal of any is no answer.
+fn read_answers(asking: &Asking, answers: Vec<Value>) -> Result<Vec<Picked>, Unanswered> {
+    let mut found: Vec<Option<ChoiceAnswer>> = asking.questions.iter().map(|_| None).collect();
     for answer in answers {
         let name = answer
             .get("name")
             .and_then(Value::as_str)
             .unwrap_or("")
             .to_owned();
-        let Some(at) = QUESTIONS.iter().position(|q| q.key == name) else {
+        let Some(at) = asking.questions.iter().position(|q| q.key == name) else {
             continue;
         };
         if answer.get("type").and_then(Value::as_str) == Some("refusal") {
@@ -140,6 +140,8 @@ fn read_answers(answers: Vec<Value>) -> Result<super::Labels, Unanswered> {
         })?;
         found[at] = Some(parsed);
     }
-    let [kind, risk] = found;
-    labels(NAME, kind, risk)
+    picks(NAME, asking, |key| {
+        let at = asking.questions.iter().position(|q| q.key == key)?;
+        found[at].take()
+    })
 }
