@@ -1,0 +1,380 @@
+//! Running the objective's command at a round's end, in a sandbox of its own that no agent's
+//! sandbox shares anything writable with.
+//!
+//! What keeps it out of the agents' reach, and the agents' code out of the builder's machine:
+//!
+//! - The command runs in a sandbox made for the one run, by the backend drivers use: the copy of
+//!   main read-write, the hidden files read-only, the programs agents have read-only, a home and a
+//!   `/tmp` of its own, no credential, no proxy, and no network unless the builder turned it on.
+//!   The project's code under test reaches nothing else of the machine. With the daemon's
+//!   `run_without_sandbox` on, it runs uncontained, as drivers then do.
+//! - It runs on a copy of the project's main branch at one commit, exported with `git archive`
+//!   into a directory under the project's store in the daemon's data directory. No sandbox shows
+//!   any of the data directory but its own home, so no agent can read or change the copy while
+//!   the command runs, and what agents do to their worktrees or branches meanwhile is not in it.
+//! - The hidden files are in the project's `objective` directory beside it, given to the command
+//!   as `X100_HIDDEN`. The command itself is in the project's log, which no sandbox shows, and
+//!   `read_log` and `search_log` never print it.
+//! - Its environment is a fixed few variables, not the daemon's, so nothing the daemon was started
+//!   with reaches the project's code under test.
+//! - The directory it starts in is resolved, links included, and must be inside the copy.
+//! - Of its output, only the score and the lines it marks public reach anyone but the builder:
+//!   [`x100_core::objective::read_output`].
+//!
+//! Its sandbox, and the process that enters it, are written down with the drivers', so a time
+//! limit, a daemon that stops, and the next daemon after one that was killed each end everything
+//! it started.
+
+use std::path::{Path, PathBuf};
+use std::process::Stdio;
+use std::sync::Arc;
+use std::time::Duration;
+
+use nix::sys::signal::{Signal, killpg};
+use nix::unistd::Pid;
+use tokio::io::AsyncReadExt;
+use x100_core::git::CommitId;
+use x100_core::objective::{EvalFailure, EvalOutcome, Objective, RoundNo, read_output};
+
+use x100_core::settings::DaemonSettings;
+
+use crate::processes::ProcessRegistry;
+use crate::sandbox::Sandboxes;
+
+/// What one run gave.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Eval {
+    pub commit: Option<CommitId>,
+    pub outcome: EvalOutcome,
+    pub took: Duration,
+    pub summary: Vec<String>,
+}
+
+/// The most of the command's standard output that is read. The score is on its last line, so a
+/// command that prints more has the rest dropped from the front.
+const OUTPUT_MAX: usize = 1 << 20;
+
+/// Where one run happens, and what it needs.
+pub(crate) struct Run<'a> {
+    pub project_dir: &'a Path,
+    /// Made fresh for this run and removed after it.
+    pub work: PathBuf,
+    pub hidden: &'a Path,
+    pub objective: &'a Objective,
+    pub round: RoundNo,
+    pub registry: &'a Arc<ProcessRegistry>,
+    /// The name the process list knows this run by.
+    pub owner: String,
+    pub sandboxes: &'a Sandboxes,
+    pub settings: DaemonSettings,
+    /// Short and unique among the machine's sandboxes: it names the run's sandbox.
+    pub id: String,
+}
+
+/// Runs the command on main as it is now. `took` is measured on `clock`, so a run on the fake clock
+/// records the same log every time.
+pub(crate) async fn run(run: Run<'_>, clock: &dyn x100_core::Clock) -> Eval {
+    let started = clock.now();
+    let checkout = run.work.join("main");
+    let exported = {
+        let (dir, out) = (run.project_dir.to_owned(), checkout.clone());
+        let work = run.work.clone();
+        tokio::task::spawn_blocking(move || export(&dir, &work, &out))
+            .await
+            .unwrap_or_else(|e| Err(format!("the export stopped: {e}")))
+    };
+    let (commit, outcome, summary) = match exported {
+        Err(why) => (
+            None,
+            EvalOutcome::Failed(EvalFailure::CouldNotRun { why }),
+            Vec::new(),
+        ),
+        Ok(commit) => {
+            let (outcome, summary) = command(&run, &checkout).await;
+            (Some(commit), outcome, summary)
+        }
+    };
+    let _ = std::fs::remove_dir_all(&run.work);
+    let took = clock.now().as_millis().saturating_sub(started.as_millis());
+    Eval {
+        commit,
+        outcome,
+        took: Duration::from_millis(took),
+        summary,
+    }
+}
+
+/// Exports the commit the project's checkout has into `out`, which is made fresh. Blocks.
+fn export(project: &Path, work: &Path, out: &Path) -> Result<CommitId, String> {
+    let _ = std::fs::remove_dir_all(work);
+    std::fs::create_dir_all(out).map_err(|e| format!("could not make {}: {e}", out.display()))?;
+    let git = |args: &[&str]| {
+        let mut c = std::process::Command::new("git");
+        c.arg("-C")
+            .arg(project)
+            .args(["-c", "core.hooksPath=/dev/null"])
+            .args(args)
+            .env("GIT_TERMINAL_PROMPT", "0")
+            .env("LC_ALL", "C");
+        c
+    };
+    let head = git(&["rev-parse", "--verify", "HEAD^{commit}"])
+        .output()
+        .map_err(|e| format!("git could not run: {e}"))?;
+    if !head.status.success() {
+        return Err("the project's main branch has no commit".into());
+    }
+    let commit = String::from_utf8_lossy(&head.stdout).trim().to_owned();
+    let mut archive = git(&["archive", "--format=tar", &commit])
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .map_err(|e| format!("git archive could not start: {e}"))?;
+    let tar = std::process::Command::new("tar")
+        .arg("-x")
+        .arg("-f")
+        .arg("-")
+        .arg("-C")
+        .arg(out)
+        .stdin(archive.stdout.take().expect("piped"))
+        .stderr(Stdio::piped())
+        .output()
+        .map_err(|e| format!("tar could not start: {e}"))?;
+    let archived = archive
+        .wait()
+        .map_err(|e| format!("git archive failed: {e}"))?;
+    if !archived.success() || !tar.status.success() {
+        return Err(format!(
+            "main could not be copied out: {}",
+            String::from_utf8_lossy(&tar.stderr).trim()
+        ));
+    }
+    Ok(CommitId(commit))
+}
+
+/// Kills the run's process group if it is dropped before it is disarmed: a time limit, or the
+/// daemon stopping while the run is under way.
+struct Group<'a> {
+    pid: Option<u32>,
+    registry: &'a ProcessRegistry,
+    owner: &'a str,
+}
+
+impl Group<'_> {
+    fn kill(&mut self) {
+        if let Some(pid) = self.pid.take() {
+            let _ = killpg(Pid::from_raw(pid as i32), Signal::SIGKILL);
+        }
+        let _ = self.registry.forget_named(self.owner);
+    }
+}
+
+impl Drop for Group<'_> {
+    fn drop(&mut self) {
+        self.kill();
+    }
+}
+
+async fn command(run: &Run<'_>, checkout: &Path) -> (EvalOutcome, Vec<String>) {
+    let failed = |why: String| {
+        (
+            EvalOutcome::Failed(EvalFailure::CouldNotRun { why }),
+            vec![],
+        )
+    };
+    let dir = match inside(checkout, &run.objective.dir) {
+        Ok(dir) => dir,
+        Err(why) => return failed(why),
+    };
+    let tmp = run.work.join("tmp");
+    if let Err(e) = std::fs::create_dir_all(&tmp) {
+        return failed(format!("could not make {}: {e}", tmp.display()));
+    }
+    let made = run
+        .sandboxes
+        .eval_box(
+            &run.settings,
+            &run.id,
+            checkout,
+            &dir,
+            run.hidden,
+            run.objective.network,
+        )
+        .await;
+    let eval_box = match made {
+        Ok(b) => b,
+        Err(why) => return failed(why),
+    };
+    let ran = in_box(run, &eval_box, checkout, &dir, &tmp).await;
+    eval_box.end().await;
+    ran
+}
+
+/// Where the command starts: `dir` in the copy, resolved through any link, refused unless it is a
+/// directory inside the copy. A link the agents committed must not take it elsewhere.
+fn inside(checkout: &Path, dir: &Path) -> Result<PathBuf, String> {
+    let root = checkout
+        .canonicalize()
+        .map_err(|e| format!("the copy of main cannot be read: {e}"))?;
+    let resolved = root
+        .join(dir)
+        .canonicalize()
+        .map_err(|_| format!("main has no directory {} to run in", dir.display()))?;
+    if !resolved.starts_with(&root) {
+        return Err(format!(
+            "the directory {} leads out of main through a link",
+            dir.display()
+        ));
+    }
+    if !resolved.is_dir() {
+        return Err(format!("{} in main is not a directory", dir.display()));
+    }
+    Ok(resolved)
+}
+
+async fn in_box(
+    run: &Run<'_>,
+    eval_box: &crate::sandbox::EvalBox,
+    checkout: &Path,
+    dir: &Path,
+    tmp: &Path,
+) -> (EvalOutcome, Vec<String>) {
+    let failed = |why: String| {
+        (
+            EvalOutcome::Failed(EvalFailure::CouldNotRun { why }),
+            vec![],
+        )
+    };
+    let line = eval_box.wrap.apply(x100_drivers::CommandLine {
+        program: "/bin/sh".into(),
+        args: vec!["-c".into(), run.objective.command.clone().into()],
+    });
+    let mut c = tokio::process::Command::new(&line.program);
+    c.args(&line.args);
+    if !eval_box.contained() {
+        // A sandbox gives the command a `/tmp` of its own; uncontained, this stands in for it.
+        c.env("TMPDIR", tmp);
+    }
+    if let Err(e) = std::fs::create_dir_all(&eval_box.home) {
+        return failed(format!("could not make {}: {e}", eval_box.home.display()));
+    }
+    c.current_dir(dir)
+        .env_clear()
+        .envs(
+            ["PATH", "USER", "LANG", "LC_ALL"]
+                .into_iter()
+                .filter_map(|k| std::env::var(k).ok().map(|v| (k, v))),
+        )
+        .env("HOME", &eval_box.home)
+        .env("X100_HIDDEN", run.hidden)
+        .env("X100_CHECKOUT", checkout)
+        .env("X100_ROUND", run.round.to_string())
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .process_group(0)
+        .kill_on_drop(true);
+    let mut child = match c.spawn() {
+        Ok(child) => child,
+        Err(e) => return failed(format!("the command could not start: {e}")),
+    };
+    let mut group = Group {
+        pid: child.id(),
+        registry: run.registry,
+        owner: &run.owner,
+    };
+    if let Some(pid) = group.pid
+        && let Err(e) = run.registry.record_named(&run.owner, pid)
+    {
+        eprintln!("x100: could not write down the eval's process: {e}");
+    }
+    let mut stdout = child.stdout.take().expect("piped");
+    let reader = tokio::spawn(async move {
+        let mut kept: Vec<u8> = Vec::new();
+        let mut buf = vec![0u8; 64 * 1024];
+        loop {
+            match stdout.read(&mut buf).await {
+                Ok(0) | Err(_) => break,
+                Ok(n) => {
+                    kept.extend_from_slice(&buf[..n]);
+                    if kept.len() > OUTPUT_MAX {
+                        kept.drain(..kept.len() - OUTPUT_MAX);
+                    }
+                }
+            }
+        }
+        kept
+    });
+    let waited = tokio::time::timeout(run.objective.eval_limit, child.wait()).await;
+    // Whatever it left running in the background goes with it, which also closes its output.
+    group.kill();
+    let Ok(status) = waited else {
+        reader.abort();
+        return (EvalOutcome::Failed(EvalFailure::TimedOut), Vec::new());
+    };
+    let out = reader.await.unwrap_or_default();
+    let text = String::from_utf8_lossy(&out);
+    let (score, summary) = read_output(&text);
+    let outcome = match score {
+        Some(s) => EvalOutcome::Score(s),
+        None => EvalOutcome::Failed(EvalFailure::NoScore {
+            exit: status.ok().and_then(|s| s.code()),
+        }),
+    };
+    (outcome, summary)
+}
+
+/// Scores round `round` if it is waiting for its score: runs the eval, then records the score, the
+/// next round and the chief's inbox items in one append. A round already scored is left as it is,
+/// so a second run, after a restart, records nothing twice.
+pub(crate) async fn score(
+    shared: Arc<crate::Shared>,
+    ctx: Arc<crate::ctx::ProjectCtx>,
+    round: RoundNo,
+) {
+    let read = Arc::clone(&ctx);
+    let found = crate::store::blocking(move || {
+        read.store.log.with_state(|s| {
+            let waiting = matches!(
+                s.round(round)?.state,
+                x100_core::objective::RoundState::Ended(_)
+            );
+            let dir = s.project()?.code_dir.clone()?;
+            waiting.then(|| (s.objective().cloned(), dir))
+        })
+    })
+    .await;
+    let Some((Some(objective), dir)) = found else {
+        return;
+    };
+    let eval = run(
+        Run {
+            project_dir: &dir,
+            work: ctx.store.dir.join("evals").join(round.to_string()),
+            hidden: &objective.hidden,
+            objective: &objective.objective,
+            round,
+            registry: &shared.processes,
+            owner: format!("eval {} round {round}", ctx.id),
+            sandboxes: &shared.sandboxes,
+            settings: (shared.settings)(),
+            id: format!("e{round}-{}", short(ctx.id)),
+        },
+        &*ctx.clock,
+    )
+    .await;
+    let write = Arc::clone(&ctx);
+    let recorded = crate::store::blocking(move || {
+        write.commit(|s, clock| (crate::rounds::scored(s, clock, round, &eval), ()))
+    })
+    .await;
+    if let Err(e) = recorded {
+        eprintln!("x100: round {round}'s score is not in the log: {e}");
+    }
+}
+
+/// The last ten characters of an id, as sandboxes are named.
+fn short(id: impl std::fmt::Display) -> String {
+    let s = id.to_string().to_ascii_lowercase();
+    s[s.len().saturating_sub(10)..].to_owned()
+}

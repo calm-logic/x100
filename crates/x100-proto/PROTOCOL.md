@@ -363,6 +363,7 @@ Errors: rejected
           "created": 1794387601000,
           "homebox": null,
           "identity": null,
+          "objective": null,
           "preview": null,
           "repository": null,
           "settings": {
@@ -402,6 +403,7 @@ Errors: rejected
             }
           }
         },
+        "rounds": {},
         "seq": 1,
         "skills": [],
         "specs": {},
@@ -1212,6 +1214,7 @@ Errors: not_found
     "created": 1794387601000,
     "homebox": null,
     "identity": null,
+    "objective": null,
     "preview": null,
     "repository": null,
     "settings": {
@@ -1251,6 +1254,7 @@ Errors: not_found
       }
     }
   },
+  "rounds": {},
   "seq": 1,
   "skills": [],
   "specs": {},
@@ -1334,6 +1338,39 @@ Errors: not_found, rejected
 {
   "change": {
     "budget": 80000000
+  },
+  "project": "prj_01M74XBRM00000000000000001"
+}
+```
+
+```json result
+{}
+```
+
+### `projects.set_objective`
+
+Sets the project's objective, changes it, or clears it with `null`: a command the daemon runs as the builder, outside every sandbox, on a copy of the project's main branch at the end of each round, which prints its score as the last line of its output. Setting one opens a round when none is going and gives the chief a task for it; a change to an open round's objective holds from the next round. Clearing it drops an open round. Before the project is set up, and while a round is being scored, it is `wrong_state`; an objective that fails its checks, or whose round budget is more than the project's, is `rejected`.
+
+Params type `SetObjective`, result type `Done`.
+
+Errors: not_found, wrong_state, rejected
+
+```json params
+{
+  "objective": {
+    "command": "npm run --silent acceptance",
+    "dir": "web",
+    "direction": "higher",
+    "eval_limit": {
+      "nanos": 0,
+      "secs": 900
+    },
+    "network": false,
+    "round_budget": 10000000,
+    "round_time": {
+      "nanos": 0,
+      "secs": 7200
+    }
   },
   "project": "prj_01M74XBRM00000000000000001"
 }

@@ -99,6 +99,7 @@ pub fn spec(test: &str, base: &Path, worktree: &Path) -> SandboxSpec {
         programs: Vec::new(),
         paths: Vec::new(),
         endpoints: Vec::new(),
+        network: false,
     }
 }
 

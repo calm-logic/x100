@@ -1,0 +1,270 @@
+{
+  "daemon": {
+    "cool_offs": 0,
+    "credentials": {
+      "ref_01M6SBQ500GDTZQRCVT4ZXDVVX": {
+        "hosts": [
+          "127.0.0.1:40008"
+        ],
+        "name": "Homebox key for 127.0.0.1:40008",
+        "replaced": false
+      }
+    },
+    "events": 7,
+    "harnesses": {
+      "hns_01M6SBQ500MGWYWHDECB1XN34G": {
+        "kind": {
+          "custom": {
+            "name": "fake-anthropic"
+          }
+        },
+        "models": [
+          "fake-small"
+        ]
+      }
+    },
+    "jobs": {},
+    "machines": {
+      "mch_01M6SBQ500X5V55DQ9A5Y2RPVX": {
+        "cap": 16,
+        "harnesses": 1,
+        "name": "local"
+      }
+    },
+    "projects": [
+      "prj_01M6SBQ5000K42ZFKM8DCM19SX"
+    ],
+    "settings": {
+      "cool_off": {
+        "nanos": 0,
+        "secs": 600
+      },
+      "decision_model": null,
+      "decision_threshold": 70,
+      "default_wait_deadline": {
+        "nanos": 0,
+        "secs": 86400
+      },
+      "github": {
+        "account": "builder",
+        "way": "local_gh"
+      },
+      "homebox": {
+        "address": "http://127.0.0.1:40008",
+        "credential": "ref_01M6SBQ500GDTZQRCVT4ZXDVVX",
+        "github_accounts": [
+          "builder"
+        ],
+        "primary_domain": "box.x100.test",
+        "way": "local"
+      },
+      "last_turn_limit": {
+        "nanos": 0,
+        "secs": 180
+      },
+      "minimum_repeat": {
+        "nanos": 0,
+        "secs": 300
+      },
+      "projects_root": null,
+      "retire_after_age": {
+        "nanos": 0,
+        "secs": 14400
+      },
+      "retire_after_tasks": 10,
+      "retire_at_context": 70,
+      "run_without_sandbox": false,
+      "sandbox_programs": [],
+      "stall_timeout": {
+        "nanos": 0,
+        "secs": 300
+      },
+      "start_pack_share": 50,
+      "terminal_drivers_per_login": 4,
+      "turns_without_progress": 1
+    }
+  },
+  "projects": {
+    "prj_01M6SBQ5000K42ZFKM8DCM19SX": {
+      "actions": {
+        "act_01M6SBQ5001KR4V8PR2FM68FSB": {
+          "agent": "agt_01M6SBQ500TTACS0YMEBRDP9PD",
+          "error": "the deploy failed: Build failed: npm ERR! Missing script: \"build\". The end of its log: > npm run build npm ERR! Missing script: \"build\" exit status 1",
+          "request": "tool",
+          "state": "Failed"
+        },
+        "act_01M6SBQ500313DBBGD927T6AQ2": {
+          "agent": "agt_01M6SBQ500TTACS0YMEBRDP9PD",
+          "error": "the deployment is running but its container does not answer (web is unreachable): it may be crashing over and over",
+          "request": "tool",
+          "state": "Failed"
+        },
+        "act_01M6SBQ5004MNYXQ7RNGC0QNFM": {
+          "agent": "agt_01M6SBQ500TTACS0YMEBRDP9PD",
+          "error": null,
+          "request": "tool",
+          "state": "CarriedOut"
+        },
+        "act_01M6SBQ500PQM38V4F610ZEBD6": {
+          "agent": "agt_01M6SBQ500TTACS0YMEBRDP9PD",
+          "error": null,
+          "request": "tool",
+          "state": "CarriedOut"
+        }
+      },
+      "agents": {
+        "agt_01M6SBQ500TTACS0YMEBRDP9PD": {
+          "cost": 0,
+          "drivers": 1,
+          "memories": [],
+          "open_tasks": 0,
+          "parent": null,
+          "position": "ceo",
+          "processes": [],
+          "retired": false,
+          "role": null,
+          "skills": 0,
+          "state": "Idle",
+          "waits": 0
+        }
+      },
+      "chat": [
+        "message",
+        "message",
+        "message",
+        "message"
+      ],
+      "chief": "agt_01M6SBQ500TTACS0YMEBRDP9PD",
+      "code_dir": "/work/test/site",
+      "drivers": {
+        "drv_01M6SBQ500704TGMVNQGV92JZN": {
+          "agent": "agt_01M6SBQ500TTACS0YMEBRDP9PD",
+          "cost": 0,
+          "ended": true,
+          "harness": "hns_01M6SBQ500MGWYWHDECB1XN34G",
+          "model": "fake-small",
+          "purpose": "work",
+          "state": "Ended",
+          "turns": 8,
+          "why": "wake"
+        }
+      },
+      "events": 91,
+      "files": {},
+      "homebox": true,
+      "intent": null,
+      "jobs": {
+        "job_01M6SBQ5007B06E15YBSGVZTEJ": {
+          "does": "routine",
+          "fired": 0,
+          "state": "Cancelled"
+        },
+        "job_01M6SBQ500955CRJZHK8M1RMMA": {
+          "does": "routine",
+          "fired": 0,
+          "state": "Cancelled"
+        },
+        "job_01M6SBQ500ANXCCAJYVBVJ6S2Z": {
+          "does": "routine",
+          "fired": 0,
+          "state": "Cancelled"
+        },
+        "job_01M6SBQ500DVVFS1MMQ4P6J7ER": {
+          "does": "routine",
+          "fired": 0,
+          "state": "Cancelled"
+        },
+        "job_01M6SBQ500M6N0KV46RVQNBEWR": {
+          "does": "routine",
+          "fired": 0,
+          "state": "Cancelled"
+        },
+        "job_01M6SBQ500MWBT9EJRHXB9RCY0": {
+          "does": "routine",
+          "fired": 0,
+          "state": "Cancelled"
+        },
+        "job_01M6SBQ500W4PTC1EMHV5XWXCS": {
+          "does": "routine",
+          "fired": 0,
+          "state": "Cancelled"
+        },
+        "job_01M6SBQ500ZKS7ABW7T8ECJPCQ": {
+          "does": "routine",
+          "fired": 0,
+          "state": "Cancelled"
+        }
+      },
+      "messages": {
+        "msg_01M6SBQ500KDCADZB3DCJ4ZT3V": {
+          "attachments": 0,
+          "awaited": false,
+          "body": "DEPLOY",
+          "in_reply_to": null,
+          "reply": null,
+          "route": "builder_to_ceo"
+        },
+        "msg_01M6SBQ500SFJKR0QQHKN6J8GK": {
+          "attachments": 0,
+          "awaited": false,
+          "body": "DEPLOY",
+          "in_reply_to": null,
+          "reply": null,
+          "route": "builder_to_ceo"
+        },
+        "msg_01M6SBQ500SP8AYAYAKRFEA82S": {
+          "attachments": 0,
+          "awaited": false,
+          "body": "DEPLOY",
+          "in_reply_to": null,
+          "reply": null,
+          "route": "builder_to_ceo"
+        },
+        "msg_01M6SBQ500YJD1A9QJ2A268ND8": {
+          "attachments": 0,
+          "awaited": false,
+          "body": "DEPLOY",
+          "in_reply_to": null,
+          "reply": null,
+          "route": "builder_to_ceo"
+        }
+      },
+      "name": null,
+      "preview": null,
+      "repository": null,
+      "settings": {
+        "allowed": [
+          {
+            "harness": "hns_01M6SBQ500MGWYWHDECB1XN34G",
+            "model": "fake-small"
+          }
+        ],
+        "ask_me_about": "nothing",
+        "budget": 50000000,
+        "lab_share": 10,
+        "trial_before_commit": false
+      },
+      "skills": [
+        {
+          "name": "executive-summary",
+          "scope": "shared"
+        }
+      ],
+      "specs": {},
+      "tasks": {},
+      "terminals": {},
+      "transcripts": {
+        "agt_01M6SBQ500TTACS0YMEBRDP9PD": {
+          "driver_changed": 1,
+          "start_pack": 1,
+          "text": 4,
+          "tool_call": 4,
+          "tool_result": 4,
+          "turn_ended": 8,
+          "turn_started": 8
+        }
+      },
+      "trials": {}
+    }
+  }
+}

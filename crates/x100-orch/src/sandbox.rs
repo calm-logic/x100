@@ -214,6 +214,7 @@ impl Sandboxes {
             programs,
             paths,
             endpoints: tools.into_iter().collect(),
+            network: false,
         };
         let sandbox = backend
             .create(spec)
@@ -412,6 +413,7 @@ impl Sandboxes {
             programs,
             paths,
             endpoints: tools.into_iter().collect(),
+            network: false,
         };
         let sandbox = backend
             .create(spec)
@@ -441,6 +443,75 @@ impl Sandboxes {
             placed,
             sandbox: Some(sandbox),
             name,
+        })
+    }
+
+    /// A sandbox of its own for one run of the objective's eval, made fresh: `run_in` (the
+    /// directory the command starts in) inside `checkout` (the copy of main) read-write, the
+    /// hidden files read-only, the programs agents have read-only, a home and a `/tmp` of its own,
+    /// no credential and no proxy, and the machine's network only if `network`. It shows nothing
+    /// an agent's sandbox shows read-write. With `run_without_sandbox` on it runs uncontained,
+    /// as drivers then do; with no sandbox to be had otherwise, it does not run.
+    pub async fn eval_box(
+        &self,
+        settings: &DaemonSettings,
+        id: &str,
+        checkout: &Path,
+        run_in: &Path,
+        hidden: &Path,
+        network: bool,
+    ) -> Result<EvalBox, String> {
+        if settings.run_without_sandbox {
+            eprintln!(
+                "x100: the objective's eval runs without a sandbox, as the daemon's \
+                 run_without_sandbox setting allows: it can do anything you can"
+            );
+            return Ok(EvalBox {
+                wrap: CommandWrapper::identity(),
+                home: checkout.with_extension("home"),
+                sandbox: None,
+                name: String::new(),
+                registry: Arc::clone(&self.registry),
+            });
+        }
+        let backend = self.containment.backend.as_ref().map_err(|why| {
+            format!("no sandbox can be made on this machine ({why}), so the eval does not run")
+        })?;
+        let name = format!("{}-{id}", self.containment.tag);
+        let mut programs = self.programs.read().expect("programs lock").clone();
+        programs.extend(settings.sandbox_programs.iter().cloned());
+        programs.retain(|p| p.exists());
+        programs.sort();
+        programs.dedup();
+        let mut paths = vec![Mount::read_only(hidden)];
+        if run_in != checkout {
+            paths.push(Mount::read_write(checkout));
+        }
+        if network && let Some(resolver) = resolver_outside_etc() {
+            paths.push(Mount::read_only(resolver));
+        }
+        let spec = SandboxSpec {
+            dir: self.containment.dir.join(id),
+            name: name.clone(),
+            worktree: run_in.to_path_buf(),
+            programs,
+            paths,
+            endpoints: Vec::new(),
+            network,
+        };
+        let sandbox = backend
+            .create(spec)
+            .await
+            .map_err(|e| format!("the eval's sandbox could not be made: {e}"))?;
+        if let Err(e) = self.registry.record_named(&key(&name), sandbox.anchor()) {
+            eprintln!("x100: could not write down sandbox {name}'s process: {e}");
+        }
+        Ok(EvalBox {
+            wrap: sandbox.wrap(),
+            home: sandbox.home().to_path_buf(),
+            sandbox: Some(sandbox),
+            name,
+            registry: Arc::clone(&self.registry),
         })
     }
 
@@ -529,6 +600,51 @@ impl LabBox {
             args: vec!["-c".into(), script.into()],
         })
     }
+}
+
+/// One run of the objective's eval: how its command is run, and the sandbox made for it alone,
+/// which goes, with everything still running in it, when this does: at the run's end, at its
+/// time limit, or when the daemon stops mid-run.
+pub(crate) struct EvalBox {
+    pub wrap: CommandWrapper,
+    /// Its own home: inside the sandbox, or beside the copy of main when it runs uncontained.
+    pub home: PathBuf,
+    sandbox: Option<Sandbox>,
+    name: String,
+    registry: Arc<ProcessRegistry>,
+}
+
+impl EvalBox {
+    pub fn contained(&self) -> bool {
+        self.sandbox.is_some()
+    }
+
+    /// Ends everything the run started and removes its sandbox.
+    pub async fn end(mut self) {
+        if let Some(sandbox) = self.sandbox.take()
+            && let Err(e) = sandbox.destroy().await
+        {
+            eprintln!("x100: an eval's sandbox could not be removed: {e}");
+        }
+    }
+}
+
+impl Drop for EvalBox {
+    fn drop(&mut self) {
+        // A sandbox dropped undestroyed kills its anchor, and so everything inside, itself.
+        if !self.name.is_empty() {
+            let _ = self.registry.forget_named(&key(&self.name));
+        }
+    }
+}
+
+/// The file `/etc/resolv.conf` leads to when it is a link out of `/etc`, as under WSL
+/// (`/mnt/wsl/resolv.conf`) or systemd-resolved (`/run/systemd/resolve/...`). A sandbox shows
+/// `/etc` but not where such a link points, so an eval given the network could not resolve a name
+/// without it. Only that one file is shown, read-only.
+fn resolver_outside_etc() -> Option<PathBuf> {
+    let real = std::fs::canonicalize("/etc/resolv.conf").ok()?;
+    (!real.starts_with("/etc") && real.is_file()).then_some(real)
 }
 
 /// How the process list names a sandbox's anchor.

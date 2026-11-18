@@ -169,6 +169,7 @@ pub fn describe(state: &ProjectState, item: &InboxItem) -> String {
             "{} reached its budget.\nLead: {lead}",
             who(state, Party::Agent(*lead))
         ),
+        InboxItem::Scored { round } => crate::rounds::words(state, *round),
         InboxItem::Nudge { task, turns } => format!(
             "Your last {turns} turn(s) ended with your task neither reported nor waited on. If \
              its work is done, `report` it now. If it needs something first, `wait` for that. \

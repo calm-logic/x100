@@ -322,9 +322,123 @@ pub fn moment(at: Timestamp) -> String {
     )
 }
 
+/// Which way an objective's score should go, as a phrase.
+pub fn direction(d: x100_core::objective::Direction) -> &'static str {
+    match d {
+        x100_core::objective::Direction::Higher => "higher is better",
+        x100_core::objective::Direction::Lower => "lower is better",
+    }
+}
+
+/// A score as the builder reads it: as printed, without a run of noise digits.
+pub fn score(s: x100_core::objective::Score) -> String {
+    let v = s.get();
+    if v.fract() == 0.0 && v.abs() < 1e15 {
+        format!("{v:.0}")
+    } else {
+        let text = format!("{v:.4}");
+        text.trim_end_matches('0').trim_end_matches('.').to_owned()
+    }
+}
+
+/// Why a round ended.
+pub fn round_end(end: &x100_core::objective::RoundEnd) -> &'static str {
+    match end {
+        x100_core::objective::RoundEnd::Reported { .. } => "the chief reported",
+        x100_core::objective::RoundEnd::Budget => "its budget was spent",
+        x100_core::objective::RoundEnd::Time => "its time ran out",
+    }
+}
+
+/// What a run of the objective's command gave.
+pub fn eval(outcome: &x100_core::objective::EvalOutcome) -> String {
+    use x100_core::objective::{EvalFailure, EvalOutcome};
+    match outcome {
+        EvalOutcome::Score(s) => score(*s),
+        EvalOutcome::Failed(EvalFailure::NoScore { exit: Some(code) }) => {
+            format!("no score (exit {code})")
+        }
+        EvalOutcome::Failed(EvalFailure::NoScore { exit: None }) => {
+            "no score (stopped by a signal)".into()
+        }
+        EvalOutcome::Failed(EvalFailure::TimedOut) => "timed out".into(),
+        EvalOutcome::Failed(EvalFailure::CouldNotRun { why }) => format!("could not run: {why}"),
+    }
+}
+
+/// A length of time, short: `45s`, `4m 5s`, `1h 30m`, and `<1s` for less than a second.
+pub fn duration(d: std::time::Duration) -> String {
+    match d.as_secs() {
+        0 => "<1s".into(),
+        s @ 1..60 => format!("{s}s"),
+        s @ 60..3_600 if s % 60 == 0 => format!("{}m", s / 60),
+        s @ 60..3_600 => format!("{}m {}s", s / 60, s % 60),
+        s if s % 3_600 == 0 => format!("{}h", s / 3_600),
+        s => format!("{}h {}m", s / 3_600, s % 3_600 / 60),
+    }
+}
+
+/// A length of time the builder typed, as [`duration`] writes one: `90s`, `10m`, `1h 30m`. A bare
+/// number is minutes.
+pub fn parse_duration(text: &str) -> Option<std::time::Duration> {
+    let text = text.trim().to_ascii_lowercase();
+    if text.is_empty() {
+        return None;
+    }
+    if text.chars().all(|c| c.is_ascii_digit()) {
+        return text
+            .parse::<u64>()
+            .ok()?
+            .checked_mul(60)
+            .map(std::time::Duration::from_secs);
+    }
+    let mut secs: u64 = 0;
+    let mut number = String::new();
+    for c in text.chars().filter(|c| !c.is_whitespace()) {
+        if c.is_ascii_digit() {
+            number.push(c);
+            continue;
+        }
+        let unit = match c {
+            's' => 1,
+            'm' => 60,
+            'h' => 3_600,
+            _ => return None,
+        };
+        let n: u64 = std::mem::take(&mut number).parse().ok()?;
+        secs = secs.checked_add(n.checked_mul(unit)?)?;
+    }
+    number
+        .is_empty()
+        .then_some(std::time::Duration::from_secs(secs))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn lengths_of_time_read_as_they_are_written() {
+        use std::time::Duration;
+        for (secs, text) in [
+            (0, "<1s"),
+            (45, "45s"),
+            (600, "10m"),
+            (245, "4m 5s"),
+            (7_200, "2h"),
+            (5_400, "1h 30m"),
+        ] {
+            assert_eq!(duration(Duration::from_secs(secs)), text);
+            if secs > 0 {
+                assert_eq!(parse_duration(text), Some(Duration::from_secs(secs)));
+            }
+        }
+        assert_eq!(parse_duration("10"), Some(Duration::from_secs(600)));
+        assert_eq!(parse_duration("1H30M"), Some(Duration::from_secs(5_400)));
+        assert_eq!(parse_duration(""), None);
+        assert_eq!(parse_duration("10 minutes"), None);
+        assert_eq!(parse_duration("5m 3"), None);
+    }
 
     #[test]
     fn amounts_round_to_the_cent() {

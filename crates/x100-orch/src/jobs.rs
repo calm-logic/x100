@@ -76,6 +76,9 @@ pub(crate) fn fired(
         ProjectJob::Routine(ProjectRoutine::DriverWaitDeadline { agent }) => {
             out.extend(route::deadline_passed(state, clock, *agent));
         }
+        ProjectJob::Routine(ProjectRoutine::RoundTime { round }) => {
+            out.extend(crate::rounds::ended_by_time(state, *round));
+        }
         // A wait's own deadline is closed by `settle`, like any other event that ends a wait.
         ProjectJob::Routine(
             ProjectRoutine::WaitDeadline { .. } | ProjectRoutine::EndWarmPeriod { .. },

@@ -16,7 +16,7 @@ x100.dev. Changed with the owner's decisions since.
   - The window and its tabs: [The app window](#the-app-window), [Chat](#chat), [Team](#team),
     [Waiting and scheduled jobs](#waiting-and-scheduled-jobs), [Specs](#specs), [Tasks](#tasks),
     [Files](#files), [Budget](#budget), [Log](#log), [Preview](#preview), [Infra](#infra),
-    [Settings](#settings-per-project)
+    [Settings](#settings-per-project), [Objective and rounds](#objective-and-rounds)
   - What x100 does underneath: [Bring your own](#bring-your-own-tools-agents-stack-os),
     [Drivers and handoff](#drivers-and-handoff), [Anywhere](#control-everything-from-anywhere),
     [In the loop](#stay-in-the-loop-or-out-of-it), [Security](#strict-security),
@@ -66,6 +66,8 @@ Every client is a view onto the same daemon, so each shows the same projects, ch
 | Trial | A test the chief runs before changing how the team works: the same tasks done with and without the change, compared. |
 | Lab | The chief's private space for running trials. Nothing in it touches the project. |
 | Memory | A note an agent keeps between tasks. |
+| Objective | A number the builder wants raised or lowered: a command x100 runs on the project's main branch, in a sandbox of its own, which prints a score. |
+| Round | A stretch of work under an objective, with a budget of its own, that ends in a score. |
 
 Agents are "it", never "he" or "she", in the product, the documents and the website.
 
@@ -229,6 +231,12 @@ Each item is tagged:
   a limit anyway moves its work to another allowed harness, or queues it until the time the limit names; nothing
   is retried in a loop. When the window resets, queued work starts in order: work in flight, the chief, the leads,
   then workers, urgent before normal before later as the delegator marked them. The thresholds are settings.
+- **v1 (owner, 2026-11-17)** A project with an objective shows it here: which way is better, the current
+  round's spend against the round's budget, the curve of the best score so far against money spent, and a
+  table of rounds, newest first, with how each ended, its score or why it has none, the best so far, what it
+  spent, what the project had spent at its score, how long the eval took and what the eval printed for agents.
+  The round's meter says when it is stopped at its budget or until its score is in. A project with no
+  objective shows the tab as before.
 - **later** An estimate of what per-task model choice saved against running everything at maximum effort. The
   website's figure for this is invented.
 
@@ -276,7 +284,37 @@ Each item is tagged:
 - **v1** Decision model: connect Gemini Decision 1, OpenAI's Decisions API or TypeSafe AI's Jev with an API
   key. It rates the risk of actions no rule covers. With none connected, such a read goes through and such a
   write is held.
+- **v1 (owner, 2026-11-17)** Objective: a command, the directory it runs in, whether higher or lower is
+  better, the eval's time limit, a round's budget, optionally a round's time limit, and whether the eval may
+  use the network (off by default). The builder sets, changes and clears it; only the builder does, and the
+  chief may propose one in the chat. Neither a change nor clearing is taken while a round is being scored.
+  The network is an On and Off switch in the app and a yes or no question in the terminal, and the objective's
+  line in Settings says whether the eval has it. Turned on, the eval shares this machine's network: it can
+  reach the internet, which it needs to install dependencies, and anything listening on this machine, such as
+  other servers the builder runs. Settings says so beside the switch. Settings shows the folder for the eval's
+  hidden files, which no agent can see, and what the command can rely on: `X100_HIDDEN`, `X100_CHECKOUT` and
+  `X100_ROUND`. A refusal from x100 shows beside Set.
 - **later** Reflection schedule: every 6 hours, daily, or off.
+
+### Objective and rounds
+
+**v1 (owner, 2026-11-17)** A project may have an objective, so that x100 can hill-climb on a number: the score
+of a hidden acceptance suite, a speed-up, an accuracy on held-out data. `docs/BENCHMARK.md` says why.
+
+- Work goes in rounds. A round ends when the chief reports the builder's task (and its work is merged into the
+  project's main branch), when the round has spent its budget, or when its time runs out.
+- At a round's end x100 runs the objective's command on a copy of main, in a sandbox of its own that no agent
+  can reach, and records the score with the money spent so far. Then the next round opens, and the chief is
+  told the score, the best so far and what the eval printed for agents.
+- The command is contained like an agent: it cannot read the builder's home, write outside its own copy of
+  main, or reach the network unless the builder turns the network on for the objective.
+- No new turn starts between a round's end and its score, and none once a round has spent its budget. Turns
+  already running finish and are paid for by that round.
+- Agents never see the command or the eval's hidden files. They get the score and the lines the command marks
+  for them.
+- A failed, slow or silent eval records why and does not change the best score.
+- A project with no objective works exactly as one did before objectives existed.
+- **later** Reflection at each round's end, and team changes between rounds, by the chief itself.
 
 ### Bring your own tools, agents, stack, O/S
 

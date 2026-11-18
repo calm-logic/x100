@@ -1,14 +1,19 @@
-//! The Budget tab: spend against the project's budget, each lead's spend against its own, spend per
-//! agent, tokens used, the lab's line, and which lines are stopped at their budget. Beside the
-//! money, capacity: each login's usage windows, the work queued for capacity with why and when it
-//! is expected to start, and the machine's free memory and disk against the daemon's floors,
-//! which the tab asks the daemon for every few seconds while it is open.
+//! The Budget tab: spend against the project's budget, the objective's rounds where the project has
+//! one, then capacity, then each lead's spend against its own, spend per agent, tokens used, the
+//! lab's line, and which lines are stopped at their budget. Capacity is each login's usage
+//! windows, the work queued for capacity with why and when it is expected to start, and the
+//! machine's free memory and disk against the daemon's floors, which the tab asks the daemon for
+//! every few seconds while it is open.
 
 use std::time::Duration;
 
-use gpui::{Context, Entity, FontWeight, Subscription, Task, Window, div, prelude::*, px};
+use gpui::{
+    AnyElement, Context, Entity, FontWeight, Subscription, Task, Window, div, prelude::*, px,
+    relative,
+};
 use x100_client::Change;
 use x100_client::capacity::CapacityView;
+use x100_client::objective::{self, Rounds};
 use x100_core::fold::DaemonPart;
 use x100_core::fold::{BudgetLine, BudgetView, ProjectPart, ProjectState};
 use x100_core::id::{AgentId, ProjectId};
@@ -27,6 +32,8 @@ pub struct BudgetModel {
     pub agents: Vec<(AgentId, String, Appearance)>,
     pub ceo: AgentId,
     pub capacity: CapacityView,
+    /// The objective's rounds, if the project has an objective.
+    pub rounds: Option<Rounds>,
 }
 
 /// How often the open tab asks for the machine's room.
@@ -46,6 +53,7 @@ impl BudgetModel {
             ceo,
             capacity: CapacityView::read(p, daemon, room),
             view,
+            rounds: Rounds::read(p),
             agents: agents
                 .into_iter()
                 .map(|a| (a.id, a.role.clone(), a.appearance))
@@ -151,13 +159,13 @@ fn section(title: &'static str) -> impl IntoElement {
 }
 
 /// A name, a meter, and what the line has spent, with a note when it is stopped.
-/// A line's face is its agent's, and the lab, which is no agent, has none.
+/// A line's face is its agent's, and the lab and a round, which are no agent, have none.
 fn line(
     name: String,
     look: Option<Appearance>,
     meter: u8,
     amount: String,
-    stopped: bool,
+    stopped: Option<&'static str>,
 ) -> impl IntoElement {
     div()
         .flex()
@@ -168,15 +176,13 @@ fn line(
         .child(look.map_or_else(|| face::blank(22.), |l| face::face(22., l)))
         .child(div().flex_none().w(px(120.)).child(name))
         .child(div().flex_1().child(widgets::meter(meter)))
-        .when(stopped, |d| {
-            d.child(
-                div()
-                    .flex_none()
-                    .text_size(px(theme::TINY))
-                    .text_color(theme::error())
-                    .child("Stopped at its budget"),
-            )
-        })
+        .children(stopped.map(|note| {
+            div()
+                .flex_none()
+                .text_size(px(theme::TINY))
+                .text_color(theme::error())
+                .child(note)
+        }))
         .child(
             div()
                 .flex_none()
@@ -293,6 +299,249 @@ fn capacity(c: &CapacityView) -> impl IntoElement {
     out
 }
 
+const AT_BUDGET: &str = "Stopped at its budget";
+
+/// The objective's section: the best score so far, the round under way against its budget, the
+/// curve of the best score against spend, and the rounds, newest first.
+pub fn rounds(r: &Rounds) -> AnyElement {
+    let dim = |text: String| {
+        div()
+            .text_size(px(theme::SMALL))
+            .text_color(theme::muted())
+            .child(text)
+    };
+    let headline = match &r.best {
+        Some(b) => div()
+            .flex()
+            .items_end()
+            .gap(px(8.))
+            .child(div().text_size(px(24.)).child(words::score(b.score)))
+            .child(div().pb(px(4.)).child(dim(format!(
+                "best so far, {}, {}",
+                b.detail(),
+                words::direction(r.direction)
+            )))),
+        None => dim(format!("No score yet, {}", words::direction(r.direction))),
+    };
+    div()
+        .debug_selector(|| "objective-rounds".into())
+        .flex()
+        .flex_col()
+        .gap(px(4.))
+        .child(section("Objective"))
+        .child(headline)
+        .children(r.current.map(|now| {
+            div()
+                .flex()
+                .flex_col()
+                .when(now.scoring, |d| d.child(dim(now.line())))
+                .child(line(
+                    format!("Round {}", now.round),
+                    None,
+                    now.percent(),
+                    format!(
+                        "{} of {}",
+                        words::money(now.spent),
+                        words::money(now.budget)
+                    ),
+                    now.stopped_note(),
+                ))
+        }))
+        .child(curve(r))
+        .child(table(r))
+        .into_any_element()
+}
+
+const CURVE_HEIGHT: f32 = 170.;
+/// Room inside the plot's box, so a line at the top or bottom is not drawn on its rim.
+const INSET: f32 = 10.;
+
+/// The best score so far as a step line against what was spent, with each round's own score as a
+/// dot. The arithmetic is the client's, the same as the terminal's.
+fn curve(r: &Rounds) -> AnyElement {
+    let Some(plot) = r.plot(1.0, 1.0) else {
+        return div()
+            .py(px(8.))
+            .text_size(px(theme::SMALL))
+            .text_color(theme::dim())
+            .child("No round has been scored yet.")
+            .into_any_element();
+    };
+    const STROKE: f32 = 2.;
+    let segments = plot.steps.windows(2).filter_map(|w| {
+        let ((x0, y0), (x1, y1)) = (w[0], w[1]);
+        let seg = div().absolute().bg(theme::text());
+        if (y0 - y1).abs() < 1e-9 && (x1 - x0).abs() > 1e-9 {
+            Some(
+                seg.left(relative(x0.min(x1) as f32))
+                    .top(relative(y0 as f32))
+                    .w(relative((x1 - x0).abs() as f32))
+                    .h(px(STROKE))
+                    .mt(px(-STROKE / 2.)),
+            )
+        } else if (x0 - x1).abs() < 1e-9 && (y1 - y0).abs() > 1e-9 {
+            Some(
+                seg.left(relative(x0 as f32))
+                    .top(relative(y0.min(y1) as f32))
+                    .h(relative((y1 - y0).abs() as f32))
+                    .w(px(STROKE))
+                    .ml(px(-STROKE / 2.)),
+            )
+        } else {
+            None
+        }
+    });
+    let segments = segments.enumerate().map(|(i, seg)| {
+        let selector = format!("curve-step-{i}");
+        seg.debug_selector(move || selector.clone())
+    });
+    const DOT: f32 = 9.;
+    let marks = plot.marks.iter().map(|(round, x, y)| {
+        let selector = format!("curve-mark-{round}");
+        div()
+            .debug_selector(move || selector.clone())
+            .absolute()
+            .left(relative(*x as f32))
+            .top(relative(*y as f32))
+            .ml(px(-DOT / 2.))
+            .mt(px(-DOT / 2.))
+            .size(px(DOT))
+            .rounded_full()
+            .border_2()
+            .border_color(theme::bg())
+            .bg(theme::live())
+    });
+    let axis = |text: String| {
+        div()
+            .text_size(px(theme::TINY))
+            .text_color(theme::dim())
+            .child(text)
+    };
+    div()
+        .debug_selector(|| "objective-curve".into())
+        .flex()
+        .gap(px(8.))
+        .py(px(8.))
+        .child(
+            div()
+                .flex_none()
+                .w(px(44.))
+                .h(px(CURVE_HEIGHT))
+                .flex()
+                .flex_col()
+                .justify_between()
+                .items_end()
+                .py(px(INSET - 7.))
+                .child(axis(objective::axis(plot.high)))
+                .child(axis(objective::axis(plot.low))),
+        )
+        .child(
+            div()
+                .flex_1()
+                .flex()
+                .flex_col()
+                .gap(px(4.))
+                .child(
+                    div()
+                        .relative()
+                        .h(px(CURVE_HEIGHT))
+                        .border_l_1()
+                        .border_b_1()
+                        .border_color(theme::line())
+                        .child(
+                            div()
+                                .absolute()
+                                .top(px(INSET))
+                                .bottom(px(INSET))
+                                .left(px(INSET))
+                                .right(px(INSET))
+                                .children(segments)
+                                .children(marks),
+                        ),
+                )
+                .child(
+                    div()
+                        .flex()
+                        .justify_between()
+                        .child(axis("$0".into()))
+                        .child(axis(format!("{} spent", words::money(plot.right)))),
+                ),
+        )
+        .into_any_element()
+}
+
+/// Column widths of the rounds' table; the summary takes what is left.
+const COLUMNS: [(&str, f32); 7] = [
+    ("Round", 56.),
+    ("Ended", 160.),
+    ("Score", 130.),
+    ("Best", 64.),
+    ("Spent", 76.),
+    ("In all", 76.),
+    ("Eval", 56.),
+];
+
+fn table(r: &Rounds) -> impl IntoElement {
+    let cells = |values: [String; 7], colour| {
+        div().flex().gap(px(8.)).children(
+            values
+                .into_iter()
+                .zip(COLUMNS)
+                .map(move |(v, (_, w))| div().flex_none().w(px(w)).text_color(colour).child(v)),
+        )
+    };
+    let header = div()
+        .flex()
+        .gap(px(8.))
+        .py(px(4.))
+        .border_b_1()
+        .border_color(theme::line())
+        .text_size(px(theme::TINY))
+        .text_color(theme::dim())
+        .child(cells(
+            COLUMNS.map(|(name, _)| name.to_uppercase()),
+            theme::dim(),
+        ))
+        .child(div().flex_1().child("SUMMARY"));
+    let rows = r.rows.iter().map(|row| {
+        let selector = format!("round-row-{}", row.round);
+        div()
+            .debug_selector(move || selector.clone())
+            .flex()
+            .gap(px(8.))
+            .py(px(6.))
+            .border_b_1()
+            .border_color(theme::line())
+            .text_size(px(theme::SMALL))
+            .child(cells(
+                [
+                    row.round.to_string(),
+                    row.ended.clone(),
+                    row.score.clone(),
+                    row.best.clone(),
+                    row.spent.clone(),
+                    row.total.clone(),
+                    row.took.clone(),
+                ],
+                theme::body(),
+            ))
+            .child(
+                div()
+                    .flex_1()
+                    .flex()
+                    .flex_col()
+                    .text_color(theme::muted())
+                    .children(row.summary.iter().cloned()),
+            )
+    });
+    div()
+        .flex()
+        .flex_col()
+        .pt(px(4.))
+        .child(header)
+        .children(rows)
+}
+
 fn of(line: &BudgetLine) -> String {
     format!(
         "{} of {}",
@@ -374,6 +623,7 @@ impl Render for BudgetTab {
                     words::tokens(u.cache_write_short + u.cache_write_long),
                 )),
         )
+        .children(m.rounds.as_ref().map(rounds))
         .child(capacity(&m.capacity))
         .child(section("Leads"))
         .children(v.leads.iter().map(|(id, l)| {
@@ -382,7 +632,7 @@ impl Render for BudgetTab {
                 look(*id),
                 share(l.spent, l.budget),
                 of(l),
-                l.stopped,
+                l.stopped.then_some(AT_BUDGET),
             )
         }))
         .when(v.leads.is_empty(), |d| {
@@ -399,7 +649,7 @@ impl Render for BudgetTab {
             None,
             share(v.lab.spent, v.lab.budget),
             of(&v.lab),
-            v.lab.stopped,
+            v.lab.stopped.then_some(AT_BUDGET),
         ))
         .child(section("Spend by agent"))
         .children(m.agents.iter().map(|(id, role, look)| {
@@ -409,7 +659,7 @@ impl Render for BudgetTab {
                 Some(*look),
                 (u128::from(spent.micros()) * 100 / u128::from(max)) as u8,
                 words::money(spent),
-                false,
+                None,
             )
         }))
     }

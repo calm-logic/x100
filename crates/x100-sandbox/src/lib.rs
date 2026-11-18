@@ -7,7 +7,8 @@
 //!
 //! Inside: the worktree read-write, a home of the sandbox's own, a private `/tmp`, the system
 //! read-only, the programs the caller lists read-only, and the paths the caller names. Nothing
-//! else of the host. No network: only the endpoints the caller maps appear, each at the same
+//! else of the host. No network, unless an objective's eval asks for the machine's: only the
+//! endpoints the caller maps appear, each at the same
 //! loopback address it has on the host (see [`tunnel`]). The other way, a port a process serves
 //! inside is reachable from the host only where its start asked for it, and only on the host's
 //! loopback. Each command runs in a process
@@ -77,6 +78,10 @@ pub struct SandboxSpec {
     /// so the caller maps the proxy's address and gives the URL in the command's environment. A
     /// sandbox given no proxy, as a lab's, has no way out at all.
     pub endpoints: Vec<SocketAddr>,
+    /// The machine's own network, loopback included, with no proxy: only for an objective's eval
+    /// whose builder turned it on. Every agent's sandbox has it off. With it on, endpoints are
+    /// not mapped, since the host's addresses are there already.
+    pub network: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -259,7 +264,12 @@ impl Sandbox {
             },
             spec,
         };
-        for to in sandbox.spec.endpoints.clone() {
+        let endpoints = if sandbox.spec.network {
+            Vec::new()
+        } else {
+            sandbox.spec.endpoints.clone()
+        };
+        for to in endpoints {
             if let Err(e) = sandbox.forward(to).await {
                 sandbox.destroy().await?;
                 return Err(e);

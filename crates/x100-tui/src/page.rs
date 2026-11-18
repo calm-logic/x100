@@ -44,6 +44,9 @@ pub enum Setting {
     LinkHomebox(String),
     UnlinkHomebox,
     Deploy,
+    /// Set the objective, or change the one in force.
+    Objective,
+    ClearObjective,
 }
 
 #[derive(Debug, Clone)]

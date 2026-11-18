@@ -402,10 +402,14 @@ pub(crate) fn merged(
 ) -> Events {
     let conflict = match outcome {
         Ok(Merged::Into(commit)) => {
-            return vec![
+            let mut events = vec![
                 task_event(Actor::Daemon, plan.task, TaskEvent::Merged { commit }),
                 gate::finished(merge, None),
             ];
+            if plan.into == Target::Main {
+                events.extend(crate::rounds::ended_by_report(state, plan.task));
+            }
+            return events;
         }
         Ok(Merged::Conflict(conflict)) => conflict,
         Err(error) => error,

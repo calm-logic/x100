@@ -462,6 +462,21 @@ pub fn samples() -> Vec<Sample> {
             Done {},
         ),
         s(
+            SetObjective {
+                project: prj,
+                objective: Some(x100_core::objective::Objective {
+                    command: "npm run --silent acceptance".into(),
+                    dir: "web".into(),
+                    direction: x100_core::objective::Direction::Higher,
+                    eval_limit: std::time::Duration::from_secs(900),
+                    round_budget: x100_core::money::Money::from_dollars(10),
+                    round_time: Some(std::time::Duration::from_secs(7200)),
+                    network: false,
+                }),
+            },
+            Done {},
+        ),
+        s(
             LinkHomebox {
                 project: prj,
                 homebox_project: "fernleaf".into(),

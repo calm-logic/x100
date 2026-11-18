@@ -126,6 +126,8 @@ pub enum Then {
     DecisionKey(x100_core::decision::DecisionProvider),
     Agent(crate::agent_edits::AgentAsked),
     Integration(crate::integrations::Asked),
+    Objective(crate::objective_edits::Asked),
+    ClearObjective,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

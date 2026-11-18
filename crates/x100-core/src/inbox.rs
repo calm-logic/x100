@@ -11,6 +11,7 @@ use serde::{Deserialize, Serialize};
 use crate::action::Decision;
 use crate::driver::Incompatible;
 use crate::id::{ActionId, AgentId, DriverId, InboxItemId, JobId, MessageId, TaskId, WaitId};
+use crate::objective::RoundNo;
 use crate::wait::WaitEnd;
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -50,6 +51,9 @@ pub enum InboxItem {
     /// Its last `turns` turns ended with the task neither reported nor waited on: carry on, wait or
     /// report.
     Nudge { task: TaskId, turns: u32 },
+    /// For the chief: a round of the project's objective was scored. The round's record holds
+    /// the score, the best so far, what was spent and the public summary; the next round is open.
+    Scored { round: RoundNo },
 }
 
 /// Which items an agent has been given and not yet handled.

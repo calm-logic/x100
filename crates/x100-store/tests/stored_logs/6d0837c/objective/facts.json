@@ -1,0 +1,280 @@
+{
+  "daemon": {
+    "cool_offs": 0,
+    "credentials": {},
+    "events": 4,
+    "harnesses": {
+      "hns_01M7NMN66FRJH35QCAHD2DXXMS": {
+        "kind": {
+          "custom": {
+            "name": "fake-anthropic"
+          }
+        },
+        "models": [
+          "fake-small"
+        ]
+      }
+    },
+    "jobs": {},
+    "machines": {
+      "mch_01M7NMN66F8HGMHA9KPWQE3W4S": {
+        "cap": 16,
+        "harnesses": 1,
+        "name": "local"
+      }
+    },
+    "projects": [
+      "prj_01M7NMN6A4XXDSCZKXM2ZYBKHW"
+    ],
+    "settings": {
+      "cool_off": {
+        "nanos": 0,
+        "secs": 600
+      },
+      "decision_model": null,
+      "decision_threshold": 70,
+      "default_wait_deadline": {
+        "nanos": 0,
+        "secs": 86400
+      },
+      "github": null,
+      "homebox": null,
+      "last_turn_limit": {
+        "nanos": 0,
+        "secs": 180
+      },
+      "minimum_repeat": {
+        "nanos": 0,
+        "secs": 300
+      },
+      "projects_root": null,
+      "retire_after_age": {
+        "nanos": 0,
+        "secs": 14400
+      },
+      "retire_after_tasks": 10,
+      "retire_at_context": 70,
+      "run_without_sandbox": false,
+      "sandbox_programs": [],
+      "stall_timeout": {
+        "nanos": 0,
+        "secs": 300
+      },
+      "start_pack_share": 50,
+      "terminal_drivers_per_login": 4,
+      "turns_without_progress": 1
+    }
+  },
+  "projects": {
+    "prj_01M7NMN6A4XXDSCZKXM2ZYBKHW": {
+      "actions": {
+        "act_01M7NMN6K2F47KDM9C3RKH9FKX": {
+          "agent": "agt_01M7NMN6BG38PZ6XSV9Y8FYRRE",
+          "error": null,
+          "request": "tool",
+          "state": "CarriedOut"
+        },
+        "act_01M7NMN6K8KB2562D3JBNRJJKS": {
+          "agent": "agt_01M7NMN6BG38PZ6XSV9Y8FYRRE",
+          "error": null,
+          "request": "tool",
+          "state": "CarriedOut"
+        },
+        "act_01M7NMN6TDPQSB3D0ACEG160A4": {
+          "agent": "agt_01M7NMN6BG38PZ6XSV9Y8FYRRE",
+          "error": null,
+          "request": "tool",
+          "state": "CarriedOut"
+        },
+        "act_01M7NMN6WTNEEEK42669YTE9YQ": {
+          "agent": "agt_01M7NMN6BG38PZ6XSV9Y8FYRRE",
+          "error": null,
+          "request": "merge",
+          "state": "CarriedOut"
+        },
+        "act_01M7NMN70R793WQABA8HRXX40S": {
+          "agent": "agt_01M7NMN6BG38PZ6XSV9Y8FYRRE",
+          "error": null,
+          "request": "tool",
+          "state": "CarriedOut"
+        },
+        "act_01M7NMN72WRGQJB202YQPA2WDW": {
+          "agent": "agt_01M7NMN6BG38PZ6XSV9Y8FYRRE",
+          "error": null,
+          "request": "merge",
+          "state": "CarriedOut"
+        }
+      },
+      "agents": {
+        "agt_01M7NMN6BG38PZ6XSV9Y8FYRRE": {
+          "cost": 0,
+          "drivers": 3,
+          "memories": [],
+          "open_tasks": 1,
+          "parent": null,
+          "position": "ceo",
+          "processes": [],
+          "retired": false,
+          "role": null,
+          "skills": 0,
+          "state": "Working",
+          "waits": 0
+        }
+      },
+      "chat": [
+        "message",
+        "message",
+        "report",
+        "report"
+      ],
+      "chief": "agt_01M7NMN6BG38PZ6XSV9Y8FYRRE",
+      "code_dir": "/work/test/climb",
+      "drivers": {
+        "drv_01M7NMN6BRPPP3BGK36JFBHZ32": {
+          "agent": "agt_01M7NMN6BG38PZ6XSV9Y8FYRRE",
+          "cost": 0,
+          "ended": true,
+          "harness": "hns_01M7NMN66FRJH35QCAHD2DXXMS",
+          "model": "fake-small",
+          "purpose": "work",
+          "state": "Ended",
+          "turns": 1,
+          "why": "wake"
+        },
+        "drv_01M7NMN6M73NQB3G7MTFJEW96A": {
+          "agent": "agt_01M7NMN6BG38PZ6XSV9Y8FYRRE",
+          "cost": 0,
+          "ended": true,
+          "harness": "hns_01M7NMN66FRJH35QCAHD2DXXMS",
+          "model": "fake-small",
+          "purpose": "work",
+          "state": "Ended",
+          "turns": 2,
+          "why": "new_task"
+        },
+        "drv_01M7NMNADK6PRE74ZEBYE3C2VS": {
+          "agent": "agt_01M7NMN6BG38PZ6XSV9Y8FYRRE",
+          "cost": 0,
+          "ended": false,
+          "harness": "hns_01M7NMN66FRJH35QCAHD2DXXMS",
+          "model": "fake-small",
+          "purpose": "work",
+          "state": "Starting",
+          "turns": 0,
+          "why": "new_task"
+        }
+      },
+      "events": 71,
+      "files": {},
+      "homebox": false,
+      "intent": "Raise a number.",
+      "jobs": {
+        "job_01M7NMN6M3RWKKG7Q5B1MD4H1D": {
+          "does": "routine",
+          "fired": 0,
+          "state": "Cancelled"
+        },
+        "job_01M7NMN6YG91V2MRF2ATT9CWXV": {
+          "does": "routine",
+          "fired": 0,
+          "state": "Cancelled"
+        },
+        "job_01M7NMN74N0PC35PFVJQEA2E3A": {
+          "does": "routine",
+          "fired": 0,
+          "state": "Scheduled"
+        }
+      },
+      "messages": {
+        "msg_01M7NMN6BP23G06KWBNTJ14PCG": {
+          "attachments": 0,
+          "awaited": false,
+          "body": "SETUP",
+          "in_reply_to": null,
+          "reply": null,
+          "route": "builder_to_ceo"
+        },
+        "msg_01M7NMN6K8RGYSVXZ2MKYB8NRX": {
+          "attachments": 0,
+          "awaited": false,
+          "body": "set up",
+          "in_reply_to": null,
+          "reply": null,
+          "route": "ceo_to_builder"
+        }
+      },
+      "name": "Climb",
+      "preview": null,
+      "repository": null,
+      "settings": {
+        "allowed": [
+          {
+            "harness": "hns_01M7NMN66FRJH35QCAHD2DXXMS",
+            "model": "fake-small"
+          }
+        ],
+        "ask_me_about": "high_risk_only",
+        "budget": 50000000,
+        "lab_share": 10,
+        "trial_before_commit": false
+      },
+      "skills": [
+        {
+          "name": "executive-summary",
+          "scope": "shared"
+        }
+      ],
+      "specs": {},
+      "tasks": {
+        "tsk_01M7NMN6K2Q6W13MHB6PFBJ7Y9": {
+          "ask": "Raise a number.",
+          "assignee": "agt_01M7NMN6BG38PZ6XSV9Y8FYRRE",
+          "delegator": "builder",
+          "merged": true,
+          "outcome": "completed",
+          "progress": false,
+          "raised_by": "builder",
+          "state": "Done",
+          "summary": "Set up.",
+          "title": "SETUP"
+        },
+        "tsk_01M7NMN6XKC3NA6AADJGDEVH13": {
+          "ask": "Raise the project's score on its objective: higher is better. At the end of this round x100 runs the builder's eval on the project's main branch and records the score. The round ends when you report this task, and its work is merged into main; when the round has spent its budget of $5.00. Hand the work to your leads, accept what is good, and report before the budget runs out, since only reported work is scored. You will get the score, the best so far and the eval's public summary; the eval's command and its files are hidden from every agent.",
+          "assignee": "agt_01M7NMN6BG38PZ6XSV9Y8FYRRE",
+          "delegator": "builder",
+          "merged": true,
+          "outcome": "completed",
+          "progress": false,
+          "raised_by": "builder",
+          "state": "Done",
+          "summary": "Round one done.",
+          "title": "Round 1 of the objective"
+        },
+        "tsk_01M7NMNABBKXK0CCC2292BE977": {
+          "ask": "Raise the project's score on its objective: higher is better. At the end of this round x100 runs the builder's eval on the project's main branch and records the score. The round ends when you report this task, and its work is merged into main; when the round has spent its budget of $5.00. Hand the work to your leads, accept what is good, and report before the budget runs out, since only reported work is scored. You will get the score, the best so far and the eval's public summary; the eval's command and its files are hidden from every agent.",
+          "assignee": "agt_01M7NMN6BG38PZ6XSV9Y8FYRRE",
+          "delegator": "builder",
+          "merged": false,
+          "outcome": null,
+          "progress": false,
+          "raised_by": "builder",
+          "state": "InProgress",
+          "summary": null,
+          "title": "Round 2 of the objective"
+        }
+      },
+      "terminals": {},
+      "transcripts": {
+        "agt_01M7NMN6BG38PZ6XSV9Y8FYRRE": {
+          "driver_changed": 2,
+          "start_pack": 2,
+          "tool_call": 4,
+          "tool_result": 4,
+          "turn_ended": 3,
+          "turn_started": 3
+        }
+      },
+      "trials": {}
+    }
+  }
+}

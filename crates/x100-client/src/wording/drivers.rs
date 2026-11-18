@@ -57,6 +57,7 @@ pub fn incompatible(n: &Names, why: &Incompatible) -> String {
         Incompatible::DiskLow { free, floor } => {
             format!("the disk has {free} free, under its floor of {floor}")
         }
+        Incompatible::RoundOver(round) => format!("round {round} is over until it is scored"),
     }
 }
 

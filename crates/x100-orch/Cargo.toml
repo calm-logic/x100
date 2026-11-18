@@ -43,7 +43,7 @@ rmcp = { version = "3.9", default-features = false, features = ["server", "trans
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 thiserror = "2"
-tokio = { version = "1", features = ["rt", "sync", "time", "macros", "net"] }
+tokio = { version = "1", features = ["rt", "sync", "time", "macros", "net", "process", "io-util"] }
 # Default features, for the randomness in an id: core builds ids from parts only.
 ulid = "3"
 

@@ -1,6 +1,6 @@
 //! The Settings tab: the project's name, intent and code directory, which only the name of may be
 //! changed here, Ask me about, the project's budget, each lead's budget and effort range, the
-//! harnesses and models x100 may use, the Reflection part with "trial before commit" and Reflect
+//! Objective part, the harnesses and models x100 may use, the Reflection part with "trial before commit" and Reflect
 //! now, the Homebox project it deploys to, the Sandbox part with the daemon's one unsafe setting,
 //! the Decision model part, the Integrations part, and the Credentials part. Each control sends
 //! its protocol request and says beside itself what came back: where the daemon has not made a
@@ -11,6 +11,7 @@ mod credentials;
 mod decision;
 mod homebox;
 mod integrations;
+mod objective;
 mod reflection;
 mod sandbox;
 
@@ -31,6 +32,7 @@ pub use credentials::{CredentialModel, Credentials};
 pub use decision::{DecisionPart, DecisionPartModel};
 pub use homebox::{HomeboxModel, HomeboxPart};
 pub use integrations::{IntegrationsModel, IntegrationsPart};
+pub use objective::{ObjectiveModel, ObjectivePart};
 pub use reflection::{Reflected, ReflectionPart};
 pub use sandbox::{SandboxModel, SandboxPart};
 
@@ -151,6 +153,7 @@ pub struct SettingsView {
     integrations: Entity<IntegrationsPart>,
     homebox: Entity<HomeboxPart>,
     reflection: Entity<ReflectionPart>,
+    objective: Entity<ObjectivePart>,
     _subscription: Subscription,
 }
 
@@ -181,6 +184,7 @@ impl SettingsView {
         let integrations = cx.new(|cx| IntegrationsPart::new(session.clone(), cx));
         let homebox = cx.new(|cx| HomeboxPart::new(session.clone(), project, cx));
         let reflection = cx.new(|cx| ReflectionPart::new(session.clone(), project, cx));
+        let objective = cx.new(|cx| ObjectivePart::new(session.clone(), project, cx));
         let mut view = Self {
             session,
             project,
@@ -193,6 +197,7 @@ impl SettingsView {
             integrations,
             homebox,
             reflection,
+            objective,
             _subscription: subscription,
         };
         view.refresh(cx);
@@ -230,6 +235,10 @@ impl SettingsView {
 
     pub fn reflection(&self) -> &Entity<ReflectionPart> {
         &self.reflection
+    }
+
+    pub fn objective(&self) -> &Entity<ObjectivePart> {
+        &self.objective
     }
 
     fn refresh(&mut self, cx: &mut Context<Self>) {
@@ -606,6 +615,7 @@ impl Render for SettingsView {
             .child(ask)
             .child(budget)
             .children(leads)
+            .child(self.objective.clone())
             .child(
                 div()
                     .pt(px(14.))

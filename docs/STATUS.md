@@ -14,11 +14,10 @@ for the session that orchestrates it. The full running log, run by run, is in `g
   sandbox tests forced on: 790 passed, 0 failed, 15 ignored (the real-provider and real-login tests), clippy and
   fmt clean. Earlier runs are in each milestone's entry below.
 - **In progress:** the roadmap to the mission in `docs/V1_PLAN.md`, by the owner's decision of 2026-11-17, run as
-  a loop of Opus builders and Sonnet verifiers. R0 and R9 are landed. R1 (a project objective scored in rounds)
-  passed its third independent verification and is being brought onto R9. R6a (the task tree and its threads)
-  is built and with its verifier. R2 (signals and reflection) is built and waits for R1. R3 to R5, R6b, R7, R8
-  and R10 to R14 are not started.
-- **Next:** R1, R2 and R6a landed, then R3 and R4, the rest of the path to the climb running end to end, and R8.
+  a loop of Opus builders and Sonnet verifiers. R0, R9 and R1 are landed. R6a (the task tree and its threads)
+  failed its first verification on one point and is in its second round. R2 (signals and reflection) is built
+  and waits to be brought onto R1 and verified. R3 to R5, R6b, R7, R8 and R10 to R14 are not started.
+- **Next:** R6a and R2 landed, then R3 and R4, the rest of the path to the climb running end to end, and R8.
 - **Waiting on the owner:** two decisions on the Preview tab's page inside the panel (see
   [Open questions](#open-questions)). Nothing else blocks.
 
@@ -692,6 +691,101 @@ In the order they were accepted.
       `a_queued_agent_whose_wait_runs_out_reports_its_task_failed_and_leaves_the_queue`.
     - The terminal interface's Budget tab with a nearly spent window and three queued agents in start order
       (`x100-tui/tests/budget.rs`); leaving capacity off the page fails it.
+- **R1. A project objective, scored in rounds, 2026-11-17.** Built by a subagent on branch
+  `r1-objective-rounds`; everything below is that subagent's run unless it says whose. The design is in
+  `docs/ARCHITECTURE.md` "Objective and rounds" and `docs/PRODUCT.md` "Objective and rounds".
+  - Verified in three rounds by Sonnet subagents that did not build it, each a different one, then once more
+    after it was brought onto R9, then by the orchestrator.
+    - Round 1 failed it. The curve was not shown by a test: with the step line removed in both interfaces, and
+      with each round's own score plotted in place of the best, the interface tests still passed. The
+      orchestrator added a requirement of its own: the scoring command runs agent-written code, so it must run
+      contained, where the first design ran it as the builder with the builder's home.
+    - Round 2 failed it on one point. The verifier attacked the containment from inside the scoring command and
+      it held: a home of its own, none of the daemon's environment, no daemon socket, no vault, no other
+      project, nowhere to write but its own copy, no signal to an outside process, and with the network off
+      only loopback. But with the daemon made to record each round's own score as the best, every test still
+      passed, since the scripted rounds only rose.
+    - Round 3 passed, at `87b13af`. Recording each round's score as the best, dropping the earlier best when an
+      eval fails, and flipping the comparison for a lower-is-better objective each failed a test through the
+      orchestrator on the fake harness. Zeroing the round's spend, the project's spend or the eval's time, and
+      emptying the summary, each failed a test. The other parts of the Check each failed under a break of the
+      verifier's own. The test of name resolution in a network-on eval shows the resolver's file is readable in
+      the sandbox, not that a name resolved. Its whole-workspace run could not start the browser (see Resolved
+      incidents): 800 passed, 5 failed, all five browser tests; the recorder's and the evidence test passed with
+      another Chromium through `CHROME`.
+    - On R9. Both milestones change the router's rules, the wait for a driver and the Budget tab, so a subagent
+      rebased R1 onto R9 (`8c17a83`) and wrote the code where they meet: the round is rule 6, after the
+      allowance and the machine; a wait on the round's end alone has no deadline, tells nobody and calls off a
+      deadline an earlier capacity reason set; the reason after such a wait is told as a new one; and the
+      Budget tab shows spend, then the objective, then capacity. A fourth verifier checked that rebase and
+      passed it: no test of either milestone was removed or loosened, three breaks of R1 and two of R9 each
+      failed a test, each of the three new tests failed under a break of its own, and a capacity queue with no
+      round behaves line for line as R9's. Its run at `8c17a83` with browser and sandbox tests forced on: 839
+      passed, 0 failed, 15 ignored, clippy and fmt clean. It looked at both captures of the Budget tab on a
+      private display: the curve with the windows, queue and machine below it, and the capacity capture
+      unchanged. Not covered by a test that runs the daemon: a window and a round together, which have unit and
+      router tests only; the verifier ran one such case by hand and it behaved.
+    - The orchestrator's runs on `main` with R1 merged, browser and sandbox tests forced on: fmt, build and clippy
+      clean; 839 passed, 0 failed, 15 ignored. A first run, while another subagent saved fixtures beside it at a load
+      average up to 42, had 2 failures that each passed three times alone: `x100-app/tests/evidence.rs` and
+      `x100-sandbox/tests/contract.rs` (see the flaky list).
+    - Not verified by anyone: macOS, the eval on the container backend through the daemon, the terminal
+      interface's Budget tab in a real terminal.
+  - Three rounds: `x100-orch/tests/objective.rs` runs a chief, a Tech lead and a worker on the fake harness
+    that raise `score.txt` by ten a round; the log holds three `Scored` events, 10, 20 and 30, each with its
+    round's spend and the project's, and the curve rises. The same run checks that `read_log` and `search_log`
+    in the chief's hands and its start pack never show the command.
+  - The round's budget: a round past its budget ends at the charge that took it there, and no driver or turn
+    starts until its score is in (`x100-orch/tests/objective.rs`, `x100-router/tests/rounds.rs`).
+  - Hidden: through the daemon as a child process with bubblewrap, a sandboxed chief tries to read, list and
+    write the hidden directory and the project's store, which holds the command; every attempt fails and
+    nothing on the host changes (`x100d/tests/objective.rs`). In-process, a change to the project's checkout and
+    to two agents' worktrees while the eval runs leaves the score as main had it.
+  - Restart: a daemon killed with SIGKILL while round 1 is scored scores it once when it starts again, its eval
+    run twice and recorded once, and goes on to round 2 (`x100d/tests/objective.rs`).
+  - Mutations, each failing its test and then restored: no round end at the charge (the budget test times out),
+    no round rule in the router (three router tests and the budget test), the eval run in the project's
+    checkout (score 999 for 10), the objective's words dropped from `read_log` (the three-round test), no
+    scoring of an unscored round at start (the restart test), the hidden directory inside `.git` (the sandbox
+    test reads the suite).
+  - Views: the Budget tab's Objective section (headline, round meter, the curve of best score against spend,
+    the table of rounds) and Settings' Objective part, in the app and the terminal interface, with a test each
+    that sets the objective from Settings, climbs three rounds on a real daemon and clears it. The real window,
+    under WSLg on X11: `crates/x100-app/screenshots/capture-climb.sh` set the objective through Settings and
+    captured `climb-budget.png` (best 30 after $2.25, the step curve 10, 20, 30), `climb-settings.png` and
+    `climb-settings-empty.png`. The "being scored" state was not seen in a window, since the fake eval ends in
+    under a second.
+  - A project with no objective: `capture-e2e.sh --dry-run` ran to the end on the rebased branch's binaries,
+    its Budget tab as before.
+  - Stored logs: rebased on R0 (`8f4279e`); a fixture with an objective's scored rounds is saved under
+    `x100-store/tests/stored_logs/f00d2b4`, and the replay test passes.
+  - The builder subagent's workspace run on the rebased branch, with browser and sandbox tests forced on: build
+    exit 0, 791 passed, 0 failed, 15 ignored, clippy and fmt clean. Not verified on macOS.
+  - Round 2, after the first verification failed it. The eval now runs contained, in a sandbox of its own made
+    by the drivers' backend. Through the daemon with bubblewrap (`x100d/tests/objective.rs`), the eval tries to
+    read a file in a stand-in for the builder's home, write beside the projects, into the hidden directory and
+    into the chief's worktree, and reach a port on the host's loopback: only its write into its own copy of
+    main works, its `HOME` is not the builder's, and it sees no network interface but loopback. With the
+    objective's `network` on, it reaches the host's port and sees the machine's interfaces, and is otherwise
+    contained as before. `x100-sandbox/tests/contract.rs` checks the network switch on both backends' spec
+    (run here on bubblewrap). Mutations, each failing its test and then restored: the eval run uncontained (it
+    read the home file, wrote outside and reached the host), the network switch ignored (the network test),
+    the link check skipped (the eval ran in `/tmp` through a committed link), the format characters kept in
+    the summary, and a change taken while a round is scored.
+  - The curve, round 2: a test in each interface folds a log whose rounds score 10, 30 and 20 and checks the
+    step line follows the best (the app reads the drawn `curve-step-N` segments, the terminal decodes its
+    Braille). Both of the verifier's mutations fail both tests in my run: the step line removed (`take(0)` on
+    `plot.steps.windows(2)`), and `plot` drawing each round's own score in place of the best. Settings sets
+    the eval's network in both interfaces; `capture-climb.sh` waits on the window and the daemon, and its
+    screenshots were captured again with the network on.
+  - Round 2's runs, rebased on `95ed103`, with browser and sandbox tests forced on. A new fixture with the
+    objective's `network` is saved under `x100-store/tests/stored_logs/6d0837c`, and the replay test passes.
+    The sandbox's network test passed on bubblewrap and on Docker 29.9.2. The whole workspace at `45af1b6`:
+    build exit 0; 797 passed, 3 failed, 15 ignored; clippy and fmt clean. One failure was real: the example
+    of `projects.set_objective` in `PROTOCOL.md` lacked `network`, fixed in `662fe58` (the protocol tests then
+    24 passed). The other two passed alone after, at a load average near 20: `x100-app/tests/evidence.rs`
+    (four runs) and `x100-drivers/tests/codex_terminal.rs` (once). After the last change (`932641a`, in the
+    orchestrator) the orchestrator's, daemon's, router's and core's tests ran again: 336 passed, 0 failed.
 
 The marketing site at `https://x100.dev` is deployed by hand through Homebox, not through x100.
 
@@ -786,6 +880,11 @@ The marketing site at `https://x100.dev` is deployed by hand through Homebox, no
   from one and the time from the other. A chief with no task that hits a limit has no test of its own. The
   test that restarts the daemon on the real clock takes about a minute and allows 20 s for the queue to form.
   The Budget tab's bars for memory and disk show no mark at the floor.
+- **Objective (R1):** with `run_without_sandbox` on, the eval runs uncontained and nothing is hidden from
+  drivers. An eval given the network under bubblewrap has the host's own, loopback included. A round that ends
+  by its budget or time is scored on main as the chief last reported it.
+  The round machine is checked by an exhaustive table of its states and events, not by a Stateright model. The
+  daemon's message when it reaps a killed daemon's eval calls it a driver.
 - **Files over 600 lines:** `desk.rs`, `pack/mod.rs`, `team/mod.rs`, `settings/mod.rs`, `driver/mod.rs` (613) and
   two integration test files.
 
@@ -793,6 +892,11 @@ The marketing site at `https://x100.dev` is deployed by hand through Homebox, no
 
 Each failed under heavy load and passed alone.
 
+- `x100-app/tests/looks.rs`, `the_ceo_is_drawn_like_its_leads_and_its_look_changes_from_its_page` and
+  `the_primary_actions_are_glass_buttons`: timed out at `common/mod.rs:285`, the scripted Fernleaf run settling
+  before any window opens, in R1's verifier's whole-workspace run. R1's UI subagent reproduced the timeout on
+  the commit before R1 (`8f4279e`) at a load average near 21; at loads of 6 to 9 the tests took 5 to 13
+  seconds on that commit and on R1's alike.
 - `x100d/tests/memory.rs`, the thousand-notes test: the search step got "ok" in place of the note. Once in a
   whole-workspace run on 2026-11-13; five passes alone after.
 - `x100-app/tests/real_e2e.rs`, `the_same_run_goes_through_on_the_fake_provider`: in headless Chromium a todo
@@ -823,6 +927,12 @@ Each failed under heavy load and passed alone.
 - `x100d/tests/memory.rs`, `remember_and_load_skill_round_trip_through_the_files_and_each_is_a_commit_and_an_event`:
   the chief's report was missing (line 306). Once in a whole-workspace run on 2026-11-17, minutes after the
   machine restarted; the thousand-notes test above failed beside it, and the file passed three times alone.
+- `x100-app/tests/evidence.rs`, `a_recorded_page_shows_in_files_as_evidence_of_its_task`: "the builder's task is
+  done: Timeout" after 60 s (line 121). In whole-workspace runs on 2026-11-17 at load averages of 10 to 42, in
+  three different runs; alone it takes 10 to 30 s and passed 14 of 15 times.
+- `x100-sandbox/tests/contract.rs`, `container::a_served_port_is_reachable_on_the_hosts_loopback_only`: the page
+  read "from a" where "again" was expected (line 591). Once in a whole-workspace run on 2026-11-17 at a load
+  average near 40; three passes alone after.
 - `x100-app/tests/integrations.rs`, `homebox_and_github_connect_from_settings_and_a_project_is_linked`: a control
   moved between mouse down and up (line 75), the case its earlier fix reports at once. Once in a whole-workspace
   run on 2026-11-14, with a second agent's build running beside it; three passes alone after.

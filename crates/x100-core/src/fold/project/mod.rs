@@ -1,6 +1,7 @@
 //! The fold of one project's log into what its tabs and views show.
 
 mod gate;
+mod rounds;
 mod team;
 mod work;
 
@@ -10,6 +11,7 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 use self::gate::GateIndex;
+pub use self::rounds::{CurvePoint, ObjectiveRecord, RoundRecord};
 use super::records::{
     ActionRecord, AgentRecord, ChatEntry, DriverRecord, FileRecord, JobRecord, MessageRecord,
     SkillRecord, SpecRecord, Spent, TaskRecord, TrialRecord,
@@ -23,6 +25,7 @@ use crate::id::{ActionId, AgentId, DriverId, FileId, JobId, MessageId, TaskId, T
 use crate::job::ProjectJob;
 use crate::ledger::{Budgets, Spend};
 use crate::money::Usage;
+use crate::objective::RoundNo;
 use crate::project::{Identity, SettingChange, Settings};
 use crate::spec::SpecKind;
 use crate::team::{Team, TeamOp};
@@ -67,6 +70,9 @@ pub struct Project {
     pub homebox: Option<crate::integration::HomeboxLink>,
     /// The repository on GitHub its main branch is pushed to, once x100 published it.
     pub repository: Option<String>,
+    /// The objective the builder set, scored at the end of each round.
+    #[serde(default)]
+    pub objective: Option<ObjectiveRecord>,
 }
 
 impl Project {
@@ -101,6 +107,8 @@ pub struct ProjectState {
     pub(super) skills: Vec<SkillRecord>,
     pub(super) spend: Spend,
     pub(super) usage: Usage,
+    #[serde(default)]
+    pub(super) rounds: BTreeMap<RoundNo, RoundRecord>,
     /// Not on the wire, so the protocol's snapshot is unchanged.
     #[serde(skip)]
     pub(super) gate: GateIndex,
@@ -268,6 +276,10 @@ impl ProjectState {
                 trial,
             } => self.skill_committed(skill, version, commit, trial, ch),
             P::MemoryCompacted { agent, trial, .. } => self.memory_compacted(agent, trial, ch),
+            P::ObjectiveSet { objective, hidden } => self.objective_set(objective, hidden, ch),
+            P::ObjectiveCleared => self.objective_cleared(ch),
+            P::RoundOpened(round) => self.round_opened(s, round, ch),
+            P::Round { round, event } => self.round_event(*round, event, ch),
         }
     }
 
@@ -293,6 +305,7 @@ impl ProjectState {
             team: Team::new(ceo, effort),
             homebox: None,
             repository: None,
+            objective: None,
         });
         self.agents.insert(
             ceo,

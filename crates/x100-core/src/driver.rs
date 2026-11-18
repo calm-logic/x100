@@ -14,6 +14,7 @@ use crate::id::{ActionId, AgentId, DriverId, HarnessId, InboxItemId, MachineId, 
 use crate::ledger::BudgetReached;
 use crate::machine::{MachineKind, Rejected};
 use crate::money::Percent;
+use crate::objective::RoundNo;
 use crate::time::Timestamp;
 use crate::trial::Arm;
 
@@ -260,6 +261,9 @@ pub enum Incompatible {
         free: ByteCount,
         floor: ByteCount,
     },
+    /// The objective's round is over and waits for its score, or has spent its budget: no turn
+    /// starts until the next round opens.
+    RoundOver(RoundNo),
 }
 
 impl Incompatible {

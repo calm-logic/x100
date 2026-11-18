@@ -37,7 +37,8 @@ if not d:
     sys.exit("no display")
 
 NAMES = {" ": "space", ",": "comma", ".": "period", ":": "colon", "?": "question", "!": "exclam",
-         "-": "minus", "'": "apostrophe", "/": "slash", "(": "parenleft", ")": "parenright"}
+         "-": "minus", "'": "apostrophe", "/": "slash", "(": "parenleft", ")": "parenright",
+         ";": "semicolon"}
 
 
 def origin(window):

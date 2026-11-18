@@ -25,7 +25,7 @@ use std::fmt;
 use serde::{Deserialize, Serialize};
 
 pub use daemon::{CoolOffRecord, CredentialRecord, DaemonPart, DaemonState, ProjectEntry};
-pub use project::{Project, ProjectPart, ProjectState};
+pub use project::{CurvePoint, ObjectiveRecord, Project, ProjectPart, ProjectState, RoundRecord};
 pub use records::{
     ActionRecord, AgentRecord, ChatEntry, ChatItem, DriverRecord, FileRecord, JobRecord,
     LoadedSkill, MessageRecord, RunningProcess, SkillRecord, SpecRecord, Spent, TaskRecord,
@@ -164,6 +164,14 @@ pub enum Corrupt {
     OutOfRange { effort: Effort, range: EffortRange },
     #[error("only a committed trial changes skills and memories")]
     TrialNotCommitted,
+    #[error("the project has no objective")]
+    NoObjective,
+    #[error("round {expected} must open next")]
+    RoundOutOfOrder { expected: crate::objective::RoundNo },
+    #[error("the last round is still open, or not scored or dropped yet")]
+    RoundStillOn,
+    #[error("there is no round {0}")]
+    NoSuchRound(crate::objective::RoundNo),
 }
 
 /// A fold step's failure before the event's place in the log is known.

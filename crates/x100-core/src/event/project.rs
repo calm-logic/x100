@@ -15,6 +15,7 @@ use crate::job::{Job, JobEvent, ProjectJob};
 use crate::ledger::{BudgetReached, Charge};
 use crate::memory::{NoteName, SkillRef, SkillVersion};
 use crate::message::Message;
+use crate::objective::{Objective, Round, RoundEvent, RoundNo};
 use crate::party::Party;
 use crate::process::{Exposed, Process, ProcessEnd, ProcessName};
 use crate::project::{Identity, SettingChange, Settings};
@@ -171,4 +172,19 @@ pub enum ProjectEvent {
     },
 
     CredentialUsed(CredentialUse),
+
+    /// The builder set the project's objective, or changed it. `hidden` is the directory the
+    /// daemon keeps for the command's hidden files, which no agent's sandbox shows.
+    ObjectiveSet {
+        objective: Objective,
+        hidden: PathBuf,
+    },
+    /// The builder cleared the objective. An open round is dropped in the same append.
+    ObjectiveCleared,
+    /// A round began: the first when the objective is set, each later one when the last is scored.
+    RoundOpened(Round),
+    Round {
+        round: RoundNo,
+        event: RoundEvent,
+    },
 }

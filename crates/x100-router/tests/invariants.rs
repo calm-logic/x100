@@ -1,6 +1,6 @@
 //! The invariants STATUS.md gives M8, over random sequences of charges, budget, range, allow-list
 //! and cool-off changes, and turn starts: no turn starts once the budget that pays for it is
-//! reached, and every driver that starts is compatible by all five rules at that moment. Also: the
+//! reached, and every driver that starts is compatible by all six rules at that moment. Also: the
 //! router never says nothing fits while something does.
 //!
 //! The rules are checked here as the documents state them, apart from the router's own table.

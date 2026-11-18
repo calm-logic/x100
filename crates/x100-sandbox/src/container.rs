@@ -1,9 +1,10 @@
 //! The container backend, on Docker or Podman: the default on macOS and an option on Linux.
 //!
-//! The sandbox is one container with no network, anchored by the helper's tunnel as its first
-//! process, attached to the daemon by the runtime's standard input and output. That works the
-//! same where the runtime runs in a virtual machine (macOS), where neither a host port without
-//! a network nor a Unix socket in a shared directory would. Each command runs through the
+//! The sandbox is one container with no network (an eval the builder gave the network has the
+//! runtime's own), anchored by the helper's tunnel as its first process, attached to the daemon
+//! by the runtime's standard input and output. That works the same where the runtime runs in a
+//! virtual machine (macOS), where neither a host port without a network nor a Unix socket in a
+//! shared directory would. Each command runs through the
 //! helper's `exec` on the host, which starts it with `<runtime> exec` under the helper's `run`
 //! inside. A runtime does not stop what `exec` started when its client is killed, so `run` keeps
 //! a record of the command, and `exec` has it end the command, and everything the command
@@ -193,8 +194,6 @@ impl Backend for Container {
             "--read-only",
             "--name",
             &name,
-            "--network",
-            "none",
             "--cap-drop",
             "ALL",
             "--security-opt",
@@ -210,6 +209,10 @@ impl Backend for Container {
             nix::unistd::getuid(),
             nix::unistd::getgid()
         ));
+        // The runtime's own network when the builder turned it on for an eval, else none.
+        if !spec.network {
+            args.extend(["--network".into(), "none".into()]);
+        }
         if self.runtime.podman {
             args.push("--userns=keep-id".into());
         }

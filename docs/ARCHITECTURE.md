@@ -34,6 +34,7 @@ Two rules hold throughout:
 | [Handoff](#handoff) | Moving an agent's work to another driver. |
 | [Delegation, the inbox and waiting](#delegation-the-inbox-and-waiting) | How work moves through the tree, and the agents' tools. |
 | [Scheduled jobs](#scheduled-jobs) | The one clock that fires everything time-based. |
+| [Objective and rounds](#objective-and-rounds) | A number the builder wants moved, scored in a sandbox of its own at each round's end. |
 | [Sandbox](#sandbox), [Vault and auth proxy](#vault-and-auth-proxy), [Gate](#gate) | Containment, credentials and approval. |
 | [Evidence](#evidence) | Recordings of finished work, and the rule a report keeps. |
 | [Integrations](#integrations) | Homebox and GitHub, and deploying. |
@@ -98,7 +99,7 @@ daemon. Closing the window does not stop the agents.
 | `x100-gate` | Action classification, risk levels, the pause and resume flow. |
 | `x100-integrations` | Services the builder connects once: Homebox and GitHub. Finding a local one, connecting, and the calls. |
 | `x100-recorder` | Evidence recordings: a headless Chrome or Chromium on the builder's machine plays steps on a page and the frames become a GIF. |
-| `x100-orch` | Agents: the chief, lead and worker behaviour, delegation, the inbox, waits, the start pack, handoff between drivers, the tools agents are given, messaging, reporting. |
+| `x100-orch` | Agents: the chief, lead and worker behaviour, delegation, the inbox, waits, the start pack, handoff between drivers, the tools agents are given, messaging, reporting, and the objective's rounds and eval. |
 | `x100-memory` | The memory and skill repositories. |
 | `x100-lab` | Reflection: evals, trials, the lab they run in, scoring, and the rule for committing a change. |
 | `x100d` | The daemon binary. Wires the crates together, runs the job clock and serves the protocol. |
@@ -180,6 +181,9 @@ fires. Scheduled → Cancelled.
 Failed. Only an Allowed or Approved action is ever carried out. A routine request out is one event that takes it
 from Proposed to Carried out or Failed through the same steps (see [Gate](#gate)).
 
+**Round** (of a project's objective). Open → Ended → Scored, or Open → Dropped when the builder clears the
+objective. Ended and the score are each recorded once, so a round is scored at most once.
+
 **Trial.** Proposed → Running → Scored → Committed or Discarded. Running → Stopped when the lab's cap would be
 passed or the daemon stops. A supported change that can no longer be merged is Discarded. Discarded and Stopped
 carry the reason.
@@ -190,7 +194,11 @@ carry the reason.
 - Nothing the chief or a lead writes itself reaches the project's main branch.
 - A Held action never runs before it is Approved.
 - No turn starts once the budget that pays for it is reached, so spend passes a budget by at most the turns
-  already running.
+  already running. The same holds for a round of the objective, and no turn starts between a round's end and
+  its score.
+- A round is scored at most once, and an ended round is scored even if the daemon stopped first.
+- No agent can read or change the objective's command or its hidden files, and the command, contained, cannot
+  read the builder's home, write outside its scratch space or reach the network unless the builder allows it.
 - An agent has exactly one parent and the tree has one root.
 - At most one driver acts for an agent at any time, and a driver acts for one agent only, for its whole life.
   A lab driver is not counted, since nothing it does reaches the project.
@@ -362,7 +370,8 @@ work when all of these hold:
    [Capacity](#capacity-usage-windows-room-and-the-queue)).
 5. Its machine can run the agent's sandbox, is under its cap on live drivers, and has more free memory and disk
    than its floors. In v1 there is one machine.
-6. The lead's budget and the project's both allow it.
+6. The lead's budget and the project's both allow it, and so does the objective's round, if the project has
+   one (see [Objective and rounds](#objective-and-rounds)).
 
 Every turn needs a compatible driver, a further turn on a warm one included, so a budget that is reached stops
 the next turn, not only the next driver.
@@ -763,7 +772,7 @@ delay, or on a repeat), and what it does then, which is one of three things:
 |---|---|
 | Wake an agent | A note goes to its inbox. An agent waiting on the job is woken by it, and an idle one starts work. |
 | Delegate a task | A fresh task from the same description at every firing, as if the job's owner had delegated it. "Run the smoke tests every morning" is a repeating job of the chief that delegates to the QA lead. |
-| Run a daemon routine | End a warm driver's warm period, end a cool-off, end a wait at its deadline. Later, scheduled reflection is a repeating job that delegates a reflection task to the chief. |
+| Run a daemon routine | End a warm driver's warm period, end a cool-off, end a wait at its deadline, end a round of the objective at its time limit. Later, scheduled reflection is a repeating job that delegates a reflection task to the chief. |
 
 **proposed** An agent schedules jobs with `schedule`, for itself and for its own children, the agents it may
 delegate to. The builder asks the chief for one, and can cancel any job an agent scheduled. The daemon schedules
@@ -776,6 +785,105 @@ that is not a job is stall detection on a running driver, which `x100-drivers` k
 that fell due while the daemon was stopped fires once when it starts, however many times it was due.
 
 A job firing costs nothing. The work it causes is charged as usual.
+
+## Objective and rounds
+
+**decided (owner, 2026-11-17)** A project may have an objective: a command the daemon runs on the project's main
+branch, which prints one number. It runs where no agent can reach it, contained in a sandbox of its own, so the
+command cannot read the builder's home, write outside its own scratch space or reach the network unless allowed.
+Work goes in rounds. At a round's end the daemon merges what was accepted, runs the command, records the score
+and the money spent so far as an event, and wakes the chief with the result. A round has a budget of its own.
+This is items 1, 2 and 5 of "What x100 needs" in `docs/BENCHMARK.md`: Track A, the climb, needs a number scored
+by something no agent can reach.
+
+**proposed** How, as built in R1:
+
+- **What an objective is.** `Objective` in `x100-core`: a command for `/bin/sh -c`, the directory it runs in
+  relative to the checkout's root, whether higher or lower is better, the eval's time limit (up to six hours),
+  a round's budget, optionally a round's time limit, and whether the eval has the network (off unless the
+  builder turns it on; an objective stored before the field existed reads as off). The builder sets, changes
+  and clears it, in Settings or with `projects.set_objective`. Only the builder sets it: the chief may propose
+  one in the chat, and the builder decides. It needs a project that is set up, and a round's budget no bigger
+  than the project's. A change holds from the next round. Clearing drops an open round. Neither is taken while
+  a round is being scored, so a score is always of the objective its round ended under.
+- **Contained.** Each run gets a sandbox of its own, made by the backend drivers use (bubblewrap or a
+  container) and destroyed after the run: the copy of main read-write (its scratch space, with a `/tmp` of its
+  own), the hidden directory read-only, the programs agents have read-only (the harnesses' installs and the
+  daemon's `sandbox_programs`, so a toolchain the builder lists there is on `PATH` as it is for a driver), the
+  system directories read-only, and a home of its own, which is its `HOME`. No credential and no proxy route.
+  No network but loopback unless the objective turns it on; then the sandbox has the machine's network as the
+  backend gives it (under bubblewrap the host's own, loopback included; in a container the runtime's), with
+  everything else contained as before. Where `/etc/resolv.conf` is a link out of `/etc` (to `/mnt/wsl` under
+  WSL, to `/run` under systemd-resolved), a network-on eval is shown that one file, read-only, so it can
+  resolve names; an agent's sandbox is not. It shares nothing writable with any agent's sandbox: no worktree, git
+  directory or login directory is in it, and the copy of main and the hidden directory are in no agent's. With
+  the daemon's `run_without_sandbox` on, the eval runs uncontained, as drivers then do. With no sandbox to be
+  had otherwise, it records `CouldNotRun` with the reason.
+- **The number.** The score is the last line of the command's standard output with anything on it, read as a
+  finite number, whatever the command's exit code, since a test runner usually exits non-zero when anything
+  fails. A run records `EvalFailure::NoScore` with its exit code when that line is not a number, `TimedOut`
+  when it passes its limit (it is stopped with everything it started), and `CouldNotRun` when main could not
+  be copied or the command not started. None of these changes the best score.
+- **Hidden from agents.** The daemon keeps a directory for the eval's hidden files, `objective/` in the
+  project's store in its data directory, made readable by the builder's user alone. No agent's sandbox shows
+  any of the data directory but its own home, so no agent can read or write it, nor the project's log, which
+  holds the command. `read_log` and `search_log` never print the command: the objective is one of the events
+  that `read_log` shows in words, and the words leave it out. The command gets `X100_HIDDEN` (the directory),
+  `X100_CHECKOUT` and `X100_ROUND`, its sandbox's `HOME` and `TMPDIR`, and only `PATH`, `USER`, `LANG` and
+  `LC_ALL` of the daemon's environment. With the daemon's `run_without_sandbox` on, drivers run as the
+  builder and nothing is hidden from them.
+- **A clean copy.** The eval runs on `git archive` of the commit the project's checkout has, extracted into
+  `evals/<round>/main` in the project's store, and removed after the run. What agents do to their worktrees or
+  branches while it runs is not in the copy. Submodules and files kept out of the archive by `.gitattributes`
+  are not there, and dependencies are the command's to install, which needs the network turned on. The
+  directory it starts in is resolved through any link and refused unless it is inside the copy.
+- **The summary.** Agents get the score and the lines of standard output that start with `summary: `, at most
+  20 of them and 200 characters each, with control and Unicode format characters (such as U+202E, which
+  reverses the text after it) removed. Nothing else the command prints is
+  kept: standard error is discarded and the rest of standard output read only for the score. So the suite's
+  contents reach an agent only if the builder's command marks them, and then no more than 4,000 characters a
+  round.
+- **A round's boundary.** A round ends, in the same append as its cause, when the chief's report on the
+  builder's task is merged into main (`RoundEnd::Reported`), when a charge takes the round's spend to its
+  budget (`Budget`), or when its time job fires (`Time`). What is merged at the boundary is what the builder
+  accepted: the chief's report merges the chief's settled work into main, through the gate as before. A round
+  that ends by budget or time merges nothing the chief has not reported, and is scored on main as it stands,
+  so the chief's start pack and its task tell it to report before the budget runs out. Work in flight is not
+  stopped: a turn running at the end finishes and is paid for by the round that ended, and tasks carry on into
+  the next round on their branches.
+- **Between rounds.** From a round's end until its score is recorded, no turn starts (the router's rule 6
+  answers `Incompatible::RoundOver`), and an open round whose spend has reached its budget starts none either.
+  An agent stopped only by this waits for a driver with no deadline and tells nobody, since its wait ends
+  within the eval's time limit; the next round lets it go on. A deadline left by an earlier reason of the same
+  wait is called off. The rules are checked in order, so an agent queued for a usage window when the round ends
+  stays queued on the window, and waits on the round only once the window has reset. A reason other than the
+  round's end that follows a wait on it alone is told as a new wait would be.
+- **The score event.** `RoundEvent::Scored(Scored)`: the commit scored, the outcome, the best score so far in
+  the objective's direction, the project's spend when it was recorded, the round's spend, how long the eval
+  took and the public summary. Each one is a point of the curve of the best score against money, so the log
+  alone draws it; `ProjectState::curve` does.
+- **The next round, and the chief.** The score, the next round's opening (with its time job), a task of the
+  builder's for the chief if it holds none (titled "Round N of the objective"), and `InboxItem::Scored` for the
+  chief are one append, so the chief's turn on the score runs in the new round. The item names the round, and
+  the round's record has everything a later reflection or team change needs: how it ended, the score, the
+  best, the spend and the summary. The chief's start pack has an OBJECTIVE section with where it stands.
+- **Exactly once.** The eval runs outside the project's writer lock, as a recording does, and its score is
+  appended only while the round still waits for one. A daemon that stops mid-eval destroys the eval's
+  sandbox; one that is killed leaves the sandbox's anchor written down with the drivers', and the next daemon
+  stops it, and with it everything in the sandbox.
+  When a project is attached, a round that ended and has no score is scored again from the start.
+- **What the builder sees.** A section of the Budget tab, not a tab of its own: the curve's axis is money, and
+  a round's budget is a line beside the leads' and the lab's. Settings has the objective's fields, Set and
+  Clear, and the hidden directory's path.
+
+**Events.** `ObjectiveSet { objective, hidden }`, `ObjectiveCleared`, `RoundOpened(Round)` and
+`Round { round, event }` with `RoundEvent::{Ended, Scored, Dropped}`; `InboxItem::Scored { round }`;
+`ProjectRoutine::RoundTime { round }`; `Incompatible::RoundOver(round)`. A log with none of them folds and runs
+exactly as before.
+
+**Not built, and not to be assumed.** Reflection at a round's end and team changes between rounds (R2 and R3);
+a run that stops by itself after a number of rounds (the project's budget ends it); more than one objective per
+project; scoring anything but main.
 
 ## Sandbox
 
@@ -1280,7 +1388,8 @@ written as paths here. The first four belong to the daemon, the rest to one proj
 | `/machines/` | Computers or VMs that run drivers, each with the harnesses on it and its cap on live drivers. v1 has one. |
 | `/harnesses/` | Agent programs x100 runs as drivers, with what each supports and its models at each effort level and price. |
 | `/credentials/` | Credentials by reference: the hosts each may reach, the commands that may receive it, the projects that may use it. Values go in and never come out. |
-| `/projects/` | Projects, with the sidebar's live state and agent count, each project's settings (Ask me about, total budget, allowed harnesses and models), and the address of its development build. |
+| `/projects/` | Projects, with the sidebar's live state and agent count, each project's settings (Ask me about, total budget, allowed harnesses and models), its objective, and the address of its development build. |
+| `/rounds/` | A project's rounds of its objective: each round's budget, state, spend, and its score as recorded. With the spend at each score they draw the curve of the best score against money. |
 | `/events` | The subscription: a snapshot, then every later event, from the daemon's log and each project's. The Log tab is a project's part of this stream, rendered. |
 | `/agents/` | The team: role, parent, charter, effort range, a lead's budget, sandbox, state, current task, current driver. |
 | `/agents/{id}/inbox` | What has been delivered to the agent and not yet handled. |
@@ -1464,6 +1573,15 @@ Neither interface holds logic of its own beyond drawing and input.
 - The Team tree shows each agent's outline as a one-column glyph in its colour: 24-bit when `COLORTERM` says so,
   the nearest of the 16 named colours otherwise, none with `NO_COLOR`. `l` on an agent's page changes the look.
 - `n` and `e` on an agent's skills page write a skill.
+- **As built (R1).** `x100-client::objective` holds the Budget tab's objective section (`Rounds`), the curve's
+  arithmetic (`plot`, which scales the best score against spend into any box with its origin at the top left)
+  and the Settings form (`Form`, which reads back an `Objective` or names the field it cannot read). The app
+  draws the curve as placed elements, the terminal interface in Braille. In the terminal interface, Enter on
+  the Objective row asks each field in turn, filled from the objective in force; a bare number of time is
+  minutes; the eval's network is an On and Off switch in the app and a yes or no question in the terminal.
+  `screenshots/climb.toml` is the one scripted climb, used by both interfaces' objective tests and by
+  `capture-climb.sh`, which waits on the window holding still and on the daemon (through `x100 chat` and
+  `x100 log --until`) rather than on fixed pauses.
 - Settings has Integrations, the project's Homebox link and Deploy now. The Homebox key is typed masked. GitHub's
   sign-in by code is offered where the daemon offers it and is untested.
 
@@ -1513,6 +1631,8 @@ None of these blocks work. Each is built as written unless the owner says otherw
     login, whose file is visible inside that agent's sandbox, read-only. x100 itself never reads it.
 16. Opening an agent shows its terminal for watching. The builder does not type into it.
 17. Without an OS keychain the vault's key is a file only the builder's user can read.
+18. A round of the objective that ends by its budget or its time merges nothing the chief has not reported,
+    and is scored on main as it stands.
 
 One question is left for V2: whether a relay run by the x100 project is acceptable for phones (see
 [Multi-device and remote machines](#multi-device-and-remote-machines-later)).

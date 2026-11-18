@@ -55,22 +55,28 @@ impl Backend for Bubblewrap {
     async fn create(&self, spec: SandboxSpec) -> Result<Sandbox, Error> {
         let layout = Layout::make(&spec)?;
         let tools = (find("nsenter")?, find("bwrap")?);
+        let mut unshare = vec!["--user", "--map-root-user"];
+        if !spec.network {
+            unshare.push("--net");
+        }
+        unshare.extend([
+            "--pid",
+            "--mount",
+            "--mount-proc",
+            "--fork",
+            "--kill-child",
+            "--",
+            "/bin/sh",
+            "-c",
+        ]);
+        // A new network namespace starts with loopback down; the host's is up already.
+        unshare.push(if spec.network {
+            "exec \"$0\" tunnel"
+        } else {
+            "ip link set lo up && exec \"$0\" tunnel"
+        });
         let anchor = Command::new("unshare")
-            .args([
-                "--user",
-                "--map-root-user",
-                "--net",
-                "--pid",
-                "--mount",
-                "--mount-proc",
-                "--fork",
-                "--kill-child",
-                "--",
-                "/bin/sh",
-                "-c",
-                // The new network namespace starts with loopback down.
-                "ip link set lo up && exec \"$0\" tunnel",
-            ])
+            .args(unshare)
             .arg(&self.helper)
             .env_clear()
             .env("PATH", ANCHOR_PATH)
@@ -140,7 +146,13 @@ fn prefix(
         "--preserve-credentials".into(),
         ns("user", "user"),
         ns("mount", "mnt"),
-        ns("net", "net"),
+    ];
+    // With the machine's network the anchor stayed in the host's namespace, which a user
+    // namespace may not enter.
+    if !spec.network {
+        a.push(ns("net", "net"));
+    }
+    a.extend([
         // The anchor's children, not the anchor itself, are in the sandbox's process namespace.
         format!("--pid=/proc/{anchor}/ns/pid_for_children"),
         "--".into(),
@@ -161,7 +173,7 @@ fn prefix(
         "--hostname".into(),
         "x100".into(),
         "--die-with-parent".into(),
-    ];
+    ]);
     for dir in SYSTEM {
         let path = Path::new(dir);
         match std::fs::read_link(path) {

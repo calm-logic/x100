@@ -237,6 +237,11 @@ fn head(
         let _ = write!(p, "\nHOW YOU WORK:\n{}", guide::guide(position));
         let _ = write!(p, "\nYOUR WORKING DIRECTORY:\n{}\n", for_.workspace);
         let _ = write!(p, "\nYOU:\n{place}\n");
+        if position == guide::Position::Ceo
+            && let Some(objective) = crate::rounds::standing(state)
+        {
+            let _ = write!(p, "\nOBJECTIVE:\n{objective}\n");
+        }
         if let Some(range) = team.effort(agent) {
             let _ = writeln!(
                 p,

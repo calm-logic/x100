@@ -355,13 +355,37 @@ pub fn bounds(vcx: &mut VisualTestContext, selector: &'static str) -> Option<Bou
     vcx.debug_bounds(selector)
 }
 
+/// Clicks what is drawn as `selector`, first scrolling the page under the pointer, as the wheel
+/// would, until its centre is inside the window: a part added above it must not leave it under
+/// the fold.
 pub fn click(vcx: &mut VisualTestContext, selector: &'static str) {
-    let b = vcx
-        .debug_bounds(selector)
-        .unwrap_or_else(|| panic!("nothing drawn as {selector}"));
+    let drawn = |vcx: &mut VisualTestContext| {
+        vcx.debug_bounds(selector)
+            .unwrap_or_else(|| panic!("nothing drawn as {selector}"))
+    };
+    for _ in 0..30 {
+        let y = drawn(vcx).center().y;
+        let by = if y < gpui::px(0.) {
+            200.
+        } else if y > WINDOW_HEIGHT {
+            -200.
+        } else {
+            break;
+        };
+        vcx.simulate_event(gpui::ScrollEvent {
+            position: gpui::point(gpui::px(900.), gpui::px(500.)),
+            delta: gpui::ScrollDelta::Pixels(gpui::point(gpui::px(0.), gpui::px(by))),
+            ..Default::default()
+        });
+        pump(vcx);
+    }
+    let b = drawn(vcx);
     vcx.simulate_click(b.center(), Modifiers::none());
     pump(vcx);
 }
+
+/// The app's window is 1400 by 900 pixels.
+const WINDOW_HEIGHT: Pixels = gpui::px(900.);
 
 /// The made-up host the fake provider is reached at through a daemon's proxy.
 pub const FAKE_RESOLVE: &str = "provider.x100.test=127.0.0.1";

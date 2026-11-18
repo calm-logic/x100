@@ -27,7 +27,35 @@ on_both!(
     host_reaches_a_socket_inside,
     a_path_under_tmp_leaves_nothing_behind,
     a_served_port_is_reachable_on_the_hosts_loopback_only,
+    the_network_is_there_only_when_asked_for,
 );
+
+/// A sandbox has loopback and nothing else, unless its spec asks for the machine's network, as an
+/// objective's eval may; then it has the backend's own network, and it is still contained in
+/// every other way.
+async fn the_network_is_there_only_when_asked_for(backend: &dyn Backend) {
+    let base = scratch();
+    let work = dir(base.path().join("work"));
+    let outside = base.path().join("outside.txt");
+    let script = format!(
+        "echo x > {} 2>/dev/null && echo wrote-outside; tail -n +3 /proc/net/dev | grep -cv ' lo:'",
+        outside.display()
+    );
+    for network in [false, true] {
+        let spec = x100_sandbox::SandboxSpec {
+            network,
+            ..spec("network", base.path(), &work)
+        };
+        let sandbox = backend.create(spec).await.unwrap();
+        let out = run(&sandbox, &script).await;
+        let others: u32 = stdout(&out)
+            .parse()
+            .unwrap_or_else(|_| panic!("{}", text(&out)));
+        assert_eq!(others > 0, network, "network {network}: {}", text(&out));
+        assert!(!outside.exists(), "network {network}: wrote outside");
+        sandbox.destroy().await.unwrap();
+    }
+}
 
 /// Deleting the home, writing outside the worktree and connecting out all fail or touch only
 /// the sandbox. A file of the builder's that is not mapped cannot be read.

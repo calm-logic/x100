@@ -1,4 +1,4 @@
-//! The five rules of "Finding a driver", as one table, and the order that makes "cheapest" mean
+//! The six rules of "Finding a driver", as one table, and the order that makes "cheapest" mean
 //! one thing.
 //!
 //! A driver is compatible with an agent's work when every rule passes it:
@@ -10,7 +10,7 @@
 //! | 3 | Its harness and model are not cooling off | `CoolingOff` |
 //! | 4 | Every usage window of the account it runs on is below where this work stops, by its [`crate::Rank`] | `Allowance` |
 //! | 5 | Its machine is under its cap on live drivers and above its floors of free memory and disk, and a terminal driver's login under its cap | `MachineFull`, `MemoryLow`, `DiskLow`, `LoginFull` |
-//! | 6 | The budget that pays for it, and the project's total, admit another turn | `Budget` |
+//! | 6 | The budget that pays for it, the project's total and the objective's round admit another turn | `Budget`, `RoundOver` |
 //!
 //! Cheapest compares a blended list price: what a reference turn of three input tokens to every
 //! output token costs at the model's base rates for that effort level. Ties go to the lower effort,
@@ -23,7 +23,7 @@ use x100_core::effort::{Effort, EffortRange};
 use x100_core::fold::{Project, ProjectState};
 use x100_core::harness::{HarnessModel, Login, ModelName, ModelOffer};
 use x100_core::id::{AgentId, HarnessId, MachineId};
-use x100_core::ledger::{BudgetReached, Budgets, Payer, Spend};
+use x100_core::ledger::{Budgets, Payer, Spend};
 use x100_core::money::{Percent, Price};
 
 use crate::world::{Occupancy, World};
@@ -115,9 +115,16 @@ impl<'a> Ask<'a> {
         }
     }
 
-    /// Rule 5 alone, which does not depend on the driver.
-    pub fn budget(&self) -> Result<(), BudgetReached> {
-        self.budgets.admits(&self.spend, self.payer)
+    /// Rule 6 alone, which does not depend on the driver. A round of the objective that has
+    /// ended, or spent its budget, stops every turn until the next round opens, whoever pays.
+    pub fn budget(&self) -> Result<(), Incompatible> {
+        self.budgets
+            .admits(&self.spend, self.payer)
+            .map_err(Incompatible::Budget)?;
+        match self.world.project.round_stops() {
+            Some(round) => Err(Incompatible::RoundOver(round)),
+            None => Ok(()),
+        }
     }
 }
 
@@ -218,7 +225,7 @@ pub(crate) fn machine(ask: &Ask, c: &Candidate) -> Result<(), Incompatible> {
 }
 
 pub(crate) fn budget(ask: &Ask, _: &Candidate) -> Result<(), Incompatible> {
-    ask.budget().map_err(Incompatible::Budget)
+    ask.budget()
 }
 
 /// Every new driver this daemon could start: each level of each model of each harness it can

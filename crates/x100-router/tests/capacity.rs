@@ -17,6 +17,7 @@ use x100_core::harness::Login;
 use x100_core::id::{AgentId, JobId, TaskId, TrialId};
 use x100_core::job::{DaemonJob, Job, Schedule};
 use x100_core::money::{Money, Percent};
+use x100_core::objective::{Direction, Objective, Round, RoundEnd, RoundEvent, RoundNo};
 use x100_core::party::{Actor, Party};
 use x100_core::task::{Progress, TaskEvent};
 use x100_core::testing::START;
@@ -155,6 +156,66 @@ fn a_window_past_where_new_work_stops_queues_a_new_worker_until_it_resets() {
     // Once the reset time has passed, the window holds nothing back, job or no job.
     let after = started(decide(&d, &t, &need(WORKER), None, START + 2 * HOUR));
     assert_eq!(after.harness, CHEAP);
+}
+
+/// The objective's round ends while a worker is queued for a window. Rules are checked in order,
+/// so the window is what it waits for while the window is spent, and the round's end once the
+/// window has reset.
+#[test]
+fn a_worker_queued_for_a_window_when_the_round_ends_waits_for_the_window_then_for_the_round() {
+    let d = daemon_reporting(vec![window("5-hour", 96, Some(2 * HOUR))]);
+    let mut t = team(false);
+    t.p.b.push(
+        Actor::Builder,
+        ProjectEvent::CodeDirSet {
+            dir: "/code/shop".into(),
+        },
+    );
+    t.p.b.push(
+        Actor::Builder,
+        ProjectEvent::ObjectiveSet {
+            objective: Objective {
+                command: "cat score".into(),
+                dir: "".into(),
+                direction: Direction::Higher,
+                eval_limit: Duration::from_secs(60),
+                round_budget: Money::from_dollars(1),
+                round_time: None,
+                network: false,
+            },
+            hidden: "/data/p/objective".into(),
+        },
+    );
+    t.p.b.push(
+        Actor::Daemon,
+        ProjectEvent::RoundOpened(Round {
+            number: RoundNo(1),
+            budget: Money::from_dollars(1),
+            time: None,
+        }),
+    );
+    let why = decide(&d, &t, &need(WORKER), None, START).unwrap_err();
+    assert!(
+        matches!(why.as_slice(), [Incompatible::Allowance { .. }]),
+        "{why:?}"
+    );
+    t.p.b.push(
+        Actor::Daemon,
+        ProjectEvent::Round {
+            round: RoundNo(1),
+            event: RoundEvent::Ended(RoundEnd::Time),
+        },
+    );
+    let why = decide(&d, &t, &need(WORKER), None, START).unwrap_err();
+    assert!(
+        matches!(why.as_slice(), [Incompatible::Allowance { .. }]),
+        "{why:?}"
+    );
+    assert_eq!(Incompatible::expected_start(&why), Some(START + 2 * HOUR));
+    assert_eq!(
+        decide(&d, &t, &need(WORKER), None, START + 2 * HOUR).unwrap_err(),
+        vec![Incompatible::RoundOver(RoundNo(1))]
+    );
 }
 
 #[test]

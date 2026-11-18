@@ -53,6 +53,7 @@ pub fn page(c: &Ctx, ig: &crate::integrations::Integrations) -> Page {
         ]),
         Target::Setting(Setting::TrialBeforeCommit),
     );
+    objective(&mut page, c);
     page.blank().heading("Harnesses and models x100 may use");
     for h in c.d.harnesses() {
         for m in &h.models {
@@ -212,6 +213,56 @@ pub fn page(c: &Ctx, ig: &crate::integrations::Integrations) -> Page {
     }
     super::integrations::section(&mut page, c, ig);
     page
+}
+
+fn objective(page: &mut Page, c: &Ctx) {
+    use x100_client::objective;
+    page.blank().heading("Objective");
+    let record = c.p.objective();
+    match record {
+        None => {
+            page.row(
+                spans(vec![
+                    span(cell("  Objective", 28), Default::default()),
+                    span("None. Enter sets one.", DIM),
+                ]),
+                Target::Setting(Setting::Objective),
+            );
+        }
+        Some(r) => {
+            let o = &r.objective;
+            page.row(
+                spans(vec![
+                    span(cell("  Command", 28), Default::default()),
+                    span(o.command.clone(), BOLD),
+                ]),
+                Target::Setting(Setting::Objective),
+            );
+            let dir = o.dir.display().to_string();
+            page.text(format!(
+                "{}{}",
+                cell("  Runs in", 28),
+                if dir.is_empty() {
+                    "the project's root".to_owned()
+                } else {
+                    dir
+                }
+            ));
+            page.paragraph(&objective::limits(o), &" ".repeat(28), c.width);
+            page.row(
+                spans(vec![span("  Clear the objective", Default::default())]),
+                Target::Setting(Setting::ClearObjective),
+            );
+        }
+    }
+    page.paragraph(
+        &objective::hidden_line(record.map(|r| &r.hidden)),
+        "  ",
+        c.width,
+    );
+    for l in crate::page::wrap(objective::ABOUT, c.width.saturating_sub(2).max(8)) {
+        page.styled(format!("  {l}"), DIM);
+    }
 }
 
 pub fn trial_change(c: &Ctx, change: &TrialChange) -> String {

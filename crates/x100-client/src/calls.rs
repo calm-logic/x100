@@ -15,7 +15,7 @@ use x100_proto::{
     DisconnectDecisionModel, ListMemories, ListSkills, ListTrials, LogId, LogPage, Memories, Page,
     RaiseTask, ReadLog, Reflect, RemoveCredential, RemoveFile, RenameProject, ReplaceCredential,
     ResizeTerminal, ScopeCredential, Secret, SetAppearance, SetEffortRange, SetLeadBudget,
-    SkillWritten, Skills, Trials, WriteSkill,
+    SetObjective, SkillWritten, Skills, Trials, WriteSkill,
 };
 
 use crate::{Client, ClientError};
@@ -33,6 +33,17 @@ impl Client {
         })
         .await
         .map(drop)
+    }
+
+    /// Sets the project's objective, changes it, or clears it with `None`.
+    pub async fn set_objective(
+        &self,
+        project: ProjectId,
+        objective: Option<x100_core::objective::Objective>,
+    ) -> Result<(), ClientError> {
+        self.request(SetObjective { project, objective })
+            .await
+            .map(drop)
     }
 
     /// Tells a live terminal driver how many cells the viewer's pane holds, so its program redraws

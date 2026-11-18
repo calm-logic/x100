@@ -271,6 +271,31 @@ pub(crate) fn readable(event: &ProjectEvent) -> Option<(&'static str, String)> {
         ProjectEvent::SetUp(i) | ProjectEvent::Renamed(i) => {
             ("project", format!("{}: {}", i.name, i.intent))
         }
+        // Never the command: it is the builder's and hidden from every agent.
+        ProjectEvent::ObjectiveSet { objective, .. } => (
+            "objective",
+            format!(
+                "the builder set the objective, {}, in rounds of {}; its command and files are \
+                 hidden",
+                crate::rounds::direction(objective),
+                crate::rounds::dollars(objective.round_budget)
+            ),
+        ),
+        ProjectEvent::Round {
+            round,
+            event: x100_core::objective::RoundEvent::Scored(s),
+        } => (
+            "score",
+            format!(
+                "round {round}: {}; best {}; {} spent in all; {}",
+                s.outcome
+                    .score()
+                    .map_or_else(|| "no score".to_owned(), |sc| sc.to_string()),
+                s.best.map_or_else(|| "none".to_owned(), |b| b.to_string()),
+                crate::rounds::dollars(s.spent),
+                s.summary.join("; ")
+            ),
+        ),
         _ => return None,
     })
 }

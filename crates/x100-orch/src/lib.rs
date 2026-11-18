@@ -32,6 +32,7 @@ mod decide;
 mod desk;
 mod driver;
 mod egress;
+mod eval;
 mod evidence;
 mod fleet;
 mod gate;
@@ -48,6 +49,7 @@ mod recover;
 mod redact;
 mod reflect;
 mod room;
+mod rounds;
 mod route;
 mod sandbox;
 mod settle;
@@ -368,6 +370,17 @@ impl Orchestrator {
     pub async fn reflect(&self, project: ProjectId) -> Result<TaskId, Refused> {
         let ctx = self.ctx(project)?;
         blocking(move || reflect::reflect(&ctx)).await
+    }
+
+    /// The builder sets the project's objective, changes it, or clears it with `None`. Setting it
+    /// opens a round if none is going, and gives the chief a task for it.
+    pub async fn set_objective(
+        &self,
+        project: ProjectId,
+        objective: Option<x100_core::objective::Objective>,
+    ) -> Result<(), Refused> {
+        let ctx = self.ctx(project)?;
+        blocking(move || rounds::set(&ctx, objective)).await
     }
 
     /// The builder cancels a job. Any wait on it ends.

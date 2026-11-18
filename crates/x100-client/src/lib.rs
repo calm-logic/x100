@@ -22,6 +22,8 @@ pub mod capacity;
 pub mod chrome;
 /// An agent's transcript as log text, and the words for its drivers.
 pub mod loglines;
+/// The objective's rounds, its curve and its form, as both interfaces show them.
+pub mod objective;
 pub mod output_log;
 /// How each event reads in the Log.
 pub mod wording;

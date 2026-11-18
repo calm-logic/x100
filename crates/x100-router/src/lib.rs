@@ -9,7 +9,7 @@
 //! record, so nothing here is stored; the orchestrator calls these and appends what they decide.
 //!
 //! - [`choose`]: the agent's warm driver if it is compatible, else the cheapest compatible new
-//!   one, else every reason nothing is. Compatible is the table of five rules in [`rules`].
+//!   one, else every reason nothing is. Compatible is the table of six rules in [`rules`].
 //! - [`upkeep`]: what becomes of a warm driver between turns: kept, compacted or ended.
 //! - [`hand_off`]: why a healthy driver mid-task should hand its task to another.
 //! - [`bill`]: who pays for a turn and which budgets the charge reaches.

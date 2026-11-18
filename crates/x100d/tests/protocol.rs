@@ -425,6 +425,7 @@ fn every_method_is_real_and_listed_here() {
         "skills.list",
         "skills.write",
         "projects.reflect",
+        "projects.set_objective",
         "trials.list",
     ];
     let mut named: Vec<&str> = real.to_vec();
