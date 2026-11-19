@@ -1,0 +1,7 @@
+name = "A book needs a title"
+steps = [
+  { type = { into = "#author", text = "Anonymous" } },
+  { click = "#add" },
+  { filled = "#error" },
+  { count = { of = "#books li.book", is = 0 } },
+]

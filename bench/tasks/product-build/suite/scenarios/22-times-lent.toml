@@ -1,0 +1,12 @@
+name = "Each book says how often it was lent"
+steps = [
+  { type = { into = "#title", text = "A Month in the Country" } },
+  { click = "#add" },
+  { see = { in = "#books li.book .title", text = "A Month in the Country" } },
+  { see = { in = "#books li.book .loans", text = "Lent 0 times" } },
+  { type = { into = "#books li.book .borrower", text = "Ruth" } },
+  { click = "#books li.book .borrow" },
+  { see = { in = "#books li.book .status", text = "On loan to Ruth" } },
+  { click = "#books li.book .return" },
+  { see = { in = "#books li.book .loans", text = "Lent 1 time" } },
+]

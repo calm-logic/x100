@@ -1,0 +1,6 @@
+name = "The API removes a book once"
+steps = [
+  { request = { method = "POST", path = "/api/books", body = { title = "Outline" }, status = 201 } },
+  { request = { method = "DELETE", path = "/api/books/1", status = 204 } },
+  { request = { method = "DELETE", path = "/api/books/1", status = 404 } },
+]

@@ -228,6 +228,7 @@ of it, so every client shows the same state. The workspace has one crate per are
 | `x100-memory`, `x100-lab` | Memories and skills, and the lab where the chief tries changes |
 | `x100-app`, `x100-tui` | The desktop app and the terminal interface |
 | `x100-preview` | The helper that shows the project's page inside the app's Preview tab |
+| `x100-bench` | The benchmark's runner, and the program that plays a task's hidden suite in a browser |
 
 ## Documents
 

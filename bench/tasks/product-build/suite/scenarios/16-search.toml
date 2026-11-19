@@ -1,0 +1,13 @@
+name = "Search shows only the books that match"
+steps = [
+  { type = { into = "#title", text = "The Orchard Keeper" } },
+  { click = "#add" },
+  { see = { in = "#books li.book .title", text = "The Orchard Keeper" } },
+  { type = { into = "#title", text = "Blood Meridian" } },
+  { click = "#add" },
+  { see = { in = "#books li.book .title", text = "Blood Meridian" } },
+  { count = { of = "#books li.book", is = 2 } },
+  { type = { into = "#search", text = "orch" } },
+  { count = { of = "#books li.book", is = 1 } },
+  { see = { in = "#books li.book .title", text = "The Orchard Keeper" } },
+]

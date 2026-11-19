@@ -1,0 +1,5 @@
+name = "The API refuses a book with no title"
+steps = [
+  { request = { method = "POST", path = "/api/books", body = { author = "Nobody" }, status = 400, json_keys = ["error"] } },
+  { request = { method = "GET", path = "/api/books", status = 200, json_is = [] } },
+]

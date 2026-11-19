@@ -1,0 +1,5 @@
+name = "The API refuses to take back a book that is not on loan"
+steps = [
+  { request = { method = "POST", path = "/api/books", body = { title = "Pachinko" }, status = 201 } },
+  { request = { method = "POST", path = "/api/books/1/return", status = 409 } },
+]

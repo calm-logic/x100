@@ -1,0 +1,6 @@
+name = "The API needs a name to lend a book"
+steps = [
+  { request = { method = "POST", path = "/api/books", body = { title = "Claire of the Sea Light" }, status = 201 } },
+  { request = { method = "POST", path = "/api/books/1/borrow", body = {}, status = 400 } },
+  { request = { method = "POST", path = "/api/books/7/borrow", body = { name = "Ada" }, status = 404 } },
+]

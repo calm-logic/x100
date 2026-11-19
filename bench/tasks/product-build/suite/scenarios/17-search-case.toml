@@ -1,0 +1,13 @@
+name = "Search ignores case"
+steps = [
+  { type = { into = "#title", text = "Dune" } },
+  { click = "#add" },
+  { see = { in = "#books li.book .title", text = "Dune" } },
+  { type = { into = "#title", text = "Emma" } },
+  { click = "#add" },
+  { see = { in = "#books li.book .title", text = "Emma" } },
+  { count = { of = "#books li.book", is = 2 } },
+  { type = { into = "#search", text = "DUNE" } },
+  { count = { of = "#books li.book", is = 1 } },
+  { see = { in = "#books li.book .title", text = "Dune" } },
+]

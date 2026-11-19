@@ -1,0 +1,30 @@
+# The product build's solo arm on the scripted fake harness: one agent, told each round to improve
+# the score, with the best so far in its input. It builds the books and the loans in its first
+# round, then only polishes, so the score stays at 15 of 25. Each turn costs fifty cents, so a
+# budget of three dollars is six rounds.
+
+[harness]
+name = "fake-anthropic"
+
+[[model]]
+model = "fake-small"
+context_window = 200000
+efforts = ["low", "medium", "high"]
+price = { input = 1.0, output = 5.0 }
+
+[[turn]]
+when = { input_contains = "Best so far: none" }
+steps = [
+  { usage = { input = 100000, output = 10000, cost_micros = 500000 } },
+@@part:books@@
+@@part:loans@@
+  { text = "Built books and loans." },
+]
+
+[[turn]]
+repeat = true
+steps = [
+  { usage = { input = 100000, output = 10000, cost_micros = 500000 } },
+  { run = "echo 'Tidied.' >> NOTES.md" },
+  { text = "Tidied the code." },
+]

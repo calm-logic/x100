@@ -1,0 +1,30 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Shelf</title>
+<style>
+body { font: 16px sans-serif; margin: 2em; max-width: 46em; }
+li.book { margin: .4em 0; }
+#error { color: #a00; min-height: 1.2em; }
+</style>
+</head>
+<body>
+<h1>Shelf</h1>
+<form id="add-book">
+  <input id="title" placeholder="Title">
+  <input id="author" placeholder="Author">
+  <button id="add">Add</button>
+</form>
+<p id="error"></p>
+<div id="tools"></div>
+<p id="count"></p>
+<ul id="books"></ul>
+<div id="extra"></div>
+<script src="/static/shelf.js"></script>
+<script src="/static/loans.js"></script>
+<script src="/static/search.js"></script>
+<script src="/static/history.js"></script>
+<script>shelf.refresh();</script>
+</body>
+</html>

@@ -1,0 +1,11 @@
+name = "A book on loan can be returned"
+steps = [
+  { type = { into = "#title", text = "Housekeeping" } },
+  { click = "#add" },
+  { see = { in = "#books li.book .title", text = "Housekeeping" } },
+  { type = { into = "#books li.book .borrower", text = "Sam" } },
+  { click = "#books li.book .borrow" },
+  { see = { in = "#books li.book .status", text = "On loan to Sam" } },
+  { click = "#books li.book .return" },
+  { see = { in = "#books li.book .status", text = "Available" } },
+]

@@ -24,6 +24,7 @@ with the code.
 |---|---|
 | `crates/` | The Cargo workspace, one crate per area. `README.md` lists them. |
 | `docs/` | The design. It is the source of truth and changes in the same change as the code. |
+| `bench/` | The benchmark's tasks, each a brief, a starting state, a hidden suite and an operator script. `docs/BENCHMARK.md` says how they are run. |
 | `spikes/` | Experiments that answered one question. Read their reports; do not build on their code. |
 
 ## Checks

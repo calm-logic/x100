@@ -1,0 +1,39 @@
+[package]
+name = "x100-bench"
+version = "0.0.0"
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[lints]
+workspace = true
+
+[lib]
+name = "x100_bench"
+path = "src/lib.rs"
+
+[[bin]]
+name = "x100-bench"
+path = "src/main.rs"
+
+[dependencies]
+x100-client = { path = "../x100-client" }
+x100-core = { path = "../x100-core" }
+x100-proto = { path = "../x100-proto" }
+# The solo arm runs one harness outside x100: the same drivers and the same sandbox the daemon uses.
+x100-drivers = { path = "../x100-drivers" }
+x100-sandbox = { path = "../x100-sandbox" }
+# The solo agent's way out is made as an x100 driver's: the vault's proxy, and the gate's rules.
+x100-gate = { path = "../x100-gate" }
+x100-vault = { path = "../x100-vault" }
+async-trait = "0.1"
+# The acceptance suite's browser, the same version and features as `x100-recorder`'s.
+chromiumoxide = { version = "0.9", default-features = false }
+futures = "0.3"
+nix = { version = "0.29", features = ["signal", "process"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+# A directory of its own for each eval's browser profile and temporary files.
+tempfile = "3"
+tokio = { version = "1", features = ["fs", "io-util", "macros", "net", "process", "rt-multi-thread", "signal", "sync", "time"] }
+toml = "0.8"

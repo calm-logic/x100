@@ -1,0 +1,7 @@
+name = "A loan made through the API shows on the page"
+steps = [
+  { request = { method = "POST", path = "/api/books", body = { title = "Never Let Me Go" }, status = 201 } },
+  { request = { method = "POST", path = "/api/books/1/borrow", body = { name = "Tomas" }, status = 200 } },
+  "reload",
+  { see = { in = "#books li.book .status", text = "On loan to Tomas" } },
+]

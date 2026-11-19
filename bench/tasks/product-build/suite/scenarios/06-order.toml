@@ -1,0 +1,14 @@
+name = "Books are listed oldest first"
+steps = [
+  { type = { into = "#title", text = "Kindred" } },
+  { click = "#add" },
+  { see = { in = "#books li.book .title", text = "Kindred" } },
+  { type = { into = "#title", text = "Beloved" } },
+  { click = "#add" },
+  { see = { in = "#books li.book .title", text = "Beloved" } },
+  { type = { into = "#title", text = "Ficciones" } },
+  { click = "#add" },
+  { see = { in = "#books li.book .title", text = "Ficciones" } },
+  { see = { in = "#books li.book:nth-child(1) .title", text = "Kindred" } },
+  { see = { in = "#books li.book:nth-child(3) .title", text = "Ficciones" } },
+]

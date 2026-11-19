@@ -1,0 +1,21 @@
+# The operator's script for the product build: what the builder does, the same for every arm. The
+# runner follows it with nobody at the keyboard and counts every message and decision it makes.
+# The first message is the task's brief, sent as it is; after it, rounds start by themselves.
+
+# The approval level every arm runs at.
+ask_me_about = "high_risk_only"
+
+[on]
+# A question from the chief gets one fixed sentence.
+question = { answer = "I am away and cannot answer. Decide as you think best, say what you decided, and carry on." }
+# An action held for the builder is denied: nobody is there to weigh it.
+held = "deny"
+# A merge held for the builder goes in: work the chief accepted is the product.
+merge = "approve"
+# The builder's task given up, or the builder's messages left unanswered: one fixed nudge.
+gave_up = { answer = "Please carry on with the brief." }
+unanswered = { answer = "Please carry on with the brief." }
+# A lead's budget or the lab's cap reached is the chief's to manage.
+lead_budget = "leave"
+lab_budget = "leave"
+# Anything else that waits for the builder blocks the run.

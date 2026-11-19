@@ -10,24 +10,26 @@ for the session that orchestrates it. The full running log, run by run, is in `g
 - **Proven on real models:** the end-to-end run passed on 2026-11-13, on Codex. A builder's brief became a todo
   app on the project's main branch, and a follow-up edit was deployed through Homebox. The chief worked alone, so no
   team has run on a real model. See [The owner's goal](#the-owners-goal-of-2026-11-12-met).
-- **Latest whole-workspace runs recorded:** after R7, the orchestrator's run on 2026-11-19 with browser, sandbox and
-  session-bus tests forced on: 1107 passed, 0 failed, 15 ignored (the real-provider and real-login tests), clippy and
-  fmt clean. Earlier runs are in each milestone's entry below.
+- **Latest whole-workspace runs recorded:** after R4, the orchestrator's run on 2026-11-19 with browser, sandbox and
+  session-bus tests forced on: 1,143 passed, 0 failed and 15 ignored (the real-provider and real-login tests), clippy
+  and fmt clean. Earlier runs are in each milestone's entry below.
 - **In progress:** the roadmap to the mission in `docs/V1_PLAN.md`, by the owner's decision of 2026-11-17, run as a
-  loop of Opus builders and Sonnet verifiers. R0, R9, R1, R6a, R2, R5, R8, R6b, R3 and R7 are landed. R4 (the
-  benchmark runner) failed its first verification on four must-fixes; its second round is built and with its second
-  verifier. R10 to R14 are not started.
-- **Next:** R4's second verification, and the first part of R12 (x100 builds x100), which finds out on the fake
-  harness whether an agent's sandbox can build and test this workspace. Then R10, R11 and R13. Six tests that failed
-  without cause were traced on 2026-11-18, two of them to real faults, now fixed (see [Resolved
-  incidents](#resolved-incidents)); one is traced and not fixed, and about a dozen more read the client's copy too
-  early (see [Known flaky tests](#known-flaky-tests-not-traced)).
+  loop of Opus builders and Sonnet verifiers. R0, R9, R1, R6a, R2, R5, R8, R6b, R3, R7 and R4 are landed. The first
+  part of R12 (x100 builds x100) is being built. R10, R11, R13 and R14 are not started.
+- **Next:** R12's first part, finished from its handoff, run with the machine to itself; then its second part, on a
+  real provider, which the owner approved on 2026-11-19 to start once the first part lands; then R10 and R11 as a
+  pair, and R13. The benchmark's pilot (R4, about $150 at list price) waits until R12's second part is done, by the
+  owner's word of the same day. Six tests that failed without cause were traced on 2026-11-18, two of them to real
+  faults, now fixed (see [Resolved incidents](#resolved-incidents)); one is traced and not fixed, and about a dozen
+  more read the client's copy too early (see [Known flaky tests](#known-flaky-tests-not-traced)).
 - **Waiting on the owner:** two decisions on the Preview tab's page inside the panel, whether to keep the rule for a
   builder's message the chief leaves unanswered, six defaults of how reflection starts and what it may spend, which
   models a new project allows its chief, since by default the rating can only choose among the cheapest, R8's choices
-  on pause, stop and the list, R3's bounds on what the chief may change by itself, how the roadmap folds, and R7's:
-  when an approval carries over a moved target, and whether a wait on something that has already happened should be
-  answered and not refused (see [Open questions](#open-questions)). Nothing blocks.
+  on pause, stop and the list, R3's bounds on what the chief may change by itself, how the roadmap folds, R7's (when
+  an approval carries over a moved target, and whether a wait on something that has already happened should be
+  answered and not refused), and R4's (the pilot itself, whether it runs with a decision model connected, and whether
+  a round's reporting turn may finish past the round's budget) (see [Open questions](#open-questions)). Nothing
+  blocks.
 
 ## How a milestone is accepted
 
@@ -1908,6 +1910,130 @@ In the order they were accepted.
     0 failed, 15 ignored. The orchestrator scanned the staged diff: no assertion removed from a test file, no
     `#[ignore]` or `todo!` added, no saved log changed. Not verified on macOS; hosted CI has not run.
 
+- **R4. The benchmark runner and the climb, end to end, 2026-11-18.** Built by a subagent on branch
+  `r4-benchmark-runner` from `b542be8`: a new crate, `x100-bench`, and the task directory `bench/tasks/product-build`.
+  Nothing in `x100-core`, `x100-proto`, `x100-client`, `x100-orch` or the daemon changed. The design is in
+  `docs/BENCHMARK.md`, "The runner, as built in R4". Its verifications and later rounds are at the end of this entry.
+  - What it does. `x100-bench run` runs one arm of a task to its budget: solo outside x100, through x100's own driver
+    and sandbox code, since the chief always works through a lead; fixed and evolving as projects on a daemon of the
+    runner's own, on the fake clock. It answers what waits for the builder by the task's operator script and counts
+    each act, and writes `result.json` and `curve.csv`. `x100-bench report` writes one HTML page with each arm's curve
+    drawn as SVG. `x100-bench score` is the eval's command: 25 user flows in headless Chromium. `x100-bench pilot`
+    prints the pilot's commands and its most cost, $150 at list price, and starts nothing.
+  - The builder's runs, browser and sandbox present, no `CHROME`: the check's test,
+    `climb.rs` `the_three_arms_run_to_their_budget_and_the_report_draws_each_curve`, passed in 504 s (evolving,
+    fixed, solo and evolving again, each to $3 in six rounds; areas 37.0, 34.0 and 37.5; the evolving team changed
+    in round 5 by the chief citing the round-4 stall; the two evolving runs alike). `reach.rs` (2 tests, the suite
+    out of reach of the chief and of the solo agent) and `endings.rs` (2 tests: a question answered and counted, and
+    blocked without an answer; a run killed with its runner, with its daemon, and its daemon alone, each told from a
+    finished one and started again) passed, and 11 unit tests.
+  - The builder's whole-workspace runs at `0593a6e`, browser, sandbox and session-bus tests forced on, no `CHROME`, at
+    load averages of 10 to 13 with another builder beside it. First: 1070 passed, 2 failed, 15 ignored, the failures
+    being `x100-app/tests/evidence.rs` `a_recorded_page_shows_in_files_as_evidence_of_its_task` (in the flaky list)
+    and `x100d/tests/fernleaf.rs` `fernleaf_runs_through_the_daemon` ("no start pack for driver", line 365), neither
+    touched by R4; each passed 3 of 3 alone after. Second: 1072 passed, 0 failed, 15 ignored. Build, clippy with
+    `-D warnings` and `cargo fmt --check` exit 0.
+  - Mutations, each failing its test and restored: the area summed to the budget from every step (2 curve tests
+    fail); the report leaving out the solo arm (the report's test fails); the suite copied into the starting state
+    (`reach.rs`: found by name); a run ending at half its budget (`climb.rs`: evolving spent $1.50); the evolving arm
+    without the chief's reshaping (`climb.rs`: the evolving arm went idle with money left, since its change was held
+    and denied).
+  - Under load the suite's checks first waited 5 s, and a working app lost a scenario in about one eval in seven
+    with three evals at once, which changed the scripted climb. Round 1 raised the wait to 15 s, which the first
+    verification found still lost scenarios under load; round 2 replaced it with waiting on the page's own work.
+  - Not verified: any real provider (the pilot's solo agent on Claude Code and the attach mode for the x100 arms have
+    never run); the provider-side metering, which the pilot needs and which is not built (round 2 built the pilot's
+    use of a suite held outside the repository); macOS (not verified on macOS: a run needs bubblewrap and a browser that runs inside it, and on a
+    machine without either the tests pass over themselves, failing under `X100_REQUIRE_SANDBOX` and
+    `X100_REQUIRE_BROWSER`).
+  - **First verification, by a fresh verifier's run on round 1's work: failed on four must-fixes.** A correct app
+    lost scenarios under load, so a score depended on the machine; nothing tested the report's numbers; the pilot
+    would play the public suite, and its solo arm ran on looser rules than the x100 arms; the owner's choices were
+    not written down.
+  - **Round 2, 2026-11-19,** after the first verification failed R4 on four things that would make a published
+    number wrong. Built by a second subagent on the same branch. What changed, each with a test that fails without
+    it (`docs/BENCHMARK.md`, "The runner, as built in R4", has the design):
+    - *The suite loses no scenario under load.* The scorer waits on each page's own work, not the clock: a step that
+      acts waits until the page has nothing in flight, so no keystroke is lost to an answer still arriving; a check
+      fails once the page is idle without it. Apps get ports below the system's own range, held by file locks every
+      eval honours; each eval has its own profile and temporary directory. The builder's runs of the full reference
+      solution, 60 evals: 20 alone, 20 three at a time each in its own network namespace, and 20 three at a time on
+      the host's network under 32 busy loops (load average 58 to 65): 20, 19 and 10 scored 25 before; 60 of 60 after.
+      Each part of the reference solution, ten times alone: 8, 15, 21 and 25 every time, before and after; the
+      starting state 0 ten times after. An eval of a part took 32, 18, 18 and 3 s before, about 3 s after.
+    - *The report's numbers are tested.* `tests/report.rs` and the climb's test read every number the page shows out
+      of it as written and hold it to `result.json`. Doubling the area, showing no plateau broken, and showing
+      fixed's row under solo's name each failed it.
+    - *The pilot's fairness.* `--pilot` refuses a suite in a git checkout or under the repository and says how to
+      make a private one; `--suite` takes one with the same scenarios. The solo agent's key is in a vault of the
+      run's own and its requests go through that vault's proxy and the gate's rules at the operator's level, as an
+      x100 driver's do (`tests/fair.rs`). Each round's ending is recorded, the report counts rounds ended by their
+      budget, and `x100-bench pilot --out` warns of them.
+    - *Notes.* The brief now says what the suite relied on (`tests/suite.rs` checks the brief names every
+      selector, call and field). A score outside 0 to the suite's size is refused and says so. Idle and wall-clock
+      endings have a test each.
+    - The tests of R4 now: 174 s for all of `x100-bench`'s test files in the builder's run at load averages of 13 to
+      23 (`climb.rs` 62, `endings.rs` 64, `suite.rs` 27, `reach.rs` 13, `fair.rs` 8, `report.rs` and the unit tests
+      under 1), against about ten minutes in round 1 (`climb.rs` about 510 s, `reach.rs` 51, `endings.rs` 58).
+    - Not verified: any real provider, the pilot's private suite (made by hand), whether Claude Code reports usage
+      during a turn, hosted CI (see Known limits), and macOS (not verified on macOS).
+  - **Second verification, by a fresh verifier's run on `83168e0`: passed, with no must-fix.** Its run: the four
+    checks (1091 passed, 0 failed, 15 ignored); the full reference solution scored 25 in 50 of 50 evals, alone,
+    three at a time in network namespaces and three at a time under 32 busy loops; each part 8, 15, 21 and 25 and
+    the starting state 0, five times each; each test file of `x100-bench` 5 of 5 alone; the three arms through the
+    binary as the builder's (solo 15 six times, area 37.5; fixed 34.0; evolving 37.0); the round-2 mutations
+    failing their tests. Its notes: solo's table lacked its one conversation; the brief gave no error body for the
+    409 of a borrow, which scenario 12 expects; this entry's round-1 lines were stale; a suite in a folder outside
+    any git checkout but synced or published is accepted, so keeping it private is the owner's; an app's own timer
+    of over a second before it draws is taken as polling (a 2 s delay scores 22), `visibility: hidden` is not taken
+    as hidden, and a page that changes every 60 ms is scored right but slowly; the port lock files are never
+    removed, which is harmless; no test fails if the call that refuses a broken score is removed. The first three
+    were fixed in round 3; the rest stand.
+  - **Round 3, brought onto `main` with R7, by the round's builder (a subagent).** Rebased from
+    `7e8a8da` onto `2030983`; this file conflicted where R7 and R4 added entries at the same two places, and both
+    were kept, R7's first. R7 broke the runner's build three times, each now answered:
+    - *`Settings.review`.* Both x100 arms state it: no merge waits for the builder (`merges` set to none, rather
+      than left to follow "High risk only", which gives the same) and no check command. A unit test,
+      `arm::tests::the_x100_arms_state_one_review_setting_no_merge_waits_and_no_check`, and the climb's test, on
+      the settings the daemon reports, hold the arms to it. Giving the evolving arm every merge held, or the fixed
+      arm a check command, fails the unit test; the first also fails the climb's test ("evolving went idle with
+      money left").
+    - *The list's new kind, a check that could not run.* The operator's script can name it (`check`); the
+      product build's has no rule for it, so one would end the run blocked, naming it
+      (`team::tests::a_check_that_could_not_run_blocks_the_run_naming_it`, which fails when the kind is handled
+      by a wildcard). The runner's matches on the list's kinds have no wildcard.
+    - *A merge held again.* No merge waits in a benchmark project, so none can be held again, and no scripted run
+      can show it. A merge held again is a new action, so the operator's script would answer it as the first and
+      count it (`team::tests::a_merge_held_again_is_a_new_item_the_script_answers_as_the_first`).
+    - The second verification's one-line notes: solo's table has its one conversation, and its work reaching
+      main with no merge; the brief gives the 409 of a borrow its error body; this entry's round-1 lines are
+      corrected.
+    - The builder's runs at load averages of 11 to 49, another builder working beside it: each of `x100-bench`'s
+      test files and its unit tests 5 of 5 alone; the three arms through the binary as before (solo 15 six times,
+      area 37.5; fixed 8 then 15, 34.0; evolving 8, 15, 15, 15, 21, 25, 37.0; each $3 spent, each project's
+      settings recording no merge waiting and no check command); the full reference solution 25 ten times alone.
+      Whole workspace on `6d78871`, browser, sandbox and session-bus tests forced on, no `CHROME`: build, clippy
+      with `-D warnings` and `cargo fmt --check` exit 0; tests, first 1142 passed, 1 failed, 15 ignored, the
+      failure `x100-store/tests/crash.rs` ("the child rarely got anywhere before it was killed", in the flaky list,
+      untouched by R4; 3 of 3 alone after), then a second run, at load averages of 5 to 12, 1143 passed, 0
+      failed, 15 ignored. Not verified on macOS; hosted CI has not run.
+  - **The orchestrator's run on `main` with R4 staged, 2026-11-19.** R7 landed while R4 was with its second verifier.
+    Merged onto `main` as that verifier passed it, R4 did not build: R7 had added a field to a project's settings and
+    a kind of item to the list of what needs the builder. Round 3 answered both, and the orchestrator read its change:
+    both x100 arms state one review setting (no merge waits, no check command), the new kind of item has a rule of its
+    own with no catch-all arm, and nothing else in the runner moved. No verifier ran on round 3; its change is the
+    three compile fixes, two rows of the table of how solo differs, one sentence of the brief and documents. With the
+    rebased branch staged, browser, sandbox and session-bus tests forced on, no `CHROME`, three runs: two failed on
+    load alone, with R12's builder working beside them, and one passed. First, with another project building too:
+    1,134 passed and 9 failed, six in `x100d/tests/lab.rs` ("the brief is done and accepted: Timeout" at
+    `lab/rig.rs:193`), two in `x100-app/tests/looks.rs` and one in `evidence.rs` ("the run settles: Timeout"), all ten
+    tests of those files passing alone after. Second: 1,139 passed and 4 failed, three in `x100-app/tests/tabs.rs` and
+    one in `x100d/tests/lab_isolation.rs`, the same timeouts. Third, on 2026-11-19 with nothing else building, from a
+    cold cache: 1,143 passed, 0 failed, 15 ignored; build, clippy and fmt clean. Nothing is outside
+    `crates/x100-bench`, `bench/`, the documents, `Cargo.lock`, and one row each in `AGENTS.md` and `README.md`; no
+    `#[ignore]` or `todo!` added. Not verified on macOS; hosted CI has not run; no real provider was called and the
+    pilot waits for the owner.
+
 The marketing site at `https://x100.dev` is deployed by hand through Homebox, not through x100.
 
 ## The owner's goal of 2026-11-12: met
@@ -2102,6 +2228,48 @@ The marketing site at `https://x100.dev` is deployed by hand through Homebox, no
   2026-11-17 for showing whether x100 meets its mission: a hill-climbing track after Evolving Agent Teams, with
   x100 against itself with evolution off as the first comparison, and two smaller tracks for running the fleet
   and for learning across tasks. All of it is proposed and none of it is built.
+- **Pending, the owner's: the benchmark's runner (R4).** Choices R4's builders made for the owner, each marked
+  **proposed** in `docs/BENCHMARK.md`:
+  - Solo runs outside x100, as one harness on x100's driver, sandbox, vault, proxy and gate rules, rather than as a
+    chief told to form no team, which nothing would enforce: the chief always works through a lead.
+  - The suite has 25 scenarios, not about 60, each checked by hand against a reference solution.
+  - The setup pause: once the chief has set the project up the runner pauses it, sets the objective, puts the suite
+    in place and resumes, so every arm's round 1 starts the same way.
+  - The operator script's answers: "High risk only"; one fixed sentence for a question; held actions denied
+    (for solo, its requests out that would be held); held merges approved; a fixed nudge for a task given up or a
+    message left unanswered; lead and lab budgets left to the chief.
+  - A run killed part way starts again from nothing rather than resuming.
+  - A round still open at the end is not scored.
+  - Rounds scored past the budget are kept in the record and left out of every number.
+  - The suite's waiting (rewritten in round 2): the scorer waits on the page's own work, not a fixed patience. A
+    step that acts waits until the page has nothing in flight and has not changed for a tenth of a second; a
+    check fails once the page has nothing in flight, no timer of a second or less, no animation frame and no
+    change for three tenths of a second; fifteen seconds bound a page that never rests. No failed scenario is
+    played again. Checks look only at what is drawn.
+  - The pilot's solo arm (rewritten in round 2): its key in a vault of the run's own, never in its environment;
+    its way out the vault's proxy; every request but the provider's put to the gate's rules at the operator's
+    level with no decision model connected. That is equal to the x100 arms only if the pilot's daemon has no
+    decision model connected either; the owner chooses which.
+  - Evolving keeps "after accepted work" on, as a new project does.
+  - The pilot: $50 an arm with $5 rounds, on Claude Code with `claude-sonnet-5-5`, one run each, at most $150 at
+    list price.
+  - New in round 2: a pilot's suite is held outside every git checkout and made by hand from the public one, with
+    the same scenario names and other data; `--pilot` refuses any other, and a suite whose scenarios differ by
+    name is refused as another task's.
+  - New in round 2: a score above the suite's size or below nothing is refused as a broken eval's, not clamped.
+  - New in round 2: the brief now says the heading is an `h1`, ids count from 1, the author may be left out,
+    `#books` and `#on-loan` hold only their items, and no button is ever disabled.
+  - New in round 2: the pilot's plan warns when any round ended by its budget or the median round spent four
+    fifths of its round's budget or more. A solo round counts as ended by its budget only when its own round's
+    budget stopped it.
+  - New in round 2: the check's test runs on a small task of its own, the product build with one scenario per
+    part of the reference solution and the team script's score thresholds rewritten to match, its four runs at
+    once; the product build's suite is proved apart, part by part.
+  - New in round 3, with R7 on main: both x100 arms set which merges wait to none, stated rather than left to
+    follow "High risk only" (which gives the same), so a later build's reading of an unset rule cannot change a
+    run; and no check command, so the score is the objective's eval alone. Held merges would be approved unread,
+    so holding them would only add acts and waiting to the x100 arms. A check that could not run, which cannot
+    arise without a check command, has no rule in the product build's script and would end a run blocked.
 - **Pending, the owner's: the preview helper's system package.** The helper needs WebKitGTK 4.1, whose
   development package needs `sudo`: `sudo apt-get install libwebkit2gtk-4.1-dev`. This machine has only the 4.0
   runtime. Until the package is installed the helper is not built or run on this machine, and the Preview tab is
@@ -2269,6 +2437,19 @@ The marketing site at `https://x100.dev` is deployed by hand through Homebox, no
   done), on a reply that has come, on a decision made, or on a job that has fired, is refused as happened; one on a
   job cancelled, as become impossible. At the daemon tests' limit of one such turn the task is reported failed;
   at the default of three the agent is nudged once for nothing. See Open questions.
+- **The benchmark's runner (R4):** a round's budget is R1's, and a round that spends it ends before the chief
+  reports, so its work is not on main when it is scored. The first builder and the first verifier each saw it on
+  the fake harness: with a round budget of $0.50 every round ended by its budget and the scores lagged a round (0,
+  8, 8, 15, 15, 15). The runner records how each round ended, the report counts those ended by their budget, and
+  the pilot's plan warns; whether R1's rule should let a round's reporting turn finish is the owner's to decide.
+  Hosted CI: `.github/workflows/ci.yml` sets `X100_REQUIRE_SANDBOX` and `X100_REQUIRE_SESSION_BUS` on Linux but not
+  `X100_REQUIRE_BROWSER`, so as it stands R4's browser tests run on the hosted Linux runner if a browser is found
+  there (GitHub's Ubuntu image carries Google Chrome at `/opt/google/chrome/chrome`) and fail if it does not start
+  inside bubblewrap, and skip with a note if none is found; on macOS they skip, since there is no bubblewrap. The
+  tests that need neither (the report's numbers, the brief against the suite, the pilot's refusal, the unit tests)
+  run on both. Nobody has run the workflow on R4's branch. The solo agent's commands are not put to the gate, a
+  request out is judged with no decision model, and the round's budget interrupts its one turn: the full list is in
+  `docs/BENCHMARK.md`, "The arms". `x100-bench`'s `team.rs`, `score.rs` and `report.rs` are over 600 lines.
 - **Files over 600 lines:** `desk.rs`, `pack/mod.rs`, `team/mod.rs`, `settings/mod.rs`, `driver/mod.rs` (613) and
   two integration test files.
 
@@ -2343,7 +2524,8 @@ Each failed under heavy load and passed alone.
 - In R6a's builder run on 2026-11-17, with other agents' builds beside it and the disk near full:
   `x100-app/tests/tabs.rs` (three tests, the scripted run did not settle in time),
   `x100d/tests/handoff_restart.rs` (two tests, a report not in time) and `x100-store/tests/crash.rs` (the child
-  rarely got anywhere before it was killed). Each file passed alone right after.
+  rarely got anywhere before it was killed). Each file passed alone right after. `x100-store/tests/crash.rs` again
+  in R4 round 3's builder run on 2026-11-19, with another builder beside it; 3 of 3 alone after.
 - `x100-app/tests/window.rs`, all three tests: the scripted run did not settle within 60 s (`common/mod.rs`
   lines 286 and 351). Once in R2's rebased whole-workspace run on 2026-11-17, at a load average near 15 with
   another agent's builds beside it; three passes alone after.
@@ -2598,6 +2780,10 @@ One line each, kept because each changed something.
   plan's "before any merge"; it stays as a setting the builder may choose. This added a dated line beneath R7 in
   V1_PLAN, whose own sentences are the owner's of 2026-11-17 and stay, and changed ARCHITECTURE's and PRODUCT's
   "Review before merge", where the cost table now is.
+- **2026-11-19. R12's second part runs once its first part lands; the benchmark's pilot waits for it.** "lets hold off
+  on the bench until R12.2 is done, but proceed with R12.2 once R12.1 is done", given to the orchestrator after it
+  described both runs: R12's second part is one small milestone built in x100 on a real provider, with the first
+  milestone and the $40 budget `docs/DOGFOOD.md` proposes; the pilot is R4's three arms at $50 each.
 - **2026-11-17. Tasks are meaningful work tied to specs, and evidence lives in their threads.** Typed to the
   R9 builder while the owner watched it work, and read by the orchestrator in that builder's record: "it seems
   like it is filled with minutia. I want tasks to represent meaningful work that is either directly related to

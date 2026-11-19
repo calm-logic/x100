@@ -1,0 +1,8 @@
+name = "Adding a book puts it on the list"
+steps = [
+  { type = { into = "#title", text = "The Left Hand of Darkness" } },
+  { type = { into = "#author", text = "Ursula K. Le Guin" } },
+  { click = "#add" },
+  { see = { in = "#books li.book .title", text = "The Left Hand of Darkness" } },
+  { see = { in = "#books li.book .author", text = "Ursula K. Le Guin" } },
+]

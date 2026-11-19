@@ -112,9 +112,11 @@ daemon. Closing the window does not stop the agents.
 | `x100-app` | The desktop interface, in GPUI. |
 | `x100-preview` | The Preview tab's helper process, which shows the project's page in an OS web view, and the protocol the app talks to it in. |
 | `x100-tui` | The terminal interface. |
+| `x100-bench` | The benchmark's runner: one arm of a task run to its budget against a daemon, the curve of the best score against dollars, the report, and `x100-bench score`, the program a task's eval runs to play its hidden suite in a browser. |
 
 **proposed** Three binaries: `x100d` (the daemon), `x100` (the terminal interface and its single commands, from
 `x100-tui`) and `x100-app` (the desktop app). A fourth, `x100-preview`, builds only with its `webkit` feature.
+`x100-bench` is the benchmark's, not the product's.
 
 **proposed** Dependencies point one way:
 
@@ -125,6 +127,10 @@ daemon. Closing the window does not stop the agents.
   reflection tools to `x100-lab`, so `x100-orch` never depends on it.
 - `x100-client` depends on `x100-core` and `x100-proto` only. The two interfaces depend on `x100-client`.
 - `x100-preview` depends on no other crate of the workspace. `x100-app` depends on it.
+- `x100-bench` is a client of the daemon: it depends on `x100-client`, `x100-proto` and `x100-core`, and on
+  `x100-drivers`, `x100-sandbox`, `x100-vault` and `x100-gate` only for the solo arm, which runs one harness
+  outside x100 as the daemon would run it, its key in a vault and its requests out through the proxy and the
+  gate's rules. No crate depends on it.
 
 ## Domain model
 
@@ -1660,6 +1666,45 @@ exactly as before.
 [The chief reshapes the team](#the-chief-reshapes-the-team); reflection at a round's end is built by R2, in [Outcome signals and reflection without a button](#outcome-signals-and-reflection-without-a-button);
 a run that stops by itself after a number of rounds (the project's budget ends it); more than one objective per
 project; scoring anything but main.
+
+## The benchmark runner
+
+**decided (owner, 2026-11-17)** `x100-bench` drives an arm of `docs/BENCHMARK.md`'s climb from an operator script,
+meters spend and collects the curve; the first task is the product build with a hidden acceptance suite (R4).
+
+**proposed (R4, 2026-11-18)** How, in brief; `docs/BENCHMARK.md`, "The runner, as built in R4", has the whole:
+
+- **A client, not a part of the daemon.** For an x100 arm the runner starts a daemon of its own on the run's
+  directory (on the fake harness, with the fake clock and a fixed seed) or attaches to one (`--attach`), creates
+  the project with the arm's settings, sends the brief, and watches the project's state. Nothing in the daemon,
+  the protocol or the core changed for it.
+- **The objective it sets** runs `x100-bench score`: a copy of the runner, shown to every sandbox through the
+  daemon's `sandbox_programs` with the browser's directory, plays the suite from the hidden directory against
+  the copy of main in headless Chromium, fresh app and page per scenario, and prints the failures' names as
+  `summary:` lines and the number passed last.
+- **The operator** answers R8's list by the task's script, and a kind with no rule ends the run as blocked. The
+  run ends at its budget when R1's and R8's project budget is reached, no agent is at work and no round waits
+  for its score; idle, on the wall clock, or failed otherwise.
+- **The review settings.** **proposed (R4 round 3, 2026-11-19)** Both x100 arms state R7's settings: no merge
+  waits for the builder and no check command, so the score is the objective's eval alone. The list's kind for a
+  check that could not run is one the operator's script can name (`check`), and the runner's matches on the
+  list's kinds have no wildcard, so a new kind fails its build.
+- **The setup pause.** Once the chief has set the project up, the runner pauses it (R8), sets the objective, puts
+  the suite in the hidden directory and resumes, so no round ends before the suite is there and every arm's
+  round 1 starts with the chief holding the brief's task.
+- **Solo** runs one harness through `x100-drivers` in an `x100-sandbox` sandbox, and scores each turn's commit in
+  a sandbox of its own, as the daemon's eval would. **proposed (R4 round 2, 2026-11-19)** Its way out is built as
+  an x100 driver's from the daemon's own pieces: the provider's key in a vault of the run's own and a reference in
+  the agent's environment, the vault's proxy as the sandbox's only way out, and every request but the provider's
+  put to the gate's rules at the operator's level, with the operator's script answering what would wait.
+- **The scorer waits on the page, not the clock.** **proposed (R4 round 2, 2026-11-19)** Each page carries a
+  watch of its requests in flight, short timers and last change; a step that acts waits for the page to have
+  nothing in flight, and a check fails only once the page is idle without it. Each eval's apps get ports below
+  the system's own range, held by file locks every eval honours, and each eval a directory of its own for the
+  browser's profile and temporary files.
+- **What it reads back** is the folded state and the log: the rounds' scores and spend, the team at each round's
+  opening (the log folded to it), `team_history`, reflections and signals, the chief's rating, and the usage
+  windows.
 
 ## Sandbox
 

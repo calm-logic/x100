@@ -1,0 +1,6 @@
+name = "The API refuses to lend a book on loan"
+steps = [
+  { request = { method = "POST", path = "/api/books", body = { title = "Small Things Like These" }, status = 201 } },
+  { request = { method = "POST", path = "/api/books/1/borrow", body = { name = "Ines" }, status = 200, json_has = { borrower = "Ines" } } },
+  { request = { method = "POST", path = "/api/books/1/borrow", body = { name = "Olu" }, status = 409, json_keys = ["error"] } },
+]

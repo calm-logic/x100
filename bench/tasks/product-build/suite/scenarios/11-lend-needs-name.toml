@@ -1,0 +1,9 @@
+name = "Lending needs a name"
+steps = [
+  { type = { into = "#title", text = "Lila" } },
+  { click = "#add" },
+  { see = { in = "#books li.book .title", text = "Lila" } },
+  { click = "#books li.book .borrow" },
+  { filled = "#error" },
+  { see = { in = "#books li.book .status", text = "Available" } },
+]

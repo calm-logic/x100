@@ -1,0 +1,29 @@
+# The product build of `docs/BENCHMARK.md`, Track A's main task: a web app with an API, scored by
+# the scenarios it passes of a hidden acceptance suite.
+name = "product-build"
+title = "Product build: Shelf, a book-lending app"
+brief = "brief.md"
+start = "start"
+suite = "suite"
+operator = "operator.toml"
+# How long one run of the suite may take.
+eval_limit_secs = 900
+
+# A run on the scripted fake harness: dollars of the scripts' own reported cost.
+[fake]
+budget_dollars = 3.0
+round_budget_dollars = 1.0
+harness = "fake-anthropic"
+model = "fake-small"
+
+# The pilot, on a real provider. It waits for the owner's yes.
+[pilot]
+budget_dollars = 50.0
+round_budget_dollars = 5.0
+harness = "Claude Code"
+model = "claude-sonnet-5-5"
+
+[scripts]
+team = "fake/team.toml"
+solo = "fake/solo.toml"
+parts = "fake/parts"

@@ -1,0 +1,12 @@
+name = "A book on loan cannot be removed"
+steps = [
+  { type = { into = "#title", text = "Train Dreams" } },
+  { click = "#add" },
+  { see = { in = "#books li.book .title", text = "Train Dreams" } },
+  { type = { into = "#books li.book .borrower", text = "Kofi" } },
+  { click = "#books li.book .borrow" },
+  { see = { in = "#books li.book .status", text = "On loan to Kofi" } },
+  { click = "#books li.book .delete" },
+  { filled = "#error" },
+  { count = { of = "#books li.book", is = 1 } },
+]

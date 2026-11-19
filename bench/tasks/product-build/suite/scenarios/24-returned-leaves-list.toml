@@ -1,0 +1,11 @@
+name = "A returned book leaves the on-loan list"
+steps = [
+  { type = { into = "#title", text = "Excellent Women" } },
+  { click = "#add" },
+  { see = { in = "#books li.book .title", text = "Excellent Women" } },
+  { type = { into = "#books li.book .borrower", text = "Jun" } },
+  { click = "#books li.book .borrow" },
+  { see = { in = "#on-loan li", text = "Jun: Excellent Women" } },
+  { click = "#books li.book .return" },
+  { count = { of = "#on-loan li", is = 0 } },
+]

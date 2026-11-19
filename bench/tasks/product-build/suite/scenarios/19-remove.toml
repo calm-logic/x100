@@ -1,0 +1,14 @@
+name = "Removing a book takes it off the list"
+steps = [
+  { type = { into = "#title", text = "Austerlitz" } },
+  { click = "#add" },
+  { see = { in = "#books li.book .title", text = "Austerlitz" } },
+  { type = { into = "#title", text = "Rings of Saturn" } },
+  { click = "#add" },
+  { see = { in = "#books li.book .title", text = "Rings of Saturn" } },
+  { count = { of = "#books li.book", is = 2 } },
+  { click = "#books li.book:nth-child(1) .delete" },
+  { count = { of = "#books li.book", is = 1 } },
+  { see = { in = "#books li.book .title", text = "Rings of Saturn" } },
+  { see = { in = "#count", text = "1 book" } },
+]

@@ -1,0 +1,7 @@
+name = "The API lists the books on loan"
+steps = [
+  { request = { method = "POST", path = "/api/books", body = { title = "Quartet in Autumn" }, status = 201 } },
+  { request = { method = "POST", path = "/api/books", body = { title = "Jane and Prudence" }, status = 201 } },
+  { request = { method = "POST", path = "/api/books/2/borrow", body = { name = "Lev" }, status = 200 } },
+  { request = { method = "GET", path = "/api/loans", status = 200, json_has = { book = 2, title = "Jane and Prudence", name = "Lev" } } },
+]

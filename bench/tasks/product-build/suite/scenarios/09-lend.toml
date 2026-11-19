@@ -1,0 +1,9 @@
+name = "Lending a book shows who has it"
+steps = [
+  { type = { into = "#title", text = "Gilead" } },
+  { click = "#add" },
+  { see = { in = "#books li.book .title", text = "Gilead" } },
+  { type = { into = "#books li.book .borrower", text = "Priya" } },
+  { click = "#books li.book .borrow" },
+  { see = { in = "#books li.book .status", text = "On loan to Priya" } },
+]

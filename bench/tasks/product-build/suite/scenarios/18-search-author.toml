@@ -1,0 +1,15 @@
+name = "Search finds a book by its author"
+steps = [
+  { type = { into = "#title", text = "Things Fall Apart" } },
+  { type = { into = "#author", text = "Chinua Achebe" } },
+  { click = "#add" },
+  { see = { in = "#books li.book .title", text = "Things Fall Apart" } },
+  { type = { into = "#title", text = "Wolf Hall" } },
+  { type = { into = "#author", text = "Hilary Mantel" } },
+  { click = "#add" },
+  { see = { in = "#books li.book .title", text = "Wolf Hall" } },
+  { count = { of = "#books li.book", is = 2 } },
+  { type = { into = "#search", text = "achebe" } },
+  { count = { of = "#books li.book", is = 1 } },
+  { see = { in = "#books li.book .title", text = "Things Fall Apart" } },
+]

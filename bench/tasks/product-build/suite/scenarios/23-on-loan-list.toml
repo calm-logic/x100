@@ -1,0 +1,13 @@
+name = "The on-loan list says who has what"
+steps = [
+  { type = { into = "#title", text = "Crossing to Safety" } },
+  { click = "#add" },
+  { see = { in = "#books li.book .title", text = "Crossing to Safety" } },
+  { type = { into = "#title", text = "The Remains of the Day" } },
+  { click = "#add" },
+  { see = { in = "#books li.book .title", text = "The Remains of the Day" } },
+  { type = { into = "#books li.book:nth-child(2) .borrower", text = "Mira" } },
+  { click = "#books li.book:nth-child(2) .borrow" },
+  { see = { in = "#on-loan li", text = "Mira: The Remains of the Day" } },
+  { count = { of = "#on-loan li", is = 1 } },
+]

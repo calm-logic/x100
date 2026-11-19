@@ -1,0 +1,2 @@
+name = "The page is headed Shelf"
+steps = [{ see = { in = "h1", text = "Shelf" } }]

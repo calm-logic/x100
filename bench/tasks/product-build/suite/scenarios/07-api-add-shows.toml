@@ -1,0 +1,6 @@
+name = "A book added through the API shows on the page"
+steps = [
+  { request = { method = "POST", path = "/api/books", body = { title = "The Dispossessed", author = "Le Guin" }, status = 201, json_has = { title = "The Dispossessed" } } },
+  "reload",
+  { see = { in = "#books li.book .title", text = "The Dispossessed" } },
+]

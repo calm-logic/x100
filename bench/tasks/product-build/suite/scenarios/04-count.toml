@@ -1,0 +1,10 @@
+name = "The count follows the books"
+steps = [
+  { see = { in = "#count", text = "0 books" } },
+  { type = { into = "#title", text = "Middlemarch" } },
+  { click = "#add" },
+  { see = { in = "#count", text = "1 book" } },
+  { type = { into = "#title", text = "Stoner" } },
+  { click = "#add" },
+  { see = { in = "#count", text = "2 books" } },
+]

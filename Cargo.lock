@@ -8912,6 +8912,28 @@ dependencies = [
 ]
 
 [[package]]
+name = "x100-bench"
+version = "0.0.0"
+dependencies = [
+ "async-trait",
+ "chromiumoxide",
+ "futures",
+ "nix 0.29.0",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "toml 0.8.23",
+ "x100-client",
+ "x100-core",
+ "x100-drivers",
+ "x100-gate",
+ "x100-proto",
+ "x100-sandbox",
+ "x100-vault",
+]
+
+[[package]]
 name = "x100-client"
 version = "0.0.0"
 dependencies = [

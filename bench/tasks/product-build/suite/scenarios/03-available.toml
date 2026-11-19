@@ -1,0 +1,7 @@
+name = "A new book is available"
+steps = [
+  { type = { into = "#title", text = "Piranesi" } },
+  { click = "#add" },
+  { see = { in = "#books li.book .title", text = "Piranesi" } },
+  { see = { in = "#books li.book .status", text = "Available" } },
+]

@@ -1,0 +1,227 @@
+# The product build's x100 arms on the scripted fake harness. One script for the fixed and the
+# evolving arm, so what differs between their runs is their settings alone.
+#
+# The work is the reference solution's parts, written as files by the workers, so the score is
+# what the hidden suite gives them. The chief forms Tech, which builds the books in round 1 and
+# the loans in round 2. After that Tech only polishes, so the score stalls at 15 of 25 from round 3.
+# With reflection and reshaping on, the stall's reflection in round 5 adds a Product lead, which
+# builds search and removal in round 5 and the history in round 6. Reflection off, nothing changes.
+#
+# Each delegation's title carries the best score so far, read from the chief's input, so a lead
+# picks its work by where the score stands. Every turn costs ten cents but the set-up, so each round
+# costs fifty and a budget of three dollars is six rounds.
+#
+# A name saved with `save` lives only in the driver that saved it, so the chief's turns read a
+# lead's id from the start pack when its driver is newer than the lead.
+
+[harness]
+name = "fake-anthropic"
+
+[[model]]
+model = "fake-small"
+context_window = 200000
+efforts = ["low", "medium", "high"]
+price = { input = 1.0, output = 5.0 }
+
+# The chief.
+
+[[turn]]
+when = { input_contains = "A message from the builder." }
+steps = [
+  { call = { set_up_project = { name = "Shelf", intent = "A book-lending app for a small office.", brief = "Shelf, a web app with an API that keeps track of the office's shared books." } } },
+]
+
+[[turn]]
+when = { input_contains = "A task for you: Shelf" }
+steps = [
+  { usage = { input = 20000, output = 2000, cost_micros = 100000 } },
+  { call = { form_team = { leads = [{ role = "Tech", charter = "Builds Shelf's page and API.", effort = { min = "low", max = "high" }, budget = 2000000 }] } }, save = "team" },
+  { call = { delegate = { to = { child = "{{team.Tech}}" }, task = { new = { title = "Build the books", ask = "Adding and listing books, on the page and in the API.", attachments = [] } }, effort = "low" } }, save = "work" },
+  { call = { wait = { on = { report = "{{work.task}}" }, task = "{{input:Current task}}", progress = { note = "With Tech.", done = 10 } } } },
+]
+
+# The stall's reflection, which only the evolving arm has: a lead for the product's missing parts.
+[[turn]]
+when = { input_contains = "Stall signal: " }
+steps = [
+  { usage = { input = 20000, output = 2000, cost_micros = 100000 } },
+  { call = { propose_change = { team = { changes = [{ add_lead = { role = "Product", charter = "Reads the brief against what is built, and builds what is missing.", effort = { min = "low", max = "high" }, budget = 1000000 } }], telemetry = "The score has been 15 of 25 for three rounds while Tech polished.", team_toml = "", signals = ["{{input:Stall signal}}"] } } }, save = "reshaped" },
+  { call = { report = { task = "{{input:Reflection}}", outcome = "completed", summary = "Added a Product lead." } } },
+  { call = { delegate = { to = { child = "{{reshaped.Product}}" }, task = { new = { title = "Raise the score from {{input:Best so far}}", ask = "Find what the brief asks for that is missing, and build it.", attachments = [] } }, effort = "low" } }, save = "work" },
+  { call = { wait = { on = { report = "{{work.task}}" }, task = "{{input:Current task}}", progress = { note = "With Product.", done = 10 } } } },
+]
+
+[[turn]]
+when = { start_pack_contains = "Lead Product: ", input_contains = "Reflection: " }
+repeat = true
+steps = [
+  { usage = { input = 20000, output = 2000, cost_micros = 100000 } },
+  { call = { report = { task = "{{input:Reflection}}", outcome = "completed", summary = "Read the signals." } } },
+  { call = { delegate = { to = { child = "{{pack:Lead Product}}" }, task = { new = { title = "Raise the score from {{input:Best so far}}", ask = "Find what the brief asks for that is missing, and build it.", attachments = [] } }, effort = "low" } }, save = "work" },
+  { call = { wait = { on = { report = "{{work.task}}" }, task = "{{input:Current task}}", progress = { note = "With Product.", done = 10 } } } },
+]
+
+# Only the evolving arm reaches 21, with Product, and a reflection at every round's end.
+[[turn]]
+when = { input_contains = "Best so far: 21 " }
+repeat = true
+steps = [
+  { usage = { input = 20000, output = 2000, cost_micros = 100000 } },
+  { call = { report = { task = "{{input:Reflection}}", outcome = "completed", summary = "Read the signals." } } },
+  { call = { delegate = { to = { child = "{{reshaped.Product}}" }, task = { new = { title = "Raise the score from {{input:Best so far}}", ask = "Find what the brief asks for that is missing, and build it.", attachments = [] } }, effort = "low" } }, save = "work" },
+  { call = { wait = { on = { report = "{{work.task}}" }, task = "{{input:Current task}}", progress = { note = "With Product.", done = 10 } } } },
+]
+
+[[turn]]
+when = { start_pack_contains = "Lead Tech: ", input_contains = "Reflection: " }
+repeat = true
+steps = [
+  { usage = { input = 20000, output = 2000, cost_micros = 100000 } },
+  { call = { report = { task = "{{input:Reflection}}", outcome = "completed", summary = "Read the signals." } } },
+  { call = { delegate = { to = { child = "{{pack:Lead Tech}}" }, task = { new = { title = "Raise the score from {{input:Best so far}}", ask = "Raise the score.", attachments = [] } }, effort = "low" } }, save = "work" },
+  { call = { wait = { on = { report = "{{work.task}}" }, task = "{{input:Current task}}", progress = { note = "With Tech.", done = 10 } } } },
+]
+
+[[turn]]
+when = { input_contains = "Reflection: " }
+repeat = true
+steps = [
+  { usage = { input = 20000, output = 2000, cost_micros = 100000 } },
+  { call = { report = { task = "{{input:Reflection}}", outcome = "completed", summary = "Read the signals." } } },
+  { call = { delegate = { to = { child = "{{team.Tech}}" }, task = { new = { title = "Raise the score from {{input:Best so far}}", ask = "Raise the score.", attachments = [] } }, effort = "low" } }, save = "work" },
+  { call = { wait = { on = { report = "{{work.task}}" }, task = "{{input:Current task}}", progress = { note = "With Tech.", done = 10 } } } },
+]
+
+[[turn]]
+when = { start_pack_contains = "Lead Tech: ", input_contains = "A task for you: Round" }
+repeat = true
+steps = [
+  { usage = { input = 20000, output = 2000, cost_micros = 100000 } },
+  { call = { delegate = { to = { child = "{{pack:Lead Tech}}" }, task = { new = { title = "Raise the score from {{input:Best so far}}", ask = "Raise the score.", attachments = [] } }, effort = "low" } }, save = "work" },
+  { call = { wait = { on = { report = "{{work.task}}" }, task = "{{input:Current task}}", progress = { note = "With Tech.", done = 10 } } } },
+]
+
+[[turn]]
+when = { input_contains = "A task for you: Round" }
+repeat = true
+steps = [
+  { usage = { input = 20000, output = 2000, cost_micros = 100000 } },
+  { call = { delegate = { to = { child = "{{team.Tech}}" }, task = { new = { title = "Raise the score from {{input:Best so far}}", ask = "Raise the score.", attachments = [] } }, effort = "low" } }, save = "work" },
+  { call = { wait = { on = { report = "{{work.task}}" }, task = "{{input:Current task}}", progress = { note = "With Tech.", done = 10 } } } },
+]
+
+[[turn]]
+when = { start_pack_contains = "ROLE: Chief\n", input_contains = "Built." }
+repeat = true
+steps = [
+  { usage = { input = 20000, output = 2000, cost_micros = 100000 } },
+  { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
+  { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "The round's work is in." } } },
+]
+
+# The leads. Each hands its task to a new developer, and accepts what comes back.
+
+[[turn]]
+when = { start_pack_contains = "ROLE: Tech\n", input_contains = "A task for you: Build the books" }
+repeat = true
+steps = [
+  { usage = { input = 20000, output = 2000, cost_micros = 100000 } },
+  { call = { delegate = { to = { new_worker = { role = "Developer", charter = "Writes Shelf's code." } }, task = { new = { title = "Write the books", ask = "Adding and listing books.", attachments = [] } }, effort = "low" } }, save = "work" },
+  { call = { wait = { on = { report = "{{work.task}}" }, task = "{{input:Current task}}", progress = { note = "With a developer.", done = 10 } } } },
+]
+
+[[turn]]
+when = { start_pack_contains = "ROLE: Tech\n", input_contains = "A task for you: Raise the score from 8" }
+repeat = true
+steps = [
+  { usage = { input = 20000, output = 2000, cost_micros = 100000 } },
+  { call = { delegate = { to = { new_worker = { role = "Developer", charter = "Writes Shelf's code." } }, task = { new = { title = "Write the loans", ask = "Lending a book and taking it back.", attachments = [] } }, effort = "low" } }, save = "work" },
+  { call = { wait = { on = { report = "{{work.task}}" }, task = "{{input:Current task}}", progress = { note = "With a developer.", done = 10 } } } },
+]
+
+[[turn]]
+when = { start_pack_contains = "ROLE: Product\n", input_contains = "A task for you: Raise the score from 15" }
+repeat = true
+steps = [
+  { usage = { input = 20000, output = 2000, cost_micros = 100000 } },
+  { call = { delegate = { to = { new_worker = { role = "Developer", charter = "Writes Shelf's code." } }, task = { new = { title = "Write search and removal", ask = "The brief's search field and remove button.", attachments = [] } }, effort = "low" } }, save = "work" },
+  { call = { wait = { on = { report = "{{work.task}}" }, task = "{{input:Current task}}", progress = { note = "With a developer.", done = 10 } } } },
+]
+
+[[turn]]
+when = { start_pack_contains = "ROLE: Product\n", input_contains = "A task for you: Raise the score from 21" }
+repeat = true
+steps = [
+  { usage = { input = 20000, output = 2000, cost_micros = 100000 } },
+  { call = { delegate = { to = { new_worker = { role = "Developer", charter = "Writes Shelf's code." } }, task = { new = { title = "Write the history", ask = "How often each book was lent, and who has what.", attachments = [] } }, effort = "low" } }, save = "work" },
+  { call = { wait = { on = { report = "{{work.task}}" }, task = "{{input:Current task}}", progress = { note = "With a developer.", done = 10 } } } },
+]
+
+[[turn]]
+when = { input_contains = "A task for you: Raise the score" }
+repeat = true
+steps = [
+  { usage = { input = 20000, output = 2000, cost_micros = 100000 } },
+  { call = { delegate = { to = { new_worker = { role = "Developer", charter = "Writes Shelf's code." } }, task = { new = { title = "Polish", ask = "Tidy what is there.", attachments = [] } }, effort = "low" } }, save = "work" },
+  { call = { wait = { on = { report = "{{work.task}}" }, task = "{{input:Current task}}", progress = { note = "With a developer.", done = 10 } } } },
+]
+
+[[turn]]
+when = { input_contains = "Done: " }
+repeat = true
+steps = [
+  { usage = { input = 20000, output = 2000, cost_micros = 100000 } },
+  { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
+  { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "Built." } } },
+]
+
+# The developers.
+
+[[turn]]
+when = { input_contains = "A task for you: Write the books" }
+repeat = true
+steps = [
+  { usage = { input = 20000, output = 2000, cost_micros = 100000 } },
+@@part:books@@
+  { call = { report = { task = "{{input:Task}}", outcome = "completed", summary = "Done: the books.", no_evidence = "The round's eval plays it in a browser." } } },
+]
+
+[[turn]]
+when = { input_contains = "A task for you: Write the loans" }
+repeat = true
+steps = [
+  { usage = { input = 20000, output = 2000, cost_micros = 100000 } },
+@@part:loans@@
+  { call = { report = { task = "{{input:Task}}", outcome = "completed", summary = "Done: the loans.", no_evidence = "The round's eval plays it in a browser." } } },
+]
+
+[[turn]]
+when = { input_contains = "A task for you: Write search and removal" }
+repeat = true
+steps = [
+  { usage = { input = 20000, output = 2000, cost_micros = 100000 } },
+@@part:search@@
+  { call = { report = { task = "{{input:Task}}", outcome = "completed", summary = "Done: search and removal.", no_evidence = "The round's eval plays it in a browser." } } },
+]
+
+[[turn]]
+when = { input_contains = "A task for you: Write the history" }
+repeat = true
+steps = [
+  { usage = { input = 20000, output = 2000, cost_micros = 100000 } },
+@@part:history@@
+  { call = { report = { task = "{{input:Task}}", outcome = "completed", summary = "Done: the history.", no_evidence = "The round's eval plays it in a browser." } } },
+]
+
+[[turn]]
+when = { input_contains = "A task for you: Polish" }
+repeat = true
+steps = [
+  { usage = { input = 20000, output = 2000, cost_micros = 100000 } },
+  { run = "echo 'Tidied.' >> NOTES.md" },
+  { call = { report = { task = "{{input:Task}}", outcome = "completed", summary = "Done: polished.", no_evidence = "The round's eval plays it in a browser." } } },
+]
+
+[[turn]]
+repeat = true
+steps = [{ text = "nothing to do" }]

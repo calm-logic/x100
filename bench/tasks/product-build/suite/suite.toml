@@ -1,0 +1,6 @@
+# The product build's hidden acceptance suite. Each scenario is one user flow, run in a headless
+# browser against a fresh copy of the app: `start` runs from the app's root with PORT set, and
+# every scenario opens `/` before its first step. A scenario passes when every step does.
+#
+# Agents never see this directory. They get the number passed and the names of the failures.
+start = "python3 app.py"

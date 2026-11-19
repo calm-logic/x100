@@ -412,6 +412,21 @@ of a hidden acceptance suite, a speed-up, an accuracy on held-out data. `docs/BE
   for them.
 - A failed, slow or silent eval records why and does not change the best score.
 - A project with no objective works exactly as one did before objectives existed.
+
+### The benchmark
+
+**v1 (owner, 2026-11-17)** x100 ships with the runner of its own benchmark, so anyone can repeat the numbers that
+say whether its teams climb better than a lone agent or a team that never changes (`docs/BENCHMARK.md`).
+
+- `x100-bench run` runs one arm of a task to its budget: solo (one agent outside x100), a fixed team, or an
+  evolving one. `x100-bench report` writes one HTML page with every arm's curve of best score against dollars,
+  its area, final score and plateaus broken, the team at each round, and everything the operator did.
+- **proposed (R4, 2026-11-18)** The first task is the product build: Shelf, a book-lending app scored by 25
+  user flows played in a browser. Runs on the fake harness cost nothing and check the runner; runs on a real
+  provider are the pilot, which waits for the owner.
+- **proposed (R4 round 2, 2026-11-19)** A pilot plays a suite the owner holds outside every git checkout:
+  `--pilot` refuses the public one. The solo agent never holds the provider's key and reaches only what an x100
+  agent may, and the report lists every way it still differs from the x100 arms.
 - **v1 (owner, 2026-11-17)** Reflection at each round's end, and when the score has not improved for two rounds,
   by the chief itself (see [Automatic reflection](#automatic-reflection-and-evolution)).
 - **v1 (owner, 2026-11-17)** Team changes between rounds by the chief itself, where the builder allows it (see
