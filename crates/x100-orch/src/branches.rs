@@ -25,7 +25,7 @@ use x100_core::inbox::InboxItem;
 use x100_core::party::Party;
 use x100_core::task::TaskState;
 use x100_store::Git;
-use x100_store::git::{ChangeKind, MergeOutcome};
+use x100_store::git::{ChangeKind, Landed, MergeOutcome, Prepared};
 
 pub(crate) fn branch(agent: AgentId) -> String {
     format!("x100/{agent}")
@@ -90,20 +90,12 @@ pub(crate) fn own_changes_words(agent: AgentId, files: &[String]) -> String {
 }
 
 /// Where accepted work is merged.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub(crate) enum Target {
     /// The delegator's worktree.
     Agent(AgentId),
     /// The project's own checkout, for the builder's tasks.
     Main,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) enum Merged {
-    /// The target's branch now holds the work, at this commit.
-    Into(CommitId),
-    /// Nothing changed, and this says why.
-    Conflict(String),
 }
 
 /// Commits everything in the agent's worktree to its branch, if it has a worktree and anything to
@@ -120,13 +112,50 @@ pub(crate) fn commit(git: &Git, agent: AgentId) -> Result<(), String> {
         .map_err(|e| format!("could not commit {agent}'s work: {e}"))
 }
 
-/// Merges `from`'s branch into `into`. A conflict is a result: the merge is undone and the
-/// conflict stated.
-pub(crate) fn merge(git: &Git, from: AgentId, into: Target) -> Result<Merged, String> {
-    let (dir, head) = match into {
+/// What a merge goes into, as git names it: an agent's work as [`work_of`] says, or the
+/// project's checkout, on whatever branch the builder has it.
+fn target_rev(git: &Git, into: Target) -> String {
+    match into {
+        Target::Agent(a) => work_of(git, a),
+        Target::Main => "HEAD".to_owned(),
+    }
+}
+
+/// Makes `from`'s merge into `into` ready in a worktree of its own under `scratch`, so nothing
+/// moves until it lands. A conflict is a result, stated as git found it.
+pub(crate) fn prepare(
+    git: &Git,
+    from: AgentId,
+    into: Target,
+    scratch: &Path,
+) -> Result<Prepared, String> {
+    let from_rev = work_of(git, from);
+    git.prepare_merge(&target_rev(git, into), &from_rev, scratch)
+        .map(|p| match p {
+            Prepared::Conflict { files, detail } => Prepared::Conflict {
+                files: files.clone(),
+                detail: format!(
+                    "merging {from_rev} conflicts in {}: {detail}",
+                    files.join(", ")
+                ),
+            },
+            other => other,
+        })
+        .map_err(|e| format!("merging {from_rev} could not run: {e}"))
+}
+
+/// Lands a merge made ready on `base`: moves `into` to `commit` by a fast-forward, so what lands
+/// is what was made and checked. An agent's own changes stop it, as they stop its accept.
+pub(crate) fn land(
+    git: &Git,
+    into: Target,
+    merge: &CommitId,
+    base: &CommitId,
+) -> Result<Landed, String> {
+    let dir = match into {
         Target::Agent(a) => {
             // The accept was refused for these when it was planned; this catches changes made
-            // while the builder was deciding a held merge, which would otherwise settle with it.
+            // while the merge waited, which would otherwise settle with it.
             let own = own_changes(git, a)?;
             if !own.is_empty() {
                 return Err(format!(
@@ -135,31 +164,26 @@ pub(crate) fn merge(git: &Git, from: AgentId, into: Target) -> Result<Merged, St
                 ));
             }
             commit(git, a)?;
-            (git.worktree_path(a), branch(a))
+            git.worktree_path(a)
         }
-        // The project's checkout, on whatever branch the builder has it.
-        Target::Main => (git.project_dir().to_path_buf(), "HEAD".to_owned()),
+        Target::Main => git.project_dir().to_path_buf(),
     };
-    let from_branch = work_of(git, from);
-    let outcome = git
-        .merge(&dir, &from_branch)
-        .map_err(|e| format!("merging {from_branch} could not run: {e}"))?;
-    let merged = match outcome {
-        MergeOutcome::Merged { commit } => Merged::Into(commit),
-        MergeOutcome::UpToDate => Merged::Into(head_of(git, &head)?),
-        MergeOutcome::Conflict { files, detail } => {
-            return Ok(Merged::Conflict(format!(
-                "merging {from_branch} conflicts in {}: {detail}",
-                files.join(", ")
-            )));
-        }
-    };
-    if let Target::Agent(a) = into
+    let landed = git
+        .land(&dir, merge, base)
+        .map_err(|e| format!("the merge could not land: {e}"))?;
+    if let (Landed::Landed | Landed::Already, Target::Agent(a)) = (&landed, into)
         && settled(git, a).is_some()
     {
         settle(git, a)?;
     }
-    Ok(merged)
+    Ok(landed)
+}
+
+/// What `into` points at now: its work as others take it, or the project's checkout.
+pub(crate) fn target_head(git: &Git, into: Target) -> Result<CommitId, String> {
+    let rev = target_rev(git, into);
+    git.resolve(&rev)
+        .map_err(|e| format!("could not read {rev}: {e}"))
 }
 
 /// Where others take an agent's work from: the settled ref of one that hands its work out, so

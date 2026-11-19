@@ -135,6 +135,9 @@ pub fn thread(c: &Ctx, on: On) -> Page {
     };
     page.styled(t.title.clone(), BOLD);
     page.styled(t.about.clone(), DIM);
+    if let Some(merge) = &t.merge {
+        page.styled(format!("{merge} · r reviews the change"), WARN);
+    }
     page.paragraph(&t.reaches_words(), "", c.width);
     page.blank();
     for e in &t.entries {
@@ -148,11 +151,13 @@ pub fn thread(c: &Ctx, on: On) -> Page {
             } => ("reported it could not be done", summary),
             What::Report { summary, .. } => ("reported it done", summary),
             What::Recording { .. } => ("recorded the work", ""),
+            What::Check { words, .. } => ("ran the check", words),
+            What::Remade { words } => ("made the approved merge again", words),
         };
         // The builder's comments are set in, as the chat sets in their messages.
         let indent = match e.who {
             Who::Builder => "      ",
-            Who::Agent { .. } => "  ",
+            Who::Agent { .. } | Who::Daemon => "  ",
         };
         page.line(spans(vec![
             span(indent.to_owned(), DIM),
@@ -161,6 +166,7 @@ pub fn thread(c: &Ctx, on: On) -> Page {
                 match e.who {
                     Who::Builder => GOOD.add_modifier(ratatui::style::Modifier::BOLD),
                     Who::Agent { .. } => ACCENT.add_modifier(ratatui::style::Modifier::BOLD),
+                    Who::Daemon => DIM.add_modifier(ratatui::style::Modifier::BOLD),
                 },
             ),
             Span::styled(format!(" {did} · {}", e.at), DIM),
@@ -170,6 +176,26 @@ pub fn thread(c: &Ctx, on: On) -> Page {
         } = &e.what
         {
             page.styled(clip(&format!("{indent}↳ {a}"), c.width), DIM);
+        }
+        if let What::Comment { line: Some(l), .. } = &e.what {
+            page.styled(clip(&format!("{indent}on {l}"), c.width), DIM);
+        }
+        if let What::Check {
+            passed: false,
+            output,
+            ..
+        } = &e.what
+        {
+            for line in output
+                .lines()
+                .rev()
+                .take(8)
+                .collect::<Vec<_>>()
+                .into_iter()
+                .rev()
+            {
+                page.styled(clip(&format!("{indent}│ {line}"), c.width), DIM);
+            }
         }
         if let What::Recording {
             name,

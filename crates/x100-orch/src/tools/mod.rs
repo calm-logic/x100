@@ -203,6 +203,7 @@ pub(crate) fn plan(state: &ProjectState, ctx: &Ctx, call: &ToolCall) -> Result<P
             *on,
             body,
             *in_reply_to,
+            None,
         )
         .map(|(_, events)| Plan {
             events,

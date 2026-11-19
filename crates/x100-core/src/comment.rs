@@ -7,8 +7,10 @@
 use serde::{Deserialize, Serialize};
 
 use crate::event::Seq;
+use crate::git::CommitId;
 use crate::id::{AgentId, CommentId, FileId, TaskId};
 use crate::party::Party;
+use crate::review::{CheckRun, Remade};
 use crate::task::Report;
 use crate::time::Timestamp;
 
@@ -65,6 +67,59 @@ pub struct Comment {
     /// The comment in the same thread it answers.
     #[serde(default)]
     pub in_reply_to: Option<CommentId>,
+    /// The line of a merge's diff it is on, for a comment on a task whose merge the builder is
+    /// reviewing. A comment stored before R7 is on no line. Boxed, so a comment on no line, the
+    /// most of them, stays small.
+    #[serde(default)]
+    pub at: Option<Box<Line>>,
+}
+
+/// The line the builder points at in a merge's diff, as a client sends it: the daemon reads the
+/// rest of [`Line`] from the repository.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct LineRef {
+    /// The file as `commit` has it, or for a removed line, as the target had it.
+    pub file: String,
+    /// From 1, in the file as `commit` has it, or for a removed line, as the target had it.
+    pub line: u32,
+    /// The commit the diff showed: the merge made ready.
+    pub commit: CommitId,
+    /// A line the merge removes, numbered in the file before it.
+    #[serde(default)]
+    pub removed: bool,
+}
+
+/// Where a comment on a merge's diff is: a line of a file as the merge would leave it, or one it
+/// removes.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct Line {
+    pub file: String,
+    /// From 1, in the file as `commit` has it; for a removed line, in the file before the merge.
+    pub line: u32,
+    /// The commit the line was read at: the one the merge would land.
+    pub commit: CommitId,
+    /// For a line the merge removes, the commit under it that removed it, by whose task the
+    /// comment was routed. A comment stored before removed lines could be commented on is on a
+    /// line the merge leaves.
+    #[serde(default)]
+    pub removed: Option<CommitId>,
+    /// The line as it read, so the comment still says what it was about once the line has moved
+    /// or gone.
+    pub text: String,
+    /// The lines around it as they read, each with its number, the commented one marked `>`.
+    pub around: String,
+    /// Who the branches' history says wrote the line, or removed it, which the comment went to.
+    /// `None` when the line was on the target before the work, and it went to the task's owner.
+    pub writer: Option<Wrote>,
+}
+
+/// The agent that wrote a line, and the task it wrote it in: the lowest task under the merged one
+/// whose merge brought the line's commit. Where the history cannot go lower (a merge an earlier
+/// build made by a fast-forward), the lowest it reached, whose assignee passes the comment on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct Wrote {
+    pub agent: AgentId,
+    pub task: TaskId,
 }
 
 /// One entry of a thread.
@@ -89,6 +144,10 @@ pub enum Said {
         by: AgentId,
         report: Report,
     },
+    /// A run of the project's check command on the task's merge.
+    Check(CheckRun),
+    /// The task's approved merge was made again on a target that moved since the review.
+    Remade(Remade),
 }
 
 impl ThreadEntry {

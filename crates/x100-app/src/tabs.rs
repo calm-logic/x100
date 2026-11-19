@@ -138,6 +138,15 @@ impl MainPanel {
         cx.notify();
     }
 
+    /// Opens the Tasks tab on the review of `task`'s merge.
+    pub fn review(&mut self, task: x100_core::id::TaskId, cx: &mut Context<Self>) {
+        self.open(Tab::Tasks, cx);
+        let view = self.view(Tab::Tasks, cx);
+        if let Ok(tasks) = view.downcast::<TasksView>() {
+            tasks.update(cx, |t, cx| t.open_review(task, cx));
+        }
+    }
+
     /// Pauses the project, or resumes it when it is paused.
     pub fn toggle_pause(&mut self, cx: &mut Context<Self>) {
         let client = self.session.read(cx).client().clone();

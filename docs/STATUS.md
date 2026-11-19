@@ -10,22 +10,24 @@ for the session that orchestrates it. The full running log, run by run, is in `g
 - **Proven on real models:** the end-to-end run passed on 2026-11-13, on Codex. A builder's brief became a todo
   app on the project's main branch, and a follow-up edit was deployed through Homebox. The chief worked alone, so no
   team has run on a real model. See [The owner's goal](#the-owners-goal-of-2026-11-12-met).
-- **Latest whole-workspace runs recorded:** after the fix that releases a driver's port mappings, the orchestrator's
-  run on 2026-11-18 with browser, sandbox and session-bus tests forced on: 1058 passed, 0 failed, 15 ignored (the
-  real-provider and real-login tests), clippy and fmt clean. Earlier runs are in each milestone's entry below.
+- **Latest whole-workspace runs recorded:** after R7, the orchestrator's run on 2026-11-19 with browser, sandbox and
+  session-bus tests forced on: 1107 passed, 0 failed, 15 ignored (the real-provider and real-login tests), clippy and
+  fmt clean. Earlier runs are in each milestone's entry below.
 - **In progress:** the roadmap to the mission in `docs/V1_PLAN.md`, by the owner's decision of 2026-11-17, run as a
-  loop of Opus builders and Sonnet verifiers. R0, R9, R1, R6a, R2, R5, R8, R6b and R3 are landed. R7 (review before
-  merge) is built on its branch and in a second round, sent back by the orchestrator before verification because its
-  check command gated only merges into main. R4 (the benchmark runner) is being built. R10 to R14 are not started.
-- **Next:** R7's verification and R4's, then R12 (x100 builds x100), which needs R7. Six tests that failed without
-  cause were traced on 2026-11-18, two of them to real faults in the daemon and the sandbox, now fixed (see [Resolved
-  incidents](#resolved-incidents)). One is traced and not fixed, the app's evidence test under heavy disk writes, and
-  about a dozen more read the client's copy too early (see [Known flaky tests](#known-flaky-tests-not-traced)).
+  loop of Opus builders and Sonnet verifiers. R0, R9, R1, R6a, R2, R5, R8, R6b, R3 and R7 are landed. R4 (the
+  benchmark runner) failed its first verification on four must-fixes; its second round is built and with its second
+  verifier. R10 to R14 are not started.
+- **Next:** R4's second verification, and the first part of R12 (x100 builds x100), which finds out on the fake
+  harness whether an agent's sandbox can build and test this workspace. Then R10, R11 and R13. Six tests that failed
+  without cause were traced on 2026-11-18, two of them to real faults, now fixed (see [Resolved
+  incidents](#resolved-incidents)); one is traced and not fixed, and about a dozen more read the client's copy too
+  early (see [Known flaky tests](#known-flaky-tests-not-traced)).
 - **Waiting on the owner:** two decisions on the Preview tab's page inside the panel, whether to keep the rule for a
   builder's message the chief leaves unanswered, six defaults of how reflection starts and what it may spend, which
   models a new project allows its chief, since by default the rating can only choose among the cheapest, R8's choices
-  on pause, stop and the list, R3's bounds on what the chief may change by itself, and how the roadmap folds (see
-  [Open questions](#open-questions)). Nothing blocks.
+  on pause, stop and the list, R3's bounds on what the chief may change by itself, how the roadmap folds, and R7's:
+  when an approval carries over a moved target, and whether a wait on something that has already happened should be
+  answered and not refused (see [Open questions](#open-questions)). Nothing blocks.
 
 ## How a milestone is accepted
 
@@ -1627,6 +1629,285 @@ In the order they were accepted.
     15 ignored. The orchestrator scanned the staged diff: no assertion removed from a test file, no `#[ignore]` or
     `todo!` added, no saved log changed. Not verified on macOS.
 
+- **R7. Review before merge, 2026-11-18.** Built by a subagent on branch `r7-review-before-merge` on `main` at
+  `ebc0e4b`, in four rounds, with four verifications; the last passed, and the orchestrator's run is at the
+  end of this entry. The design is in `docs/ARCHITECTURE.md` "Review before merge" and `docs/PRODUCT.md` "Tasks" and
+  "Settings". What now works, by the builder's run:
+  - A merge is made ready off to the side (`MergePrepared`, always a merge commit) and landed by a fast-forward to
+    exactly that commit. One rule says which merges wait: `Settings.review.merges`, the builder's alone, which
+    follows "Ask me about" until chosen; a table test holds each value against each kind of merge.
+  - A check command, the builder's alone, runs before every merge into main in a sandbox of its own on the files
+    the merge would land (`Checked`, in the task's thread). A failing one sends the task back with the end of its
+    output; one that runs past its limit or cannot start is listed for the builder, with Check again.
+  - `merges.diff` pages a merge's diff from the repository; `comments.post` with `at` comments on a line, which
+    reaches the agent the branches' history says wrote it; `merges.send_back` reopens the tasks that wrote the
+    commented lines (`TaskEvent::Reopened`) so the change comes up the tree as a new merge.
+  - The app reviews a merge from a task's thread or the list of what needs you (`review.rs`), and Settings has a
+    "Review before merge" section; the terminal interface does the same with keys.
+  - A report waits for the work its reporter accepted; a merge is not started in a pause; a daemon stopped mid-merge
+    lands it once.
+  - Tests: `x100-orch/tests/merge_review.rs` (10), `x100d/tests/review.rs` (2, through the daemon, in sandboxes),
+    `x100-tui/tests/review.rs`, `x100-gate/tests/table.rs` `the_review_setting_says_which_merges_wait`,
+    `x100-store/tests/stored_logs.rs` `logs_from_builds_before_r7_merge_as_they_did_and_r7s_hold_its_review`.
+    The real window on a private Xvfb display: `capture-review.sh`, five screenshots `review-*.png`.
+  - Changed outside the milestone's crates, for the struct literals a new field needs: the tests of `x100-jobs`
+    and `x100-router`, and `x100d` (its protocol handlers and tests).
+  - Mutations, each failing its test and then restored: the gate never holding a merge
+    (`a_held_merge_shows_its_diff_and_lands_on_approve_and_not_before` times out waiting for the hold); a line
+    comment sent to the task's owner instead of the line's writer, and Send back reopening nothing
+    (`a_line_comment_reaches_the_worker_and_its_next_report_carries_the_change`); a failing check told without its
+    output (the orchestrator's and the daemon's `a_failing_check_stops_the_merge_and_the_chief_is_told_why`), and a
+    failing exit read as a pass (the orchestrator's).
+  - The builder's whole-workspace runs on `8b239d8`'s parent and on `8b239d8`, browser, sandbox and session-bus
+    tests forced on, no `CHROME`, at load averages of 9 to 16 with other agents' builds beside it: build, clippy and
+    fmt exit 0. First run: 1071 passed, 3 failed, 15 ignored; the failures were `x100d/tests/protocol.rs`
+    `every_method_is_real_and_listed_here`, which did not list R7's methods and was fixed in `8b239d8`, and two in
+    the flaky list: `x100-tui/tests/reflection.rs` line 19 (3 of 3 alone after) and `x100d/tests/expose.rs` line 424
+    (7 of 8 alone after). Second run, on `8b239d8`: 1073 passed, 1 failed, 15 ignored, the failure being the same
+    `x100-tui/tests/reflection.rs` line 19, the test's read of the project before the client holds it, which R7
+    does not touch; alone after, 2 of 3 passed.
+  - Not verified on macOS.
+  - **Round 2, by the round's builder (a subagent),** sent back by the orchestrator before any verification,
+    since round 1's check command gated only merges into main where the plan says any merge. Rebased onto `main` at `7e8a8da`, which
+    holds the fix to how a turn that waited is judged and the release of a sandbox's port mappings. A check's
+    sandbox asks for no endpoint and maps no port, so it holds no `Mapping`; no R7 test writes a program file to
+    run; the daemon test that reads the client's copy straight after posting a line comment now waits for
+    `caught_up`. What now works:
+    - The check gates every merge, as the plan says, unless the builder chooses "into main only" beside the
+      command (`CheckCommand.gates`, default every merge). At every level a failing check sends the task back to
+      its assignee with the end of the output, so a worker whose merge into its lead's branch fails is told why;
+      the agent that accepted it is told the work did not reach its branch (`InboxItem::NotMerged`).
+    - An agent waits on a merge into its branch with `wait` on `merge` (`WaitOn::Merge`), which ends when the merge
+      lands or goes back; its report stays refused, naming the wait, until then.
+    - A pass is reused at every level for the same tree. Merges into one branch are checked in turn, each on what
+      the one before landed; checks into different branches run two at a time on the machine, each only while
+      the machine has the room a driver needs. A check that holds a merge says since when on its task.
+    - The writer of a line is found through every merge of the tasks below, so a line from before a Send back
+      still reaches its writer. A removed line can be commented on (`LineRef.removed`, `Line.removed`), and the
+      comment reaches the agent whose task removed it.
+    - A check that runs past its limit keeps what it printed, shown in the thread and in the list's item.
+    - The chat's report card, in the app and the terminal interface, says Reported and what the merge waits on,
+      Sent back, or Done once merged.
+    - Tests, new: in `x100-orch/tests/merge_review.rs`,
+      `a_check_on_every_merge_tells_the_worker_why_and_its_lead_waits_for_the_work`,
+      `checks_of_merges_into_different_branches_run_side_by_side`,
+      `checks_of_merges_into_the_same_branch_run_one_after_another_on_what_landed`,
+      `a_line_reaches_its_writer_through_any_of_its_tasks_merges` and
+      `a_comment_on_a_removed_line_reaches_the_agent_whose_task_removed_it`, and the timed-out output asserted in
+      `a_check_that_times_out_or_cannot_start_is_the_builders_and_runs_again_on_request`; through the daemon,
+      `x100d/tests/review.rs` `a_failing_check_on_a_workers_merge_tells_the_worker_why`; in the terminal
+      interface, the chat's cards in `x100-tui/tests/review.rs`; the table of which merges the check gates in
+      `x100-core` `review::tests`. The first round's tests that meant the check into main now set main alone.
+    - Mutations, each failing its test and then restored, by the round's builder: every merge read as main alone
+      and no `NotMerged` told (each fails the every-merge test); a wait on a merge refused as already over (the
+      same test times out, the lead nudged); no lane per branch (the same-branch test: two runs on one merge);
+      one check at a time (the side-by-side test); only a task's last merge walked (the second-merge test);
+      a timed-out run's output dropped (the time-out test); a removed line read at the merge rather than before it
+      (the removed-line test); the card Done while held (the terminal interface's review test).
+    - The real window on a private Xvfb display (`capture-review.sh`): `review-timeout.png`,
+      `review-settings.png`, `review-card.png`, `review-needs.png`, `review-diff.png`, `review-removed.png`,
+      `review-comment.png`, `review-again.png`, `review-done.png`. Fixtures from this build in
+      `crates/x100-store/tests/stored_logs/62255a0/`, with a new scenario `check-every`.
+    - The round's builder's runs on `c313fdd`, browser, sandbox and session-bus tests forced on, no `CHROME`:
+      `cargo test --workspace` 1084 passed, 0 failed, 15 ignored, first run; build, clippy and fmt exit 0.
+      Not verified on macOS.
+  - **First verification, by a fresh verifier's run on `f211ea8`: failed on one must-fix.** Approve could land a
+    change nobody reviewed: with a merge held, the target moved (a commit on main, or another held merge approved
+    first), and Approve made the merge again on the moved target and landed it at once, with the old approval
+    attached and no second hold. The verifier showed it with a temporary test that committed `other.txt` on main
+    while the merge was held: main ended at a merge commit that was neither the one reviewed nor the moved head.
+    Its notes: a check command that exits 126 or 127 is read as "could not run", so a real suite that exits 127 is
+    labelled wrongly, though the merge does not land either way; `stored_logs` took 500 seconds under load. Its
+    runs: the four checks on `f211ea8` exit 0 at load averages of 9 to 29; three mutations (the gate never
+    holding, the check covering no merge, the writer walk taking only the last merge) each failed their tests;
+    the check's sandbox, probed through the daemon test, saw no canary, credential path or network. Not reached:
+    the diff's limits, the gate table's mutations, the old-log replay and serde-default removals, Send back's
+    reopening, the writer walk beyond one mutation, removed lines, the reuse count, every landing and restart
+    path, a stale pass after a command change, the ten-worker run, waiting on a merge, the daemon killed at each
+    step, the chat's card in the terminal interface, the real window, the terminal interface by hand, the
+    `PROTOCOL.md` check, and other milestones beyond the whole run.
+  - **The owner's decision of 2026-11-18.** "lets go with main only": a check command gates the merge into main
+    unless the builder chooses every merge (`CheckGates`'s default is now `Main`). A command stored without
+    `gates`, as the first round wrote, reads as into main only, which is what that build meant, so the caveat on
+    its fixtures in Known limits went; the second round's fixtures store `gates` in both its scenarios. The
+    costs of each choice are a table in ARCHITECTURE's "Review before merge".
+  - **Round 3, by the round's builder (a subagent).** On `main` at `7e8a8da`. What now works:
+    - An approval is of the change the builder read. Approve records with it the candidate shown, the target it
+      was made on and its change (`MergeApproved`, `Approval`, `ChangeId`); the fold lets an approved merge land
+      only as the candidate its approval speaks for (`TaskRecord.approved`) and stops at `MergeStage::Remade`
+      for any other. Made again on a moved target, a merge carrying the same patch, line offsets ignored and
+      nothing else, lands on the approval given after its check runs on the new tree, and its thread and the Log
+      say how many commits main had moved (`MergeRemade`, `Said::Remade`); one carrying another change, or one
+      an earlier build approved without recording a change, spends the approval and is held again: listed again,
+      its review showing the new diff and why, the chat's card "Reported · waits for your review again: main
+      moved".
+    - The same hole elsewhere, each checked: a merge held by "Ask me about" is approved the same way; a pass is
+      tied to a tree, and the merge made again is checked on its own (`the_check_runs_on_the_tree_the_merge_would_make`
+      now asserts the approval carried over and the second run's tree differs); Send back acts on the merge held
+      now, which is the one shown, since a held merge is never made again while held; a comment anchored to an
+      earlier candidate shows "of an earlier version", as after a Send back; Approve pressed twice is refused;
+      two held merges into one branch approved in either order land one on the other; a daemon killed between
+      the merge made again and its new hold holds it on the next start.
+    - A check command that exits 126 or 127 says what is known: "exited 127: the command was not found, or the
+      command itself exited 127", with its last line, in the list's item and the thread.
+    - The owner's decision of 2026-11-18 is built (above), with the terminal interface's review test and the
+      capture choosing every merge, which their scenario's lead needs.
+    - Tests, new: in `x100-orch/tests/merge_review.rs`,
+      `an_approved_merge_made_again_with_another_change_is_held_again_and_lands_once_approved`,
+      `an_approved_merge_made_again_with_the_same_change_lands_once_and_says_main_moved`,
+      `two_held_merges_into_one_branch_approved_site_first_land_one_on_the_other` and its `copy_first` twin,
+      `a_daemon_stopped_between_the_merge_made_again_and_its_new_hold_holds_it_on_the_next_start` and
+      `an_approval_an_earlier_build_recorded_without_its_change_is_asked_for_again`; through the daemon,
+      `x100d/tests/review.rs`
+      `an_approved_merge_made_again_on_a_moved_main_with_another_change_waits_for_review_again`; the change's
+      edges in `x100-store/tests/git.rs` `a_merge_made_again_carries_the_same_change_only_when_its_patch_is_the_same`;
+      in the terminal interface, main moved under the merge, with the review, the card and the list saying so.
+      The two crash tests that wrote Approve into the log now write it as Approve does, with its change.
+    - Mutations, each failing its tests and then restored, by the round's builder: the approval carried to any
+      candidate made again (seven orchestrator tests fail, the verifier's case among them, and the daemon test);
+      the change's identity always the same (the store test, the orchestrator's other-change and killed-daemon
+      tests, the daemon test); `index` lines kept in the identity (the store test's lines-far-above case); the
+      check's default back to every merge (the gates table test, and `a_passing_check_lets_the_merge_through`
+      times out).
+    - Each R7 test file run five times alone (`merge_review`, `x100d` `review`, `x100-tui` `review`,
+      `x100-gate` `table`, `x100-core` `review::`, `x100-store` `git`): 30 of 30 passed.
+    - The real window on a private Xvfb display (`capture-review.sh`), every shot looked at: the new
+      `review-moved.png` (the review saying it waits again because main moved 1 commit, the chat's card saying so,
+      and the diff without the stylesheet main now has), and `review-settings.png` with every merge chosen beside
+      the default's words; the others retaken. Fixtures from this build in
+      `crates/x100-store/tests/stored_logs/e8691be/`, with a new scenario `review-again`; no earlier fixture
+      changed.
+    - Whole-workspace runs by the round's builder, browser, sandbox and session-bus tests forced on, no
+      `CHROME`, at load averages of 12 to 18 with another builder beside it. The first, on `2288a77`, did not
+      compile: the app's `roadmap` test lacked the thread's new entry, and clippy found a complex type in the
+      store test; both fixed in `ae94d20`. On `ae94d20`: `cargo test --workspace` 1092 passed, 0 failed,
+      15 ignored, exit 0, with `stored_logs` taking 713 seconds; build, clippy and fmt exit 0 on the final
+      commit, whose change from `ae94d20` is this document alone. Not verified on macOS.
+  - **Second verification, by a fresh verifier's run on `6e9cd44`: passed, with no must-fix.** It reran round 3's
+    tests (`merge_review` 21 of 21) and four mutations of round 3 (the approval carried to any candidate made
+    again, the change's identity always equal, `index` lines kept in it, the check's default back to every merge),
+    each failing its tests; probed the edges of "the same change" with a temporary test; ran the workspace with
+    browser, sandbox and session-bus tests forced on (1085 passed, 1 failed: `reshape.rs`
+    `a_change_proposed_in_a_turn_running_when_the_pause_lands_is_held_until_the_builder_decides`, which passed
+    3 of 3 alone, in a file R7 did not touch) and `stored_logs` alone (8 passed); clippy and fmt exit 0; and the
+    real window on its own Xvfb (`capture-review.sh`, all ten shots looked at). Its notes: `Git::change_id` did
+    not pin `diff.suppressBlankEmpty`; a wait on a merge that has already landed is refused; long diff lines are
+    cut at the pane's edge. Not reached: the writer walk beyond the first verifier's mutation, the check's
+    sandbox, its time limit and child kill, stale passes, Check again while a check runs, clearing the check while
+    a merge waits, the wait deadline, a real daemon killed at each step, the terminal interface by hand, the
+    round-1 `check` fixture, `PROTOCOL.md` by hand, the objective eval's refactor, and the documents beyond greps.
+  - **Third verification, narrow, by a fresh verifier's run on `6e9cd44`: failed on three must-fixes.** With a real
+    daemon and a real sandbox on the parts nobody had reached:
+    1. A check's pass was reused when only its network setting changed, in both directions: one run in all, and
+       the merge landed on the other setting's pass.
+    2. A lead's `wait` on a merge that had already landed was refused ("task X is not being merged ...") and the
+       turn counted as one without progress: at the daemon tests' limit of one, the lead's task and then the
+       chief's ended `Failed(NoProgress)` with two items in the builder's list, in three scripted cases (no
+       check; the check into main only; the check on every merge passing fast while the lead took 2.5 seconds).
+    3. The end of a long diff line could not be read: the app drew it in a box that hid what overflowed, and the
+       terminal interface clipped it with an ellipsis and no key to show the rest.
+    Its notes: a changed command waited out the old run's limit (40.3 seconds with a 40-second limit), and a
+    cleared one ran on to its limit holding the lane into main; a slow git call held reads of the log and
+    `merges.diff`; at 80 columns the review's "Esc back" and the footer's Esc were cut, and `g check again` showed
+    with no check stuck; a lead's own line in a merge cannot exist. What held under a real daemon killed with
+    SIGKILL: held for review, after Approve and before the branch moved, after it moved, during a check, after a
+    check passed, and during the making of a merge: the merge landed once or not at all, on the candidate, with
+    the log and the repository agreeing, and a second restart changed nothing. A check stopped at its time limit
+    kept its output and left no process, `setsid` and TERM-ignoring children included. The diff's pages neither
+    repeat nor skip, and every shown file's lines match `git diff`. A line comment reached its writer three levels
+    down in every case tried. The check's limit bounds, Check again while running and pressed twice, and reuse
+    across an empty commit on main, a changed command and a changed tree behaved as designed.
+  - **Round 4, by the round's builder (a subagent).** On `main` at `7e8a8da`. What now works:
+    - A pass counts again only for the whole of what decides what a run means: `CheckSpec`, the command, its
+      directory and its network, recorded with each run (`CheckRun.of`, flattened, so the stored shape only gains
+      `network`). `CheckCommand::runs` names every field of the command, so a new one must be placed or said to be
+      left out before the build compiles; the time limit and `gates` are left out, and why is in the code. A run
+      an earlier build stored has `network: None` and counts for no command: its pass is not taken over and the
+      check runs once more, since a pass with the network says nothing about a run without. The round-3 fixtures
+      replay (`stored_logs`, below).
+    - A wait on a merge that ended before the call is carried out and over at once: opened and closed in one
+      append, its answer carrying `merged` with the commit or `merge_failed` with why, and the end of the wait in
+      the agent's inbox so it has a turn to carry on in; the turn has waited. A wait on a merge that never began is
+      refused in words that say why (the report waits for your review; the task is with its assignee; closed
+      without a merge). The accept's reply carries `merged` and says nothing of waiting when the merge landed in
+      it, and says to wait while a check runs. The `wait` tool's description names the merge.
+    - A long diff line wraps under itself in the app and the terminal interface, its numbers and colour on its
+      first row; any row of it comments on the line; past twelve rows (`LINE_ROWS`) the rest is behind one row,
+      "Show all: N more characters" in the app and "… N more characters: Enter shows all" in the terminal.
+      `x100_client::review::wrap` cuts the rows for both. The review's script (`review.toml`) now writes a longer
+      line 10 of prose and a fifth file, `vendor.js`, one line of 3,500 characters with no space.
+    - A running check whose result would count for nothing, because the command was changed or cleared or its
+      merge is no longer the one made ready, is stopped within half a second as one past its limit is, and nothing
+      is recorded of it.
+    - The daemon clears at its start the check copies (`checks/`) and merge worktrees (`merges/`) a killed one
+      left, the worktrees' registrations with them. Before, a worktree left registered was removed only when the
+      same task's merge was made again, and a check's copy only when the same task was checked again.
+    - `Git::change_id` also pins `diff.suppressBlankEmpty`, `core.quotePath`, `core.attributesFile`,
+      `core.bigFileThreshold`, `--submodule=short` and `--ignore-submodules=none`. The search of `git config
+      --help` (git 2.34.1) for `diff.*` and `core.*` options found those three that change the text here, checked
+      in a scratch repository; `core.bigFileThreshold` and the submodule ones did not change it there and are
+      pinned at their defaults.
+    - The terminal interface's review names only the keys that do something on the merge, "Esc back" first, in
+      its heading and its footer.
+    - Tests, each failing with its change taken out (mutation, then restored, by the round's builder):
+      `x100-orch/tests/merge_review.rs` `a_pass_without_the_network_does_not_count_for_the_check_with_it`, its
+      reverse, `a_pass_in_another_directory_does_not_count` and `a_pass_counts_under_another_time_limit` (the old
+      comparison of command and directory: both network tests fail, one run instead of two), and `x100-core`
+      `review::tests::a_run_counts_for_a_command_only_with_its_command_directory_and_network`, with a run stored
+      without the network; `x100d/tests/review.rs` `a_wait_on_a_merge_that_landed_in_the_accept_is_over_at_once`,
+      `..._into_a_branch_the_check_does_not_gate_...` and `..._whose_check_passed_before_the_call_...` (the lead
+      sleeps four seconds), at the limit of one turn, each asserting every task Done, nothing listed, the merge
+      landed before the wait and the wait over in the next event (the refusal put back: all three fail), with
+      `x100-orch` `tools::tests::a_wait_on_a_merge_that_ended_is_over_at_once_and_one_on_no_merge_is_refused` and
+      `merge_review` `an_accept_whose_merge_landed_says_so_and_does_not_say_to_wait` (the wait note always added:
+      fails); `x100-tui/tests/review.rs` at 80 columns and `x100-app/tests/review.rs`, new, in the window (the
+      lines drawn unwrapped: each fails), and `x100-client` `a_long_line_wraps_under_itself_and_a_longer_one_waits_to_be_shown_all`;
+      `merge_review` `a_running_check_whose_command_changed_is_stopped_and_the_new_one_decides` and
+      `a_running_check_cleared_is_stopped_and_its_result_never_recorded` (the stop never firing: both fail);
+      `x100d` `leftovers_of_a_killed_daemons_checks_and_merges_are_cleared_at_the_next_start` (either clearing
+      taken out: fails); `x100-store/tests/git.rs` `a_merge_made_again_carries_the_same_change_only_when_its_patch_is_the_same`
+      with a blank line around the hunk, a path with an accent and an attributes file marking every file binary
+      (each of the three pins taken out: fails); the terminal test's keys (`g` shown with no check stuck, or Esc
+      moved last: fails).
+    - The real window on a private Xvfb display (`capture-review.sh :163`), every shot looked at:
+      `review-diff.png` shows line 10 wrapped in full on three rows inside the pane; the others are retaken with
+      the fifth file and the wrapped line, and `review-needs`, `review-timeout` and `review-done` came out the
+      same. Fixtures from this build in `crates/x100-store/tests/stored_logs/301d955/`, every scenario; no
+      earlier fixture changed.
+    - Each R7 test file run five times alone by the round's builder, browser, sandbox and session-bus tests
+      forced on: `merge_review` (28 tests), `x100-orch` `tools::tests` (55), `x100d` `review` (8), `x100-tui`
+      `review`, `x100-app` `review` and `roadmap` (6), `x100-gate` `table` (17), `x100-store` `git` (10),
+      `x100-core` `review::` (6) and `x100-client` `review::`: 50 of 50 runs passed.
+    - Whole-workspace run by the round's builder on `d0b85f2`, browser, sandbox and session-bus tests forced on,
+      no `CHROME`, at load averages of 7 to 13: `cargo test --workspace --no-fail-fast` 1107 passed, 0 failed,
+      15 ignored, exit 0, first run, with `stored_logs` 8 of 8 in 678 seconds, every fixture from `e8691be` and
+      earlier replaying. Build, clippy with `-D warnings` and fmt exit 0 on the final commit, whose change from
+      `d0b85f2` is this document alone. Not verified on macOS.
+  - **Fourth verification, narrow, by a fresh verifier's run on `b36f09e`: passed, with no must-fix.** It checked only
+    what round 4 changed, with a daemon and a sandbox of its own, at load averages of 9 to 18. A flipped network
+    switch now makes two runs of the check in either direction, where the third verification saw one. The three cases
+    of a lead waiting on a merge that had landed ended with every task done and nothing in the builder's list; the
+    refusal put back failed all three. At 80 columns a prose line of 200 characters showed whole on three rows and one
+    of 3,500 on twelve rows with the rest behind one row, a comment from a middle row went to its line, and a line of
+    100,000 characters opened in 0.12 seconds; in the app's screenshots the long line wraps inside the pane with its
+    colour carried. A check whose command was changed or cleared was gone, children and all, within half a second, and
+    a command changed just before the old check would have passed never recorded the old pass. After a kill during a
+    check and during a merge being made, the next start cleared the leftovers and touched nothing else. The change's
+    identity did not move under sixteen git options set in the repository's or a global configuration. Each mutation
+    it made failed a test, and each R7 test file passed three times alone.
+    - Its notes: a wait on a merge that was sent back before the wait arrived is shown by a unit test and not through
+      the daemon; in the terminal interface Down moves a wrapped row at a time; a line with tabs or wide characters is
+      wrapped by count and not by width, untested; in the app the 3,500-character line was seen by its test and not by
+      eye. Not verified on macOS.
+  - **The orchestrator's run on `main` with R7 staged, 2026-11-19,** browser, sandbox and session-bus tests forced on,
+    no `CHROME`, R4's verifier working in its own worktree beside it: two whole-workspace runs; fmt, build and clippy
+    exit 0 in both. First, at load averages near 15 with R4's verifier building beside it: 1106 passed, 1 failed, 15
+    ignored, the failure being `x100-app/tests/evidence.rs` `a_recorded_page_shows_in_files_as_evidence_of_its_task`
+    ("the builder's task is done" after its 60-second wait), which is in the flaky list as traced to disk flush
+    latency and which R7 does not touch; it passed 3 of 3 alone after. Second, with nothing else running: 1107 passed,
+    0 failed, 15 ignored. The orchestrator scanned the staged diff: no assertion removed from a test file, no
+    `#[ignore]` or `todo!` added, no saved log changed. Not verified on macOS; hosted CI has not run.
+
 The marketing site at `https://x100.dev` is deployed by hand through Homebox, not through x100.
 
 ## The owner's goal of 2026-11-12: met
@@ -1668,6 +1949,40 @@ The marketing site at `https://x100.dev` is deployed by hand through Homebox, no
 
 ## Open questions
 
+- **Pending, the owner's: review before merge (R7).** Built and marked **proposed** in ARCHITECTURE and PRODUCT;
+  each can be changed without touching what is stored except where said:
+  1. **An approval is of the change the builder read** (round 3, the coordinator's rule, built). When the target
+     moved while a merge was held, the approved merge is made again on it and lands on the approval given only if
+     it carries the same change: the same patch, line offsets ignored and nothing else, so a change among the
+     three lines read around a hunk counts as another change. Otherwise it is held for review again. What it costs
+     the builder: a second review only when what they read would now merge differently; with "every merge" and
+     several held merges into one branch, a second review for each later one whose lines meet an earlier one's.
+     The alternative, not built: every moved target spends the approval, so the builder reviews again whenever
+     anything else lands first. It is simpler and stricter, and asks for a new review after almost every landing
+     with "every merge", or for an owner who also commits to main by hand: with ten workers' merges held into one
+     lead's branch, approving them in turn would ask nine of them twice. Either is a change to `merging.rs`'s
+     `remade` alone; nothing stored differs.
+  2. **Send back reopens finished tasks:** the task that wrote, or removed, each commented line, and every
+     finished task between it and the merged one. A comment alone reopens nothing, as R6a requires.
+  3. **"Ask me about" no longer holds merges once the builder chooses a review setting.** Until then it behaves
+     as before R7.
+  4. **A running check is let finish** on pause, stop and stop everything, rather than killed.
+  5. **Defaults:** a 30-minute check limit; diff pages of about 3,000 lines; files over 2,000 changed lines not
+     shown; only the root `.gitattributes` read for generated files; two checks at once on a machine (round 2).
+  6. **A merge with nothing to merge is still ruled by the gate:** it can be held, and Approve then completes it
+     with nothing to land.
+  7. **A merge into an agent's branch is waited on with `wait` on `merge`** (round 2): a new wait kind, stored as
+     `WaitOn::Merge`, which ends when the merge lands or goes back. The report stays refused while the merge is
+     underway. The other ways the task named, the accept not returning until the merge lands, or the report held
+     and released, were not built: the first would hold a tool call for as long as a suite runs, and the second
+     would carry a report up before its branch had the work. A wait on a merge that ended before the call is
+     over at once, its answer saying how the merge went (round 4).
+  8. **The chat's card for a report** says Reported and what its merge waits on, Sent back, or Done once merged
+     (round 2).
+- **Pending, the owner's: a wait on what has happened already (R7, round 4, found, not changed).** A wait on a
+  report that has arrived, a reply that has come, a decision made or a job that has fired is refused, and a turn
+  whose only wait it was counts as one without progress (Known limits). Recommendation: carry each out over at
+  once, as a wait on a merge now is, so the turn has waited and the agent reads what happened in the answer.
 - **Pending, the owner's: a builder's message the chief leaves unanswered.** R6a stopped opening a task for
   every message, which left nothing to bring back a request the chief neither answered nor took up. The
   orchestrator's default of 2026-11-17, built and marked **proposed** in ARCHITECTURE and PRODUCT: the chief is
@@ -1811,13 +2126,16 @@ The marketing site at `https://x100.dev` is deployed by hand through Homebox, no
   resolves to it, so a driver could reach a local Homebox port (where it holds no key). Process logs inside a
   sandbox and bytes given to `add_file` are not redacted. A process that exits by itself is not recorded as exited.
 - **Gate (M12):** at "Every decision" every tool call is held, `wait` and `report` included.
+- **The whole-workspace run's length:** the replay of saved logs (`cargo test -p x100-store --test stored_logs`) takes
+  about eleven minutes in a debug build, most of a whole-workspace run, and grows with every set of fixtures a
+  milestone saves. Nothing has been done about it; it is one for the hardening milestone.
 - **Sandbox port mappings:** the daemon takes the sandbox's helper program from beside its own executable and checks
   only that it is there. The tunnel ignores a frame it does not know, so an older helper beside a newer daemon would
   drop the request to stop listening without a word, and the fault fixed on 2026-11-18 would come back; nothing checks
   the two were built together. Two drivers of one agent overlapping in a handoff, and a daemon restart with a driver
   live, are not tested for their mappings.
-- **What needs the builder, pause and stop (R8):** a merge waits for the builder only when the gate holds it
-  (`merge.main` at "Medium and up"); R7's review before merge has no source in the list yet. A stopped task is
+- **What needs the builder, pause and stop (R8):** a merge waits for the builder as the project's review setting
+  says (R7), and a check that could not run is listed too. A stopped task is
   started again by the same agents; handing it to someone else is its delegator's, by delegating the work anew,
   and the stopped task stays listed until it is started again. A harness process that itself ignores SIGTERM
   is ended by the supervisor's SIGKILL in `x100-drivers`; R8's tests show a command that ignores SIGTERM ending,
@@ -1923,6 +2241,34 @@ The marketing site at `https://x100.dev` is deployed by hand through Homebox, no
   another case passes. A held team change the builder approves in a pause is applied in the pause. When the plan
   refuses an approved change, the builder's decision is answered OK and the reason is only in the daemon's own output;
   the Log says "(refused)".
+- **Review before merge (R7):** a merge an earlier build fast-forwarded stops the walk for a line's writer, whose
+  task's assignee passes the comment on. A removed line's remover is found by reverse blame and the child commit that
+  drops it; a line removed in a merge's own conflict resolution goes to the task whose merge it was. A removed line
+  of a renamed file cannot be commented on, since the clients name it by its new path. Only the root
+  `.gitattributes` is read for generated files, with its plain patterns. Stop everything lets a running check end
+  rather than killing it. Two checks at once on a machine is a constant, not a setting. Merges into one branch are
+  checked in the order their checks were asked for. The check's time on the fake clock reads "<1s". The diff of a
+  merge into a chief's or a lead's branch is read against its settled work. A check command that exits 126 or
+  127 is read as one that could not run, since those are the shell's codes for a program it could not run or
+  find, so it goes to the builder and the assignee is not told; a suite that exits 127 itself is labelled the
+  same, and the list's item and the thread say both ("exited 127: the command was not found, or the command
+  itself exited 127"). The merge does not land either way. A merge made again on a moved target is compared with
+  the change approved by its patch with three lines around each hunk, so an edit near a hunk asks for a second
+  review even where it changes nothing the hunk means. A git call that stalls while the project's writer holds
+  its lock, such as a merge landing, holds every read of the log and `merges.diff` until it ends (the third
+  verification, with a stalled `git merge --ff-only`); nothing is lost, the clients wait. A lead or the chief
+  cannot have a line of its own in a merge: changes of its own in its worktree stop its accept and its report, so
+  every line a merge brings was written in a task below it, and a comment on a line goes to that task's worker.
+  The identity of a change still reads the repository's own attributes from its working tree, so editing
+  `.gitattributes` there between the review and Approve can make the same change read as another and hold it
+  again; it never makes two changes equal. Not verified on macOS.
+- **A wait on what has happened already (R7, round 4):** only a wait on a merge that ended before the call is
+  carried out at once (above). Any other is refused with "there is nothing to wait for: that has happened
+  already", and a turn whose only wait was refused counts as one without progress, though what it waited for is
+  in its inbox and wakes it. As built: a wait on the report of a task that has reported (in review, promoting or
+  done), on a reply that has come, on a decision made, or on a job that has fired, is refused as happened; one on a
+  job cancelled, as become impossible. At the daemon tests' limit of one such turn the task is reported failed;
+  at the default of three the agent is nudged once for nothing. See Open questions.
 - **Files over 600 lines:** `desk.rs`, `pack/mod.rs`, `team/mod.rs`, `settings/mod.rs`, `driver/mod.rs` (613) and
   two integration test files.
 
@@ -2245,6 +2591,13 @@ One line each, kept because each changed something.
   / fully completed tasks are out of sight while currently-working and next-planning status tasks are visible,
   collapsable, and drillable (to see the thread/leave comments)", given to the orchestrator. It is part of R6
   in V1_PLAN, which is not built.
+- **2026-11-18. The check command gates merges into main unless the builder chooses every merge.** "lets go
+  with main only", given to the orchestrator after it showed what each choice costs for ten workers and a
+  fifteen-minute suite: every merge, ten or eleven runs and 75 to 150 minutes before the last work reaches its
+  lead; into main only, one run per merge into main. Round 2 of R7 had made every merge the default, from the
+  plan's "before any merge"; it stays as a setting the builder may choose. This added a dated line beneath R7 in
+  V1_PLAN, whose own sentences are the owner's of 2026-11-17 and stay, and changed ARCHITECTURE's and PRODUCT's
+  "Review before merge", where the cost table now is.
 - **2026-11-17. Tasks are meaningful work tied to specs, and evidence lives in their threads.** Typed to the
   R9 builder while the owner watched it work, and read by the orchestrator in that builder's record: "it seems
   like it is filled with minutia. I want tasks to represent meaningful work that is either directly related to

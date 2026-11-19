@@ -7,14 +7,17 @@ use x100_core::inbox::InboxItem;
 use x100_core::job::{Job, JobEvent, JobState, ProjectJob, ProjectRoutine, Schedule};
 use x100_core::message::{Message, Route};
 use x100_core::party::{Actor, Party};
-use x100_core::task::{Progress, TaskEvent};
+use x100_core::task::{Progress, TaskEvent, TaskState};
 use x100_core::time::Timestamp;
 use x100_core::tool::{JobRequest, Recipient};
 use x100_core::wait::{Wait, WaitOn};
 
-use super::{At, Plan, Refusal, who};
+use serde_json::json;
+use x100_core::git::CommitId;
+
+use super::{At, END_THE_TURN, Plan, Refusal, who};
 use crate::ids::new_id;
-use crate::settle::{already_over, deliver};
+use crate::settle::{already_over, deliver, over_at_once};
 
 pub(super) fn message(
     at: &At,
@@ -72,7 +75,7 @@ pub(super) fn wait(
 ) -> Result<Plan, Refusal> {
     let me = at.id();
     at.held_task(task)?;
-    check_waitable(at, on)?;
+    let merge_over = check_waitable(at, on)?;
     let now = at.ctx.now;
     let deadline = deadline.unwrap_or(now + at.ctx.settings.default_wait_deadline);
     if deadline <= now {
@@ -86,7 +89,9 @@ pub(super) fn wait(
         deadline,
         deadline_job,
     };
-    if let Some(end) = already_over(at.state, &wait) {
+    if merge_over.is_none()
+        && let Some(end) = already_over(at.state, &wait)
+    {
         return Err(format!(
             "there is nothing to wait for: that has {}",
             match end {
@@ -95,15 +100,7 @@ pub(super) fn wait(
             }
         ));
     }
-    let job = Job {
-        id: deadline_job,
-        when: Schedule::Once { at: deadline },
-        does: ProjectJob::Routine(ProjectRoutine::WaitDeadline {
-            agent: me,
-            wait: id,
-        }),
-    };
-    let events = vec![
+    let mut events = vec![
         (
             Actor::Agent(me),
             ProjectEvent::Task {
@@ -111,24 +108,73 @@ pub(super) fn wait(
                 event: TaskEvent::ProgressNoted(progress.clone()),
             },
         ),
-        (Actor::Daemon, ProjectEvent::JobScheduled(job)),
+        (Actor::Daemon, ProjectEvent::JobScheduled(job_of(me, &wait))),
         (
             Actor::Daemon,
             ProjectEvent::Agent {
                 agent: me,
-                event: AgentEvent::WaitOpened(wait),
+                event: AgentEvent::WaitOpened(wait.clone()),
             },
         ),
     ];
+    let reply = merge_over.map(|ended| {
+        events.extend(over_at_once(me, &wait, at.ctx.clock));
+        ended.reply(&wait)
+    });
     Ok(Plan {
         events,
+        reply,
         ..Plan::default()
     })
 }
 
+/// The job that ends `wait` at its deadline.
+fn job_of(agent: x100_core::id::AgentId, wait: &Wait) -> Job<ProjectJob> {
+    Job {
+        id: wait.deadline_job,
+        when: Schedule::Once { at: wait.deadline },
+        does: ProjectJob::Routine(ProjectRoutine::WaitDeadline {
+            agent,
+            wait: wait.id,
+        }),
+    }
+}
+
+/// How the merge of a task the caller accepted ended, when it ended before the caller's `wait` on
+/// it: the accept's reply says to wait while a check runs, and a check that passes fast lands the
+/// merge before a model's next call. Such a wait is carried out and over at once.
+enum MergeEnded {
+    Landed(CommitId),
+    /// It did not land, and the task went back to its assignee, told why.
+    WentBack(String),
+}
+
+impl MergeEnded {
+    /// The wait's answer: what came of the merge, as the accept's reply says it.
+    fn reply(&self, wait: &Wait) -> String {
+        let mut out = json!({ "wait": wait.id });
+        match self {
+            MergeEnded::Landed(commit) => {
+                out["merged"] = json!(commit.0);
+                out["over"] = json!("The merge had landed already: your branch has its work.");
+            }
+            MergeEnded::WentBack(why) => {
+                out["merge_failed"] = json!(why);
+                out["over"] = json!(
+                    "The merge had ended already without landing: the task went back to its \
+                     assignee, who was told why. Your branch does not have this work."
+                );
+            }
+        }
+        out["next"] = json!(END_THE_TURN);
+        out.to_string()
+    }
+}
+
 /// Whether the caller may wait on `on`: a job of the project's that can still fire, the report on a
-/// task it delegated, a reply to a message it sent, or the decision on an action it proposed.
-fn check_waitable(at: &At, on: WaitOn) -> Result<(), Refusal> {
+/// task it delegated, a reply to a message it sent, the decision on an action it proposed, or the
+/// merge of a task it accepted, which may have ended already.
+fn check_waitable(at: &At, on: WaitOn) -> Result<Option<MergeEnded>, Refusal> {
     let me = at.id();
     match on {
         WaitOn::Job(job) => match at.state.job(job) {
@@ -136,14 +182,14 @@ fn check_waitable(at: &At, on: WaitOn) -> Result<(), Refusal> {
             Some(j) if matches!(j.job.does, ProjectJob::Routine(_)) => {
                 Err("the daemon's own routines are not waited on".into())
             }
-            Some(_) => Ok(()),
+            Some(_) => Ok(None),
         },
         WaitOn::Report(task) => match at.state.task(task).map(|t| &t.state) {
             None => Err(format!("there is no task {task}")),
             Some(s) if s.assignment().map(|a| a.delegator) != Some(Party::Agent(me)) => Err(
                 format!("you did not delegate task {task}, so its report does not come to you"),
             ),
-            Some(_) => Ok(()),
+            Some(_) => Ok(None),
         },
         WaitOn::Reply { message, from } => {
             let m = at
@@ -161,13 +207,44 @@ fn check_waitable(at: &At, on: WaitOn) -> Result<(), Refusal> {
                     who(at.state, sent_to)
                 ));
             }
-            Ok(())
+            Ok(None)
         }
         WaitOn::Decision(action) => match at.state.action(action) {
-            Some(a) if a.action.agent == me => Ok(()),
+            Some(a) if a.action.agent == me => Ok(None),
             Some(_) => Err(format!("action {action} is not yours")),
             None => Err(format!("there is no action {action}")),
         },
+        WaitOn::Merge(task) => {
+            let t = at
+                .state
+                .task(task)
+                .ok_or_else(|| format!("there is no task {task}"))?;
+            if t.state.assignment().map(|a| a.delegator) != Some(Party::Agent(me)) {
+                return Err(format!(
+                    "you did not delegate task {task}, so it is not merged into your branch"
+                ));
+            }
+            match (&t.state, &t.merged, &t.conflict) {
+                (TaskState::Promoting(..), _, _) => Ok(None),
+                (TaskState::Done(..), Some(commit), _) => {
+                    Ok(Some(MergeEnded::Landed(commit.clone())))
+                }
+                (TaskState::InProgress(_), _, Some(why)) => {
+                    Ok(Some(MergeEnded::WentBack(why.clone())))
+                }
+                (TaskState::InReview(..), _, _) => Err(format!(
+                    "task {task}'s report waits for your review, so nothing is being merged: its \
+                     merge starts when you accept the report with `review`"
+                )),
+                (TaskState::Done(..), None, _) => Err(format!(
+                    "task {task} was closed without a merge, so there is none to wait for"
+                )),
+                _ => Err(format!(
+                    "task {task} is with its assignee and has no merge: its merge starts when \
+                     you accept its next report with `review`"
+                )),
+            }
+        }
     }
 }
 

@@ -276,8 +276,37 @@ fn text(event: &ProjectEvent, n: &Names) -> String {
             } else {
                 "Commented on"
             };
-            format!("{verb} {on}: {}", snippet(&c.body))
+            match &c.at {
+                Some(l) => format!(
+                    "{verb} {}line {} of {} in {on}: {}",
+                    if l.removed.is_some() { "removed " } else { "" },
+                    l.line,
+                    l.file,
+                    snippet(&c.body)
+                ),
+                None => format!("{verb} {on}: {}", snippet(&c.body)),
+            }
         }
+        P::MergePrepared { task, commit } => format!(
+            "Made the merge of {} ready, as {}",
+            n.task(*task),
+            &commit.0[..commit.0.len().min(10)]
+        ),
+        P::Checked(run) => format!(
+            "Ran the check on the merge of {}: {}",
+            n.task(run.task),
+            crate::review::check_words(run)
+        ),
+        P::MergeApproved { task, approval } => format!(
+            "The approval of the merge of {} is of its change as made ready, {}",
+            n.task(*task),
+            &approval.commit.0[..approval.commit.0.len().min(10)]
+        ),
+        P::MergeRemade(r) => format!(
+            "The approved merge of {} was {}",
+            n.task(r.task),
+            r.words(&crate::review::target(n.project, r.task))
+        ),
         P::Task { task, event } => task_event(n, *task, event),
         P::MessageSent(m) => match m.route {
             x100_core::message::Route::BuilderToCeo => {
@@ -519,6 +548,15 @@ fn setting(n: &Names, change: &SettingChange) -> String {
                 words::reflect_every(*every)
             )
         }
+        SettingChange::MergeReview(review) => format!(
+            "Set which merges wait for the builder's review: {}",
+            words::merge_review(*review)
+        ),
+        SettingChange::Check(Some(check)) => format!(
+            "Set the check command that must pass before a merge into main: `{}`",
+            check.command
+        ),
+        SettingChange::Check(None) => "Cleared the check command".into(),
     }
 }
 
@@ -655,6 +693,9 @@ pub fn inbox(n: &Names, item: &InboxItem) -> String {
         InboxItem::Unanswered { .. } => "a reminder of the builder's unanswered message".into(),
         InboxItem::Raised { task } => format!("the raised task {}", n.task(*task)),
         InboxItem::Stopped { task } => format!("word that the builder stopped {}", n.task(*task)),
+        InboxItem::NotMerged { task, .. } => {
+            format!("word that {} did not merge", n.task(*task))
+        }
         InboxItem::Comment { on, .. } => match on {
             Target::Task(t) => format!("a comment on {}", n.task(*t)),
             Target::File(f) => format!("a comment on {}", n.file(*f)),
@@ -668,6 +709,7 @@ pub fn wait_on(n: &Names, on: &WaitOn) -> String {
         WaitOn::Report(task) => format!("the report on {}", n.task(*task)),
         WaitOn::Reply { from, .. } => format!("a reply from {}", n.party(*from)),
         WaitOn::Decision(action) => format!("the builder's decision on {}", n.action(*action)),
+        WaitOn::Merge(task) => format!("the merge of {}", n.task(*task)),
     }
 }
 
@@ -702,8 +744,13 @@ fn task_event(n: &Names, task: TaskId, event: &TaskEvent) -> String {
             format!("Sent {title} back: {}", snippet(note))
         }
         TaskEvent::Merged { .. } => format!("Merged the work on {title}"),
-        TaskEvent::MergeFailed { .. } => format!("The merge of {title} hit a conflict"),
+        TaskEvent::MergeFailed { conflict } => {
+            format!("The merge of {title} did not happen: {}", snippet(conflict))
+        }
         TaskEvent::Closed => reflection_end(n, task),
+        TaskEvent::Reopened { .. } => {
+            format!("Opened {title} again for the builder's comments on its lines")
+        }
     }
 }
 

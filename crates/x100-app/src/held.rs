@@ -27,6 +27,8 @@ pub struct HeldModel {
     pub kind: String,
     pub risk: Option<Risk>,
     pub why: String,
+    /// A merge, whose Deny sends its task back, and which the Tasks tab reviews.
+    pub merge: bool,
 }
 
 impl HeldModel {
@@ -60,6 +62,7 @@ impl HeldModel {
                     .classification
                     .as_ref()
                     .map_or_else(String::new, |c| c.why.clone()),
+                merge: matches!(a.action.request, x100_core::action::Request::Merge { .. }),
             })
             .collect()
     }
@@ -205,11 +208,14 @@ impl Render for HeldStrip {
                                     })),
                             )
                             .child(
-                                widgets::button(("deny", i), "Deny")
-                                    .debug_selector(move || format!("deny-{i}"))
-                                    .on_click(cx.listener(move |this, _, _, cx| {
-                                        this.decide(id, Decision::Denied, cx)
-                                    })),
+                                widgets::button(
+                                    ("deny", i),
+                                    if h.merge { "Send back" } else { "Deny" },
+                                )
+                                .debug_selector(move || format!("deny-{i}"))
+                                .on_click(cx.listener(
+                                    move |this, _, _, cx| this.decide(id, Decision::Denied, cx),
+                                )),
                             )
                             .children(self.outcomes.get(&id).map(notice::line)),
                     )

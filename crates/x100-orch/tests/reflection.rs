@@ -1120,8 +1120,8 @@ async fn a_paused_project_starts_no_reflection_and_its_schedule_reflects_once_af
         refused.contains("paused") && refused.contains("resume it"),
         "Reflect now tells the builder why: {refused}"
     );
-    // The builder approves the merge in the pause: the builder's task is accepted, which starts a
-    // reflection when the project runs, and here starts none.
+    // The builder approves the merge in the pause. No merge is started in a pause (R7), so the
+    // task is accepted only when it lands after the resume, which is when its reflection starts.
     let merge = w
         .state()
         .held_actions()
@@ -1135,7 +1135,7 @@ async fn a_paused_project_starts_no_reflection_and_its_schedule_reflects_once_af
         .unwrap();
     assert!(matches!(
         w.state().task(task).map(|t| &t.state),
-        Some(TaskState::Done(..))
+        Some(TaskState::Promoting(..))
     ));
     // The schedule falls due in the pause, and a day more passes.
     let due = reflect_job(&w.state()).unwrap();
@@ -1151,13 +1151,21 @@ async fn a_paused_project_starts_no_reflection_and_its_schedule_reflects_once_af
 
     w.orch.resume(w.project).await.unwrap();
     let resumed = w.state().seq().unwrap().0;
+    w.until("the approved merge lands after the resume", |s| {
+        matches!(s.task(task).map(|t| &t.state), Some(TaskState::Done(..)))
+    })
+    .await;
     w.clock_to(at(due, 24 + 1)).await;
-    w.until("the schedule's reflection is reported", |s| {
+    w.until("the reflection is reported", |s| {
         s.reflections().len() == 1 && s.open_reflection().is_none() && quiet(s)
     })
     .await;
     let s = w.state();
-    assert_eq!(triggers(&s), [Trigger::Schedule], "one, the schedule's");
+    assert_eq!(
+        triggers(&s),
+        [Trigger::Accepted { task }],
+        "one, the landing's, which the schedule's firing joins"
+    );
     assert!(
         s.reflections()[0].seq.0 > resumed,
         "started after the resume"

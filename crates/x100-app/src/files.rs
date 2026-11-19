@@ -155,7 +155,8 @@ impl FilesView {
                     cx.notify();
                 }
                 ThreadEvent::Open(Target::File(f)) => this.open_thread(*f, cx),
-                ThreadEvent::Open(Target::Task(_)) => {}
+                // A file's thread is no task's, so it has no merge to review.
+                ThreadEvent::Open(Target::Task(_)) | ThreadEvent::Review(_) => {}
             });
             self.thread = Some((view, sub));
         }

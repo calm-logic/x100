@@ -400,8 +400,12 @@ impl App {
         ui.off.insert(Tab::Specs, 0);
     }
 
-    /// The roadmap's keys, and a thread's once one is open.
+    /// The roadmap's keys, a thread's once one is open, and a review's once one is open.
     fn key_tasks(&mut self, key: KeyEvent) {
+        if self.project_ui().is_some_and(|u| u.review.is_some()) {
+            self.key_review(key);
+            return;
+        }
         if self.key_thread(key) {
             return;
         }
@@ -450,6 +454,18 @@ impl App {
                 }
             }
             KeyCode::Char('c') => self.ask_comment(on),
+            KeyCode::Char('r') => match on {
+                x100_core::comment::Target::Task(task)
+                    if self
+                        .project_ui()
+                        .and_then(|ui| self.client.project(ui.id))
+                        .and_then(|p| x100_client::review::waits(&p, task))
+                        .is_some() =>
+                {
+                    self.open_review(task)
+                }
+                _ => self.fail("This task's merge is not waiting for your review"),
+            },
             _ => {}
         }
         true

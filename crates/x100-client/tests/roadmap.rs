@@ -65,6 +65,7 @@ impl Log {
                 ask_me_about: AskMeAbout::MediumAndUp,
                 budget: Money::from_micros(10_000_000),
                 lab_share: Percent::new(10).unwrap(),
+                review: Default::default(),
                 trial_before_commit: false,
                 allowed: BTreeSet::new(),
                 reflection: Default::default(),
@@ -181,6 +182,7 @@ impl Log {
             by,
             body: body.into(),
             in_reply_to: reply.map(CommentId::from_u128),
+            at: None,
         }));
     }
 }
@@ -415,11 +417,13 @@ fn a_tasks_thread_is_its_ask_then_its_evidence_reports_and_comments_in_order() {
         .map(|e| {
             let what = match &e.what {
                 What::Asked { body, .. } => format!("asked {body}"),
-                What::Comment { body, answers } => format!("said {body} {answers:?}"),
+                What::Comment { body, answers, .. } => format!("said {body} {answers:?}"),
                 What::Recording { name, comments, .. } => format!("recorded {name} {comments}"),
                 What::Report {
                     failed, summary, ..
                 } => format!("reported {summary} {failed}"),
+                What::Check { words, .. } => format!("checked {words}"),
+                What::Remade { words } => format!("remade {words}"),
             };
             (e.who.name(), what)
         })

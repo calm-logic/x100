@@ -439,3 +439,115 @@ fn an_export_holds_a_checkpoints_files_in_a_repository_of_its_own_and_writes_not
     // A second export into the same place is refused rather than mixed with the first.
     assert!(git.export(&checkpoint, &into).is_err());
 }
+
+/// What a merge made again on a moved target carries: the same change only when its patch is the
+/// one approved, wherever its lines now sit. The work changes line 15 of a 30-line page; each
+/// case moves main from where the work was first merged, and the merge is made again on it.
+#[test]
+fn a_merge_made_again_carries_the_same_change_only_when_its_patch_is_the_same() {
+    use x100_store::git::Prepared;
+    let (dir, git) = project_with_history();
+    let main = dir.path();
+    let mut page: Vec<String> = (1..=30).map(|n| format!("line {n}")).collect();
+    // A blank line among those read around the hunk, which `diff.suppressBlankEmpty` prints
+    // otherwise.
+    page[13] = String::new();
+    let text = |lines: &[String]| lines.join("\n") + "\n";
+    write(&main.join("page.txt"), &text(&page));
+    sh(main, &["add", "-A"]);
+    sh(main, &["commit", "-q", "-m", "the page"]);
+    let start = sh(main, &["rev-parse", "HEAD"]).trim().to_owned();
+    let work = git
+        .create_worktree(AgentId::from_u128(1), "x100/w", "main")
+        .unwrap();
+    let mut changed = page.clone();
+    changed[14] = "line 15, rewritten".into();
+    write(&work.join("page.txt"), &text(&changed));
+    // A path `core.quotePath` prints otherwise.
+    write(&work.join("café.txt"), "un café\n");
+    sh(&work, &["add", "-A"]);
+    sh(&work, &["commit", "-q", "-m", "the work"]);
+    let scratch = tempfile::tempdir().unwrap();
+    let made = |name: &str| match git
+        .prepare_merge("main", "x100/w", &scratch.path().join(name))
+        .unwrap()
+    {
+        Prepared::Ready { commit, base } => Ok((git.change_id(&base, &commit).unwrap(), base)),
+        other => Err(other),
+    };
+    let (approved, onto) = made("first").unwrap();
+
+    // Main as it was, then one commit made by `edit` on top of it.
+    let moved = |edit: &dyn Fn(&mut Vec<String>)| {
+        sh(main, &["reset", "-q", "--hard", &start]);
+        let mut now = page.clone();
+        edit(&mut now);
+        write(&main.join("page.txt"), &text(&now));
+        write(&main.join("other.txt"), "beside\n");
+        sh(main, &["add", "-A"]);
+        sh(main, &["commit", "-q", "-m", "main moved"]);
+    };
+    type Edit = dyn Fn(&mut Vec<String>);
+    let cases: [(&str, &Edit, Option<bool>); 6] = [
+        ("an unrelated file", &|_| {}, Some(true)),
+        (
+            "lines far above, which only move the hunk",
+            &|p| {
+                p.splice(0..0, ["new 1".to_owned(), "new 2".to_owned()])
+                    .for_each(drop)
+            },
+            Some(true),
+        ),
+        (
+            "a line next to the hunk, among the lines read around it",
+            &|p| p[12] = "line 13, edited on main".into(),
+            Some(false),
+        ),
+        (
+            "whitespace on a line next to the hunk",
+            &|p| p[16] = "line 17 ".into(),
+            Some(false),
+        ),
+        (
+            "the same line changed the same way, so the merge no longer brings it",
+            &|p| p[14] = "line 15, rewritten".into(),
+            Some(false),
+        ),
+        (
+            "the same line changed another way",
+            &|p| p[14] = "line 15, main's".into(),
+            None,
+        ),
+    ];
+    for (i, (case, edit, same)) in cases.into_iter().enumerate() {
+        moved(edit);
+        match (made(&format!("again-{i}")), same) {
+            (Ok((change, base)), Some(same)) => {
+                assert_eq!(change == approved, same, "{case}");
+                assert_eq!(git.moved(&onto, &base).unwrap(), 1, "{case}");
+            }
+            (Err(Prepared::Conflict { files, .. }), None) => {
+                assert_eq!(files, ["page.txt"], "{case}")
+            }
+            (other, _) => panic!("{case}: {other:?}"),
+        }
+    }
+    // The identity is of the change, not of the user's settings for showing one.
+    let attributes = scratch.path().join("attributes");
+    write(&attributes, "* -diff\n");
+    sh(main, &["config", "diff.context", "9"]);
+    sh(main, &["config", "diff.noprefix", "true"]);
+    sh(main, &["config", "diff.algorithm", "patience"]);
+    sh(main, &["config", "diff.suppressBlankEmpty", "true"]);
+    sh(main, &["config", "core.quotePath", "false"]);
+    sh(
+        main,
+        &[
+            "config",
+            "core.attributesFile",
+            &attributes.display().to_string(),
+        ],
+    );
+    sh(main, &["reset", "-q", "--hard", &start]);
+    assert_eq!(made("configured").unwrap().0, approved);
+}

@@ -1,0 +1,375 @@
+{
+  "daemon": {
+    "cool_offs": 0,
+    "credentials": {},
+    "events": 4,
+    "harnesses": {
+      "hns_01M6SBQ500DDNE0PPYZYVB6RVJ": {
+        "kind": {
+          "custom": {
+            "name": "fake-anthropic"
+          }
+        },
+        "models": [
+          "fake-small"
+        ],
+        "tiers": [
+          "mid"
+        ]
+      }
+    },
+    "jobs": {},
+    "machines": {
+      "mch_01M6SBQ5008FQYVJ4WQ78VXEMD": {
+        "cap": 16,
+        "harnesses": 1,
+        "name": "local"
+      }
+    },
+    "projects": [
+      "prj_01M6SBQ500FETBDE85WXVFNVXA"
+    ],
+    "settings": {
+      "chief_and_leads_below": 97,
+      "cool_off": {
+        "nanos": 0,
+        "secs": 600
+      },
+      "decision_model": null,
+      "decision_threshold": 70,
+      "default_wait_deadline": {
+        "nanos": 0,
+        "secs": 86400
+      },
+      "desktop_notifications": true,
+      "disk_floor": 53687091200,
+      "github": null,
+      "homebox": null,
+      "last_turn_limit": {
+        "nanos": 0,
+        "secs": 180
+      },
+      "limit_fallback": {
+        "nanos": 0,
+        "secs": 3600
+      },
+      "memory_floor": 2147483648,
+      "minimum_repeat": {
+        "nanos": 0,
+        "secs": 300
+      },
+      "new_work_below": 90,
+      "projects_root": null,
+      "retire_after_age": {
+        "nanos": 0,
+        "secs": 14400
+      },
+      "retire_after_tasks": 10,
+      "retire_at_context": 70,
+      "run_without_sandbox": false,
+      "sandbox_programs": [],
+      "stall_timeout": {
+        "nanos": 0,
+        "secs": 300
+      },
+      "start_pack_share": 50,
+      "terminal_drivers_per_login": 4,
+      "turns_without_progress": 1
+    }
+  },
+  "projects": {
+    "prj_01M6SBQ500FETBDE85WXVFNVXA": {
+      "actions": {
+        "act_01M6SBQ50015RHYDJHP0BQ82VG": {
+          "agent": "agt_01M6SBQ500T0VA8QGYH3VE6XMG",
+          "error": "the proxy refuses 127.0.0.1",
+          "request": "egress",
+          "state": "Failed"
+        },
+        "act_01M6SBQ5003ZF0MFDP6DEJ07HG": {
+          "agent": "agt_01M6SBQ500T0VA8QGYH3VE6XMG",
+          "error": "connecting to registry.npmjs.org:45236: Connection refused (os error 111)",
+          "request": "egress",
+          "state": "Failed"
+        },
+        "act_01M6SBQ5004XJDZPW6Y7D3NJG9": {
+          "agent": "agt_01M6SBQ500T0VA8QGYH3VE6XMG",
+          "error": null,
+          "request": "egress",
+          "state": "CarriedOut"
+        },
+        "act_01M6SBQ500BJP39MD191JW4FD8": {
+          "agent": "agt_01M6SBQ500T0VA8QGYH3VE6XMG",
+          "error": null,
+          "request": "egress",
+          "state": "Denied"
+        },
+        "act_01M6SBQ500F7WP8NAGHQMT59P8": {
+          "agent": "agt_01M6SBQ500T0VA8QGYH3VE6XMG",
+          "error": null,
+          "request": "egress",
+          "state": "Held"
+        },
+        "act_01M6SBQ500SAXZEXFB603HZNJ9": {
+          "agent": "agt_01M6SBQ500T0VA8QGYH3VE6XMG",
+          "error": null,
+          "request": "egress",
+          "state": "CarriedOut"
+        },
+        "act_01M6SBQ500TCJ4BSN5YHJHE064": {
+          "agent": "agt_01M6SBQ500T0VA8QGYH3VE6XMG",
+          "error": null,
+          "request": "tool",
+          "state": "CarriedOut"
+        },
+        "act_01M6SBQ500WG5Z2MB0QZEJCJTW": {
+          "agent": "agt_01M6SBQ500T0VA8QGYH3VE6XMG",
+          "error": null,
+          "request": "egress",
+          "state": "CarriedOut"
+        }
+      },
+      "agents": {
+        "agt_01M6SBQ500T0VA8QGYH3VE6XMG": {
+          "cost": 0,
+          "drivers": 2,
+          "memories": [],
+          "open_tasks": 0,
+          "parent": null,
+          "position": "ceo",
+          "processes": [],
+          "retired": false,
+          "role": null,
+          "skills": 0,
+          "state": "Idle",
+          "waits": 0
+        }
+      },
+      "chat": [
+        "message",
+        "message",
+        "message",
+        "message",
+        "message",
+        "message",
+        "message",
+        "message",
+        "message",
+        "message"
+      ],
+      "chief": "agt_01M6SBQ500T0VA8QGYH3VE6XMG",
+      "chief_rating": {
+        "effort": null,
+        "message": "msg_01M6SBQ500TBSZ5HSYHVGZTK7G",
+        "rated": "not_connected",
+        "tier": "mid"
+      },
+      "code_dir": "/work/test/gated",
+      "drivers": {
+        "drv_01M6SBQ500P7J3Z2857CWBZ4ZA": {
+          "agent": "agt_01M6SBQ500T0VA8QGYH3VE6XMG",
+          "cost": 0,
+          "ended": true,
+          "harness": "hns_01M6SBQ500DDNE0PPYZYVB6RVJ",
+          "model": "fake-small",
+          "purpose": "work",
+          "state": "Ended",
+          "turns": 4,
+          "why": "wake"
+        },
+        "drv_01M6SBQ500R08KBB3GG4QTZ57Q": {
+          "agent": "agt_01M6SBQ500T0VA8QGYH3VE6XMG",
+          "cost": 0,
+          "ended": true,
+          "harness": "hns_01M6SBQ500DDNE0PPYZYVB6RVJ",
+          "model": "fake-small",
+          "purpose": "work",
+          "state": "Ended",
+          "turns": 3,
+          "why": "wake"
+        }
+      },
+      "events": 92,
+      "files": {},
+      "homebox": false,
+      "intent": null,
+      "jobs": {
+        "job_01M6SBQ50043B17EZVE3MGQWRX": {
+          "does": "routine",
+          "fired": 0,
+          "state": "Cancelled"
+        },
+        "job_01M6SBQ50047TES25B8PJFG48P": {
+          "does": "routine",
+          "fired": 0,
+          "state": "Cancelled"
+        },
+        "job_01M6SBQ5007FQ8HHZ3BVNESEKV": {
+          "does": "routine",
+          "fired": 0,
+          "state": "Cancelled"
+        },
+        "job_01M6SBQ500BM7VBDH3FK1YWWBM": {
+          "does": "routine",
+          "fired": 0,
+          "state": "Cancelled"
+        },
+        "job_01M6SBQ500CP0AQY3RVXKC2MKM": {
+          "does": "routine",
+          "fired": 0,
+          "state": "Cancelled"
+        },
+        "job_01M6SBQ500J74NNDPKQKGS5GM0": {
+          "does": "routine",
+          "fired": 0,
+          "state": "Cancelled"
+        },
+        "job_01M6SBQ500QJNN08CMANVW657F": {
+          "does": "routine",
+          "fired": 0,
+          "state": "Cancelled"
+        }
+      },
+      "messages": {
+        "msg_01M6SBQ50078H4VWBFCNFWJGN4": {
+          "attachments": 0,
+          "awaited": false,
+          "body": "The chief ended its turns without answering \"FETCH\". Ask again, or see the Log for what it did.",
+          "in_reply_to": null,
+          "reply": null,
+          "route": "daemon_to_builder"
+        },
+        "msg_01M6SBQ50093T56PWDDS5W2A7Z": {
+          "attachments": 0,
+          "awaited": false,
+          "body": "The chief ended its turns without answering \"AUDIT\". Ask again, or see the Log for what it did.",
+          "in_reply_to": null,
+          "reply": null,
+          "route": "daemon_to_builder"
+        },
+        "msg_01M6SBQ500A6HD18MBSZWAFE6T": {
+          "attachments": 0,
+          "awaited": false,
+          "body": "SPEC",
+          "in_reply_to": null,
+          "reply": null,
+          "route": "builder_to_ceo"
+        },
+        "msg_01M6SBQ500AGETZ0YNWXYTQJJC": {
+          "attachments": 0,
+          "awaited": false,
+          "body": "DEPLOY\nPort: 44904",
+          "in_reply_to": null,
+          "reply": null,
+          "route": "builder_to_ceo"
+        },
+        "msg_01M6SBQ500G6B4HFDXKSKXSFY7": {
+          "attachments": 0,
+          "awaited": false,
+          "body": "The chief ended its turns without answering \"SPEC\". Ask again, or see the Log for what it did.",
+          "in_reply_to": null,
+          "reply": null,
+          "route": "daemon_to_builder"
+        },
+        "msg_01M6SBQ500GCFDZ5B8ZF69BH8P": {
+          "attachments": 0,
+          "awaited": false,
+          "body": "AUDIT\nPort: 44904\nClosed: 45236",
+          "in_reply_to": null,
+          "reply": null,
+          "route": "builder_to_ceo"
+        },
+        "msg_01M6SBQ500N2GMBV83DKG826BD": {
+          "attachments": 0,
+          "awaited": false,
+          "body": "The chief ended its turns without answering \"MAIL\". Ask again, or see the Log for what it did.",
+          "in_reply_to": null,
+          "reply": null,
+          "route": "daemon_to_builder"
+        },
+        "msg_01M6SBQ500P7CMNSQFTD70YZKP": {
+          "attachments": 0,
+          "awaited": false,
+          "body": "The chief ended its turns without answering \"DEPLOY\". Ask again, or see the Log for what it did.",
+          "in_reply_to": null,
+          "reply": null,
+          "route": "daemon_to_builder"
+        },
+        "msg_01M6SBQ500T0QB82H9N798Y2YT": {
+          "attachments": 0,
+          "awaited": false,
+          "body": "MAIL\nPort: 44904",
+          "in_reply_to": null,
+          "reply": null,
+          "route": "builder_to_ceo"
+        },
+        "msg_01M6SBQ500TBSZ5HSYHVGZTK7G": {
+          "attachments": 0,
+          "awaited": false,
+          "body": "FETCH\nPort: 44904",
+          "in_reply_to": null,
+          "reply": null,
+          "route": "builder_to_ceo"
+        }
+      },
+      "name": null,
+      "preview": null,
+      "rating_due": false,
+      "reflections": [],
+      "repository": null,
+      "settings": {
+        "allowed": [
+          {
+            "harness": "hns_01M6SBQ500DDNE0PPYZYVB6RVJ",
+            "model": "fake-small"
+          }
+        ],
+        "ask_me_about": "high_risk_only",
+        "budget": 50000000,
+        "lab_share": 10,
+        "reflection": {
+          "after_accepted": true,
+          "at_round_end": true,
+          "every": "off",
+          "reshape_team": false,
+          "when_stalled": true
+        },
+        "review": {
+          "check": null,
+          "merges": null
+        },
+        "trial_before_commit": false
+      },
+      "signals": {
+        "denied": 1
+      },
+      "skills": [
+        {
+          "name": "executive-summary",
+          "scope": "shared"
+        }
+      ],
+      "specs": {
+        "\"brd\"": {
+          "author": "agt_01M6SBQ500T0VA8QGYH3VE6XMG",
+          "revision": 1,
+          "status": "draft"
+        }
+      },
+      "tasks": {},
+      "terminals": {},
+      "transcripts": {
+        "agt_01M6SBQ500T0VA8QGYH3VE6XMG": {
+          "driver_changed": 2,
+          "start_pack": 2,
+          "text": 3,
+          "tool_call": 6,
+          "tool_result": 6,
+          "turn_ended": 7,
+          "turn_started": 7
+        }
+      },
+      "trials": {}
+    }
+  }
+}

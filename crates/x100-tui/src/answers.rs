@@ -100,6 +100,35 @@ impl App {
                         Ok("The chief was asked to reflect".into())
                     }),
                     Setting::Objective => self.ask_objective(project),
+                    Setting::MergeReview => {
+                        use x100_core::review::MergeReview as M;
+                        let next = match settings.review.merges {
+                            None => Some(M::None),
+                            Some(M::None) => Some(M::Main),
+                            Some(M::Main) => Some(M::All),
+                            Some(M::All) => None,
+                        };
+                        self.change(project, SettingChange::MergeReview(next));
+                    }
+                    Setting::Check => {
+                        let now = settings.review.check.map(|c| c.command).unwrap_or_default();
+                        self.ask_with(
+                            "Check command, run by /bin/sh -c before a merge",
+                            Then::CheckCommand,
+                            &now,
+                        );
+                    }
+                    Setting::CheckGates => {
+                        use x100_core::review::CheckGates as G;
+                        if let Some(mut check) = settings.review.check {
+                            check.gates = match check.gates {
+                                G::Every => G::Main,
+                                G::Main => G::Every,
+                            };
+                            self.change(project, SettingChange::Check(Some(check)));
+                        }
+                    }
+                    Setting::ClearCheck => self.change(project, SettingChange::Check(None)),
                     Setting::ClearObjective => {
                         self.ask("Clear the objective? (y/n)", Then::ClearObjective)
                     }
@@ -257,6 +286,42 @@ impl App {
                 Ok(format!("Reverted the change to the team at #{}", change.0))
             }),
             Then::RevertTeamChange(_) => {}
+            Then::LineComment { task, at } if !text.is_empty() => self.spawn(async move {
+                client.comment_on_line(project, task, at, text).await?;
+                Ok("Comment left on the line: the agent that wrote it is woken to answer".into())
+            }),
+            Then::LineComment { .. } => {}
+            Then::SendBack(task) => self.spawn(async move {
+                client.send_back(project, task, text).await?;
+                Ok("Sent back: the work goes back with your comments".into())
+            }),
+            Then::CheckCommand if !text.is_empty() => {
+                let limit = x100_client::words::duration(x100_core::review::DEFAULT_CHECK_LIMIT);
+                self.ask_with(
+                    "Time limit, such as 30m",
+                    Then::CheckLimit { command: text },
+                    &limit,
+                )
+            }
+            Then::CheckCommand => {}
+            Then::CheckLimit { command } => match x100_client::words::parse_duration(&text) {
+                Some(limit) => {
+                    let now = client
+                        .project(project)
+                        .and_then(|p| p.project()?.settings.review.check.clone());
+                    self.change(
+                        project,
+                        SettingChange::Check(Some(x100_core::review::CheckCommand {
+                            command,
+                            dir: "".into(),
+                            limit,
+                            network: now.as_ref().is_some_and(|c| c.network),
+                            gates: now.map(|c| c.gates).unwrap_or_default(),
+                        })),
+                    )
+                }
+                None => self.fail("That is not a time limit: write it as 30m or 90s"),
+            },
         }
     }
 

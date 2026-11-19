@@ -27,6 +27,8 @@ pub enum ThreadEvent {
     Close,
     /// A recording's comments were asked for: its file's thread.
     Open(Target),
+    /// The task's merge waits for the builder: its review was asked for.
+    Review(x100_core::id::TaskId),
 }
 
 pub struct ThreadView {
@@ -187,10 +189,47 @@ impl ThreadView {
                 let text = self.markdown(i, body);
                 card(&e, "asked").child(text).into_any_element()
             }
-            What::Comment { body, answers } => {
+            What::Comment {
+                body,
+                answers,
+                line,
+            } => {
                 let text = self.markdown(i, body);
-                comment(&e, answers.as_deref(), text, &self.looks)
+                let quote = line.as_ref().map(|l| format!("On {l}")).or(answers.clone());
+                comment(&e, quote.as_deref(), text, &self.looks)
             }
+            What::Check {
+                passed,
+                words,
+                output,
+            } => {
+                let tail: Vec<&str> = output.lines().rev().take(12).collect();
+                card(&e, "ran the check")
+                    .when(!*passed, |d| d.border_color(theme::error()))
+                    .child(div().text_color(theme::text()).child(words.clone()))
+                    .when(!tail.is_empty(), |d| {
+                        d.child(
+                            div()
+                                .px(px(8.))
+                                .py(px(6.))
+                                .rounded(px(6.))
+                                .bg(gpui::rgb(0x111113))
+                                .font_family(theme::MONO)
+                                .text_size(px(theme::TINY))
+                                .text_color(theme::muted())
+                                .children(
+                                    tail.into_iter()
+                                        .rev()
+                                        .map(|l| div().child(l.to_owned()))
+                                        .collect::<Vec<_>>(),
+                                ),
+                        )
+                    })
+                    .into_any_element()
+            }
+            What::Remade { words } => card(&e, "made the approved merge again")
+                .child(div().text_color(theme::text()).child(words.clone()))
+                .into_any_element(),
             What::Report {
                 failed,
                 summary,
@@ -357,7 +396,7 @@ fn comment(
                     .border_color(gpui::rgba(0xffffff1a)),
             )
             .into_any_element(),
-        Who::Agent { id, role } => div()
+        Who::Agent { .. } | Who::Daemon => div()
             .w_full()
             .flex()
             .flex_col()
@@ -369,16 +408,17 @@ fn comment(
                     .items_center()
                     .gap(px(6.))
                     .text_size(px(theme::TINY))
-                    .child(
-                        looks
+                    .child(match &e.who {
+                        Who::Agent { id, .. } => looks
                             .get(id)
                             .map_or_else(|| face::blank(16.), |l| face::face(16., *l)),
-                    )
+                        _ => face::blank(16.),
+                    })
                     .child(
                         div()
                             .font_weight(FontWeight::SEMIBOLD)
                             .text_color(theme::text())
-                            .child(role.clone()),
+                            .child(e.who.name().to_owned()),
                     )
                     .child(div().text_color(theme::dim()).child(e.at.clone())),
             )
@@ -459,6 +499,36 @@ impl Render for ThreadView {
                     ),
             )
             .children(preview)
+            .children(t.merge.clone().and_then(|words| {
+                match t.on {
+                    Target::Task(task) => Some(
+                        div()
+                            .flex_none()
+                            .flex()
+                            .items_center()
+                            .gap(px(10.))
+                            .px(px(14.))
+                            .py(px(8.))
+                            .border_b_1()
+                            .border_color(theme::line())
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .text_size(px(theme::SMALL))
+                                    .text_color(theme::ask())
+                                    .child(words),
+                            )
+                            .child(
+                                glass::primary("thread-review", "Review the change")
+                                    .selector("thread-review")
+                                    .on_click(cx.listener(move |_, _, _, cx| {
+                                        cx.emit(ThreadEvent::Review(task))
+                                    })),
+                            ),
+                    ),
+                    Target::File(_) => None,
+                }
+            }))
             .child(
                 div()
                     .flex_1()

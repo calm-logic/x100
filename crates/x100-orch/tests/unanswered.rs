@@ -423,6 +423,7 @@ async fn a_message_no_turn_was_given_is_never_brought_up() {
             Target::File(logo),
             "Is the waitlist live?".into(),
             None,
+            None,
         )
         .await
         .unwrap();

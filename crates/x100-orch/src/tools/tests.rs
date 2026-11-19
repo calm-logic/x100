@@ -121,7 +121,19 @@ impl Scene {
                 ruled(x100_core::action::ActionEvent::Allowed),
             ),
         ];
-        for (by, event) in head.into_iter().chain(plan.events) {
+        // An accept's merge lands in the same call when nothing holds it, as the desk does it.
+        let landed = plan.merge.map(|m| {
+            (
+                x100_core::party::Actor::Daemon,
+                x100_core::event::ProjectEvent::Task {
+                    task: m.task,
+                    event: x100_core::task::TaskEvent::Merged {
+                        commit: x100_core::git::CommitId("0".repeat(40)),
+                    },
+                },
+            )
+        });
+        for (by, event) in head.into_iter().chain(plan.events).chain(landed) {
             seq += 1;
             let e = Envelope {
                 seq: Seq(seq),
@@ -796,4 +808,134 @@ fn no_agent_tool_pauses_resumes_stops_or_starts_work_again() {
             "{name} would let an agent use the builder's controls"
         );
     }
+}
+
+#[test]
+fn a_wait_on_a_merge_that_ended_is_over_at_once_and_one_on_no_merge_is_refused() {
+    use x100_core::agent::AgentEvent;
+    use x100_core::event::ProjectEvent;
+    use x100_core::inbox::InboxItem;
+    use x100_core::wait::WaitEnd;
+    let mut s = scene();
+    let reported = s
+        .state
+        .tasks()
+        .find(|t| matches!(t.state, TaskState::InReview(..)))
+        .expect("a task in review")
+        .task
+        .id;
+    let delegator = match s
+        .state
+        .task(reported)
+        .unwrap()
+        .state
+        .assignment()
+        .unwrap()
+        .delegator
+    {
+        x100_core::party::Party::Agent(a) => a,
+        x100_core::party::Party::Builder => panic!("an agent's task"),
+    };
+    let held = s.state.current_task(delegator).unwrap().task.id;
+    let wait = |on| ToolCall::Wait {
+        on: WaitOn::Merge(on),
+        deadline: None,
+        task: held,
+        progress: progress(),
+    };
+    assert!(
+        s.refused(delegator, &wait(reported))
+            .contains("waits for your review, so nothing is being merged")
+    );
+    let accept = ToolCall::Review {
+        task: reported,
+        verdict: Verdict::Accept,
+    };
+    let base = s.state.clone();
+    // The merge landed in the accept, before the wait.
+    s.state = s.folds(delegator, &accept);
+    let plan = s.call(delegator, &wait(reported)).expect("carried out");
+    let reply: serde_json::Value = serde_json::from_str(plan.reply.as_deref().unwrap()).unwrap();
+    assert_eq!(reply["merged"], "0".repeat(40));
+    assert!(reply["over"].as_str().unwrap().contains("landed already"));
+    let after = s.folds(delegator, &wait(reported));
+    let waiter = after.agent(delegator).unwrap();
+    let opened = waiter.waits.len();
+    assert_eq!(
+        opened,
+        s.state.agent(delegator).unwrap().waits.len(),
+        "the wait is over"
+    );
+    let ended = |state: &ProjectState| {
+        let a = state.agent(delegator).unwrap();
+        a.inbox
+            .waiting()
+            .filter(|i| {
+                matches!(
+                    a.items.get(i),
+                    Some(InboxItem::WaitEnded {
+                        end: WaitEnd::Satisfied,
+                        ..
+                    })
+                )
+            })
+            .count()
+    };
+    assert_eq!(
+        ended(&after),
+        ended(&s.state) + 1,
+        "and its agent has a turn to carry on in"
+    );
+    // The merge went back before the wait.
+    let mut back = base.clone();
+    let mut seq = back.seq().unwrap().0;
+    for event in [
+        ProjectEvent::Task {
+            task: reported,
+            event: x100_core::task::TaskEvent::Reviewed(Verdict::Accept),
+        },
+        ProjectEvent::Task {
+            task: reported,
+            event: x100_core::task::TaskEvent::MergeFailed {
+                conflict: "site.html conflicts".into(),
+            },
+        },
+    ] {
+        seq += 1;
+        back.apply(&Envelope {
+            seq: Seq(seq),
+            at: s.clock.now(),
+            by: x100_core::party::Actor::Daemon,
+            event,
+        })
+        .unwrap();
+    }
+    s.state = back;
+    let plan = s.call(delegator, &wait(reported)).expect("carried out");
+    let reply: serde_json::Value = serde_json::from_str(plan.reply.as_deref().unwrap()).unwrap();
+    assert_eq!(reply["merge_failed"], "site.html conflicts");
+    assert!(plan.events.iter().any(|(_, e)| matches!(
+        e,
+        ProjectEvent::Agent {
+            event: AgentEvent::WaitEnded {
+                end: WaitEnd::Satisfied,
+                ..
+            },
+            ..
+        }
+    )));
+    // A task with no merge: one its assignee still works on.
+    let working = s
+        .state
+        .tasks()
+        .find(|t| {
+            matches!(&t.state, TaskState::InProgress(a)
+                if a.delegator == x100_core::party::Party::Agent(delegator) && t.conflict.is_none())
+        })
+        .map(|t| t.task.id)
+        .expect("a task its assignee works on");
+    assert!(
+        s.refused(delegator, &wait(working))
+            .contains("is with its assignee and has no merge")
+    );
 }

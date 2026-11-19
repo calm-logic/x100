@@ -27,6 +27,7 @@ pub mod loglines;
 pub mod objective;
 pub mod output_log;
 /// The Tasks tab as a living roadmap, and the thread a task or a file opens to.
+pub mod review;
 pub mod roadmap;
 /// What waits for the builder across every project, and which of it is new.
 pub mod waiting;

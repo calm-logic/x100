@@ -246,6 +246,8 @@ impl Loop {
         if let Some(round) = unscored {
             self.score(round);
         }
+        // Merges a stopped daemon left underway are carried on from where each stands.
+        self.merges();
         self.evaluate().await;
         loop {
             tokio::select! {
@@ -277,6 +279,14 @@ impl Loop {
                         }
                         ProjectEvent::SettingChanged(SettingChange::ReflectEvery(_)) => {
                             self.commit(crate::reflect::schedule_job).await;
+                        }
+                        // A merge that waited for the resume, or for a check that is no longer
+                        // asked for, goes on.
+                        ProjectEvent::Resumed => self.merges(),
+                        ProjectEvent::SettingChanged(SettingChange::Check(_)) => {
+                            self.merges();
+                            self.no_driver.clear();
+                            self.tidy = true;
                         }
                         other if could_help(other) => {
                             self.no_driver.clear();
@@ -336,6 +346,18 @@ impl Loop {
             }
             self.tidy().await;
             self.evaluate().await;
+        }
+    }
+
+    /// Carries every merge that is underway on, each in a task of its own.
+    fn merges(&self) {
+        let underway = self.ctx.store.log.with_state(crate::merging::underway);
+        for task in underway {
+            tokio::spawn(crate::check::drive(
+                Arc::clone(&self.shared),
+                Arc::clone(&self.ctx),
+                task,
+            ));
         }
     }
 

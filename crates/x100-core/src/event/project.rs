@@ -22,6 +22,7 @@ use crate::party::Party;
 use crate::process::{Exposed, Process, ProcessEnd, ProcessName};
 use crate::project::{Identity, SettingChange, Settings};
 use crate::rating::ChiefRating;
+use crate::review::{Approval, CheckRun, Remade};
 use crate::signal::Reflection;
 use crate::spec::SpecRevision;
 use crate::task::{Opening, Task, TaskEvent};
@@ -122,6 +123,26 @@ pub enum ProjectEvent {
     /// A comment on a task or a file, by the builder or an agent. The agent that owns what it is
     /// on is told in the same append, unless it wrote the comment itself.
     Commented(Comment),
+    /// An accepted task's merge was made ready: `commit` is what landing it puts on its target,
+    /// a merge whose first parent is the target as it was and whose second is the work. Nothing
+    /// has moved yet. Made again when the target has moved on since.
+    MergePrepared {
+        task: TaskId,
+        commit: CommitId,
+    },
+    /// The project's check command ran on a merge made ready for main. Boxed, as the largest
+    /// event by far, so the others stay small.
+    Checked(Box<CheckRun>),
+    /// What the builder's approval of a held merge is of, in the same append as the approval:
+    /// only that candidate, or one made again that carries the same change, may land on it.
+    MergeApproved {
+        task: TaskId,
+        approval: Approval,
+    },
+    /// An approved merge was made again on a target that moved, and its change compared with the
+    /// one approved. When it differs, the approved action fails in the same append, and the merge
+    /// is ruled anew: held for review again.
+    MergeRemade(Remade),
     MessageSent(Message),
     JobScheduled(Job<ProjectJob>),
     Job {

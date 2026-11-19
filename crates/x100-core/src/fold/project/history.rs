@@ -66,11 +66,25 @@ impl ProjectState {
         self.team_history.iter().find(|c| c.seq == seq)
     }
 
-    /// Whether `agent` holds work: an open task, or a state other than idle or planned. Such an
-    /// agent is not retired or demoted, since it would lose its task.
+    /// Whether `agent` holds work: an open task, a state other than idle or planned, or a merge
+    /// of a task it accepted still on its way into its branch (R7). Such an agent is not retired
+    /// or demoted, since it would lose its task or the work coming to it.
     pub fn holds_work(&self, agent: AgentId) -> bool {
         self.agents.get(&agent).is_some_and(|a| {
             !a.open_tasks.is_empty() || !matches!(a.state, AgentState::Idle | AgentState::Planned)
+        }) || self.merging_into(agent).is_some()
+    }
+
+    /// A task `agent` delegated whose merge into its branch has not landed: it waits for its
+    /// review, or is landing.
+    pub fn merging_into(&self, agent: AgentId) -> Option<crate::id::TaskId> {
+        self.tasks.values().find_map(|t| match &t.state {
+            crate::task::TaskState::Promoting(a, _)
+                if a.delegator == crate::party::Party::Agent(agent) =>
+            {
+                Some(t.task.id)
+            }
+            _ => None,
         })
     }
 

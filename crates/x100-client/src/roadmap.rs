@@ -294,7 +294,7 @@ impl Walk<'_> {
 pub fn waits_on(p: &ProjectState, w: &Waiting) -> Option<TaskId> {
     let on = |a: AgentId| p.current_task(a).map(|t| t.task.id);
     match &w.kind {
-        WaitingKind::Merge { task, .. } => Some(*task),
+        WaitingKind::Merge { task, .. } | WaitingKind::Check { task, .. } => Some(*task),
         WaitingKind::Stuck {
             why: Stuck::GaveUp { task, .. },
             ..
@@ -316,7 +316,12 @@ pub fn waits_on(p: &ProjectState, w: &Waiting) -> Option<TaskId> {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Who {
     Builder,
-    Agent { id: AgentId, role: String },
+    Agent {
+        id: AgentId,
+        role: String,
+    },
+    /// x100 itself: a check it ran.
+    Daemon,
 }
 
 impl Who {
@@ -324,6 +329,7 @@ impl Who {
         match self {
             Who::Builder => "You",
             Who::Agent { role, .. } => role,
+            Who::Daemon => "x100",
         }
     }
 }
@@ -337,6 +343,8 @@ pub enum What {
         body: String,
         /// The first line of the comment it answers.
         answers: Option<String>,
+        /// The line of the task's merge it is on, in words: "src/site.html, line 12".
+        line: Option<String>,
     },
     /// A recording of the work, with the comments on its file.
     Recording {
@@ -350,6 +358,18 @@ pub enum What {
         failed: bool,
         summary: String,
         recordings: usize,
+    },
+    /// The task's approved merge, made again on a target that moved since the review: "made
+    /// again on main, which had moved 1 commit since the review: it carries the change approved,
+    /// so the approval holds".
+    Remade { words: String },
+    /// A run of the project's check command on the task's merge.
+    Check {
+        passed: bool,
+        /// The command and what came of it: "`cargo test` passed in 14m 2s".
+        words: String,
+        /// The end of what it printed.
+        output: String,
     },
 }
 
@@ -374,6 +394,10 @@ pub struct Thread {
     pub finished: bool,
     /// Oldest first. A task's opens with its ask.
     pub entries: Vec<Entry>,
+    /// The task's merge, while it waits for the builder or its check: "Waits for your review to
+    /// merge into main", "Its check holds the merge into main, since 14:02". The thread offers
+    /// Review beside it.
+    pub merge: Option<String>,
 }
 
 impl Thread {
@@ -442,6 +466,14 @@ impl Thread {
                                 .find(|k| k.id == r)
                                 .map(|k| crate::wording::snippet(&k.body))
                         }),
+                        line: c.at.as_ref().map(|l| {
+                            let which = if l.removed.is_some() {
+                                "removed line"
+                            } else {
+                                "line"
+                            };
+                            format!("{}, {which} {}", l.file, l.line)
+                        }),
                     },
                 ),
                 Said::Evidence { file, by } => {
@@ -468,6 +500,20 @@ impl Thread {
                         },
                     },
                 ),
+                Said::Remade(r) => (
+                    Who::Daemon,
+                    What::Remade {
+                        words: r.words(&crate::review::target(p, r.task)),
+                    },
+                ),
+                Said::Check(run) => (
+                    Who::Daemon,
+                    What::Check {
+                        passed: run.outcome.passed(),
+                        words: crate::review::check_words(run),
+                        output: run.output.clone(),
+                    },
+                ),
             };
             entries.push(Entry {
                 at: words::moment(e.at),
@@ -475,6 +521,10 @@ impl Thread {
                 what,
             });
         }
+        let merge = match on {
+            Target::Task(id) => crate::review::waits(p, id),
+            Target::File(_) => None,
+        };
         Some(Thread {
             on,
             title,
@@ -482,6 +532,7 @@ impl Thread {
             reaches,
             finished,
             entries,
+            merge,
         })
     }
 

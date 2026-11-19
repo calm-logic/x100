@@ -174,6 +174,7 @@ async fn a_comment_on_a_story_and_one_on_a_file_each_wake_the_owner_who_answers_
             Target::Task(story),
             "Ask for the email only, please.".into(),
             None,
+            None,
         )
         .await
         .expect("the comment is posted");
@@ -263,6 +264,7 @@ async fn a_comment_on_a_story_and_one_on_a_file_each_wake_the_owner_who_answers_
             w.project,
             Target::File(file),
             "Is this the final copy?".into(),
+            None,
             None,
         )
         .await

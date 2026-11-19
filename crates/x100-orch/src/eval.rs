@@ -79,7 +79,7 @@ pub(crate) async fn run(run: Run<'_>, clock: &dyn x100_core::Clock) -> Eval {
     let exported = {
         let (dir, out) = (run.project_dir.to_owned(), checkout.clone());
         let work = run.work.clone();
-        tokio::task::spawn_blocking(move || export(&dir, &work, &out))
+        tokio::task::spawn_blocking(move || export(&dir, &work, &out, "HEAD"))
             .await
             .unwrap_or_else(|e| Err(format!("the export stopped: {e}")))
     };
@@ -104,8 +104,14 @@ pub(crate) async fn run(run: Run<'_>, clock: &dyn x100_core::Clock) -> Eval {
     }
 }
 
-/// Exports the commit the project's checkout has into `out`, which is made fresh. Blocks.
-fn export(project: &Path, work: &Path, out: &Path) -> Result<CommitId, String> {
+/// Exports the files of `rev`, as the project's checkout resolves it, into `out`, which is made
+/// fresh under `work`. Blocks.
+pub(crate) fn export(
+    project: &Path,
+    work: &Path,
+    out: &Path,
+    rev: &str,
+) -> Result<CommitId, String> {
     let _ = std::fs::remove_dir_all(work);
     std::fs::create_dir_all(out).map_err(|e| format!("could not make {}: {e}", out.display()))?;
     let git = |args: &[&str]| {
@@ -118,11 +124,12 @@ fn export(project: &Path, work: &Path, out: &Path) -> Result<CommitId, String> {
             .env("LC_ALL", "C");
         c
     };
-    let head = git(&["rev-parse", "--verify", "HEAD^{commit}"])
+    let spec = format!("{rev}^{{commit}}");
+    let head = git(&["rev-parse", "--verify", "--end-of-options", &spec])
         .output()
         .map_err(|e| format!("git could not run: {e}"))?;
     if !head.status.success() {
-        return Err("the project's main branch has no commit".into());
+        return Err(format!("there is no commit {rev} to copy out"));
     }
     let commit = String::from_utf8_lossy(&head.stdout).trim().to_owned();
     let mut archive = git(&["archive", "--format=tar", &commit])
@@ -154,7 +161,7 @@ fn export(project: &Path, work: &Path, out: &Path) -> Result<CommitId, String> {
 
 /// Kills the run's process group if it is dropped before it is disarmed: a time limit, or the
 /// daemon stopping while the run is under way.
-struct Group<'a> {
+pub(crate) struct Group<'a> {
     pid: Option<u32>,
     registry: &'a ProcessRegistry,
     owner: &'a str,
@@ -197,7 +204,7 @@ async fn command(run: &Run<'_>, checkout: &Path) -> (EvalOutcome, Vec<String>) {
             &run.id,
             checkout,
             &dir,
-            run.hidden,
+            Some(run.hidden),
             run.objective.network,
         )
         .await;
@@ -212,7 +219,7 @@ async fn command(run: &Run<'_>, checkout: &Path) -> (EvalOutcome, Vec<String>) {
 
 /// Where the command starts: `dir` in the copy, resolved through any link, refused unless it is a
 /// directory inside the copy. A link the agents committed must not take it elsewhere.
-fn inside(checkout: &Path, dir: &Path) -> Result<PathBuf, String> {
+pub(crate) fn inside(checkout: &Path, dir: &Path) -> Result<PathBuf, String> {
     let root = checkout
         .canonicalize()
         .map_err(|e| format!("the copy of main cannot be read: {e}"))?;
@@ -239,57 +246,117 @@ async fn in_box(
     dir: &Path,
     tmp: &Path,
 ) -> (EvalOutcome, Vec<String>) {
-    let failed = |why: String| {
-        (
+    let env = [
+        ("X100_HIDDEN", run.hidden.as_os_str()),
+        ("X100_CHECKOUT", checkout.as_os_str()),
+    ];
+    let round = run.round.to_string();
+    let mut env: Vec<(&str, &std::ffi::OsStr)> = env.to_vec();
+    env.push(("X100_ROUND", std::ffi::OsStr::new(&round)));
+    let ran = in_sandbox(Contained {
+        eval_box,
+        command: &run.objective.command,
+        dir,
+        tmp,
+        env: &env,
+        limit: run.objective.eval_limit,
+        registry: run.registry,
+        owner: &run.owner,
+    })
+    .await;
+    match ran {
+        Err(why) => (
             EvalOutcome::Failed(EvalFailure::CouldNotRun { why }),
             vec![],
-        )
-    };
-    let line = eval_box.wrap.apply(x100_drivers::CommandLine {
+        ),
+        Ok(Ran::TimedOut { .. }) => (EvalOutcome::Failed(EvalFailure::TimedOut), Vec::new()),
+        Ok(Ran::Exited { status, output }) => {
+            let text = String::from_utf8_lossy(&output);
+            let (score, summary) = read_output(&text);
+            let outcome = match score {
+                Some(s) => EvalOutcome::Score(s),
+                None => EvalOutcome::Failed(EvalFailure::NoScore {
+                    exit: status.and_then(|s| s.code()),
+                }),
+            };
+            (outcome, summary)
+        }
+    }
+}
+
+/// A shell command to run in a sandbox made for one run, an eval's or a check's.
+pub(crate) struct Contained<'a> {
+    pub eval_box: &'a crate::sandbox::EvalBox,
+    /// For `/bin/sh -c`.
+    pub command: &'a str,
+    pub dir: &'a Path,
+    /// The run's `TMPDIR` when it runs uncontained; a sandbox has a `/tmp` of its own.
+    pub tmp: &'a Path,
+    /// Set beside `PATH`, `USER`, `LANG`, `LC_ALL` and `HOME`, the only ones of the daemon's.
+    pub env: &'a [(&'a str, &'a std::ffi::OsStr)],
+    pub limit: Duration,
+    pub registry: &'a Arc<ProcessRegistry>,
+    /// The name the process list knows the run by.
+    pub owner: &'a str,
+}
+
+/// How a contained run ended.
+pub(crate) enum Ran {
+    /// It exited, or was ended by a signal (`None` when its status could not be read), with the
+    /// end of its standard output.
+    Exited {
+        status: Option<std::process::ExitStatus>,
+        output: Vec<u8>,
+    },
+    /// It ran past its limit and was stopped with everything it started, with the end of what
+    /// it printed until then.
+    TimedOut { output: Vec<u8> },
+}
+
+/// Runs `c.command` in its box and reads its standard output, keeping the last [`OUTPUT_MAX`]
+/// bytes. Standard error is discarded. Whatever it leaves running is killed with it. `Err` when
+/// it could not start.
+pub(crate) async fn in_sandbox(c: Contained<'_>) -> Result<Ran, String> {
+    let line = c.eval_box.wrap.apply(x100_drivers::CommandLine {
         program: "/bin/sh".into(),
-        args: vec!["-c".into(), run.objective.command.clone().into()],
+        args: vec!["-c".into(), c.command.to_owned().into()],
     });
-    let mut c = tokio::process::Command::new(&line.program);
-    c.args(&line.args);
-    if !eval_box.contained() {
-        // A sandbox gives the command a `/tmp` of its own; uncontained, this stands in for it.
-        c.env("TMPDIR", tmp);
+    let mut cmd = tokio::process::Command::new(&line.program);
+    cmd.args(&line.args);
+    if !c.eval_box.contained() {
+        cmd.env("TMPDIR", c.tmp);
     }
-    if let Err(e) = std::fs::create_dir_all(&eval_box.home) {
-        return failed(format!("could not make {}: {e}", eval_box.home.display()));
-    }
-    c.current_dir(dir)
+    std::fs::create_dir_all(&c.eval_box.home)
+        .map_err(|e| format!("could not make {}: {e}", c.eval_box.home.display()))?;
+    cmd.current_dir(c.dir)
         .env_clear()
         .envs(
             ["PATH", "USER", "LANG", "LC_ALL"]
                 .into_iter()
                 .filter_map(|k| std::env::var(k).ok().map(|v| (k, v))),
         )
-        .env("HOME", &eval_box.home)
-        .env("X100_HIDDEN", run.hidden)
-        .env("X100_CHECKOUT", checkout)
-        .env("X100_ROUND", run.round.to_string())
+        .env("HOME", &c.eval_box.home)
+        .envs(c.env.iter().copied())
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
         .process_group(0)
         .kill_on_drop(true);
-    let mut child = match c.spawn() {
-        Ok(child) => child,
-        Err(e) => return failed(format!("the command could not start: {e}")),
-    };
+    let mut child = cmd
+        .spawn()
+        .map_err(|e| format!("the command could not start: {e}"))?;
     let mut group = Group {
         pid: child.id(),
-        registry: run.registry,
-        owner: &run.owner,
+        registry: c.registry,
+        owner: c.owner,
     };
     if let Some(pid) = group.pid
-        && let Err(e) = run.registry.record_named(&run.owner, pid)
+        && let Err(e) = c.registry.record_named(c.owner, pid)
     {
-        eprintln!("x100: could not write down the eval's process: {e}");
+        eprintln!("x100: could not write down {}'s process: {e}", c.owner);
     }
     let mut stdout = child.stdout.take().expect("piped");
-    let reader = tokio::spawn(async move {
+    let mut reader = tokio::spawn(async move {
         let mut kept: Vec<u8> = Vec::new();
         let mut buf = vec![0u8; 64 * 1024];
         loop {
@@ -305,23 +372,26 @@ async fn in_box(
         }
         kept
     });
-    let waited = tokio::time::timeout(run.objective.eval_limit, child.wait()).await;
+    let waited = tokio::time::timeout(c.limit, child.wait()).await;
     // Whatever it left running in the background goes with it, which also closes its output.
     group.kill();
     let Ok(status) = waited else {
-        reader.abort();
-        return (EvalOutcome::Failed(EvalFailure::TimedOut), Vec::new());
+        // The group is gone, so its output closes; a process that left the group could hold it
+        // open, so the reader gets a moment and no more.
+        let output = match tokio::time::timeout(Duration::from_secs(5), &mut reader).await {
+            Ok(kept) => kept.unwrap_or_default(),
+            Err(_) => {
+                reader.abort();
+                Vec::new()
+            }
+        };
+        return Ok(Ran::TimedOut { output });
     };
-    let out = reader.await.unwrap_or_default();
-    let text = String::from_utf8_lossy(&out);
-    let (score, summary) = read_output(&text);
-    let outcome = match score {
-        Some(s) => EvalOutcome::Score(s),
-        None => EvalOutcome::Failed(EvalFailure::NoScore {
-            exit: status.ok().and_then(|s| s.code()),
-        }),
-    };
-    (outcome, summary)
+    let output = reader.await.unwrap_or_default();
+    Ok(Ran::Exited {
+        status: status.ok(),
+        output,
+    })
 }
 
 /// Scores round `round` if it is waiting for its score: runs the eval, then records the score, the
@@ -374,7 +444,7 @@ pub(crate) async fn score(
 }
 
 /// The last ten characters of an id, as sandboxes are named.
-fn short(id: impl std::fmt::Display) -> String {
+pub(crate) fn short(id: impl std::fmt::Display) -> String {
     let s = id.to_string().to_ascii_lowercase();
     s[s.len().saturating_sub(10)..].to_owned()
 }

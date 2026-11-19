@@ -435,6 +435,10 @@ fn every_method_is_real_and_listed_here() {
         "projects.start_again",
         "daemon.stop_everything",
         "team.revert",
+        // R7's, shown through the daemon in `review.rs`.
+        "merges.diff",
+        "merges.send_back",
+        "merges.check_again",
     ];
     let mut named: Vec<&str> = real.to_vec();
     named.sort_unstable();
@@ -610,6 +614,7 @@ async fn projects_files_tasks_and_settings_work_through_the_protocol() {
             on,
             body: "Use this one for the hero.".into(),
             in_reply_to: None,
+            at: None,
         })
         .await
         .unwrap();
@@ -627,6 +632,7 @@ async fn projects_files_tasks_and_settings_work_through_the_protocol() {
             on,
             body: "Answering nothing.".into(),
             in_reply_to: Some(x100_core::id::CommentId::from_u128(9)),
+            at: None,
         })
         .await
         .unwrap_err();
@@ -637,6 +643,7 @@ async fn projects_files_tasks_and_settings_work_through_the_protocol() {
             on: x100_core::comment::Target::File(ghost),
             body: "On nothing.".into(),
             in_reply_to: None,
+            at: None,
         })
         .await
         .unwrap_err();

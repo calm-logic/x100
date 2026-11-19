@@ -8,6 +8,7 @@ use crate::action::AskMeAbout;
 use crate::harness::HarnessModel;
 use crate::integration::HomeboxLink;
 use crate::money::{Money, Percent};
+use crate::review::{CheckCommand, MergeReview, Review};
 use crate::signal::{AutoTrigger, ReflectEvery, ReflectionSettings};
 
 /// What a project is called and what it is for. A new project has neither: its CEO sets them with
@@ -37,11 +38,20 @@ pub struct Settings {
     /// When the chief reflects by itself. A project stored before these existed has them off.
     #[serde(default)]
     pub reflection: ReflectionSettings,
+    /// Which merges wait for the builder, and the check command. A project stored before R7 has
+    /// neither set: its merges wait as its "Ask me about" level says, and none is checked.
+    #[serde(default)]
+    pub review: Review,
 }
 
 impl Settings {
     pub fn lab_cap(&self) -> Money {
         self.lab_share.of(self.budget)
+    }
+
+    /// Which merges wait for the builder: the one rule the gate holds merges by.
+    pub fn merge_review(&self) -> MergeReview {
+        self.review.merges_in_force(self.ask_me_about)
     }
 }
 
@@ -71,4 +81,9 @@ pub enum SettingChange {
     /// Whether the chief applies its reflections' team changes itself. The builder's alone: the
     /// log refuses it from anyone else.
     ReshapeTeam(bool),
+    /// Which merges wait for the builder, or `None` to follow "Ask me about". The builder's alone.
+    MergeReview(Option<MergeReview>),
+    /// The command that must pass before any merge into main, or `None` for none. The builder's
+    /// alone.
+    Check(Option<CheckCommand>),
 }

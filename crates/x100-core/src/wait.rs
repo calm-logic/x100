@@ -38,6 +38,9 @@ pub enum WaitOn {
     },
     /// The decision on an action it proposed.
     Decision(ActionId),
+    /// The end of the merge of a task it accepted into its branch: landed, or gone back to its
+    /// assignee. A merge can wait on its check, and the agent's report waits for the merge.
+    Merge(TaskId),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -104,6 +107,13 @@ impl Wait {
                     event: ActionEvent::Allowed | ActionEvent::Approved | ActionEvent::Denied,
                 },
             ) if on == *action => Some(WaitEnd::Satisfied),
+            (
+                WaitOn::Merge(on),
+                P::Task {
+                    task,
+                    event: TaskEvent::Merged { .. } | TaskEvent::MergeFailed { .. },
+                },
+            ) if on == *task => Some(WaitEnd::Satisfied),
             _ => None,
         }
     }

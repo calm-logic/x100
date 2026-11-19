@@ -496,13 +496,13 @@ impl Sandboxes {
         id: &str,
         checkout: &Path,
         run_in: &Path,
-        hidden: &Path,
+        hidden: Option<&Path>,
         network: bool,
     ) -> Result<EvalBox, String> {
         if settings.run_without_sandbox {
             eprintln!(
-                "x100: the objective's eval runs without a sandbox, as the daemon's \
-                 run_without_sandbox setting allows: it can do anything you can"
+                "x100: the objective's eval or the check command runs without a sandbox, as the \
+                 daemon's run_without_sandbox setting allows: it can do anything you can"
             );
             return Ok(EvalBox {
                 wrap: CommandWrapper::identity(),
@@ -513,7 +513,7 @@ impl Sandboxes {
             });
         }
         let backend = self.containment.backend.as_ref().map_err(|why| {
-            format!("no sandbox can be made on this machine ({why}), so the eval does not run")
+            format!("no sandbox can be made on this machine ({why}), so it does not run")
         })?;
         let name = format!("{}-{id}", self.containment.tag);
         let mut programs = self.programs.read().expect("programs lock").clone();
@@ -521,7 +521,7 @@ impl Sandboxes {
         programs.retain(|p| p.exists());
         programs.sort();
         programs.dedup();
-        let mut paths = vec![Mount::read_only(hidden)];
+        let mut paths: Vec<Mount> = hidden.into_iter().map(Mount::read_only).collect();
         if run_in != checkout {
             paths.push(Mount::read_write(checkout));
         }
@@ -540,7 +540,7 @@ impl Sandboxes {
         let sandbox = backend
             .create(spec)
             .await
-            .map_err(|e| format!("the eval's sandbox could not be made: {e}"))?;
+            .map_err(|e| format!("its sandbox could not be made: {e}"))?;
         if let Err(e) = self.registry.record_named(&key(&name), sandbox.anchor()) {
             eprintln!("x100: could not write down sandbox {name}'s process: {e}");
         }

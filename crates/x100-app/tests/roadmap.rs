@@ -318,6 +318,8 @@ fn a_task_opens_to_its_thread_and_a_comment_left_there_reaches_its_owner() {
                                 What::Comment { body, .. } => format!("said: {body}"),
                                 What::Report { summary, .. } => format!("reported: {summary}"),
                                 What::Recording { name, .. } => format!("recorded: {name}"),
+                                What::Check { words, .. } => format!("checked: {words}"),
+                                What::Remade { words } => format!("remade: {words}"),
                             };
                             (e.who.name().to_owned(), what)
                         })

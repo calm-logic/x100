@@ -134,6 +134,39 @@ pub struct TaskRecord {
     /// What its assignee's turns on it cost. Lab runs are not counted.
     #[serde(default)]
     pub spent: Money,
+    /// The latest merge action proposed for it.
+    #[serde(default)]
+    pub merge: Option<crate::id::ActionId>,
+    /// The merge made ready for it while it is Promoting. A merge an earlier build did was never
+    /// made ready.
+    #[serde(default)]
+    pub candidate: Option<Candidate>,
+    /// Every commit its merges made on its delegator's branch, oldest first: a task sent back
+    /// and merged again has more than one, and the writer of a line may be found through any.
+    #[serde(default)]
+    pub merges: Vec<CommitId>,
+    /// The builder's approval of its merge while it is Promoting, and the candidate it speaks for.
+    /// An approval an earlier build recorded holds none.
+    #[serde(default)]
+    pub approved: Option<Approved>,
+}
+
+/// An approval as the fold holds it: what the builder approved, and the candidate it speaks for
+/// now, the one shown or one made again since that carries the same change.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Approved {
+    pub approval: crate::review::Approval,
+    pub speaks_for: CommitId,
+}
+
+/// A merge made ready: the commit landing it puts on its target, and the event that made it, so
+/// only the checks run since count for it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Candidate {
+    pub commit: CommitId,
+    pub at: crate::event::Seq,
+    /// When it was made ready: from then its check holds the merge.
+    pub made: Timestamp,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

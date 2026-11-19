@@ -322,30 +322,27 @@ pub(super) fn execute(
             reply
         }
         Some(merge) => {
-            let merge_action = Action {
-                id: new_id(clock, ActionId::new),
-                agent: merge.by,
-                request: Request::Merge { task: merge.task },
-            };
-            let ruling = w.read(|s| gate::rule(s, &merge_action));
-            head.extend(gate::proposed(&merge_action, &ruling));
-            if ruling.is_held() {
-                let reply = answer(call, &own);
-                head.push(gate::finished(action.id, None));
-                head.extend(told(Ok(&reply)));
-                append(w, head)?;
-                return Ok(Done::Reply(reply));
-            }
-            // Appended before the merge runs, so the task is Promoting while it does.
+            // The accept is in the log first, so the task is Promoting while its merge is made
+            // ready, checked and landed or held, each step appended as it is made.
             append(w, head)?;
-            let outcome = match w.read(git_of) {
-                Some(git) => branches::merge(&git, merge.from, merge.into),
-                None => Err("the project has no code directory to merge into".into()),
+            let (merged, next) =
+                crate::merging::advance(ctx, w, merge.task, crate::merging::Tell::InReply);
+            own.extend(merged.into_iter().map(|(_, e)| e));
+            let checking = match next {
+                crate::merging::Next::Check(job) => {
+                    match using.shared.clone() {
+                        Some(shared) => crate::check::spawn(shared, Arc::clone(ctx), job),
+                        None => eprintln!("x100: task {}'s check cannot run here", merge.task),
+                    }
+                    true
+                }
+                crate::merging::Next::Rest => false,
             };
-            let mut tail = w.read(|s| tools::merged(s, clock, &merge, merge_action.id, outcome));
-            own.extend(tail.iter().map(|(_, e)| e.clone()));
-            let reply = reply_override.unwrap_or_else(|| answer(call, &own));
-            tail.push(gate::finished(action.id, None));
+            let mut reply = reply_override.unwrap_or_else(|| answer(call, &own));
+            if checking {
+                reply = with_note(&reply, CHECKING);
+            }
+            let mut tail = vec![gate::finished(action.id, None)];
             tail.extend(told(Ok(&reply)));
             append(w, tail)?;
             reply
@@ -355,6 +352,23 @@ pub(super) fn execute(
         crate::workdir::write_spec_file(git, *spec, body);
     }
     Ok(Done::Reply(reply))
+}
+
+/// Told to an agent whose accept made a merge the project's check command must pass first, which
+/// takes time: it hears in its inbox once it has, and waits on the merge before it reports.
+const CHECKING: &str = "The project's check command runs on the merge before it lands; you are \
+     told in your inbox when it has passed and the merge is done, or why not. Your branch does not \
+     have this work until then: to report on it, first `wait` on `merge` with this task.";
+
+/// `reply` with `note` added, as a field of its JSON or a line after it.
+fn with_note(reply: &str, note: &str) -> String {
+    match serde_json::from_str::<serde_json::Value>(reply) {
+        Ok(serde_json::Value::Object(mut m)) => {
+            m.insert("merge".into(), note.into());
+            serde_json::Value::Object(m).to_string()
+        }
+        _ => format!("{reply}\n{note}"),
+    }
 }
 
 /// The reply to a call that was carried out. After `wait` or `report`, or the call that sets the

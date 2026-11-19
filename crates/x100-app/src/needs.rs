@@ -28,6 +28,8 @@ pub struct NeedsRow {
     pub label: &'static str,
     pub project: String,
     pub title: String,
+    /// Under the title: the end of a stuck check's output.
+    pub detail: Option<String>,
     pub since: String,
 }
 
@@ -76,6 +78,7 @@ impl NeedsView {
                         label: waiting::label(&item.waiting),
                         project: waiting::place(p),
                         title: waiting::title(p, &s.daemon, &item.waiting),
+                        detail: waiting::detail(p, &item.waiting),
                         since: words::moment(item.waiting.since),
                     }
                 })
@@ -117,6 +120,29 @@ impl NeedsView {
             return;
         };
         match (act, &item.waiting.kind) {
+            (Act::Review, WaitingKind::Merge { task, .. } | WaitingKind::Check { task, .. }) => {
+                let task = *task;
+                self.session.update(cx, |s, cx| s.select(project, cx));
+                if let Some(shell) = self.shell.upgrade() {
+                    shell.update(cx, |shell, cx| shell.review(project, task, cx));
+                }
+            }
+            (Act::SendBack, WaitingKind::Merge { task, .. } | WaitingKind::Check { task, .. }) => {
+                let task = *task;
+                self.request(
+                    key,
+                    async move { client.send_back(project, task, "").await },
+                    cx,
+                );
+            }
+            (Act::CheckAgain, WaitingKind::Check { task, .. }) => {
+                let task = *task;
+                self.request(
+                    key,
+                    async move { client.check_again(project, task).await },
+                    cx,
+                );
+            }
             (
                 Act::Approve | Act::Deny,
                 WaitingKind::Held { action, .. } | WaitingKind::Merge { action, .. },
@@ -266,6 +292,22 @@ impl Render for NeedsView {
                         .text_color(theme::text())
                         .child(row.title.clone()),
                 )
+                .children(row.detail.clone().map(|d| {
+                    div()
+                        .debug_selector(|| "needs-detail".into())
+                        .px(px(10.))
+                        .py(px(6.))
+                        .rounded(px(8.))
+                        .bg(theme::theirs())
+                        .font_family(theme::MONO)
+                        .text_size(px(theme::TINY))
+                        .text_color(theme::muted())
+                        .children(
+                            d.lines()
+                                .map(|l| div().child(l.to_owned()))
+                                .collect::<Vec<_>>(),
+                        )
+                }))
                 .child(
                     div()
                         .flex()

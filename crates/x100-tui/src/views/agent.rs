@@ -220,6 +220,7 @@ mod tests {
                 by: Party::Builder,
                 body: "The hero image is too tall.".into(),
                 in_reply_to: None,
+                at: None,
             }),
         })
         .expect("the comment folds");

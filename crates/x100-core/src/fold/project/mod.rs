@@ -4,6 +4,7 @@ mod control;
 mod gate;
 mod history;
 mod rating;
+mod review;
 mod rounds;
 mod signals;
 mod team;
@@ -14,6 +15,7 @@ mod work;
 pub use control::StopRecord;
 pub use history::{CannotRevert, ChangedBy, TeamChangeRecord};
 pub use rating::FirstMessage;
+pub use review::{MergeStage, MergeView};
 pub use tree::Rollup;
 pub use waiting::{Act, Key, Stuck, Waiting, WaitingKind};
 
@@ -300,9 +302,11 @@ impl ProjectState {
             P::CodeDirSet { dir } => self.code_dir_set(dir, ch),
             P::SetUp(identity) => self.identify(identity, false, ch),
             P::Renamed(identity) => self.identify(identity, true, ch),
-            P::SettingChanged(SettingChange::ReshapeTeam(_)) if s.by != Actor::Builder => {
-                Err((None, Corrupt::BuildersOnly))
-            }
+            P::SettingChanged(
+                SettingChange::ReshapeTeam(_)
+                | SettingChange::MergeReview(_)
+                | SettingChange::Check(_),
+            ) if s.by != Actor::Builder => Err((None, Corrupt::BuildersOnly)),
             P::SettingChanged(change) => self.setting(change, ch),
             P::PreviewSet { url } => {
                 self.project_mut()?.preview = Some(url.clone());
@@ -333,6 +337,10 @@ impl ProjectState {
             P::TaskOpened { task, opening } => self.task_opened(s.at, task, opening, ch),
             P::Task { task, event } => self.task_event(s, *task, event, ch),
             P::Commented(c) => self.commented(s, c, ch),
+            P::MergePrepared { task, commit } => self.merge_prepared(s, *task, commit, ch),
+            P::Checked(run) => self.checked(s, run, ch),
+            P::MergeApproved { task, approval } => self.merge_approved(*task, approval, ch),
+            P::MergeRemade(r) => self.merge_remade(s, r, ch),
             P::MessageSent(m) => self.message_sent(s, m, ch),
             P::JobScheduled(j) => self.job_scheduled(s, j, ch),
             P::Job { job, event } => self.job_event(job, event, ch),
@@ -489,6 +497,8 @@ impl ProjectState {
             SettingChange::Reflect { when, on } => settings.reflection.set(*when, *on),
             SettingChange::ReflectEvery(every) => settings.reflection.every = *every,
             SettingChange::ReshapeTeam(on) => settings.reflection.reshape_team = *on,
+            SettingChange::MergeReview(review) => settings.review.merges = *review,
+            SettingChange::Check(check) => settings.review.check = check.clone(),
         }
         Budgets::in_force(&settings, &project.team)
             .check_leads()

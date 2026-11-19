@@ -606,6 +606,94 @@ fn merges_into_main_differ_from_merges_between_branches() {
     assert_eq!(rule_of(&unknown).as_deref(), Some("merge.main"));
 }
 
+/// R7: which merges wait for the builder, for each value of the project's setting and each kind
+/// of merge, with the answers written out. Unset, the setting follows "Ask me about" as merges did
+/// before R7; set, it alone decides, whatever the level.
+#[test]
+fn the_review_setting_says_which_merges_wait() {
+    use x100_core::party::Party;
+    use x100_core::review::MergeReview;
+    // (setting, level, worker into its lead, lead into the chief, the chief into main)
+    let table: [(Option<MergeReview>, AskMeAbout, bool, bool, bool); 10] = [
+        (None, AskMeAbout::Nothing, false, false, false),
+        (None, AskMeAbout::HighRiskOnly, false, false, false),
+        (None, AskMeAbout::MediumAndUp, false, false, true),
+        (None, AskMeAbout::EveryDecision, true, true, true),
+        (
+            Some(MergeReview::None),
+            AskMeAbout::EveryDecision,
+            false,
+            false,
+            false,
+        ),
+        (
+            Some(MergeReview::None),
+            AskMeAbout::MediumAndUp,
+            false,
+            false,
+            false,
+        ),
+        (
+            Some(MergeReview::Main),
+            AskMeAbout::Nothing,
+            false,
+            false,
+            true,
+        ),
+        (
+            Some(MergeReview::Main),
+            AskMeAbout::EveryDecision,
+            false,
+            false,
+            true,
+        ),
+        (
+            Some(MergeReview::All),
+            AskMeAbout::Nothing,
+            true,
+            true,
+            true,
+        ),
+        (
+            Some(MergeReview::All),
+            AskMeAbout::MediumAndUp,
+            true,
+            true,
+            true,
+        ),
+    ];
+    for (setting, level, worker, lead, chief) in table {
+        let (mut state, f) = fern(level);
+        push(
+            &mut state,
+            x100_core::party::Actor::Builder,
+            x100_core::event::ProjectEvent::SettingChanged(
+                x100_core::project::SettingChange::MergeReview(setting),
+            ),
+        );
+        let delegator = |t| state.task(t).unwrap().state.assignment().unwrap().delegator;
+        assert_eq!(
+            delegator(f.landing),
+            Party::Agent(f.tech),
+            "a worker's task"
+        );
+        assert_eq!(delegator(f.site), Party::Agent(f.ceo), "a lead's task");
+        assert_eq!(delegator(f.brief), Party::Builder, "the builder's task");
+        let held = |agent, task| ruling(&state, &merge(agent, task)).is_held();
+        assert_eq!(
+            held(f.tech, f.landing),
+            worker,
+            "{setting:?} at {level:?}: worker"
+        );
+        assert_eq!(held(f.ceo, f.site), lead, "{setting:?} at {level:?}: lead");
+        assert_eq!(
+            held(f.ceo, f.brief),
+            chief,
+            "{setting:?} at {level:?}: chief"
+        );
+    }
+}
+
 #[test]
 fn egress_is_ruled_by_host_and_method() {
     let (state, f) = fern(AskMeAbout::HighRiskOnly);

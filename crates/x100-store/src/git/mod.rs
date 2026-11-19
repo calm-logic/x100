@@ -12,6 +12,7 @@
 //! configured cannot change what x100 does, and x100 never asks for a password.
 
 mod branch;
+mod review;
 mod snapshot;
 
 use std::ffi::OsStr;
@@ -25,6 +26,7 @@ use x100_core::id::AgentId;
 use crate::error::{Error, Result, io};
 
 pub use branch::MergeOutcome;
+pub use review::{DiffPage, Landed, Prepared};
 pub use snapshot::{Change, ChangeKind, Diff};
 
 /// A project's code directory: its own repository, and `.x100/` beside it with the agents' worktrees

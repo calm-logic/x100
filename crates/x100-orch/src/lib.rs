@@ -26,6 +26,7 @@
 mod admit;
 mod branches;
 mod builder;
+mod check;
 mod comments;
 mod control;
 mod ctx;
@@ -42,6 +43,7 @@ mod integrate;
 mod jobs;
 mod lab;
 mod mcp;
+mod merging;
 mod oneoff;
 pub mod pack;
 mod processes;
@@ -197,6 +199,8 @@ pub(crate) struct Shared {
     /// Requests out the gate let go whose report must do more than end an action already
     /// recorded: one using an approval, and one recorded only once it has ended.
     pub in_flight: Mutex<HashMap<ActionId, admit::LetOut>>,
+    /// The checks that may run at once on this machine, across its projects.
+    pub checks: tokio::sync::Semaphore,
 }
 
 impl Shared {
@@ -271,6 +275,7 @@ impl Orchestrator {
                 room: config.room,
                 room_recheck: config.room_recheck,
                 in_flight: Mutex::new(HashMap::new()),
+                checks: tokio::sync::Semaphore::new(check::AT_ONCE),
             }),
             projects: Arc::new(Mutex::new(HashMap::new())),
         };
@@ -340,16 +345,50 @@ impl Orchestrator {
         blocking(move || builder::raise_task(&ctx, raise)).await
     }
 
-    /// The builder comments on a task or a file. Its owner is woken to act on it.
+    /// The builder comments on a task or a file, and its owner is woken to act on it; or on a
+    /// line of a task's merge, and the agent that wrote the line is woken.
     pub async fn comment(
         &self,
         project: ProjectId,
         on: x100_core::comment::Target,
         body: String,
         in_reply_to: Option<x100_core::id::CommentId>,
+        at: Option<x100_core::comment::LineRef>,
     ) -> Result<x100_core::id::CommentId, Refused> {
         let ctx = self.ctx(project)?;
-        blocking(move || builder::comment(&ctx, on, body, in_reply_to)).await
+        blocking(move || builder::comment(&ctx, on, body, in_reply_to, at)).await
+    }
+
+    /// The diff of a task's merge made ready, one page of it, from the project's repository.
+    pub async fn merge_diff(
+        &self,
+        project: ProjectId,
+        task: TaskId,
+        page: usize,
+    ) -> Result<x100_core::review::MergeDiff, Refused> {
+        let ctx = self.ctx(project)?;
+        blocking(move || builder::merge_diff(&ctx, task, page)).await
+    }
+
+    /// The builder sends a task's merge back with a note, and the comments on its lines go with
+    /// it to the agents that wrote them.
+    pub async fn send_back(
+        &self,
+        project: ProjectId,
+        task: TaskId,
+        note: String,
+    ) -> Result<(), Refused> {
+        let ctx = self.ctx(project)?;
+        blocking(move || builder::send_back(&ctx, task, note)).await
+    }
+
+    /// The builder runs a check that could not run once more.
+    pub async fn check_again(&self, project: ProjectId, task: TaskId) -> Result<(), Refused> {
+        let ctx = self.ctx(project)?;
+        let c = Arc::clone(&ctx);
+        blocking(move || builder::check_again(&c, task)).await?;
+        check::drive(Arc::clone(&self.shared), ctx, task).await;
+        Ok(())
     }
 
     /// An agent's notes as they stand on its main branch, newest first.

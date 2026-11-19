@@ -12,6 +12,7 @@ pub fn follows_end(ui: &ProjectUi) -> bool {
     match ui.tab {
         Tab::Chat => true,
         // A thread is read from its newest entry, as the chat is.
+        Tab::Tasks if ui.review.is_some() => false,
         Tab::Tasks | Tab::Files => ui.open_thread().is_some(),
         Tab::Team => matches!(&ui.agent, Some(a) if a.mode == AgentMode::Output),
         _ => false,
@@ -116,6 +117,9 @@ impl App {
                     },
                 },
                 Tab::Specs => views::specs::page(&c, ui.spec),
+                Tab::Tasks if ui.review.is_some() => {
+                    views::review::page(&c, ui.review.as_ref().expect("open"))
+                }
                 Tab::Tasks | Tab::Files if ui.open_thread().is_some() => {
                     views::tasks::thread(&c, ui.open_thread().expect("open"))
                 }

@@ -80,6 +80,11 @@ impl ProjectState {
         {
             open.proposals.push(a.id);
         }
+        if let action::Request::Merge { task } = &a.request
+            && let Some(rec) = self.tasks.get_mut(task)
+        {
+            rec.merge = Some(a.id);
+        }
         self.actions.insert(
             a.id,
             ActionRecord {
@@ -326,6 +331,10 @@ impl ProjectState {
                 returns: 0,
                 stated: state_effort(opening),
                 spent: Money::ZERO,
+                merge: None,
+                candidate: None,
+                merges: Vec::new(),
+                approved: None,
             },
         );
         ch.part(ProjectPart::Tasks).record(record);
@@ -414,8 +423,19 @@ impl ProjectState {
                 rec.conflict = Some(conflict.clone());
                 rec.returns += 1;
             }
-            TaskEvent::Merged { commit } => rec.merged = Some(commit.clone()),
+            TaskEvent::Merged { commit } => {
+                rec.merged = Some(commit.clone());
+                rec.merges.push(commit.clone());
+            }
+            TaskEvent::Reopened { note } => {
+                rec.sent_back = Some(note.clone());
+                rec.returns += 1;
+            }
             _ => {}
+        }
+        if !matches!(next, TaskState::Promoting(..)) {
+            rec.candidate = None;
+            rec.approved = None;
         }
         rec.state = next;
         ch.part(ProjectPart::Tasks)

@@ -192,6 +192,15 @@ pub fn describe(state: &ProjectState, item: &InboxItem) -> String {
             };
             format!("Your wait {what}.\nWait: {wait}")
         }
+        InboxItem::NotMerged { task, why } => {
+            let title = state.task(*task).map_or("", |t| t.task.title.as_str());
+            format!(
+                "The work of a task you accepted did not merge into your branch: {title}\nTask: \
+                 {task}\nIt went back to its assignee, who was told why: {why}\nYour branch does \
+                 not have this work. Review its report again when it comes, and do not report \
+                 your own task without it."
+            )
+        }
         InboxItem::NoDriver { agent, why } => format!(
             "{} is waiting for a driver: {why:?}\nAgent: {agent}",
             who(state, Party::Agent(*agent))
@@ -290,6 +299,9 @@ fn comment_text(state: &ProjectState, on: Target, id: CommentId) -> String {
             .file(f)
             .map_or(format!("file {f}"), |r| format!("the file {}", r.file.name)),
     };
+    if let Some(line) = &c.at {
+        return line_comment_text(state, on, c, line, &thread[..at]);
+    }
     let mut text = format!(
         "A comment from {} on {what}.\nComment: {id}\nOn: {on}\nFrom: {}",
         who(state, c.by),
@@ -321,6 +333,63 @@ fn comment_text(state: &ProjectState, on: Target, id: CommentId) -> String {
     text
 }
 
+/// A comment on a line of a merge waiting for the builder's review, for the agent that wrote the
+/// line: the line and those around it, the comment, and what happens next.
+fn line_comment_text(
+    state: &ProjectState,
+    on: Target,
+    c: &x100_core::comment::Comment,
+    line: &x100_core::comment::Line,
+    before: &[ThreadEntry],
+) -> String {
+    let merged = match on {
+        Target::Task(t) => state.task(t).map_or(format!("task {t}"), |r| {
+            format!("the task \"{}\"", r.task.title)
+        }),
+        Target::File(f) => format!("file {f}"),
+    };
+    let into = match on {
+        Target::Task(t) => match state.merge_of(t).map(|v| v.into) {
+            Some(x100_core::review::MergeInto::Branch) => "its delegator's branch",
+            _ => "the project's main branch",
+        },
+        Target::File(_) => "the project's main branch",
+    };
+    let (which, did) = match &line.removed {
+        Some(_) => ("the removed line", "removed"),
+        None => ("line", "wrote"),
+    };
+    let mut text = format!(
+        "A comment from {} on {which} {} of {}, in the work of {merged}, which waits for the \
+         builder's review before it merges into {into}.\nComment: {}\nOn: {on}\nFrom: {}",
+        who(state, c.by),
+        line.line,
+        line.file,
+        c.id,
+        party(state, c.by)
+    );
+    if let Some(w) = &line.writer
+        && let Some(t) = state.task(w.task)
+    {
+        text.push_str(&format!(
+            "\nThe branches' history says you {did} that line, in your task \"{}\" ({}).",
+            t.task.title, w.task
+        ));
+    }
+    text.push_str(&format!("\n{}:\n{}\n{}", line.file, line.around, c.body));
+    let earlier = thread_lines(state, before, THREAD_BEFORE);
+    if !earlier.is_empty() {
+        text.push_str(&format!("\nEarlier in its thread:\n{earlier}"));
+    }
+    text.push_str(
+        "\nAnswer in its thread with `comment` and `in_reply_to`. The merge stays held while the \
+         builder reviews it. If the builder sends it back, the task you wrote the line in comes \
+         back to you with this comment: make the change then, and your report carries it up the \
+         tree.",
+    );
+    text
+}
+
 /// How many entries before a comment its reader is shown.
 const THREAD_BEFORE: usize = 6;
 
@@ -339,6 +408,15 @@ pub(crate) fn thread_lines(state: &ProjectState, thread: &[ThreadEntry], n: usiz
                 "- Report by {}: {}",
                 who(state, Party::Agent(*by)),
                 report.summary
+            )),
+            Said::Check(run) => Some(format!(
+                "- The check `{}` on its merge: {}",
+                run.of.command,
+                run.outcome.words()
+            )),
+            Said::Remade(r) => Some(format!(
+                "- Its approved merge was {}",
+                r.words("what it merges into")
             )),
         })
         .collect::<Vec<_>>()

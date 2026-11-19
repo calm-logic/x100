@@ -80,6 +80,13 @@ fn hints(app: &App) -> String {
         Where::New => "Enter sends · Ctrl-D starts on a folder · Esc back".into(),
         Where::Needs => crate::needs::hints(app),
         Where::Project(ui) => {
+            let review = ui.review.as_ref().map(|r| {
+                let model = app
+                    .client
+                    .project(ui.id)
+                    .and_then(|p| x100_client::review::Review::read(&p, r.task));
+                crate::views::review::keys(model.as_ref(), r)
+            });
             let tab = match ui.tab {
                 Tab::Chat => "Enter sends · Ctrl-A attaches · PgUp/PgDn scroll",
                 Tab::Held => "a approve · d deny",
@@ -94,8 +101,9 @@ fn hints(app: &App) -> String {
                     None => "Enter opens · d drivers · S stop or start again · P pause",
                 },
                 Tab::Specs => "←/→ switch document · ↑/↓ scroll",
+                Tab::Tasks if let Some(keys) = &review => keys,
                 Tab::Tasks | Tab::Files if ui.open_thread().is_some() => {
-                    "c comment · ↑/↓ PgUp/PgDn scroll · Esc back"
+                    "c comment · r review a merge waiting for you · ↑/↓ PgUp/PgDn scroll · Esc back"
                 }
                 Tab::Tasks => {
                     "Enter thread · c comment · Space fold · f finished · n raise · S stop"

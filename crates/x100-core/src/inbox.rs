@@ -73,6 +73,9 @@ pub enum InboxItem {
     Stopped { task: TaskId },
     /// For the chief: the builder reverted the change to the team made at event `change`.
     TeamReverted { change: Seq },
+    /// The merge of a task it accepted did not land in its branch before any action stood for
+    /// it, such as when its check failed: the task went back to its assignee, for `why`.
+    NotMerged { task: TaskId, why: String },
 }
 
 /// Which items an agent has been given and not yet handled.

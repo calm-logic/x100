@@ -650,6 +650,13 @@ fn wait_on() -> Value {
                 "decision",
                 id(ActionId::PREFIX, "An action of yours that is held."),
             ),
+            variant(
+                "merge",
+                id(
+                    TaskId::PREFIX,
+                    "A task you accepted whose merge into your branch has not landed yet.",
+                ),
+            ),
         ],
         "What to wait for.",
     )

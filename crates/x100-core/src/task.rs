@@ -220,6 +220,11 @@ pub enum TaskEvent {
     /// A reflection's report ends it: it changed memory, skills or nothing, never the project's
     /// code, so there is nothing to review or merge.
     Closed,
+    /// The builder sent back a merge with comments on lines this task's work wrote, so the task
+    /// is open again with its assignee, and the change comes up the tree as the work did.
+    Reopened {
+        note: String,
+    },
 }
 
 impl TaskEvent {
@@ -235,6 +240,7 @@ impl TaskEvent {
             TaskEvent::Merged { .. } => "Merged",
             TaskEvent::MergeFailed { .. } => "MergeFailed",
             TaskEvent::Closed => "Closed",
+            TaskEvent::Reopened { .. } => "Reopened",
         }
     }
 }
@@ -242,7 +248,8 @@ impl TaskEvent {
 /// The task machine. New idea → In progress → In review → Promoting → Done. A report moves it to In
 /// review, a failed one included. Accepting moves it to Promoting while the branch is merged, then
 /// to Done. In review → In progress when sent back. Promoting → In progress when the merge fails.
-/// In review → Done when it is closed, for a reflection, which has nothing to merge.
+/// In review → Done when it is closed, for a reflection, which has nothing to merge. Done → In
+/// progress when the builder sends back a merge above it with comments on lines it wrote.
 pub fn next(state: &TaskState, event: &TaskEvent) -> Result<TaskState, Rejected> {
     use TaskEvent as E;
     use TaskState as S;
@@ -265,6 +272,7 @@ pub fn next(state: &TaskState, event: &TaskEvent) -> Result<TaskState, Rejected>
         (S::Promoting(a, r), E::Merged { .. }) => Some(S::Done(a.clone(), r.clone())),
         (S::Promoting(a, _), E::MergeFailed { .. }) => Some(S::InProgress(a.clone())),
         (S::InReview(a, r), E::Closed) => Some(S::Done(a.clone(), r.clone())),
+        (S::Done(a, _), E::Reopened { .. }) => Some(S::InProgress(a.clone())),
         _ => None,
     };
     next.ok_or(Rejected {

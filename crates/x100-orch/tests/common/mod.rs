@@ -309,6 +309,7 @@ impl World {
                 ask_me_about: x100_core::action::AskMeAbout::HighRiskOnly,
                 budget: setup.budget,
                 lab_share: Percent::new(10).unwrap(),
+                review: Default::default(),
                 trial_before_commit: false,
                 reflection: setup.reflection,
                 allowed,
@@ -590,6 +591,9 @@ impl World {
                 a.waits.len(),
                 a.open_tasks.len()
             ));
+        }
+        for t in s.tasks() {
+            out.push_str(&format!("task {:?}: {}\n", t.task.title, t.state.name()));
         }
         let failed: Vec<_> = s.actions().filter_map(|a| a.error.clone()).collect();
         out.push_str(&format!("failed calls: {failed:#?}\n"));

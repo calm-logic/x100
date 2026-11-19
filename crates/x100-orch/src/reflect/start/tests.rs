@@ -52,6 +52,7 @@ fn scene(reflection: ReflectionSettings) -> Scene {
                 ask_me_about: AskMeAbout::HighRiskOnly,
                 budget: Money::from_dollars(50),
                 lab_share: Percent::new(10).unwrap(),
+                review: Default::default(),
                 trial_before_commit: false,
                 reflection,
                 allowed: Default::default(),

@@ -6,7 +6,7 @@ use x100_core::capacity::Priority;
 use x100_core::effort::Effort;
 use x100_core::event::ProjectEvent;
 use x100_core::evidence::Shown;
-use x100_core::fold::ProjectState;
+use x100_core::fold::{MergeStage, ProjectState};
 use x100_core::id::{ActionId, AgentId, FileId, TaskId};
 use x100_core::inbox::InboxItem;
 use x100_core::party::{Actor, Party};
@@ -19,7 +19,7 @@ use x100_core::time::Clock;
 use x100_core::tool::{AgentOutcome, Delegated, Delegatee};
 
 use super::{At, MergePlan, Plan, Refusal, who};
-use crate::branches::{Merged, Target, own_changes_words};
+use crate::branches::{Target, own_changes_words};
 use crate::ctx::Events;
 use crate::gate;
 use crate::ids::new_id;
@@ -308,6 +308,10 @@ pub(super) fn report(
         }),
     };
     let completed = outcome == Outcome::Completed;
+    // Its report carries its branch up, which must hold the work it accepted.
+    if completed && let Some(t) = at.state.merging_into(me) {
+        return Err(merging_words(at.state, t));
+    }
     let shown = super::evidence::shown(at, task, &outcome, at.ctx.pages, no_evidence)?;
     let report = Report {
         outcome,
@@ -350,6 +354,30 @@ pub(super) fn report(
         merge,
         ..Plan::default()
     })
+}
+
+/// Why a report waits for the merge of task `t` into the reporter's branch, and what to do: wait
+/// on the merge, which ends when it lands or goes back, so the turn that waits is not one without
+/// progress and the report carries the work up.
+fn merging_words(state: &ProjectState, t: TaskId) -> String {
+    let title = state
+        .task(t)
+        .map_or(String::new(), |r| r.task.title.clone());
+    let stage = state.merge_of(t).map(|v| v.stage());
+    let why = match stage {
+        Some(MergeStage::Held) => "its merge waits for the builder's review",
+        Some(MergeStage::Checking) => "the project's check command runs on its merge first",
+        Some(MergeStage::CheckStuck) => {
+            "its check could not run, and the builder decides whether to run it again"
+        }
+        _ => "its merge is still being made",
+    };
+    format!(
+        "the work of task {t} ({title}), which you accepted, is not in your branch yet: {why}. \
+         Your report would go up without it. Wait on it with `wait` on `merge` = {t}, then \
+         report once it has landed; if it goes back to its assignee instead, you are told why, \
+         and you review its next report as before."
+    )
 }
 
 /// Where a task the caller delegates goes: under `parent`, which must be in a branch it holds,
@@ -547,17 +575,18 @@ pub(super) fn update(
     })
 }
 
-/// What the merge of an accepted task did: the task is Done, or back with its assignee with the
-/// conflict stated. `merge` is the merge's action, whose end is recorded with it.
+/// What the merge of an accepted task did: the task is Done, with the commit its target now
+/// points at, or back with its assignee with why it failed. `merge` is the merge's action, whose
+/// end is recorded with it.
 pub(crate) fn merged(
     state: &ProjectState,
     clock: &dyn Clock,
     plan: &MergePlan,
     merge: ActionId,
-    outcome: Result<Merged, String>,
+    outcome: Result<x100_core::git::CommitId, String>,
 ) -> Events {
     let conflict = match outcome {
-        Ok(Merged::Into(commit)) => {
+        Ok(commit) => {
             let mut events = vec![
                 task_event(Actor::Daemon, plan.task, TaskEvent::Merged { commit }),
                 gate::finished(merge, None),
@@ -577,7 +606,6 @@ pub(crate) fn merged(
             }
             return events;
         }
-        Ok(Merged::Conflict(conflict)) => conflict,
         Err(error) => error,
     };
     let assignee = state

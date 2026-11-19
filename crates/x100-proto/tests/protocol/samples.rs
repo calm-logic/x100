@@ -117,6 +117,7 @@ pub fn settings() -> Settings {
         ask_me_about: AskMeAbout::HighRiskOnly,
         budget: Money::from_dollars(50),
         lab_share: Percent::new(10).unwrap(),
+        review: Default::default(),
         trial_before_commit: false,
         reflection: Default::default(),
         allowed: BTreeSet::from([HarnessModel {
@@ -552,10 +553,39 @@ pub fn samples() -> Vec<Sample> {
                 on: Target::Task(tsk),
                 body: "Keep the links in one row.".into(),
                 in_reply_to: Some(CommentId::from_u128(1)),
+                at: Some(x100_core::comment::LineRef {
+                    file: "web/footer.html".into(),
+                    line: 12,
+                    commit: CommitId("9f2c4e1a7b3d5f6091a2b3c4d5e6f708192a3b4c".into()),
+                    removed: true,
+                }),
             },
             CommentPosted {
                 comment: CommentId::from_u128(2),
             },
+        ),
+        s(
+            ReadMergeDiff {
+                project: prj,
+                task: tsk,
+                page: 0,
+            },
+            merge_diff(tsk),
+        ),
+        s(
+            SendBackMerge {
+                project: prj,
+                task: tsk,
+                note: "Keep the footer to one row.".into(),
+            },
+            Done {},
+        ),
+        s(
+            CheckAgain {
+                project: prj,
+                task: tsk,
+            },
+            Done {},
         ),
         s(
             UploadFile {
@@ -718,4 +748,50 @@ pub fn samples() -> Vec<Sample> {
         ),
         s(ListTrials { project: prj }, Trials { trials: vec![] }),
     ]
+}
+
+/// A merge's diff: one file changed, one line of it.
+fn merge_diff(task: TaskId) -> x100_core::review::MergeDiff {
+    use x100_core::review::{
+        Changed, DiffLine, FileBody, FileDiff, FileStatus, Hunk, LineKind, MergeDiff,
+    };
+    MergeDiff {
+        task,
+        base: CommitId("1a2b3c4d5e6f708192a3b4c5d6e7f8091a2b3c4d".into()),
+        commit: CommitId("9f2c4e1a7b3d5f6091a2b3c4d5e6f708192a3b4c".into()),
+        changed: vec![Changed {
+            path: "web/footer.html".into(),
+            old_path: None,
+            status: FileStatus::Modified,
+            added: Some(1),
+            removed: Some(1),
+            page: 0,
+        }],
+        files: vec![FileDiff {
+            path: "web/footer.html".into(),
+            old_path: None,
+            status: FileStatus::Modified,
+            body: FileBody::Hunks(vec![Hunk {
+                old_start: 12,
+                new_start: 12,
+                header: String::new(),
+                lines: vec![
+                    DiffLine {
+                        kind: LineKind::Removed,
+                        old: Some(12),
+                        new: None,
+                        text: "<a>Home</a>".into(),
+                    },
+                    DiffLine {
+                        kind: LineKind::Added,
+                        old: None,
+                        new: Some(12),
+                        text: "<a>Home</a> <a>About</a>".into(),
+                    },
+                ],
+            }]),
+        }],
+        page: 0,
+        pages: 1,
+    }
 }

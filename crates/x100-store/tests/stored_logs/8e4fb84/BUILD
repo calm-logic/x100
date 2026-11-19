@@ -1,0 +1,1 @@
+8e4fb84f088c8e92efbdd1c5b5f15002f484eb43 2026-11-18 Docs say what review before merge does and how; a Send back ends an approval a stuck check left open; the stored-log test checks R7's fixtures and that older logs follow their level

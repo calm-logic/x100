@@ -268,7 +268,9 @@ impl Tool {
             }
             Tool::Wait => {
                 "Stop working until something happens: the report on a task you delegated, a \
-                 reply to a message you sent, a job firing, or the decision on a held action. \
+                 reply to a message you sent, a job firing, the decision on a held action, or the \
+                 merge of a task you accepted, which is over at once, saying how it went, if the \
+                 merge has ended already. \
                  Give your progress note on the task you hold, so whoever picks it up next knows \
                  where it stands. Anything new in your inbox wakes you too, and so does the \
                  deadline, which defaults to the daemon's. This ends your part in the turn. \

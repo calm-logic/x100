@@ -18,6 +18,7 @@ use crate::ledger::{BudgetReached, Budgets, Payer};
 use crate::message::Route;
 use crate::money::Money;
 use crate::party::Party;
+use crate::review::CheckOutcome;
 use crate::task::{Outcome, TaskFailure, TaskState};
 use crate::time::Timestamp;
 
@@ -34,13 +35,21 @@ pub struct Waiting {
 pub enum WaitingKind {
     /// An action the gate holds for the builder. Leaves when it is approved or denied.
     Held { action: ActionId, agent: AgentId },
-    /// A merge the gate holds: an accepted task's work on its way into a branch, the project's
-    /// main branch above all. Leaves when it is approved or denied. Review before merge (R7) is
-    /// meant to add its own source of these.
+    /// A merge waiting for the builder's review, as the project's setting of which merges wait
+    /// says (R7): an accepted task's work on its way into a branch, the project's main branch
+    /// above all. Leaves when it is approved or sent back.
     Merge {
         action: ActionId,
         task: TaskId,
         agent: AgentId,
+    },
+    /// A merge into main whose check command could not run or ran past its limit, so nothing is
+    /// known of the work and the builder decides. Leaves when the check runs again, the task is
+    /// sent back, or the merge is made again on a main that moved on.
+    Check {
+        task: TaskId,
+        agent: AgentId,
+        outcome: CheckOutcome,
     },
     /// A question the chief asked the builder and waits on. Leaves when the builder answers it, or
     /// writes to the chief after it.
@@ -101,6 +110,7 @@ pub enum Stuck {
 #[serde(rename_all = "snake_case")]
 pub enum Key {
     Action(ActionId),
+    Check(TaskId),
     Question(MessageId),
     Budget(BudgetReached),
     NoDriver(AgentId),
@@ -117,8 +127,14 @@ pub enum Key {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Act {
+    /// Open the merge's diff, with its checks and evidence.
+    Review,
     Approve,
     Deny,
+    /// Send a merge back to its assignee, with what the builder said.
+    SendBack,
+    /// Run a check that could not run once more.
+    CheckAgain,
     /// Write to the chief, in reply to the question where there is one.
     Answer,
     /// Open the Budget tab, where budgets are set.
@@ -137,6 +153,7 @@ impl Waiting {
             WaitingKind::Held { action, .. } | WaitingKind::Merge { action, .. } => {
                 Key::Action(*action)
             }
+            WaitingKind::Check { task, .. } => Key::Check(*task),
             WaitingKind::Question { message } => Key::Question(*message),
             WaitingKind::Budget { budget, .. } => Key::Budget(*budget),
             WaitingKind::Stuck { agent, why } => match why {
@@ -154,7 +171,9 @@ impl Waiting {
 
     pub fn acts(&self) -> &'static [Act] {
         match &self.kind {
-            WaitingKind::Held { .. } | WaitingKind::Merge { .. } => &[Act::Approve, Act::Deny],
+            WaitingKind::Held { .. } => &[Act::Approve, Act::Deny],
+            WaitingKind::Merge { .. } => &[Act::Review, Act::Approve, Act::SendBack],
+            WaitingKind::Check { .. } => &[Act::Review, Act::CheckAgain, Act::SendBack],
             WaitingKind::Question { .. } => &[Act::Answer],
             WaitingKind::Budget { .. } => &[Act::RaiseBudget],
             WaitingKind::Stuck {
@@ -173,6 +192,7 @@ impl Waiting {
         match &self.kind {
             WaitingKind::Held { agent, .. }
             | WaitingKind::Merge { agent, .. }
+            | WaitingKind::Check { agent, .. }
             | WaitingKind::Stuck { agent, .. } => Some(*agent),
             WaitingKind::Stopped {
                 target: StopTarget::Agent(agent),
@@ -193,6 +213,7 @@ impl ProjectState {
             });
         }
         self.held(&mut out);
+        self.checks_stuck(&mut out);
         self.questions(&mut out);
         self.budgets(&mut out);
         self.stuck(&mut out);
@@ -221,6 +242,31 @@ impl ProjectState {
             out.push(Waiting {
                 kind,
                 since: a.proposed,
+            });
+        }
+    }
+
+    fn checks_stuck(&self, out: &mut Vec<Waiting>) {
+        for task in self.promoting() {
+            let (Some(view), Some(rec)) = (self.merge_of(task), self.tasks.get(&task)) else {
+                continue;
+            };
+            let (super::MergeStage::CheckStuck, Some(run), Some(a)) =
+                (view.stage(), view.checked, rec.state.assignment())
+            else {
+                continue;
+            };
+            let since = rec.thread.iter().rev().find_map(|e| match &e.said {
+                crate::comment::Said::Check(r) if r == run => Some(e.at),
+                _ => None,
+            });
+            out.push(Waiting {
+                kind: WaitingKind::Check {
+                    task,
+                    agent: a.assignee,
+                    outcome: run.outcome.clone(),
+                },
+                since: since.unwrap_or(rec.opened),
             });
         }
     }

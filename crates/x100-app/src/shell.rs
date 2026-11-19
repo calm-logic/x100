@@ -23,6 +23,15 @@ pub struct ProjectViews {
     pub main: Entity<MainPanel>,
 }
 
+/// A project's tab, an agent and a merge to review, to show once its views are drawn.
+#[derive(Debug, Clone, Copy)]
+struct Pending {
+    project: ProjectId,
+    tab: Option<crate::tabs::Tab>,
+    agent: Option<x100_core::id::AgentId>,
+    review: Option<x100_core::id::TaskId>,
+}
+
 pub struct Shell {
     session: Entity<Session>,
     sidebar: Entity<Sidebar>,
@@ -31,12 +40,8 @@ pub struct Shell {
     start: Option<Entity<StartView>>,
     /// What needs the builder, made the first time it is opened.
     needs: Option<Entity<NeedsView>>,
-    /// A tab and an agent to show once the project's views are drawn.
-    pending: Option<(
-        ProjectId,
-        Option<crate::tabs::Tab>,
-        Option<x100_core::id::AgentId>,
-    )>,
+    /// What to show once the project's views are drawn.
+    pending: Option<Pending>,
     /// Whether the selected project had its first message when last drawn.
     started: bool,
     /// The project whose main panel was last drawn.
@@ -108,7 +113,28 @@ impl Shell {
         agent: Option<x100_core::id::AgentId>,
         cx: &mut Context<Self>,
     ) {
-        self.pending = Some((project, tab, agent));
+        self.pending = Some(Pending {
+            project,
+            tab,
+            agent,
+            review: None,
+        });
+        cx.notify();
+    }
+
+    /// Opens the project's Tasks tab on the review of `task`'s merge.
+    pub fn review(
+        &mut self,
+        project: ProjectId,
+        task: x100_core::id::TaskId,
+        cx: &mut Context<Self>,
+    ) {
+        self.pending = Some(Pending {
+            project,
+            tab: Some(crate::tabs::Tab::Tasks),
+            agent: None,
+            review: Some(task),
+        });
         cx.notify();
     }
 
@@ -169,7 +195,15 @@ impl Render for Shell {
                 });
             (views.chat.clone(), views.main.clone())
         });
-        if let (Some((_, main)), Some((p, tab, agent))) = (&views, self.pending)
+        if let (
+            Some((_, main)),
+            Some(Pending {
+                project: p,
+                tab,
+                agent,
+                review,
+            }),
+        ) = (&views, self.pending)
             && Some(p) == selected
         {
             self.pending = None;
@@ -179,6 +213,9 @@ impl Render for Shell {
                 }
                 if agent.is_some() {
                     m.team().update(cx, |t, cx| t.open(agent, cx));
+                }
+                if let Some(task) = review {
+                    m.review(task, cx);
                 }
             });
         }

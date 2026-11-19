@@ -37,6 +37,24 @@ fn record(task: TaskId, target: Target) -> ToolCall {
 }
 
 /// Appends events to the scene's state at the scenario's last moment.
+/// Fernleaf leaves Tech's accepted landing page merging; Tech reports once it has landed, since a
+/// report waits for the work it accepted (R7).
+fn landed(s: &mut Scene) {
+    let task = s.f.landing;
+    push(
+        s,
+        vec![(
+            Actor::Daemon,
+            ProjectEvent::Task {
+                task,
+                event: x100_core::task::TaskEvent::Merged {
+                    commit: x100_core::git::CommitId("1".repeat(40)),
+                },
+            },
+        )],
+    );
+}
+
 fn push(s: &mut Scene, events: Vec<(Actor, ProjectEvent)>) {
     let at = s.f.log.last().unwrap().at;
     for (by, event) in events {
@@ -147,6 +165,7 @@ fn a_recording_in_the_reported_branch_is_the_reports_evidence() {
     assert_eq!(reported(&after, s.f.api), Shown::Recorded(vec![file]));
 
     // Backend's task is under Tech's story, so its recording is evidence for Tech's report too.
+    landed(&mut s);
     let after = s.folds(s.f.tech, &report(s.f.site, None));
     assert_eq!(reported(&after, s.f.site), Shown::Recorded(vec![file]));
 
@@ -180,6 +199,7 @@ fn a_removed_recording_is_no_reports_evidence() {
     );
     let after = s.folds(s.f.backend, &report(s.f.api, None));
     assert_eq!(reported(&after, s.f.api), Shown::Recorded(vec![kept]));
+    landed(&mut s);
     let after = s.folds(s.f.tech, &report(s.f.site, None));
     assert_eq!(
         reported(&after, s.f.site),
@@ -203,6 +223,7 @@ fn a_reason_given_below_holds_for_the_report_above_it() {
     let mut s = scene();
     s.pages = vec!["web/index.html".into()];
     s.state = s.folds(s.f.backend, &report(s.f.api, Some("No browser here.")));
+    landed(&mut s);
     let after = s.folds(s.f.tech, &report(s.f.site, None));
     assert_eq!(
         reported(&after, s.f.site),

@@ -21,6 +21,7 @@ use x100_core::fold::{ProjectPart, Record};
 use x100_core::id::{ProjectId, TaskId};
 use x100_core::task::Phase;
 
+use crate::review::{ReviewEvent, ReviewView};
 use crate::session::{Session, SessionEvent};
 use crate::thread::{ThreadEvent, ThreadView};
 use crate::{theme, widgets};
@@ -280,6 +281,8 @@ pub struct TasksView {
     rows: HashMap<TaskId, (Entity<TaskRow>, Subscription)>,
     listed: Vec<TaskId>,
     thread: Option<(Entity<ThreadView>, Subscription)>,
+    /// A merge under review, in place of the tree and the thread.
+    review: Option<(Entity<ReviewView>, Subscription)>,
     scroll: UniformListScrollHandle,
     /// Rows laid out in the last frame.
     laid: usize,
@@ -317,6 +320,7 @@ impl TasksView {
             rows: HashMap::new(),
             listed: Vec::new(),
             thread: None,
+            review: None,
             scroll: UniformListScrollHandle::new(),
             laid: 0,
             stale: false,
@@ -338,6 +342,22 @@ impl TasksView {
 
     pub fn thread(&self) -> Option<&Entity<ThreadView>> {
         self.thread.as_ref().map(|(t, _)| t)
+    }
+
+    pub fn review(&self) -> Option<&Entity<ReviewView>> {
+        self.review.as_ref().map(|(r, _)| r)
+    }
+
+    /// Opens the review of `task`'s merge in place of the tree.
+    pub fn open_review(&mut self, task: TaskId, cx: &mut Context<Self>) {
+        let (session, project) = (self.session.clone(), self.project);
+        let view = cx.new(|cx| ReviewView::new(session, project, task, cx));
+        let sub = cx.subscribe(&view, |this, _, ReviewEvent::Close, cx| {
+            this.review = None;
+            cx.notify();
+        });
+        self.review = Some((view, sub));
+        cx.notify();
     }
 
     /// Rows laid out in the last frame.
@@ -372,6 +392,7 @@ impl TasksView {
                     this.refresh(cx);
                 }
                 ThreadEvent::Open(on) => this.open_target(*on, cx),
+                ThreadEvent::Review(task) => this.open_review(*task, cx),
             });
             self.thread = Some((view, sub));
         }
@@ -429,6 +450,9 @@ impl Render for TasksView {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         if std::mem::take(&mut self.stale) {
             self.refresh(cx);
+        }
+        if let Some(review) = self.review() {
+            return div().size_full().child(review.clone()).into_any_element();
         }
         let head = |t: &'static str| {
             div()
@@ -554,5 +578,6 @@ impl Render for TasksView {
                             .child(t.clone())
                     })),
             )
+            .into_any_element()
     }
 }

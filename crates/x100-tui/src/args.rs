@@ -11,8 +11,10 @@ usage: x100 [--socket PATH] [--daemon PATH] [--connect-timeout SECS] [COMMAND]
 
 With no command, x100 opens the full screen. Its Tasks tab is the roadmap: Enter opens the
 selected task's thread, c comments on it, Space or Left and Right fold a branch, f shows or
-folds away finished work, n raises a task under it, S stops or starts it again. In Files, Enter
-opens a file's comments and c comments. Esc leaves a thread.
+folds away finished work, n raises a task under it, S stops or starts it again. In a thread, r
+reviews a merge that waits for you: c comments on the selected line, a approves, b sends it back,
+g runs a check that could not run again, [ and ] turn the diff's pages. In Files, Enter opens a
+file's comments and c comments. Esc leaves a thread or a review.
 
 commands:
   projects                         list projects: id, name, agents, live or idle

@@ -10,7 +10,7 @@
 
 use x100_core::agent::{AgentEvent, AgentState};
 use x100_core::appearance::Appearance;
-use x100_core::comment::Target;
+use x100_core::comment::{LineRef, Target};
 use x100_core::effort::{Effort, EffortRange};
 use x100_core::event::{ProjectEvent, Seq};
 use x100_core::fold::ProjectState;
@@ -27,7 +27,7 @@ use x100_core::task::{Assignment, Opening, Task, TaskState};
 use x100_core::team::TeamOp;
 use x100_core::time::Clock;
 
-use crate::ctx::{Events, ProjectCtx};
+use crate::ctx::{Events, ProjectCtx, git_of};
 use crate::ids::new_id;
 use crate::settle::deliver;
 
@@ -260,20 +260,118 @@ pub(crate) fn raise_task(ctx: &ProjectCtx, r: Raise) -> Result<TaskId, Refused> 
     })?
 }
 
-/// The builder comments on a task or a file, which wakes its owner. Blocks.
+/// The builder comments on a task or a file, which wakes its owner; or on a line of a task's
+/// merge, which wakes the agent that wrote the line. Blocks.
 pub(crate) fn comment(
     ctx: &ProjectCtx,
     on: Target,
     body: String,
     in_reply_to: Option<CommentId>,
+    at: Option<LineRef>,
 ) -> Result<CommentId, Refused> {
     ctx.commit(|s, clock| -> Decided<CommentId> {
-        match crate::comments::post(s, clock, Party::Builder, on, &body, in_reply_to) {
+        if s.thread(on).is_none() {
+            return refused(Refused::NotFound(format!("there is no {on} to comment on")));
+        }
+        let line = match (&at, on) {
+            (None, _) => None,
+            (Some(at), Target::Task(task)) => {
+                let Some(git) = git_of(s) else {
+                    return refused(Refused::WrongState(
+                        "the project has no code to comment on".into(),
+                    ));
+                };
+                match crate::comments::anchor(s, &git, task, at) {
+                    Ok(line) => Some(line),
+                    Err(e) => return refused(Refused::Rejected(e)),
+                }
+            }
+            (Some(_), Target::File(_)) => {
+                return refused(Refused::Rejected(
+                    "a line is commented on in a task's merge, not a file".into(),
+                ));
+            }
+        };
+        match crate::comments::post(s, clock, Party::Builder, on, &body, in_reply_to, line) {
             Ok((id, events)) => (events, Ok(id)),
-            Err(e) if s.thread(on).is_none() => refused(Refused::NotFound(e)),
             Err(e) => refused(Refused::Rejected(e)),
         }
     })?
+}
+
+/// The builder sends a task's merge back with a note: held for review, or stopped by a check
+/// that could not run. Blocks.
+pub(crate) fn send_back(ctx: &ProjectCtx, task: TaskId, note: String) -> Result<(), Refused> {
+    ctx.commit(|s, clock| -> Decided<()> {
+        if s.task(task).is_none() {
+            return refused(Refused::NotFound(format!("no task {task}")));
+        }
+        match crate::merging::send_back(s, clock, task, &note) {
+            Ok(events) => (events, Ok(())),
+            Err(e) => refused(Refused::WrongState(e)),
+        }
+    })?
+}
+
+/// The builder runs a check that could not run once more: the merge is made ready again on what
+/// it goes into as it is now, and checked. Blocks.
+pub(crate) fn check_again(ctx: &ProjectCtx, task: TaskId) -> Result<(), Refused> {
+    let w = ctx.writer();
+    let stage = w.read(|s| match s.task(task) {
+        None => Err(Refused::NotFound(format!("no task {task}"))),
+        Some(_) => s
+            .merge_of(task)
+            .map(|v| v.stage())
+            .ok_or_else(|| Refused::WrongState(format!("task {task} is not waiting to be merged"))),
+    })?;
+    if stage != x100_core::fold::MergeStage::CheckStuck {
+        return Err(Refused::WrongState(format!(
+            "task {task}'s check is not waiting for you: only one that could not run is run again"
+        )));
+    }
+    crate::merging::again(ctx, &w, task).map_err(Refused::Rejected)
+}
+
+/// The diff of task `task`'s merge made ready, page `page` of it. Blocks.
+pub(crate) fn merge_diff(
+    ctx: &ProjectCtx,
+    task: TaskId,
+    page: usize,
+) -> Result<x100_core::review::MergeDiff, Refused> {
+    let (commit, git) = ctx.store.log.with_state(|s| {
+        let view = s
+            .merge_of(task)
+            .ok_or_else(|| Refused::NotFound(format!("task {task} is not waiting to be merged")))?;
+        let commit = view.candidate.cloned().ok_or_else(|| {
+            Refused::WrongState(format!("task {task}'s merge is not made ready yet"))
+        })?;
+        let git = git_of(s)
+            .ok_or_else(|| Refused::WrongState("the project has no code directory".into()))?;
+        Ok::<_, Refused>((commit, git))
+    })?;
+    let base = git
+        .first_parent(&commit)
+        .ok()
+        .flatten()
+        .ok_or_else(|| Refused::WrongState("the merge made ready cannot be read".into()))?;
+    let found = git
+        .diff_page(&base, &commit, page)
+        .map_err(|e| Refused::Rejected(format!("the diff could not be read: {e}")))?;
+    if page > 0 && page >= found.pages {
+        return Err(Refused::NotFound(format!(
+            "the diff has {} pages, from 0",
+            found.pages
+        )));
+    }
+    Ok(x100_core::review::MergeDiff {
+        task,
+        base,
+        commit,
+        changed: found.changed,
+        files: found.files,
+        page,
+        pages: found.pages,
+    })
 }
 
 /// The builder cancels a job an agent scheduled. Waits on it end, as it can no longer fire.

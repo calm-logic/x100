@@ -28,14 +28,14 @@ pub use daemon::{
     BlockedRecord, CoolOffRecord, CredentialRecord, DaemonPart, DaemonState, ProjectEntry,
 };
 pub use project::{
-    Act, CannotRevert, ChangedBy, CurvePoint, FirstMessage, Key, ObjectiveRecord, Project,
-    ProjectPart, ProjectState, Rollup, RoundRecord, StopRecord, Stuck, TeamChangeRecord, Waiting,
-    WaitingKind,
+    Act, CannotRevert, ChangedBy, CurvePoint, FirstMessage, Key, MergeStage, MergeView,
+    ObjectiveRecord, Project, ProjectPart, ProjectState, Rollup, RoundRecord, StopRecord, Stuck,
+    TeamChangeRecord, Waiting, WaitingKind,
 };
 pub use records::{
-    ActionRecord, AgentRecord, Answer, ChatEntry, ChatItem, DriverRecord, FileRecord, JobRecord,
-    LoadedSkill, MessageRecord, ReflectionRecord, RunningProcess, SkillRecord, SpecRecord, Spent,
-    TaskRecord, TrialRecord,
+    ActionRecord, AgentRecord, Answer, Approved, Candidate, ChatEntry, ChatItem, DriverRecord,
+    FileRecord, JobRecord, LoadedSkill, MessageRecord, ReflectionRecord, RunningProcess,
+    SkillRecord, SpecRecord, Spent, TaskRecord, TrialRecord,
 };
 pub use views::{BudgetLine, BudgetView, TeamRow};
 

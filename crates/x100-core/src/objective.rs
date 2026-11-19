@@ -193,7 +193,7 @@ pub fn read_output(stdout: &str) -> (Option<Score>, Vec<String>) {
 
 /// Unicode's format characters (general category Cf): invisible, and some reorder the text
 /// around them, as U+202E does.
-fn is_format(c: char) -> bool {
+pub(crate) fn is_format(c: char) -> bool {
     matches!(
         c as u32,
         0x00AD

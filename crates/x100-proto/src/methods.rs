@@ -240,8 +240,10 @@ methods! {
     /// Renames a project that is set up. Its intent and its code directory stay.
     RenameProject, "projects.rename", RenameProject => Done, [NotFound, WrongState, Rejected];
 
-    /// Changes a project setting: Ask me about, the total budget, the lab's share, or whether a
-    /// harness and model are allowed. Turning one off hands the work of drivers using it on. The
+    /// Changes a project setting: Ask me about, the total budget, the lab's share, whether a
+    /// harness and model are allowed, which merges wait for the builder's review, or the check
+    /// command that must pass before a merge, with which merges it gates (`rejected` if it fails
+    /// its checks). Turning one off hands the work of drivers using it on. The
     /// Homebox link is changed with `projects.link_homebox` and `.unlink_homebox`, and the
     /// repository is x100's to record: each is `rejected` here.
     ChangeProjectSetting, "projects.set", ChangeProjectSetting => Done, [NotFound, Rejected];
@@ -306,9 +308,32 @@ methods! {
     RaiseTask, "tasks.raise", RaiseTask => TaskRaised, [NotFound, Rejected];
 
     /// Comments on a task at any level, or on a file. The agent that owns it is woken to act on
-    /// the comment and answer in the same thread. A target that is not in the project is
-    /// `not_found`; an empty comment, or a reply to a comment not in that thread, `rejected`.
-    PostComment, "comments.post", PostComment => CommentPosted, [NotFound, Rejected];
+    /// the comment and answer in the same thread. With `at`, the comment is on a line of the
+    /// task's merge as `merges.diff` showed it, a line it leaves or, with `removed`, one it
+    /// removes, and goes to the agent the branches' history says wrote the line or removed it. A
+    /// target that is not in the project is `not_found`; an empty comment, a reply to a comment
+    /// not in that thread, or a line not in the merge made ready now, `rejected`.
+    PostComment, "comments.post", PostComment => CommentPosted, [NotFound, Rejected, WrongState];
+
+    /// One page of a task's merge, made ready and not landed: every file it changes with its
+    /// counts, and this page's files with their lines, against what it goes into as it was when
+    /// the merge was made. Read from the project's repository, so nothing of it is in the log. A
+    /// binary file, a generated one and one with over 2,000 changed lines are named, not shown.
+    /// A task that is not being merged, or a page past the last, is `not_found`; one whose merge
+    /// is not made ready yet, `wrong_state`.
+    ReadMergeDiff, "merges.diff", ReadMergeDiff => x100_core::review::MergeDiff, [NotFound, WrongState, Rejected];
+
+    /// The builder sends back a merge held for review, or one whose check could not run, with a
+    /// note. The task goes back to its assignee; each comment the builder left on a line since the
+    /// work was reported reopens the task its writer did the line in, and the finished tasks
+    /// between, so the change comes up the tree as the work did. A merge not waiting for the
+    /// builder is `wrong_state`.
+    SendBackMerge, "merges.send_back", SendBackMerge => Done, [NotFound, WrongState];
+
+    /// The builder runs a check that could not run, or ran past its limit, once more, on the
+    /// merge made ready again on what it goes into now. Answered once it has started. A check
+    /// not waiting for the builder is `wrong_state`.
+    CheckAgain, "merges.check_again", CheckAgain => Done, [NotFound, WrongState, Rejected];
 
     /// Uploads a file's bytes (base64 in `data`) and records it. Returns the file with its hash, to
     /// attach to a message or a task.
@@ -325,11 +350,14 @@ methods! {
 
     /// Approves or denies a held action, and returns once what it calls for is done: on Approve a
     /// held tool call is carried out (a deploy is started, and its result reaches the agent when it
-    /// is done), a held merge is done, and a held command or request out is allowed once, for the
-    /// agent's next try; on Deny nothing runs, and a held merge's task goes
-    /// back to its assignee. Either way the agent is told through its inbox. An action that is not
-    /// held is `wrong_state`.
-    DecideAction, "actions.decide", DecideAction => Done, [NotFound, WrongState];
+    /// is done), a held merge's approval is recorded as of the change it was held with and it lands
+    /// (or, when what it goes into moved meanwhile, it is made again, and lands once its check
+    /// passes only if it carries the same change, and is held for review again if not), and a held
+    /// command or request out is allowed once, for the agent's next try; on Deny nothing runs, and
+    /// a held merge is sent back as by `merges.send_back` with no note. Either way the agent is
+    /// told through its inbox. An action that is not held is `wrong_state`; a merge whose change
+    /// cannot be read from the repository is `rejected`, and stays held.
+    DecideAction, "actions.decide", DecideAction => Done, [NotFound, WrongState, Rejected];
 
     /// Sets a lead's budget. All leads' budgets together may not pass the project's total.
     SetLeadBudget, "agents.set_budget", SetLeadBudget => Done, [NotFound, Rejected];

@@ -1,5 +1,6 @@
 //! The chat with the CEO: what the builder said, what the CEO answered and asked, and its reports.
 
+use x100_client::review::Card;
 use x100_core::agent::AgentState;
 use x100_core::fold::ChatItem;
 use x100_core::message::Route;
@@ -54,10 +55,19 @@ pub fn page(c: &Ctx) -> Page {
                 let title =
                     c.p.task(*task)
                         .map_or_else(|| "a task".into(), |t| t.task.title.clone());
-                let (word, style) = match report.outcome {
-                    Outcome::Completed => ("done", GOOD),
-                    _ => ("failed", BAD),
+                let card = x100_client::review::card(
+                    c.p,
+                    *task,
+                    entry.seq,
+                    !matches!(report.outcome, Outcome::Completed),
+                );
+                let style = match card {
+                    Card::Done => GOOD,
+                    Card::Failed => BAD,
+                    c if c.asks() => WARN,
+                    _ => DIM,
                 };
+                let word = card.words().to_lowercase();
                 page.line(spans(vec![
                     span("Chief report ", ACCENT.patch(BOLD)),
                     span(format!("on \u{201c}{title}\u{201d}, "), Default::default()),

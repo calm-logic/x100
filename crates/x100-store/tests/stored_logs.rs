@@ -324,3 +324,51 @@ fn logs_from_builds_before_r3_have_their_teams_history_derived() {
     assert!(with_leads > 0, "no fixture has a team");
     assert!(by_chief > 0 && reverted > 0, "no fixture from R3's build");
 }
+
+/// Logs from builds before R7 merge as they did: their projects set neither which merges wait nor
+/// a check, so merges wait as each project's "Ask me about" level said, and every merge they hold
+/// folds as it did. A fixture from R7's build holds a run of the check and a comment on a line
+/// naming the worker that wrote it, and one from its third round an approval of a change and a
+/// merge made again with another, held for review again.
+#[test]
+fn logs_from_builds_before_r7_merge_as_they_did_and_r7s_hold_its_review() {
+    use x100_core::comment::Said;
+    use x100_core::review::MergeReview;
+    let (mut checked, mut on_a_line, mut remade) = (0, 0, 0);
+    for f in fixtures() {
+        let name = f.strip_prefix(FIXTURES).unwrap().display().to_string();
+        let data = tempfile::tempdir().unwrap();
+        fixture::restore(&f, data.path());
+        for p in fixture::states(data.path()) {
+            let settings = &p.project().unwrap().settings;
+            if settings.review.merges.is_none() {
+                assert_eq!(
+                    settings.merge_review(),
+                    MergeReview::of_level(settings.ask_me_about),
+                    "{name}: an unset choice follows the level"
+                );
+            }
+            for t in p.tasks() {
+                for e in &t.thread {
+                    match &e.said {
+                        Said::Check(_) => checked += 1,
+                        Said::Remade(_) => remade += 1,
+                        Said::Comment(c) if c.at.as_ref().is_some_and(|l| l.writer.is_some()) => {
+                            on_a_line += 1
+                        }
+                        _ => {}
+                    }
+                }
+            }
+        }
+    }
+    assert!(checked > 0, "no fixture from R7's build holds a check");
+    assert!(
+        on_a_line > 0,
+        "no fixture from R7's build holds a comment on a line"
+    );
+    assert!(
+        remade > 0,
+        "no fixture from R7's third round holds a merge made again"
+    );
+}

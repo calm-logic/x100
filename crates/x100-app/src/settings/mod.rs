@@ -13,6 +13,7 @@ mod homebox;
 mod integrations;
 mod objective;
 mod reflection;
+mod review;
 mod sandbox;
 
 use std::collections::HashMap;
@@ -34,6 +35,7 @@ pub use homebox::{HomeboxModel, HomeboxPart};
 pub use integrations::{IntegrationsModel, IntegrationsPart};
 pub use objective::{ObjectiveModel, ObjectivePart};
 pub use reflection::{Reflected, ReflectionPart};
+pub use review::{ReviewModel, ReviewPart};
 pub use sandbox::{SandboxModel, SandboxPart};
 
 use crate::glass;
@@ -154,6 +156,7 @@ pub struct SettingsView {
     homebox: Entity<HomeboxPart>,
     reflection: Entity<ReflectionPart>,
     objective: Entity<ObjectivePart>,
+    review: Entity<ReviewPart>,
     _subscription: Subscription,
 }
 
@@ -185,6 +188,7 @@ impl SettingsView {
         let homebox = cx.new(|cx| HomeboxPart::new(session.clone(), project, cx));
         let reflection = cx.new(|cx| ReflectionPart::new(session.clone(), project, cx));
         let objective = cx.new(|cx| ObjectivePart::new(session.clone(), project, cx));
+        let review = cx.new(|cx| ReviewPart::new(session.clone(), project, cx));
         let mut view = Self {
             session,
             project,
@@ -198,6 +202,7 @@ impl SettingsView {
             homebox,
             reflection,
             objective,
+            review,
             _subscription: subscription,
         };
         view.refresh(cx);
@@ -239,6 +244,10 @@ impl SettingsView {
 
     pub fn objective(&self) -> &Entity<ObjectivePart> {
         &self.objective
+    }
+
+    pub fn review(&self) -> &Entity<ReviewPart> {
+        &self.review
     }
 
     fn refresh(&mut self, cx: &mut Context<Self>) {
@@ -615,6 +624,7 @@ impl Render for SettingsView {
             .child(ask)
             .child(budget)
             .children(leads)
+            .child(self.review.clone())
             .child(self.objective.clone())
             .child(
                 div()

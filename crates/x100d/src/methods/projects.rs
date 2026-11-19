@@ -169,6 +169,11 @@ pub async fn change_setting(hub: &Hub, p: ChangeProjectSetting) -> Result<Done, 
                 "a project's repository is recorded by x100 when it publishes the project",
             ));
         }
+        SettingChange::Check(Some(check)) => {
+            check
+                .check()
+                .map_err(|why| RpcError::new(ErrorCode::Rejected, why))?;
+        }
         _ => {}
     }
     if let SettingChange::Allow {

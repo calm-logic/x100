@@ -52,6 +52,7 @@ fn project() -> P {
                 ask_me_about: AskMeAbout::HighRiskOnly,
                 budget: Money::from_dollars(100),
                 lab_share: Percent::new(10).unwrap(),
+                review: Default::default(),
                 trial_before_commit: false,
                 reflection: Default::default(),
                 allowed: Default::default(),
@@ -744,6 +745,7 @@ fn comment(p: &mut P, id: u128, on: Target, by: Party, reply: Option<u128>, body
             by,
             body: body.into(),
             in_reply_to: reply.map(CommentId::from_u128),
+            at: None,
         }),
     );
 }

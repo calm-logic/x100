@@ -11,6 +11,13 @@ use x100_proto::{Memories, Skills};
 use crate::logfeed::Read;
 
 pub enum Msg {
+    /// A page of a merge's diff, read for its review.
+    Diff {
+        project: ProjectId,
+        task: x100_core::id::TaskId,
+        page: usize,
+        result: Result<x100_core::review::MergeDiff, ClientError>,
+    },
     Entry {
         token: u64,
         entry: Entry,

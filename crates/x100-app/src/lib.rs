@@ -36,6 +36,7 @@ pub mod other_build;
 pub mod platform;
 pub mod preview;
 pub mod reflection;
+pub mod review;
 pub mod session;
 pub mod settings;
 pub mod shell;

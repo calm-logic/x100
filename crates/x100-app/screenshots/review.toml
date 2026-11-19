@@ -1,0 +1,129 @@
+# Review before merge (R7), for the fake harness: one project, started by the builder's first
+# message, "Ship the Fernleaf site".
+#
+# The chief sets the project up and asks the builder to say go, so the builder can choose which
+# merges wait and set a check command first. On "Go ahead" it forms Tech, which has a worker,
+# Site, write the page, a stylesheet, a lockfile and a script on one line of 3,500 characters with
+# no space, as a bundle a tool wrote, and rewrite the README, which on a project started in a
+# folder that has one drops a line. Tech accepts the worker's report, waits on
+# its merge into its branch, and reports; the chief accepts Tech's and reports the builder's
+# task, whose merge into main is the one reviewed. Site
+# answers a comment on a line it wrote, and when the builder sends the merge back with that
+# comment, it renames the farm and reports again, and the work comes back up to a new merge.
+#
+# Read by the terminal interface's review test, and by capture-review.sh.
+
+[harness]
+name = "fake-review"
+
+[[model]]
+model = "fake-one"
+context_window = 200000
+cache_lifetime_secs = 604800
+efforts = ["low", "medium", "high", "max"]
+price = { input = 1.0, output = 5.0 }
+
+[[turn]]
+when = { start_pack_contains = "PROJECT: not set up yet", input_contains = "Ship the Fernleaf site" }
+steps = [
+  { call = { set_up_project = { name = "Fernleaf", intent = "A farm's site.", brief = "Ship the Fernleaf site: one page and its styles." } } },
+]
+
+[[turn]]
+when = { start_pack_contains = "ROLE: Chief\n", input_contains = "A task for you: Ship the Fernleaf site" }
+steps = [
+  { call = { message = { to = "builder", body = "Fernleaf is set up. Choose which merges wait for you and set the check in Settings, then say Go ahead.", attachments = [] } }, save = "question" },
+  { call = { wait = { on = { reply = { message = "{{question.message}}", from = "builder" } }, task = "{{input:Current task}}", progress = { note = "Waiting for go.", done = 5 } } } },
+]
+
+[[turn]]
+when = { input_contains = "A comment from the builder on the removed line" }
+repeat = true
+steps = [
+  { call = { comment = { on = "{{input:On}}", body = "The page says it now, so the README need not.", in_reply_to = "{{input:Comment}}" } } },
+]
+
+[[turn]]
+when = { input_contains = "A comment from the builder on line" }
+repeat = true
+steps = [
+  { call = { comment = { on = "{{input:On}}", body = "Agreed: I will name the farm in full.", in_reply_to = "{{input:Comment}}" } } },
+]
+
+[[turn]]
+when = { input_contains = "comments on lines your work wrote" }
+repeat = true
+steps = [
+  { write = "site.html", content = "<!doctype html>\n<html lang=\"en\">\n<head>\n  <meta charset=\"utf-8\">\n  <title>Fernleaf Farms</title>\n  <link rel=\"stylesheet\" href=\"style.css\">\n</head>\n<body>\n  <h1>Fernleaf Farms</h1>\n  <p>Vegetables from the valley, every Saturday, picked that morning and carried down the hill to the market by the river.</p>\n  <a href=\"#waitlist\">Join the waitlist</a>\n</body>\n</html>\n" },
+  { call = { report = { task = "{{input:Task}}", outcome = "completed", summary = "The farm is named in full.", no_evidence = "The fake harness has no browser." } } },
+]
+
+[[turn]]
+when = { input_contains = "A task for you: Write the page" }
+repeat = true
+steps = [
+  { write = "site.html", content = "<!doctype html>\n<html lang=\"en\">\n<head>\n  <meta charset=\"utf-8\">\n  <title>Fernleaf</title>\n  <link rel=\"stylesheet\" href=\"style.css\">\n</head>\n<body>\n  <h1>Fernleaf</h1>\n  <p>Vegetables from the valley, every Saturday, picked that morning and carried down the hill to the market by the river.</p>\n  <a href=\"#waitlist\">Join the waitlist</a>\n</body>\n</html>\n" },
+  { write = "style.css", content = "body {\n  font-family: Georgia, serif;\n  margin: 4rem auto;\n  max-width: 36rem;\n}\nh1 { color: #2f6b3a; }\n" },
+  { write = "package-lock.json", content = "{\n  \"name\": \"fernleaf\",\n  \"lockfileVersion\": 3,\n  \"packages\": {}\n}\n" },
+  { write = "README.md", content = "# Fernleaf\n\nThe farm's site.\nOpen on Saturdays.\n" },
+  { run = "printf 'var f=[%s];\\n' \"$(seq -s, 1 900)\" > vendor.js" },
+  { call = { report = { task = "{{input:Task}}", outcome = "completed", summary = "The page, its styles and its lockfile are written.", no_evidence = "The fake harness has no browser." } } },
+]
+
+[[turn]]
+when = { start_pack_contains = "ROLE: Chief\n", input_contains = "Reopened: " }
+repeat = true
+steps = [
+  { call = { wait = { on = { report = "{{input:Reopened}}" }, task = "{{input:Task}}", progress = { note = "The change is with the team.", done = 80 } } } },
+]
+
+[[turn]]
+when = { start_pack_contains = "ROLE: Chief\n", input_contains = "Go ahead" }
+steps = [
+  { call = { form_team = { leads = [{ role = "Tech", charter = "Builds the site.", effort = { min = "low", max = "high" }, budget = 5000000 }] } }, save = "team" },
+  { call = { delegate = { to = { child = "{{team.Tech}}" }, task = { new = { title = "Build the site", ask = "One page and its styles.", attachments = [] } }, effort = "low" } }, save = "site" },
+  { call = { wait = { on = { report = "{{site.task}}" }, task = "{{input:Task for the builder}}", progress = { note = "The site is with Tech.", done = 10 } } } },
+]
+
+[[turn]]
+when = { start_pack_contains = "ROLE: Tech\n", input_contains = "A task for you: Build the site" }
+steps = [
+  { call = { delegate = { to = { new_worker = { role = "Site", charter = "Writes the page." } }, task = { new = { title = "Write the page", ask = "One page and its styles.", attachments = [] } }, effort = "low" } }, save = "page" },
+  { call = { wait = { on = { report = "{{page.task}}" }, task = "{{input:Current task}}", progress = { note = "The page is with Site.", done = 10 } } } },
+]
+
+# Tech accepts a report and waits on its merge into its branch, which the check may hold, then
+# reports once the work is in its branch.
+[[turn]]
+when = { start_pack_contains = "ROLE: Tech\n", input_contains = "A report on" }
+repeat = true
+steps = [
+  { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
+  { call = { wait = { on = { merge = "{{input:Report on}}" }, task = "{{input:Current task}}", progress = { note = "The page's merge is checked.", done = 80 } } } },
+]
+
+[[turn]]
+when = { start_pack_contains = "ROLE: Tech\n", input_contains = "The merge is done." }
+repeat = true
+steps = [
+  { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "The site is built." } } },
+]
+
+[[turn]]
+when = { start_pack_contains = "ROLE: Tech\n", input_contains = "did not merge into your branch" }
+repeat = true
+steps = [
+  { call = { wait = { on = { report = "{{input:Task}}" }, task = "{{input:Current task}}", progress = { note = "The page went back to Site.", done = 50 } } } },
+]
+
+[[turn]]
+when = { start_pack_contains = "ROLE: Chief\n", input_contains = "The site is built." }
+repeat = true
+steps = [
+  { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
+  { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "The Fernleaf site is ready to ship." } } },
+]
+
+[[turn]]
+repeat = true
+steps = [{ text = "noted" }]

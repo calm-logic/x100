@@ -100,6 +100,7 @@ pub fn label(w: &Waiting) -> &'static str {
     match &w.kind {
         WaitingKind::Held { .. } => "Held action",
         WaitingKind::Merge { .. } => "Merge to review",
+        WaitingKind::Check { .. } => "Check could not run",
         WaitingKind::Question { .. } => "Question",
         WaitingKind::Budget { .. } => "Budget reached",
         WaitingKind::Stuck { .. } => "Stuck",
@@ -135,19 +136,29 @@ pub fn title(project: Option<&ProjectState>, daemon: &DaemonState, w: &Waiting) 
             }
         }
         WaitingKind::Merge { task, .. } => {
-            let into = match project
-                .task(*task)
-                .and_then(|t| t.state.assignment())
-                .map(|a| a.delegator)
-            {
-                Some(x100_core::party::Party::Builder) => "into main".to_owned(),
-                Some(x100_core::party::Party::Agent(a)) => {
-                    format!("into {}'s branch", n.agent(a))
-                }
-                None => String::new(),
-            };
-            format!("The work on {} is ready to merge {into}", n.task(*task))
+            let into = into(project, &n, *task);
+            let checked = project
+                .merge_of(*task)
+                .and_then(|v| v.checked)
+                .filter(|r| r.outcome.passed())
+                .map_or("", |_| ", and its check passed");
+            match crate::review::again(project, *task) {
+                Some(why) => format!(
+                    "The work on {} waits for your review again to merge {into}: {why}{checked}",
+                    n.task(*task)
+                ),
+                None => format!(
+                    "The work on {} waits for your review to merge {into}{checked}",
+                    n.task(*task)
+                ),
+            }
         }
+        WaitingKind::Check { task, outcome, .. } => format!(
+            "The check on the merge of {} {} {}; nothing is known of the work yet",
+            n.task(*task),
+            into(project, &n, *task),
+            outcome.words()
+        ),
         WaitingKind::Question { message } => format!(
             "The chief asks: {}",
             project
@@ -242,11 +253,42 @@ fn gave_up(failure: &TaskFailure) -> String {
     }
 }
 
+/// Where the merge of `task` goes, in words: "into main", "into Tech's branch".
+fn into(project: &ProjectState, n: &Names, task: x100_core::id::TaskId) -> String {
+    match project
+        .task(task)
+        .and_then(|t| t.state.assignment())
+        .map(|a| a.delegator)
+    {
+        Some(x100_core::party::Party::Builder) => "into main".to_owned(),
+        Some(x100_core::party::Party::Agent(a)) => format!("into {}'s branch", n.agent(a)),
+        None => String::new(),
+    }
+}
+
+/// How many lines of a stuck check's output its item shows.
+const DETAIL_LINES: usize = 6;
+
+/// What an item shows under its title, if anything: for a check that ran past its limit or could
+/// not run, the end of what it printed, which is where a long suite stalled.
+pub fn detail(project: Option<&ProjectState>, w: &Waiting) -> Option<String> {
+    let WaitingKind::Check { task, .. } = &w.kind else {
+        return None;
+    };
+    let run = project?.merge_of(*task)?.checked?;
+    let lines: Vec<&str> = run.output.lines().collect();
+    let end = lines[lines.len().saturating_sub(DETAIL_LINES)..].join("\n");
+    (!end.trim().is_empty()).then_some(end)
+}
+
 /// What the builder can do, as the words on its button or key.
 pub fn act(a: Act) -> &'static str {
     match a {
+        Act::Review => "Review",
         Act::Approve => "Approve",
         Act::Deny => "Deny",
+        Act::SendBack => "Send back",
+        Act::CheckAgain => "Check again",
         Act::Answer => "Answer",
         Act::RaiseBudget => "Raise the budget",
         Act::LookAtAgent => "Look at the agent",

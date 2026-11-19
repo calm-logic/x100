@@ -177,6 +177,7 @@ async fn a_comment_whose_owner_retired_goes_up_the_team_and_one_on_an_upload_to_
             Target::Task(form),
             "Why only an email?".into(),
             None,
+            None,
         )
         .await
         .expect("the comment is posted");
@@ -222,6 +223,7 @@ async fn a_comment_whose_owner_retired_goes_up_the_team_and_one_on_an_upload_to_
             w.project,
             Target::File(logo),
             "Use this logo on the page.".into(),
+            None,
             None,
         )
         .await

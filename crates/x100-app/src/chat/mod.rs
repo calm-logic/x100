@@ -15,6 +15,7 @@ use gpui::{
     prelude::*, px,
 };
 use x100_client::Change;
+use x100_client::review::{self, Card};
 use x100_core::agent::AgentState;
 use x100_core::event::Seq;
 use x100_core::file::FileRef;
@@ -69,7 +70,7 @@ enum Line {
     Report {
         seq: Seq,
         title: String,
-        failed: bool,
+        card: Card,
         summary: String,
     },
 }
@@ -133,7 +134,10 @@ impl ChatView {
                 // The chat, and the CEO starting or stopping work, which the typing dots show.
                 let ceo_changed =
                     ceo.is_some_and(|ceo| changes.records.contains(&Record::Agent(ceo)));
-                if changes.parts.contains(&ProjectPart::Chat) || ceo_changed {
+                // A report's card follows its merge, which the tasks and held actions carry.
+                let cards = changes.parts.contains(&ProjectPart::Tasks)
+                    || changes.parts.contains(&ProjectPart::HeldActions);
+                if changes.parts.contains(&ProjectPart::Chat) || ceo_changed || cards {
                     cx.notify();
                 }
             }
@@ -180,7 +184,12 @@ impl ChatView {
                         title: p
                             .task(*task)
                             .map_or_else(|| "a task".into(), |t| t.task.title.clone()),
-                        failed: !matches!(report.outcome, Outcome::Completed),
+                        card: review::card(
+                            p,
+                            *task,
+                            entry.seq,
+                            !matches!(report.outcome, Outcome::Completed),
+                        ),
                         summary: report.summary.clone(),
                     }),
                 })
@@ -321,7 +330,7 @@ impl ChatView {
             Line::Report {
                 seq,
                 title,
-                failed,
+                card,
                 summary,
             } => {
                 let text = self.markdown(seq, &summary);
@@ -335,15 +344,14 @@ impl ChatView {
                             .mb(px(4.))
                             .text_size(px(theme::TINY))
                             .font_weight(FontWeight::SEMIBOLD)
-                            .text_color(if failed {
-                                theme::error()
-                            } else {
-                                theme::live()
+                            .debug_selector(|| "report-card".into())
+                            .text_color(match card {
+                                Card::Failed => theme::error(),
+                                Card::Done => theme::live(),
+                                c if c.asks() => theme::ask(),
+                                _ => theme::muted(),
                             })
-                            .child(format!(
-                                "{} · {title}",
-                                if failed { "Failed" } else { "Done" }
-                            )),
+                            .child(format!("{} · {title}", card.words())),
                     )
                     .child(text)
                     .into_any_element()

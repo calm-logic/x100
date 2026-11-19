@@ -166,6 +166,9 @@ pub struct PostComment {
     /// The comment in the same thread it answers.
     #[serde(default)]
     pub in_reply_to: Option<CommentId>,
+    /// The line of the task's merge it is on, as `merges.diff` showed it.
+    #[serde(default)]
+    pub at: Option<x100_core::comment::LineRef>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -370,4 +373,29 @@ pub struct ListTrials {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Trials {
     pub trials: Vec<x100_core::fold::TrialRecord>,
+}
+
+/// A page of a task's merge, from 0.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ReadMergeDiff {
+    pub project: ProjectId,
+    pub task: TaskId,
+    #[serde(default)]
+    pub page: usize,
+}
+
+/// The builder sends a task's merge back, with what it says.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SendBackMerge {
+    pub project: ProjectId,
+    pub task: TaskId,
+    #[serde(default)]
+    pub note: String,
+}
+
+/// The builder runs a task's check once more.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CheckAgain {
+    pub project: ProjectId,
+    pub task: TaskId,
 }

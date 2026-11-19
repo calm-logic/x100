@@ -143,6 +143,7 @@ fn a_comment_on_a_file_removed_since_says_there_is_nothing_to_answer() {
             by: Party::Builder,
             body: "Is this final?".into(),
             in_reply_to: None,
+            at: None,
         }),
     );
     push(
@@ -242,6 +243,7 @@ fn a_reflection_is_given_the_builders_steering_comment() {
             by: Party::Builder,
             body: "The hero image is too tall.".into(),
             in_reply_to: None,
+            at: None,
         }),
     );
     let said = s.seq().unwrap();

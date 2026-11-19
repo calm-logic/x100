@@ -10,6 +10,65 @@ use x100_core::trial::{Arm, TrialChange, TrialState};
 use super::Ctx;
 use crate::page::{BOLD, DIM, GOOD, Page, Setting, Target, WARN, cell, span, spans};
 
+/// Which merges wait for the builder, and the check command that must pass before a merge, with
+/// which merges it gates (R7).
+fn review(page: &mut Page, s: &x100_core::project::Settings) {
+    page.blank().heading("Review before merge");
+    let waits = match s.merge_review() {
+        x100_core::review::MergeReview::None => "none",
+        x100_core::review::MergeReview::Main => "into main",
+        x100_core::review::MergeReview::All => "every merge",
+    };
+    let chosen = match s.review.merges {
+        None => format!("as Ask me about says: {waits}"),
+        Some(_) => waits.to_owned(),
+    };
+    page.row(
+        spans(vec![
+            span(cell("  Merges that wait for you", 28), Default::default()),
+            span(chosen, BOLD),
+        ]),
+        Target::Setting(Setting::MergeReview),
+    );
+    let check = match &s.review.check {
+        Some(c) => format!(
+            "{} (stopped after {}{})",
+            c.command,
+            words::duration(c.limit),
+            if c.network { ", with the network" } else { "" }
+        ),
+        None => "none".to_owned(),
+    };
+    page.row(
+        spans(vec![
+            span(cell("  Check before a merge", 28), Default::default()),
+            span(check, BOLD),
+        ]),
+        Target::Setting(Setting::Check),
+    );
+    if let Some(c) = &s.review.check {
+        let gates = match c.gates {
+            x100_core::review::CheckGates::Every => "every merge",
+            x100_core::review::CheckGates::Main => "into main only",
+        };
+        page.row(
+            spans(vec![
+                span(cell("  The check runs before", 28), Default::default()),
+                span(gates, BOLD),
+            ]),
+            Target::Setting(Setting::CheckGates),
+        );
+        page.row(
+            spans(vec![span("  Clear the check", Default::default())]),
+            Target::Setting(Setting::ClearCheck),
+        );
+    }
+    page.styled(
+        "  A check that fails sends the work back; one that cannot run waits for you.",
+        DIM,
+    );
+}
+
 fn on(flag: bool) -> &'static str {
     if flag { "[x]" } else { "[ ]" }
 }
@@ -53,6 +112,7 @@ pub fn page(c: &Ctx, ig: &crate::integrations::Integrations) -> Page {
         ]),
         Target::Setting(Setting::TrialBeforeCommit),
     );
+    review(&mut page, s);
     objective(&mut page, c);
     page.blank().heading("Harnesses and models x100 may use");
     for h in c.d.harnesses() {

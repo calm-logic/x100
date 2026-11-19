@@ -33,6 +33,14 @@ pub(crate) struct ProjectCtx {
     /// Held while a trial runs, so the project's trials run one after another and each one's
     /// spending is weighed against the lab's cap with nothing else spending it.
     pub lab: tokio::sync::Mutex<()>,
+    /// The tasks whose check is running or queued, so a merge is checked once at a time.
+    pub checking: Mutex<std::collections::HashSet<x100_core::id::TaskId>>,
+    /// One lane for each branch merges go into, held while a merge into it is checked and
+    /// carried on, so merges into the same branch are checked one after another, each on the
+    /// branch as the one before it left it, and a check never runs on a merge that is stale
+    /// before it ends.
+    pub check_lanes:
+        Mutex<std::collections::HashMap<crate::branches::Target, Arc<tokio::sync::Mutex<()>>>>,
 }
 
 impl ProjectCtx {
@@ -51,6 +59,8 @@ impl ProjectCtx {
             jobs,
             lock: Mutex::new(()),
             lab: tokio::sync::Mutex::new(()),
+            checking: Mutex::new(Default::default()),
+            check_lanes: Mutex::new(Default::default()),
         })
     }
 

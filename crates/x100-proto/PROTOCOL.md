@@ -170,7 +170,7 @@ The client subscribes with no cursor. The result carries the snapshot: the daemo
 ```
 
 ```json daemon
-{"id":2,"jsonrpc":"2.0","result":{"snapshot":{"daemon":{"allowances":[],"blocked":{},"cool_offs":[],"credentials":{},"harnesses":{},"jobs":{},"machines":{},"projects":{},"seq":null,"settings":{"chief_and_leads_below":97,"cool_off":{"nanos":0,"secs":600},"decision_model":null,"decision_threshold":70,"default_wait_deadline":{"nanos":0,"secs":86400},"desktop_notifications":true,"disk_floor":53687091200,"github":null,"homebox":null,"last_turn_limit":{"nanos":0,"secs":180},"limit_fallback":{"nanos":0,"secs":3600},"memory_floor":2147483648,"minimum_repeat":{"nanos":0,"secs":300},"new_work_below":90,"projects_root":null,"retire_after_age":{"nanos":0,"secs":14400},"retire_after_tasks":10,"retire_at_context":70,"run_without_sandbox":false,"sandbox_programs":[],"stall_timeout":{"nanos":0,"secs":300},"start_pack_share":50,"terminal_drivers_per_login":4,"turns_without_progress":3}},"projects":{"prj_01M74XBRM00000000000000001":{"actions":{},"agents":{"agt_01M74XBRM00000000000000001":{"appearance":{"hue":null,"outline":"circle"},"charter":"Own Fernleaf's launch, from brief to a live site.","drivers":[],"id":"agt_01M74XBRM00000000000000001","inbox":{"items":{}},"items":{},"joined":1794387601000,"memories":{},"open_tasks":[],"processes":{},"role":"Chief","skills":[],"spent":{"cost":0,"usage":{"cache_read":0,"cache_write_long":0,"cache_write_short":0,"input":0,"output":0}},"state":"planned","waits":{}}},"budgets_reached":[],"chat":[],"chief_range_set":false,"driver_wait_ran_out":{},"driver_wait_since":{},"drivers":{},"failures_in_row":{},"files":{},"first_message":"awaited","jobs":{},"messages":{},"project":{"ceo":"agt_01M74XBRM00000000000000001","code_dir":null,"created":1794387601000,"homebox":null,"identity":null,"objective":null,"paused":null,"preview":null,"repository":null,"settings":{"allowed":[{"harness":"hns_00000000000000000000000002","model":"claude-opus"},{"harness":"hns_00000000000000000000000002","model":"claude-sonnet"},{"harness":"hns_00000000000000000000000003","model":"gpt-codex"}],"ask_me_about":"high_risk_only","budget":50000000,"lab_share":10,"reflection":{"after_accepted":false,"at_round_end":false,"every":"off","when_stalled":false},"trial_before_commit":false},"team":{"ceo":"agt_01M74XBRM00000000000000001","members":{"agt_01M74XBRM00000000000000001":{"position":{"ceo":{"effort":{"max":"max","min":"low"}}},"retired":false}}}},"reflections":[],"reminded":[],"rounds":{},"seq":1,"signals":[],"skills":[],"specs":{},"spend":{"lab":0,"leads":{},"project":0},"stops":[],"tasks":{},"trials":{},"usage":{"cache_read":0,"cache_write_long":0,"cache_write_short":0,"input":0,"output":0}}}},"subscription":1}}
+{"jsonrpc":"2.0","id":2,"result":{"snapshot":{"daemon":{"allowances":[],"blocked":{},"cool_offs":[],"credentials":{},"harnesses":{},"jobs":{},"machines":{},"projects":{},"seq":null,"settings":{"chief_and_leads_below":97,"cool_off":{"nanos":0,"secs":600},"decision_model":null,"decision_threshold":70,"default_wait_deadline":{"nanos":0,"secs":86400},"desktop_notifications":true,"disk_floor":53687091200,"github":null,"homebox":null,"last_turn_limit":{"nanos":0,"secs":180},"limit_fallback":{"nanos":0,"secs":3600},"memory_floor":2147483648,"minimum_repeat":{"nanos":0,"secs":300},"new_work_below":90,"projects_root":null,"retire_after_age":{"nanos":0,"secs":14400},"retire_after_tasks":10,"retire_at_context":70,"run_without_sandbox":false,"sandbox_programs":[],"stall_timeout":{"nanos":0,"secs":300},"start_pack_share":50,"terminal_drivers_per_login":4,"turns_without_progress":3}},"projects":{"prj_01M74XBRM00000000000000001":{"actions":{},"agents":{"agt_01M74XBRM00000000000000001":{"appearance":{"hue":null,"outline":"circle"},"charter":"Own Fernleaf's launch, from brief to a live site.","drivers":[],"id":"agt_01M74XBRM00000000000000001","inbox":{"items":{}},"items":{},"joined":1794387601000,"memories":{},"open_tasks":[],"processes":{},"role":"Chief","skills":[],"spent":{"cost":0,"usage":{"cache_read":0,"cache_write_long":0,"cache_write_short":0,"input":0,"output":0}},"state":"planned","waits":{}}},"budgets_reached":[],"chat":[],"chief_range_set":false,"driver_wait_ran_out":{},"driver_wait_since":{},"drivers":{},"failures_in_row":{},"files":{},"first_message":"awaited","jobs":{},"messages":{},"project":{"ceo":"agt_01M74XBRM00000000000000001","code_dir":null,"created":1794387601000,"homebox":null,"identity":null,"objective":null,"paused":null,"preview":null,"repository":null,"settings":{"allowed":[{"harness":"hns_00000000000000000000000002","model":"claude-opus"},{"harness":"hns_00000000000000000000000002","model":"claude-sonnet"},{"harness":"hns_00000000000000000000000003","model":"gpt-codex"}],"ask_me_about":"high_risk_only","budget":50000000,"lab_share":10,"reflection":{"after_accepted":false,"at_round_end":false,"every":"off","reshape_team":false,"when_stalled":false},"review":{"check":null,"merges":null},"trial_before_commit":false},"team":{"ceo":"agt_01M74XBRM00000000000000001","members":{"agt_01M74XBRM00000000000000001":{"position":{"ceo":{"effort":{"max":"max","min":"low"}}},"retired":false}}}},"reflections":[],"reminded":[],"rounds":{},"seq":1,"signals":[],"skills":[],"specs":{},"spend":{"lab":0,"leads":{},"project":0},"stops":[],"tasks":{},"team_history":[],"trials":{},"usage":{"cache_read":0,"cache_write_long":0,"cache_write_short":0,"input":0,"output":0}}}},"subscription":1}}
 ```
 
 Every event after the snapshot follows as a notification, in order, once. The next two events of the project's log are 2 and 3.
@@ -400,6 +400,10 @@ Errors: rejected
               "reshape_team": false,
               "when_stalled": false
             },
+            "review": {
+              "check": null,
+              "merges": null
+            },
             "trial_before_commit": false
           },
           "team": {
@@ -526,6 +530,10 @@ Errors: not_found
               "every": "off",
               "reshape_team": false,
               "when_stalled": false
+            },
+            "review": {
+              "check": null,
+              "merges": null
             },
             "trial_before_commit": false
           }
@@ -1297,6 +1305,10 @@ Errors: not_found
         "reshape_team": false,
         "when_stalled": false
       },
+      "review": {
+        "check": null,
+        "merges": null
+      },
       "trial_before_commit": false
     },
     "team": {
@@ -1370,6 +1382,10 @@ Errors: rejected, unavailable
       "reshape_team": false,
       "when_stalled": false
     },
+    "review": {
+      "check": null,
+      "merges": null
+    },
     "trial_before_commit": false
   }
 }
@@ -1402,7 +1418,7 @@ Errors: not_found, wrong_state, rejected
 
 ### `projects.set`
 
-Changes a project setting: Ask me about, the total budget, the lab's share, or whether a harness and model are allowed. Turning one off hands the work of drivers using it on. The Homebox link is changed with `projects.link_homebox` and `.unlink_homebox`, and the repository is x100's to record: each is `rejected` here.
+Changes a project setting: Ask me about, the total budget, the lab's share, whether a harness and model are allowed, which merges wait for the builder's review, or the check command that must pass before a merge, with which merges it gates (`rejected` if it fails its checks). Turning one off hands the work of drivers using it on. The Homebox link is changed with `projects.link_homebox` and `.unlink_homebox`, and the repository is x100's to record: each is `rejected` here.
 
 Params type `ChangeProjectSetting`, result type `Done`.
 
@@ -1692,14 +1708,20 @@ Errors: not_found, rejected
 
 ### `comments.post`
 
-Comments on a task at any level, or on a file. The agent that owns it is woken to act on the comment and answer in the same thread. A target that is not in the project is `not_found`; an empty comment, or a reply to a comment not in that thread, `rejected`.
+Comments on a task at any level, or on a file. The agent that owns it is woken to act on the comment and answer in the same thread. With `at`, the comment is on a line of the task's merge as `merges.diff` showed it, a line it leaves or, with `removed`, one it removes, and goes to the agent the branches' history says wrote the line or removed it. A target that is not in the project is `not_found`; an empty comment, a reply to a comment not in that thread, or a line not in the merge made ready now, `rejected`.
 
 Params type `PostComment`, result type `CommentPosted`.
 
-Errors: not_found, rejected
+Errors: not_found, rejected, wrong_state
 
 ```json params
 {
+  "at": {
+    "commit": "9f2c4e1a7b3d5f6091a2b3c4d5e6f708192a3b4c",
+    "file": "web/footer.html",
+    "line": 12,
+    "removed": true
+  },
   "body": "Keep the links in one row.",
   "in_reply_to": "cmt_00000000000000000000000001",
   "on": "tsk_01M74XBRM00000000000000005",
@@ -1711,6 +1733,111 @@ Errors: not_found, rejected
 {
   "comment": "cmt_00000000000000000000000002"
 }
+```
+
+### `merges.diff`
+
+One page of a task's merge, made ready and not landed: every file it changes with its counts, and this page's files with their lines, against what it goes into as it was when the merge was made. Read from the project's repository, so nothing of it is in the log. A binary file, a generated one and one with over 2,000 changed lines are named, not shown. A task that is not being merged, or a page past the last, is `not_found`; one whose merge is not made ready yet, `wrong_state`.
+
+Params type `ReadMergeDiff`, result type `x100_core::review::MergeDiff`.
+
+Errors: not_found, wrong_state, rejected
+
+```json params
+{
+  "page": 0,
+  "project": "prj_01M74XBRM00000000000000001",
+  "task": "tsk_01M74XBRM00000000000000005"
+}
+```
+
+```json result
+{
+  "base": "1a2b3c4d5e6f708192a3b4c5d6e7f8091a2b3c4d",
+  "changed": [
+    {
+      "added": 1,
+      "old_path": null,
+      "page": 0,
+      "path": "web/footer.html",
+      "removed": 1,
+      "status": "modified"
+    }
+  ],
+  "commit": "9f2c4e1a7b3d5f6091a2b3c4d5e6f708192a3b4c",
+  "files": [
+    {
+      "body": {
+        "hunks": [
+          {
+            "header": "",
+            "lines": [
+              {
+                "kind": "removed",
+                "new": null,
+                "old": 12,
+                "text": "<a>Home</a>"
+              },
+              {
+                "kind": "added",
+                "new": 12,
+                "old": null,
+                "text": "<a>Home</a> <a>About</a>"
+              }
+            ],
+            "new_start": 12,
+            "old_start": 12
+          }
+        ]
+      },
+      "old_path": null,
+      "path": "web/footer.html",
+      "status": "modified"
+    }
+  ],
+  "page": 0,
+  "pages": 1,
+  "task": "tsk_01M74XBRM00000000000000005"
+}
+```
+
+### `merges.send_back`
+
+The builder sends back a merge held for review, or one whose check could not run, with a note. The task goes back to its assignee; each comment the builder left on a line since the work was reported reopens the task its writer did the line in, and the finished tasks between, so the change comes up the tree as the work did. A merge not waiting for the builder is `wrong_state`.
+
+Params type `SendBackMerge`, result type `Done`.
+
+Errors: not_found, wrong_state
+
+```json params
+{
+  "note": "Keep the footer to one row.",
+  "project": "prj_01M74XBRM00000000000000001",
+  "task": "tsk_01M74XBRM00000000000000005"
+}
+```
+
+```json result
+{}
+```
+
+### `merges.check_again`
+
+The builder runs a check that could not run, or ran past its limit, once more, on the merge made ready again on what it goes into now. Answered once it has started. A check not waiting for the builder is `wrong_state`.
+
+Params type `CheckAgain`, result type `Done`.
+
+Errors: not_found, wrong_state, rejected
+
+```json params
+{
+  "project": "prj_01M74XBRM00000000000000001",
+  "task": "tsk_01M74XBRM00000000000000005"
+}
+```
+
+```json result
+{}
 ```
 
 ### `files.upload`
@@ -1816,11 +1943,11 @@ Errors: not_found, wrong_state
 
 ### `actions.decide`
 
-Approves or denies a held action, and returns once what it calls for is done: on Approve a held tool call is carried out (a deploy is started, and its result reaches the agent when it is done), a held merge is done, and a held command or request out is allowed once, for the agent's next try; on Deny nothing runs, and a held merge's task goes back to its assignee. Either way the agent is told through its inbox. An action that is not held is `wrong_state`.
+Approves or denies a held action, and returns once what it calls for is done: on Approve a held tool call is carried out (a deploy is started, and its result reaches the agent when it is done), a held merge's approval is recorded as of the change it was held with and it lands (or, when what it goes into moved meanwhile, it is made again, and lands once its check passes only if it carries the same change, and is held for review again if not), and a held command or request out is allowed once, for the agent's next try; on Deny nothing runs, and a held merge is sent back as by `merges.send_back` with no note. Either way the agent is told through its inbox. An action that is not held is `wrong_state`; a merge whose change cannot be read from the repository is `rejected`, and stays held.
 
 Params type `DecideAction`, result type `Done`.
 
-Errors: not_found, wrong_state
+Errors: not_found, wrong_state, rejected
 
 ```json params
 {
@@ -2271,7 +2398,7 @@ which appends events; the client sees the result in the stream, not in the respo
 | `/agents/{id}/transcript` | `transcript.read`, `transcript.subscribe` | by the daemon |
 | `/drivers/{id}/terminal` | `terminal.read`, `terminal.subscribe` | by the daemon |
 | `/drivers/` | snapshot, `drivers.start_pack` | `drivers.stop` |
-| `/tasks/` | snapshot: the tree (`ProjectState::roots`, `subtasks`, `rollup`) and each task's thread (`ProjectState::thread`) | `tasks.raise`, `comments.post`; the chief opens the builder's work |
+| `/tasks/` | snapshot: the tree (`ProjectState::roots`, `subtasks`, `rollup`), each task's thread (`ProjectState::thread`) and its merge (`ProjectState::merge_of`); a merge's diff, `merges.diff` | `tasks.raise`, `comments.post`, `merges.send_back`, `merges.check_again`; the chief opens the builder's work |
 | `/messages/` | snapshot (the chat) | `chat.send` |
 | `/jobs/` | snapshot | `jobs.cancel` |
 | `/actions/` | snapshot | `actions.decide` |

@@ -98,6 +98,35 @@ impl App {
             }
             KeyCode::Char('a') => self.decide_item(item, Decision::Approved),
             KeyCode::Char('d') => self.decide_item(item, Decision::Denied),
+            KeyCode::Char('b') => {
+                if let Some(Item {
+                    project: Some(project),
+                    waiting,
+                }) = item
+                    && let WaitingKind::Merge { task, .. } | WaitingKind::Check { task, .. } =
+                        waiting.kind
+                {
+                    let client = self.client.clone();
+                    self.spawn(async move {
+                        client.send_back(project, task, "").await?;
+                        Ok("Sent back to its assignee".into())
+                    });
+                }
+            }
+            KeyCode::Char('g') => {
+                if let Some(Item {
+                    project: Some(project),
+                    waiting,
+                }) = item
+                    && let WaitingKind::Check { task, .. } = waiting.kind
+                {
+                    let client = self.client.clone();
+                    self.spawn(async move {
+                        client.check_again(project, task).await?;
+                        Ok("The check runs again".into())
+                    });
+                }
+            }
             KeyCode::Char('s') => {
                 if let Some(Item {
                     project: Some(project),
@@ -170,7 +199,11 @@ impl App {
         };
         self.open_project(project);
         let tab = match &item.waiting.kind {
-            WaitingKind::Held { .. } | WaitingKind::Merge { .. } => Tab::Held,
+            WaitingKind::Held { .. } => Tab::Held,
+            WaitingKind::Merge { task, .. } | WaitingKind::Check { task, .. } => {
+                self.open_review(*task);
+                return;
+            }
             WaitingKind::Question { .. }
             | WaitingKind::Stuck {
                 why: Stuck::Unanswered { .. },
@@ -267,6 +300,11 @@ impl App {
                     Style::new()
                 };
                 lines.push(Line::styled(clip(&text, width), style));
+                if let Some(detail) = waiting::detail(p, &item.waiting) {
+                    for l in detail.lines() {
+                        lines.push(Line::styled(clip(&format!("    {l}"), width), DIM));
+                    }
+                }
             }
         });
         if lines.is_empty() {
@@ -294,8 +332,11 @@ pub(crate) fn hints(app: &App) -> String {
 /// The key that does `a` from the list, as its hint reads.
 fn key_of(a: Act) -> &'static str {
     match a {
+        Act::Review => "Enter review",
         Act::Approve => "a approve",
         Act::Deny => "d deny",
+        Act::SendBack => "b send back",
+        Act::CheckAgain => "g check again",
         Act::Answer => "Enter answer",
         Act::RaiseBudget => "Enter budget",
         Act::LookAtAgent => "Enter look",

@@ -151,9 +151,69 @@ impl Client {
                 on,
                 body: body.into(),
                 in_reply_to,
+                at: None,
             })
             .await?;
         Ok(posted.comment)
+    }
+
+    /// Comments on a line of a task's merge, as its diff showed it. The agent that wrote the line
+    /// is woken.
+    pub async fn comment_on_line(
+        &self,
+        project: ProjectId,
+        task: TaskId,
+        at: x100_core::comment::LineRef,
+        body: impl Into<String>,
+    ) -> Result<CommentId, ClientError> {
+        let posted = self
+            .request(PostComment {
+                project,
+                on: Target::Task(task),
+                body: body.into(),
+                in_reply_to: None,
+                at: Some(at),
+            })
+            .await?;
+        Ok(posted.comment)
+    }
+
+    /// One page of a task's merge made ready, from 0.
+    pub async fn merge_diff(
+        &self,
+        project: ProjectId,
+        task: TaskId,
+        page: usize,
+    ) -> Result<x100_core::review::MergeDiff, ClientError> {
+        self.request(x100_proto::ReadMergeDiff {
+            project,
+            task,
+            page,
+        })
+        .await
+    }
+
+    /// Sends a task's merge back with a note; the comments on its lines go with it.
+    pub async fn send_back(
+        &self,
+        project: ProjectId,
+        task: TaskId,
+        note: impl Into<String>,
+    ) -> Result<(), ClientError> {
+        self.request(x100_proto::SendBackMerge {
+            project,
+            task,
+            note: note.into(),
+        })
+        .await?;
+        Ok(())
+    }
+
+    /// Runs a check that could not run once more.
+    pub async fn check_again(&self, project: ProjectId, task: TaskId) -> Result<(), ClientError> {
+        self.request(x100_proto::CheckAgain { project, task })
+            .await?;
+        Ok(())
     }
 
     pub async fn remove_file(&self, project: ProjectId, file: FileId) -> Result<(), ClientError> {

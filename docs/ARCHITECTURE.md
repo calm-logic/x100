@@ -34,6 +34,7 @@ Two rules hold throughout:
 | [Handoff](#handoff) | Moving an agent's work to another driver. |
 | [Delegation, the inbox and waiting](#delegation-the-inbox-and-waiting) | How work moves through the tree, and the agents' tools. |
 | [The task tree and threads](#the-task-tree-and-threads) | Tasks tied to the specs, their threads, and where a comment goes. |
+| [Review before merge](#review-before-merge) | Which merges wait for the builder, the check command, a merge's diff and comments on its lines. |
 | [What needs the builder, pause and stop](#what-needs-the-builder-pause-and-stop) | One list across projects, the notification, and the builder's controls. |
 | [Scheduled jobs](#scheduled-jobs) | The one clock that fires everything time-based. |
 | [Objective and rounds](#objective-and-rounds) | A number the builder wants moved, scored in a sandbox of its own at each round's end. |
@@ -771,7 +772,9 @@ assignee owns the task until it reports. The delegator then calls `review` to ac
 back. Meanwhile the delegator carries on with other work, or waits for the report.
 
 **proposed** Accepting a task merges the assignee's branch into the delegator's branch. The merge is an action
-the gate can hold. If it conflicts, the task goes back to the assignee with the conflict stated. When a task is
+the gate can hold. If it conflicts, the task goes back to the assignee with the conflict stated. Since R7 the merge
+is made ready off to the side and landed as made, and the project's review setting says which merges the gate
+holds: see [Review before merge](#review-before-merge). When a task is
 delegated to an agent that already exists, the delegator's branch is merged into the agent's first, so it starts
 from current work.
 
@@ -826,8 +829,9 @@ never mid-turn. An item counts as handled only when the turn it was given in com
 first, the item goes to the next driver.
 
 **proposed** An agent waits by calling `wait` with what it waits for, an optional deadline, and its progress
-note. It can wait for a job, the report on a task it delegated, a reply to a message it sent, or the decision on
-an action it proposed. A wait with no deadline gets the default one, which is a setting. The deadline is a job.
+note. It can wait for a job, the report on a task it delegated, a reply to a message it sent, the decision on
+an action it proposed, or since R7 the merge of a task it accepted into its branch (see
+[Review before merge](#review-before-merge)). A wait with no deadline gets the default one, which is a setting. The deadline is a job.
 When it fires, the agent is woken and told the wait ran out. Any new inbox item wakes a waiting agent, not only
 the one it waits for, so a member of the team can always be reached. Its other waits stay open.
 
@@ -837,7 +841,10 @@ period, the driver retires, and when the agent wakes it gets a new driver from i
 **proposed** An agent never sits on a task with nothing to wait for. A turn that ends with the task neither
 reported nor waited on is followed by another, which asks the agent to carry on, wait or report. After a set
 number of such turns in a row, the task is reported failed. A turn that opened a wait has waited, even if what
-it waited for came before the turn ended and closed the wait (2026-11-18).
+it waited for came before the turn ended and closed the wait (2026-11-18). A wait on a merge that ended before
+the call is opened and closed at once, so its turn has waited (R7, round 4); a wait on anything else that has
+happened already is refused, and a turn whose only wait was refused has not waited (see `docs/STATUS.md`, Known
+limits).
 
 **proposed** Agents act on the organisation through tools the daemon serves to each driver over MCP. Each tool
 acts on one of the [API resources](#api-resources):
@@ -1012,6 +1019,294 @@ shows or folds away finished work, `n` raises under the task, `S` stops or start
 file's comments and `c` comments; Esc leaves a thread. The footer, the tab's own key line and `x100 help` list
 them.
 
+## Review before merge
+
+**decided (owner, 2026-11-17)** The builder can see what a task changed before it reaches the project's main
+branch: the diff, the checks that ran and the evidence. A comment on a line goes back to the worker that wrote
+the line. A project setting says which merges wait for the builder: none, the chief's report on the builder's
+task, or all. A project may name a check command that must pass before any merge. The how below is **proposed**
+(R7, 2026-11-18, with its second and third rounds the same day), the design as built.
+
+**A merge is made ready, then landed.** Accepting a task no longer merges in the target's own worktree. The
+daemon merges the work into a copy of what it goes into, in a worktree of its own under the project's store
+(`merges/<task>`), which it removes at once, so neither branch and no agent's worktree moves. A daemon killed
+while it makes one, or while a check runs, leaves the worktree registered or the check's copy of the files
+(`checks/<task>`) behind; the next daemon removes both as it starts, with the sandboxes and drivers the killed one
+left (`recover`), whether or not that merge is ever made again (round 4). The result is a
+merge commit, always one (`--no-ff`), whose first parent is the target as it was and whose second is the work:
+`ProjectEvent::MergePrepared { task, commit }`. Landing it moves the target to exactly that commit by a
+fast-forward. So the check runs on the files that will land, and the builder reads the diff of what will land.
+What lands is what was read and checked: a held merge lands only as the candidate the builder approved, or as
+one made again that carries the same change, and only once its check, where one gates it, has passed on that
+candidate's own tree (below). If the target moved on meanwhile, the merge is made again on it, and checked
+again; a merge that now conflicts goes back as a conflict always has. A merge that has nothing to merge is done
+with the target as it is.
+
+**An approval is of a change** (round 3, after the first verification found Approve landing a merge made again
+on a moved target that nobody had read).
+
+- **What it records.** Approve on a held merge appends, with the approval and in the same append,
+  `ProjectEvent::MergeApproved { task, approval }`, where `Approval` is the candidate the builder was shown, the
+  target it was made on (its first parent), and the change it carries (`ChangeId`). A held merge is never made
+  again while held (`advance` rests on it, and Check again is only for a check that could not run), so the
+  candidate at the approval is the one held and the one `merges.diff` served. The fold keeps it as
+  `TaskRecord.approved`: the approval and the candidate it speaks for, cleared when the task leaves Promoting.
+- **The type that lets a merge land.** `MergeView::stage` returns `Landing` for an approved merge only when its
+  approval speaks for the candidate made ready now; for any other candidate it returns `Remade`, and the daemon
+  compares before anything moves. An approval is never carried to a candidate by a flag.
+- **The same change.** `ChangeId` is the SHA-256 of the patch from the candidate's first parent to the
+  candidate (`git diff` with renames not looked for, binary files whole, three lines around each hunk, every
+  option a user's configuration could change given: round 4 added how a blank line, an unusual path and a large
+  file are printed, the submodule format, and the user's attributes file, which could mark a file binary; the
+  repository's own attributes still count), with each hunk's `@@` header reduced to `@@` and each file's
+  `index` line dropped, and nothing else. So line offsets are ignored and nothing else is. Its edges, each a case
+  of `x100-store/tests/git.rs` `a_merge_made_again_carries_the_same_change_only_when_its_patch_is_the_same`:
+
+  | Main moved by | The merge made again |
+  |---|---|
+  | a file the merge does not touch | the same change: lands |
+  | lines far above the hunk, in the same file | the same change: lands |
+  | a line among the three read around a hunk, or whitespace on one | another change: held again, since the builder read those lines with the hunk and they may change what it means |
+  | the same line changed the same way, so the merge no longer brings it | another change: held again |
+  | the same line changed another way | a conflict: it goes back, as a failed merge always has |
+- **Made again.** `ProjectEvent::MergeRemade(Remade { task, commit, moved, carries })` records the comparison,
+  with how many commits the target's first-parent history gained since the one reviewed on. `Carries::Same`:
+  the approval now speaks for the new candidate, its check runs on the new tree where one gates the merge (a
+  pass counts only for a tree it ran on), and it lands; the task's thread and the Log say it was made again on a
+  target that had moved N commits since the review and carries the change approved. `Carries::Different`: in the
+  same append the approved action fails ("the target moved since the review ... waits for review again"), so the
+  merge is ruled anew and held as the first candidate was, with a new action: the list of what needs the builder
+  has it again, titled "waits for your review again ...: main moved N commits since you approved it, and the
+  change differs from the one you read", the review shows the new candidate's diff with the same words, and the
+  chat's card says "Reported · waits for your review again: main moved". The spent approval cannot be given again:
+  its action is no longer held. `Carries::Unrecorded`: an approval that recorded no change, as R7's first two
+  rounds wrote it and as every build before R7 did, is spent the same way, so a merge such a log left approved and
+  not landed is held for review again on the next start, and lands nothing it was not approved as.
+- **The same rule elsewhere.** A merge held by "Ask me about" with no review setting is approved the same way. Two
+  held merges into one branch approved in either order: the second, made on the branch before the first landed, is
+  made again on it and lands on its approval only if its change is unchanged. Send back acts on the merge held
+  now, which is the one shown. A comment is anchored to the candidate it was made on and shows "of an earlier
+  version" on any later one. A daemon killed between the merge made again and its comparison compares on the next
+  start; one killed after the comparison and before the new hold rules it on the next start.
+
+**One rule says which merges wait.** `Settings.review.merges: Option<MergeReview>`, the builder's alone (the
+fold refuses it from anyone else). Unset, it follows "Ask me about" as merges did before R7, so a project stored
+before R7, and a new one until the builder chooses, behaves exactly as it did. Set, it alone decides: the
+gate's rule rows still rate a merge (`merge.main` Medium, `merge.branch` Low) for the record, and the level no
+longer holds merges. `x100_gate::assess` holds a merge by `Settings::merge_review` and nothing else.
+
+| Setting | A worker into its lead | A lead into the chief | The chief into main |
+|---|---|---|---|
+| unset, "Ask me about" Nothing or High risk only | goes through | goes through | goes through |
+| unset, "Ask me about" Medium and up | goes through | goes through | waits |
+| unset, "Ask me about" Every decision | waits | waits | waits |
+| None | goes through | goes through | goes through |
+| The chief's report into main | goes through | goes through | waits |
+| Every merge | waits | waits | waits |
+
+`x100-gate/tests/table.rs`, `the_review_setting_says_which_merges_wait`, holds the same table. A merge that has
+nothing to merge is ruled the same way.
+
+**The check command.** `Settings.review.check: Option<CheckCommand>`: a command for `/bin/sh -c`, the directory
+it runs in, a time limit (thirty minutes unless the builder sets another, up to six hours), whether it has
+the network, off unless the builder turns it on, and which merges it gates (`gates`). The builder's alone. It
+runs on the commit a merge would land and passes when it exits 0. It runs as the objective's eval does
+([Objective and rounds](#objective-and-rounds)): the commit's files copied out with `git archive` under the
+project's store (`checks/<task>`), a sandbox of its own made by the backend drivers use, the programs agents
+have, no credential, no proxy, no network unless allowed, `HOME`, `/tmp`, `PATH`, `USER`, `LANG`, `LC_ALL` and
+`X100_CHECKOUT` only. Standard error joins standard output. It runs outside the project's lock, and its result
+is appended only while the merge still waits for it, under the command and gates still in force.
+
+- **Which merges it gates.** `CheckGates`, set with the command. **decided (owner, 2026-11-18)**: **into main
+  only** unless the builder chooses **every merge**, in the owner's words "lets go with main only", after they were
+  shown what each costs (below). A command stored without `gates` gates the merge into main alone, which is what
+  the first round's build, which wrote such commands, meant; every build since writes `gates` whatever its value,
+  so a log keeps the choice it was set with. A project stored before R7 has no check command, so nothing changes
+  for it.
+
+  | The check command | A worker into its lead | A lead into the chief | The chief into main |
+  |---|---|---|---|
+  | none | not checked | not checked | not checked |
+  | set, gates into main only (the default) | not checked | not checked | checked |
+  | set, gates every merge | checked | checked | checked |
+
+  `x100-core` `review::tests::the_check_gates_merges_into_main_unless_the_builder_chose_every_merge` holds the
+  same table, with a command stored without `gates`. Workers are told the command in their start pack (CHECK
+  BEFORE MERGE), with the merges it gates, and asked to run it before they report.
+- **The same rule at every level.** The check runs on the commit that would land; a pass lets the merge on to the
+  gate; a failing one sends the task back to its assignee with the end of the output, so a worker whose branch
+  fails the check once merged into its lead's is itself told why; one that cannot run or runs past its limit is
+  the builder's to hear of in the list and not counted against the assignee.
+- **A pass is reused.** A pass counts for any merge that would make the same tree under the same command, at any
+  level: it is recorded again for that merge with `reused` naming the run it came from, and not run twice. The
+  same command is the whole of what decides what a run means, `CheckSpec`: the command's text, its directory and
+  whether it has the network, recorded with each run (round 4, after the third verification found a pass with
+  the network on landing a merge checked with it off). `CheckCommand::runs` names every field of the command, so
+  a new one is put in `CheckSpec` or said to be left out before the build compiles; the time limit is left out,
+  since a pass ended within whatever limit it had and a run stopped at its limit is no pass, and so is `gates`,
+  which says where the check runs, not what a run means. A run an earlier build recorded has no network
+  (`network: None`) and is of no command today, so its pass is not taken over and the check runs once more: one
+  run, against a pass that may have had the network the merge's check now lacks. A
+  lead's branch that holds only what its workers' checked merges made, merged into a chief's branch it was made
+  from, makes the tree the last worker's check passed; so does the chief's into main. With one lead and a main
+  that did not move, only the workers' merges run the suite.
+- **What runs at once.** Merges into the same branch are checked one after another, in that branch's lane, each
+  on the branch as the merge before it left it: a check never runs on a merge that a landing ahead of it has made
+  stale, and the merge waiting behind is made again on what landed before its check starts. Checks of merges into
+  different branches run side by side, up to `check::AT_ONCE` (two) on the machine across its projects, and each
+  starts only while the machine has the room a driver needs, the daemon's memory and disk floors
+  ([Capacity](#capacity-usage-windows-room-and-the-queue)), looked at again every `room_recheck`.
+- **What it costs.** A run is one suite. Under every merge a team pays one run per worker's merge (and one per
+  failing attempt), in turn within each lead's branch and two lanes at once; under into main only, one run per
+  merge into main. For a ten-worker team with a fifteen-minute suite, every attempt passing, from the second
+  round's runs on the fake harness and fake clock (`x100-orch/tests/merge_review.rs`):
+
+  | Which merges it gates | Runs of the suite | Until the last work reaches its lead |
+  |---|---|---|
+  | every merge, one lead with ten workers | 10, one after another in the lead's lane | 150 minutes |
+  | every merge, two leads with five workers each | 11: five in each lane side by side, and one for the second lead's merge into the chief's branch, a tree no worker's check saw | 75 minutes |
+  | into main only (the default) | 1 per merge into main, after the leads and the chief have reviewed | 15 minutes for the merge into main; a failure there goes to the chief, which hands it down |
+
+  Each failing attempt adds one run where it fails. A lead's merge and the chief's reuse a pass when they make the
+  same tree, so with one lead and a main that did not move only the workers' merges run it.
+- **How an agent waits for it.** A merge into an agent's branch can take as long as its check. The agent waits on
+  it with `wait` on `merge` (`WaitOn::Merge(task)`), which ends when the merge lands or goes back; a turn that
+  waited is not one without progress, so nobody is nudged for waiting on a check. A merge can end before the
+  agent's `wait` on it arrives: one with no check lands in the accept itself, and a fast check can pass while
+  the model takes its next step. Such a wait is carried out and over at once (round 4, after the third
+  verification found it refused and the turn counted as one without progress): it is opened and closed in the
+  same append, its answer says what came of the merge (`merged` with the commit, or `merge_failed` with why it
+  went back), and the agent's inbox has the end of the wait, so it has a turn to carry on in. A wait on a merge
+  that never began is refused, in words that say why: the report waits for the agent's review, the task is with
+  its assignee, or it was closed without a merge. The accept's reply carries `merged` when the merge landed
+  before it answered, and says to wait only while a check runs. A completed `report` is refused, naming the
+  wait, while a merge into the reporter's branch is underway, since the report would carry the branch up without
+  the work. When a merge with no action yet, as while its check runs, does not land, the agent that accepted it
+  is told why (`InboxItem::NotMerged`), since its branch now lacks the work.
+- **Its record.** `ProjectEvent::Checked(CheckRun)`: the task, the commit and its tree, what it ran (`CheckSpec`:
+  the command, the directory and the network), the outcome (`Passed`, `Failed { exit }`, `TimedOut`, `CouldNotRun { why }`), the last 200 lines
+  of its output within 16 KiB with terminal escapes and control and format characters removed, a run that timed
+  out included, how long it took on the project's clock, and `reused`. The fold puts it in the task's thread
+  (`Said::Check`), so it is evidence beside the recordings and reports. While a check holds a merge, the task's
+  thread says since when.
+- **A failing check** (any exit but 0, 126 and 127, or a signal) stops the merge in the same append that
+  records it: the task goes back to its assignee (`MergeFailed`), which is told why with the last 40 lines of
+  the output, and its merge action fails if it had one.
+- **A check that cannot run** (the files could not be copied, no sandbox could be made, the shell's 126 or 127
+  for a program it could not find or run) or that runs past its limit says nothing about the work. Since a suite
+  can exit 126 or 127 itself, those say what is known: "exited 127: the command was not found, or the command
+  itself exited 127", with its last line. The task
+  stays Promoting, nobody is told it as a fault, and the builder finds it in the list of what needs them, with
+  the end of what it printed, Check again, which makes the merge ready anew and runs it once more, and Send
+  back. Setting another command runs the new one at once.
+- **A check that no longer counts is stopped** (round 4, after the third verification found a changed command
+  waiting out the old one's limit, and a cleared one running on and holding the lane into main). A running check
+  looks every half second whether its result would still count: the check in force is still the one it runs
+  (`CheckSpec`) and its merge is still the one made ready. Once not, it is stopped as one past its limit is,
+  everything it started with it, and nothing is recorded of it, so it lands nothing and frees its lane for the
+  check the builder set, if any.
+
+**What the builder sees.** `ProjectState::merge_of(task)` says where a Promoting task's merge stands
+(`MergeStage`: preparing, made again after an approval, checking, check stuck, ruling, held, landing), with its candidate, its open action, the
+check in force and its last run. `merges.diff` returns a page of the diff, from the repository, so none of it is
+in the log: every file the merge changes with its counts and its page, and the page's files with their hunks,
+each line with its numbers before and after. Renames are found (`-M`). A binary file is named, not shown; so is a
+file with more than 2,000 changed lines ("too large"), and a generated one: a lockfile or minified bundle by
+name, or one the root `.gitattributes` marks `linguist-generated` or `-diff`. A page holds whole files up to about
+3,000 changed lines. `x100_client::review` makes the rows both interfaces draw.
+
+- In the app a task's thread says when its merge waits for the builder, with "Review the change", and the item
+  in the list of what needs you has Review, Approve and Send back (Check again and Send back for a check that
+  could not run). The review takes the Tasks tab's place: on the left the checks with the end of a failing one's
+  output, the evidence under the task, the report the merge carries, and the box for a note to Send back; on the
+  right the diff a page at a time. A click on a line the merge would leave opens a box to comment on it.
+- A line longer than the pane wraps under itself, its numbers and its added or removed colour on its first row,
+  so its end can be read (round 4, after the third verification found the end cut at the pane's edge). Every row
+  of it is the line: a click or `c` on any of them comments on that line. A line past `LINE_ROWS` (twelve) rows,
+  as a minified bundle not named or marked generated would be, shows those and a row that shows the rest on a
+  click or Enter, so the page is drawn at once. `x100_client::review::wrap` cuts the rows for both interfaces,
+  after the last space that fits where a row has one; the app reads the pane's width in characters from the
+  list's last layout and the monospace font.
+- In the terminal interface `r` in a task's thread, or Enter on the item in Ctrl-W's list, opens the same page;
+  each line the merge would leave is a row to select, `c` comments on it, `a` approves, `b` sends back with a
+  note, `g` checks again, `[` and `]` turn pages, Esc goes back. The page and the footer name only the keys that
+  do something on this merge, Esc first, so a terminal of 80 columns keeps the way back in sight.
+- Settings has a section of its own, "Review before merge": the switch of which merges wait (As Ask me about
+  says, None, Into main, Every merge), what waits now, and the check command's fields with Set, Change and
+  Clear.
+
+**A comment on a line.** `Comment.at: Option<Line>`: the file, the line's number, that commit, the line's text,
+the lines around it, who wrote it (`Wrote { agent, task }`), and for a line the merge removes, the commit that
+removed it (`removed`). The builder posts it with `comments.post` and `at` (`LineRef`: file, line, commit, and
+`removed` for a removed line, numbered in the file before the merge), which must be the merge made ready now. The
+daemon finds the writer by the branches' history, not by guessing: blame gives the commit that brought the line;
+for a removed line, reverse blame from what the merge goes into gives the last commit that had it, and the commit
+removing it is that commit's child whose change drops the line, one that is not a merge if there is one. A line
+the target had before the work is nobody's in it and the comment goes to the task's owner; otherwise the walk
+goes down from the merged task, and at each level takes the task below one of whose merges has that commit in its
+merge commit but not in its first parent, the branch before that merge. Every merge of a task counts
+(`TaskRecord.merges`), not only its last, so a task sent back and merged again is still walked through, whether
+the line came in its first pass or a later one. Where no task below brought it, the line was written, or removed,
+in the task reached, by its assignee. Every merge since R7 is a merge commit; one an earlier build fast-forwarded
+stops the walk there, and that task's assignee passes the comment on. The comment goes to the writer in the same
+append and wakes it, with the line and three lines either side, the comment, and the task it wrote or removed the
+line in. It answers in the thread. The merge stays held.
+
+**Send back.** `merges.send_back { task, note }`, and Deny on a held merge, which is the same with no note, for a
+merge held for review or one whose check could not run:
+
+- the merge action is denied, if it was held, and its agent told;
+- the merged task goes back to its assignee (`MergeFailed`, as a conflict does), told the builder's note, the
+  comments of this review (those since the report the merge carries) and which tasks were reopened;
+- each comment on a line with a writer under the merged task reopens the task the writer did the line in, and
+  every finished task between it and the merged one (`TaskEvent::Reopened { note }`, Done to In progress, the
+  same assignment). A retired writer's task is not reopened: the lowest live task on the way passes it on. The
+  lowest reopened task on each line's way is told, with the comments on its lines; the leads between are not
+  woken, and hear when its report reaches them. So the change comes up the tree the way the work did: the
+  worker reports, its lead reviews and reports, the chief reviews and reports, and a new merge is made ready,
+  with a new diff, and checked and held as the first was.
+
+R6a's rule that a comment on finished work reopens nothing holds: a comment alone reopens nothing; the
+builder's Send back does.
+
+**A report waits for the work it accepted.** A completed `report` is refused while a task its reporter accepted
+is still on its way into its branch, since the report would carry the branch up without it; the refusal says why
+it waits (its check, the builder's review) and to wait on the merge. An agent with such a merge counts as at
+work, so no team change retires or demotes it ([The chief reshapes the team](#the-chief-reshapes-the-team)).
+
+**Pause, stop and the team.** No merge is started in a pause: made ready, ruled or landed. A check already
+running when the builder pauses, stops work or stops everything is let end, since it holds no driver and ends by
+its own limit, and its result is kept; what it calls for waits for the resume, when every merge underway is
+carried on. The builder can still decide a held merge in a pause; the approved merge lands on the resume. A stop
+holds drivers and tasks in progress, not a merge, so a merge into a stopped agent's branch lands when decided. A
+held merge whose worker was retired by a team change still lands: the merge made ready holds the work, and the
+worker's branch stays. A lead with a merge on its way into its branch is at work, and is not retired.
+
+**Crash safety.** Every step is read back from the log and git, so `merging::advance` carries a merge on from
+wherever it stands, when a project is attached, when it resumes, after a check, and after Approve. A daemon killed
+between Approve and the landing lands it once on the next start, since the approval and the change it is of are
+one append; one killed after the landing and before its record finds the target already at the merge, or past it,
+and records it once without merging again. A check whose result was not recorded runs again: a killed daemon's
+check sandbox is reaped by the next daemon with the drivers', as an eval's is. A pass recorded before the daemon
+died is kept, and the merge goes on from it. An approved merge is no longer failed when a project is attached. A
+merge an earlier build left allowed and not done is made ready on the target as it is now, and landed; one it
+left approved is made ready and held for review again, since its approval recorded no change.
+
+**Stored shapes.** `ProjectEvent::MergePrepared`, `Checked`, `MergeApproved` and `MergeRemade`,
+`TaskEvent::Reopened`, `SettingChange::MergeReview` and `Check`, `Said::Check` and `Said::Remade`,
+`WaitingKind::Check`, `Key::Check`, `Act::{Review, SendBack, CheckAgain}`, `WaitOn::Merge` and
+`InboxItem::NotMerged` are new variants, which no earlier log holds. `Remade.moved` defaults to not counted. An
+approval with no `MergeApproved` beside it, which is every approval written before round 3, reads as one of no
+known change. `Settings.review` defaults
+to neither set, which is what a project stored before R7 meant: its merges wait as its level says and none is
+checked. `CheckCommand.gates` defaults to into main only, the owner's decision of 2026-11-18, which is what the first
+round's fixtures, the only ones that hold a command without it, meant; it is always written. `Comment.at` defaults to no line, and `Line.removed` to a line the merge leaves, which is what
+every comment on a line before it was. `TaskRecord.merge`, `.candidate`, `.merges` and `.approved` in the fold default
+to none. Fixtures saved from each round's build are under `crates/x100-store/tests/stored_logs/`.
+
+**Not built.** A comment from an agent on a line; a lane that orders merges into one branch by anything but the
+order their checks were asked for; a number of checks at once that the builder sets.
+
 ## What needs the builder, pause and stop
 
 **decided (owner, 2026-11-17)** One view, across projects, lists what waits for the builder: held actions,
@@ -1028,7 +1323,8 @@ a fact of the log, never by a mark the builder sets:
 | Kind | Made from | Leaves when | The builder can |
 |---|---|---|---|
 | Held action | An action in Held. | It is approved or denied. | Approve, Deny |
-| Merge to review | A held action whose request is a merge, which the gate holds at Medium and up for main. | It is approved or denied. | Approve, Deny |
+| Merge to review | A held action whose request is a merge, held as the project's review setting says (R7). | It is approved or sent back. | Review, Approve, Send back |
+| Check could not run | A merge into main whose check command could not run or ran past its limit (R7). | The check runs again, the merge is sent back, or it is made again on a main that moved. | Review, Check again, Send back |
 | Question | The chief's message to the builder that it waits on a reply to. | The builder answers it, or writes to the chief after it. | Answer |
 | Budget reached | The project's, a lead's or the lab's line stops turns. | It is raised past what was spent: by the builder, or a lead's by the chief, within the project's total. | Raise the budget |
 | Stuck: no driver | An agent waits for a driver and only a setting clears the wait: nothing it may run on is allowed, or nothing runs in its effort range (`DriverWait::Setting`). | A driver is found, or the wait's reasons come to something that clears by itself or is an item of its own. | Look at the agent |
@@ -1104,9 +1400,9 @@ and why the builder is not needed or which item says so:
 - *A lead or worker whose parent is stuck.* The parent is listed by its own rule; the child waits on it, which is
   the parent's to clear.
 
-**Merges to review and R7.** Today a merge waits for the builder only when the gate holds it, which the rule table
-does at "Medium and up" for a merge into main (`merge.main`, Medium). R7's review before merge will add its own
-source for this kind, with the diff and the checks; the list's kind, its key and its acts are ready for it.
+**Merges to review and R7.** A merge waits for the builder when the project's review setting holds it, and its
+item opens its review: the diff, the checks and the evidence ([Review before merge](#review-before-merge)). A check
+that could not run is an item of its own.
 
 **Across projects.** The daemon keeps no list of its own. The one events subscription already carries every
 project's log to each client, for the sidebar, so the client library makes the list from the states it holds
@@ -1529,7 +1825,8 @@ the actions the rules do not cover. The result is compared with the builder's "A
 are events, the app shows them, and approval or denial is an event the orchestrator resumes on. A new kind of
 action is one row in the table in `x100-gate/src/rule.rs`.
 
-**proposed** In v1 the gate rules on every daemon tool call, every merge, every request through the vault's proxy
+**proposed** In v1 the gate rules on every daemon tool call, every merge (held by the project's review setting
+alone since R7, see [Review before merge](#review-before-merge)), every request through the vault's proxy
 (network egress), which asks before anything leaves, and a deny-list of commands enforced through a harness's
 permission hook where the provider has one. It does not ask about every shell command an agent runs inside its
 sandbox. The sandbox is what contains those. A driver's traffic to its own provider, and hosts the proxy refuses,

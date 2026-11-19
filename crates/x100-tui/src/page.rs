@@ -26,6 +26,19 @@ pub enum Target {
     Skill(x100_core::memory::SkillRef),
     /// A change in the history of the team, by the event that made it.
     TeamChange(x100_core::event::Seq),
+    /// A line of a merge's diff, by its file and its number in the merge, or for a line the
+    /// merge removes, its number before it.
+    Line {
+        file: String,
+        line: u32,
+        removed: bool,
+    },
+    /// The row under a line of a merge's diff too long to show at once: Enter shows it all.
+    WholeLine {
+        file: String,
+        line: u32,
+        removed: bool,
+    },
 }
 
 /// A control in Settings.
@@ -54,6 +67,13 @@ pub enum Setting {
     /// Set the objective, or change the one in force.
     Objective,
     ClearObjective,
+    /// Which merges wait for the builder's review.
+    MergeReview,
+    /// Set the check command, or change the one in force.
+    Check,
+    /// Which merges the check gates: every merge, or the merge into main alone.
+    CheckGates,
+    ClearCheck,
 }
 
 #[derive(Debug, Clone)]

@@ -38,6 +38,7 @@ pub mod party;
 pub mod process;
 pub mod project;
 pub mod rating;
+pub mod review;
 pub mod settings;
 pub mod signal;
 pub mod spec;

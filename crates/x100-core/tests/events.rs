@@ -83,6 +83,7 @@ fn project_events() -> Vec<ProjectEvent> {
         ask_me_about: AskMeAbout::HighRiskOnly,
         budget: Money::from_dollars(50),
         lab_share: Percent::new(10).unwrap(),
+        review: Default::default(),
         trial_before_commit: false,
         reflection: Default::default(),
         allowed: BTreeSet::from([hm()]),
@@ -338,6 +339,7 @@ fn project_events() -> Vec<ProjectEvent> {
             by: Party::Builder,
             body: "Ask for the email only.".into(),
             in_reply_to: None,
+            at: None,
         }),
         P::Commented(Comment {
             id: CommentId::from_u128(2),
@@ -345,6 +347,7 @@ fn project_events() -> Vec<ProjectEvent> {
             by: Party::Agent(AgentId::from_u128(1)),
             body: "Done: one field now.".into(),
             in_reply_to: Some(CommentId::from_u128(1)),
+            at: None,
         }),
         P::Task {
             task: TaskId::from_u128(1),
@@ -661,6 +664,95 @@ fn project_events() -> Vec<ProjectEvent> {
             target: x100_core::control::StopTarget::Agent(agent(2)),
         },
         P::SettingChanged(SettingChange::ReshapeTeam(true)),
+        P::SettingChanged(SettingChange::MergeReview(Some(
+            x100_core::review::MergeReview::All,
+        ))),
+        P::SettingChanged(SettingChange::MergeReview(None)),
+        P::SettingChanged(SettingChange::Check(Some(
+            x100_core::review::CheckCommand {
+                command: "cargo test --workspace".into(),
+                dir: "".into(),
+                limit: Duration::from_secs(1800),
+                network: true,
+                gates: x100_core::review::CheckGates::Main,
+            },
+        ))),
+        P::SettingChanged(SettingChange::Check(None)),
+        P::MergePrepared {
+            task: TaskId::from_u128(1),
+            commit: commit(),
+        },
+        P::MergeApproved {
+            task: TaskId::from_u128(1),
+            approval: x100_core::review::Approval {
+                commit: commit(),
+                onto: commit(),
+                change: x100_core::review::ChangeId(
+                    "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08".into(),
+                ),
+            },
+        },
+        P::MergeRemade(x100_core::review::Remade {
+            task: TaskId::from_u128(1),
+            commit: commit(),
+            moved: Some(2),
+            carries: x100_core::review::Carries::Different,
+        }),
+        P::Checked(Box::new(x100_core::review::CheckRun {
+            task: TaskId::from_u128(1),
+            commit: commit(),
+            tree: "4b825dc642cb6eb9a060e54bf8d69288fbee4904".into(),
+            of: x100_core::review::CheckSpec {
+                command: "cargo test --workspace".into(),
+                dir: "".into(),
+                network: Some(false),
+            },
+            outcome: x100_core::review::CheckOutcome::Failed { exit: Some(101) },
+            output: "test result: FAILED. 1 passed; 1 failed".into(),
+            took: Duration::from_secs(912),
+            reused: None,
+        })),
+        P::Checked(Box::new(x100_core::review::CheckRun {
+            task: TaskId::from_u128(1),
+            commit: commit(),
+            tree: "4b825dc642cb6eb9a060e54bf8d69288fbee4904".into(),
+            of: x100_core::review::CheckSpec {
+                command: "cargo test --workspace".into(),
+                dir: "".into(),
+                network: None,
+            },
+            outcome: x100_core::review::CheckOutcome::CouldNotRun {
+                why: "sh: cargo: not found (exit 127)".into(),
+            },
+            output: String::new(),
+            took: Duration::from_millis(12),
+            reused: Some(commit()),
+        })),
+        P::Task {
+            task: TaskId::from_u128(1),
+            event: TaskEvent::Reopened {
+                note: "The builder sent the merge back.".into(),
+            },
+        },
+        P::Commented(Comment {
+            id: CommentId::from_u128(3),
+            on: Target::Task(TaskId::from_u128(2)),
+            by: Party::Builder,
+            body: "Name it for what it holds.".into(),
+            in_reply_to: None,
+            at: Some(Box::new(x100_core::comment::Line {
+                file: "src/site.html".into(),
+                line: 12,
+                commit: commit(),
+                removed: Some(commit()),
+                text: "<p>Fernleaf</p>".into(),
+                around: "  11 <body>\n> 12 <p>Fernleaf</p>\n  13 </body>".into(),
+                writer: Some(x100_core::comment::Wrote {
+                    agent: agent(3),
+                    task: TaskId::from_u128(3),
+                }),
+            })),
+        }),
         P::TeamChanged(x100_core::team::TeamChanged {
             action: Some(ActionId::from_u128(1)),
             signals: vec![Seq(40)],
@@ -706,6 +798,25 @@ fn project_events() -> Vec<ProjectEvent> {
             event: AgentEvent::Delivered {
                 item: InboxItemId::from_u128(9),
                 what: InboxItem::TeamReverted { change: Seq(41) },
+            },
+        },
+        P::Agent {
+            agent: AgentId::from_u128(1),
+            event: AgentEvent::WaitOpened(Wait {
+                id: WaitId::from_u128(4),
+                on: WaitOn::Merge(TaskId::from_u128(3)),
+                deadline: at(9),
+                deadline_job: JobId::from_u128(5),
+            }),
+        },
+        P::Agent {
+            agent: AgentId::from_u128(1),
+            event: AgentEvent::Delivered {
+                item: InboxItemId::from_u128(10),
+                what: InboxItem::NotMerged {
+                    task: TaskId::from_u128(3),
+                    why: "the project's check command `cargo test` failed (exit 101)".into(),
+                },
             },
         },
     ]
@@ -880,6 +991,10 @@ fn project_variant(e: &ProjectEvent) -> &'static str {
         P::TaskOpened { .. } => "TaskOpened",
         P::Task { .. } => "Task",
         P::Commented(_) => "Commented",
+        P::MergePrepared { .. } => "MergePrepared",
+        P::Checked(_) => "Checked",
+        P::MergeApproved { .. } => "MergeApproved",
+        P::MergeRemade(_) => "MergeRemade",
         P::MessageSent(_) => "MessageSent",
         P::JobScheduled(_) => "JobScheduled",
         P::Job { .. } => "Job",
@@ -956,7 +1071,7 @@ where
 
 #[test]
 fn every_project_event_round_trips() {
-    round_trip(&project_events(), project_variant, 49);
+    round_trip(&project_events(), project_variant, 53);
 }
 
 #[test]

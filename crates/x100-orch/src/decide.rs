@@ -1,26 +1,24 @@
 //! The builder's Approve or Deny of a held action, and what each does, by the kind of request
 //! (`x100_gate::resume` says which): a held tool call is carried out by the daemon as the agent;
-//! a command or a request out is allowed once, for the agent's next try; a merge is done, or on
-//! Deny the task goes back to its assignee. Every decision reaches the agent through its inbox,
-//! with what came of it, so it reaches whichever driver the agent has by then.
+//! a command or a request out is allowed once, for the agent's next try; a merge is carried on to
+//! its landing, or on Deny (the builder's Send back) the task goes back to its assignee. Every
+//! decision reaches the agent through its inbox, with what came of it, so it reaches whichever
+//! driver the agent has by then.
 
 use x100_core::action::{ActionEvent, ActionState, Decision, Request};
 use x100_core::event::ProjectEvent;
 use x100_core::fold::ProjectState;
-use x100_core::id::{ActionId, TaskId};
+use x100_core::id::ActionId;
 use x100_core::inbox::InboxItem;
 use x100_core::party::Actor;
-use x100_core::task::TaskEvent;
 use x100_core::time::Clock;
 use x100_gate::{Effect, tell_agent};
 
 use crate::Shared;
-use crate::branches;
 use crate::builder::Refused;
-use crate::ctx::{Events, ProjectCtx, Writer, git_of};
+use crate::ctx::{Events, ProjectCtx, Writer};
 use crate::gate;
 use crate::settle::deliver;
-use crate::tools::{self, MergePlan};
 
 const COMMAND_ONCE: &str = "The builder approved it. Run exactly the same command once more and \
      it is allowed, once.";
@@ -31,7 +29,7 @@ const NOT_CARRIED_OUT: &str = "It was not carried out: the daemon stopped before
 
 /// Records the builder's decision on held action `id` and does what it calls for. Blocks.
 pub(crate) fn decide(
-    shared: &Shared,
+    shared: &std::sync::Arc<Shared>,
     ctx: &std::sync::Arc<ProjectCtx>,
     id: ActionId,
     decision: Decision,
@@ -80,18 +78,40 @@ pub(crate) fn decide(
             let Request::Merge { task } = action.request else {
                 unreachable!("only a merge is merged")
             };
-            return merge(&w, id, task, decided, &tell);
+            // The approval first, with the change it is of, so the task is plainly being merged
+            // while git works; then the merge goes on as far as it can, and its agent hears in
+            // its inbox once it lands.
+            let approval = w
+                .read(|s| crate::merging::approval(s, task))
+                .map_err(Refused::Rejected)?;
+            let mut events = vec![decided];
+            events.extend(approval.map(|approval| {
+                (
+                    Actor::Builder,
+                    ProjectEvent::MergeApproved { task, approval },
+                )
+            }));
+            w.append(events)?;
+            let (_, next) = crate::merging::advance(ctx, &w, task, crate::merging::Tell::Inbox);
+            if let crate::merging::Next::Check(job) = next {
+                drop(w);
+                crate::check::spawn(
+                    std::sync::Arc::clone(shared),
+                    std::sync::Arc::clone(ctx),
+                    job,
+                );
+            }
+            return Ok(());
         }
         Effect::SendTaskBack => {
             let Request::Merge { task } = action.request else {
                 unreachable!("only a merge sends a task back")
             };
-            let mut events = vec![decided];
-            events.extend(w.read(|s| sent_back(s, clock, task, "The builder denied the merge.")));
-            events.push(tell(Some(
-                "The merge was not done: the task went back to its assignee.",
-            )));
-            events
+            let events = w
+                .read(|s| crate::merging::send_back(s, clock, task, ""))
+                .map_err(Refused::WrongState)?;
+            w.append(events)?;
+            return Ok(());
         }
     };
     w.append(events)?;
@@ -108,74 +128,11 @@ fn still_held(w: &Writer, id: ActionId) -> Result<(), Refused> {
     }
 }
 
-/// Approves a held merge: the approval is appended first, so the task is plainly being merged
-/// while git works, then what the merge did.
-fn merge(
-    w: &Writer,
-    id: ActionId,
-    task: TaskId,
-    decided: (Actor, ProjectEvent),
-    tell: &dyn Fn(Option<&str>) -> (Actor, ProjectEvent),
-) -> Result<(), Refused> {
-    let clock = w.clock();
-    let Some(plan) = w.read(|s| MergePlan::of(s, task)) else {
-        let why = format!("task {task} is not waiting for a merge any more");
-        w.append(vec![
-            decided,
-            gate::finished(id, Some(why.clone())),
-            tell(Some(&why)),
-        ])?;
-        return Ok(());
-    };
-    w.append(vec![decided])?;
-    let outcome = match w.read(git_of) {
-        Some(git) => branches::merge(&git, plan.from, plan.into),
-        None => Err("the project has no code directory to merge into".into()),
-    };
-    let mut tail = w.read(|s| tools::merged(s, clock, &plan, id, outcome));
-    let failed = tail.iter().find_map(|(_, e)| match e {
-        ProjectEvent::Task {
-            event: TaskEvent::MergeFailed { conflict },
-            ..
-        } => Some(conflict.clone()),
-        _ => None,
-    });
-    let result = match failed {
-        None => "The merge is done.".to_owned(),
-        Some(why) => format!("The merge failed ({why}); the task went back to its assignee."),
-    };
-    tail.push(tell(Some(&result)));
-    w.append(tail)?;
-    Ok(())
-}
-
-/// The task goes back to its assignee with `why`, so it is not left waiting for a merge.
-fn sent_back(state: &ProjectState, clock: &dyn Clock, task: TaskId, why: &str) -> Events {
-    let Some(assignee) = state
-        .task(task)
-        .and_then(|t| t.state.assignment())
-        .map(|a| a.assignee)
-    else {
-        return Vec::new();
-    };
-    vec![
-        (
-            Actor::Daemon,
-            ProjectEvent::Task {
-                task,
-                event: TaskEvent::MergeFailed {
-                    conflict: why.to_owned(),
-                },
-            },
-        ),
-        deliver(clock, assignee, InboxItem::Task { task }),
-    ]
-}
-
-/// Approved tool calls and merges a stopped daemon did not finish: each fails, a merge's task goes
-/// back to its assignee, and the agent is told. So does a publish or deploy that was let through
-/// and was still going in the background. Run when a project is attached. Approved commands and
-/// requests need nothing: they wait, allowed once, for the agent's next try.
+/// Approved tool calls a stopped daemon did not finish: each fails, and the agent is told. So does
+/// a publish or deploy that was let through and was still going in the background. Run when a
+/// project is attached. Approved commands and requests need nothing: they wait, allowed once,
+/// for the agent's next try. An approved merge is carried on from where it stands instead, by
+/// `merging`, so it lands once or not at all.
 pub(crate) fn unfinished(state: &ProjectState, clock: &dyn Clock) -> Events {
     let mut out = Vec::new();
     for record in state.actions() {
@@ -198,8 +155,7 @@ pub(crate) fn unfinished(state: &ProjectState, clock: &dyn Clock) -> Events {
         let id = record.action.id;
         match &record.action.request {
             Request::Tool { .. } => {}
-            Request::Merge { task } => out.extend(sent_back(state, clock, *task, NOT_CARRIED_OUT)),
-            Request::Command { .. } | Request::Egress { .. } => continue,
+            Request::Merge { .. } | Request::Command { .. } | Request::Egress { .. } => continue,
         }
         out.push(gate::finished(id, Some(NOT_CARRIED_OUT.into())));
         out.push(deliver(

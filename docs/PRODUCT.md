@@ -240,6 +240,30 @@ Each item is tagged:
   recording it has, or why there is none, and the chief's report on the builder's task carries the same.
   Recording needs Google Chrome or Chromium on the builder's machine; without one the agent is told what to
   install and reports why there is no recording.
+- **v1 (owner, 2026-11-17)** Review before merge. The builder can see what a task changed before it reaches the
+  project's main branch: the diff, the checks that ran with their output, and the evidence. A comment on a line
+  of the diff goes back to the worker that wrote the line, which answers it. Approve lands the merge exactly as
+  it was reviewed; Send back, with a note, sends the work back down to whoever wrote the lines commented on, and
+  it comes up again as a new merge to review. A merge waiting for review opens from its task's thread and from
+  the list of what needs the builder.
+  - **proposed (R7, for the owner to confirm)** The review shows a page of the diff at a time; a binary file, a
+    generated one (a lockfile, a minified bundle, or one `.gitattributes` marks generated) and one with more than
+    2,000 changed lines are named with their counts, not shown. The writer of a line is found from the branches'
+    history, through every merge of the tasks below, so a line written before a Send back still reaches its
+    writer; where that cannot say, the comment goes to the task's owner, which passes it on. A removed line can be
+    commented on too, and the comment goes to the agent whose task removed it.
+  - **proposed (R7 round 2, for the owner to confirm)** The chat's card for the chief's report says where its work
+    stands: reported and waiting for the builder's review, waiting for its check, its check could not run,
+    merging, sent back, and Done only once it has merged into main.
+  - **proposed (R7 round 3, for the owner to confirm)** An approval is of the change the builder read. If main
+    moves while a merge waits, by a hand commit or another merge landing first, the approved merge is made again
+    on it: when it carries the same change, the lines it brings and the three around each unchanged wherever they
+    now sit, it lands on the approval given, and its task's thread says main had moved and by how many commits;
+    when it carries another change, it lands nothing and waits for review again, in the list, the review and the
+    chat's card ("waits for your review again: main moved"), with its new diff.
+  - **proposed (R7 round 4, for the owner to confirm)** A line longer than the pane wraps under itself, in the
+    app and the terminal interface, so its end can be read and any of its rows comments on it. A line past twelve
+    rows, such as a minified bundle nobody marked generated, shows those twelve and a row that shows the rest.
 - **v1** The builder's first task is titled in the builder's own words, shortened to fit.
 - **later** Board view, filters, and linking tasks to a map of the product's parts.
 
@@ -347,6 +371,21 @@ Each item is tagged:
   other servers the builder runs. Settings says so beside the switch. Settings shows the folder for the eval's
   hidden files, which no agent can see, and what the command can rely on: `X100_HIDDEN`, `X100_CHECKOUT` and
   `X100_ROUND`. A refusal from x100 shows beside Set.
+- **v1 (owner, 2026-11-17)** Review before merge: which merges wait for the builder (none, the chief's report on
+  the builder's task, or all), and a check command that must pass before a merge, with its directory, its time
+  limit and whether it has the network. Only the builder sets either.
+  - **proposed (R7, for the owner to confirm)** Until the builder chooses, which merges wait follows Ask me about
+    as it did before: the merge into main at Medium and up, every merge at Every decision. Once chosen, the choice
+    alone decides. The check runs on the files the merge would make, in a sandbox of its own with no credentials,
+    thirty minutes unless the builder sets another limit. One that fails sends the work back to its assignee, the
+    worker itself for a worker's merge, with the end of its output; one that runs past its limit or cannot start
+    waits for the builder in the list, with the end of what it printed and Check again.
+  - **decided (owner, 2026-11-18)** The check runs before the merge into main, unless the builder chooses "every
+    merge" beside the command, at the cost of one run of the suite per worker's merge. With every merge chosen the
+    worker whose merge fails is told why; by default the chief is, at main, and hands the fix down.
+  - **proposed (R7 round 2, for the owner to confirm)** A pass on the same files is not run again at the next level
+    up. Checks into different branches run two at a time on the machine, and those into the same branch one after
+    another; a check that holds a merge says since when on its task.
 - **v1 (owner, 2026-11-17)** When the chief reflects by itself: at the end of each round, when the score
   stalls, after the builder's task is accepted, and on a schedule the builder sets. Each is on or off.
 - **v1 (owner, 2026-11-17)** The chief reshapes the team: on or off, off for a new project. On, the team changes
@@ -433,9 +472,9 @@ of a hidden acceptance suite, a speed-up, an accuracy on held-out data. `docs/BE
   nothing allowed can run, a task the daemon gave up for its agent, an agent whose wait for a driver ran out or
   whose drivers kept failing with what reached it unread, a chief that stopped without answering), a harness
   that cannot be used until the builder acts (a refused key, no login, its program gone), work the builder
-  stopped, and paused projects. Each says its project, what it concerns and since when, and carries what the
-  builder can do: Approve or Deny, Answer, Raise the budget, Look at the agent, Start again, Resume, Try it
-  again. An item leaves the list when it is handled. Work that clears by itself is not in it, though a harness
+  stopped, paused projects, and a merge whose check could not run. Each says its project, what it
+  concerns and since when, and carries what the builder can do: Approve or Deny, Review, Send back, Check again,
+  Answer, Raise the budget, Look at the agent, Start again, Resume, Try it again. An item leaves the list when it is handled. Work that clears by itself is not in it, though a harness
   the builder turned off is among its reasons: work queued for a usage window, the machine's room or a cool-off,
   or held by the objective's round; the Budget tab shows it.
 - **v1** In the desktop app the list is the sidebar's first row, "Needs you", with how many items wait and how

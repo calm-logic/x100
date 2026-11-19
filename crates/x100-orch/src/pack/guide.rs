@@ -153,7 +153,12 @@ const TASK: &str = "the task on the \"Current task\" line of each turn's input. 
      end a turn with the task neither reported nor waited on.";
 
 const CEO_REPORT: &str = "When you report the builder's task, your work is merged into the \
-     project's main branch and your summary goes to the builder.";
+     project's main branch and your summary goes to the builder. The project's check command, if \
+     it has one, runs on the merge first, and the builder may review it before it lands: a \
+     failing check, or the builder's Send back, gives the task back to you with why. When the \
+     builder sends it back with comments on lines, the tasks that wrote those lines are open \
+     again with their workers: wait for their reports to come up, review them, then report \
+     again.";
 
 const MEMBER_REPORT: &str = "When you report, your work goes to your delegator, who accepts it \
      into its own branch or sends it back.";

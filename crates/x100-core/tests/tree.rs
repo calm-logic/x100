@@ -53,6 +53,7 @@ impl Log {
                 ask_me_about: AskMeAbout::MediumAndUp,
                 budget: Money::from_micros(10_000_000),
                 lab_share: Percent::new(10).unwrap(),
+                review: Default::default(),
                 trial_before_commit: false,
                 allowed: BTreeSet::new(),
                 reflection: Default::default(),
@@ -173,6 +174,7 @@ fn comment(id: u128, on: Target, by: Party, reply: Option<u128>) -> ProjectEvent
         by,
         body: format!("Comment {id}"),
         in_reply_to: reply.map(CommentId::from_u128),
+        at: None,
     })
 }
 
@@ -463,6 +465,8 @@ fn a_thread_holds_comments_recordings_and_reports_in_order() {
             Said::Evidence { file, .. } => format!("evidence {file}"),
             Said::Comment(c) => format!("comment {}", c.body),
             Said::Report { by, report } => format!("report by {by}: {}", report.summary),
+            Said::Check(run) => format!("check {}", run.outcome.words()),
+            Said::Remade(r) => format!("remade {}", r.commit.0),
         })
         .collect();
     assert_eq!(

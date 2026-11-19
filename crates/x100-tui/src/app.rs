@@ -133,6 +133,27 @@ pub enum Then {
     Objective(crate::objective_edits::Asked),
     ClearObjective,
     RevertTeamChange(x100_core::event::Seq),
+    /// A comment on a line of a task's merge, for the agent that wrote it.
+    LineComment {
+        task: x100_core::id::TaskId,
+        at: x100_core::comment::LineRef,
+    },
+    /// What to change, for Send back of a task's merge.
+    SendBack(x100_core::id::TaskId),
+    /// The check command, then its time limit.
+    CheckCommand,
+    CheckLimit {
+        command: String,
+    },
+}
+
+/// A merge open for review in place of the Tasks tab, and the page of its diff read.
+pub struct ReviewUi {
+    pub task: x100_core::id::TaskId,
+    pub page: usize,
+    pub diff: Option<Result<x100_core::review::MergeDiff, String>>,
+    /// The lines the builder asked to see whole: file, number, and whether the merge removes it.
+    pub whole: std::collections::BTreeSet<(String, u32, bool)>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -180,6 +201,8 @@ pub struct ProjectUi {
     pub agent_sel: usize,
     /// The thread open in place of the Tasks or the Files tab's list, and the tab it is open in.
     pub thread: Option<(Tab, x100_core::comment::Target)>,
+    /// A merge under review, in place of the Tasks tab's tree and thread.
+    pub review: Option<ReviewUi>,
 }
 
 impl ProjectUi {
@@ -201,6 +224,7 @@ impl ProjectUi {
             prompt: None,
             agent_sel: 0,
             thread: None,
+            review: None,
         }
     }
 
@@ -440,6 +464,12 @@ impl App {
                     a.memories = Some(result.map_err(|e| e.to_string()));
                 }
             }
+            Msg::Diff {
+                project,
+                task,
+                page,
+                result,
+            } => self.diff_arrived(project, task, page, result),
             Msg::Skills { agent, result } => {
                 if let Some(a) = self.agent_ui_mut(agent) {
                     a.skills = Some(result.map_err(|e| e.to_string()));
@@ -511,6 +541,7 @@ impl App {
     /// output catching up, the log reading what is new.
     pub fn on_change(&mut self, change: &Change) {
         self.refresh_needs();
+        self.review_stale();
         let client = self.client.clone();
         match change {
             Change::Reset => {

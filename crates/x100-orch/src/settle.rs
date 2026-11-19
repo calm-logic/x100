@@ -79,7 +79,8 @@ pub(crate) fn reconcile(state: &ProjectState, clock: &dyn Clock) -> Events {
 }
 
 /// How a wait would end if it were opened now: `Some` if what it waits for has happened or can no
-/// longer happen. `wait` refuses such a wait rather than open one that nothing will close.
+/// longer happen. `wait` refuses such a wait rather than open one that nothing will close, except
+/// one on a merge that has ended, which it opens and closes at once ([`over_at_once`]).
 pub(crate) fn already_over(state: &ProjectState, wait: &Wait) -> Option<WaitEnd> {
     if matches!(
         state.job(wait.deadline_job).map(|j| j.state),
@@ -108,7 +109,38 @@ pub(crate) fn already_over(state: &ProjectState, wait: &Wait) -> Option<WaitEnd>
             Some(x100_core::action::ActionState::Held) => None,
             Some(_) => Some(WaitEnd::Satisfied),
         },
+        WaitOn::Merge(task) => match state.task(task).map(|t| &t.state) {
+            None => Some(WaitEnd::CannotHappen),
+            Some(TaskState::Promoting(..)) => None,
+            Some(_) => Some(WaitEnd::Satisfied),
+        },
     }
+}
+
+/// The events that close `wait`, opened in the same append, because what it waits for is over
+/// already: a wait on a merge that ended before the call. It ends satisfied, its deadline job is
+/// cancelled, and its agent is told, so it has a turn to carry on in.
+pub(crate) fn over_at_once(agent: AgentId, wait: &Wait, clock: &dyn Clock) -> Events {
+    vec![
+        (
+            Actor::Daemon,
+            ProjectEvent::Agent {
+                agent,
+                event: AgentEvent::WaitEnded {
+                    wait: wait.id,
+                    end: WaitEnd::Satisfied,
+                },
+            },
+        ),
+        (
+            Actor::Daemon,
+            ProjectEvent::Job {
+                job: wait.deadline_job,
+                event: JobEvent::Cancelled { by: Actor::Daemon },
+            },
+        ),
+        deliver(clock, agent, ended_item(wait.id, WaitEnd::Satisfied)),
+    ]
 }
 
 fn open_waits(state: &ProjectState) -> impl Iterator<Item = (AgentId, &Wait)> {
@@ -186,7 +218,9 @@ fn woken_by_what_it_waited_for(
             state.job(job).map(|j| &j.job.does),
             Some(ProjectJob::Wake { agent: woken, .. }) if *woken == agent
         ),
-        WaitOn::Decision(_) => false,
+        // The merge's end reaches the waiter as a decision, a finished call or a merge that did
+        // not land, by the path it took; the end of the wait says it too, so none is missed.
+        WaitOn::Decision(_) | WaitOn::Merge(_) => false,
     }
 }
 

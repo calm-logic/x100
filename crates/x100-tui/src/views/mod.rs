@@ -8,6 +8,7 @@ pub mod held;
 pub mod integrations;
 pub mod log;
 pub mod preview;
+pub mod review;
 pub mod settings;
 pub mod specs;
 pub mod tasks;

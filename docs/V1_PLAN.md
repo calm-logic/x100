@@ -579,6 +579,9 @@ builder's task, or all. A project may name a check command that must pass before
 merge shows its diff and merges on Approve; a line comment reaches the worker and its next report carries
 the change; a failing check command stops a merge and the worker is told why.
 
+decided (owner, 2026-11-18): the check gates merges into main unless the builder chooses every merge; with every
+merge chosen the worker whose merge fails is told why, and by default the chief is, at main.
+
 **R8. What needs the builder, and stop and pause.** One view, across projects, lists what waits for the
 builder: held actions, questions, merges to review, budgets reached, agents stuck. The desktop notifies when
 something is added. The builder can pause and resume a project, and stop an agent, a task or everything, and
