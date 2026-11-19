@@ -8,6 +8,9 @@ use std::time::{Duration, Instant};
 
 use x100_preview::{Command, Event, Helper, Page, Rect};
 
+#[path = "../../x100-sandbox/tests/common/program.rs"]
+mod program;
+
 const WAIT: Duration = Duration::from_secs(10);
 
 /// A helper that logs its arguments and every line it hears to `log`, answers a load with a page
@@ -17,9 +20,9 @@ fn fake(dir: &Path, stubborn: bool) -> (PathBuf, PathBuf) {
     let log = dir.join("heard.log");
     let script = dir.join("helper.sh");
     let after = if stubborn { "exec sleep 30" } else { "" };
-    std::fs::write(
+    program::write_program(
         &script,
-        format!(
+        &format!(
             r#"#!/bin/sh
 echo "args $*" >> '{log}'
 while IFS= read -r line; do
@@ -33,15 +36,8 @@ echo eof >> '{log}'
 "#,
             log = log.display()
         ),
-    )
-    .unwrap();
-    make_executable(&script);
+    );
     (script, log)
-}
-
-fn make_executable(path: &Path) {
-    use std::os::unix::fs::PermissionsExt;
-    std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o755)).unwrap();
 }
 
 fn heard_lines(log: &Path) -> Vec<String> {

@@ -4,6 +4,10 @@
 
 #![allow(dead_code)]
 
+// Stand-in programs are written so that running one cannot fail as "Text file busy": see the file.
+#[path = "../../../x100-sandbox/tests/common/program.rs"]
+pub mod program;
+
 use std::collections::BTreeSet;
 use std::convert::Infallible;
 use std::future::Future;

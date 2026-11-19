@@ -60,9 +60,9 @@ steps = [{{ text = "noted" }}]
 fn fake_helper(dir: &Path) -> (PathBuf, PathBuf) {
     let log = dir.join("heard.log");
     let program = dir.join("helper.sh");
-    std::fs::write(
+    program::write_program(
         &program,
-        format!(
+        &format!(
             r#"#!/bin/sh
 echo "args $*" >> '{log}'
 placed=
@@ -78,10 +78,7 @@ echo eof >> '{log}'
 "#,
             log = log.display()
         ),
-    )
-    .unwrap();
-    use std::os::unix::fs::PermissionsExt;
-    std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
+    );
     (program, log)
 }
 

@@ -37,6 +37,8 @@ const DATA: u8 = 5;
 const EOF: u8 = 6;
 /// From the host: connect this stream to the port in the payload on the sandbox's loopback.
 const DIAL: u8 = 7;
+/// From the host: stop listening at the address in the payload.
+const UNLISTEN: u8 = 8;
 
 /// Set on the number of every stream the host opens.
 const HOST_OPENED: u32 = 1 << 31;
@@ -190,23 +192,33 @@ pub async fn inside(
     mux.send(Frame::new(0, READY, []));
     let mut from_host = from_host;
     let next_stream = Arc::new(std::sync::atomic::AtomicU32::new(1));
+    let mut listening: HashMap<SocketAddr, JoinHandle<()>> = HashMap::new();
     while let Some(frame) = read_frame(&mut from_host).await? {
         match frame.kind {
             LISTEN => {
                 let answer = match listen(&frame.payload).await {
                     Ok(listener) => {
-                        let port = listener.local_addr()?.port();
-                        tokio::spawn(accept(
+                        let addr = listener.local_addr()?;
+                        let task = tokio::spawn(accept(
                             listener,
-                            port,
+                            addr.port(),
                             mux.clone(),
                             Arc::clone(&next_stream),
                         ));
+                        listening.insert(addr, task);
                         String::new()
                     }
                     Err(e) => e.to_string(),
                 };
                 mux.send(Frame::new(frame.stream, LISTENED, answer));
+            }
+            UNLISTEN => {
+                if let Some(task) = address(&frame.payload).and_then(|a| listening.remove(&a)) {
+                    task.abort();
+                    // The listener is closed when the task is gone, and only then is the next
+                    // frame read: a LISTEN at the same address that follows finds it free.
+                    let _ = task.await;
+                }
             }
             DIAL => {
                 // Registered before the next frame is read, so the data that follows it waits.
@@ -247,10 +259,12 @@ async fn dial(
     }
 }
 
+fn address(payload: &[u8]) -> Option<SocketAddr> {
+    std::str::from_utf8(payload).ok()?.parse().ok()
+}
+
 async fn listen(payload: &[u8]) -> io::Result<TcpListener> {
-    let addr: SocketAddr = std::str::from_utf8(payload)
-        .ok()
-        .and_then(|s| s.parse().ok())
+    let addr = address(payload)
         .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "not an address"))?;
     TcpListener::bind(addr).await
 }
@@ -376,6 +390,18 @@ impl Host {
         } else {
             Err(io::Error::other(format!("inside the sandbox: {answer}")))
         }
+    }
+
+    /// Stops listening inside at `to`. The host may give its port to something else once the
+    /// server there has closed, and a later [`Host::forward`] of that port must find it free.
+    pub(crate) fn unforward(&self, to: SocketAddr) {
+        let mut routes = self.routes.lock().expect("tunnel lock");
+        if routes.get(&to.port()) == Some(&to) {
+            routes.remove(&to.port());
+        }
+        drop(routes);
+        self.mux
+            .send(Frame::new(0, UNLISTEN, to.to_string().into_bytes()));
     }
 }
 

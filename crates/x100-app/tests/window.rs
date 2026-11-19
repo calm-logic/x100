@@ -501,10 +501,8 @@ fn listed(window: WindowHandle<Shell>, vcx: &VisualTestContext) -> (Vec<String>,
 /// A stand-in for PowerShell running Windows' file dialog, answering as it does: one Windows path
 /// a line for the files chosen, nothing when cancelled, and failing where there is no dialog.
 fn powershell(dir: &Path, name: &str, script: &str) -> FileDialog {
-    use std::os::unix::fs::PermissionsExt;
     let path = dir.join(name);
-    std::fs::write(&path, format!("#!/bin/sh\n{script}\n")).unwrap();
-    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+    program::write_program(&path, &format!("#!/bin/sh\n{script}\n"));
     FileDialog::Windows { powershell: path }
 }
 

@@ -96,7 +96,7 @@ fn shop() -> Open {
 
 impl Open {
     fn state(&self) -> ProjectState {
-        self.run.client.project(self.project).expect("the project")
+        self.run.caught_up(self.project)
     }
 
     fn select(&mut self, title: &str) {
@@ -284,6 +284,7 @@ fn enter_opens_a_files_comments_and_c_leaves_one() {
             b"Greens\n".to_vec(),
         ))
         .expect("the file is held");
+    o.run.caught_up(o.project);
     o.screen.tui.app.set_tab(Tab::Files);
     assert!(o.screen.select(&Target::File(file.id)));
     o.screen.press(KeyCode::Enter);

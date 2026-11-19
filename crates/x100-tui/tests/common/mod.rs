@@ -10,6 +10,10 @@ use std::time::{Duration, Instant};
 #[path = "../../../x100-sandbox/tests/common/available.rs"]
 pub mod available;
 
+// Stand-in programs are written so that running one cannot fail as "Text file busy": see the file.
+#[path = "../../../x100-sandbox/tests/common/program.rs"]
+pub mod program;
+
 use ratatui::Terminal;
 use ratatui::backend::TestBackend;
 use x100_client::{Client, Options};
@@ -248,6 +252,27 @@ impl Run {
                 .await
                 .expect("the run settles");
         });
+    }
+
+    /// The client's copy of `project` once it holds everything the daemon had written when asked.
+    /// A request's answer, or another client's, can arrive before the events that record what was
+    /// done: the protocol orders a connection's answers and its notifications in no way.
+    pub fn caught_up(&self, project: ProjectId) -> ProjectState {
+        let client = &self.client;
+        self.rt.block_on(async {
+            let written = client
+                .request(GetProject { project })
+                .await
+                .expect("the project")
+                .seq();
+            client
+                .wait_for(WAIT, |s| {
+                    let p = s.projects.get(&project)?;
+                    (p.seq() >= written).then(|| p.clone())
+                })
+                .await
+                .expect("the client catches up with the daemon")
+        })
     }
 
     /// An interface on this run's client, as the full screen is, without a terminal.

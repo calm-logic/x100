@@ -10,7 +10,7 @@ use common::*;
 use x100_core::action::{ActionState, AskMeAbout};
 use x100_core::harness::{HarnessKind, HarnessModel, ModelName};
 use x100_core::project::SettingChange;
-use x100_proto::ChangeProjectSetting;
+use x100_proto::{ChangeProjectSetting, ListProjects};
 
 const X100: &str = env!("CARGO_BIN_EXE_x100");
 
@@ -343,7 +343,7 @@ fn held_actions_are_listed_and_decided_from_the_command_line() {
         rows.iter().all(|r| r.len() == 4 && r[1] == "Chief"),
         "{listed}"
     );
-    let p = run.client.project(project).unwrap();
+    let p = run.caught_up(project);
     let held: Vec<String> = p.held_actions().map(|a| a.action.id.to_string()).collect();
     assert!(rows.iter().all(|r| held.contains(&r[0].to_owned())));
 
@@ -352,7 +352,7 @@ fn held_actions_are_listed_and_decided_from_the_command_line() {
     assert_eq!(out(&approved).trim(), format!("{}\tapproved", rows[0][0]));
     let denied = x100(&run, &["deny", rows[1][0], "--project", &id]);
     assert_eq!(code(&denied), 0, "{}", err(&denied));
-    let p = run.client.project(project).unwrap();
+    let p = run.caught_up(project);
     let state = |s: &str| {
         p.actions()
             .find(|a| a.action.id.to_string() == s)
@@ -383,15 +383,19 @@ fn new_takes_its_first_message_from_a_pipe_and_prints_the_project_id() {
     let line = out(&o);
     let f: Vec<&str> = line.trim_end().split('\t').collect();
     assert_eq!((f[1], f[2]), ("you", "Hello there"));
-    let state = run.client.state();
-    assert_eq!(state.projects.len(), 1);
-    let (_, p) = state.projects.iter().next().unwrap();
+    let listed = run
+        .rt
+        .block_on(run.client.request(ListProjects {}))
+        .expect("the projects")
+        .projects;
+    assert_eq!(listed.len(), 1);
+    let p = run.caught_up(listed[0].project);
     assert!(p.messages().any(|m| m.message.body == "Hello there"));
     // `projects` prints the same project: id, name, agents, live or idle.
     let list = out(&x100(&run, &["projects"]));
     assert_eq!(list.lines().count(), 1);
     let fields: Vec<&str> = list.trim_end().split('\t').collect();
-    assert_eq!(fields[0], state.projects.keys().next().unwrap().to_string());
+    assert_eq!(fields[0], listed[0].project.to_string());
     assert_eq!(fields[1], "Untitled");
     assert_eq!(fields[2], p.agent_count().to_string());
 }

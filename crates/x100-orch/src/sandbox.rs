@@ -16,7 +16,7 @@ use x100_core::id::{AgentId, ProjectId};
 use x100_core::process::{Exposed, ProcessName};
 use x100_core::settings::DaemonSettings;
 use x100_drivers::{CommandLine, CommandWrapper, Expose};
-use x100_sandbox::{Backend, Exit, Mount, ProcessId, Sandbox, SandboxSpec};
+use x100_sandbox::{Backend, Exit, Mapping, Mount, ProcessId, Sandbox, SandboxSpec};
 use x100_vault::{Proxy, Requester, Route};
 
 use crate::processes::ProcessRegistry;
@@ -51,7 +51,38 @@ pub(crate) struct Placed {
     /// Processes of an earlier sandbox of the agent's that went with it.
     pub ended: Vec<ProcessName>,
     /// Dropping it closes the driver's way out.
-    _route: Option<Route>,
+    _way: Option<Way>,
+    /// What the driver's harness mapped into the sandbox through `expose`, unmapped with it.
+    _exposed: Arc<Mutex<Vec<Mapping>>>,
+}
+
+/// A route on the proxy and, in a sandbox, its address inside. Dropping it closes both: the host
+/// may give the route's port to the next route, which must then find it free inside.
+pub(crate) struct Way {
+    _route: Route,
+    _inside: Option<Mapping>,
+}
+
+/// An `expose` for a driver in `sandbox`, and what it mapped, which the driver's [`Placed`]
+/// holds. A mapping made after the driver has ended is dropped at once.
+fn expose(sandbox: &Sandbox) -> (Expose, Arc<Mutex<Vec<Mapping>>>) {
+    let forwarder = sandbox.forwarder();
+    let held = Arc::new(Mutex::new(Vec::new()));
+    let holder = Arc::downgrade(&held);
+    let expose = Expose::new(move |addr| {
+        let (forwarder, holder) = (forwarder.clone(), holder.clone());
+        async move {
+            let mapped = forwarder
+                .forward(addr)
+                .await
+                .map_err(std::io::Error::other)?;
+            if let Some(held) = holder.upgrade() {
+                held.lock().expect("mappings lock").push(mapped);
+            }
+            Ok(())
+        }
+    });
+    (expose, held)
 }
 
 struct AgentBox {
@@ -60,7 +91,7 @@ struct AgentBox {
     name: String,
     sandbox: Sandbox,
     /// Each process `start_process` started, and the route it reaches the outside by.
-    processes: Mutex<HashMap<ProcessName, (ProcessId, Option<Route>)>>,
+    processes: Mutex<HashMap<ProcessName, (ProcessId, Option<Way>)>>,
 }
 
 pub(crate) struct Sandboxes {
@@ -115,7 +146,7 @@ impl Sandboxes {
                  run_without_sandbox setting allows: it can do anything you can"
             );
             let state = self.containment.dir.join("uncontained").join(short(driver));
-            let (route, env) = self.route(requester, login_hosts, provider, None).await?;
+            let (way, env) = self.route(requester, login_hosts, provider, None).await?;
             return Ok(Placed {
                 wrap: CommandWrapper::identity(),
                 expose: Expose::nothing(),
@@ -124,7 +155,8 @@ impl Sandboxes {
                 env,
                 contained: false,
                 ended: Vec::new(),
-                _route: route,
+                _way: way,
+                _exposed: Arc::default(),
             });
         }
         let backend = self.containment.backend.as_ref().map_err(|why| {
@@ -145,22 +177,20 @@ impl Sandboxes {
             )
             .await?;
         let sandbox = &agent_box.sandbox;
-        let (route, env) = self
+        let (way, env) = self
             .route(requester, login_hosts, provider, Some(sandbox))
             .await?;
-        let forwarder = sandbox.forwarder();
+        let (expose, exposed) = expose(sandbox);
         Ok(Placed {
             wrap: sandbox.wrap(),
-            expose: Expose::new(move |addr| {
-                let forwarder = forwarder.clone();
-                async move { forwarder.forward(addr).await.map_err(std::io::Error::other) }
-            }),
+            expose,
             state: sandbox.home().join("d").join(short(driver)),
             tmp: Some(sandbox.tmp()),
             env,
             contained: true,
             ended,
-            _route: route,
+            _way: way,
+            _exposed: exposed,
         })
     }
 
@@ -241,7 +271,7 @@ impl Sandboxes {
         login_hosts: &[String],
         provider: &[String],
         sandbox: Option<&Sandbox>,
-    ) -> Result<(Option<Route>, Vec<(String, String)>), String> {
+    ) -> Result<(Option<Way>, Vec<(String, String)>), String> {
         let Some((proxy, cert)) = &self.containment.proxy else {
             return Ok((None, Vec::new()));
         };
@@ -251,14 +281,23 @@ impl Sandboxes {
             .open_route(requester, &hosts, &provider)
             .await
             .map_err(|e| format!("could not open a route on the proxy: {e}"))?;
-        if let Some(sandbox) = sandbox {
-            sandbox
-                .forward(route.addr())
-                .await
-                .map_err(|e| e.to_string())?;
-        }
+        let inside = match sandbox {
+            Some(sandbox) => Some(
+                sandbox
+                    .forward(route.addr())
+                    .await
+                    .map_err(|e| e.to_string())?,
+            ),
+            None => None,
+        };
         let env = x100_vault::sandbox_env(&route.url(), cert, NO_PROXY);
-        Ok((Some(route), env))
+        Ok((
+            Some(Way {
+                _route: route,
+                _inside: inside,
+            }),
+            env,
+        ))
     }
 
     /// Starts `command` in the agent's sandbox, owned by the sandbox, its output appended to a
@@ -283,7 +322,7 @@ impl Sandboxes {
         let logs = sandbox.home().join("processes");
         std::fs::create_dir_all(&logs).map_err(|e| format!("making {}: {e}", logs.display()))?;
         let log = logs.join(format!("{}.log", name.0));
-        let (route, mut env) = self.route(requester, &[], &[], Some(sandbox)).await?;
+        let (way, mut env) = self.route(requester, &[], &[], Some(sandbox)).await?;
         env.extend(
             ["PATH", "LANG"]
                 .into_iter()
@@ -304,7 +343,7 @@ impl Sandboxes {
             .processes
             .lock()
             .expect("processes lock")
-            .insert(name.clone(), (started.id, route));
+            .insert(name.clone(), (started.id, way));
         Ok(StartedProcess {
             log,
             id: started.id,
@@ -339,9 +378,9 @@ impl Sandboxes {
                 .lock()
                 .expect("processes lock")
                 .remove(name)
-                .map(|(id, route)| (id, route, b))
+                .map(|(id, way)| (id, way, b))
         });
-        let Some((id, _route, b)) = found else {
+        let Some((id, _way, b)) = found else {
             // Its sandbox went with the daemon or with the project's setting up: nothing runs.
             return Ok(());
         };
@@ -373,7 +412,7 @@ impl Sandboxes {
                 "x100: lab driver {driver} runs without a sandbox, as the daemon's \
                  run_without_sandbox setting allows"
             );
-            let (route, env) = self.route(requester, login_hosts, provider, None).await?;
+            let (way, env) = self.route(requester, login_hosts, provider, None).await?;
             return Ok(LabBox {
                 placed: Placed {
                     wrap: CommandWrapper::identity(),
@@ -383,7 +422,8 @@ impl Sandboxes {
                     env,
                     contained: false,
                     ended: Vec::new(),
-                    _route: route,
+                    _way: way,
+                    _exposed: Arc::default(),
                 },
                 sandbox: None,
                 name: String::new(),
@@ -422,22 +462,20 @@ impl Sandboxes {
         if let Err(e) = self.registry.record_named(&key(&name), sandbox.anchor()) {
             eprintln!("x100: could not write down sandbox {name}'s process: {e}");
         }
-        let (route, env) = self
+        let (way, env) = self
             .route(requester, login_hosts, provider, Some(&sandbox))
             .await?;
-        let forwarder = sandbox.forwarder();
+        let (expose, exposed) = expose(&sandbox);
         let placed = Placed {
             wrap: sandbox.wrap(),
-            expose: Expose::new(move |addr| {
-                let forwarder = forwarder.clone();
-                async move { forwarder.forward(addr).await.map_err(std::io::Error::other) }
-            }),
+            expose,
             state: sandbox.home().join("d").join(short(driver)),
             tmp: Some(sandbox.tmp()),
             env,
             contained: true,
             ended: Vec::new(),
-            _route: route,
+            _way: way,
+            _exposed: exposed,
         };
         Ok(LabBox {
             placed,

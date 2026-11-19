@@ -238,7 +238,7 @@ fn tool_writes_spec(a: &ActionRecord) -> bool {
 }
 
 async fn state(client: &Client, p: &Project) -> ProjectState {
-    client.project(p.id).unwrap()
+    common::caught_up(client, p.id).await
 }
 
 /// Waits until the project holds an action that `f` picks, and returns it.

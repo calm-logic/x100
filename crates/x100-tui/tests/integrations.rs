@@ -18,7 +18,6 @@ mod common;
 #[path = "../../x100d/tests/standin/homebox.rs"]
 mod homebox;
 
-use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 
 use common::*;
@@ -52,8 +51,7 @@ steps = [{ text = "noted" }]
 "##;
 
 fn script(path: &Path, body: String) {
-    std::fs::write(path, format!("#!/bin/sh\n{body}")).unwrap();
-    std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o755)).unwrap();
+    program::write_program(path, &format!("#!/bin/sh\n{body}"));
 }
 
 fn git(dir: &Path, args: &[&str]) -> String {

@@ -20,6 +20,7 @@ on_both!(
     stopping_a_driver_ends_its_background,
     destroy_ends_everything,
     endpoints_reach_the_host,
+    a_dropped_mapping_frees_its_address_inside,
     lab_has_no_way_out,
     login_link_is_writable,
     real_harnesses_start,
@@ -335,7 +336,7 @@ async fn endpoints_reach_the_host(backend: &dyn Backend) {
     let mut spec = spec("endpoints", base.path(), &work);
     spec.endpoints = vec![proxy, tools];
     let sandbox = backend.create(spec).await.unwrap();
-    sandbox.forward(hooks).await.unwrap();
+    let _hooks = sandbox.forward(hooks).await.unwrap();
     // The caller gives each command its proxy, as a driver is given its route's URL.
     let mut env = base_env(&sandbox);
     env.push(("http_proxy".into(), format!("http://{proxy}")));
@@ -358,6 +359,32 @@ async fn endpoints_reach_the_host(backend: &dyn Backend) {
     );
     let head = hooked.recv().await.unwrap();
     assert!(head.starts_with("POST /hook/Stop"), "{head}");
+    sandbox.destroy().await.unwrap();
+}
+
+/// A mapping dropped stops listening inside, so the host can give its port to the next driver,
+/// whose mapping of it must find it free.
+async fn a_dropped_mapping_frees_its_address_inside(backend: &dyn Backend) {
+    let (route, _) = server("routed").await;
+    let (other, _) = server("other").await;
+    let base = scratch();
+    let work = dir(base.path().join("work"));
+    let sandbox = backend
+        .create(spec("unmap", base.path(), &work))
+        .await
+        .unwrap();
+    let fetch = format!("curl -s -m 5 http://{route}/ || echo refused");
+    let first = sandbox.forward(route).await.unwrap();
+    assert_eq!(stdout(&run(&sandbox, &fetch).await), "routed");
+    drop(first);
+    // Frames reach the inside in order, so once a later mapping is answered the first is gone.
+    let _other = sandbox.forward(other).await.unwrap();
+    assert_eq!(stdout(&run(&sandbox, &fetch).await), "refused");
+    let _again = sandbox
+        .forward(route)
+        .await
+        .expect("the address is mapped again");
+    assert_eq!(stdout(&run(&sandbox, &fetch).await), "routed");
     sandbox.destroy().await.unwrap();
 }
 

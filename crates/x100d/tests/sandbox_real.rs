@@ -91,11 +91,7 @@ async fn contained(program: Program) {
     let host = TcpListener::bind("127.0.0.1:0").unwrap();
     host.set_nonblocking(true).unwrap();
     let port = host.local_addr().unwrap().port();
-    let web = TcpListener::bind("127.0.0.1:0")
-        .unwrap()
-        .local_addr()
-        .unwrap()
-        .port();
+    let (_held, web) = common::server_port();
 
     let project = r.project().await;
     r.client

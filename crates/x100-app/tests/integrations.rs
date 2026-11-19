@@ -14,7 +14,6 @@ mod common;
 #[path = "../../x100d/tests/standin/homebox.rs"]
 mod homebox;
 
-use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 
 use common::*;
@@ -30,8 +29,7 @@ const MINTED: &str = "hbk_app_test_minted_key_7d3e1a9c";
 const PASTED: &str = "hbk_app_test_pasted_key_2b8f6c4e";
 
 fn script(path: &Path, body: String) {
-    std::fs::write(path, format!("#!/bin/sh\n{body}")).unwrap();
-    std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o755)).unwrap();
+    program::write_program(path, &format!("#!/bin/sh\n{body}"));
 }
 
 /// Scrolls the page down, as the wheel would, until `selector` is drawn inside the window.

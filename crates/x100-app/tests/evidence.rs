@@ -118,7 +118,7 @@ fn a_recorded_page_shows_in_files_as_evidence_of_its_task() {
                 })
                 .map(|t| t.task.id)
         }))
-        .expect("the builder's task is done");
+        .unwrap_or_else(|_| panic!("the builder's task is done: {}", dump(&client, project)));
 
     let state = client.project(project).unwrap();
     let task = state

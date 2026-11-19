@@ -10,16 +10,17 @@ for the session that orchestrates it. The full running log, run by run, is in `g
 - **Proven on real models:** the end-to-end run passed on 2026-11-13, on Codex. A builder's brief became a todo
   app on the project's main branch, and a follow-up edit was deployed through Homebox. The chief worked alone, so no
   team has run on a real model. See [The owner's goal](#the-owners-goal-of-2026-11-12-met).
-- **Latest whole-workspace runs recorded:** after the fix to how a turn that waited is judged, the orchestrator's run
-  on 2026-11-18 with browser, sandbox and session-bus tests forced on: 1056 passed, 0 failed, 15 ignored (the
+- **Latest whole-workspace runs recorded:** after the fix that releases a driver's port mappings, the orchestrator's
+  run on 2026-11-18 with browser, sandbox and session-bus tests forced on: 1058 passed, 0 failed, 15 ignored (the
   real-provider and real-login tests), clippy and fmt clean. Earlier runs are in each milestone's entry below.
 - **In progress:** the roadmap to the mission in `docs/V1_PLAN.md`, by the owner's decision of 2026-11-17, run as a
-  loop of Opus builders and Sonnet verifiers. R0, R9, R1, R6a, R2, R5, R8, R6b and R3 are landed. R4, R7 and R10 to
-  R14 are not started.
-- **Next:** R7 (review before merge) and R4 (the benchmark runner) side by side; then R12 (x100 builds x100), which
-  needs R7. Two daemon tests that failed without cause are traced and fixed (see
-  [Resolved incidents](#resolved-incidents)); the four that fail most often after them are being traced (see
-  [Known flaky tests](#known-flaky-tests-not-traced)).
+  loop of Opus builders and Sonnet verifiers. R0, R9, R1, R6a, R2, R5, R8, R6b and R3 are landed. R7 (review before
+  merge) is built on its branch and in a second round, sent back by the orchestrator before verification because its
+  check command gated only merges into main. R4 (the benchmark runner) is being built. R10 to R14 are not started.
+- **Next:** R7's verification and R4's, then R12 (x100 builds x100), which needs R7. Six tests that failed without
+  cause were traced on 2026-11-18, two of them to real faults in the daemon and the sandbox, now fixed (see [Resolved
+  incidents](#resolved-incidents)). One is traced and not fixed, the app's evidence test under heavy disk writes, and
+  about a dozen more read the client's copy too early (see [Known flaky tests](#known-flaky-tests-not-traced)).
 - **Waiting on the owner:** two decisions on the Preview tab's page inside the panel, whether to keep the rule for a
   builder's message the chief leaves unanswered, six defaults of how reflection starts and what it may spend, which
   models a new project allows its chief, since by default the rating can only choose among the cheapest, R8's choices
@@ -1810,6 +1811,11 @@ The marketing site at `https://x100.dev` is deployed by hand through Homebox, no
   resolves to it, so a driver could reach a local Homebox port (where it holds no key). Process logs inside a
   sandbox and bytes given to `add_file` are not redacted. A process that exits by itself is not recorded as exited.
 - **Gate (M12):** at "Every decision" every tool call is held, `wait` and `report` included.
+- **Sandbox port mappings:** the daemon takes the sandbox's helper program from beside its own executable and checks
+  only that it is there. The tunnel ignores a frame it does not know, so an older helper beside a newer daemon would
+  drop the request to stop listening without a word, and the fault fixed on 2026-11-18 would come back; nothing checks
+  the two were built together. Two drivers of one agent overlapping in a handoff, and a daemon restart with a driver
+  live, are not tested for their mappings.
 - **What needs the builder, pause and stop (R8):** a merge waits for the builder only when the gate holds it
   (`merge.main` at "Medium and up"); R7's review before merge has no source in the list yet. A stopped task is
   started again by the same agents; handing it to someone else is its delegator's, by delegating the work anew,
@@ -1945,9 +1951,6 @@ Each failed under heavy load and passed alone.
 - `x100d/tests/sandbox_real.rs`, `a_codex_driver_is_contained_and_its_server_outlives_it`: the next driver's
   fetch of the first driver's server was not in its results (line 178). Once in a whole-workspace run on
   2026-11-17, with another agent's builds running beside it; three passes alone after.
-- `x100-preview/tests/helper.rs`, `a_helper_that_ignores_its_closed_input_is_killed`: the stand-in helper did
-  not start (line 120). Once in a whole-workspace run on 2026-11-15, with another agent's build running beside
-  it; three passes alone after. `expose.rs` above failed in the same run, its third time under load.
 - `x100d/tests/handoff.rs`, `a_daemon_call_in_flight_when_its_driver_dies_takes_effect_once`: the drivers after
   the crashed one were not the one expected (line 269). Once in a whole-workspace run on 2026-11-15, in the
   chief-through-leads subagent's run; its file passed twice alone after. The test's scenario was not changed.
@@ -1959,7 +1962,10 @@ Each failed under heavy load and passed alone.
 - `x100d/tests/sandbox_real.rs`, `a_claude_code_driver_is_contained_and_its_server_outlives_it`: the next driver's
   fetch of the first driver's server was not in its results (line 178), as in the Codex test above. Once in the
   whole-workspace run of R8 rebased onto R2, on 2026-11-18, with another agent's build beside it; three passes
-  alone after.
+  alone after. Both line-178 failures, by reading and not reproduced (2026-11-18): the test took its server's port
+  from the host's own range and freed it, so a driver's route could be given that port and mapped inside before
+  the server listened there, and the server could not start. The test now holds a port below that range, as
+  `sandbox.rs` does; see "A driver's addresses stayed mapped" under [Resolved incidents](#resolved-incidents).
 - `x100-drivers/tests/codex_terminal.rs`, `codex_in_a_terminal_reports_each_provider_error_as_the_right_failure`:
   "codex app-server did not open .../app.sock". Once in the same run, and once in R1's round 2 run; three passes
   alone after.
@@ -1973,7 +1979,15 @@ Each failed under heavy load and passed alone.
   done: Timeout" after 60 s (line 121). In whole-workspace runs on 2026-11-17 at load averages of 10 to 42, in
   three different runs; alone it takes 10 to 30 s and passed 14 of 15 times. R6a's first verification hit it
   once more, at a load average of 10 to 22, and it passed five of six times alone. R2's first builder's run hit
-  it once more, and it passed alone after.
+  it once more, and it passed alone after. Traced 2026-11-18 (branch `flake-trace-2`), not fixed: the run is
+  bound by fsync on the shared disk. With four `dd` writers on the disk it failed 20 of 24 runs, eight at a time;
+  with 40 busy loops (load 75) and no writers, 0 of 24; 16 at a time at load 17, 0 of 48. Under the writers
+  `strace` showed the daemon's event commits (`synchronous = FULL`) taking up to 11 s each and about 50 s in all,
+  and snap Chromium's profile and `git` waiting on the journal as well. Four runs side by side under the writers
+  stalled and went on at the same moments. The failing dumps stop at different points, most while the worker's
+  page was recorded, and the one log followed past the timeout finished the task. With the daemon's data on
+  `tmpfs` the event commits stopped stalling, and the recording still took about 35 s. The test now prints the
+  project on a timeout.
 - `x100-sandbox/tests/contract.rs`, `container::a_served_port_is_reachable_on_the_hosts_loopback_only`: the page
   read "from a" where "again" was expected (line 591). Once in a whole-workspace run on 2026-11-17 at a load
   average near 40; three passes alone after.
@@ -1990,30 +2004,62 @@ Each failed under heavy load and passed alone.
 - `x100-app/tests/agent_terminal.rs`, all three tests: the screen was never drawn and the view did not settle.
   Once each in R2's first builder's whole-workspace run on 2026-11-17, with other agents' builds beside it; all
   three passed alone after.
-- `x100d/tests/gate.rs`, `the_level_decides_what_waits`: straight after the builder's approval was answered, the
-  action read "approved" where "carried out" was expected (line 581). Once in the orchestrator's first whole-workspace
-  run with R2 staged on 2026-11-18, with nothing else building; 61 passes of 61 after. By reading and not traced: the
-  test reads the client's copy of the project as soon as the request is answered, without waiting for that copy to
-  hold what the approved call did.
 - `x100d/tests/handoff_planned.rs`, `a_driver_below_its_agents_narrowed_range_hands_off`: "no start pack for driver"
   for the driver after the handoff (`handoff/rig.rs` line 293). Once in the orchestrator's second whole-workspace run
   with R2 staged on 2026-11-18, with nothing else building; 127 passes of 127 after. A driver writes its pack to the
   transcript before it can act, so the driver the test took as the new one had not got that far, or never did. Not
   traced.
-- `x100-tui/tests/reflection.rs`, `each_trigger_and_each_schedule_is_set_from_settings_and_held_by_the_daemon`:
-  `Option::unwrap()` on `None` at line 19. Once in the whole-workspace run of R8 rebased onto R5 on 2026-11-18,
-  with the rebasing subagent editing sources beside it; three passes of three alone after. By reading and not
-  traced: the test reads the client's copy of the project it just created without waiting for that copy to hold
-  it.
-- `x100-preview/tests/helper.rs`, `the_helper_hears_commands_answers_and_stops_when_dropped`: "the helper starts: Os {
-  code: 26, kind: ExecutableFileBusy, message: \"Text file busy\" }" at line 71. Once in the orchestrator's second
-  whole-workspace run with R3 staged on 2026-11-18, with nothing else running; 6 of 6 alone after. The test writes a
-  stand-in program and starts it at once, beside another test in the same binary that does the same. Not traced.
 
 ## Resolved incidents
 
 One line each, kept because each changed something.
 
+- **"Text file busy"** (traced 2026-11-18, branch `flake-trace-2`): a test wrote a stand-in program and ran it,
+  and while its write handle was open any other thread that started a program forked a child holding a copy of it
+  until that child exec'd; the kernel refuses to run a file open for writing. Both `x100-preview/tests/helper.rs`
+  tests failed so (lines 71 and 120). A thread that forks a child slow to exec while the script is open failed
+  both 5 of 5. Every test that writes a program now goes through `x100-sandbox/tests/common/program.rs`, where
+  `sh` writes the file, so the test's process never opens it; with the same slow fork during the write, 5 of 5
+  pass. 4 of 800 failed sixteen at a time before, 0 of 800 after; 0 of 60 alone and 0 of 40 four at a time both
+  before and after.
+- **A driver's addresses stayed mapped in its sandbox** (traced 2026-11-18): the tunnel never stopped listening inside
+  at an address it mapped. When a driver ended the host freed its route's port, and if the host gave that port to the
+  next driver's route, mapping it failed inside with "Address already in use" and the driver failed. `sandbox_real.rs`
+  failed so ("mapping 127.0.0.1:45038 into the sandbox"). A proxy made to reuse a freed route port failed both
+  `sandbox_real.rs` tests in the one run made of it, and both passed in one run with the fix. Dropping a mapping now
+  stops the listening inside (an `UNLISTEN` frame on the tunnel); a driver holds its route's and its harness's
+  mappings for its life, and a process its route's. `contract.rs` `a_dropped_mapping_frees_its_address_inside` and the
+  last driver's route in `sandbox.rs` hold it. The two tests whose server took a port the host had just freed hold one
+  below the host's range. `sandbox_real.rs`: 0 of 60 alone and 1 of 40 four at a time before (that one "the server
+  outlived its sandbox", not traced), 0 of 60 and 0 of 40 after.
+- **A test read the client's copy before it held what a request did** (traced 2026-11-18): the daemon queues a
+  request's answer at once and each log's events from a task of their own, and the protocol orders the two in no
+  way, so an answer can arrive before the events it caused. `x100-tui/tests/reflection.rs` read a project its
+  client did not hold yet (line 19), and `x100d/tests/gate.rs` read "approved" after the daemon had carried the
+  call out (line 581). With every event notice held back 25 ms both failed every time. Tests now wait with
+  `caught_up` (in x100d's and the terminal interface's test helpers) until the client's copy reaches the log
+  position the daemon reports, and pass so; five more terminal interface tests of the shape use it. The
+  reflection test: 1 of 60 alone and 1 of 40 four at a time before, 0 of 60 and 0 of 40 after. Still failing
+  every time with notices held back, not traced: `x100d` `control.rs:603`, `expose.rs:424` (in the flaky list),
+  `handoff_planned.rs:83` (both tests, one in the flaky list), `handoff_restart.rs:174`, `integrations.rs:83`
+  and `:160`, `objective.rs:160`, `reshape.rs:676`, `:739` and `:829`, and `x100-tui` `agent.rs:212` and
+  `tabs.rs:315`. The app's tests were not run so.
+- **The three above, by a fresh verifier's run on `54f3809`, 2026-11-18: passed, with no must-fix.** Its four checks:
+  build, clippy and fmt exit 0; 1058 passed, 0 failed, 15 ignored, at load averages of 4 to 15. With the sandbox and
+  orchestrator sources of `b542be8` and the host made to reuse a freed route port, both `sandbox_real.rs` tests failed
+  with "Address already in use"; with the fix and the same change both passed. With the drop of a mapping made to do
+  nothing, `a_dropped_mapping_frees_its_address_inside` failed on bubblewrap and on Docker, and the daemon's sandbox
+  test failed on the last driver's route. The two `sandbox_real.rs` tests passed 20 runs alone and 20 four at a time.
+  By reading: only the host sends the new frame, the inside end removes only an address it listens at, nothing new is
+  reachable, and no mapping is dropped before its driver, its process or its sandbox ends. With event notices held
+  back 25 ms the reflection and gate tests passed with `caught_up` and failed without it. No assertion was loosened.
+  What it did not run: two drivers of one agent overlapping in a handoff and a daemon restart with a driver live,
+  which it checked by reading; the builder's reproduction of "Text file busy"; macOS.
+- **The orchestrator's run on `main` with the three staged, 2026-11-18,** browser, sandbox and session-bus tests
+  forced on, no `CHROME`, R7's and R4's builders working beside it: one whole-workspace run, at load averages of 10 to
+  15. fmt, build and clippy exit 0; 1058 passed, 0 failed, 15 ignored, nothing rerun. The orchestrator corrected one
+  sentence of the tracing subagent's entry, which said the reuse of a freed port failed both tests every time where
+  one run was made of it. Not verified on macOS.
 - **App integrations flake:** a test click is a mouse down and up with ready tasks run between, and a late answer
   moved the button in that gap. The test waits for both late answers, and a press now fails at once, naming the
   control, if it moved. 40 of 40 under load, 30 of 30 alone.

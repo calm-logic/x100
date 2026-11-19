@@ -88,13 +88,7 @@ fn a_project_can_start_on_an_existing_folder() {
     screen.press(KeyCode::Enter);
     screen.wait_for(&run.rt, "the project is open", |s| s.contains("1 Chat"));
     let project = screen.tui.app.project_ui().unwrap().id;
-    let state = run
-        .rt
-        .block_on(
-            run.client
-                .wait_for(WAIT, |s| s.projects.get(&project).cloned()),
-        )
-        .expect("the client holds it");
+    let state = run.caught_up(project);
     assert_eq!(
         state.project().unwrap().code_dir.as_deref(),
         Some(folder.as_path())

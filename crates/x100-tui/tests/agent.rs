@@ -43,7 +43,7 @@ fn started() -> Open {
 
 impl Open {
     fn state(&self) -> ProjectState {
-        self.run.client.project(self.project).expect("the project")
+        self.run.caught_up(self.project)
     }
 
     fn agent(&self, role: &str) -> Option<AgentId> {

@@ -4,7 +4,6 @@
 mod common;
 
 use std::collections::BTreeSet;
-use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 
 use common::{VALUE, assert_no_leak, requester};
@@ -39,9 +38,7 @@ struct Setup {
 }
 
 fn install(dir: &Path, name: &str) {
-    let path = dir.join(name);
-    std::fs::write(&path, TOOL).unwrap();
-    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+    common::program::write_program(&dir.join(name), TOOL);
 }
 
 fn setup(projects: Projects) -> Setup {

@@ -11,6 +11,17 @@ use std::time::{Duration, Instant};
 #[path = "../../../x100-sandbox/tests/common/available.rs"]
 pub mod available;
 
+// Stand-in programs are written so that running one cannot fail as "Text file busy": see the file.
+#[path = "../../../x100-sandbox/tests/common/program.rs"]
+pub mod program;
+
+// What a project is in when a test times out: see the file.
+#[path = "../../../x100d/tests/common/dump.rs"]
+mod dump;
+// Not every test binary prints one.
+#[allow(unused_imports)]
+pub use dump::dump;
+
 use gpui::{Bounds, Modifiers, Pixels, TestAppContext, VisualTestContext, WindowHandle};
 use x100_app::shell::Shell;
 use x100_client::{Client, Options};

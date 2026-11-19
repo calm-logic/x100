@@ -1397,7 +1397,10 @@ vault's proxy. Neither harness takes a Unix socket for either, so on both backen
 sandbox listens inside at each endpoint's own loopback address and carries every connection over its standard
 input and output to the daemon, which connects it on the host. A container runs with no network at all. A route
 carries the driver's token, relays the hosts a terminal program's login needs untouched, intercepts every other
-host, and refuses the host machine's loopback.
+host, and refuses the host machine's loopback. (2026-11-18) A driver's addresses, its route and any its harness
+maps, such as Claude Code's hook server, stop listening inside when the driver ends, and a process's route when
+the process does: the host may give the same port to the next route, whose mapping must find it free inside. The
+tool address stays for the sandbox's life.
 
 **decided (owner, 2026-11-14)** An agent can make a server it runs reachable by the builder on the builder's
 machine. The tunnel then carries connections the other way too, for declared ports only, and only on the host's

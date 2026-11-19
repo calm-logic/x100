@@ -29,8 +29,8 @@ pub mod tunnel;
 
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Weak};
 use std::time::Duration;
 
 use async_trait::async_trait;
@@ -152,6 +152,8 @@ pub struct Sandbox {
     anchor_task: Option<JoinHandle<()>>,
     /// Shared with each [`Forwarder`], which maps addresses while a driver starts.
     tunnel: Arc<tunnel::Host>,
+    /// The spec's endpoints, mapped for the sandbox's life.
+    endpoints: Vec<Mapping>,
     processes: Processes,
 }
 
@@ -248,7 +250,7 @@ impl Sandbox {
                 alive.store(false, Ordering::SeqCst);
             }
         });
-        let sandbox = Sandbox {
+        let mut sandbox = Sandbox {
             processes: Processes::new(spec.dir.join("processes")),
             home: layout.home,
             enter,
@@ -262,6 +264,7 @@ impl Sandbox {
                     return Err(io("starting the sandbox")(e));
                 }
             },
+            endpoints: Vec::new(),
             spec,
         };
         let endpoints = if sandbox.spec.network {
@@ -270,9 +273,12 @@ impl Sandbox {
             sandbox.spec.endpoints.clone()
         };
         for to in endpoints {
-            if let Err(e) = sandbox.forward(to).await {
-                sandbox.destroy().await?;
-                return Err(e);
+            match sandbox.forward(to).await {
+                Ok(mapped) => sandbox.endpoints.push(mapped),
+                Err(e) => {
+                    sandbox.destroy().await?;
+                    return Err(e);
+                }
             }
         }
         Ok(sandbox)
@@ -310,9 +316,10 @@ impl Sandbox {
         })
     }
 
-    /// Makes `to`, a loopback address on the host, reachable inside at the same address: for
-    /// example the hook server a Claude Code terminal driver posts to.
-    pub async fn forward(&self, to: SocketAddr) -> Result<(), Error> {
+    /// Makes `to`, a loopback address on the host, reachable inside at the same address while
+    /// the [`Mapping`] is held: for example the hook server a Claude Code terminal driver posts
+    /// to.
+    pub async fn forward(&self, to: SocketAddr) -> Result<Mapping, Error> {
         self.forwarder().forward(to).await
     }
 
@@ -427,11 +434,32 @@ pub struct Started {
 pub struct Forwarder(Arc<tunnel::Host>);
 
 impl Forwarder {
-    pub async fn forward(&self, to: SocketAddr) -> Result<(), Error> {
+    pub async fn forward(&self, to: SocketAddr) -> Result<Mapping, Error> {
         self.0
             .forward(to)
             .await
-            .map_err(io(format!("mapping {to} into the sandbox")))
+            .map_err(io(format!("mapping {to} into the sandbox")))?;
+        Ok(Mapping {
+            tunnel: Arc::downgrade(&self.0),
+            to,
+        })
+    }
+}
+
+/// An address [`Forwarder::forward`] mapped into a sandbox. Dropping it stops the listening
+/// inside: the host can give the port to something else once its server has closed, such as
+/// the next driver's route, and the next mapping of that port must find it free inside.
+#[must_use = "the address stops being reachable inside when this is dropped"]
+pub struct Mapping {
+    tunnel: Weak<tunnel::Host>,
+    to: SocketAddr,
+}
+
+impl Drop for Mapping {
+    fn drop(&mut self) {
+        if let Some(tunnel) = self.tunnel.upgrade() {
+            tunnel.unforward(self.to);
+        }
     }
 }
 

@@ -16,7 +16,7 @@ use x100_proto::{
     ReadTranscript,
 };
 
-use crate::common::{DaemonProc, Env, WAIT, create_project};
+use crate::common::{DaemonProc, Env, WAIT, create_project, program};
 use crate::standin;
 use crate::standin::homebox::{self, ACCOUNT, HomeboxStandIn};
 
@@ -211,10 +211,7 @@ impl Rig {
 }
 
 pub fn script(dir: &Path, name: &str, body: &str) {
-    use std::os::unix::fs::PermissionsExt;
-    let path = dir.join(name);
-    std::fs::write(&path, format!("#!/bin/sh\n{body}")).unwrap();
-    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+    program::write_program(&dir.join(name), &format!("#!/bin/sh\n{body}"));
 }
 
 pub struct Project {

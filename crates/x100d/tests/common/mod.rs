@@ -8,6 +8,16 @@ pub mod real;
 #[path = "../../../x100-sandbox/tests/common/available.rs"]
 pub mod available;
 
+// Stand-in programs are written so that running one cannot fail as "Text file busy": see the file.
+#[path = "../../../x100-sandbox/tests/common/program.rs"]
+pub mod program;
+
+// What a project is in when a test times out: shared with the app's tests.
+mod dump;
+// Not every test binary prints one.
+#[allow(unused_imports)]
+pub use dump::dump;
+
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::time::Duration;
@@ -20,6 +30,42 @@ use x100_core::id::{DriverId, ProjectId};
 use x100_proto::{CreateProject, Snapshot};
 
 pub const WAIT: Duration = Duration::from_secs(30);
+
+/// The client's copy of `project` once it holds everything the daemon had written when asked. A
+/// request's answer, or a file an agent wrote, can arrive before the events that record what was
+/// done: the protocol orders a connection's answers and its notifications in no way.
+pub async fn caught_up(client: &Client, project: ProjectId) -> ProjectState {
+    let written = client
+        .request(x100_proto::GetProject { project })
+        .await
+        .expect("the project")
+        .seq();
+    client
+        .wait_for(WAIT, |s| {
+            let p = s.projects.get(&project)?;
+            (p.seq() >= written).then(|| p.clone())
+        })
+        .await
+        .expect("the client catches up with the daemon")
+}
+
+/// A port for an agent's server inside its sandbox, held on the host until the listener is
+/// dropped. It is below the ports Linux and macOS hand out for listeners of their own by default:
+/// each driver's route is mapped inside at the port the host gave it, and a server already there
+/// would refuse that driver its way out. It is held so that no other test on the machine takes
+/// it, and a server's command line names one test's server.
+pub fn server_port() -> (std::net::TcpListener, u16) {
+    const FROM: u16 = 10_000;
+    const SPAN: u16 = 20_000;
+    let start = (std::process::id() % u32::from(SPAN)) as u16;
+    (0..SPAN)
+        .map(|i| FROM + (start + i) % SPAN)
+        .find_map(|port| {
+            let held = std::net::TcpListener::bind(("127.0.0.1", port)).ok()?;
+            Some((held, port))
+        })
+        .expect("a free port below the host's own")
+}
 
 pub const SCRIPT: &str = r#"
 [harness]
@@ -413,46 +459,6 @@ pub async fn create_project(client: &Client, env: &Env, name: &str) -> ProjectId
         .await
         .expect("the client follows the new project");
     project
-}
-
-/// What a project is in, for a test that timed out waiting on it: each action and how it ended,
-/// the tasks, the agents, each driver with why it started and how it is now, and the chat.
-pub fn dump(client: &Client, project: ProjectId) -> String {
-    let Some(p) = client.project(project) else {
-        return format!("the client holds no project {project}");
-    };
-    let actions: Vec<_> = p
-        .actions()
-        .map(|a| {
-            let what = format!("{:?}", a.action.request);
-            let what: String = what.chars().take(120).collect();
-            (
-                a.action.agent,
-                what,
-                format!("{:?}", a.state),
-                a.error.clone(),
-            )
-        })
-        .collect();
-    let tasks: Vec<_> = p
-        .tasks()
-        .map(|t| (t.task.title.clone(), t.state.name()))
-        .collect();
-    let agents: Vec<_> = p
-        .agents()
-        .map(|a| (a.role.clone(), format!("{:?}", a.state)))
-        .collect();
-    let rounds: Vec<_> = p.rounds().map(|r| format!("{:?}", r.state)).collect();
-    let drivers: Vec<_> = p
-        .agents()
-        .flat_map(|a| a.drivers.iter().filter_map(|d| p.driver(*d)))
-        .map(|d| format!("{} {:?} {:?}", d.driver.agent, d.driver.why, d.state))
-        .collect();
-    let chat: Vec<_> = p
-        .messages()
-        .map(|m| format!("{:?}: {}", m.message.route, m.message.body))
-        .collect();
-    format!("{actions:#?}\n{tasks:?}\n{agents:?}\n{rounds:?}\n{drivers:#?}\n{chat:#?}")
 }
 
 pub fn drivers(s: &Snapshot, project: ProjectId) -> Vec<DriverRecord> {

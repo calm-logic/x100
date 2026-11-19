@@ -47,6 +47,7 @@ fn each_trigger_and_each_schedule_is_set_from_settings_and_held_by_the_daemon() 
         }))
         .expect("the project is created")
         .project;
+    run.caught_up(project);
     let mut screen = run.tui(Remember::none());
     screen.tui.app.open_project(project);
     screen.tui.app.set_tab(Tab::Settings);

@@ -691,15 +691,13 @@ async fn a_client_that_finds_no_daemon_starts_one() {
 async fn a_driver_killed_with_the_daemon_during_its_handshake_is_reaped_on_the_next_start() {
     let env = Env::new();
     let slow = env.dir.path().join("slow-harness.sh");
-    std::fs::write(
+    program::write_program(
         &slow,
-        format!(
+        &format!(
             "#!/bin/sh\nsleep 600\nexec {} \"$@\"\n",
             env!("CARGO_BIN_EXE_x100d-fake-harness")
         ),
-    )
-    .unwrap();
-    std::fs::set_permissions(&slow, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+    );
 
     let mut daemon = env.spawn_with(&slow);
     let client = env.client().await;

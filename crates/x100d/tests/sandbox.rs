@@ -103,6 +103,7 @@ steps = [
   { write = "page.txt", content = "served by the last driver" },
   { call = { start_process = { name = "web", command = "exec /usr/bin/python3 -m http.server {{input:Port}} --bind 127.0.0.1" } }, save = "web" },
   { run = "for i in 1 2 3 4 5 6 7 8 9 10; do curl -s -m 1 http://127.0.0.1:{{input:Port}}/page.txt && break; sleep 0.5; done" },
+  { run = "echo \"$HTTP_PROXY\" | sed -E 's#^[a-z]+://([^@]*@)?##; s#/.*$##' > route.txt" },
   { call = { message = { to = "builder", body = "serving: {{web}}", attachments = [] } } },
 ]
 
@@ -111,6 +112,7 @@ when = { input_contains = "FETCH" }
 repeat = true
 steps = [
   { run = "cat page.txt > seen.txt; curl -s -m 5 http://127.0.0.1:{{input:Port}}/page.txt > fetched.txt" },
+  { run = "curl -s -m 5 --noproxy '*' http://$(cat route.txt)/ >/dev/null 2>&1; echo $? > last-route.txt" },
   { call = { message = { to = "builder", body = "fetched", attachments = [] } } },
 ]
 
@@ -285,10 +287,7 @@ async fn every_driver_runs_contained_in_its_agents_sandbox() {
 
     // A server started with `start_process` outlives the driver that started it, and the next
     // driver finds it and the files.
-    let web_port = {
-        let free = TcpListener::bind("127.0.0.1:0").unwrap();
-        free.local_addr().unwrap().port()
-    };
+    let (_held, web_port) = common::server_port();
     ask(&client, a, &format!("SERVE\nPort: {web_port}"), "serving").await;
     let said = client
         .project(a)
@@ -331,6 +330,9 @@ async fn every_driver_runs_contained_in_its_agents_sandbox() {
         read(&work_a.join("fetched.txt")),
         "served by the last driver"
     );
+    // The last driver's route went with it, inside too: nothing listens there now (curl's 7),
+    // so the host can give its port to another route.
+    assert_eq!(read(&work_a.join("last-route.txt")).trim(), "7");
     assert!(
         s.agent(ceo_a)
             .unwrap()
