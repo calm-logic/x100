@@ -1,13 +1,14 @@
 //! The projects sidebar: every project with its live indicator and agent count, a project not set
 //! up yet as "Untitled", and "+ New project", which opens the start of another one. That
-//! project is created only when its first message is sent.
+//! project is created only when its first message is sent. At its foot, the daemon's own
+//! settings, those for every project.
 
 use gpui::{Context, Entity, FontWeight, SharedString, Subscription, Window, div, prelude::*, px};
 use x100_client::Change;
 use x100_core::fold::ProjectPart;
 use x100_core::id::ProjectId;
 
-use crate::session::{Session, SessionEvent};
+use crate::session::{Aside, Session, SessionEvent};
 use crate::{theme, widgets, words};
 
 /// The sidebar's line for one project.
@@ -75,12 +76,9 @@ impl Sidebar {
 impl Render for Sidebar {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let session = self.session.read(cx);
-        let (waiting, unseen, needs_open) = (
-            session.needs().len(),
-            session.unseen(),
-            session.needs_open(),
-        );
-        let selected = session.selected().filter(|_| !needs_open);
+        let (waiting, unseen, aside) = (session.needs().len(), session.unseen(), session.aside());
+        let needs_open = aside == Some(Aside::Needs);
+        let selected = session.selected().filter(|_| aside.is_none());
         let lines = self.lines(cx);
         let rows = lines.into_iter().map(|line| {
             let on = Some(line.id) == selected;
@@ -214,11 +212,31 @@ impl Render for Sidebar {
                     .text_color(theme::dim())
                     .hover(|s| s.text_color(theme::text()).bg(theme::hover()))
                     // Starting a new project is a place of its own, shown as selected.
-                    .when(selected.is_none() && !needs_open, |d| {
+                    .when(selected.is_none() && aside.is_none(), |d| {
                         d.text_color(theme::text()).bg(theme::selected())
                     })
                     .on_click(cx.listener(|this, _, _, cx| this.start_new(cx)))
                     .child("+ New project"),
+            )
+            .child(div().flex_1())
+            .child(
+                div()
+                    .id("daemon-settings-open")
+                    .debug_selector(|| "daemon-settings-open".into())
+                    .px(px(8.))
+                    .py(px(6.))
+                    .rounded(px(8.))
+                    .cursor_pointer()
+                    .text_color(theme::dim())
+                    .hover(|s| s.text_color(theme::text()).bg(theme::hover()))
+                    .when(aside == Some(Aside::Settings), |d| {
+                        d.text_color(theme::text()).bg(theme::selected())
+                    })
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.session.update(cx, |s, cx| s.open_settings(cx))
+                    }))
+                    .child("Settings")
+                    .child(div().text_size(px(theme::TINY)).child("for every project")),
             )
     }
 }

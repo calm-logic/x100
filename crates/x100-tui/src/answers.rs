@@ -291,6 +291,7 @@ impl App {
                 Ok("Connected the decision model".into())
             }),
             Then::Agent(asked) => self.agent_answered(project, asked, text),
+            Then::Daemon(asked) => self.daemon_answered(asked, text),
             Then::Integration(asked) => self.integration_answered(asked, text, yes),
             Then::Objective(asked) => self.objective_answered(project, asked, text),
             Then::ClearObjective if yes => self.clear_objective(project),

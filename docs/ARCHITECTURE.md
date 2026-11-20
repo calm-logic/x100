@@ -1779,8 +1779,9 @@ loopback.
 without asking, because the sandbox is what contains it. The desk still gates x100's own tools and merges.
 
 **proposed** At start the daemon makes and destroys one sandbox to prove it can. If it cannot, every harness is
-passed over with the reason and no driver starts. The daemon setting `run_without_sandbox`, off by default and
-marked unsafe in Settings, lets drivers run uncontained as the builder. Sandboxes end with the daemon.
+passed over with the reason and no driver starts. The daemon setting `run_without_sandbox`, off by default,
+marked unsafe in Settings and asked for before it turns on, lets drivers run uncontained as the builder.
+Sandboxes end with the daemon.
 
 ## A repository x100 did not create
 
@@ -2814,6 +2815,18 @@ Neither interface holds logic of its own beyond drawing and input.
   which tasks show or what a thread says. See [The roadmap](#the-roadmap).
 - Settings has Integrations, the project's Homebox link and Deploy now. The Homebox key is typed masked. GitHub's
   sign-in by code is offered where the daemon offers it and is untested.
+- **proposed (2026-11-20)** Settings for every project. `x100-client::daemon_settings` holds the daemon's
+  settings as both interfaces show them. `Field` names each one `daemon.set_setting` takes, with its group, label,
+  sentence and protocol name, how its value reads (`shown`) and is typed (`typed`), the change a typed value asks
+  for (`parse`, which checks the form only and leaves the rest to the daemon), and the change back to its default
+  (`reset`, `None` for the projects root, whose default is the daemon's own and has no `DaemonSetting`). `rows`
+  reads them all from the daemon's state. The app's `DaemonSettingsView` and the terminal's `Where::Daemon` draw
+  from it and send `daemon.set_setting`; neither holds a value of its own, so what shows is what the daemon's
+  events folded to. The app's field is filled again from that state when the daemon's value changes and when a
+  change is answered, since the answer and the event may arrive in either order. The app's session holds which
+  place across projects is open in place of a project, `Aside::Needs` or `Aside::Settings`, where it held a flag
+  for the first, and a main panel is told it is hidden while either is open. No protocol method, type or stored
+  shape changed.
 
 ## Multi-device and remote machines (later)
 

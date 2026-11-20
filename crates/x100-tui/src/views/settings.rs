@@ -129,6 +129,10 @@ pub fn page(c: &Ctx, ig: &crate::integrations::Integrations) -> Page {
         "Enter changes the selected setting. c adds a credential, v replaces its value, x removes it.",
         DIM,
     );
+    page.styled(
+        "x100's own settings, the same for every project, are a page of their own: Ctrl-G.",
+        DIM,
+    );
     page.blank().heading("This project");
     page.row(
         spans(vec![

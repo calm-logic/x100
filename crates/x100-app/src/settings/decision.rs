@@ -258,7 +258,7 @@ impl Render for DecisionPart {
                 div()
                     .text_size(px(theme::SMALL))
                     .font_weight(FontWeight::SEMIBOLD)
-                    .child("Decision model"),
+                    .child("Decision model, for every project"),
             )
             .child(
                 div()

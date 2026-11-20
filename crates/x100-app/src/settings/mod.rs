@@ -2,12 +2,15 @@
 //! changed here, Ask me about, the project's budget, each lead's budget and effort range, the
 //! Objective part, the harnesses and models x100 may use, the Reflection part with "trial before commit" and Reflect
 //! now, the Homebox project it deploys to, the Sandbox part with the daemon's one unsafe setting,
-//! the Decision model part, the Integrations part, and the Credentials part. Each control sends
+//! the Decision model part, the Integrations part, and the Credentials part. The Sandbox, Decision
+//! model and Integrations parts are the daemon's, the same for every project, and say so; the rest
+//! of the daemon's own settings are a page of their own, [`DaemonSettingsView`]. Each control sends
 //! its protocol request and says beside itself what came back: where the daemon has not made a
 //! method yet it says so, and the control does not pretend to have worked. What a control changed
 //! shows when the state changes.
 
 mod credentials;
+mod daemon;
 mod decision;
 mod homebox;
 mod integrations;
@@ -31,6 +34,7 @@ use x100_core::money::Money;
 use x100_core::project::SettingChange;
 
 pub use credentials::{CredentialModel, Credentials};
+pub use daemon::DaemonSettingsView;
 pub use decision::{DecisionPart, DecisionPartModel};
 pub use homebox::{HomeboxModel, HomeboxPart};
 pub use integrations::{IntegrationsModel, IntegrationsPart};

@@ -56,6 +56,11 @@ pub enum Msg {
     Started(Result<ProjectId, ClientError>),
     Uploaded(Result<FileRef, ClientError>),
     Notice(String),
+    /// The daemon's answer to a change of one of its own settings.
+    DaemonSetting {
+        field: x100_client::daemon_settings::Field,
+        result: Result<(), ClientError>,
+    },
     Integration(crate::integrations::Arrived),
     /// The machine's room, asked for while the Budget tab is open.
     Room(Result<x100_proto::MachineRoom, ClientError>),

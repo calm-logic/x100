@@ -20,6 +20,8 @@ mod transport;
 /// Which rows of a terminal driver's screen are its program's own input box and hints.
 pub mod capacity;
 pub mod chrome;
+/// The daemon's own settings, those for every project, as both interfaces show and change them.
+pub mod daemon_settings;
 pub mod history;
 /// An agent's transcript as log text, and the words for its drivers.
 pub mod loglines;

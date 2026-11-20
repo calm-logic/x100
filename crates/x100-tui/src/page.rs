@@ -22,6 +22,8 @@ pub enum Target {
     Action(ActionId),
     Lead(AgentId),
     Setting(Setting),
+    /// One of the daemon's own settings, on the page for every project.
+    DaemonSetting(x100_client::daemon_settings::Field),
     Credential(CredentialRef),
     Skill(x100_core::memory::SkillRef),
     /// A change in the history of the team, by the event that made it.

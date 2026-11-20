@@ -31,8 +31,9 @@ The owner's goal, 2026-11-17: "to transition into x100 itself for work instead o
    STATUS, R12). Set the project's build room below to 70 GB so that four agents need 330 GB free to all run.
 3. **Raise the stall timeout.** A driver silent for the stall timeout is taken over, and one that waits on a
    command it started gets six times that. The whole test suite of this workspace is one command of 15 to 40
-   minutes in a sandbox, past the default of 30. In Settings or with the protocol, set `stall_timeout` to 10
-   minutes, which gives a running command an hour.
+   minutes in a sandbox, past the default of 30. In the app, open "Settings for every project" at the foot of the
+   sidebar (Ctrl-G in the terminal interface) and set Stall timeout to `10m`, which gives a running command an
+   hour.
 4. **Know what x100 adds to the repository.** One line, `.x100/`, in `.git/info/exclude`; a worktree per agent
    under `.x100/worktrees/`; a branch `x100/<agent id>` per agent; refs under `refs/x100/`. Nothing else, and the
    Log says so when the project opens. Your tasks merge into the branch the clone has checked out, `main`.

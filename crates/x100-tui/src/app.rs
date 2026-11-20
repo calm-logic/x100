@@ -154,6 +154,8 @@ pub enum Then {
         show: String,
         env: String,
     },
+    /// A question on the page of the daemon's own settings.
+    Daemon(crate::daemon_settings::Asked),
 }
 
 /// A merge open for review in place of the Tasks tab, and the page of its diff read.
@@ -252,6 +254,8 @@ pub enum Where {
     New,
     /// What waits for the builder, across every project.
     Needs,
+    /// The daemon's own settings, those for every project.
+    Daemon(Box<crate::daemon_settings::DaemonUi>),
     Project(Box<ProjectUi>),
 }
 
@@ -509,6 +513,7 @@ impl App {
                 }
             }
             Msg::Integration(arrived) => self.integration_arrived(arrived),
+            Msg::DaemonSetting { field, result } => self.daemon_setting_answered(field, result),
             Msg::Room(room) => {
                 self.room = room.ok();
                 // Asked again while the tab stays open: room is measured, not recorded.

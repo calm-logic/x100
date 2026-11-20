@@ -13,13 +13,13 @@ use crate::output::Output;
 use crate::page::Target;
 use crate::pages::follows_end;
 
-enum Typed {
+pub(crate) enum Typed {
     Pending,
     Cancelled,
     Done(String),
 }
 
-fn typing(prompt: &mut Prompt, key: KeyEvent) -> Typed {
+pub(crate) fn typing(prompt: &mut Prompt, key: KeyEvent) -> Typed {
     match key.code {
         KeyCode::Esc => Typed::Cancelled,
         // Alt-Enter is a new line, as in the chat; a skill's text has several.
@@ -54,19 +54,28 @@ impl App {
         }
         let typing = match &self.at {
             Where::Project(ui) => ui.prompt.is_some(),
+            Where::Daemon(ui) => ui.prompt.is_some(),
             Where::New => true,
             _ => false,
         };
-        if !typing
-            && key.code == KeyCode::Char('w')
-            && key.modifiers.contains(KeyModifiers::CONTROL)
-        {
+        let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
+        if !typing && ctrl && key.code == KeyCode::Char('w') {
             return self.open_needs();
+        }
+        // No box edits with Ctrl-G, so it opens the page even from the first message's box; only
+        // a question being answered keeps it.
+        let asking = match &self.at {
+            Where::New => self.new_prompt.is_some(),
+            _ => typing,
+        };
+        if !asking && ctrl && key.code == KeyCode::Char('g') {
+            return self.open_daemon_settings();
         }
         match &self.at {
             Where::Projects => self.key_list(key),
             Where::New => self.key_new(key),
             Where::Needs => self.key_needs(key),
+            Where::Daemon(_) => self.key_daemon(key),
             Where::Project(_) => self.key_project(key),
         }
     }
@@ -82,6 +91,11 @@ impl App {
                 None if ui.tab == Tab::Chat => ui.input.insert_str(text),
                 None => {}
             },
+            Where::Daemon(ui) => {
+                if let Some(p) = &mut ui.prompt {
+                    p.input.insert_str(text)
+                }
+            }
             Where::Projects | Where::Needs => {}
         }
     }

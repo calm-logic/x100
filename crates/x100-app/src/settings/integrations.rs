@@ -498,7 +498,7 @@ impl Render for IntegrationsPart {
                 div()
                     .text_size(px(theme::SMALL))
                     .font_weight(FontWeight::SEMIBOLD)
-                    .child("Integrations"),
+                    .child("Integrations, for every project"),
             )
             .child(heading("Homebox"))
             .child(self.homebox(cx))

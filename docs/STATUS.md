@@ -10,19 +10,21 @@ for the session that orchestrates it. The full running log, run by run, is in `g
 - **Proven on real models:** the end-to-end run passed on 2026-11-13, on Codex. A builder's brief became a todo
   app on the project's main branch, and a follow-up edit was deployed through Homebox. The chief worked alone, so no
   team has run on a real model. See [The owner's goal](#the-owners-goal-of-2026-11-12-met).
-- **Latest whole-workspace runs recorded:** after R12's first part, the orchestrator's run on 2026-11-20 with browser,
-  sandbox and session-bus tests forced on: 1,162 passed, 0 failed and 16 ignored (the real-provider and real-login
-  tests and the by-hand dogfood run), clippy and fmt clean. Earlier runs are in each milestone's entry below.
+- **Latest whole-workspace runs recorded:** after the daemon's settings page, the orchestrator's run on 2026-11-20
+  with browser, sandbox and session-bus tests forced on and another project building: 1,169 passed, 1 failed (a
+  timeout under load, passing 3 of 3 alone) and 16 ignored, clippy and fmt clean. R12's first part before it: 1,162
+  passed, 0 failed. Earlier runs are in each milestone's entry below.
 - **In progress:** the roadmap to the mission in `docs/V1_PLAN.md`, by the owner's decision of 2026-11-17, run as a
   loop of Opus builders and Sonnet verifiers. R0, R9, R1, R6a, R2, R5, R8, R6b, R3, R7, R4 and R12's first part are
   landed. R12's second part (one milestone built in x100 on a real provider, `docs/DOGFOOD.md`) is next, approved by
   the owner. R10, R11, R13 and R14 are not started.
-- **Next:** R12's second part, on a daemon of its own built from `main`, on the owner's Claude subscription, with the
-  owner talking to the chief in the app (the owner's choices of 2026-11-20); then R10 and R11 as a pair, and R13. The
-  benchmark's pilot (R4, about $150 at list price) waits until R12's second part is done. Six tests that failed
-  without cause were traced on 2026-11-18, two of them to real faults, now fixed (see [Resolved
-  incidents](#resolved-incidents)); one is traced and not fixed, and about a dozen more read the client's copy too
-  early (see [Known flaky tests](#known-flaky-tests-not-traced)).
+- **Next:** R16, access to the builder's files (`@` in a message grants a file or folder, a plain path or an agent's
+  need becomes a request the builder approves), then R15, importing an existing repository with no questions put to
+  the builder, then R12's second part through that import: each the owner's request or choice of 2026-11-20. Then R10
+  and R11 as a pair, and R13. The benchmark's pilot (R4, about $150 at list price) waits until R12's second part is
+  done. Six tests that failed without cause were traced on 2026-11-18, two of them to real faults, now fixed (see
+  [Resolved incidents](#resolved-incidents)); one is traced and not fixed, and about a dozen more read the client's
+  copy too early (see [Known flaky tests](#known-flaky-tests-not-traced)).
 - **Waiting on the owner:** two decisions on the Preview tab's page inside the panel, whether to keep the rule for a
   builder's message the chief leaves unanswered, six defaults of how reflection starts and what it may spend, which
   models a new project allows its chief, since by default the rating can only choose among the cheapest, R8's choices
@@ -2241,6 +2243,46 @@ In the order they were accepted.
   the orchestrator's run: 1,162 passed, 0 failed, 16 ignored (the 15 real-provider and real-login tests and the
   by-hand dogfood run); build, clippy and fmt clean. Not verified on macOS; hosted CI has not run; no real provider
   was called.
+- **Settings for every project (owner's request of 2026-11-20), verified and landed.** The daemon's own
+  settings, every one `daemon.set_setting` takes, are shown and changed on a page of their own: in the app from the
+  foot of the sidebar, in the terminal interface with Ctrl-G. Durations, sizes and shares are read as the builder
+  writes them, a refusal (the interface's or the daemon's) shows beside the field, the value shown is the daemon's,
+  Default puts one back, and running without a sandbox asks first, in the project's Sandbox part too. The builder's
+  run, on this machine:
+  - `x100-client` `daemon_settings` unit tests: every field of `DaemonSettings` but the three with methods of
+    their own is listed, under the protocol's name, and each default reads back as its reset.
+  - `x100-app/tests/daemon_settings.rs` and `x100-tui/tests/daemon_settings.rs`, on a real daemon with no project:
+    every row drawn with its value and default; `600s` taken as ten minutes and shown as `10m`; `70G` taken;
+    `soon` refused beside the field with nothing sent; the daemon's refusal of 40% shown in its words with nothing
+    changed; Default (`d`) back to 5 minutes; running without a sandbox not changed until the builder says yes, and
+    off with no question. Four mutations, each run and restored: the request not sent (app: the daemon kept
+    300s; terminal: the row never showed `10m`), and the field or the row showing what was typed (app: the field
+    kept `600s`; terminal: the row read `600s`); each failed its test.
+  - `x100-app/tests/tabs.rs` `running_without_a_sandbox_is_shown_and_set_from_settings` now confirms before on.
+  - Screenshots from a private Xvfb, `capture-daemon-settings.sh`: the page, the refusal of `soon`, `10m` taken
+    with Default beside it, the page's foot and the question before running unsandboxed, looked at.
+  - The builder's whole-workspace run on `0c560c4`, with browser, sandbox and session-bus tests forced on: 1,162
+    passed, 8 failed, 16 ignored; build, clippy and fmt clean. The 8 are `x100-bench`'s `climb`, `endings` and
+    `reach` tests, each refused because this worktree's `target/tmp` makes the daemon's socket path longer than
+    a socket allows ("too long a path for a socket"); with `CARGO_TARGET_DIR=/tmp/xds-t` all 36 of `x100-bench`'s
+    tests passed. Nothing in `x100-bench` changed.
+  - Not tested: the page's "Open them", which opens a project's Settings tab.
+  For the owner: `DaemonSetting::ProjectsRoot` takes a path, so once set the projects root cannot go back to the
+  daemon's own default; an `Option` there changes a stored event and needs fixtures, and was not done. Not
+  verified on macOS.
+  - **Verified and landed, 2026-11-20.** A Sonnet verifier passed it: build, clippy, fmt and the touched test files
+    clean; nine mutations of its own each failed a test (a field duplicated in the list, `2h` read as minutes, `50G`
+    as megabytes, a reset that sends the wrong value, the daemon's refusal dropped in each client, the question before
+    running unsandboxed skipped on the page, in the project's Sandbox part and in the terminal interface, and the page
+    reading defaults instead of the daemon); all 21 explanations read against the fields' doc comments; its own
+    screenshots matched; an empty value, `0`, an unreadable size, a relative path and Ctrl-G while typing a first
+    message each did the right thing. The orchestrator fixed a stray line in the capture script's header and a line of
+    ARCHITECTURE over 120 columns. On `main` at `da71c21` with the change staged and another project building on the
+    machine (load 10 to 12), the orchestrator's run: 1,169 passed, 1 failed, 16 ignored; build, clippy and fmt clean.
+    The failure was `x100-app/tests/evidence.rs` `a_recorded_page_shows_in_files_as_evidence_of_its_task` ("the
+    builder's task is done", after 62 s), which timed out the same way under load when R4 landed; alone it passed 3 of
+    3 in about 12 s each, and the change touches nothing it uses. With `main`'s short path, `x100-bench`'s socket
+    tests passed.
 
 The marketing site at `https://x100.dev` is deployed by hand through Homebox, not through x100.
 

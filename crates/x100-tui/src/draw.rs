@@ -76,9 +76,15 @@ fn tab_bar(app: &App) -> Line<'static> {
 
 fn hints(app: &App) -> String {
     match &app.at {
-        Where::Projects => "Enter opens · n new project · q quits".into(),
-        Where::New => "Enter sends · Ctrl-D starts on a folder · Esc back".into(),
+        Where::Projects => {
+            "Enter opens · n new project · Ctrl-G settings for every project · q quits".into()
+        }
+        Where::New => {
+            "Enter sends · Ctrl-D starts on a folder · Ctrl-G settings for every project · Esc back"
+                .into()
+        }
         Where::Needs => crate::needs::hints(app),
+        Where::Daemon(_) => crate::daemon_settings::hints(app),
         Where::Project(ui) => {
             let review = ui.review.as_ref().map(|r| {
                 let model = app
@@ -113,7 +119,8 @@ fn hints(app: &App) -> String {
                 Tab::Log => "↑/↓ PgUp/PgDn scroll",
                 Tab::Preview => "",
                 Tab::Settings => {
-                    "Enter changes or connects · c credential · v value · x remove · r range"
+                    "Enter changes or connects · c credential · v value · x remove · r range · \
+                     Ctrl-G for every project"
                 }
             };
             format!("{tab}  ·  Tab next · p projects · q quits")
@@ -128,6 +135,7 @@ impl App {
             Where::Projects => self.draw_list(frame, area),
             Where::New => self.draw_new(frame, area),
             Where::Needs => self.draw_needs(frame, area),
+            Where::Daemon(_) => self.draw_daemon(frame, area),
             Where::Project(_) => self.draw_project(frame, area),
         }
     }
@@ -422,7 +430,7 @@ impl App {
 
 /// A one-line question and its answer box, which shows the line the cursor is on; returns where
 /// the cursor goes.
-fn prompt_lines(frame: &mut Frame, p: &Prompt, area: Rect) -> Position {
+pub(crate) fn prompt_lines(frame: &mut Frame, p: &Prompt, area: Rect) -> Position {
     let (lines, (cx, cy)) = layout(&p.input, (area.width as usize).saturating_sub(3), p.masked);
     let shown = lines.get(cy as usize).cloned().unwrap_or_default();
     // A question with its choices can be longer than the screen is wide; it wraps above the box.

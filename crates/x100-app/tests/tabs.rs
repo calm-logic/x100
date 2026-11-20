@@ -535,8 +535,8 @@ fn credentials_are_added_with_a_value_and_a_scope() {
     assert!(!format!("{held:?}").contains("sk_test_not_a_real_key"));
 }
 
-/// The daemon's one unsafe setting is off and the sandbox works here, and it turns on and off
-/// again from Settings.
+/// The daemon's one unsafe setting is off and the sandbox works here, and it turns on, once the
+/// builder says so, and off again from Settings.
 #[test]
 fn running_without_a_sandbox_is_shown_and_set_from_settings() {
     // Where no sandbox can be made, these tests' daemon already runs drivers without one.
@@ -549,9 +549,19 @@ fn running_without_a_sandbox_is_shown_and_set_from_settings() {
     let shown = vcx_read(&o.vcx, |cx| part.read(cx).shown().clone());
     assert!(!shown.uncontained);
     assert_eq!(shown.missing, None, "a sandbox can be made on this machine");
-    for on in [true, false] {
-        scroll_down(&mut o.vcx);
-        o.click("run-without-sandbox".into());
+    scroll_down(&mut o.vcx);
+    o.click("run-without-sandbox".into());
+    assert!(vcx_read(&o.vcx, |cx| part.read(cx).asking()));
+    assert!(
+        !o.client
+            .with_state(|s| s.daemon.settings().run_without_sandbox),
+        "nothing changes until the builder says so"
+    );
+    for (on, selector) in [
+        (true, "run-without-sandbox-confirm"),
+        (false, "run-without-sandbox"),
+    ] {
+        o.click(selector.into());
         o.pump_until("the setting changes", |vcx| {
             vcx.read(|cx| part.read(cx).shown().uncontained == on)
         });

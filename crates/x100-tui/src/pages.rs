@@ -136,6 +136,9 @@ impl App {
     }
 
     pub fn selected(&self) -> Option<crate::page::Target> {
+        if let Some(field) = self.daemon_selected() {
+            return Some(crate::page::Target::DaemonSetting(field));
+        }
         let ui = self.project_ui()?;
         let page = self.page(self.body.0 as usize)?;
         let targets = page.targets();

@@ -1,9 +1,11 @@
 //! Settings, Sandbox: whether drivers run contained, and the daemon's one setting that runs them
-//! without a sandbox, which is shown as unsafe whenever it is on. Where no sandbox can be made on
-//! the daemon's machine, it says why, since no driver starts there until the setting is on.
+//! without a sandbox, which asks before it turns on and is shown as unsafe whenever it is on.
+//! Where no sandbox can be made on the daemon's machine, it says why, since no driver starts there
+//! until the setting is on. The setting is the daemon's, for every project, and the part says so.
 
 use gpui::{Context, Entity, FontWeight, Subscription, Window, div, prelude::*, px};
 use x100_client::Change;
+use x100_client::daemon_settings::Field;
 use x100_core::fold::DaemonState;
 use x100_core::settings::DaemonSetting;
 use x100_proto::SetDaemonSetting;
@@ -39,6 +41,8 @@ pub struct SandboxPart {
     session: Entity<Session>,
     model: SandboxModel,
     outcome: Option<Outcome>,
+    /// Turning it on waits for the builder to say so.
+    asking: bool,
     _subscription: Subscription,
 }
 
@@ -60,6 +64,7 @@ impl SandboxPart {
             session,
             model,
             outcome: None,
+            asking: false,
             _subscription: subscription,
         }
     }
@@ -70,6 +75,11 @@ impl SandboxPart {
 
     pub fn outcome(&self) -> Option<&Outcome> {
         self.outcome.as_ref()
+    }
+
+    /// Whether turning it on waits for the builder to say so.
+    pub fn asking(&self) -> bool {
+        self.asking
     }
 
     fn refresh(&mut self, cx: &mut Context<Self>) {
@@ -84,8 +94,14 @@ impl SandboxPart {
         }
     }
 
-    /// Turns the daemon's `run_without_sandbox` setting on or off.
+    /// Turns the daemon's `run_without_sandbox` setting off, or asks before it turns it on.
     pub fn set_uncontained(&mut self, on: bool, cx: &mut Context<Self>) {
+        if on && !self.asking {
+            self.asking = true;
+            cx.notify();
+            return;
+        }
+        self.asking = false;
         let client = self.session.read(cx).client().clone();
         self.outcome = Some(Outcome::Working);
         cx.notify();
@@ -132,7 +148,7 @@ impl Render for SandboxPart {
                 div()
                     .text_size(px(theme::SMALL))
                     .font_weight(FontWeight::SEMIBOLD)
-                    .child("Sandbox"),
+                    .child("Sandbox, for every project"),
             )
             .child(
                 div()
@@ -177,5 +193,37 @@ impl Render for SandboxPart {
                             )),
                     ),
             )
+            .when(self.asking, |d| {
+                d.child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap(px(8.))
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .text_size(px(theme::SMALL))
+                                .text_color(theme::error())
+                                .child(Field::RunWithoutSandbox.ask_before_on().unwrap_or("")),
+                        )
+                        .child(
+                            widgets::button("uncontained-confirm", "Turn it on")
+                                .debug_selector(|| "run-without-sandbox-confirm".into())
+                                .text_color(theme::error())
+                                .on_click(
+                                    cx.listener(|this, _, _, cx| this.set_uncontained(true, cx)),
+                                ),
+                        )
+                        .child(
+                            widgets::button("uncontained-keep", "Keep it off")
+                                .debug_selector(|| "run-without-sandbox-keep".into())
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    this.asking = false;
+                                    cx.notify();
+                                })),
+                        ),
+                )
+            })
     }
 }

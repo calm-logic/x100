@@ -68,6 +68,15 @@ enum Preview {
     Failed,
 }
 
+/// A place across every project, shown in the main area instead of the selected project.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Aside {
+    /// What waits for the builder.
+    Needs,
+    /// The daemon's own settings, those for every project.
+    Settings,
+}
+
 pub struct Session {
     client: Client,
     /// `None` while the builder is starting a new project: the window shows the CEO and the box
@@ -84,7 +93,7 @@ pub struct Session {
     needs: Vec<Item>,
     /// Items added since the builder last opened the list: the mark on the sidebar's row.
     unseen: usize,
-    needs_open: bool,
+    aside: Option<Aside>,
     /// The window has the desktop's focus.
     active: bool,
     notifier: Notifier,
@@ -122,7 +131,7 @@ impl Session {
             watch: Watch::default(),
             needs: Vec::new(),
             unseen: 0,
-            needs_open: false,
+            aside: None,
             active: true,
             notifier,
             sent: Vec::new(),
@@ -152,16 +161,16 @@ impl Session {
     }
 
     pub fn select(&mut self, project: ProjectId, cx: &mut Context<Self>) {
-        if self.selected != Some(project) || self.needs_open {
+        if self.selected != Some(project) || self.aside.is_some() {
             self.selected = Some(project);
-            self.needs_open = false;
+            self.aside = None;
             cx.emit(SessionEvent::Selected);
         }
     }
 
     /// Shows the start of a new project, which exists only once its first message is sent.
     pub fn start_new(&mut self, cx: &mut Context<Self>) {
-        let was_open = std::mem::take(&mut self.needs_open);
+        let was_open = self.aside.take().is_some();
         if self.selected.take().is_some() || was_open {
             cx.emit(SessionEvent::Selected);
         }
@@ -211,11 +220,11 @@ impl Session {
             let looking = self.active
                 && item.project.is_some()
                 && self.selected == item.project
-                && !self.needs_open;
+                && self.aside.is_none();
             if looking {
                 continue;
             }
-            if !self.needs_open {
+            if self.aside != Some(Aside::Needs) {
                 self.unseen += 1;
             }
             if on {
@@ -242,8 +251,13 @@ impl Session {
         self.unseen
     }
 
+    /// The place across every project shown instead of the selected project, if one is.
+    pub fn aside(&self) -> Option<Aside> {
+        self.aside
+    }
+
     pub fn needs_open(&self) -> bool {
-        self.needs_open
+        self.aside == Some(Aside::Needs)
     }
 
     /// The notifications sent so far, as title and body.
@@ -252,9 +266,17 @@ impl Session {
     }
 
     pub fn open_needs(&mut self, cx: &mut Context<Self>) {
-        self.needs_open = true;
+        self.aside = Some(Aside::Needs);
         self.unseen = 0;
         cx.emit(SessionEvent::Needs);
+    }
+
+    /// Opens the daemon's own settings, those for every project.
+    pub fn open_settings(&mut self, cx: &mut Context<Self>) {
+        if self.aside != Some(Aside::Settings) {
+            self.aside = Some(Aside::Settings);
+            cx.emit(SessionEvent::Selected);
+        }
     }
 
     /// Whether the window has the desktop's focus, as the shell sees it when it draws.

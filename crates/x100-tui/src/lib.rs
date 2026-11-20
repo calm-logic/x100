@@ -7,6 +7,7 @@ mod answers;
 pub mod app;
 pub mod args;
 pub mod cli;
+pub mod daemon_settings;
 mod draw;
 pub mod input;
 pub mod integrations;

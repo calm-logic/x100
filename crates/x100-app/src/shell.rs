@@ -12,7 +12,8 @@ use x100_core::id::ProjectId;
 
 use crate::chat::{self, ChatView, StartView};
 use crate::needs::NeedsView;
-use crate::session::{Session, SessionEvent};
+use crate::session::{Aside, Session, SessionEvent};
+use crate::settings::DaemonSettingsView;
 use crate::sidebar::Sidebar;
 use crate::tabs::MainPanel;
 use crate::theme;
@@ -40,6 +41,8 @@ pub struct Shell {
     start: Option<Entity<StartView>>,
     /// What needs the builder, made the first time it is opened.
     needs: Option<Entity<NeedsView>>,
+    /// The daemon's own settings, made the first time they are opened.
+    settings: Option<Entity<DaemonSettingsView>>,
     /// What to show once the project's views are drawn.
     pending: Option<Pending>,
     /// Whether the selected project had its first message when last drawn.
@@ -73,6 +76,7 @@ impl Shell {
             projects: HashMap::new(),
             start: None,
             needs: None,
+            settings: None,
             pending: None,
             started: false,
             drawn: None,
@@ -102,6 +106,11 @@ impl Shell {
     /// What needs the builder, once it has been opened.
     pub fn needs(&self) -> Option<&Entity<NeedsView>> {
         self.needs.as_ref()
+    }
+
+    /// The daemon's own settings, once they have been opened.
+    pub fn daemon_settings(&self) -> Option<&Entity<DaemonSettingsView>> {
+        self.settings.as_ref()
     }
 
     /// Shows a project, on `tab` and with `agent` open where they are named. The project must be
@@ -170,7 +179,7 @@ impl Render for Shell {
         let active = window.is_window_active();
         self.session.update(cx, |s, _| s.set_active(active));
         let session = self.session.read(cx);
-        let needs_open = session.needs_open();
+        let aside = session.aside();
         let selected = session.selected();
         let down = (!session.connected()).then(|| match session.client().mismatch() {
             Some(m) => crate::other_build::says(&m),
@@ -221,7 +230,7 @@ impl Render for Shell {
         }
 
         // A main panel that stops being drawn is told, for the preview's page over it.
-        let drawn = selected.filter(|_| self.started);
+        let drawn = selected.filter(|_| self.started && aside.is_none());
         if drawn != self.drawn {
             if let Some(views) = self.drawn.and_then(|p| self.projects.get(&p)) {
                 views.main.update(cx, |m, cx| m.hidden(cx));
@@ -232,12 +241,19 @@ impl Render for Shell {
         let body = div().flex_1().min_w_0().h_full().flex();
         let shell = cx.entity().downgrade();
         let body = match views {
-            _ if needs_open => {
+            _ if aside == Some(Aside::Needs) => {
                 let session = self.session.clone();
                 let needs = self
                     .needs
                     .get_or_insert_with(|| cx.new(|cx| NeedsView::new(session, shell, cx)));
                 body.child(needs.clone())
+            }
+            _ if aside == Some(Aside::Settings) => {
+                let session = self.session.clone();
+                let settings = self.settings.get_or_insert_with(|| {
+                    cx.new(|cx| DaemonSettingsView::new(session, shell, cx))
+                });
+                body.child(settings.clone())
             }
             None => {
                 let session = self.session.clone();

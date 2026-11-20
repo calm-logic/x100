@@ -16,7 +16,8 @@ x100.dev. Changed with the owner's decisions since.
   - The window and its tabs: [The app window](#the-app-window), [Chat](#chat), [Team](#team),
     [Waiting and scheduled jobs](#waiting-and-scheduled-jobs), [Specs](#specs), [Tasks](#tasks),
     [Files](#files), [Budget](#budget), [Log](#log), [Preview](#preview), [Infra](#infra),
-    [Settings](#settings-per-project), [Objective and rounds](#objective-and-rounds)
+    [Settings](#settings-per-project), [Settings for every project](#settings-for-every-project),
+    [Objective and rounds](#objective-and-rounds)
   - What x100 does underneath: [Bring your own](#bring-your-own-tools-agents-stack-os),
     [Drivers and handoff](#drivers-and-handoff), [Anywhere](#control-everything-from-anywhere),
     [In the loop](#stay-in-the-loop-or-out-of-it), [Security](#strict-security),
@@ -420,6 +421,36 @@ Each item is tagged:
   - **proposed (R2, for the owner to confirm)** A new project has the first three on and no schedule. The
     schedule is every 6 hours, daily, or off, the choices this document listed before R2. A project stored
     before R2 has all four off, which is what it meant then.
+
+### Settings for every project
+
+- **v1 (owner, 2026-11-20)** The daemon's own settings, those that hold for every project, can be read and changed
+  in the app and in the terminal interface, in a place of their own apart from any project's Settings tab, so the
+  builder never takes one for the other. The owner asked for it after the stall timeout could be set only through
+  the protocol.
+  - **proposed (2026-11-20)** In the app, "Settings for every project" at the foot of the sidebar opens a page in
+    place of the project, as "Needs you" does, and it opens with no project at all. In the terminal interface,
+    Ctrl-G opens it from anywhere but a question being answered, the first message's box included, and Esc goes
+    back to where the builder was.
+  - **proposed** It shows every setting `daemon.set_setting` takes, under Agents and drivers, Usage windows, The
+    machine's room, Scheduling, Sandbox, Decision model and The desktop app. Each has a label, a sentence on what
+    it does, its value as the daemon holds it, and its default.
+  - **proposed** A length of time is written as `10m`, `2h` or `90s`, a bare number being minutes; a size as `50G`
+    or `512M`; a share as a whole number from 0 to 100; a folder as an absolute path, several separated by `:`. A
+    value that cannot be read is refused beside its field, or under its row in the terminal, and nothing is sent.
+    What the daemon refuses shows the same way, in its words. A change takes effect through `daemon.set_setting`,
+    and what is then shown is what the daemon holds, so `600s` shows as `10m`. Default, or `d` in the terminal,
+    puts a setting back.
+  - **proposed** Where new projects' folders are made has no Default: until it is set, it is the daemon's own
+    (`~/x100`, or the daemon's `--projects-root`), which no change can name. Once set, it can only be set to
+    another folder. Making that possible changes a stored event, which is the owner's to decide.
+  - **proposed** Running drivers without a sandbox asks before it turns on, on this page and in a project's
+    Sandbox part alike, and turns off without asking.
+  - **proposed** Connecting a decision model, Homebox or GitHub takes a key or a sign-in, so each stays a part of a
+    project's Settings tab, which the page names and opens. In the app those parts and the Sandbox part are headed
+    "for every project", since what they change is the daemon's. The decision model's threshold, running without
+    a sandbox and desktop notifications also have a control there or in Needs you; both read and change the one
+    setting.
 
 ### Objective and rounds
 
