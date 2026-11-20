@@ -66,6 +66,15 @@ pub fn page(c: &Ctx, ui: &ReviewUi) -> Page {
                 page.styled(clip(&format!("    │ {line}"), c.width), DIM);
             }
         }
+        if let Some((_, name)) = &check.log {
+            page.styled(
+                clip(
+                    &format!("    The whole of it is {name}, in Files."),
+                    c.width,
+                ),
+                DIM,
+            );
+        }
     }
     page.styled("EVIDENCE", DIM);
     if m.evidence.is_empty() {

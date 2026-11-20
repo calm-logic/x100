@@ -53,6 +53,7 @@ fn project() -> P {
                 budget: Money::from_dollars(100),
                 lab_share: Percent::new(10).unwrap(),
                 review: Default::default(),
+                sandbox: Default::default(),
                 trial_before_commit: false,
                 reflection: Default::default(),
                 allowed: Default::default(),

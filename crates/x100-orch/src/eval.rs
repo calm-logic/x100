@@ -32,9 +32,10 @@ use std::time::Duration;
 
 use nix::sys::signal::{Signal, killpg};
 use nix::unistd::Pid;
-use tokio::io::AsyncReadExt;
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use x100_core::git::CommitId;
 use x100_core::objective::{EvalFailure, EvalOutcome, Objective, RoundNo, read_output};
+use x100_core::review::LOG_BYTES;
 
 use x100_core::settings::DaemonSettings;
 
@@ -67,6 +68,8 @@ pub(crate) struct Run<'a> {
     pub owner: String,
     pub sandboxes: &'a Sandboxes,
     pub settings: DaemonSettings,
+    /// What the project's setup shows and gives every sandbox of its own.
+    pub setup: x100_core::sandbox::SandboxSetup,
     /// Short and unique among the machine's sandboxes: it names the run's sandbox.
     pub id: String,
 }
@@ -206,6 +209,7 @@ async fn command(run: &Run<'_>, checkout: &Path) -> (EvalOutcome, Vec<String>) {
             &dir,
             Some(run.hidden),
             run.objective.network,
+            &run.setup.show,
         )
         .await;
     let eval_box = match made {
@@ -253,6 +257,12 @@ async fn in_box(
     let round = run.round.to_string();
     let mut env: Vec<(&str, &std::ffi::OsStr)> = env.to_vec();
     env.push(("X100_ROUND", std::ffi::OsStr::new(&round)));
+    env.extend(
+        run.setup
+            .env
+            .iter()
+            .map(|(k, v)| (k.as_str(), std::ffi::OsStr::new(v))),
+    );
     let ran = in_sandbox(Contained {
         eval_box,
         command: &run.objective.command,
@@ -262,6 +272,7 @@ async fn in_box(
         limit: run.objective.eval_limit,
         registry: run.registry,
         owner: &run.owner,
+        log: None,
     })
     .await;
     match ran {
@@ -298,6 +309,9 @@ pub(crate) struct Contained<'a> {
     pub registry: &'a Arc<ProcessRegistry>,
     /// The name the process list knows the run by.
     pub owner: &'a str,
+    /// Where to write the whole of what it prints, up to [`LOG_BYTES`], beside the end kept in
+    /// memory. A check keeps it; an eval reads only its last lines.
+    pub log: Option<&'a Path>,
 }
 
 /// How a contained run ended.
@@ -314,7 +328,8 @@ pub(crate) enum Ran {
 }
 
 /// Runs `c.command` in its box and reads its standard output, keeping the last [`OUTPUT_MAX`]
-/// bytes. Standard error is discarded. Whatever it leaves running is killed with it. `Err` when
+/// bytes, and the first [`LOG_BYTES`] in `c.log` when it names a file. Standard error is
+/// discarded. Whatever it leaves running is killed with it. `Err` when
 /// it could not start.
 pub(crate) async fn in_sandbox(c: Contained<'_>) -> Result<Ran, String> {
     let line = c.eval_box.wrap.apply(x100_drivers::CommandLine {
@@ -355,6 +370,10 @@ pub(crate) async fn in_sandbox(c: Contained<'_>) -> Result<Ran, String> {
     {
         eprintln!("x100: could not write down {}'s process: {e}", c.owner);
     }
+    let mut log = match c.log {
+        Some(path) => Some(Log::create(path).await?),
+        None => None,
+    };
     let mut stdout = child.stdout.take().expect("piped");
     let mut reader = tokio::spawn(async move {
         let mut kept: Vec<u8> = Vec::new();
@@ -363,12 +382,18 @@ pub(crate) async fn in_sandbox(c: Contained<'_>) -> Result<Ran, String> {
             match stdout.read(&mut buf).await {
                 Ok(0) | Err(_) => break,
                 Ok(n) => {
+                    if let Some(log) = &mut log {
+                        log.write(&buf[..n]).await;
+                    }
                     kept.extend_from_slice(&buf[..n]);
                     if kept.len() > OUTPUT_MAX {
                         kept.drain(..kept.len() - OUTPUT_MAX);
                     }
                 }
             }
+        }
+        if let Some(log) = log {
+            log.finish().await;
         }
         kept
     });
@@ -392,6 +417,47 @@ pub(crate) async fn in_sandbox(c: Contained<'_>) -> Result<Ran, String> {
         status: status.ok(),
         output,
     })
+}
+
+/// The whole of a run's output as it is written to a file, up to [`LOG_BYTES`].
+struct Log {
+    file: tokio::fs::File,
+    written: u64,
+}
+
+impl Log {
+    async fn create(path: &Path) -> Result<Log, String> {
+        let file = tokio::fs::File::create(path)
+            .await
+            .map_err(|e| format!("could not make {}: {e}", path.display()))?;
+        Ok(Log { file, written: 0 })
+    }
+
+    /// A write that fails loses the log's rest and not the run: the end is still kept in memory.
+    async fn write(&mut self, bytes: &[u8]) {
+        let room = LOG_BYTES.saturating_sub(self.written);
+        if room == 0 {
+            return;
+        }
+        let take = bytes.len().min(usize::try_from(room).unwrap_or(usize::MAX));
+        self.written += take as u64;
+        let mut ok = self.file.write_all(&bytes[..take]).await.is_ok();
+        if self.written == LOG_BYTES {
+            let note = format!(
+                "\n[x100 kept the first {} MiB of this output; its end is in the check's record]\n",
+                LOG_BYTES >> 20
+            );
+            ok &= self.file.write_all(note.as_bytes()).await.is_ok();
+        }
+        if !ok {
+            self.written = LOG_BYTES;
+        }
+    }
+
+    /// Waits for what was written to reach the file, so it is whole when the run is over.
+    async fn finish(mut self) {
+        let _ = self.file.flush().await;
+    }
 }
 
 /// Scores round `round` if it is waiting for its score: runs the eval, then records the score, the
@@ -428,6 +494,7 @@ pub(crate) async fn score(
             owner: format!("eval {} round {round}", ctx.id),
             sandboxes: &shared.sandboxes,
             settings: (shared.settings)(),
+            setup: ctx.sandbox_setup(),
             id: format!("e{round}-{}", short(ctx.id)),
         },
         &*ctx.clock,

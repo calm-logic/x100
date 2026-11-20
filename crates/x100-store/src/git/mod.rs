@@ -22,6 +22,7 @@ use std::process::{Command, Output};
 
 use x100_core::git::CommitId;
 use x100_core::id::AgentId;
+use x100_core::project::{Added, Opened};
 
 use crate::error::{Error, Result, io};
 
@@ -58,13 +59,19 @@ impl Git {
     /// Makes the directory ready for x100: starts a repository if there is none, keeps `.x100/`
     /// out of it through `.git/info/exclude` (the project's own `.gitignore` is never edited), and
     /// makes a first commit of the files already there if the repository has none, since a
-    /// worktree needs a commit to branch from. Safe to run again.
-    pub fn prepare(&self) -> Result<()> {
+    /// worktree needs a commit to branch from. Says what it added, which is nothing the second
+    /// time. Nothing else of the folder is touched: not its history, branches, remotes, ignored
+    /// or uncommitted files.
+    pub fn prepare(&self) -> Result<Vec<Added>> {
+        let mut added = Vec::new();
         fs::create_dir_all(&self.project).map_err(io(&self.project))?;
         if !self.project.join(".git").exists() {
             run(&self.project, ["init", "-q", "-b", "main"], &[])?;
+            added.push(Added::Repository);
         }
-        self.exclude_x100()?;
+        if self.exclude_x100()? {
+            added.push(Added::Excluded);
+        }
         if run(&self.project, ["rev-parse", "--verify", "-q", "HEAD"], &[]).is_err() {
             run(&self.project, ["add", "-A"], &[])?;
             run(
@@ -78,11 +85,41 @@ impl Git {
                 ],
                 &[],
             )?;
+            let first = out(&self.project, ["rev-parse", "HEAD"], &[])?;
+            added.push(Added::FirstCommit(CommitId(first)));
         }
-        Ok(())
+        Ok(added)
     }
 
-    fn exclude_x100(&self) -> Result<()> {
+    /// What the repository holds now, for the record of opening it: the branch checked out,
+    /// where it is, how many branches and which remotes. Fails on a detached checkout, since the
+    /// builder's tasks merge into the branch checked out.
+    pub fn opened(&self, added: Vec<Added>) -> Result<Opened> {
+        let branch = self.current_branch(&self.project)?;
+        let head = self.resolve("HEAD")?;
+        let branches = out(
+            &self.project,
+            ["for-each-ref", "--format=%(refname)", "refs/heads/"],
+            &[],
+        )?
+        .lines()
+        .filter(|l| !l.starts_with("refs/heads/x100/"))
+        .count() as u32;
+        let remotes = out(&self.project, ["remote"], &[])?
+            .lines()
+            .map(str::to_owned)
+            .collect();
+        Ok(Opened {
+            branch,
+            head,
+            branches,
+            remotes,
+            added,
+        })
+    }
+
+    /// Adds `.x100/` to the repository's own exclude file unless it is there. True if it added it.
+    fn exclude_x100(&self) -> Result<bool> {
         let common = out(
             &self.project,
             ["rev-parse", "--path-format=absolute", "--git-common-dir"],
@@ -91,7 +128,7 @@ impl Git {
         let file = PathBuf::from(common).join("info").join("exclude");
         let current = fs::read_to_string(&file).unwrap_or_default();
         if current.lines().any(|l| l.trim() == ".x100/") {
-            return Ok(());
+            return Ok(false);
         }
         let parent = file.parent().expect("the exclude file has a directory");
         fs::create_dir_all(parent).map_err(io(parent))?;
@@ -100,7 +137,8 @@ impl Git {
         } else {
             "\n"
         };
-        fs::write(&file, format!("{current}{sep}.x100/\n")).map_err(io(&file))
+        fs::write(&file, format!("{current}{sep}.x100/\n")).map_err(io(&file))?;
+        Ok(true)
     }
 
     /// The branch the directory has checked out.
@@ -113,6 +151,18 @@ impl Git {
         name_ok(rev)?;
         let spec = format!("{rev}^{{commit}}");
         out(&self.project, ["rev-parse", "--verify", &spec], &[]).map(CommitId)
+    }
+
+    /// The text of `path` as committed at `rev` in the project's repository, or `None` when it
+    /// has no such file. What is uncommitted, in the checkout or an agent's worktree, is not read.
+    pub fn committed_text(&self, rev: &str, path: &str) -> Result<Option<String>> {
+        name_ok(rev)?;
+        name_ok(path)?;
+        let spec = format!("{rev}:{path}");
+        let o = run_raw(&self.project, ["cat-file", "blob", &spec], &[])?;
+        Ok(o.status
+            .success()
+            .then(|| String::from_utf8_lossy(&o.stdout).into_owned()))
     }
 
     /// The newest commit both revisions have, as the project's checkout sees them.
@@ -156,6 +206,12 @@ where
         .env("GIT_TERMINAL_PROMPT", "0")
         .env("LC_ALL", "C")
         .env("GIT_MERGE_AUTOEDIT", "no");
+    // Git looks for the repository in `dir` alone. A project's folder whose `.git` was removed
+    // would otherwise be taken for part of a repository above it, such as the builder's own
+    // checkout around a test's folder, and an agent's worktree would be added there.
+    if let Some(parent) = dir.parent().filter(|_| dir.is_absolute()) {
+        c.env("GIT_CEILING_DIRECTORIES", parent);
+    }
     for (k, v) in IDENTITY {
         c.env(k, v);
     }

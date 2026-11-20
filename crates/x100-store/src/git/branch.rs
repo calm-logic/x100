@@ -49,6 +49,41 @@ impl Git {
         run(&self.project, ["worktree", "remove", "--force", &p], &[]).map(drop)
     }
 
+    /// Moves the files git ignores in an agent's worktree, its build output above all, into
+    /// `trash` beside it, and returns what it moved. A rename on the same disk, so it is quick
+    /// and a build started next finds nothing half removed; the caller removes `trash` after.
+    /// Nothing tracked or merely untracked is touched.
+    pub fn move_ignored(&self, worktree: &Path, trash: &Path) -> Result<Vec<String>> {
+        let listed = run(
+            worktree,
+            [
+                "ls-files",
+                "-z",
+                "--others",
+                "--ignored",
+                "--exclude-standard",
+                "--directory",
+            ],
+            &[],
+        )?;
+        let names: Vec<String> = listed
+            .stdout
+            .split(|b| *b == 0)
+            .filter(|p| !p.is_empty())
+            .map(|p| String::from_utf8_lossy(p).trim_end_matches('/').to_owned())
+            .collect();
+        if names.is_empty() {
+            return Ok(names);
+        }
+        std::fs::create_dir_all(trash).map_err(io(trash))?;
+        for (n, name) in names.iter().enumerate() {
+            let from = worktree.join(name);
+            let to = trash.join(n.to_string());
+            std::fs::rename(&from, &to).map_err(io(&from))?;
+        }
+        Ok(names)
+    }
+
     /// Commits everything in `worktree` (staged, unstaged and untracked changes, deletions,
     /// modes) to the branch it has checked out, so a merge of that branch carries it. Returns the
     /// new commit, or `None` when there was nothing to commit. Ignored files are left out, as git

@@ -16,11 +16,12 @@ use std::path::PathBuf;
 
 use x100_core::action::{Action, ActionEvent, ActionState, Decision, Request};
 use x100_core::event::ProjectEvent;
+use x100_core::file::{ContentHash, FileRef};
 use x100_core::fold::{MergeStage, ProjectState};
 use x100_core::git::CommitId;
-use x100_core::id::{ActionId, TaskId};
+use x100_core::id::{ActionId, FileId, TaskId};
 use x100_core::inbox::InboxItem;
-use x100_core::party::Actor;
+use x100_core::party::{Actor, Party};
 use x100_core::review::{
     Approval, Carries, CheckCommand, CheckOutcome, CheckRun, Remade, TOLD_LINES, tail,
 };
@@ -253,6 +254,14 @@ fn step(ctx: &ProjectCtx, w: &Writer, task: TaskId, tell: Tell) -> Step {
             };
             match branches::land(&git, plan.into, &commit, &base) {
                 Ok(Landed::Landed | Landed::Already) => {
+                    let idle = w.read(|s| {
+                        s.agent(plan.from).is_some_and(|a| {
+                            a.processes.is_empty() && a.open_tasks.iter().all(|t| *t == plan.task)
+                        })
+                    });
+                    if idle && let Err(e) = branches::drop_build_output(&git, plan.from) {
+                        eprintln!("x100: {e}");
+                    }
                     let mut events =
                         w.read(|s| tools::merged(s, clock, &plan, action.id, Ok(commit)));
                     events.extend(told(w, &action, "The merge is done.", tell));
@@ -475,7 +484,18 @@ fn told_on(
 /// What a finished check run calls for, in the append that records it: a failing run sends the
 /// task back with the end of its output, and anything else is recorded alone. `None` when the
 /// merge no longer waits on this run: it went back, or was made again, meanwhile.
-pub(crate) fn checked(state: &ProjectState, clock: &dyn Clock, run: CheckRun) -> Option<Events> {
+/// The whole of a check's output, stored in the project's files and not yet in its log.
+pub(crate) struct WholeOutput {
+    pub hash: ContentHash,
+    pub size: u64,
+}
+
+pub(crate) fn checked(
+    state: &ProjectState,
+    clock: &dyn Clock,
+    mut run: CheckRun,
+    whole: Option<WholeOutput>,
+) -> Option<Events> {
     let view = state.merge_of(run.task)?;
     // The command or which merges it gates may have changed while it ran.
     if view.candidate != Some(&run.commit) || !view.check.is_some_and(|c| c.ran(&run)) {
@@ -485,7 +505,30 @@ pub(crate) fn checked(state: &ProjectState, clock: &dyn Clock, run: CheckRun) ->
     let fails = run.outcome.fails_the_work();
     let why = fails.then(|| failed_words(&run, plan.into));
     let action = view.action.map(|a| a.action.clone());
-    let mut events = vec![(Actor::Daemon, ProjectEvent::Checked(Box::new(run)))];
+    let mut events = Vec::new();
+    // Credited to the agent whose work it checked, so the builder's comment on a line of it
+    // reaches that agent as a comment on its recording does.
+    if let Some(whole) = whole
+        && let Some(owner) = state.task_owner(run.task)
+    {
+        let file = FileRef {
+            id: new_id(clock, FileId::new),
+            name: format!(
+                "check-{}-{}.log",
+                crate::eval::short(run.task),
+                run.commit.0.get(..10).unwrap_or(&run.commit.0)
+            ),
+            media_type: "text/plain".into(),
+            size: whole.size,
+            hash: whole.hash,
+            added_by: Party::Agent(owner),
+            attached_to: None,
+            evidence: None,
+        };
+        run.log = Some(file.id);
+        events.push((Actor::Daemon, ProjectEvent::FileAdded(file)));
+    }
+    events.push((Actor::Daemon, ProjectEvent::Checked(Box::new(run))));
     if let Some(why) = why {
         events.extend(back(state, clock, &plan, action.as_ref(), why, Tell::Inbox));
     }

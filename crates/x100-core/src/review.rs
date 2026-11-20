@@ -13,7 +13,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::action::AskMeAbout;
 use crate::git::CommitId;
-use crate::id::TaskId;
+use crate::id::{FileId, TaskId};
 
 /// Which merges wait for the builder's review. The builder's setting alone.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -280,6 +280,11 @@ pub struct CheckRun {
     pub took: Duration,
     /// For a pass taken over without running: the commit whose run passed on the same files.
     pub reused: Option<CommitId>,
+    /// The project's file that holds the whole of what it printed, up to [`LOG_BYTES`], since
+    /// [`Self::output`] keeps only the end. `None` for a run that could not start, and for every
+    /// run stored before R12.
+    #[serde(default)]
+    pub log: Option<FileId>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -324,6 +329,9 @@ impl CheckOutcome {
 pub const OUTPUT_LINES: usize = 200;
 /// The most bytes of a check's output the log keeps.
 pub const OUTPUT_BYTES: usize = 16 * 1024;
+/// The most bytes of a check's output its whole log keeps, from the start: the end is in
+/// [`CheckRun::output`] whatever the length.
+pub const LOG_BYTES: u64 = 64 * 1024 * 1024;
 /// The lines of a failing check's output its assignee is told.
 pub const TOLD_LINES: usize = 40;
 

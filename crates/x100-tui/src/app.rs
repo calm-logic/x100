@@ -145,6 +145,15 @@ pub enum Then {
     CheckLimit {
         command: String,
     },
+    /// The project's sandbox setup: the paths shown, then the variables, then the build room.
+    SandboxShow,
+    SandboxEnv {
+        show: String,
+    },
+    SandboxRoom {
+        show: String,
+        env: String,
+    },
 }
 
 /// A merge open for review in place of the Tasks tab, and the page of its diff read.

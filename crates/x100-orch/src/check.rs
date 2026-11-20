@@ -23,16 +23,20 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 
+use x100_core::event::ProjectEvent;
 use x100_core::review::{CheckOutcome, CheckRun, OUTPUT_BYTES, OUTPUT_LINES, tail};
 
 use crate::Shared;
 use crate::ctx::ProjectCtx;
 use crate::eval::{Contained, Ran, export, in_sandbox, inside, short};
-use crate::merging::{self, CheckJob, Next, Tell};
+use crate::merging::{self, CheckJob, Next, Tell, WholeOutput};
 use crate::store::blocking;
 
 /// Where in a project's store each check's copy of the files is made.
 pub(crate) const WORK: &str = "checks";
+/// The whole of a check's output, in its work directory beside the files and outside its
+/// sandbox, until it is kept in the project's files.
+const LOG: &str = "output.log";
 
 /// How many checks run at once on one machine, across its projects. A workspace's test suite
 /// takes most of a machine's cores while it runs; two side by side keep checks of different
@@ -55,12 +59,13 @@ pub(crate) fn spawn(shared: Arc<Shared>, ctx: Arc<ProjectCtx>, job: CheckJob) {
         );
         let in_lane = lane.lock().await;
         let slot = shared.checks.acquire().await.expect("never closed");
-        room(&shared).await;
         // A merge into the same branch that went ahead may have landed while this one waited:
         // then it is made again on the branch as it is, rather than checked on files that can
-        // no longer land. Each check it needs runs here, before the next merge in the lane.
+        // no longer land. Each check it needs runs here, before the next merge in the lane, and
+        // each is a build that waits for room, as is a new command set while one ran.
         let mut next = Next::Check(job);
         while let Next::Check(job) = next {
+            room(&shared, ctx.sandbox_setup().build_room).await;
             let c = Arc::clone(&ctx);
             let current = {
                 let job = job.clone();
@@ -77,12 +82,14 @@ pub(crate) fn spawn(shared: Arc<Shared>, ctx: Arc<ProjectCtx>, job: CheckJob) {
     });
 }
 
-/// Waits until the machine has the room a driver would need to start.
-async fn room(shared: &Shared) {
+/// Waits until the machine has the room a driver would need to start, and the project's build
+/// room for the one build a check is.
+async fn room(shared: &Shared, build_room: Option<x100_core::capacity::ByteCount>) {
     loop {
         let floors = (shared.settings)();
+        let disk = x100_core::sandbox::disk_needed(floors.disk_floor, build_room, 0);
         match (shared.room)() {
-            Some(r) if r.memory_free < floors.memory_floor || r.disk_free < floors.disk_floor => {
+            Some(r) if r.memory_free < floors.memory_floor || r.disk_free < disk => {
                 tokio::time::sleep(shared.room_recheck).await;
             }
             _ => return,
@@ -123,12 +130,41 @@ async fn run_and_record(shared: &Shared, ctx: &Arc<ProjectCtx>, job: CheckJob) {
         return;
     };
     // A run stopped because the check it ran is no longer the project's counts for nothing.
-    let Some(run) = run(shared, ctx, &dir, &job).await else {
+    let Some((run, whole)) = run(shared, ctx, &dir, &job).await else {
         return;
     };
     let c = Arc::clone(ctx);
     let recorded = blocking(move || {
-        c.commit(|s, clock| (merging::checked(s, clock, run).unwrap_or_default(), ()))
+        let whole = whole.and_then(|bytes| match c.store.files.put(&bytes) {
+            Ok(hash) => Some(WholeOutput {
+                hash,
+                size: bytes.len() as u64,
+            }),
+            Err(e) => {
+                eprintln!("x100: task {task}'s check output is not kept whole: {e}");
+                None
+            }
+        });
+        let hash = whole.as_ref().map(|w| w.hash.clone());
+        let kept = c.commit(|s, clock| {
+            let events = merging::checked(s, clock, run, whole).unwrap_or_default();
+            let kept = events
+                .iter()
+                .any(|(_, e)| matches!(e, ProjectEvent::FileAdded(_)));
+            (events, kept)
+        });
+        // Bytes stored for a result the log did not take are no file's, unless the same bytes
+        // are another's.
+        if let Some(hash) = hash
+            && !matches!(kept, Ok(true))
+            && !c
+                .store
+                .log
+                .with_state(|s| s.files().any(|f| f.file.hash == hash))
+        {
+            let _ = c.store.files.remove(&hash);
+        }
+        kept.map(|_| ())
     })
     .await;
     if let Err(e) = recorded {
@@ -136,15 +172,16 @@ async fn run_and_record(shared: &Shared, ctx: &Arc<ProjectCtx>, job: CheckJob) {
     }
 }
 
-/// Runs the check on the files of `job.commit`. `took` is measured on the project's clock, so a
-/// run on the fake clock records the same log every time. `None` when it was stopped because its
-/// result would count for nothing ([`superseded`]).
+/// Runs the check on the files of `job.commit`, with the whole of what it printed when it ran.
+/// `took` is measured on the project's clock, so a run on the fake clock records the same log
+/// every time. `None` when it was stopped because its result would count for nothing
+/// ([`superseded`]).
 async fn run(
     shared: &Shared,
     ctx: &Arc<ProjectCtx>,
     project_dir: &Path,
     job: &CheckJob,
-) -> Option<CheckRun> {
+) -> Option<(CheckRun, Option<Vec<u8>>)> {
     let started = ctx.clock.now();
     let work = ctx.store.dir.join(WORK).join(short(job.task));
     let files = work.join("files");
@@ -155,10 +192,12 @@ async fn run(
             .await
             .unwrap_or_else(|e| Err(format!("the copy stopped: {e}")))
     };
+    let log = work.join(LOG);
     let ran = match exported {
         Err(why) => Some((CheckOutcome::CouldNotRun { why }, String::new())),
-        Ok(_) => contained(shared, ctx, job, &work, &files).await,
+        Ok(_) => contained(shared, ctx, job, &work, &files, &log).await,
     };
+    let whole = std::fs::read(&log).ok();
     let _ = std::fs::remove_dir_all(&work);
     let (outcome, output) = ran?;
     let took = ctx
@@ -166,7 +205,7 @@ async fn run(
         .now()
         .as_millis()
         .saturating_sub(started.as_millis());
-    Some(CheckRun {
+    let run = CheckRun {
         task: job.task,
         commit: job.commit.clone(),
         tree: job.tree.clone(),
@@ -175,7 +214,9 @@ async fn run(
         output,
         took: Duration::from_millis(took),
         reused: None,
-    })
+        log: None,
+    };
+    Some((run, whole))
 }
 
 /// How often a running check looks whether it still counts.
@@ -213,6 +254,7 @@ async fn contained(
     job: &CheckJob,
     work: &Path,
     files: &Path,
+    log: &Path,
 ) -> Option<(CheckOutcome, String)> {
     let could_not = |why: String| Some((CheckOutcome::CouldNotRun { why }, String::new()));
     let dir = match inside(files, &job.command.dir) {
@@ -223,6 +265,7 @@ async fn contained(
     if let Err(e) = std::fs::create_dir_all(&tmp) {
         return could_not(format!("could not make {}: {e}", tmp.display()));
     }
+    let setup = ctx.sandbox_setup();
     let made = shared
         .sandboxes
         .eval_box(
@@ -232,6 +275,7 @@ async fn contained(
             &dir,
             None,
             job.command.network,
+            &setup.show,
         )
         .await;
     let check_box = match made {
@@ -241,7 +285,15 @@ async fn contained(
     // Standard error joins standard output, where a test runner's failures often go.
     let command = format!("exec 2>&1\n{}", job.command.command);
     let owner = format!("check {} task {}", ctx.id, job.task);
-    let env = [("X100_CHECKOUT", files.as_os_str())];
+    let vars: Vec<(String, std::ffi::OsString)> = setup
+        .vars()
+        .map(|(k, v)| (k, v.into()))
+        .chain([("X100_CHECKOUT".to_owned(), files.as_os_str().to_owned())])
+        .collect();
+    let env: Vec<(&str, &std::ffi::OsStr)> = vars
+        .iter()
+        .map(|(k, v)| (k.as_str(), v.as_os_str()))
+        .collect();
     // Stopped, the run is dropped, which kills everything it started with its process group.
     let ran = tokio::select! {
         ran = in_sandbox(Contained {
@@ -253,6 +305,7 @@ async fn contained(
             limit: job.command.limit,
             registry: &shared.processes,
             owner: &owner,
+            log: Some(log),
         }) => Some(ran),
         () = superseded(ctx, job) => None,
     };

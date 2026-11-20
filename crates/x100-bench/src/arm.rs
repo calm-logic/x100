@@ -85,6 +85,7 @@ impl Arm {
             allowed: BTreeSet::from([model]),
             reflection: self.reflection()?,
             review: review(),
+            sandbox: Default::default(),
         })
     }
 }

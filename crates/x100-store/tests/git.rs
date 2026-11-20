@@ -5,6 +5,7 @@ use std::path::Path;
 use std::process::Command;
 
 use x100_core::id::AgentId;
+use x100_core::project::Added;
 use x100_store::git::{ChangeKind, MergeOutcome};
 use x100_store::{Error, Git};
 
@@ -94,8 +95,16 @@ fn preparing_a_directory_starts_a_repository_and_hides_x100_without_touching_git
     write(&p.join("a.txt"), "a\n");
     write(&p.join(".gitignore"), "target/\n");
     let git = Git::new(p);
-    git.prepare().unwrap();
-    git.prepare().unwrap();
+    let added = git.prepare().unwrap();
+    assert!(matches!(
+        added.as_slice(),
+        [Added::Repository, Added::Excluded, Added::FirstCommit(_)]
+    ));
+    assert_eq!(
+        git.prepare().unwrap(),
+        vec![],
+        "nothing more the second time"
+    );
 
     assert_eq!(git.current_branch(p).unwrap(), "main");
     assert!(sh(p, &["ls-files"]).contains("a.txt"));
@@ -122,10 +131,45 @@ fn an_existing_repository_keeps_its_history_and_gets_no_extra_commit() {
     let before = sh(p, &["rev-parse", "HEAD"]);
     write(&p.join("dirty"), "uncommitted\n");
 
-    Git::new(p).prepare().unwrap();
+    sh(p, &["branch", "topic"]);
+    sh(p, &["remote", "add", "origin", "/nonexistent/origin.git"]);
+
+    let git = Git::new(p);
+    let added = git.prepare().unwrap();
+    assert_eq!(added, vec![Added::Excluded], "only the exclude line");
+    let opened = git.opened(added).unwrap();
+    assert_eq!(opened.branch, "trunk");
+    assert_eq!(opened.head.0, before.trim());
+    assert_eq!(opened.branches, 2);
+    assert_eq!(opened.remotes, vec!["origin".to_owned()]);
     assert_eq!(sh(p, &["rev-parse", "HEAD"]), before);
     assert_eq!(sh(p, &["rev-list", "--count", "HEAD"]).trim(), "1");
     assert!(sh(p, &["status", "--porcelain"]).contains("dirty"));
+
+    sh(p, &["checkout", "-q", "--detach"]);
+    assert!(
+        git.opened(vec![]).is_err(),
+        "a detached checkout has no branch to merge into"
+    );
+}
+
+#[test]
+fn a_folder_that_lost_its_repository_is_never_taken_for_one_around_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let outer = dir.path();
+    sh(outer, &["init", "-q", "-b", "main"]);
+    write(&outer.join("f"), "1\n");
+    sh(outer, &["add", "-A"]);
+    sh(outer, &["commit", "-q", "-m", "outer"]);
+    let inner = outer.join("project");
+    let git = Git::new(&inner);
+    git.prepare().unwrap();
+    fs::remove_dir_all(inner.join(".git")).unwrap();
+
+    let agent = AgentId::from_u128(9);
+    assert!(git.create_worktree(agent, "x100/a", "HEAD").is_err());
+    assert_eq!(sh(outer, &["worktree", "list"]).lines().count(), 1);
+    assert_eq!(sh(outer, &["branch", "--list", "x100/*"]), "");
 }
 
 #[test]

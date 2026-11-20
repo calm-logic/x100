@@ -211,6 +211,7 @@ fn settings(total: u64) -> Settings {
         budget: Money::from_dollars(total),
         lab_share: Percent::new(10).unwrap(),
         review: Default::default(),
+        sandbox: Default::default(),
         trial_before_commit: false,
         reflection: Default::default(),
         allowed: Default::default(),

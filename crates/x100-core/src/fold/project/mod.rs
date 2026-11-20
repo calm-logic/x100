@@ -300,12 +300,16 @@ impl ProjectState {
                 settings,
             } => self.create(s.at, *ceo, charter, *effort, settings, ch),
             P::CodeDirSet { dir } => self.code_dir_set(dir, ch),
+            // A record for the builder: what the folder held and what x100 added, which the
+            // project's state does not need.
+            P::Opened(_) => Ok(()),
             P::SetUp(identity) => self.identify(identity, false, ch),
             P::Renamed(identity) => self.identify(identity, true, ch),
             P::SettingChanged(
                 SettingChange::ReshapeTeam(_)
                 | SettingChange::MergeReview(_)
-                | SettingChange::Check(_),
+                | SettingChange::Check(_)
+                | SettingChange::Sandbox(_),
             ) if s.by != Actor::Builder => Err((None, Corrupt::BuildersOnly)),
             P::SettingChanged(change) => self.setting(change, ch),
             P::PreviewSet { url } => {
@@ -499,6 +503,7 @@ impl ProjectState {
             SettingChange::ReshapeTeam(on) => settings.reflection.reshape_team = *on,
             SettingChange::MergeReview(review) => settings.review.merges = *review,
             SettingChange::Check(check) => settings.review.check = check.clone(),
+            SettingChange::Sandbox(setup) => settings.sandbox = setup.clone(),
         }
         Budgets::in_force(&settings, &project.team)
             .check_leads()

@@ -66,6 +66,7 @@ impl Log {
                 budget: Money::from_micros(10_000_000),
                 lab_share: Percent::new(10).unwrap(),
                 review: Default::default(),
+                sandbox: Default::default(),
                 trial_before_commit: false,
                 allowed: BTreeSet::new(),
                 reflection: Default::default(),

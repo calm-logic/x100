@@ -669,7 +669,9 @@ impl Loop {
                 self.room_wait |= why.iter().any(|w| {
                     matches!(
                         w,
-                        Incompatible::MemoryLow { .. } | Incompatible::DiskLow { .. }
+                        Incompatible::MemoryLow { .. }
+                            | Incompatible::DiskLow { .. }
+                            | Incompatible::BuildRoom { .. }
                     )
                 });
                 let deadline = (self.shared.settings)().default_wait_deadline;

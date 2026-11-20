@@ -66,6 +66,15 @@ impl ProjectCtx {
 
     /// Git for the project's code directory, once it has one. A new project has none until its
     /// CEO sets it up.
+    /// What the project's sandboxes are given besides the worktree, as the builder set it.
+    pub fn sandbox_setup(&self) -> x100_core::sandbox::SandboxSetup {
+        self.store.log.with_state(|s| {
+            s.project()
+                .map(|p| p.settings.sandbox.clone())
+                .unwrap_or_default()
+        })
+    }
+
     pub fn git(&self) -> Option<Git> {
         self.store.log.with_state(git_of)
     }

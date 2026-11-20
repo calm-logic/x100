@@ -118,6 +118,17 @@ Each item is tagged:
 - **v1** With no project open, the window shows the chief and a box to write in. There is no form. Sending the
   first message creates the project and opens the main panel. The project shows as "Untitled" until the chief
   names it. A small control starts a project on a folder that already exists.
+  - **decided (owner, 2026-11-17)** x100's own repository can be such a folder: its chief, leads and workers do
+    the roadmap's work there under the rules in its `AGENTS.md`.
+  - **proposed (R12)** On a repository x100 did not create, x100 adds one line, `.x100/`, to `.git/info/exclude`,
+    and keeps its agents' worktrees under `.x100/worktrees/` and their branches under `x100/`. It never rewrites
+    history, never pushes, never edits `.gitignore`, and never touches ignored or uncommitted files: no sandbox
+    sees the builder's checkout, only each agent's own worktree. The builder's tasks merge into the branch the
+    folder has checked out, by a fast-forward of the checkout, so uncommitted work the merge does not touch
+    stays as it was, and a merge that would overwrite it is refused and comes back to the chief. A folder with
+    no branch checked out is refused before x100 adds anything to it. The Log says what the folder held
+    (branch, commit, branches, remotes) and what x100 added. Closing the project leaves the repository as a
+    developer expects once the builder removes x100's worktrees and branches; `docs/DOGFOOD.md` says how.
 - **v1** A message accepts attached files, added with one "+" button. Attachments show as previews in the chat.
   "+" opens the desktop's own file dialog, choosing several files at once: Windows' dialog on Windows and when the
   app runs inside WSL, the system's own on macOS, and the desktop portal's on Linux. Files dragged onto the message
@@ -386,6 +397,22 @@ Each item is tagged:
   - **proposed (R7 round 2, for the owner to confirm)** A pass on the same files is not run again at the next level
     up. Checks into different branches run two at a time on the machine, and those into the same branch one after
     another; a check that holds a merge says since when on its task.
+  - **proposed (R12, for the owner to confirm)** The whole of what a check printed, up to 64 MiB, is one of the
+    project's files, named under the check in Review and opened in Files, since its end alone can lose the name of
+    a test that failed early.
+- **v1 (owner, 2026-11-17, R12)** The project's sandboxes: host paths every sandbox of the project shows
+  read-only, such as a toolchain and its package cache, the variables every command there is given, such as
+  where that toolchain is, and how much disk each agent's build may take. Only the builder sets them.
+  - **proposed (R12)** A path that is, holds or sits inside a place credentials are kept (`~/.cargo` whole, for
+    cargo's registry token, `~/.git-credentials`, `~/.ssh`, `~/.config/gh`, a harness's login, x100's own data),
+    or the project's own folder, is refused; so is a variable x100 sets itself or one whose name says it holds
+    a secret. The paths and variables reach every agent's sandbox, the check command's and the objective's, and
+    take effect at an agent's next driver. With a build room set, a driver of the project starts only while the
+    disk has the daemon's floor free and the build room again for it and for each of the project's live drivers;
+    a check waits for the floor and one build room. Settings has a part of its own for these in the app and
+    three rows in the terminal interface.
+  - **proposed (R12)** Once an agent's work has merged and it holds no other task, the files git ignores in its
+    worktree, its build output above all, are removed. Its branch keeps the work.
 - **v1 (owner, 2026-11-17)** When the chief reflects by itself: at the end of each round, when the score
   stalls, after the builder's task is accepted, and on a schedule the builder sets. Each is on or off.
 - **v1 (owner, 2026-11-17)** The chief reshapes the team: on or off, off for a new project. On, the team changes

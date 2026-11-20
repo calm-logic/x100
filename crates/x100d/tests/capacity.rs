@@ -87,6 +87,7 @@ impl Run {
             budget: Money::from_dollars(50),
             lab_share: Percent::new(10).unwrap(),
             review: Default::default(),
+            sandbox: Default::default(),
             trial_before_commit: false,
             reflection: Default::default(),
             allowed: [HarnessModel {
@@ -501,6 +502,7 @@ async fn twenty_agents_run_a_scripted_project_to_the_end_within_the_caps() {
         budget: Money::from_dollars(50),
         lab_share: Percent::new(10).unwrap(),
         review: Default::default(),
+        sandbox: Default::default(),
         trial_before_commit: false,
         reflection: Default::default(),
         allowed: [HarnessModel {
@@ -743,6 +745,7 @@ async fn a_reset_that_fell_due_while_the_daemon_was_stopped_fires_when_it_starts
         budget: Money::from_dollars(50),
         lab_share: Percent::new(10).unwrap(),
         review: Default::default(),
+        sandbox: Default::default(),
         trial_before_commit: false,
         reflection: Default::default(),
         allowed: [HarnessModel {

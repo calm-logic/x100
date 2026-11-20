@@ -39,6 +39,7 @@ Two rules hold throughout:
 | [Scheduled jobs](#scheduled-jobs) | The one clock that fires everything time-based. |
 | [Objective and rounds](#objective-and-rounds) | A number the builder wants moved, scored in a sandbox of its own at each round's end. |
 | [Sandbox](#sandbox), [Vault and auth proxy](#vault-and-auth-proxy), [Gate](#gate) | Containment, credentials and approval. |
+| [A repository x100 did not create](#a-repository-x100-did-not-create) | Opening one, what its sandboxes see, disk, the checks as evidence, and its rules (R12). |
 | [Evidence](#evidence) | Recordings of finished work, and the rule a report keeps. |
 | [Integrations](#integrations) | Homebox and GitHub, and deploying. |
 | [Memory, skills and reflection](#memory-skills-and-reflection) | Per-agent memory, skills and the files on disk. |
@@ -356,7 +357,7 @@ was decided. Drivers keep it current with `update_task`, and `wait` cannot be ca
 
 **proposed** Every driver starts from a **start pack** the daemon builds from those records:
 
-1. The charter, memories and skills.
+1. The charter, memories and skills, and the rules in the repository's own `AGENTS.md` on main (R12).
 2. The current task, its place in the task tree (the tasks above it and the spec part its branch serves),
    its progress note and the end of its thread. The chief's pack also lists the latest epics at the top of the
    tree and how each stands, so it can tell whether the builder's message belongs to work it already has.
@@ -611,7 +612,9 @@ project costs little, but its build output does not: x100's own worktree is 20 M
 `target` directory through one round of workspace builds and tests. The disk floor of 50 GB keeps one such build's
 room. The floor stops new drivers; it does not stop builds already running from filling the disk.
 
-**proposed, not built: a project's build output.** Three steps, cheapest first. A worker's ignored build output
+**proposed, not built: a project's build output.** (R12 built the first step and a build room per agent instead
+of the third: see [A repository x100 did not create](#a-repository-x100-did-not-create).) Three steps, cheapest
+first. A worker's ignored build output
 (`target`, `node_modules`, `.next`) is deleted when the worker is retired, since its branch holds the work and the
 next worker builds again. A project may name a shared cache its sandboxes mount, such as `sccache`'s directory for
 Rust, so a crate compiled once is reused by every worker; a shared `CARGO_TARGET_DIR` is not that cache, since
@@ -1192,7 +1195,7 @@ is appended only while the merge still waits for it, under the command and gates
 - **Its record.** `ProjectEvent::Checked(CheckRun)`: the task, the commit and its tree, what it ran (`CheckSpec`:
   the command, the directory and the network), the outcome (`Passed`, `Failed { exit }`, `TimedOut`, `CouldNotRun { why }`), the last 200 lines
   of its output within 16 KiB with terminal escapes and control and format characters removed, a run that timed
-  out included, how long it took on the project's clock, and `reused`. The fold puts it in the task's thread
+  out included, how long it took on the project's clock, `reused`, and `log` (R12, below). The fold puts it in the task's thread
   (`Said::Check`), so it is evidence beside the recordings and reports. While a check holds a merge, the task's
   thread says since when.
 - **A failing check** (any exit but 0, 126 and 127, or a signal) stops the merge in the same append that
@@ -1778,6 +1781,111 @@ without asking, because the sandbox is what contains it. The desk still gates x1
 **proposed** At start the daemon makes and destroys one sandbox to prove it can. If it cannot, every harness is
 passed over with the reason and no driver starts. The daemon setting `run_without_sandbox`, off by default and
 marked unsafe in Settings, lets drivers run uncontained as the builder. Sandboxes end with the daemon.
+
+## A repository x100 did not create
+
+**decided (owner, 2026-11-17)** x100's own repository is a project in x100, and its chief, leads and workers do
+the roadmap's work under the rules in its `AGENTS.md`. The how below is **proposed (R12, 2026-11-19)**, the design
+as built in R12's first part, which found what stood in the way on the fake harness (`docs/STATUS.md`, R12).
+`docs/DOGFOOD.md` is how the owner starts the real run.
+
+**Opening a folder that holds a repository.** `projects.create` with `dir` has opened an existing folder since
+M5; R12 states the rule and records it. `Git::prepare` adds what a worktree needs and nothing else: a repository
+if there is none, a first commit if it has none, and the line `.x100/` in `.git/info/exclude`, never in
+`.gitignore`. It returns what it added (`Added`), and the daemon appends `ProjectEvent::Opened(Opened)` after
+`CodeDirSet`: the branch checked out, where it was, how many branches, the remotes, and what was added. The Log
+says it in words. A folder with no branch checked out is refused, since the builder's tasks merge into that
+branch, and asked before `prepare`, so a refused folder is left as it was. Beyond that:
+
+- Agents' branches are `x100/<agent>` and their worktrees `.x100/worktrees/<agent>`, as for any project. Main is
+  whatever branch the folder has checked out, whatever it is called (`branches::branch_of`, unchanged).
+- A merge into main lands by a fast-forward of the builder's checkout (R7). Uncommitted work it does not touch
+  stays; work it would overwrite makes git refuse it, and the merge goes back as a failed one does.
+- No sandbox shows the builder's checkout: an agent sees its own worktree and the parts of `.git` its branch
+  needs (`x100_sandbox::git_paths`), so uncommitted and ignored files, `site/` and `CLAUDE.local.md` among them,
+  are out of every agent's sight. The git directory is shown read-only, `config` included: a remote's address with
+  a password in it would be visible, so a remote with credentials in its address is not supported (none of this
+  repository's are).
+- Nothing pushes. x100's own git runs have hooks off and a fixed identity, and no driver holds a credential for a
+  remote.
+- Git looks for the repository in the project's folder alone (`GIT_CEILING_DIRECTORIES`): a folder whose `.git`
+  was removed is never taken for part of a repository above it. Before R12 it could be, and a test's project
+  under this repository's `target/tmp/` left a worktree registered in this repository.
+- Closing: x100 has no Close. The builder stops everything and removes the worktrees, the `x100/` branches, the
+  `refs/x100/` refs and the exclude line by hand, which `docs/DOGFOOD.md` lists.
+
+**The project's sandboxes.** `Settings.sandbox: SandboxSetup` (serde default: nothing), the builder's alone as the
+fold enforces, set with `SettingChange::Sandbox`:
+
+- `show`: host paths every sandbox of the project shows read-only at the same path, added to the daemon's
+  `sandbox_programs`: each agent's sandbox, the check command's and the objective's. An agent's sandbox made
+  before a change is made again at its next driver.
+- `env`: variables given to every command there: each harness's driver (through `DriverSpec.env`, which every
+  harness puts last), a `start_process` process, the check command and the objective's command.
+- `build_room`: below, under Disk.
+
+Refused, by `SandboxSetup::check` in `x100-core` and again by the daemon on the real paths, links resolved in the
+path and in the daemon's home: a path that is, holds or sits in one of `CREDENTIAL_PATHS` under the daemon's home
+(cargo's `credentials` and `credentials.toml`, `.git-credentials`, `.config/git/credentials`, `.config/gh`, `.ssh`,
+`.gnupg`, `.netrc`, `.npmrc`, `.pypirc`, `.aws`, `.docker/config.json`, `.kube`, the harnesses' logins, x100's own
+data), so `~/.cargo` whole, `~/.config`, the home itself and `/` are refused; a path that does not exist; the
+daemon's data directory or the project's own folder, or anything holding either; a variable x100 or a harness sets
+(`HOME`, `PATH`, `TMPDIR`, the proxy and certificate variables, `CODEX_HOME`, `CLAUDE_CONFIG_DIR`, any `X100_`); and
+a variable whose name says it holds a secret (`TOKEN`, `SECRET`, `PASSWORD`, `CREDENTIAL`, `API_KEY`, `AUTH`, and
+the like).
+
+Why a project setting and not only the daemon's `sandbox_programs`: what to show is the daemon's knowledge of the
+machine, but a variable such as `CARGO_HOME` is useless without the paths, and the build settings that keep a
+machine standing (`CARGO_BUILD_JOBS`, `CARGO_INCREMENTAL`) belong to the project that builds. A daemon on real
+harnesses already shows `~/.cargo/bin`, `registry`, `git` and `~/.rustup`; it told no tool where they are.
+
+**Disk.** Two rules:
+
+- **A build room per agent.** With `build_room` set, a driver of the project starts only while the disk has
+  `disk_needed(floor, build_room, live)` free: the daemon's `disk_floor`, and the build room once for the new driver
+  and once for each of the project's live drivers, each of which may be building and has not yet written all it
+  will. Refused, the agent is queued with `Incompatible::BuildRoom { free, needed, builds }`, a capacity reason
+  like `DiskLow`, and tried again as room frees. A check waits for the floor and one build room. With a build room
+  of 70 GB and the floor of 50 GB, four builds need 330 GB free.
+- **Build output goes when the work has merged.** When an agent's merge lands and it holds no other task and runs
+  no process, the files git ignores in its worktree (`target`, `node_modules`) are renamed into `.x100/trash/` at
+  once and removed on a thread of their own (`branches::drop_build_output`). Its branch keeps the work, and its
+  next task builds again, about two minutes for this workspace. What a killed daemon left in the trash goes with
+  the next removal.
+
+Not built: a cache shared between agents' builds (`sccache`; a shared `CARGO_TARGET_DIR` serialises builds on
+cargo's lock), and a quota on a running build.
+
+**Evidence of the checks.** The daemon's run of the project's check command is the evidence, not an agent's own run:
+an agent's transcript shows what it ran, but a report can say anything. With the check before every merge, a
+worker's merge into its lead's branch is checked on the files that would land and the run is in the worker's task's
+thread (`Said::Check`): the outcome with the exit code, the time it took, and the last 200 lines within 16 KiB, which
+for cargo hold the summary of each test binary that ran last and the list of every binary that failed. With the
+check before the merge into main only, the same is on the builder's task. The reviewer reads it in the task's thread
+and in Review beside the diff.
+
+The whole of what the check printed is kept too (2026-11-19, **proposed**), since the end alone lost a failing test's
+name in the R12 run whose command printed a line per test binary. The check's reader writes it to a file in the
+check's work directory, outside its sandbox, up to `LOG_BYTES` (64 MiB) from the start with a closing line when it
+stops there, while the end is kept as before. When the run is recorded, the bytes go into the project's file store
+and the same append adds `FileAdded` with a `text/plain` file `check-<task>-<commit>.log` before `Checked`, whose
+`CheckRun.log: Option<FileId>` names it (`#[serde(default)]`: a run stored before R12 has none). The file is
+credited to the agent whose work was checked (`Party::Agent`), so the builder's comment on a line of it reaches
+that agent as a comment on its recording does: `Party` has no daemon, and widening it would let a daemon be a
+task's delegator. A pass reused for the same files names the earlier run's file. A run the log does not take
+leaves no bytes behind unless another file holds the same. Review names the file under the check, in the app and
+the terminal interface, and it opens in Files. A check that could not start has no log.
+
+**The rules in `AGENTS.md` reach the agents.** No harness reads an instruction file of its own: Claude Code runs with
+`CLAUDE_CODE_DISABLE_CLAUDE_MDS` and Codex with `project_doc_max_bytes = 0`, so that nothing of the builder's own
+setup reaches an agent. Every start pack now carries the repository's `AGENTS.md` as committed on the project's
+main branch, up to 16 KiB, under THE REPOSITORY'S RULES, for every position and every harness alike. What an agent
+changes in the file counts once it is merged; what the builder has not committed does not count.
+
+**Long commands.** A driver that waits on a command it started is taken over after six stall timeouts, thirty
+minutes by default, and a real Claude Code driver ends a command of its own after ten minutes at most. The
+workspace's test suite is longer than either in a sandbox. Nothing in x100 changes for it: the builder raises the
+stall timeout, and a long suite runs with `start_process` or as the check.
 
 ## Evidence
 
@@ -2764,6 +2872,12 @@ None of these blocks work. Each is built as written unless the owner says otherw
 20. A comment on finished work reopens nothing. It reaches the owner, which answers; a change it asks for is a
     follow-up the owner raises under the finished task, and the chief takes it up as new builder's work.
 21. Evidence lives in its own task's thread; an epic counts the recordings under it rather than listing them.
+22. (R12) A worktree's ignored files are removed once its agent's work has merged and it holds no other task,
+    with no setting to keep them: the next task builds again. A new project keeps no build room until the builder
+    sets one.
+23. (R12) Every start pack carries the repository's `AGENTS.md` from main, and no other instruction file: not
+    `CLAUDE.md`, which in this repository only points at `AGENTS.md`, and never a file outside git such as
+    `CLAUDE.local.md`.
 
 One question is left for V2: whether a relay run by the x100 project is acceptable for phones (see
 [Multi-device and remote machines](#multi-device-and-remote-machines-later)).

@@ -310,6 +310,7 @@ impl World {
                 budget: setup.budget,
                 lab_share: Percent::new(10).unwrap(),
                 review: Default::default(),
+                sandbox: Default::default(),
                 trial_before_commit: false,
                 reflection: setup.reflection,
                 allowed,

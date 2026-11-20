@@ -11,6 +11,10 @@
 //!   output; one that passes lets it through; one that times out or cannot start is the builder's,
 //!   in the list of what needs them, and Check again runs it once more; the check runs on the
 //!   tree the merge would make, so a branch that passes alone and fails merged is stopped;
+//! - a check, each run of it, waits for the daemon's disk floor and the project's build room;
+//! - a worker's ignored build output goes when its merge lands with no other work open, and stays
+//!   while it holds another task or runs a process; the repository's `AGENTS.md` is in every
+//!   role's start pack;
 //! - a merge is not started in a pause, and a check running when the pause lands is let end;
 //! - a daemon stopped between Approve and the landing lands the merge once, and one that landed
 //!   it without recording it records it once.
@@ -23,6 +27,7 @@ use std::time::Duration;
 use common::*;
 use x100_core::action::{ActionEvent, ActionState, Decision, Request};
 use x100_core::agent::AgentEvent;
+use x100_core::capacity::{ByteCount, Room};
 use x100_core::comment::{LineRef, Said, Target};
 use x100_core::event::ProjectEvent;
 use x100_core::fold::{MergeStage, ProjectState, WaitingKind};
@@ -30,10 +35,13 @@ use x100_core::git::CommitId;
 use x100_core::id::{ActionId, AgentId, TaskId};
 use x100_core::inbox::InboxItem;
 use x100_core::party::Actor;
+use x100_core::process::{Process, ProcessName};
 use x100_core::project::SettingChange;
 use x100_core::review::{
     Approval, Carries, CheckCommand, CheckGates, CheckOutcome, FileBody, LineKind, MergeReview,
 };
+use x100_core::sandbox::SandboxSetup;
+use x100_core::settings::DaemonSettings;
 use x100_core::task::{TaskEvent, TaskState};
 
 /// The page as the worker first writes it, and as it rewrites it when its task comes back.
@@ -533,6 +541,68 @@ async fn a_failing_check_stops_the_merge_and_the_chief_is_told_why() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn a_checks_whole_output_is_kept_as_a_file_of_the_project_its_end_alone_in_the_log() {
+    let script = script(FIRST);
+    let w = World::new(Setup::new(&script)).await;
+    set(&w, SettingChange::MergeReview(Some(MergeReview::None)));
+    // A suite that names its failure first and then prints more than the log keeps of it, as a
+    // workspace's tests do when an early test binary fails.
+    set(
+        &w,
+        check_main(
+            "echo 'test early::one ... FAILED'; i=0; while [ $i -lt 600 ]; do \
+             echo \"test later::number_$i ... ok, with a line long enough to fill the log\"; \
+             i=$((i+1)); done; echo 'the last line'; exit 101",
+            Duration::from_secs(60),
+        ),
+    );
+    let task = w.send("Ship it").await;
+    w.until("the check ran and sent the task back", |s| {
+        s.thread(Target::Task(task))
+            .is_some_and(|t| t.iter().any(|e| matches!(&e.said, Said::Check(_))))
+            && s.task(task).is_some_and(|t| t.conflict.is_some())
+    })
+    .await;
+    let s = w.state();
+    let run = s
+        .thread(Target::Task(task))
+        .unwrap()
+        .iter()
+        .find_map(|e| match &e.said {
+            Said::Check(r) => Some(r.clone()),
+            _ => None,
+        })
+        .expect("the run is in the thread");
+    assert!(
+        !run.output.contains("early::one") && run.output.ends_with("the last line"),
+        "the log keeps the end alone"
+    );
+    let file = s
+        .file(run.log.expect("the run names its whole output"))
+        .expect("a file of the project")
+        .file
+        .clone();
+    assert_eq!(file.media_type, "text/plain");
+    assert_eq!(
+        file.added_by,
+        x100_core::party::Party::Agent(s.task_owner(task).unwrap()),
+        "credited to the agent whose work it checked"
+    );
+    let whole = String::from_utf8(w.store.files.read(&file.hash).unwrap()).unwrap();
+    assert_eq!(whole.len() as u64, file.size);
+    assert!(
+        whole.starts_with("test early::one ... FAILED\n"),
+        "{}",
+        &whole[..80]
+    );
+    assert!(whole.contains("number_599 ... ok"));
+    assert!(whole.ends_with("the last line\n"));
+    w.assert_log_folds();
+    w.settle().await;
+    w.finish().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn a_passing_check_lets_the_merge_through() {
     let script = script(FIRST);
     let w = World::new(Setup::new(&script)).await;
@@ -687,6 +757,226 @@ async fn a_check_that_times_out_or_cannot_start_is_the_builders_and_runs_again_o
             .all(|i| !matches!(i.kind, WaitingKind::Check { .. })),
         "the item left the list"
     );
+    w.settle().await;
+    w.finish().await;
+}
+
+/// The worker's steps before it writes the page: an ignore file and build output it names.
+const BUILDS: &str = r##"
+  { write = ".gitignore", content = "target/\n" },
+  { write = "target/site.o", content = "built" },"##;
+
+/// R12: a worktree holds build output only while its agent has work open. A worker whose one task
+/// merges has its ignored files removed; its branch keeps the work.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_idle_workers_build_output_goes_once_its_work_merges() {
+    let script = script_with(FIRST, SECOND, BUILDS);
+    let w = World::new(Setup::new(&script)).await;
+    set(&w, SettingChange::MergeReview(Some(MergeReview::None)));
+    let task = w.send("Ship it").await;
+    w.until("the merge lands", |s| {
+        matches!(s.task(task).map(|t| &t.state), Some(TaskState::Done(..)))
+    })
+    .await;
+    let worktree = x100_store::Git::new(w.project_dir()).worktree_path(w.agent("Site"));
+    assert!(worktree.join("site.html").exists(), "the work stays");
+    assert!(worktree.join(".gitignore").exists());
+    assert!(
+        !worktree.join("target").exists(),
+        "the build output is gone"
+    );
+    w.settle().await;
+    w.finish().await;
+}
+
+/// The merge review script, but Tech hands the worker a second task before it accepts the first,
+/// and the worker is still on the second when the first merges. The first turn that matches is
+/// played, so these go before the script's own.
+fn second_task_script() -> String {
+    let busy = r#"[[turn]]
+when = { start_pack_contains = "ROLE: Tech\n", input_contains = "Site written." }
+steps = [
+  { call = { delegate = { to = { child = "{{site.agent}}" }, task = { new = { title = "Write the notes", ask = "Notes.", attachments = [] } }, effort = "low" } }, save = "notes" },
+  { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
+  { call = { wait = { on = { report = "{{notes.task}}" }, task = "{{input:Current task}}", progress = { note = "Notes next.", done = 50 } } } },
+]
+
+[[turn]]
+when = { input_contains = "A task for you: Write the notes" }
+steps = [{ stall = true }]
+
+[[turn]]"#;
+    script_with(FIRST, SECOND, BUILDS).replacen("[[turn]]", busy, 1)
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_workers_build_output_stays_while_it_holds_another_task() {
+    let script = second_task_script();
+    let w = World::new(Setup::new(&script)).await;
+    set(&w, SettingChange::MergeReview(Some(MergeReview::None)));
+    w.send("Ship it").await;
+    w.until("the worker's first task merges", |s| {
+        s.tasks()
+            .any(|t| t.task.title == "Write the site" && matches!(t.state, TaskState::Done(..)))
+    })
+    .await;
+    let s = w.state();
+    let worker = w.agent("Site");
+    let notes = task(&s, "Write the notes");
+    assert_eq!(s.agent(worker).unwrap().open_tasks, vec![notes]);
+    let worktree = x100_store::Git::new(w.project_dir()).worktree_path(worker);
+    assert!(worktree.join("site.html").exists());
+    assert!(
+        worktree.join("target/site.o").exists(),
+        "the build output stays while the worker has work open"
+    );
+    w.finish().await;
+}
+
+/// A process the worker runs, a server it started say, may read its build output, so the output
+/// stays while one runs. The worker's merge into its lead's branch is held so the process is
+/// recorded, as the daemon records one, before the merge lands.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_workers_build_output_stays_while_it_runs_a_process() {
+    let script = script_with(FIRST, SECOND, BUILDS);
+    let w = World::new(Setup::new(&script)).await;
+    set(&w, SettingChange::MergeReview(Some(MergeReview::All)));
+    w.send("Ship it").await;
+    w.until("the worker's merge is held", |s| {
+        s.tasks()
+            .any(|t| t.task.title == "Write the site" && held_action(s, t.task.id).is_some())
+    })
+    .await;
+    w.settle().await;
+    let s = w.state();
+    let (written, worker) = (task(&s, "Write the site"), agent(&s, "Site"));
+    assert!(
+        s.agent(worker)
+            .unwrap()
+            .open_tasks
+            .iter()
+            .all(|t| *t == written),
+        "the worker has no other work open"
+    );
+    w.store
+        .log
+        .append(
+            Actor::Agent(worker),
+            ProjectEvent::ProcessStarted(Process {
+                agent: worker,
+                name: ProcessName("serve".into()),
+                command: "python3 -m http.server".into(),
+            }),
+        )
+        .unwrap();
+    let action = held_action(&w.state(), written).unwrap();
+    w.orch
+        .decide(w.project, action, Decision::Approved)
+        .await
+        .unwrap();
+    assert!(matches!(
+        w.state().task(written).unwrap().state,
+        TaskState::Done(..)
+    ));
+    let worktree = x100_store::Git::new(w.project_dir()).worktree_path(worker);
+    assert!(worktree.join("site.html").exists());
+    assert!(
+        worktree.join("target/site.o").exists(),
+        "the build output stays while the worker runs a process"
+    );
+    w.finish().await;
+}
+
+/// R12: the repository's `AGENTS.md` on main is in the start pack of every role: the chief's, a
+/// lead's and a worker's.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_repositorys_rules_reach_every_roles_start_pack() {
+    let script = script(FIRST);
+    let w = World::new(Setup::new(&script)).await;
+    commit_on_main(
+        &w,
+        "AGENTS.md",
+        "# Rules\nRun the four checks before you report.\n",
+        "The rules",
+    );
+    set(&w, SettingChange::MergeReview(Some(MergeReview::None)));
+    let task = w.send("Ship it").await;
+    w.until("the merge lands", |s| {
+        matches!(s.task(task).map(|t| &t.state), Some(TaskState::Done(..)))
+    })
+    .await;
+    let s = w.state();
+    for role in ["Chief", "Tech", "Site"] {
+        let driver = s.agent(agent(&s, role)).unwrap().drivers[0];
+        let pack = w.orch.start_pack(w.project, driver).unwrap();
+        assert!(
+            pack.contains(
+                "\nTHE REPOSITORY'S RULES (AGENTS.md on main; follow them in all your work \
+                 here):\n# Rules\nRun the four checks before you report.\n"
+            ),
+            "{role}: {pack}"
+        );
+    }
+    w.settle().await;
+    w.finish().await;
+}
+
+/// A check is a build: it starts only while the disk has the daemon's floor free and the
+/// project's build room above it, and starts once it has.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_check_waits_for_the_disk_floor_and_the_build_room_and_starts_once_there_is_room() {
+    let script = script(FIRST);
+    let mut setup = Setup::new(&script);
+    setup.settings = DaemonSettings {
+        disk_floor: ByteCount::gib(20),
+        ..setup.settings
+    };
+    let w = World::new(setup).await;
+    let disk_free = |gib| {
+        Some(Room {
+            memory_free: ByteCount::gib(16),
+            memory_total: ByteCount::gib(32),
+            disk_free: ByteCount::gib(gib),
+            disk_total: ByteCount::gib(1000),
+        })
+    };
+    *w.room.lock().unwrap() = disk_free(500);
+    set(&w, SettingChange::MergeReview(Some(MergeReview::None)));
+    set(
+        &w,
+        check_main("no-such-program-x100", Duration::from_secs(60)),
+    );
+    let task = w.send("Ship it").await;
+    w.until("the first command could not start", |s| {
+        stage(s, task) == Some(MergeStage::CheckStuck)
+    })
+    .await;
+
+    // Above the floor, below the floor and the build room: a new command does not start,
+    // whether the lane's loop or a new spawn takes it up.
+    *w.room.lock().unwrap() = disk_free(25);
+    set(
+        &w,
+        SettingChange::Sandbox(SandboxSetup {
+            build_room: Some(ByteCount::gib(10)),
+            ..SandboxSetup::default()
+        }),
+    );
+    set(&w, check_main("true", Duration::from_secs(60)));
+    tokio::time::sleep(Duration::from_secs(2)).await;
+    let s = w.state();
+    assert_eq!(runs(&s, task).len(), 1, "the new command waits for room");
+    assert_eq!(stage(&s, task), Some(MergeStage::Checking));
+
+    *w.room.lock().unwrap() = disk_free(30);
+    w.until(
+        "the check runs once there is room and the merge lands",
+        |s| matches!(s.task(task).map(|t| &t.state), Some(TaskState::Done(..))),
+    )
+    .await;
+    let r = runs(&w.state(), task);
+    assert_eq!(r.len(), 2);
+    assert_eq!(r[1].outcome, CheckOutcome::Passed);
     w.settle().await;
     w.finish().await;
 }

@@ -33,6 +33,7 @@ pub fn settings(daemon: &DaemonState, scripted: bool) -> Settings {
         budget: Money::from_dollars(50),
         lab_share: Percent::new(10).expect("a percentage"),
         review: Default::default(),
+        sandbox: Default::default(),
         trial_before_commit: false,
         reflection: x100_core::signal::ReflectionSettings::NEW_PROJECT,
         allowed: allowed(daemon, scripted),

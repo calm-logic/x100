@@ -76,6 +76,7 @@ pub(crate) fn build(
             .map(|l| PathBuf::from(&l.0))
     });
     let mut env = placed.env.clone();
+    env.extend(ctx.sandbox_setup().vars());
     env.extend(api_key(shared, ctx, harness));
     DriverSpec {
         driver,
@@ -130,6 +131,7 @@ pub(crate) async fn place(
             dir,
             shared.desk.tools_addr(),
             logins(shared),
+            &ctx.sandbox_setup().show,
             &harness.login_hosts(),
             &provider_hosts(harness),
         )

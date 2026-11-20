@@ -38,7 +38,7 @@ if not d:
 
 NAMES = {" ": "space", ",": "comma", ".": "period", ":": "colon", "?": "question", "!": "exclam",
          "-": "minus", "'": "apostrophe", "/": "slash", "(": "parenleft", ")": "parenright",
-         ";": "semicolon"}
+         ";": "semicolon", "=": "equal", "_": "underscore", "~": "asciitilde"}
 
 
 def origin(window):

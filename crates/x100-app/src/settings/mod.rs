@@ -15,6 +15,7 @@ mod objective;
 mod reflection;
 mod review;
 mod sandbox;
+mod sandboxes;
 
 use std::collections::HashMap;
 
@@ -37,6 +38,7 @@ pub use objective::{ObjectiveModel, ObjectivePart};
 pub use reflection::{Reflected, ReflectionPart};
 pub use review::{ReviewModel, ReviewPart};
 pub use sandbox::{SandboxModel, SandboxPart};
+pub use sandboxes::SandboxesPart;
 
 use crate::glass;
 use crate::input::{InputEvent, TextInput};
@@ -157,6 +159,7 @@ pub struct SettingsView {
     reflection: Entity<ReflectionPart>,
     objective: Entity<ObjectivePart>,
     review: Entity<ReviewPart>,
+    sandboxes: Entity<SandboxesPart>,
     _subscription: Subscription,
 }
 
@@ -189,6 +192,7 @@ impl SettingsView {
         let reflection = cx.new(|cx| ReflectionPart::new(session.clone(), project, cx));
         let objective = cx.new(|cx| ObjectivePart::new(session.clone(), project, cx));
         let review = cx.new(|cx| ReviewPart::new(session.clone(), project, cx));
+        let sandboxes = cx.new(|cx| SandboxesPart::new(session.clone(), project, cx));
         let mut view = Self {
             session,
             project,
@@ -203,6 +207,7 @@ impl SettingsView {
             reflection,
             objective,
             review,
+            sandboxes,
             _subscription: subscription,
         };
         view.refresh(cx);
@@ -224,6 +229,10 @@ impl SettingsView {
 
     pub fn sandbox(&self) -> &Entity<SandboxPart> {
         &self.sandbox
+    }
+
+    pub fn sandboxes(&self) -> &Entity<SandboxesPart> {
+        &self.sandboxes
     }
 
     pub fn decision(&self) -> &Entity<DecisionPart> {
@@ -644,6 +653,7 @@ impl Render for SettingsView {
             .child(self.reflection.clone())
             .child(self.homebox.clone())
             .child(self.sandbox.clone())
+            .child(self.sandboxes.clone())
             .child(self.decision.clone())
             .child(self.integrations.clone())
             .child(div().pt(px(18.)).child(self.credentials.clone()))

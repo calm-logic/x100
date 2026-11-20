@@ -129,6 +129,20 @@ impl App {
                         }
                     }
                     Setting::ClearCheck => self.change(project, SettingChange::Check(None)),
+                    Setting::Sandbox => {
+                        let now = settings
+                            .sandbox
+                            .show
+                            .iter()
+                            .map(|p| p.display().to_string())
+                            .collect::<Vec<_>>()
+                            .join(":");
+                        self.ask_with(
+                            "Paths the project's sandboxes show read-only, separated by :",
+                            Then::SandboxShow,
+                            &now,
+                        );
+                    }
                     Setting::ClearObjective => {
                         self.ask("Clear the objective? (y/n)", Then::ClearObjective)
                     }
@@ -304,6 +318,43 @@ impl App {
                 )
             }
             Then::CheckCommand => {}
+            Then::SandboxShow => {
+                let now = client
+                    .project(project)
+                    .and_then(|p| {
+                        let vars = &p.project()?.settings.sandbox.env;
+                        Some(
+                            vars.iter()
+                                .map(|(k, v)| format!("{k}={v}"))
+                                .collect::<Vec<_>>()
+                                .join(" "),
+                        )
+                    })
+                    .unwrap_or_default();
+                self.ask_with(
+                    "Variables for every command in them, as NAME=value separated by spaces",
+                    Then::SandboxEnv { show: text },
+                    &now,
+                )
+            }
+            Then::SandboxEnv { show } => {
+                let now = client
+                    .project(project)
+                    .and_then(|p| p.project()?.settings.sandbox.build_room)
+                    .map(|r| format!("{}G", r.0 >> 30))
+                    .unwrap_or_else(|| "none".to_owned());
+                self.ask_with(
+                    "Disk each agent's build may take, such as 40G, or none",
+                    Then::SandboxRoom { show, env: text },
+                    &now,
+                )
+            }
+            Then::SandboxRoom { show, env } => {
+                match x100_client::words::parse_sandbox_setup(&show, &env, &text) {
+                    Ok(setup) => self.change(project, SettingChange::Sandbox(setup)),
+                    Err(why) => self.fail(&why),
+                }
+            }
             Then::CheckLimit { command } => match x100_client::words::parse_duration(&text) {
                 Some(limit) => {
                     let now = client

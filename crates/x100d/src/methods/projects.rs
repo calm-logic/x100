@@ -5,7 +5,7 @@ use x100_core::event::{DaemonEvent, ProjectEvent};
 use x100_core::fold::ProjectState;
 use x100_core::id::{AgentId, ProjectId};
 use x100_core::party::Actor;
-use x100_core::project::SettingChange;
+use x100_core::project::{Opened, SettingChange};
 use x100_orch::new_id;
 use x100_proto::{
     ChangeProjectSetting, CreateProject, Done, ErrorCode, GetProject, ProjectCreated, ProjectList,
@@ -71,7 +71,7 @@ pub async fn create(hub: &Hub, p: CreateProject) -> Result<ProjectCreated, RpcEr
 
     let clock = Arc::clone(&hub.clock);
     let id = new_id(&*clock, ProjectId::new);
-    let store = {
+    let (store, opened) = {
         let (dir, clock) = (project_dir(&hub.config.data_dir, id), Arc::clone(&clock));
         let code = code_dir.clone();
         blocking(move || open_store(&dir, code.as_deref(), clock))
@@ -96,6 +96,9 @@ pub async fn create(hub: &Hub, p: CreateProject) -> Result<ProjectCreated, RpcEr
     )];
     if let Some(dir) = code_dir {
         events.push((Actor::Builder, ProjectEvent::CodeDirSet { dir }));
+    }
+    if let Some(opened) = opened {
+        events.push((Actor::Builder, ProjectEvent::Opened(opened)));
     }
     let log = store.log.clone();
     blocking(move || log.append_all(events))
@@ -131,13 +134,73 @@ fn open_store(
     dir: &Path,
     code: Option<&Path>,
     clock: Arc<dyn x100_core::time::Clock>,
-) -> Result<ProjectStore, String> {
-    if let Some(code) = code {
-        Git::new(code)
-            .prepare()
-            .map_err(|e| format!("{} cannot be a project: {e}", code.display()))?;
+) -> Result<(ProjectStore, Option<Opened>), String> {
+    let opened = match code {
+        Some(code) => {
+            let cannot =
+                |e: x100_store::Error| format!("{} cannot be a project: {e}", code.display());
+            let git = Git::new(code);
+            // Asked before `prepare`, so a refused folder is left as it was. A folder with no
+            // repository yet gets one with a branch.
+            if code.join(".git").exists()
+                && let Err(e) = git.current_branch(code)
+            {
+                return Err(format!(
+                    "{} has no branch checked out, so x100 has nowhere to merge the builder's \
+                     work: check out a branch and try again ({e})",
+                    code.display()
+                ));
+            }
+            let added = git.prepare().map_err(cannot)?;
+            Some(git.opened(added).map_err(cannot)?)
+        }
+        None => None,
+    };
+    let store = ProjectStore::open(dir, clock).map_err(|e| format!("{}: {e}", dir.display()))?;
+    Ok((store, opened))
+}
+
+/// Whether the builder's setup for the project's sandboxes can be used on this machine: what
+/// `SandboxSetup::check` says, and each path there, and none of the daemon's data or the
+/// project's own folder, whose uncommitted work and other agents' worktrees no sandbox sees.
+fn sandbox_setup_ok(
+    setup: &x100_core::sandbox::SandboxSetup,
+    data: &Path,
+    code: Option<&Path>,
+) -> Result<(), String> {
+    let home = std::env::var_os("HOME")
+        .map(PathBuf::from)
+        .unwrap_or_default();
+    setup.check(&home)?;
+    // Where each path leads is compared with where the home leads, which differ when the home
+    // is itself reached by a link.
+    let real_home = home.canonicalize().unwrap_or_else(|_| home.clone());
+    for p in &setup.show {
+        if !p.exists() {
+            return Err(format!("{} does not exist", p.display()));
+        }
+        let shown = p.canonicalize().unwrap_or_else(|_| p.clone());
+        if let Some(found) = x100_core::sandbox::shows_credentials(&shown, &real_home) {
+            return Err(format!(
+                "{} leads to {}, where credentials are kept",
+                p.display(),
+                found.display()
+            ));
+        }
+        for private in std::iter::once(data).chain(code) {
+            let private = private
+                .canonicalize()
+                .unwrap_or_else(|_| private.to_owned());
+            if shown.starts_with(&private) || private.starts_with(&shown) {
+                return Err(format!(
+                    "{} would show {}, which no sandbox may see",
+                    p.display(),
+                    private.display()
+                ));
+            }
+        }
     }
-    ProjectStore::open(dir, clock).map_err(|e| format!("{}: {e}", dir.display()))
+    Ok(())
 }
 
 pub async fn rename(hub: &Hub, p: RenameProject) -> Result<Done, RpcError> {
@@ -172,6 +235,13 @@ pub async fn change_setting(hub: &Hub, p: ChangeProjectSetting) -> Result<Done, 
         SettingChange::Check(Some(check)) => {
             check
                 .check()
+                .map_err(|why| RpcError::new(ErrorCode::Rejected, why))?;
+        }
+        SettingChange::Sandbox(setup) => {
+            let code = store
+                .log
+                .with_state(|s| s.project().and_then(|p| p.code_dir.clone()));
+            sandbox_setup_ok(setup, &hub.config.data_dir, code.as_deref())
                 .map_err(|why| RpcError::new(ErrorCode::Rejected, why))?;
         }
         _ => {}

@@ -20,7 +20,7 @@ use crate::message::Message;
 use crate::objective::{Objective, Round, RoundEvent, RoundNo};
 use crate::party::Party;
 use crate::process::{Exposed, Process, ProcessEnd, ProcessName};
-use crate::project::{Identity, SettingChange, Settings};
+use crate::project::{Identity, Opened, SettingChange, Settings};
 use crate::rating::ChiefRating;
 use crate::review::{Approval, CheckRun, Remade};
 use crate::signal::Reflection;
@@ -50,6 +50,9 @@ pub enum ProjectEvent {
     CodeDirSet {
         dir: PathBuf,
     },
+    /// The existing repository the code directory was opened on, and what x100 added to it.
+    /// Follows `CodeDirSet` at creation for an existing folder (R12).
+    Opened(Opened),
     /// The CEO set the project up with `set_up_project`. The builder's task opens in the same
     /// append.
     SetUp(Identity),

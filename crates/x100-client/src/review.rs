@@ -211,7 +211,10 @@ fn short(commit: &str) -> &str {
 pub struct CheckView {
     pub passed: bool,
     pub words: String,
+    /// Its end, as the log keeps it.
     pub output: String,
+    /// The project's file with the whole of it, and that file's name.
+    pub log: Option<(FileId, String)>,
 }
 
 /// A task's merge as the review opens on it.
@@ -264,6 +267,9 @@ impl Review {
                     passed: run.outcome.passed(),
                     words: check_words(run),
                     output: run.output.clone(),
+                    log: run
+                        .log
+                        .and_then(|id| Some((id, p.file(id)?.file.name.clone()))),
                 }),
                 _ => None,
             })

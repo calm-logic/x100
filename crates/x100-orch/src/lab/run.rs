@@ -228,6 +228,7 @@ impl Run {
                 &setup.dir,
                 shared.desk.tools_addr(),
                 spec::logins(shared),
+                &ctx.sandbox_setup().show,
                 &harness.login_hosts(),
                 &spec::provider_hosts(&*harness),
             )

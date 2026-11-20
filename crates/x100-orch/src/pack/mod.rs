@@ -189,6 +189,45 @@ pub(crate) fn skill_rules(
     (always(position), hidden(position))
 }
 
+/// The most of a repository's `AGENTS.md` a pack carries.
+const RULES_MAX: usize = 16 * 1024;
+
+/// The rules the project's own repository gives anyone working on it, in its `AGENTS.md` as
+/// committed on main (R12). The harnesses read no instruction file of their own, so that nothing
+/// of the builder's own setup reaches an agent; this is the one the repository says is for every
+/// agent, and the same for every harness. What an agent changes in its worktree counts only once
+/// it is merged.
+fn repository_rules(git: &Git) -> Option<String> {
+    let text = git.committed_text("HEAD", RULES_FILE).ok()??;
+    if text.trim().is_empty() {
+        return None;
+    }
+    let mut kept = text.as_str();
+    let cut = kept.len() > RULES_MAX;
+    if cut {
+        let mut end = RULES_MAX;
+        while !kept.is_char_boundary(end) {
+            end -= 1;
+        }
+        kept = &kept[..end];
+    }
+    let mut out = format!(
+        "\nTHE REPOSITORY'S RULES ({RULES_FILE} on main; follow them in all your work here):\n{}\n",
+        kept.trim_end()
+    );
+    if cut {
+        let _ = writeln!(
+            out,
+            "[cut at {} KiB: read the rest in {RULES_FILE} in your working directory]",
+            RULES_MAX / 1024
+        );
+    }
+    Some(out)
+}
+
+/// The repository's file of rules for agents, which a pack carries.
+const RULES_FILE: &str = "AGENTS.md";
+
 /// Everything but the calls, the diff and the transcript.
 fn head(
     state: &ProjectState,
@@ -279,6 +318,9 @@ fn head(
                 range.min(),
                 range.max()
             );
+        }
+        if let Some(rules) = git.and_then(repository_rules) {
+            p.push_str(&rules);
         }
         let _ = write!(p, "\nCHARTER:\n{}\n", a.charter);
         let mem = memory(git, agent, position);

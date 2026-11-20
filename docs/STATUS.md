@@ -10,18 +10,19 @@ for the session that orchestrates it. The full running log, run by run, is in `g
 - **Proven on real models:** the end-to-end run passed on 2026-11-13, on Codex. A builder's brief became a todo
   app on the project's main branch, and a follow-up edit was deployed through Homebox. The chief worked alone, so no
   team has run on a real model. See [The owner's goal](#the-owners-goal-of-2026-11-12-met).
-- **Latest whole-workspace runs recorded:** after R4, the orchestrator's run on 2026-11-19 with browser, sandbox and
-  session-bus tests forced on: 1,143 passed, 0 failed and 15 ignored (the real-provider and real-login tests), clippy
-  and fmt clean. Earlier runs are in each milestone's entry below.
+- **Latest whole-workspace runs recorded:** after R12's first part, the orchestrator's run on 2026-11-20 with browser,
+  sandbox and session-bus tests forced on: 1,162 passed, 0 failed and 16 ignored (the real-provider and real-login
+  tests and the by-hand dogfood run), clippy and fmt clean. Earlier runs are in each milestone's entry below.
 - **In progress:** the roadmap to the mission in `docs/V1_PLAN.md`, by the owner's decision of 2026-11-17, run as a
-  loop of Opus builders and Sonnet verifiers. R0, R9, R1, R6a, R2, R5, R8, R6b, R3, R7 and R4 are landed. The first
-  part of R12 (x100 builds x100) is being built. R10, R11, R13 and R14 are not started.
-- **Next:** R12's first part, finished from its handoff, run with the machine to itself; then its second part, on a
-  real provider, which the owner approved on 2026-11-19 to start once the first part lands; then R10 and R11 as a
-  pair, and R13. The benchmark's pilot (R4, about $150 at list price) waits until R12's second part is done, by the
-  owner's word of the same day. Six tests that failed without cause were traced on 2026-11-18, two of them to real
-  faults, now fixed (see [Resolved incidents](#resolved-incidents)); one is traced and not fixed, and about a dozen
-  more read the client's copy too early (see [Known flaky tests](#known-flaky-tests-not-traced)).
+  loop of Opus builders and Sonnet verifiers. R0, R9, R1, R6a, R2, R5, R8, R6b, R3, R7, R4 and R12's first part are
+  landed. R12's second part (one milestone built in x100 on a real provider, `docs/DOGFOOD.md`) is next, approved by
+  the owner. R10, R11, R13 and R14 are not started.
+- **Next:** R12's second part, on a daemon of its own built from `main`, on the owner's Claude subscription, with the
+  owner talking to the chief in the app (the owner's choices of 2026-11-20); then R10 and R11 as a pair, and R13. The
+  benchmark's pilot (R4, about $150 at list price) waits until R12's second part is done. Six tests that failed
+  without cause were traced on 2026-11-18, two of them to real faults, now fixed (see [Resolved
+  incidents](#resolved-incidents)); one is traced and not fixed, and about a dozen more read the client's copy too
+  early (see [Known flaky tests](#known-flaky-tests-not-traced)).
 - **Waiting on the owner:** two decisions on the Preview tab's page inside the panel, whether to keep the rule for a
   builder's message the chief leaves unanswered, six defaults of how reflection starts and what it may spend, which
   models a new project allows its chief, since by default the rating can only choose among the cheapest, R8's choices
@@ -2033,6 +2034,213 @@ In the order they were accepted.
     `crates/x100-bench`, `bench/`, the documents, `Cargo.lock`, and one row each in `AGENTS.md` and `README.md`; no
     `#[ignore]` or `todo!` added. Not verified on macOS; hosted CI has not run; no real provider was called and the
     pilot waits for the owner.
+- **R12, its first part. x100 builds x100, on the fake harness, 2026-11-19.** Built by a subagent on branch
+  `r12-x100-builds-x100` on `main` at `2030983`; verified, then landed on 2026-11-20 (below). What it found first,
+  each by a run of its own through the daemon on the fake harness with bubblewrap, on a scratch clone of this
+  repository whose `origin` was a bare repository beside it:
+  - **A project opens on the existing folder.** `projects.create` with `dir` did so already. On the clone (history,
+    a second branch, `origin`, ignored `target/`, `site/` and `CLAUDE.local.md`, untracked `.claude/` and a changed
+    `README.md`) it added only `.x100/` to `.git/info/exclude`, branches `x100/<agent>`, refs under `refs/x100/`
+    and worktrees under `.x100/`. History, branches, the remote, ignored and uncommitted files were as before, and
+    nothing was pushed. Missing: the log did not say what the folder held or what was added, and a detached
+    checkout was not refused. Seen on the way: this repository's own `git worktree list` holds a worktree a test
+    left under `target/tmp/` (`thousand`), which git found by walking up from a test's project folder whose
+    `.git` had gone.
+  - **A worker's sandbox builds the workspace,** desktop app included, network off: `cargo build --workspace` in
+    101 s, 6.6 GB of `target`, once it is given what it was not: the toolchain's paths (a daemon on the fake
+    harness shows none; one on real harnesses shows `~/.cargo/{bin,registry,git}` and `~/.rustup`) and
+    `CARGO_HOME` and `RUSTUP_HOME`. Without the second, rustup in the sandbox found no toolchain under the
+    command's home and installed 1.99.1 there, 1.5 GB, through the daemon's proxy. The linker, git and the
+    libraries GPUI links are under `/usr`, which every sandbox shows; cargo wrote nothing in `CARGO_HOME`; no
+    credential file of cargo's or git's was visible.
+  - **Testing it inside:** `cargo test --workspace --no-fail-fast -- --test-threads=8` with the sandbox, browser
+    and session-bus tests forced on, in an agent's sandbox: 2,298 s at load averages near 18 with other agents
+    building, 1,078 passed, 29 failed, 15 ignored, against 1,107 passed on the host after R7. Nested bubblewrap,
+    private X displays, session buses and real git work. What fails, by its message: the four browser tests (the
+    only browser is a snap, which cannot start in a user namespace); the sixteen container tests (no Docker socket,
+    which no sandbox may see); five tests that look up the machine's address by a route to 1.1.1.1 and one that
+    reads the host's `/etc/resolv.conf` (a sandbox has loopback alone); three that find they "wrote outside" and
+    one Terminal interface test that timed out. The three are an artifact of the run, read from their code and
+    not shown: the clone's path was too long for the daemon tests' sockets under its worktree ("path must be
+    shorter than SUN_LEN" in the first attempt), so the tests built under `/tmp`, which each inner sandbox
+    replaces with its own, and they write their "outside" file there. A check does not skip quietly: with
+    `X100_REQUIRE_*` set each of these fails by name, and without it they pass as skipped, which cargo's summary
+    does not show.
+  - **Disk and time for one agent:** 6.6 GB after a build, 57 GB after the tests' build, 2 minutes and 38
+    minutes. Before R12, x100 offered the daemon's floor of 50 GB on starting a driver and nothing else: no
+    reserve per build, nothing removed when work merged, and worktrees kept for ever, so a new worker per task
+    meant a new 60 GB build per task.
+  - **The four checks as the check command:** the check runs in a sandbox of its own on a fresh copy of the
+    commit, so it builds everything every time: build, clippy, fmt and the tests took 1,602 s and 62 GB in the
+    check sandbox's home, which goes with the sandbox, against a default limit of 30 minutes. Before R12 nothing
+    told cargo in the check where the toolchain was; with the setup's paths hidden (a mutation below) the check
+    could not run cargo and the task never finished. What the thread keeps is the outcome with its exit, the time
+    and the last 200 lines within 16 KiB. A command that prints only cargo's summary lines keeps every failing
+    test's name in those: the first run's check failed on two tests, both named there. The whole log is not kept.
+  Built, smallest first:
+  - `ProjectEvent::Opened(Opened)` after `CodeDirSet` when a project opens on a folder: the branch, its commit,
+    the branches, the remotes and what x100 added (`Added::{Repository, FirstCommit, Excluded}`); a detached
+    checkout is refused. x100's git runs with `GIT_CEILING_DIRECTORIES`, so a folder that lost its `.git` is
+    never taken for part of a repository above it.
+  - `Settings.sandbox: SandboxSetup { show, env, build_room }`, set by `SettingChange::Sandbox`, the builder's
+    alone: paths shown read-only and variables given to every agent's sandbox, the check's, the objective's and
+    the lab's. A path at, in or holding a credential location, or the daemon's data or the project's folder, is
+    refused, and so is a variable x100 sets or whose name says it is a secret. Settings in the app (its own part)
+    and the terminal interface (three rows) set it.
+  - Disk: with a build room, a driver starts only while the disk has the floor and the build room for it and each
+    of the project's live drivers (`Incompatible::BuildRoom`); a check waits for the floor and one build room.
+    When an agent's merge lands and it holds no other task, the files git ignores in its worktree are moved
+    aside and removed.
+  - Every start pack carries the repository's `AGENTS.md` as committed on main, up to 16 KiB.
+  - `docs/DOGFOOD.md`: how the owner starts the real run, the first milestone, its cost, what stays by hand and
+    how to stop.
+  The Check's first sentence, shown by `crates/x100d/tests/dogfood.rs`
+  `a_repository_opens_as_a_project_and_a_worker_builds_tests_and_lands_a_change` on a one-crate workspace of this
+  repository's shape (4 to 7 s), and by `x100s_own_repository_by_hand` on the scratch clone, run once by hand:
+  the project opened on the clone with nothing to add (its exclude line was there from the runs above); the worker
+    printed `x100` for its host and `lo` alone for its network, built in 174 s (6.6 GB) and ran the tests in
+    1,754 s (57 GB, under `/tmp` because the clone's path is long), 1,078 passed, 4 failed (the three of `/tmp`
+    above and the Terminal interface test), with the tests that cannot run inside left out by name; its check
+    failed after 1,602 s on two tests that fail only inside a sandbox (the root of an inner sandbox found
+    writable, and the Terminal interface test, timed out in each of three runs there), and main did not move.
+    The two were added to the list left out (`CANNOT_RUN_NESTED`, and `docs/DOGFOOD.md`). A second run: the worker
+    built in 103 s and tested in 1,580 s, 1,077 passed, 3 failed (two of `/tmp`, and the app's
+    `reflect_now_runs_beside_the_builders_task`, which passed in the first run); the check failed after 1,444 s, and
+    which test failed cannot be known: the command printed a line per test binary, more than 16 KiB, and the
+    failing one's lines were cut from the front of what the thread keeps, with the whole log gone with the
+    sandbox. The gap below, shown. The command now prints the failing tests and a count. A third run: the
+    worker built in 86 s and tested in 1,299 s, 1,078 passed, 2 failed (the two of `/tmp` alone); its check was
+    running the tests when the builder stopped it, by the coordinator's word, to free the machine. Not shown by the first builder: a check of the four checks passing in a sandbox, which round 2 below shows.
+  Mutations, each failing the test named and restored: the project made on a fresh folder (no `Opened`
+  record); the build run with `run_without_sandbox` (the host's name and interfaces printed); the check command
+  left out (no check in the worker's thread); the rules left out of the pack; the build output kept; the
+  `Opened` record not appended; the setup's paths not shown (the check could not find cargo and the task never
+  finished); the credential rule off (`~/.cargo` taken); the build room rule off
+  (`x100-router/tests/capacity.rs`); the ceiling off (`x100-store/tests/git.rs`).
+  **Round 2, 2026-11-19, by a second builder from the first's hand-back.** Rebased onto `main` with R4: two
+  conflicts in this file, where R4 and R12 added entries at the same two places, both kept, R4's first;
+  `x100-bench`'s `arm.rs` gained `sandbox: Default::default()` in the project settings its x100 arms state, its only
+  change. Then:
+  - **The check's whole output is kept** as one of the project's files, `CheckRun.log` naming it (ARCHITECTURE,
+    "Evidence of the checks"). `x100-orch/tests/merge_review.rs`
+    `a_checks_whole_output_is_kept_as_a_file_of_the_project_its_end_alone_in_the_log`: a check that names its
+    failure first and prints 600 lines more; the log's tail lacks the name and the file holds it, first line to
+    last. With the check's reader given no file, it fails ("the run names its whole output"). The stand-in test
+    reads each passing check's file through `files.read`. It is what named the two failing tests of the first
+    full run below, from 201 KB of output.
+  - **The Terminal interface's `reshape` timeout, traced.** Reproduced alone and unloaded in a sandbox made as
+    bubblewrap makes an agent's: the test waited until the revert was allowed, which holds for a moment between
+    the chief adding Research and handing it its task as well as after Research's work; nested, the client first
+    saw that moment as it closed, and the keys landed after Research had its task ("Research is at work"). It
+    now waits for Research's task to be done, as its comment and the daemon's test do: 3 of 3 on the host and 3
+    of 3 nested, and it is off the nested-only list.
+  - **The nested-only list's reasons, checked.** `bubblewrap::the_network_is_there_only_when_asked_for` fails
+    nested because a sandbox given the network gets the outer sandbox's, loopback alone ("network true: status
+    Some(1)", no other interface), not for a root found writable; it stays listed with that reason.
+  - **Two failures that are not nesting**, from the first full run's check: the Terminal interface's
+    `integrations.rs` failed on the host too, 0 of 5, since R12's three sandbox rows pushed the GitHub row below
+    its 60-row screen (now 80 rows); and the app's `lab.rs` `reflect_now_runs_beside_the_builders_task` passed on
+    the host only because it read the state before the chief's reflection turn ran. That turn failed on
+    `{{input:Accepted}}`, which a project with no accepted task lacks, and three such failures reported the
+    builder's task failed, not the reflection (a finding, in Known limits). The held project now has a reflection
+    that reports, and the test also asserts after it reports; without that turn it fails on the host too.
+  - **The dogfood test's last assertions** asked for `src/` in the worker's worktree, which the stand-in has and
+    x100 does not: now `Cargo.toml`.
+  - **Screenshots.** `capture-dogfood.sh` on a private Xvfb: the Log's first lines ("Opened the repository on main
+    at …, with 2 branches and the remote origin"), and the sandboxes part refusing `~/.cargo` whole with its
+    reason, then taking the toolchain's parts, `CARGO_HOME` and `RUSTUP_HOME` and 70G. The refusal ran off the
+    left of the row: every Settings notice now wraps (`notice::line`). The capture's driver lacked `=`, `_` and
+    `~`.
+  - **The check of x100 in a sandbox**, `x100s_own_repository_by_hand`, data at `/home/ant/.r12d`, the clone and
+    its bare `origin` in the builder's scratch folder, nothing else building:
+    - Run 1 (`7a8351f`, 35 minutes): the check failed, 1,124 passed, 2 failed (`integrations.rs` and
+      `lab.rs` above), 16 ignored, 1,044 s.
+    - Run 2 (`1b49b20`, 35 minutes): **the check passed**: build, clippy, fmt and 1,126 tests passed, 0 failed,
+      16 ignored, in 1,104 s and 66 GB in its sandbox's home; the merge into main reused that pass for the same
+      files. The worker built in 64 s and tested in 943 s, 1,122 passed and 4 failed: two read `HOME`, which the
+      fake harness's commands do not have ("a home: NotPresent"), and two "wrote outside", the `/tmp` artifact
+      above; the check, with a home and building outside `/tmp`, passed all four. The test then stopped at the
+      `src/` assertion. Free disk fell from 244 GB to 171 GB at its lowest.
+    - Run 3 (`79ebdd5`, 36 minutes): **the test passed, every assertion of the Check on x100 itself**: opened
+      with only the exclude line added and history, branches and remote as before; the worker printed `x100` for
+      its host, `lo` alone for its network and `bin` alone beside its `.cargo`, built in 65 s (7.1 GB) and tested
+      in 961 s (61 GB), with the same four of its own failing as in run 2; its start pack carried `AGENTS.md`;
+      the check passed, 1,126 passed, 0 failed, 16 ignored, in 1,073 s and 66 GB, and its whole output, 198 KB,
+      was read back as a file; main moved; the worker's `target` was gone after its merge; the bare `origin`
+      held its one branch as before. Free disk fell from 239 GB to 166 GB at its lowest.
+  - Stored-log fixtures from `0a2d572`, 34 scenarios, in `crates/x100-store/tests/stored_logs/0a2d572/`.
+  - The builder's four checks on `b1fabc9`, nothing else building: build, clippy with `-D warnings` and
+    `cargo fmt --check` exit 0; tests with browser, sandbox and session-bus tests forced on and no `CHROME`, 1,152
+    passed, 0 failed, 16 ignored (the real-provider and real-login tests and `x100s_own_repository_by_hand`), in
+    21 minutes 38 s. The commit after it changes this file alone.
+  **Round 3, 2026-11-19, by a third builder, closing what the verifier found.** Each guard the verifier could
+  remove without a test failing now has one, and two of the tests found faults, fixed:
+  - **A link to credentials, through the daemon** (`x100d/tests/dogfood.rs`
+    `a_link_that_leads_to_credentials_is_refused_naming_them`): in a stand-in home, links to `~/.cargo`, `~/.ssh`
+    and `~/.config` are refused naming the credential each leads to, and a link to `~/.cargo/bin` is taken. The
+    daemon is told its home by a link, and then the real path of `~/.cargo` was taken: each path's real place was
+    compared with the home as given. The home's real place is now used. With the links not resolved (the
+    verifier's mutation), it fails ("a path to credentials is refused").
+  - **A check waits for the disk floor and the build room** (`x100-orch/tests/merge_review.rs`
+    `a_check_waits_for_the_disk_floor_and_the_build_room_and_starts_once_there_is_room`): a command that cannot
+    start, then 25 GB free against a floor of 20 and a build room of 10 and a new command: it does not run in 2 s,
+    and runs once 30 GB are free. It failed first: a check after the first in a lane, here the new command taken
+    up by the lane's loop, ran without waiting, since the room was awaited once before the loop. Each run now
+    waits. With the build room left out of the wait (the verifier's mutation), it fails (2 runs, not 1).
+  - **Build output goes only when the agent is idle** (`merge_review.rs`
+    `an_idle_workers_build_output_goes_once_its_work_merges` and
+    `a_workers_build_output_stays_while_it_holds_another_task`): a worker's ignored `target/` goes when its one
+    task merges and stays when its lead hands it a second task before accepting the first. With the idle
+    condition `true ||` (the verifier's mutation) the second fails; with it inverted the first fails. A merge
+    while the agent runs a process is not tested: the orchestrator's tests have no sandbox, so no process runs.
+  - **`AGENTS.md` in every role's start pack** (`merge_review.rs`
+    `the_repositorys_rules_reach_every_roles_start_pack`): the chief's, Tech's and the worker's first packs.
+    With the rules not pushed it fails at the chief; with leads left out it fails at Tech.
+  - **Review names the whole output's file**: the app's `review.rs`
+    `each_check_names_the_file_with_the_whole_of_its_output` (the line drawn under each check whose run kept a
+    file, named as the project's file is) and the terminal interface's review test (the line on screen). With
+    the line left out of each view, each fails.
+  - **The Log's `Opened` line is cut at the pane's edge by design**: the app's Log draws one line per row of
+    fixed height and ends every long line with an ellipsis, as the screenshot's other long lines show, and the
+    terminal interface clips each line to its width. Left as it is.
+  Not verified on macOS.
+  **Round 4, 2026-11-19, by a fourth builder, on four guards still without a test.** Each now has one that fails
+  without it, and one of the tests found a fault, fixed:
+  - **Build output stays while the worker runs a process** (`x100-orch/tests/merge_review.rs`
+    `a_workers_build_output_stays_while_it_runs_a_process`): every merge is held, a running process of the
+    worker's is recorded as the daemon records one, and once its merge is approved and lands its `target/` is
+    still there. No process runs: the orchestrator reads the record, and its tests have no sandbox. With
+    `a.processes.is_empty()` removed (the verifier's mutation) or only processes with a port counted, it fails.
+  - **A detached checkout is refused before anything is added** (`x100d/tests/dogfood.rs`
+    `a_detached_checkout_is_refused_and_left_as_it_was`): opening a project on a detached checkout of the
+    stand-in is refused with the message, no project is listed, and the repository, its exclude file included,
+    is as it was. It failed first: the daemon prepared the folder before it found no branch, so a refused
+    repository kept `.x100/` in `.git/info/exclude`. The branch is now asked for first. With that check removed
+    the message is wrong; moved after `prepare`, the exclude file changes; removed with `opened()` swallowed by
+    `.ok()`, the project is created. The verifier's mutation alone, `opened()` swallowed, no longer fails the
+    test, since `opened()` can no longer meet a detached checkout.
+  - **Every credential location and every secret word** (`x100-core` `sandbox.rs`
+    `every_credential_location_is_refused_itself_from_a_folder_that_holds_it_and_inside_it` and
+    `every_secret_word_refuses_a_variable_that_holds_it`): each entry is refused as itself, from its folder and
+    inside it, naming it; each word refuses a name in either case, naming it. Each test writes its list out, and
+    dropping any one of the 17 entries or 9 words, one at a time, fails its test: 26 of 26. So does no longer
+    refusing a path inside a credential, or comparing names without upper-casing them.
+  Not verified on macOS.
+  **Verified and landed, 2026-11-19 to 2026-11-20.** A Sonnet verifier on round 2's end (`726a583`) failed it: its
+  whole-workspace run had 1,151 passed and 1 failed (`x100d/tests/expose.rs:424`, on the flaky list, untouched by R12;
+  alone it failed once and passed twice), its mutations of the build room, the kept check log, the `Opened` remotes
+  and `AGENTS.md` in packs each failed a test, and three guards broke none: the daemon resolving links before its
+  credential refusal, the check waiting for room, and the idle rule before build output goes. Its attempt at
+  `x100s_own_repository_by_hand` was refused twice by the session's permission check before it started, so the only
+  full run of x100's check inside a sandbox is round 2's builder's. Round 3 answered those three; a narrow Sonnet
+  verifier on round 3 (`e144dbc`) found both source fixes right, its own mutations of rounds 3 and 1 caught, and four
+  guards still untested, answered by round 4. The orchestrator read round 4's change and ran three mutations of its
+  own on `73fe5d5`, each failing its test: `.netrc` dropped from `CREDENTIAL_PATHS`, the running-process half of the
+  idle rule removed, and the daemon's branch check turned off (`dogfood.rs:728`); restored, `dogfood` passed 3 of 3.
+  Squashed onto `main` at `ad82db3` with browser, sandbox and session-bus tests forced on and nothing else building,
+  the orchestrator's run: 1,162 passed, 0 failed, 16 ignored (the 15 real-provider and real-login tests and the
+  by-hand dogfood run); build, clippy and fmt clean. Not verified on macOS; hosted CI has not run; no real provider
+  was called.
 
 The marketing site at `https://x100.dev` is deployed by hand through Homebox, not through x100.
 
@@ -2450,6 +2658,36 @@ The marketing site at `https://x100.dev` is deployed by hand through Homebox, no
   run on both. Nobody has run the workflow on R4's branch. The solo agent's commands are not put to the gate, a
   request out is judged with no decision model, and the round's budget interrupts its one turn: the full list is in
   `docs/BENCHMARK.md`, "The arms". `x100-bench`'s `team.rs`, `score.rs` and `report.rs` are over 600 lines.
+- **x100 builds x100 (R12):** what the first part left, each with what is recommended.
+  - A reflection's driver failures fail the builder's task. A reflection is the chief's current task only while it
+    holds no other (`fold/project/signals.rs`), and a driver that fails three times reports the agent's current
+    task failed (`x100-orch/src/project/takeover.rs`, `failed`), so a chief whose reflection turns fail beside
+    the builder's task sends the builder's task back failed while the reflection stays open. Seen in round 2 in
+    the app's `lab.rs`, whose script's reflection could not run; not fixed, as it is R2's design. Recommended:
+    the failure goes to the task the failing turn was given.
+  - The fake harness runs an agent's commands with no `HOME`, so two of R12's tests fail in a worker's run of the
+    suite ("a home: NotPresent"); they pass in the check, which has one. A real harness gives its agent a home.
+  - Tests that cannot run inside an agent's or a check's sandbox: the recorder's and the app's evidence tests need
+    a browser, and the only one on this machine is a snap, which cannot start in a user namespace; the container
+    backend's tests need Docker's socket, which no sandbox may see since it is root on the machine; and the
+    sandbox tests that reach the machine's own network find none, since the sandbox has loopback alone. With
+    `X100_REQUIRE_*` set they fail, without it they pass quietly as skipped. Recommended: the check names them with
+    `--skip`, as `docs/DOGFOOD.md` does, and they stay with the orchestrator's run on the host and with CI.
+  - A Unix socket's path is at most 107 bytes, and an agent's worktree is 47 characters deeper than the
+    repository. The daemon tests put sockets under `target/tmp`, so a repository at a path longer than 22
+    characters fails them in a worktree. Recommended, and in `docs/DOGFOOD.md`: a clone at a short path.
+  - A long command: a driver that waits on one it started is taken over after six stall timeouts (30 minutes by
+    default), and Claude Code ends a command of its own after ten minutes at most, by its documentation, not tested
+    here. Recommended: the builder raises the stall timeout, and the suite runs as the check or with
+    `start_process`.
+  - x100 has no Close for a project: the builder removes its worktrees, branches, refs and exclude line by hand
+    (`docs/DOGFOOD.md`).
+  - The machine's room measures the daemon's data directory and the projects root, not a project opened on a
+    folder on another disk. Recommended as the first milestone of the real run (`docs/DOGFOOD.md`).
+  - The git directory, `config` included, is shown read-only to every agent: a remote whose address holds a
+    password would be visible. None of this repository's does.
+  - No cache shared between agents' builds, and no quota on a running build: the build room is reserved before a
+    driver starts, not enforced while it builds.
 - **Files over 600 lines:** `desk.rs`, `pack/mod.rs`, `team/mod.rs`, `settings/mod.rs`, `driver/mod.rs` (613) and
   two integration test files.
 
@@ -2542,6 +2780,13 @@ Each failed under heavy load and passed alone.
 
 One line each, kept because each changed something.
 
+- **The owner's daemon started by a builder** (R12, 2026-11-19, 07:16): R12's builder ran a shell command whose
+  unquoted here-document expanded a backquoted `x100` into a run of the installed `x100`, which found no daemon
+  answering and started `~/.cargo/bin/x100d` on the owner's own data directory. The builder saw it 16 seconds
+  later and stopped it by its process id with SIGTERM. It had started no driver (none was recorded and none was
+  running) and the builder read nothing of the owner's data; the daemon's log files changed that minute, so it
+  wrote something there, most likely its start and what it found installed.
+  What changed: the builder's scripts quote every here-document.
 - **"Text file busy"** (traced 2026-11-18, branch `flake-trace-2`): a test wrote a stand-in program and ran it,
   and while its write handle was open any other thread that started a program forked a child holding a copy of it
   until that child exec'd; the kernel refuses to run a file open for writing. Both `x100-preview/tests/helper.rs`
@@ -2784,6 +3029,11 @@ One line each, kept because each changed something.
   on the bench until R12.2 is done, but proceed with R12.2 once R12.1 is done", given to the orchestrator after it
   described both runs: R12's second part is one small milestone built in x100 on a real provider, with the first
   milestone and the $40 budget `docs/DOGFOOD.md` proposes; the pilot is R4's three arms at $50 each.
+- **2026-11-20. How R12's second part runs.** Asked by the orchestrator, the owner chose: a daemon of its own, built
+  from `main`, on a data directory of its own, so the installed x100 and its projects are untouched; the agents on the
+  owner's Claude subscription through local logins (M3T), not an API key, so it costs no money at list price but
+  spends the subscription's usage windows; and the owner, not the orchestrator, talks to the chief in the app, so what
+  the builder does by hand is what gets written down.
 - **2026-11-17. Tasks are meaningful work tied to specs, and evidence lives in their threads.** Typed to the
   R9 builder while the owner watched it work, and read by the orchestrator in that builder's record: "it seems
   like it is filled with minutia. I want tasks to represent meaningful work that is either directly related to

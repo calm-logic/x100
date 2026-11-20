@@ -63,6 +63,14 @@ pub fn incompatible(n: &Names, why: &Incompatible) -> String {
         Incompatible::DiskLow { free, floor } => {
             format!("the disk has {free} free, under its floor of {floor}")
         }
+        Incompatible::BuildRoom {
+            free,
+            needed,
+            builds,
+        } => format!(
+            "the disk has {free} free, under the {needed} that the floor and room for {builds} \
+             builds of this project need"
+        ),
         Incompatible::RoundOver(round) => format!("round {round} is over until it is scored"),
     }
 }

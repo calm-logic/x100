@@ -179,6 +179,35 @@ pub(crate) fn land(
     Ok(landed)
 }
 
+/// Frees the disk an agent's build took once its work has merged: the files git ignores in its
+/// worktree, such as `target` or `node_modules`, are moved aside at once and removed on a thread
+/// of their own. Its branch holds the work, and its next task builds again. Returns what was
+/// moved. The rule of R12: a worktree holds build output only while its agent has work open.
+pub(crate) fn drop_build_output(git: &Git, agent: AgentId) -> Result<Vec<String>, String> {
+    let worktree = git.worktree_path(agent);
+    if !worktree.exists() {
+        return Ok(Vec::new());
+    }
+    let trash = git.project_dir().join(".x100").join("trash");
+    static DROPS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let n = DROPS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let into = trash.join(format!("{agent}-{}-{n}", std::process::id()));
+    let moved = git
+        .move_ignored(&worktree, &into)
+        .map_err(|e| format!("could not move {agent}'s build output aside: {e}"))?;
+    // What an earlier daemon, killed before it finished, left in the trash goes with it.
+    let ours = format!("-{}-", std::process::id());
+    std::thread::spawn(move || {
+        let _ = std::fs::remove_dir_all(&into);
+        for left in std::fs::read_dir(&trash).into_iter().flatten().flatten() {
+            if !left.file_name().to_string_lossy().contains(&ours) {
+                let _ = std::fs::remove_dir_all(left.path());
+            }
+        }
+    });
+    Ok(moved)
+}
+
 /// What `into` points at now: its work as others take it, or the project's checkout.
 pub(crate) fn target_head(git: &Git, into: Target) -> Result<CommitId, String> {
     let rev = target_rev(git, into);

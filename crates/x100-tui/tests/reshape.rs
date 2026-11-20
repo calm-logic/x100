@@ -123,10 +123,19 @@ fn the_setting_is_turned_on_in_settings_and_the_chiefs_change_is_shown_and_rever
         assert!(shown.contains(what), "{what:?} is not on\n{shown}");
     }
 
-    // Research is at work on round 4 for a while; once it is done, x reverts the change.
+    // Research is at work on round 4 for a while; once it is done, x reverts the change. The
+    // revert is also allowed in the moment between the chief adding Research and handing it its
+    // task, which a key pressed then can miss, as it did every time inside a sandbox.
     run.rt
         .block_on(client.wait_for(Duration::from_secs(180), |s| {
-            s.projects.get(&project)?.revert(seq).ok().map(drop)
+            let p = s.projects.get(&project)?;
+            p.tasks()
+                .any(|t| {
+                    t.task.title == "Find out why"
+                        && matches!(t.state, x100_core::task::TaskState::Done(..))
+                })
+                .then_some(())?;
+            p.revert(seq).ok().map(drop)
         }))
         .expect("the change can be reverted once Research is idle");
     assert!(screen.select(&Target::TeamChange(seq)));

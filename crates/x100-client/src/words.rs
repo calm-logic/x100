@@ -409,6 +409,46 @@ pub fn duration(d: std::time::Duration) -> String {
 
 /// A length of time the builder typed, as [`duration`] writes one: `90s`, `10m`, `1h 30m`. A bare
 /// number is minutes.
+/// The project's sandbox setup as the builder writes it in three fields: the paths shown, each
+/// on its own or separated by `:` as on a search path; the variables as `NAME=value` separated by
+/// spaces; and the build room as gigabytes, such as `40G`, or `none`. `Err` says which field
+/// cannot be read; the daemon says what else is wrong.
+pub fn parse_sandbox_setup(
+    show: &str,
+    env: &str,
+    room: &str,
+) -> Result<x100_core::sandbox::SandboxSetup, String> {
+    let show = show
+        .split([':', '\n'])
+        .map(str::trim)
+        .filter(|p| !p.is_empty())
+        .map(std::path::PathBuf::from)
+        .collect();
+    let mut vars = std::collections::BTreeMap::new();
+    for pair in env.split_whitespace() {
+        let (k, v) = pair
+            .split_once('=')
+            .ok_or_else(|| format!("\u{201c}{pair}\u{201d} is not NAME=value"))?;
+        vars.insert(k.to_owned(), v.to_owned());
+    }
+    let room = room.trim().to_ascii_lowercase();
+    let build_room = match room.as_str() {
+        "" | "none" => None,
+        r => {
+            let n = r.trim_end_matches("gb").trim_end_matches('g').trim();
+            let gib: u64 = n
+                .parse()
+                .map_err(|_| format!("\u{201c}{r}\u{201d} is not a size: write it as 40G"))?;
+            Some(x100_core::capacity::ByteCount::gib(gib))
+        }
+    };
+    Ok(x100_core::sandbox::SandboxSetup {
+        show,
+        env: vars,
+        build_room,
+    })
+}
+
 pub fn parse_duration(text: &str) -> Option<std::time::Duration> {
     let text = text.trim().to_ascii_lowercase();
     if text.is_empty() {
@@ -503,6 +543,27 @@ mod tests {
         assert_eq!(parse_duration(""), None);
         assert_eq!(parse_duration("10 minutes"), None);
         assert_eq!(parse_duration("5m 3"), None);
+    }
+
+    #[test]
+    fn a_sandbox_setup_reads_as_the_builder_writes_it() {
+        let s = parse_sandbox_setup(
+            "/a/bin: /a/registry\n/b",
+            "CARGO_HOME=/a  RUSTUP_HOME=/r",
+            "70G",
+        )
+        .unwrap();
+        assert_eq!(
+            s.show,
+            ["/a/bin", "/a/registry", "/b"].map(std::path::PathBuf::from)
+        );
+        assert_eq!(s.env.get("CARGO_HOME").map(String::as_str), Some("/a"));
+        assert_eq!(s.env.len(), 2);
+        assert_eq!(s.build_room, Some(x100_core::capacity::ByteCount::gib(70)));
+        let none = parse_sandbox_setup("", "", "none").unwrap();
+        assert_eq!(none, x100_core::sandbox::SandboxSetup::default());
+        assert!(parse_sandbox_setup("", "CARGO_HOME", "").is_err());
+        assert!(parse_sandbox_setup("", "", "lots").is_err());
     }
 
     #[test]

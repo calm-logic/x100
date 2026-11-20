@@ -67,7 +67,10 @@ pub fn line(outcome: &Outcome) -> Div {
         Outcome::Unavailable(t) => (t.clone(), theme::ask()),
         Outcome::Failed(t) => (t.clone(), theme::error()),
     };
+    // Free to shrink below its words' width, so a long refusal wraps beside its button rather
+    // than running out of the row.
     div()
+        .min_w_0()
         .text_size(px(theme::TINY))
         .text_color(colour)
         .child(text)

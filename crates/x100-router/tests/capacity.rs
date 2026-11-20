@@ -303,6 +303,53 @@ fn the_machine_floors_refuse_a_new_driver_until_there_is_room() {
     started(decide(&d, &t, &need(WORKER), None, START));
 }
 
+/// R12: with a build room set, each live driver of the project may be building, so a new one
+/// needs the floor and that room again for itself and for each of them.
+#[test]
+fn a_project_with_a_build_room_keeps_that_much_disk_for_each_live_driver_and_the_new_one() {
+    let d = daemon_reporting(vec![]);
+    let mut t = team(false);
+    let disk = |gib| Room {
+        memory_free: ByteCount::gib(16),
+        memory_total: ByteCount::gib(32),
+        disk_free: ByteCount::gib(gib),
+        disk_total: ByteCount::gib(1000),
+    };
+    // Without one, the floor alone: 60 GB is enough.
+    started(decide(&d, &t, &need(WORKER), Some(disk(60)), START));
+    t.p.b.push(
+        Actor::Builder,
+        ProjectEvent::SettingChanged(x100_core::project::SettingChange::Sandbox(
+            x100_core::sandbox::SandboxSetup {
+                build_room: Some(ByteCount::gib(40)),
+                ..Default::default()
+            },
+        )),
+    );
+    let floor = d.settings().disk_floor;
+    assert_eq!(floor, ByteCount::gib(50));
+    started(decide(&d, &t, &need(WORKER), Some(disk(90)), START));
+    let (ceo, lead) = (t.p.ceo, t.p.lead);
+    for agent in [ceo, lead] {
+        t.p.b.start_driver(
+            agent,
+            small(),
+            Effort::Low,
+            x100_core::driver::StartReason::Wake,
+        );
+    }
+    // Two live drivers and this one: 50 + 3 x 40 = 170 GB.
+    assert_eq!(
+        decide(&d, &t, &need(WORKER), Some(disk(169)), START).unwrap_err(),
+        vec![Incompatible::BuildRoom {
+            free: ByteCount::gib(169),
+            needed: ByteCount::gib(170),
+            builds: 3,
+        }]
+    );
+    started(decide(&d, &t, &need(WORKER), Some(disk(170)), START));
+}
+
 #[test]
 fn the_queue_goes_in_flight_first_then_by_place_then_by_mark() {
     let mut t = team(false);

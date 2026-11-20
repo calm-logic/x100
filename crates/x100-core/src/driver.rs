@@ -287,6 +287,14 @@ pub enum Incompatible {
         free: ByteCount,
         floor: ByteCount,
     },
+    /// The disk has less free space than the daemon's floor plus the project's build room for
+    /// each of `builds`: this driver and the project's live ones, which may each be building
+    /// (R12).
+    BuildRoom {
+        free: ByteCount,
+        needed: ByteCount,
+        builds: u32,
+    },
     /// The objective's round is over and waits for its score, or has spent its budget: no turn
     /// starts until the next round opens.
     RoundOver(RoundNo),
@@ -302,6 +310,7 @@ impl Incompatible {
             Incompatible::Allowance { .. }
                 | Incompatible::MemoryLow { .. }
                 | Incompatible::DiskLow { .. }
+                | Incompatible::BuildRoom { .. }
                 | Incompatible::MachineFull { .. }
                 | Incompatible::LoginFull { .. }
                 | Incompatible::CoolingOff(_)

@@ -70,6 +70,7 @@ fn climb() -> Open {
             budget: Money::from_dollars(50),
             lab_share: Percent::new(10).unwrap(),
             review: Default::default(),
+            sandbox: Default::default(),
             trial_before_commit: false,
             reflection: Default::default(),
             allowed: [HarnessModel {
@@ -313,6 +314,7 @@ fn setback() -> ProjectState {
                 budget: Money::from_dollars(50),
                 lab_share: Percent::new(10).unwrap(),
                 review: Default::default(),
+                sandbox: Default::default(),
                 trial_before_commit: false,
                 reflection: Default::default(),
                 allowed: Default::default(),

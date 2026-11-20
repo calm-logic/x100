@@ -147,6 +147,14 @@ steps = [
   {{ call = {{ wait = {{ on = {{ job = "{{{{later.job}}}}" }}, task = "{{{{input:Task}}}}", progress = {{ note = "Holding.", done = 10 }} }} }} }},
 ]
 
+# The held project has no accepted task for a trial to replay, so its reflection reports at once.
+[[turn]]
+when = {{ start_pack_contains = "Hold on.", input_contains = "Reflect on the last piece of work" }}
+repeat = true
+steps = [
+  {{ call = {{ report = {{ task = "{{{{input:Task}}}}", outcome = "completed", summary = "Nothing to try." }} }} }},
+]
+
 [[turn]]
 when = {{ input_contains = "Reflect on the last piece of work" }}
 repeat = true
@@ -475,5 +483,21 @@ fn reflect_now_runs_beside_the_builders_task() {
         s.tasks()
             .any(|t| t.task.title == "HOLD" && matches!(t.state, TaskState::InProgress(..))),
         "the builder's task is still the chief's"
+    );
+    // Once the reflection has run its turn, the builder's task is still the chief's.
+    o.run
+        .rt
+        .block_on(o.client.wait_for(WAIT, |st| {
+            let p = st.projects.get(&o.project)?;
+            p.task(first)
+                .is_some_and(|t| !matches!(t.state, TaskState::InProgress(..)))
+                .then_some(())
+        }))
+        .expect("the reflection reports");
+    assert!(
+        o.state()
+            .tasks()
+            .any(|t| t.task.title == "HOLD" && matches!(t.state, TaskState::InProgress(..))),
+        "the builder's task is still the chief's once the reflection reported"
     );
 }

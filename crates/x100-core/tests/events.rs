@@ -84,6 +84,7 @@ fn project_events() -> Vec<ProjectEvent> {
         budget: Money::from_dollars(50),
         lab_share: Percent::new(10).unwrap(),
         review: Default::default(),
+        sandbox: Default::default(),
         trial_before_commit: false,
         reflection: Default::default(),
         allowed: BTreeSet::from([hm()]),
@@ -109,6 +110,20 @@ fn project_events() -> Vec<ProjectEvent> {
         P::CodeDirSet {
             dir: "/home/b/x100/fernleaf".into(),
         },
+        P::Opened(x100_core::project::Opened {
+            branch: "main".into(),
+            head: x100_core::git::CommitId("2030983".into()),
+            branches: 2,
+            remotes: vec!["origin".into()],
+            added: vec![x100_core::project::Added::Excluded],
+        }),
+        P::SettingChanged(SettingChange::Sandbox(x100_core::sandbox::SandboxSetup {
+            show: vec!["/home/b/.rustup".into()],
+            env: [("RUSTUP_HOME".to_owned(), "/home/b/.rustup".to_owned())]
+                .into_iter()
+                .collect(),
+            build_room: Some(x100_core::capacity::ByteCount::gib(70)),
+        })),
         P::SetUp(Identity {
             name: "Fernleaf".into(),
             intent: "A waitlist page for a plant shop.".into(),
@@ -711,6 +726,7 @@ fn project_events() -> Vec<ProjectEvent> {
             output: "test result: FAILED. 1 passed; 1 failed".into(),
             took: Duration::from_secs(912),
             reused: None,
+            log: Some(x100_core::id::FileId::from_u128(9)),
         })),
         P::Checked(Box::new(x100_core::review::CheckRun {
             task: TaskId::from_u128(1),
@@ -727,6 +743,7 @@ fn project_events() -> Vec<ProjectEvent> {
             output: String::new(),
             took: Duration::from_millis(12),
             reused: Some(commit()),
+            log: None,
         })),
         P::Task {
             task: TaskId::from_u128(1),
@@ -971,6 +988,7 @@ fn project_variant(e: &ProjectEvent) -> &'static str {
     match e {
         P::Created { .. } => "Created",
         P::CodeDirSet { .. } => "CodeDirSet",
+        P::Opened(_) => "Opened",
         P::SetUp(_) => "SetUp",
         P::Renamed(_) => "Renamed",
         P::SettingChanged(_) => "SettingChanged",
@@ -1071,7 +1089,7 @@ where
 
 #[test]
 fn every_project_event_round_trips() {
-    round_trip(&project_events(), project_variant, 53);
+    round_trip(&project_events(), project_variant, 54);
 }
 
 #[test]

@@ -87,8 +87,13 @@ pub(crate) fn carry_out_process(
             command,
             port,
         } => {
-            let started =
-                runtime.block_on(sandboxes.start_process(requester, name, command, *port))?;
+            let started = runtime.block_on(sandboxes.start_process(
+                requester,
+                name,
+                command,
+                *port,
+                ctx.sandbox_setup().vars().collect(),
+            ))?;
             runtime.spawn(record_exit(
                 Arc::clone(ctx),
                 Arc::clone(sandboxes),

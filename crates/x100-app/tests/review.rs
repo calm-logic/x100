@@ -1,7 +1,8 @@
 //! A merge's review in the window, against a real daemon on the fake harness, without a display:
 //! a line of the diff longer than the pane wraps under itself inside the pane, with its end drawn,
 //! and a click on its last row comments on that line; a line of 3,500 characters with no space
-//! shows twelve rows and a row that shows the rest, which shows it all once clicked.
+//! shows twelve rows and a row that shows the rest, which shows it all once clicked. Under each
+//! check, the file with the whole of its output is named.
 
 mod common;
 
@@ -16,6 +17,7 @@ use x100_app::tasks::TasksView;
 use x100_client::Client;
 use x100_client::review::{LINE_ROWS, Row};
 use x100_core::action::Request;
+use x100_core::comment::Said;
 use x100_core::id::{ProjectId, TaskId};
 use x100_core::project::SettingChange;
 use x100_core::review::{CheckCommand, CheckGates, MergeReview};
@@ -217,4 +219,39 @@ fn a_long_line_wraps_inside_the_pane_and_a_line_of_thousands_shows_all_on_reques
     assert!(bounds(&mut vcx, "review-show-all-vendor.js-1").is_none());
     let row = bounds(&mut vcx, end).expect("the line's last row is drawn");
     assert!(row.right() <= pane.right(), "{row:?} in {pane:?}");
+}
+
+/// Under each check that kept the whole of its output, the review names the file it is in.
+#[test]
+fn each_check_names_the_file_with_the_whole_of_its_output() {
+    let (mut run, client, project, task) = held();
+    let (window, mut vcx) = run.open(client.clone());
+    let view = review(window, &mut vcx, project, task);
+    let p = client.project(project).expect("the project");
+    let kept: Vec<Option<String>> = p
+        .task(task)
+        .expect("the task")
+        .thread
+        .iter()
+        .filter_map(|e| match &e.said {
+            Said::Check(r) => Some(r.log.and_then(|id| Some(p.file(id)?.file.name.clone()))),
+            _ => None,
+        })
+        .collect();
+    assert!(
+        kept.iter().flatten().any(|name| name.starts_with("check-")),
+        "{kept:?}"
+    );
+    let shown = vcx.read(|cx| view.read(cx).shown().expect("the review").checks.clone());
+    assert_eq!(
+        shown
+            .iter()
+            .map(|c| c.log.clone().map(|l| l.1))
+            .collect::<Vec<_>>(),
+        kept
+    );
+    for (i, name) in kept.iter().enumerate() {
+        let line = bounds(&mut vcx, leak(format!("review-check-log-{i}")));
+        assert_eq!(line.is_some(), name.is_some(), "check {i}: {name:?}");
+    }
 }

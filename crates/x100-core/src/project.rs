@@ -5,10 +5,12 @@ use std::collections::BTreeSet;
 use serde::{Deserialize, Serialize};
 
 use crate::action::AskMeAbout;
+use crate::git::CommitId;
 use crate::harness::HarnessModel;
 use crate::integration::HomeboxLink;
 use crate::money::{Money, Percent};
 use crate::review::{CheckCommand, MergeReview, Review};
+use crate::sandbox::SandboxSetup;
 use crate::signal::{AutoTrigger, ReflectEvery, ReflectionSettings};
 
 /// What a project is called and what it is for. A new project has neither: its CEO sets them with
@@ -42,6 +44,10 @@ pub struct Settings {
     /// neither set: its merges wait as its "Ask me about" level says, and none is checked.
     #[serde(default)]
     pub review: Review,
+    /// What the project's sandboxes are given besides the worktree. A project stored before R12
+    /// has none of it.
+    #[serde(default)]
+    pub sandbox: SandboxSetup,
 }
 
 impl Settings {
@@ -86,4 +92,35 @@ pub enum SettingChange {
     /// The command that must pass before any merge into main, or `None` for none. The builder's
     /// alone.
     Check(Option<CheckCommand>),
+    /// What the project's sandboxes show and are given. The builder's alone.
+    Sandbox(SandboxSetup),
+}
+
+/// What a project opened on an existing folder found there, and what x100 added to it (R12).
+/// Nothing else of the folder is changed: its history, branches, remotes, ignored and uncommitted
+/// files are the builder's.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct Opened {
+    /// The branch the folder has checked out, into which the builder's tasks merge.
+    pub branch: String,
+    /// Where that branch was.
+    pub head: CommitId,
+    /// How many local branches the repository had.
+    pub branches: u32,
+    /// The names of its remotes. x100 never pushes to one.
+    pub remotes: Vec<String>,
+    pub added: Vec<Added>,
+}
+
+/// One thing x100 added to a folder it was opened on.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Added {
+    /// A git repository, since the folder had none.
+    Repository,
+    /// A first commit of the files there, since the repository had none to branch from.
+    FirstCommit(CommitId),
+    /// The line `.x100/` in `.git/info/exclude`, which keeps the agents' worktrees out of the
+    /// repository without editing its `.gitignore`.
+    Excluded,
 }

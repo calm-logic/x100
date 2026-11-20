@@ -627,6 +627,15 @@ impl Render for ReviewView {
                             .children(tail.into_iter().rev().map(|l| div().child(l))),
                     )
                 })
+                .when_some(c.log.clone(), |d, (_, name)| {
+                    d.child(
+                        div()
+                            .debug_selector(move || format!("review-check-log-{i}"))
+                            .text_size(px(theme::TINY))
+                            .text_color(theme::dim())
+                            .child(format!("The whole of it is {name}, in Files.")),
+                    )
+                })
         });
         let page_bar =
             match &self.diff {

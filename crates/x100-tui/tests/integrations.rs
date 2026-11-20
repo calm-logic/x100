@@ -130,7 +130,8 @@ fn homebox_and_github_connect_from_settings_and_a_project_is_linked_and_deployed
             .expect("the client holds it");
         project
     });
-    let mut screen = run.tui(Remember::none());
+    // Tall enough for the whole of Settings, Integrations at its foot included.
+    let mut screen = run.tui_sized(Remember::none(), 200, 80);
     screen.tui.app.open_project(project);
     screen.tui.app.set_tab(Tab::Settings);
     let settings = || -> DaemonSettings { client.with_state(|s| s.daemon.settings().clone()) };

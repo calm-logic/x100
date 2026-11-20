@@ -10,7 +10,7 @@
 //! | 3 | Its harness is not blocked for a reason only the builder can fix | `HarnessBlocked` |
 //! | 4 | Its harness and model are not cooling off | `CoolingOff` |
 //! | 5 | Every usage window of the account it runs on is below where this work stops, by its [`crate::Rank`] | `Allowance` |
-//! | 6 | Its machine is under its cap on live drivers and above its floors of free memory and disk, and a terminal driver's login under its cap | `MachineFull`, `MemoryLow`, `DiskLow`, `LoginFull` |
+//! | 6 | Its machine is under its cap on live drivers and above its floors of free memory and disk, with the project's build room for it and each of the project's live drivers, and a terminal driver's login under its cap | `MachineFull`, `MemoryLow`, `DiskLow`, `BuildRoom`, `LoginFull` |
 //! | 7 | The budget that pays for it, the project's total and the objective's round admit another turn | `Budget`, `RoundOver` |
 //!
 //! The chief's tier floor ([`crate::floor`]) is not one of them: it chooses which models are
@@ -29,6 +29,7 @@ use x100_core::harness::{HarnessModel, Login, ModelName, ModelOffer, Tier};
 use x100_core::id::{AgentId, HarnessId, MachineId};
 use x100_core::ledger::{Budgets, Payer, Spend};
 use x100_core::money::{Percent, Price};
+use x100_core::sandbox::disk_needed;
 
 use crate::world::{Occupancy, World};
 
@@ -228,6 +229,19 @@ pub(crate) fn machine(ask: &Ask, c: &Candidate) -> Result<(), Incompatible> {
                 free: room.disk_free,
                 floor: settings.disk_floor,
             });
+        }
+        // Each live driver of the project may be building, and its build has not yet written all
+        // it will: the floor alone would let N builds start on room for one.
+        if let Some(room_each) = ask.project.settings.sandbox.build_room {
+            let live = ask.world.project.live_drivers().count() as u32;
+            let needed = disk_needed(settings.disk_floor, Some(room_each), live);
+            if room.disk_free < needed {
+                return Err(Incompatible::BuildRoom {
+                    free: room.disk_free,
+                    needed,
+                    builds: live + 1,
+                });
+            }
         }
     }
     match c.login {

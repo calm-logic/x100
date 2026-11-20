@@ -69,6 +69,52 @@ fn review(page: &mut Page, s: &x100_core::project::Settings) {
     );
 }
 
+/// What the project's sandboxes show and are given besides the worktree (R12).
+fn sandboxes(page: &mut Page, s: &x100_core::project::Settings) {
+    page.blank().heading("The project's sandboxes");
+    let setup = &s.sandbox;
+    let shown = if setup.show.is_empty() {
+        "nothing beyond the daemon's programs".to_owned()
+    } else {
+        setup
+            .show
+            .iter()
+            .map(|p| p.display().to_string())
+            .collect::<Vec<_>>()
+            .join(", ")
+    };
+    let vars = if setup.env.is_empty() {
+        "none".to_owned()
+    } else {
+        setup
+            .env
+            .iter()
+            .map(|(k, v)| format!("{k}={v}"))
+            .collect::<Vec<_>>()
+            .join(" ")
+    };
+    let room = setup
+        .build_room
+        .map_or_else(|| "none kept".to_owned(), |r| format!("{r} per build"));
+    for (label, value) in [
+        ("  Shown read-only", shown),
+        ("  Variables", vars),
+        ("  Disk for builds", room),
+    ] {
+        page.row(
+            spans(vec![
+                span(cell(label, 28), Default::default()),
+                span(value, BOLD),
+            ]),
+            Target::Setting(Setting::Sandbox),
+        );
+    }
+    page.styled(
+        "  A path that holds credentials, such as ~/.cargo whole, is refused.",
+        DIM,
+    );
+}
+
 fn on(flag: bool) -> &'static str {
     if flag { "[x]" } else { "[ ]" }
 }
@@ -113,6 +159,7 @@ pub fn page(c: &Ctx, ig: &crate::integrations::Integrations) -> Page {
         Target::Setting(Setting::TrialBeforeCommit),
     );
     review(&mut page, s);
+    sandboxes(&mut page, s);
     objective(&mut page, c);
     page.blank().heading("Harnesses and models x100 may use");
     for h in c.d.harnesses() {

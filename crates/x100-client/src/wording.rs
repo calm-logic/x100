@@ -158,6 +158,7 @@ fn text(event: &ProjectEvent, n: &Names) -> String {
     match event {
         P::Created { .. } => "Started a new project, not set up yet".into(),
         P::CodeDirSet { dir } => format!("Keeps the project's code in {}", dir.display()),
+        P::Opened(o) => opened(o),
         P::SetUp(i) => format!("Set the project up as {}: {}", quote(&i.name), i.intent),
         P::Renamed(i) => format!("Renamed the project {}: {}", quote(&i.name), i.intent),
         P::SettingChanged(change) => setting(n, change),
@@ -557,7 +558,76 @@ fn setting(n: &Names, change: &SettingChange) -> String {
             check.command
         ),
         SettingChange::Check(None) => "Cleared the check command".into(),
+        SettingChange::Sandbox(setup) => sandbox_setup(setup),
     }
+}
+
+/// What a project opened on an existing folder found and added, in the Log's words.
+fn opened(o: &x100_core::project::Opened) -> String {
+    use x100_core::project::Added;
+    let short: String = o.head.0.chars().take(7).collect();
+    let remotes = match o.remotes.as_slice() {
+        [] => "no remote".to_owned(),
+        [one] => format!("the remote {one}, which x100 never pushes to"),
+        many => format!(
+            "the remotes {}, which x100 never pushes to",
+            many.join(", ")
+        ),
+    };
+    let added: Vec<String> = o
+        .added
+        .iter()
+        .map(|a| match a {
+            Added::Repository => "a git repository, since the folder had none".to_owned(),
+            Added::FirstCommit(c) => format!(
+                "a first commit {} of the files there",
+                c.0.chars().take(7).collect::<String>()
+            ),
+            Added::Excluded => "the line .x100/ to .git/info/exclude".to_owned(),
+        })
+        .collect();
+    format!(
+        "Opened the repository on {} at {short}, with {} {} and {remotes}. x100 added {}; its \
+         agents work on branches named x100/ in worktrees under .x100/",
+        o.branch,
+        o.branches,
+        if o.branches == 1 {
+            "branch"
+        } else {
+            "branches"
+        },
+        if added.is_empty() {
+            "nothing".to_owned()
+        } else {
+            added.join(" and ")
+        },
+    )
+}
+
+fn sandbox_setup(s: &x100_core::sandbox::SandboxSetup) -> String {
+    let shown = if s.show.is_empty() {
+        "nothing more".to_owned()
+    } else {
+        s.show
+            .iter()
+            .map(|p| p.display().to_string())
+            .collect::<Vec<_>>()
+            .join(", ")
+    };
+    let vars = if s.env.is_empty() {
+        "no variables".to_owned()
+    } else {
+        s.env
+            .iter()
+            .map(|(k, v)| format!("{k}={v}"))
+            .collect::<Vec<_>>()
+            .join(" ")
+    };
+    let room = match s.build_room {
+        Some(r) => format!("{r} of disk for each build"),
+        None => "no disk kept for builds".to_owned(),
+    };
+    format!("Set what the project's sandboxes see: {shown} read-only; {vars}; {room}")
 }
 
 fn trigger(n: &Names, t: x100_core::signal::Trigger) -> String {

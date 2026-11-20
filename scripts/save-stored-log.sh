@@ -57,6 +57,7 @@ review         review        a_held_merge_shows_its_diff_and_a_line_comment_come
 check          review        a_failing_check_stops_the_merge_and_the_chief_is_told_why
 check-every    review        a_failing_check_on_a_workers_merge_tells_the_worker_why
 review-again   review        an_approved_merge_made_again_on_a_moved_main_with_another_change_waits_for_review_again
+dogfood        dogfood       a_repository_opens_as_a_project_and_a_worker_builds_tests_and_lands_a_change
 "
 
 mkdir -p "$root/target/tmp"

@@ -558,6 +558,14 @@ fn reasons(state: &ProjectState, daemon: &DaemonState, why: &[Incompatible]) -> 
             Incompatible::DiskLow { free, floor } => {
                 format!("the disk has {free} free, below its floor of {floor}")
             }
+            Incompatible::BuildRoom {
+                free,
+                needed,
+                builds,
+            } => format!(
+                "the disk has {free} free, below the {needed} that the floor and room for \
+                 {builds} builds of this project need"
+            ),
             Incompatible::RoundOver(round) => format!(
                 "round {round} of the objective is over, and work resumes when its score is in"
             ),
