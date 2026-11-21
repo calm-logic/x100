@@ -1,0 +1,344 @@
+{
+  "daemon": {
+    "cool_offs": 0,
+    "credentials": {
+      "ref_01M6SBQ500772D3ZASB1484HT1": {
+        "hosts": [
+          "127.0.0.1:42297"
+        ],
+        "name": "Homebox key for 127.0.0.1:42297",
+        "replaced": false
+      }
+    },
+    "events": 7,
+    "harnesses": {
+      "hns_01M6SBQ500VQVG0NK71DD5N1CE": {
+        "kind": {
+          "custom": {
+            "name": "fake-anthropic"
+          }
+        },
+        "models": [
+          "fake-small"
+        ],
+        "tiers": [
+          "mid"
+        ]
+      }
+    },
+    "jobs": {},
+    "machines": {
+      "mch_01M6SBQ500BMBSGA99AS0CF3Z2": {
+        "cap": 16,
+        "harnesses": 1,
+        "name": "local"
+      }
+    },
+    "projects": [
+      "prj_01M6SBQ50006170CNPBW1S8RP7"
+    ],
+    "settings": {
+      "chief_and_leads_below": 97,
+      "cool_off": {
+        "nanos": 0,
+        "secs": 600
+      },
+      "decision_model": null,
+      "decision_threshold": 70,
+      "default_wait_deadline": {
+        "nanos": 0,
+        "secs": 86400
+      },
+      "desktop_notifications": true,
+      "disk_floor": 53687091200,
+      "github": {
+        "account": "builder",
+        "way": "local_gh"
+      },
+      "homebox": {
+        "address": "http://127.0.0.1:42297",
+        "credential": "ref_01M6SBQ500772D3ZASB1484HT1",
+        "github_accounts": [
+          "builder"
+        ],
+        "primary_domain": "box.x100.test",
+        "way": "local"
+      },
+      "last_turn_limit": {
+        "nanos": 0,
+        "secs": 180
+      },
+      "limit_fallback": {
+        "nanos": 0,
+        "secs": 3600
+      },
+      "memory_floor": 2147483648,
+      "minimum_repeat": {
+        "nanos": 0,
+        "secs": 300
+      },
+      "new_work_below": 90,
+      "projects_root": null,
+      "retire_after_age": {
+        "nanos": 0,
+        "secs": 14400
+      },
+      "retire_after_tasks": 10,
+      "retire_at_context": 70,
+      "run_without_sandbox": false,
+      "sandbox_programs": [],
+      "stall_timeout": {
+        "nanos": 0,
+        "secs": 300
+      },
+      "start_pack_share": 50,
+      "terminal_drivers_per_login": 4,
+      "turns_without_progress": 1
+    }
+  },
+  "projects": {
+    "prj_01M6SBQ50006170CNPBW1S8RP7": {
+      "actions": {
+        "act_01M6SBQ500AKGZ3PEPCK13ZZ30": {
+          "agent": "agt_01M6SBQ500DW37R97PPTK9H9YK",
+          "error": "the deployment is running but its container does not answer (web is unreachable): it may be crashing over and over",
+          "request": "tool",
+          "state": "Failed"
+        },
+        "act_01M6SBQ500E3Z4SXKHMHQYGQGA": {
+          "agent": "agt_01M6SBQ500DW37R97PPTK9H9YK",
+          "error": null,
+          "request": "tool",
+          "state": "CarriedOut"
+        },
+        "act_01M6SBQ500FDRRGXBZMD4H60W5": {
+          "agent": "agt_01M6SBQ500DW37R97PPTK9H9YK",
+          "error": "the deploy failed: Build failed: npm ERR! Missing script: \"build\". The end of its log: > npm run build npm ERR! Missing script: \"build\" exit status 1",
+          "request": "tool",
+          "state": "Failed"
+        },
+        "act_01M6SBQ500WXBT7RXABTYK6PXK": {
+          "agent": "agt_01M6SBQ500DW37R97PPTK9H9YK",
+          "error": null,
+          "request": "tool",
+          "state": "CarriedOut"
+        }
+      },
+      "agents": {
+        "agt_01M6SBQ500DW37R97PPTK9H9YK": {
+          "cost": 0,
+          "drivers": 1,
+          "memories": [],
+          "open_tasks": 0,
+          "parent": null,
+          "position": "ceo",
+          "processes": [],
+          "retired": false,
+          "role": null,
+          "skills": 0,
+          "state": "Idle",
+          "waits": 0
+        }
+      },
+      "chat": [
+        "message",
+        "message",
+        "message",
+        "message",
+        "message",
+        "message",
+        "message",
+        "message"
+      ],
+      "chief": "agt_01M6SBQ500DW37R97PPTK9H9YK",
+      "chief_rating": {
+        "effort": null,
+        "message": "msg_01M6SBQ500DQJCFNM48PC8JP03",
+        "rated": "not_connected",
+        "tier": "mid"
+      },
+      "code_dir": "/work/test/site",
+      "drivers": {
+        "drv_01M6SBQ500F9VTMDQ6F78C8F57": {
+          "agent": "agt_01M6SBQ500DW37R97PPTK9H9YK",
+          "cost": 0,
+          "ended": true,
+          "harness": "hns_01M6SBQ500VQVG0NK71DD5N1CE",
+          "model": "fake-small",
+          "purpose": "work",
+          "state": "Ended",
+          "turns": 8,
+          "why": "wake"
+        }
+      },
+      "events": 97,
+      "files": {},
+      "grants": [],
+      "homebox": true,
+      "intent": null,
+      "jobs": {
+        "job_01M6SBQ50027VJJZJZ9374MAS6": {
+          "does": "routine",
+          "fired": 0,
+          "state": "Cancelled"
+        },
+        "job_01M6SBQ5004HNP1TKP42VV3ZC0": {
+          "does": "routine",
+          "fired": 0,
+          "state": "Cancelled"
+        },
+        "job_01M6SBQ500CNFN97F984DMT46R": {
+          "does": "routine",
+          "fired": 0,
+          "state": "Cancelled"
+        },
+        "job_01M6SBQ500NKXTVS5NQBK027JE": {
+          "does": "routine",
+          "fired": 0,
+          "state": "Cancelled"
+        },
+        "job_01M6SBQ500RFY3ZY5B9DGWF1FN": {
+          "does": "routine",
+          "fired": 0,
+          "state": "Cancelled"
+        },
+        "job_01M6SBQ500SDSAPSKFCD6THF6N": {
+          "does": "routine",
+          "fired": 0,
+          "state": "Cancelled"
+        },
+        "job_01M6SBQ500TZXNSF77A12YHHH1": {
+          "does": "routine",
+          "fired": 0,
+          "state": "Cancelled"
+        },
+        "job_01M6SBQ500X3HPD7AF8H3FB3R5": {
+          "does": "routine",
+          "fired": 0,
+          "state": "Cancelled"
+        }
+      },
+      "messages": {
+        "msg_01M6SBQ50005ZPDC18V4X0WW77": {
+          "attachments": 0,
+          "awaited": false,
+          "body": "The chief ended its turns without answering \"DEPLOY\". Ask again, or see the Log for what it did.",
+          "in_reply_to": null,
+          "reply": null,
+          "route": "daemon_to_builder"
+        },
+        "msg_01M6SBQ500400Q8ZDP4X66WGYE": {
+          "attachments": 0,
+          "awaited": false,
+          "body": "The chief ended its turns without answering \"DEPLOY\". Ask again, or see the Log for what it did.",
+          "in_reply_to": null,
+          "reply": null,
+          "route": "daemon_to_builder"
+        },
+        "msg_01M6SBQ500636CZ02VWCY1XCKH": {
+          "attachments": 0,
+          "awaited": false,
+          "body": "The chief ended its turns without answering \"DEPLOY\". Ask again, or see the Log for what it did.",
+          "in_reply_to": null,
+          "reply": null,
+          "route": "daemon_to_builder"
+        },
+        "msg_01M6SBQ500CEQWC3502JAFE3WT": {
+          "attachments": 0,
+          "awaited": false,
+          "body": "The chief ended its turns without answering \"DEPLOY\". Ask again, or see the Log for what it did.",
+          "in_reply_to": null,
+          "reply": null,
+          "route": "daemon_to_builder"
+        },
+        "msg_01M6SBQ500DQJCFNM48PC8JP03": {
+          "attachments": 0,
+          "awaited": false,
+          "body": "DEPLOY",
+          "in_reply_to": null,
+          "reply": null,
+          "route": "builder_to_ceo"
+        },
+        "msg_01M6SBQ500H36SZXX5M3BTHBA5": {
+          "attachments": 0,
+          "awaited": false,
+          "body": "DEPLOY",
+          "in_reply_to": null,
+          "reply": null,
+          "route": "builder_to_ceo"
+        },
+        "msg_01M6SBQ500HP80J2KASFRCMYSW": {
+          "attachments": 0,
+          "awaited": false,
+          "body": "DEPLOY",
+          "in_reply_to": null,
+          "reply": null,
+          "route": "builder_to_ceo"
+        },
+        "msg_01M6SBQ500JAYZ6GWWH4ERKYXV": {
+          "attachments": 0,
+          "awaited": false,
+          "body": "DEPLOY",
+          "in_reply_to": null,
+          "reply": null,
+          "route": "builder_to_ceo"
+        }
+      },
+      "name": null,
+      "preview": null,
+      "rating_due": false,
+      "reflections": [],
+      "repository": null,
+      "settings": {
+        "allowed": [
+          {
+            "harness": "hns_01M6SBQ500VQVG0NK71DD5N1CE",
+            "model": "fake-small"
+          }
+        ],
+        "ask_me_about": "nothing",
+        "budget": 50000000,
+        "lab_share": 10,
+        "reflection": {
+          "after_accepted": true,
+          "at_round_end": true,
+          "every": "off",
+          "reshape_team": false,
+          "when_stalled": true
+        },
+        "review": {
+          "check": null,
+          "merges": null
+        },
+        "sandbox": {
+          "build_room": null,
+          "env": {},
+          "show": []
+        },
+        "trial_before_commit": false
+      },
+      "signals": {},
+      "skills": [
+        {
+          "name": "executive-summary",
+          "scope": "shared"
+        }
+      ],
+      "specs": {},
+      "tasks": {},
+      "terminals": {},
+      "transcripts": {
+        "agt_01M6SBQ500DW37R97PPTK9H9YK": {
+          "driver_changed": 1,
+          "start_pack": 1,
+          "text": 4,
+          "tool_call": 4,
+          "tool_result": 4,
+          "turn_ended": 8,
+          "turn_started": 8
+        }
+      },
+      "trials": {}
+    }
+  }
+}

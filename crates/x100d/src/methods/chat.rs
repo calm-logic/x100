@@ -8,12 +8,15 @@ use super::refused;
 use crate::hub::Hub;
 
 pub async fn send(hub: &Hub, p: SendChat) -> Result<ChatSent, RpcError> {
-    let message = hub
+    let sent = hub
         .orch
         .send_chat(p.project, p.body, p.attachments, p.in_reply_to)
         .await
         .map_err(refused)?;
-    Ok(ChatSent { message })
+    Ok(ChatSent {
+        message: sent.message,
+        granted: sent.granted,
+    })
 }
 
 pub async fn raise(hub: &Hub, p: RaiseTask) -> Result<TaskRaised, RpcError> {

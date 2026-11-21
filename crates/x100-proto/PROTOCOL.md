@@ -170,7 +170,7 @@ The client subscribes with no cursor. The result carries the snapshot: the daemo
 ```
 
 ```json daemon
-{"jsonrpc":"2.0","id":2,"result":{"snapshot":{"daemon":{"allowances":[],"blocked":{},"cool_offs":[],"credentials":{},"harnesses":{},"jobs":{},"machines":{},"projects":{},"seq":null,"settings":{"chief_and_leads_below":97,"cool_off":{"nanos":0,"secs":600},"decision_model":null,"decision_threshold":70,"default_wait_deadline":{"nanos":0,"secs":86400},"desktop_notifications":true,"disk_floor":53687091200,"github":null,"homebox":null,"last_turn_limit":{"nanos":0,"secs":180},"limit_fallback":{"nanos":0,"secs":3600},"memory_floor":2147483648,"minimum_repeat":{"nanos":0,"secs":300},"new_work_below":90,"projects_root":null,"retire_after_age":{"nanos":0,"secs":14400},"retire_after_tasks":10,"retire_at_context":70,"run_without_sandbox":false,"sandbox_programs":[],"stall_timeout":{"nanos":0,"secs":300},"start_pack_share":50,"terminal_drivers_per_login":4,"turns_without_progress":3}},"projects":{"prj_01M74XBRM00000000000000001":{"actions":{},"agents":{"agt_01M74XBRM00000000000000001":{"appearance":{"hue":null,"outline":"circle"},"charter":"Own Fernleaf's launch, from brief to a live site.","drivers":[],"id":"agt_01M74XBRM00000000000000001","inbox":{"items":{}},"items":{},"joined":1794387601000,"memories":{},"open_tasks":[],"processes":{},"role":"Chief","skills":[],"spent":{"cost":0,"usage":{"cache_read":0,"cache_write_long":0,"cache_write_short":0,"input":0,"output":0}},"state":"planned","waits":{}}},"budgets_reached":[],"chat":[],"chief_range_set":false,"driver_wait_ran_out":{},"driver_wait_since":{},"drivers":{},"failures_in_row":{},"files":{},"first_message":"awaited","jobs":{},"messages":{},"project":{"ceo":"agt_01M74XBRM00000000000000001","code_dir":null,"created":1794387601000,"homebox":null,"identity":null,"objective":null,"paused":null,"preview":null,"repository":null,"settings":{"allowed":[{"harness":"hns_00000000000000000000000002","model":"claude-opus"},{"harness":"hns_00000000000000000000000002","model":"claude-sonnet"},{"harness":"hns_00000000000000000000000003","model":"gpt-codex"}],"ask_me_about":"high_risk_only","budget":50000000,"lab_share":10,"reflection":{"after_accepted":false,"at_round_end":false,"every":"off","reshape_team":false,"when_stalled":false},"review":{"check":null,"merges":null},"sandbox":{"build_room":null,"env":{},"show":[]},"trial_before_commit":false},"team":{"ceo":"agt_01M74XBRM00000000000000001","members":{"agt_01M74XBRM00000000000000001":{"position":{"ceo":{"effort":{"max":"max","min":"low"}}},"retired":false}}}},"reflections":[],"reminded":[],"rounds":{},"seq":1,"signals":[],"skills":[],"specs":{},"spend":{"lab":0,"leads":{},"project":0},"stops":[],"tasks":{},"team_history":[],"trials":{},"usage":{"cache_read":0,"cache_write_long":0,"cache_write_short":0,"input":0,"output":0}}}},"subscription":1}}
+{"jsonrpc":"2.0","id":2,"result":{"snapshot":{"daemon":{"allowances":[],"blocked":{},"cool_offs":[],"credentials":{},"harnesses":{},"jobs":{},"machines":{},"projects":{},"seq":null,"settings":{"chief_and_leads_below":97,"cool_off":{"nanos":0,"secs":600},"decision_model":null,"decision_threshold":70,"default_wait_deadline":{"nanos":0,"secs":86400},"desktop_notifications":true,"disk_floor":53687091200,"github":null,"homebox":null,"last_turn_limit":{"nanos":0,"secs":180},"limit_fallback":{"nanos":0,"secs":3600},"memory_floor":2147483648,"minimum_repeat":{"nanos":0,"secs":300},"new_work_below":90,"projects_root":null,"retire_after_age":{"nanos":0,"secs":14400},"retire_after_tasks":10,"retire_at_context":70,"run_without_sandbox":false,"sandbox_programs":[],"stall_timeout":{"nanos":0,"secs":300},"start_pack_share":50,"terminal_drivers_per_login":4,"turns_without_progress":3}},"projects":{"prj_01M74XBRM00000000000000001":{"access":{"denied":{},"grants":{}},"actions":{},"agents":{"agt_01M74XBRM00000000000000001":{"appearance":{"hue":null,"outline":"circle"},"charter":"Own Fernleaf's launch, from brief to a live site.","drivers":[],"id":"agt_01M74XBRM00000000000000001","inbox":{"items":{}},"items":{},"joined":1794387601000,"memories":{},"open_tasks":[],"processes":{},"role":"Chief","skills":[],"spent":{"cost":0,"usage":{"cache_read":0,"cache_write_long":0,"cache_write_short":0,"input":0,"output":0}},"state":"planned","waits":{}}},"budgets_reached":[],"chat":[],"chief_range_set":false,"driver_wait_ran_out":{},"driver_wait_since":{},"drivers":{},"failures_in_row":{},"files":{},"first_message":"awaited","jobs":{},"messages":{},"project":{"ceo":"agt_01M74XBRM00000000000000001","code_dir":null,"created":1794387601000,"homebox":null,"identity":null,"objective":null,"paused":null,"preview":null,"repository":null,"settings":{"allowed":[{"harness":"hns_00000000000000000000000002","model":"claude-opus"},{"harness":"hns_00000000000000000000000002","model":"claude-sonnet"},{"harness":"hns_00000000000000000000000003","model":"gpt-codex"}],"ask_me_about":"high_risk_only","budget":50000000,"lab_share":10,"reflection":{"after_accepted":false,"at_round_end":false,"every":"off","reshape_team":false,"when_stalled":false},"review":{"check":null,"merges":null},"sandbox":{"build_room":null,"env":{},"show":[]},"trial_before_commit":false},"team":{"ceo":"agt_01M74XBRM00000000000000001","members":{"agt_01M74XBRM00000000000000001":{"position":{"ceo":{"effort":{"max":"max","min":"low"}}},"retired":false}}}},"reflections":[],"reminded":[],"rounds":{},"seq":1,"signals":[],"skills":[],"specs":{},"spend":{"lab":0,"leads":{},"project":0},"stops":[],"tasks":{},"team_history":[],"trials":{},"usage":{"cache_read":0,"cache_write_long":0,"cache_write_short":0,"input":0,"output":0}}}},"subscription":1}}
 ```
 
 Every event after the snapshot follows as a notification, in order, once. The next two events of the project's log are 2 and 3.
@@ -320,6 +320,10 @@ Errors: rejected
     },
     "projects": {
       "prj_01M74XBRM00000000000000001": {
+        "access": {
+          "denied": {},
+          "grants": {}
+        },
         "actions": {},
         "agents": {
           "agt_01M74XBRM00000000000000001": {
@@ -1235,6 +1239,10 @@ Errors: not_found
 
 ```json result
 {
+  "access": {
+    "denied": {},
+    "grants": {}
+  },
   "actions": {},
   "agents": {
     "agt_01M74XBRM00000000000000001": {
@@ -1674,11 +1682,11 @@ Errors: none
 
 ### `chat.send`
 
-Sends a message to the chief, with files already uploaded attached. The builder talks to no one else. A message opens no task: the chief answers it in the chat, adds it to work under way, or opens new work in the task tree.
+Sends a message to the chief, with files already uploaded attached. The builder talks to no one else. A message opens no task: the chief answers it in the chat, adds it to work under way, or opens new work in the task tree. Each path the body names with `@` (`@/a/path`, `@~/a/path`, or quoted, `@"/a path"`) is granted read-write to every sandbox of the project as the message arrives, before the chief's turn on it, and the answer and a notice in the chat say where each leads. One that does not exist, that is, holds or leads to a credential location, x100's own data or the project's own folder, or that is written without quotes and could be read as a longer path that exists too, is `rejected` naming why, and the message is not sent.
 
 Params type `SendChat`, result type `ChatSent`.
 
-Errors: not_found
+Errors: not_found, rejected
 
 ```json params
 {
@@ -1691,8 +1699,30 @@ Errors: not_found
 
 ```json result
 {
+  "granted": [
+    "/home/b/photos"
+  ],
   "message": "msg_01M74XBRM00000000000000006"
 }
+```
+
+### `projects.revoke_access`
+
+The builder takes back a path given to the project's agents, named as the grant names it. Answered once every driver of the project that might see it has ended, a turn under way too, and every sandbox that showed it is gone; each agent goes on in a new one. A path not granted is `not_found`.
+
+Params type `RevokeAccess`, result type `Done`.
+
+Errors: not_found
+
+```json params
+{
+  "path": "/home/b/photos",
+  "project": "prj_01M74XBRM00000000000000001"
+}
+```
+
+```json result
+{}
 ```
 
 ### `tasks.raise`

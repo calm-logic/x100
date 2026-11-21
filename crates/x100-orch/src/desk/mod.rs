@@ -158,6 +158,11 @@ impl Desk {
             homebox,
             shared: self.shared.get().and_then(Weak::upgrade),
             recorder: self.recorder.get().cloned(),
+            private: self
+                .sandboxes
+                .get()
+                .map(|s| s.private().clone())
+                .unwrap_or_default(),
         }
     }
 
@@ -281,6 +286,7 @@ impl Desk {
             return blocking(move || lab.answer(&call)).await;
         }
         let using = self.using(&call).await;
+        let call = filled(&ticket.ctx, &using, call).await;
         let recorder = using.recorder.clone();
         let ctx = Arc::clone(&ticket.ctx);
         let (action, done) = blocking(move || carry_out(&ctx, &using, driver, call)).await;
@@ -422,6 +428,34 @@ impl DaemonTools for Desk {
     ) -> Pending {
         let token = endpoint.map(|e| e.token).unwrap_or_default();
         Desk::call(&self, driver, &token, call)
+    }
+}
+
+/// The call with what the daemon finds at a requested path, over anything the agent sent, so the
+/// builder decides on what is there and not on what the agent said.
+async fn filled(ctx: &Arc<ProjectCtx>, using: &Using, call: ToolCall) -> ToolCall {
+    let ToolCall::RequestAccess {
+        path,
+        access,
+        reason,
+        ..
+    } = call
+    else {
+        return call;
+    };
+    let private = using.private.clone();
+    let ctx = Arc::clone(ctx);
+    let written = path.clone();
+    let found = blocking(move || {
+        let private = ctx.store.log.with_state(|s| private.with_project(s));
+        crate::access::look(&written, &private).ok()
+    })
+    .await;
+    ToolCall::RequestAccess {
+        path,
+        access,
+        reason,
+        found,
     }
 }
 

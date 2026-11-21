@@ -6,6 +6,7 @@
 //! [`agent::next`], [`driver::next`], [`job::next`], [`action::next`], [`task::next`],
 //! [`trial::next`] and [`objective::next`] for a round.
 
+pub mod access;
 pub mod action;
 pub mod agent;
 pub mod appearance;

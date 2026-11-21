@@ -297,6 +297,15 @@ fn every_tool(f: &x100_core::testing::Fernleaf) -> Vec<(ToolCall, &'static str)>
             ToolCall::Deploy { environment: None },
             "tool.deploy.publish_first",
         ),
+        (
+            ToolCall::RequestAccess {
+                path: "~/photos".into(),
+                access: x100_core::access::Access::ReadWrite,
+                reason: "r".into(),
+                found: None,
+            },
+            "tool.request_access",
+        ),
     ]
 }
 
@@ -340,6 +349,7 @@ fn variant_index(call: &ToolCall) -> usize {
         ToolCall::RecordEvidence { .. } => 32,
         ToolCall::StartTask { .. } => 33,
         ToolCall::Comment { .. } => 34,
+        ToolCall::RequestAccess { .. } => 35,
     }
 }
 
@@ -351,7 +361,7 @@ fn every_tool_variant_has_a_rule() {
     seen.sort_unstable();
     assert_eq!(
         seen,
-        (0..35).collect::<Vec<_>>(),
+        (0..36).collect::<Vec<_>>(),
         "a case per variant and kind of proposal"
     );
     for (call, expected) in calls {
@@ -367,7 +377,8 @@ fn a_ruling_is_held_exactly_when_the_level_holds_its_risk() {
         for (call, _) in every_tool(&f) {
             let r = ruling(&state, &tool(f.backend, call.clone()));
             let c = r.classification();
-            let expected = level.holds(c.risk) || c.kind == ActionKind::TeamChange;
+            let expected = level.holds(c.risk)
+                || matches!(c.kind, ActionKind::TeamChange | ActionKind::PathAccess);
             assert_eq!(r.is_held(), expected, "{level:?} {call:?} {c:?}");
             assert_eq!(r.is_held(), holds(level, c));
         }
@@ -389,6 +400,22 @@ fn the_team_after_the_first_is_held_at_every_level() {
             signals: Vec::new(),
         });
         assert!(ruling(&state, &tool(f.ceo, propose)).is_held(), "{level:?}");
+    }
+}
+
+#[test]
+fn a_request_for_a_path_is_held_at_every_level() {
+    for level in LEVELS {
+        let (state, f) = fern(level);
+        let ask = ToolCall::RequestAccess {
+            path: "/srv/photos".into(),
+            access: x100_core::access::Access::Read,
+            reason: "r".into(),
+            found: None,
+        };
+        let r = ruling(&state, &tool(f.backend, ask));
+        assert!(r.is_held(), "{level:?}");
+        assert_eq!(r.classification().kind, ActionKind::PathAccess);
     }
 }
 

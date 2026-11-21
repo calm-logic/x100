@@ -10,21 +10,19 @@ for the session that orchestrates it. The full running log, run by run, is in `g
 - **Proven on real models:** the end-to-end run passed on 2026-11-13, on Codex. A builder's brief became a todo
   app on the project's main branch, and a follow-up edit was deployed through Homebox. The chief worked alone, so no
   team has run on a real model. See [The owner's goal](#the-owners-goal-of-2026-11-12-met).
-- **Latest whole-workspace runs recorded:** after the daemon's settings page, the orchestrator's run on 2026-11-20
-  with browser, sandbox and session-bus tests forced on and another project building: 1,169 passed, 1 failed (a
-  timeout under load, passing 3 of 3 alone) and 16 ignored, clippy and fmt clean. R12's first part before it: 1,162
-  passed, 0 failed. Earlier runs are in each milestone's entry below.
+- **Latest whole-workspace runs recorded:** after R16, the orchestrator's run on 2026-11-20 with browser, sandbox and
+  session-bus tests forced on: 1,200 passed, 1 failed (a merge-order test, passing 20 of 20 alone, being traced) and
+  16 ignored, clippy and fmt clean. Earlier runs are in each milestone's entry below.
 - **In progress:** the roadmap to the mission in `docs/V1_PLAN.md`, by the owner's decision of 2026-11-17, run as a
   loop of Opus builders and Sonnet verifiers. R0, R9, R1, R6a, R2, R5, R8, R6b, R3, R7, R4 and R12's first part are
   landed. R12's second part (one milestone built in x100 on a real provider, `docs/DOGFOOD.md`) is next, approved by
   the owner. R10, R11, R13 and R14 are not started.
-- **Next:** R16, access to the builder's files (`@` in a message grants a file or folder, a plain path or an agent's
-  need becomes a request the builder approves), then R15, importing an existing repository with no questions put to
-  the builder, then R12's second part through that import: each the owner's request or choice of 2026-11-20. Then R10
-  and R11 as a pair, and R13. The benchmark's pilot (R4, about $150 at list price) waits until R12's second part is
-  done. Six tests that failed without cause were traced on 2026-11-18, two of them to real faults, now fixed (see
-  [Resolved incidents](#resolved-incidents)); one is traced and not fixed, and about a dozen more read the client's
-  copy too early (see [Known flaky tests](#known-flaky-tests-not-traced)).
+- **Next:** R15, importing an existing repository with no questions put to the builder but requests for paths, then
+  R12's second part through that import: each the owner's request or choice of 2026-11-20. A merge-order test that
+  failed once with R16 staged is being traced beside R15. Then R10 and R11 as a pair, and R13. The benchmark's pilot
+  (R4, about $150 at list price) waits until R12's second part is done. Six tests that failed without cause were
+  traced on 2026-11-18, two of them to real faults, now fixed (see [Resolved incidents](#resolved-incidents)); one is
+  traced and not fixed, and the rest are in [Known flaky tests](#known-flaky-tests-not-traced).
 - **Waiting on the owner:** two decisions on the Preview tab's page inside the panel, whether to keep the rule for a
   builder's message the chief leaves unanswered, six defaults of how reflection starts and what it may spend, which
   models a new project allows its chief, since by default the rating can only choose among the cheapest, R8's choices
@@ -2284,7 +2282,120 @@ In the order they were accepted.
     3 in about 12 s each, and the change touches nothing it uses. With `main`'s short path, `x100-bench`'s socket
     tests passed.
 
+- **R16, access to the builder's files, on the fake harness, 2026-11-20.** The owner's request of 2026-11-20. Built
+  by a subagent on branch `r16-file-access` on `main` at `a3552d7`, not yet verified. The design is in ARCHITECTURE,
+  "The builder's paths outside the project". The builder's run, on this machine, with real bubblewrap:
+  - `x100d/tests/access.rs`, three tests through the daemon as a child process. A file and a folder named with `@`
+    are read and written by the chief in its turn on the message and by a lead in its own sandbox, and an agent of
+    another project sees neither. A path written plainly is unseen until the builder approves the chief's request,
+    then read and written; the builder sees the path, what is there and why; a request the chief makes of its own
+    accord for read only is read-only once approved; a denied one stays unseen and asking again is refused at once.
+    A revoke ends a process of the chief's still running in a sandbox that showed the folder before it is answered,
+    the folder is gone from the chief's next sandbox and from the lead's, and a restart keeps the grant left.
+    `@~/.ssh`, `@~`, a link to `~/.aws` and a request for `~/.cargo` are refused naming the credential, and
+    `~/.cargo/bin` is granted.
+  - `x100-app/tests/access.rs` and `x100-tui/tests/access.rs`, on a real daemon: the picker, opened by `@` beside
+    `+` and by typing `@`, opens a folder and names it; Tab completes a path after `@`, listing the candidates when
+    there are several; the chief reads and writes what was named in its turn on the message; a message naming
+    `~/.ssh` stays in the terminal interface's box with why; Settings lists each grant with how and when it was
+    given, and Take back (`x` in the terminal interface) removes it.
+  - `x100-core`: the fold refuses a grant from anyone but the builder, by a message that is not the builder's, by
+    a request not yet approved, or for another path than the one approved, and a revoke from anyone but the
+    builder; a denial stands until the builder names the path again; `@` and plain paths are read as stated; every
+    entry of `CREDENTIAL_PATHS` is refused itself, inside it and from the folder that holds it.
+    `x100-gate/tests/table.rs`: a request is held at every level.
+  - Nine mutations, each run and restored, each failing a test: no grant from `@` (the chief could not read the
+    file); no new sandbox after a grant (the approved folder was not seen); a revoke that ends nothing (the
+    process kept running; before that test was added this mutation passed, since the next turn's new sandbox hid
+    it); credentials not refused (the daemon granted `~/.ssh`; two core tests); links not resolved (the link to
+    `~/.aws` was granted); the fold's builder rule dropped (two core tests); a request held only where the level
+    holds it (two gate tests); completion that does not complete (terminal interface); a picked path not put into
+    the box (app).
+  - Saved logs from `9d97bcd`, with the two access tests among their scenarios and the project's grants among
+    their facts.
+  - Screenshots from a private Xvfb, `capture-access.sh`, with a stand-in home: the picker on the home and in
+    `photos/`, the chief's request in the chat and in Needs you, and both grants in Settings, looked at. A held
+    action's title did not wrap in its card and lost the path's end; it wraps now.
+  - The builder's whole-workspace run on `852d868`, with browser and sandbox tests forced on: 1,189 passed, 0
+    failed, 16 ignored; build, clippy and fmt clean. An earlier run on `d8ad446` failed one test,
+    `x100d/tests/protocol.rs`'s list of every method, which did not name `projects.revoke_access`; it does now. In a
+    run of five crates during the build, `x100-orch/tests/reflection.rs`
+    `the_builders_task_accepted_starts_a_reflection_that_never_holds_up_the_builder` failed once (the stored log one
+    event behind the live state) and passed alone; it passed in both whole-workspace runs.
+  Not tested: a revoke while a turn is running, which ends the turn (`StopReason::AccessTakenBack`); the desktop's
+  own file and folder dialogs in the picker, hidden under WSL, where no portal answers. Not verified on macOS.
+  For the owner: the line no grant crosses (credential locations, x100's data, the project's own folder) is the
+  orchestrator's; a grant ends the background processes of each agent's sandbox at its next turn, and a revoke at
+  once, since neither backend can change a running sandbox's mounts.
+  - **Round 2, the builder's run (a subagent), on this machine with real bubblewrap**, after the verifier found one
+    fault and four guards no test held. The fault: `@/out/my dir/x.txt` without quotes granted `/out/my`, a folder
+    that exists, and the terminal interface's Tab wrote a folder with a space unquoted. Now `access::mention` writes
+    a path so that it reads back as itself (quoted where a word cannot hold it), the app's picker and Tab use it
+    (Tab keeps an `@"` open after the cursor while it is a folder), an unquoted mention that could be a longer path
+    that exists is refused naming that path and its quoted form, and `chat.send`'s answer (`granted`) and a notice
+    in the chat say where each mention leads. The rule is in PRODUCT. A grant by `@` now records the mention as
+    written (`Given::Mention.written`, a stored field with `#[serde(default)]`, `None` folded as before), and the
+    fold refuses one its message does not make. New tests: in `x100d/tests/access.rs`, the mention with a space
+    (refused unquoted, granted exactly quoted, answer and chat), x100's data, `data/projects`, a link to the data,
+    the project's folder, a folder in it and a link to it each refused by `@` and by request, the check command and
+    the objective's eval reading a granted folder and a shown one and the granted one gone after a revoke (the
+    eval's revoke lands while the chief's turn is running, which ends it and starts it again), and a link changed
+    between a request and Approve, to another folder and to `~/.aws`, ending the action Failed naming the change
+    with no grant; `x100-app/tests/access.rs` and `x100-tui/tests/access.rs`, a folder with a space chosen with the
+    picker and with Tab, sent and granted as chosen; `x100-core`, the longer readings, the round trip of
+    `access::mention`, and the fold's mention rule. Mutations, each run, restored byte for byte and touched, each
+    failing its test: no ambiguity check (`/out/my` granted again), `granted` answered empty, no `longer`, Tab and
+    the picker writing unquoted, an empty `Private` and no `with_project` (the verifier's: x100's data and the
+    project's folder granted by `@`, and the requests then not refused), links not resolved, the check's and the
+    eval's sandboxes showing nothing (the verifier's), the setup not shown, a revoke that keeps the grant, the
+    tool's path comparison dropped (the verifier's: Approve is refused, "the decision could not be recorded"), no
+    look again on Approve (the first folder granted), the fold ignoring `written` (the verifier's point 5) and the
+    daemon writing none. Saved logs from `9ef3fec`. Build, clippy and fmt clean; the test files touched and every
+    test of `x100-core` and `x100-orch` pass; the whole workspace was not run (the orchestrator runs it on `main`).
+    `x100d/tests/control.rs` `a_paused_project_starts_no_turn_holds_its_timers_and_resumes_where_it_was` failed
+    once while the fixtures were saved, under another agent's load, and passed alone.
+  - **Round 3, the builder's run (a subagent), on this machine with real bubblewrap**, after the orchestrator saw
+    `the_objectives_eval_reads_what_is_granted_and_shown_until_a_grant_is_taken_back` fail one run in five alone
+    ("round 2 is scored", after 61 s). Run alone 15 times on `794b09e`, it failed 8, and in all 8 the round's
+    turn reported the reflection on round 1 instead of the round's task, and never in a pass. The round's task
+    then failed for no progress and stayed in review, so the round never ended. The cause was in the product,
+    not the revoke: the scoring append delivers the round's task, the score and the reflection together, and the
+    project loop ordered a turn's items by a map it filled as it read the log, behind the state it decided on. An
+    item it had not read yet sorted first, and with none read the order was that of the ids, which are random
+    within a millisecond. Printed while it ran, the failing takeover was given the reflection, still unread, ahead
+    of two items it had read at seq 76 and 77. Ruled out by the same logs: the takeover's turn started and
+    reported every time; the round's end waited on no driver (it was never reached); the eval was not run for
+    round 2 at all; the script's turns matched in the same order in passes and failures, only the input's order
+    differed. Now the fold records each item's place in the log (`Inbox` keeps it beside the driver holding the
+    item; folded state only, nothing stored changes) and the loop reads the order from the state; the map is
+    gone. New tests: `x100-orch/tests/waits.rs`
+    `items_delivered_together_reach_the_turn_in_the_order_they_arrived` delivers two tasks in one append whose
+    ids sort against their arrival, and failed 20 runs of 20 on the old code; `x100-core` `inbox` keeps arrival
+    order across a lost turn. Mutation, run and restored: no sort in `Inbox::waiting` fails both. With the fix the
+    eval test passed 30 runs of 30 alone (in 23 of them the ids sorted against arrival, and every turn was given
+    its items in arrival order), and the whole of `x100d/tests/access.rs` five of five; every test of `x100-core`
+    and `x100-orch` passes, and the saved logs replay. In a run of every `x100-tui` test, `daemon_settings.rs`
+    `running_without_a_sandbox_asks_before_it_turns_on_from_the_page` failed once at its last line (the setting
+    read back still on after the row showed Off), then passed three times alone; not traced, and it reads no
+    inbox. The whole workspace was not run.
 The marketing site at `https://x100.dev` is deployed by hand through Homebox, not through x100.
+  **Verified and landed, 2026-11-20.** A Sonnet verifier failed the first round on test gaps and one fault, with no
+  breach found (nothing but the builder made a path visible; 60 and more paths that must never be granted were
+  refused): an unquoted `@` with a space granted a shorter sibling path read-write, and the daemon's refusal of the
+  data directory and the project's folder, grants in the check's and the objective's sandboxes, and the look again on
+  Approve each broke no test. Round 2 answered all of them; a narrow Sonnet verifier passed it, with its own mutation
+  of each point failing a test and the first verifier's throwaway cases still holding. On `main` the orchestrator's
+  whole-workspace run with round 2 staged had one failure, round 2's own objective test, which then failed 1 run in 5
+  alone: round 3 traced it to the order a turn's items were given (an `arrived` map in the project loop could lag the
+  state, and ids made in one millisecond sort at random), so the chief took up a reflection in place of round 2's task
+  and the round never ended. Items now reach a turn in the order they arrived in the log. The orchestrator read round
+  3's change (the inbox is folded state only, never stored), removed its sort and saw
+  `items_delivered_together_reach_the_turn_in_the_order_they_arrived` fail, and restored it. With all three rounds
+  staged on `main` at `a3552d7`, the orchestrator's run with browser, sandbox and session-bus tests forced on: 1,200
+  passed, 1 failed, 16 ignored; build, clippy and fmt clean. The failure, `x100-orch/tests/merge_review.rs`
+  `checks_of_merges_into_the_same_branch_run_one_after_another_on_what_landed`, passed 20 of 20 alone; R16 changes
+  only what a check's sandbox is shown, not how checks into one branch queue, so it is listed under [Known flaky
+  tests](#known-flaky-tests-not-traced) and is being traced. Not verified on macOS.
 
 ## The owner's goal of 2026-11-12: met
 
@@ -2737,6 +2848,10 @@ The marketing site at `https://x100.dev` is deployed by hand through Homebox, no
 
 Each failed under heavy load and passed alone.
 
+- `x100-orch/tests/merge_review.rs`, `checks_of_merges_into_the_same_branch_run_one_after_another_on_what_landed`: at
+  line 1904, "one after another", the two checks' times overlapping, the one holding both files having started first.
+  Once in the orchestrator's whole-workspace run on 2026-11-20 with R16 staged, at a load of 3 to 6; 20 passes alone
+  after. If real, two checks into one branch ran at once, which R7 forbids: being traced.
 - `x100-app/tests/looks.rs`, `the_ceo_is_drawn_like_its_leads_and_its_look_changes_from_its_page` and
   `the_primary_actions_are_glass_buttons`: timed out at `common/mod.rs:285`, the scripted Fernleaf run settling
   before any window opens, in R1's verifier's whole-workspace run. R1's UI subagent reproduced the timeout on

@@ -208,6 +208,14 @@ pub async fn rename(hub: &Hub, p: RenameProject) -> Result<Done, RpcError> {
     Ok(Done {})
 }
 
+pub async fn revoke_access(hub: &Hub, p: x100_proto::RevokeAccess) -> Result<Done, RpcError> {
+    hub.orch
+        .revoke_access(p.project, p.path)
+        .await
+        .map_err(refused)?;
+    Ok(Done {})
+}
+
 pub async fn set_objective(hub: &Hub, p: x100_proto::SetObjective) -> Result<Done, RpcError> {
     hub.orch
         .set_objective(p.project, p.objective)

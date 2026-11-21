@@ -55,10 +55,16 @@ pub enum Verdict {
 }
 
 /// Whether an action with this classification waits for the builder at `level`. A change to the
-/// team after the first waits at every level. The chief's own under the project's setting is of
-/// another kind, and waits only where the level holds its risk.
+/// team after the first, and a request for a path of the builder's, wait at every level. The
+/// chief's own team change under the project's setting is of another kind, and waits only where
+/// the level holds its risk.
 pub fn holds(level: AskMeAbout, classification: &Classification) -> bool {
-    classification.kind == ActionKind::TeamChange || level.holds(classification.risk)
+    always_held(classification.kind) || level.holds(classification.risk)
+}
+
+/// The kinds of action only the builder can let through.
+pub fn always_held(kind: ActionKind) -> bool {
+    matches!(kind, ActionKind::TeamChange | ActionKind::PathAccess)
 }
 
 /// The level in force. A project that cannot be read is asked about everything.

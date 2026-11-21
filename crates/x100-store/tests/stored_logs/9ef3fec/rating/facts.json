@@ -1,0 +1,555 @@
+{
+  "daemon": {
+    "cool_offs": 0,
+    "credentials": {
+      "ref_01M6SBQ500BX0APHGG0B900480": {
+        "hosts": [
+          "api.typesafe.ai"
+        ],
+        "name": "Jev key",
+        "replaced": false
+      }
+    },
+    "events": 17,
+    "harnesses": {
+      "hns_01M6SBQ500DHMNR7CAQME3AZ84": {
+        "kind": {
+          "custom": {
+            "name": "fake-openai"
+          }
+        },
+        "models": [
+          "fake-luna",
+          "fake-sol",
+          "fake-astra"
+        ],
+        "tiers": [
+          "small",
+          "mid",
+          "top"
+        ]
+      },
+      "hns_01M6SBQ500P6M924JQ1CJ7AMKC": {
+        "kind": {
+          "custom": {
+            "name": "fake-anthropic"
+          }
+        },
+        "models": [
+          "fake-haiku",
+          "fake-sonnet",
+          "fake-opus"
+        ],
+        "tiers": [
+          "small",
+          "mid",
+          "top"
+        ]
+      }
+    },
+    "jobs": {},
+    "machines": {
+      "mch_01M6SBQ500JRQZQVDEHF0XDVFP": {
+        "cap": 16,
+        "harnesses": 2,
+        "name": "local"
+      }
+    },
+    "projects": [
+      "prj_01M6SBQ5006TK6Z3KVT7EK7JMV",
+      "prj_01M6SBQ500K1YY29J9EECDS1YQ",
+      "prj_01M6SBQ500VJQQPZSKHR2238FZ"
+    ],
+    "settings": {
+      "chief_and_leads_below": 97,
+      "cool_off": {
+        "nanos": 0,
+        "secs": 600
+      },
+      "decision_model": {
+        "credential": "ref_01M6SBQ500BX0APHGG0B900480",
+        "provider": "jev"
+      },
+      "decision_threshold": 70,
+      "default_wait_deadline": {
+        "nanos": 0,
+        "secs": 86400
+      },
+      "desktop_notifications": true,
+      "disk_floor": 53687091200,
+      "github": null,
+      "homebox": null,
+      "last_turn_limit": {
+        "nanos": 0,
+        "secs": 180
+      },
+      "limit_fallback": {
+        "nanos": 0,
+        "secs": 3600
+      },
+      "memory_floor": 2147483648,
+      "minimum_repeat": {
+        "nanos": 0,
+        "secs": 300
+      },
+      "new_work_below": 90,
+      "projects_root": null,
+      "retire_after_age": {
+        "nanos": 0,
+        "secs": 14400
+      },
+      "retire_after_tasks": 10,
+      "retire_at_context": 70,
+      "run_without_sandbox": false,
+      "sandbox_programs": [],
+      "stall_timeout": {
+        "nanos": 0,
+        "secs": 300
+      },
+      "start_pack_share": 50,
+      "terminal_drivers_per_login": 4,
+      "turns_without_progress": 1
+    }
+  },
+  "projects": {
+    "prj_01M6SBQ5006TK6Z3KVT7EK7JMV": {
+      "actions": {
+        "act_01M6SBQ5007YCKX2HBJYHKP6M2": {
+          "agent": "agt_01M6SBQ500BH6GEBZ9530NP6F8",
+          "error": null,
+          "request": "tool",
+          "state": "CarriedOut"
+        }
+      },
+      "agents": {
+        "agt_01M6SBQ500BH6GEBZ9530NP6F8": {
+          "cost": 0,
+          "drivers": 1,
+          "memories": [],
+          "open_tasks": 0,
+          "parent": null,
+          "position": "ceo",
+          "processes": [],
+          "retired": false,
+          "role": null,
+          "skills": 0,
+          "state": "Working",
+          "waits": 0
+        }
+      },
+      "chat": [
+        "message",
+        "message"
+      ],
+      "chief": "agt_01M6SBQ500BH6GEBZ9530NP6F8",
+      "chief_rating": {
+        "effort": "high",
+        "message": "msg_01M6SBQ500JYXAYKT2VQS62P77",
+        "rated": {
+          "answered": {
+            "call": "one_01M6SBQ500H320JND7KG0MG8Y5",
+            "confidence": 70,
+            "difficulty": "hard"
+          }
+        },
+        "tier": "top"
+      },
+      "code_dir": "/work/test/jev",
+      "drivers": {
+        "drv_01M6SBQ5004JRC610RTPFEFBVX": {
+          "agent": "agt_01M6SBQ500BH6GEBZ9530NP6F8",
+          "cost": 0,
+          "ended": true,
+          "harness": "hns_01M6SBQ500DHMNR7CAQME3AZ84",
+          "model": "fake-astra",
+          "purpose": "work",
+          "state": "Failed",
+          "turns": 1,
+          "why": "wake"
+        }
+      },
+      "events": 23,
+      "files": {},
+      "grants": [],
+      "homebox": false,
+      "intent": null,
+      "jobs": {},
+      "messages": {
+        "msg_01M6SBQ500JB1DW9HHP35RSHKG": {
+          "attachments": 0,
+          "awaited": false,
+          "body": "heard",
+          "in_reply_to": "msg_01M6SBQ500JYXAYKT2VQS62P77",
+          "reply": null,
+          "route": "ceo_to_builder"
+        },
+        "msg_01M6SBQ500JYXAYKT2VQS62P77": {
+          "attachments": 0,
+          "awaited": false,
+          "body": "Build a search engine",
+          "in_reply_to": null,
+          "reply": "msg_01M6SBQ500JB1DW9HHP35RSHKG",
+          "route": "builder_to_ceo"
+        }
+      },
+      "name": null,
+      "preview": null,
+      "rating_due": false,
+      "reflections": [],
+      "repository": null,
+      "settings": {
+        "allowed": [
+          {
+            "harness": "hns_01M6SBQ500DHMNR7CAQME3AZ84",
+            "model": "fake-astra"
+          },
+          {
+            "harness": "hns_01M6SBQ500DHMNR7CAQME3AZ84",
+            "model": "fake-luna"
+          },
+          {
+            "harness": "hns_01M6SBQ500DHMNR7CAQME3AZ84",
+            "model": "fake-sol"
+          }
+        ],
+        "ask_me_about": "high_risk_only",
+        "budget": 50000000,
+        "lab_share": 10,
+        "reflection": {
+          "after_accepted": true,
+          "at_round_end": true,
+          "every": "off",
+          "reshape_team": false,
+          "when_stalled": true
+        },
+        "review": {
+          "check": null,
+          "merges": null
+        },
+        "sandbox": {
+          "build_room": null,
+          "env": {},
+          "show": []
+        },
+        "trial_before_commit": false
+      },
+      "signals": {},
+      "skills": [
+        {
+          "name": "executive-summary",
+          "scope": "shared"
+        }
+      ],
+      "specs": {},
+      "tasks": {},
+      "terminals": {},
+      "transcripts": {
+        "agt_01M6SBQ500BH6GEBZ9530NP6F8": {
+          "driver_changed": 1,
+          "start_pack": 1,
+          "turn_ended": 1,
+          "turn_started": 1
+        }
+      },
+      "trials": {}
+    },
+    "prj_01M6SBQ500K1YY29J9EECDS1YQ": {
+      "actions": {
+        "act_01M6SBQ50033H0TVHREBS4A9FX": {
+          "agent": "agt_01M6SBQ500HT1TN7QFQRTT28DJ",
+          "error": null,
+          "request": "tool",
+          "state": "CarriedOut"
+        }
+      },
+      "agents": {
+        "agt_01M6SBQ500HT1TN7QFQRTT28DJ": {
+          "cost": 0,
+          "drivers": 1,
+          "memories": [],
+          "open_tasks": 0,
+          "parent": null,
+          "position": "ceo",
+          "processes": [],
+          "retired": false,
+          "role": null,
+          "skills": 0,
+          "state": "Idle",
+          "waits": 0
+        }
+      },
+      "chat": [
+        "message",
+        "message"
+      ],
+      "chief": "agt_01M6SBQ500HT1TN7QFQRTT28DJ",
+      "chief_rating": {
+        "effort": "high",
+        "message": "msg_01M6SBQ500XSHDY3NJ5D7MH9DT",
+        "rated": {
+          "answered": {
+            "call": "one_01M6SBQ500YFJKAZCT9NNZ5YXG",
+            "confidence": 70,
+            "difficulty": "hard"
+          }
+        },
+        "tier": "top"
+      },
+      "code_dir": "/work/test/openai",
+      "drivers": {
+        "drv_01M6SBQ500BWSNYVP9BJ5Z5SRJ": {
+          "agent": "agt_01M6SBQ500HT1TN7QFQRTT28DJ",
+          "cost": 0,
+          "ended": true,
+          "harness": "hns_01M6SBQ500DHMNR7CAQME3AZ84",
+          "model": "fake-astra",
+          "purpose": "work",
+          "state": "Ended",
+          "turns": 1,
+          "why": "wake"
+        }
+      },
+      "events": 28,
+      "files": {},
+      "grants": [],
+      "homebox": false,
+      "intent": null,
+      "jobs": {
+        "job_01M6SBQ50004KJZNAC97RZBSR4": {
+          "does": "routine",
+          "fired": 0,
+          "state": "Cancelled"
+        }
+      },
+      "messages": {
+        "msg_01M6SBQ50004SMR8N1DWF86MK3": {
+          "attachments": 0,
+          "awaited": false,
+          "body": "heard",
+          "in_reply_to": "msg_01M6SBQ500XSHDY3NJ5D7MH9DT",
+          "reply": null,
+          "route": "ceo_to_builder"
+        },
+        "msg_01M6SBQ500XSHDY3NJ5D7MH9DT": {
+          "attachments": 0,
+          "awaited": false,
+          "body": "Build a search engine",
+          "in_reply_to": null,
+          "reply": "msg_01M6SBQ50004SMR8N1DWF86MK3",
+          "route": "builder_to_ceo"
+        }
+      },
+      "name": null,
+      "preview": null,
+      "rating_due": false,
+      "reflections": [],
+      "repository": null,
+      "settings": {
+        "allowed": [
+          {
+            "harness": "hns_01M6SBQ500DHMNR7CAQME3AZ84",
+            "model": "fake-astra"
+          },
+          {
+            "harness": "hns_01M6SBQ500DHMNR7CAQME3AZ84",
+            "model": "fake-luna"
+          },
+          {
+            "harness": "hns_01M6SBQ500DHMNR7CAQME3AZ84",
+            "model": "fake-sol"
+          }
+        ],
+        "ask_me_about": "high_risk_only",
+        "budget": 50000000,
+        "lab_share": 10,
+        "reflection": {
+          "after_accepted": true,
+          "at_round_end": true,
+          "every": "off",
+          "reshape_team": false,
+          "when_stalled": true
+        },
+        "review": {
+          "check": null,
+          "merges": null
+        },
+        "sandbox": {
+          "build_room": null,
+          "env": {},
+          "show": []
+        },
+        "trial_before_commit": false
+      },
+      "signals": {},
+      "skills": [
+        {
+          "name": "executive-summary",
+          "scope": "shared"
+        }
+      ],
+      "specs": {},
+      "tasks": {},
+      "terminals": {},
+      "transcripts": {
+        "agt_01M6SBQ500HT1TN7QFQRTT28DJ": {
+          "driver_changed": 1,
+          "start_pack": 1,
+          "tool_call": 1,
+          "tool_result": 1,
+          "turn_ended": 1,
+          "turn_started": 1
+        }
+      },
+      "trials": {}
+    },
+    "prj_01M6SBQ500VJQQPZSKHR2238FZ": {
+      "actions": {
+        "act_01M6SBQ50009YV0814EVA5R396": {
+          "agent": "agt_01M6SBQ500GE973CAFW2Y3JSEK",
+          "error": null,
+          "request": "tool",
+          "state": "CarriedOut"
+        }
+      },
+      "agents": {
+        "agt_01M6SBQ500GE973CAFW2Y3JSEK": {
+          "cost": 0,
+          "drivers": 1,
+          "memories": [],
+          "open_tasks": 0,
+          "parent": null,
+          "position": "ceo",
+          "processes": [],
+          "retired": false,
+          "role": null,
+          "skills": 0,
+          "state": "Idle",
+          "waits": 0
+        }
+      },
+      "chat": [
+        "message",
+        "message"
+      ],
+      "chief": "agt_01M6SBQ500GE973CAFW2Y3JSEK",
+      "chief_rating": {
+        "effort": "high",
+        "message": "msg_01M6SBQ5005WWBK0S2SRPXRK8X",
+        "rated": {
+          "answered": {
+            "call": "one_01M6SBQ500X0MV5BAJ739M469F",
+            "confidence": 70,
+            "difficulty": "hard"
+          }
+        },
+        "tier": "top"
+      },
+      "code_dir": "/work/test/gemini",
+      "drivers": {
+        "drv_01M6SBQ500BKXKGAT0RDPKQMW3": {
+          "agent": "agt_01M6SBQ500GE973CAFW2Y3JSEK",
+          "cost": 0,
+          "ended": true,
+          "harness": "hns_01M6SBQ500DHMNR7CAQME3AZ84",
+          "model": "fake-astra",
+          "purpose": "work",
+          "state": "Ended",
+          "turns": 1,
+          "why": "wake"
+        }
+      },
+      "events": 28,
+      "files": {},
+      "grants": [],
+      "homebox": false,
+      "intent": null,
+      "jobs": {
+        "job_01M6SBQ500ACDK1H43W1GY3J1X": {
+          "does": "routine",
+          "fired": 0,
+          "state": "Cancelled"
+        }
+      },
+      "messages": {
+        "msg_01M6SBQ5005WWBK0S2SRPXRK8X": {
+          "attachments": 0,
+          "awaited": false,
+          "body": "Build a search engine",
+          "in_reply_to": null,
+          "reply": "msg_01M6SBQ500SK3PT5T5M8FRM71P",
+          "route": "builder_to_ceo"
+        },
+        "msg_01M6SBQ500SK3PT5T5M8FRM71P": {
+          "attachments": 0,
+          "awaited": false,
+          "body": "heard",
+          "in_reply_to": "msg_01M6SBQ5005WWBK0S2SRPXRK8X",
+          "reply": null,
+          "route": "ceo_to_builder"
+        }
+      },
+      "name": null,
+      "preview": null,
+      "rating_due": false,
+      "reflections": [],
+      "repository": null,
+      "settings": {
+        "allowed": [
+          {
+            "harness": "hns_01M6SBQ500DHMNR7CAQME3AZ84",
+            "model": "fake-astra"
+          },
+          {
+            "harness": "hns_01M6SBQ500DHMNR7CAQME3AZ84",
+            "model": "fake-luna"
+          },
+          {
+            "harness": "hns_01M6SBQ500DHMNR7CAQME3AZ84",
+            "model": "fake-sol"
+          }
+        ],
+        "ask_me_about": "high_risk_only",
+        "budget": 50000000,
+        "lab_share": 10,
+        "reflection": {
+          "after_accepted": true,
+          "at_round_end": true,
+          "every": "off",
+          "reshape_team": false,
+          "when_stalled": true
+        },
+        "review": {
+          "check": null,
+          "merges": null
+        },
+        "sandbox": {
+          "build_room": null,
+          "env": {},
+          "show": []
+        },
+        "trial_before_commit": false
+      },
+      "signals": {},
+      "skills": [
+        {
+          "name": "executive-summary",
+          "scope": "shared"
+        }
+      ],
+      "specs": {},
+      "tasks": {},
+      "terminals": {},
+      "transcripts": {
+        "agt_01M6SBQ500GE973CAFW2Y3JSEK": {
+          "driver_changed": 1,
+          "start_pack": 1,
+          "tool_call": 1,
+          "tool_result": 1,
+          "turn_ended": 1,
+          "turn_started": 1
+        }
+      },
+      "trials": {}
+    }
+  }
+}

@@ -7,6 +7,7 @@
 //! and appends the events. [`reply`] turns the events into what the driver reads, so the start
 //! pack can rebuild a call's result from the log.
 
+mod access;
 mod catalogue;
 mod evidence;
 mod integrate;
@@ -65,6 +66,8 @@ pub(crate) struct Ctx<'a> {
     pub own_changes: &'a [String],
     /// For `report`: the page files the caller's work changed against its delegator's branch.
     pub pages: &'a [String],
+    /// For `request_access`: what the daemon finds at the path now, or why it cannot be granted.
+    pub found: Option<&'a Result<x100_core::access::Found, String>>,
 }
 
 pub(crate) use x100_integrations::homebox::Project as HomeboxProject;
@@ -256,6 +259,9 @@ pub(crate) fn plan(state: &ProjectState, ctx: &Ctx, call: &ToolCall) -> Result<P
             environment,
         } => integrate::link(&at, homebox_project, environment.as_deref()),
         ToolCall::Deploy { environment } => integrate::deploy(&at, environment.clone()),
+        ToolCall::RequestAccess { access, found, .. } => {
+            access::request(&at, *access, found.as_ref())
+        }
         ToolCall::Remember {
             note,
             body,

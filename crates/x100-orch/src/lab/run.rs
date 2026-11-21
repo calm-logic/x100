@@ -220,6 +220,15 @@ impl Run {
             driver: id,
             purpose: setup.purpose,
         };
+        // The builder's setup only: a trial runs on a copy and needs none of the paths the
+        // builder granted the project's work.
+        let shown: Vec<x100_sandbox::Mount> = ctx
+            .sandbox_setup()
+            .show
+            .into_iter()
+            .filter(|p| p.exists())
+            .map(x100_sandbox::Mount::read_only)
+            .collect();
         let placed = shared
             .sandboxes
             .place_lab(
@@ -228,7 +237,7 @@ impl Run {
                 &setup.dir,
                 shared.desk.tools_addr(),
                 spec::logins(shared),
-                &ctx.sandbox_setup().show,
+                &shown,
                 &harness.login_hosts(),
                 &spec::provider_hosts(&*harness),
             )

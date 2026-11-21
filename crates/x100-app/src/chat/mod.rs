@@ -6,6 +6,7 @@
 mod attach;
 mod composer;
 pub mod opening;
+mod pick;
 mod start;
 
 use std::collections::HashMap;
@@ -25,6 +26,7 @@ use x100_core::message::Route;
 use x100_core::task::Outcome;
 
 pub use composer::{Composer, Target};
+pub use pick::{PickEvent, PickFrom, Picker};
 pub use start::{Opening, StartView};
 
 use crate::glass;

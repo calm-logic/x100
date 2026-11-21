@@ -232,6 +232,17 @@ impl Client {
         Ok(())
     }
 
+    /// Takes back a path given to the project's agents.
+    pub async fn revoke_access(
+        &self,
+        project: ProjectId,
+        path: std::path::PathBuf,
+    ) -> Result<(), ClientError> {
+        self.request(x100_proto::RevokeAccess { project, path })
+            .await?;
+        Ok(())
+    }
+
     pub async fn set_lead_budget(
         &self,
         project: ProjectId,

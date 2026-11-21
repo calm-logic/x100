@@ -203,6 +203,10 @@ pub enum RetireReason {
     /// It worked in a scratch directory because the project had no code yet. The project is set
     /// up now, and a driver cannot move into the code directory, so a new one starts there.
     ProjectSetUp,
+    /// What the project's sandboxes show changed since its sandbox was made: the builder granted
+    /// or took back a path, or changed the sandbox setup. A sandbox's mounts are fixed when it
+    /// is made, so the agent's next turn is on a new driver in a new sandbox.
+    SandboxChanged,
 }
 
 /// Why a warm driver no longer fits its agent's work.
@@ -233,6 +237,9 @@ pub enum StopReason {
     LabRunEnded,
     /// The builder stopped its work: a task above it, its agent, or everything.
     StoppedByBuilder,
+    /// The builder took back a path its sandbox showed while it was in a turn. Its agent goes on
+    /// in a new sandbox that does not show it.
+    AccessTakenBack,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]

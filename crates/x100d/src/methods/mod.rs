@@ -68,6 +68,7 @@ pub async fn call(hub: &Hub, call: Call) -> Result<Value, RpcError> {
         Call::CreateProject(p) => out(projects::create(hub, p).await),
         Call::ChangeProjectSetting(p) => out(projects::change_setting(hub, p).await),
         Call::RenameProject(p) => out(projects::rename(hub, p).await),
+        Call::RevokeAccess(p) => out(projects::revoke_access(hub, p).await),
         Call::SetObjective(p) => out(projects::set_objective(hub, p).await),
         Call::PauseProject(p) => out(control::pause(hub, p).await),
         Call::ResumeProject(p) => out(control::resume(hub, p).await),

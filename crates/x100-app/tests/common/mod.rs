@@ -84,7 +84,12 @@ impl Daemon {
     /// A daemon that runs `script`, a fake harness's script of the test's own, and otherwise as
     /// the Fernleaf one.
     pub fn scripted(script: &str) -> Daemon {
-        Daemon::start(Some(script), &[])
+        Daemon::scripted_with(script, &[])
+    }
+
+    /// The same, with `env` on top.
+    pub fn scripted_with(script: &str, env: &[(&str, String)]) -> Daemon {
+        Daemon::start(Some(script), env)
     }
 
     fn start(script: Option<&str>, env: &[(&str, String)]) -> Daemon {
@@ -197,6 +202,11 @@ impl Run {
     /// A run whose daemon runs the test's own `script`.
     pub fn scripted(script: &str) -> Run {
         Run::with_daemon(Daemon::scripted(script))
+    }
+
+    /// The same, with `env` on top for its daemon.
+    pub fn scripted_with(script: &str, env: &[(&str, String)]) -> Run {
+        Run::with_daemon(Daemon::scripted_with(script, env))
     }
 
     fn with_daemon(daemon: Daemon) -> Run {

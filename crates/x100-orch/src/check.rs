@@ -275,7 +275,7 @@ async fn contained(
             &dir,
             None,
             job.command.network,
-            &setup.show,
+            &ctx.sandbox_mounts(),
         )
         .await;
     let check_box = match made {

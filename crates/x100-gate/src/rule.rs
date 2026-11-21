@@ -226,6 +226,16 @@ table! {
         "Cannot raise what a lead spends.",
     );
 
+    REQUEST_ACCESS = row(
+        "tool.request_access",
+        "request_access, for a path of the builder's outside the project",
+        PathAccess,
+        High,
+        "Only the builder gives agents a path outside the project: every request is held, \
+         whatever the level, and approved it is shown read-write or read-only in every sandbox of \
+         the project.",
+    );
+
     // Integrations. Each call is the daemon's own, with a key no agent holds.
 
     LIST_INTEGRATIONS = row(

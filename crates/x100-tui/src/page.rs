@@ -25,6 +25,8 @@ pub enum Target {
     /// One of the daemon's own settings, on the page for every project.
     DaemonSetting(x100_client::daemon_settings::Field),
     Credential(CredentialRef),
+    /// A path given to the project's agents, by the path it shows.
+    Grant(std::path::PathBuf),
     Skill(x100_core::memory::SkillRef),
     /// A change in the history of the team, by the event that made it.
     TeamChange(x100_core::event::Seq),

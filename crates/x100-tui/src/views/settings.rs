@@ -115,6 +115,33 @@ fn sandboxes(page: &mut Page, s: &x100_core::project::Settings) {
     );
 }
 
+/// The paths of the builder's the project's agents were given (R16), each with how and when.
+fn grants(page: &mut Page, p: &x100_core::fold::ProjectState) {
+    page.blank().heading("Paths given to the agents");
+    let mut any = false;
+    for g in p.grants() {
+        any = true;
+        page.row(
+            spans(vec![
+                span(format!("  {}", g.grant.path.display()), BOLD),
+                span(
+                    format!("  {}", x100_client::wording::grant_detail(p, g)),
+                    DIM,
+                ),
+            ]),
+            Target::Grant(g.grant.path.clone()),
+        );
+    }
+    if !any {
+        page.styled("  None.", DIM);
+    }
+    page.styled(
+        "  Name a file or folder with @ in a message to give it; Tab completes a path after @. x \
+         takes the selected one back.",
+        DIM,
+    );
+}
+
 fn on(flag: bool) -> &'static str {
     if flag { "[x]" } else { "[ ]" }
 }
@@ -164,6 +191,7 @@ pub fn page(c: &Ctx, ig: &crate::integrations::Integrations) -> Page {
     );
     review(&mut page, s);
     sandboxes(&mut page, s);
+    grants(&mut page, c.p);
     objective(&mut page, c);
     page.blank().heading("Harnesses and models x100 may use");
     for h in c.d.harnesses() {

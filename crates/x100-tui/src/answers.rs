@@ -24,6 +24,13 @@ impl App {
             (KeyCode::Char('x'), Some(Target::Credential(c))) => {
                 self.ask("Remove this credential? (y/n)", Then::RemoveCredential(c))
             }
+            (KeyCode::Char('x'), Some(Target::Grant(path))) => self.ask(
+                &format!(
+                    "Take back {}? No sandbox of the project shows it after (y/n)",
+                    path.display()
+                ),
+                Then::TakeBack(path),
+            ),
             (KeyCode::Char('r'), Some(Target::Lead(l))) => self.ask(
                 "Effort range, as `low high` (low, medium, high, max)",
                 Then::LeadRange(l),
@@ -263,6 +270,15 @@ impl App {
                 client.replace_credential(c, text).await?;
                 Ok("Replaced the value".into())
             }),
+            Then::TakeBack(path) => {
+                if yes && let Some(project) = self.project_ui().map(|u| u.id) {
+                    self.spawn(async move {
+                        let said = format!("Took back {}", path.display());
+                        client.revoke_access(project, path).await?;
+                        Ok(said)
+                    });
+                }
+            }
             Then::RemoveCredential(c) => {
                 if yes {
                     self.spawn(async move {

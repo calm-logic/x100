@@ -129,6 +129,7 @@ fn stop_reason(s: StopReason) -> &'static str {
         StopReason::DaemonRestarted => "the daemon restarted",
         StopReason::LabRunEnded => "the lab run ended",
         StopReason::StoppedByBuilder => "the builder stopped its work",
+        StopReason::AccessTakenBack => "the builder took back a path its sandbox showed",
     }
 }
 
@@ -158,6 +159,9 @@ pub(super) fn driver_event(n: &Names, driver: DriverId, event: &DriverEvent) -> 
                 RetireReason::Unfit(why) => unfit(*why),
                 RetireReason::ProjectSetUp => {
                     "the project was set up, and work goes on in its code directory"
+                }
+                RetireReason::SandboxChanged => {
+                    "what the project's sandboxes show changed, and a new sandbox shows it"
                 }
             }
         ),

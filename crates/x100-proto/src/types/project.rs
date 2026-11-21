@@ -130,9 +130,18 @@ pub struct SendChat {
     pub in_reply_to: Option<MessageId>,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RevokeAccess {
+    pub project: ProjectId,
+    pub path: std::path::PathBuf,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ChatSent {
     pub message: MessageId,
+    /// Where each path the message named with `@` leads, links resolved, in the order named: what
+    /// every agent of the project can read and write from now.
+    pub granted: Vec<std::path::PathBuf>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

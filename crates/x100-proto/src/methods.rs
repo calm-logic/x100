@@ -299,8 +299,20 @@ methods! {
 
     /// Sends a message to the chief, with files already uploaded attached. The builder talks to no
     /// one else. A message opens no task: the chief answers it in the chat, adds it to work under
-    /// way, or opens new work in the task tree.
-    SendChat, "chat.send", SendChat => ChatSent, [NotFound];
+    /// way, or opens new work in the task tree. Each path the body names with `@` (`@/a/path`,
+    /// `@~/a/path`, or quoted, `@"/a path"`) is granted read-write to every sandbox of the project
+    /// as the message arrives, before the chief's turn on it, and the answer and a notice in the
+    /// chat say where each leads. One that does not exist, that is, holds or leads to a
+    /// credential location, x100's own data or the project's own folder, or that is written
+    /// without quotes and could be read as a longer path that exists too, is `rejected` naming
+    /// why, and the message is not sent.
+    SendChat, "chat.send", SendChat => ChatSent, [NotFound, Rejected];
+
+    /// The builder takes back a path given to the project's agents, named as the grant names it.
+    /// Answered once every driver of the project that might see it has ended, a turn under way
+    /// too, and every sandbox that showed it is gone; each agent goes on in a new one. A path not
+    /// granted is `not_found`.
+    RevokeAccess, "projects.revoke_access", RevokeAccess => Done, [NotFound];
 
     /// Raises a task as a new idea, under the task it belongs to, or at the top of the tree naming
     /// the part of a spec it serves. One with neither, or naming a section the spec does not

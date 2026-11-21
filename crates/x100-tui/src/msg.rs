@@ -11,6 +11,12 @@ use x100_proto::{Memories, Skills};
 use crate::logfeed::Read;
 
 pub enum Msg {
+    /// A message the daemon refused, given back to the box it was written in.
+    Unsent {
+        project: ProjectId,
+        body: String,
+        error: String,
+    },
     /// A page of a merge's diff, read for its review.
     Diff {
         project: ProjectId,

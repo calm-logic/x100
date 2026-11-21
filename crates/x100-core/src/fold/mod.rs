@@ -28,9 +28,9 @@ pub use daemon::{
     BlockedRecord, CoolOffRecord, CredentialRecord, DaemonPart, DaemonState, ProjectEntry,
 };
 pub use project::{
-    Act, CannotRevert, ChangedBy, CurvePoint, FirstMessage, Key, MergeStage, MergeView,
-    ObjectiveRecord, Project, ProjectPart, ProjectState, Rollup, RoundRecord, StopRecord, Stuck,
-    TeamChangeRecord, Waiting, WaitingKind,
+    Act, CannotRevert, ChangedBy, CurvePoint, Denial, FirstMessage, GrantRecord, Key, MergeStage,
+    MergeView, ObjectiveRecord, Project, ProjectPart, ProjectState, Rollup, RoundRecord,
+    StopRecord, Stuck, TeamChangeRecord, Waiting, WaitingKind, requested,
 };
 pub use records::{
     ActionRecord, AgentRecord, Answer, Approved, Candidate, ChatEntry, ChatItem, DriverRecord,

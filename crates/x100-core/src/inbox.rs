@@ -81,8 +81,16 @@ pub enum InboxItem {
 /// Which items an agent has been given and not yet handled.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
 pub struct Inbox {
-    /// `None` for an item waiting for a turn, or the driver whose current turn holds it.
-    items: BTreeMap<InboxItemId, Option<DriverId>>,
+    items: BTreeMap<InboxItemId, Slot>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+struct Slot {
+    /// Where in the log it was delivered: ids made in the same millisecond do not sort in the
+    /// order they were made, so the log's order is the order items arrived in.
+    arrived: Seq,
+    /// `None` while it waits for a turn, or the driver whose current turn holds it.
+    given: Option<DriverId>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, thiserror::Error)]
@@ -94,20 +102,40 @@ pub enum InboxError {
 }
 
 impl Inbox {
-    pub fn deliver(&mut self, item: InboxItemId) -> Result<(), InboxError> {
+    /// `item` arrived at `arrived` in the log.
+    pub fn deliver(&mut self, item: InboxItemId, arrived: Seq) -> Result<(), InboxError> {
         if self.items.contains_key(&item) {
             return Err(InboxError::AlreadyDelivered(item));
         }
-        self.items.insert(item, None);
+        self.items.insert(
+            item,
+            Slot {
+                arrived,
+                given: None,
+            },
+        );
         Ok(())
     }
 
-    /// Items waiting for a turn.
-    pub fn waiting(&self) -> impl Iterator<Item = InboxItemId> + '_ {
-        self.items
+    /// Items waiting for a turn, in the order they arrived.
+    pub fn waiting(&self) -> impl Iterator<Item = InboxItemId> + use<> {
+        let mut waiting: Vec<_> = self
+            .items
             .iter()
-            .filter(|(_, given)| given.is_none())
-            .map(|(id, _)| *id)
+            .filter(|(_, slot)| slot.given.is_none())
+            .map(|(id, slot)| (slot.arrived, *id))
+            .collect();
+        waiting.sort();
+        waiting.into_iter().map(|(_, id)| id)
+    }
+
+    /// Where in the log the item waiting longest arrived.
+    pub fn waiting_since(&self) -> Option<Seq> {
+        self.items
+            .values()
+            .filter(|slot| slot.given.is_none())
+            .map(|slot| slot.arrived)
+            .min()
     }
 
     /// Everything delivered and not yet handled, whether or not a running turn holds it.
@@ -121,11 +149,14 @@ impl Inbox {
 
     /// Gives items to the turn `driver` is starting. Either all are given or none.
     pub fn give(&mut self, items: &[InboxItemId], driver: DriverId) -> Result<(), InboxError> {
-        if let Some(bad) = items.iter().find(|i| self.items.get(*i) != Some(&None)) {
+        let waiting = |i: &InboxItemId| self.items.get(i).is_some_and(|s| s.given.is_none());
+        if let Some(bad) = items.iter().find(|i| !waiting(i)) {
             return Err(InboxError::NotWaiting(*bad));
         }
         for item in items {
-            self.items.insert(*item, Some(driver));
+            if let Some(slot) = self.items.get_mut(item) {
+                slot.given = Some(driver);
+            }
         }
         Ok(())
     }
@@ -144,7 +175,9 @@ impl Inbox {
     pub fn turn_lost(&mut self, driver: DriverId) -> Vec<InboxItemId> {
         let back: Vec<_> = self.held_by(driver).collect();
         for item in &back {
-            self.items.insert(*item, None);
+            if let Some(slot) = self.items.get_mut(item) {
+                slot.given = None;
+            }
         }
         back
     }
@@ -152,7 +185,7 @@ impl Inbox {
     fn held_by(&self, driver: DriverId) -> impl Iterator<Item = InboxItemId> + '_ {
         self.items
             .iter()
-            .filter(move |(_, given)| **given == Some(driver))
+            .filter(move |(_, slot)| slot.given == Some(driver))
             .map(|(id, _)| *id)
     }
 }
@@ -169,7 +202,7 @@ mod tests {
     fn an_item_is_handled_only_when_its_turn_completes() {
         let d = DriverId::from_u128(1);
         let mut inbox = Inbox::default();
-        inbox.deliver(item(1)).unwrap();
+        inbox.deliver(item(1), Seq(1)).unwrap();
         inbox.give(&[item(1)], d).unwrap();
         assert_eq!(inbox.waiting().count(), 0);
         assert_eq!(inbox.unhandled().collect::<Vec<_>>(), vec![item(1)]);
@@ -181,7 +214,7 @@ mod tests {
     fn a_lost_turn_returns_its_items_for_the_next_driver() {
         let (first, second) = (DriverId::from_u128(1), DriverId::from_u128(2));
         let mut inbox = Inbox::default();
-        inbox.deliver(item(1)).unwrap();
+        inbox.deliver(item(1), Seq(1)).unwrap();
         inbox.give(&[item(1)], first).unwrap();
         assert_eq!(inbox.turn_lost(first), vec![item(1)]);
         assert_eq!(inbox.waiting().collect::<Vec<_>>(), vec![item(1)]);
@@ -194,9 +227,9 @@ mod tests {
     fn an_item_arriving_mid_turn_waits_for_the_next_turn() {
         let d = DriverId::from_u128(1);
         let mut inbox = Inbox::default();
-        inbox.deliver(item(1)).unwrap();
+        inbox.deliver(item(1), Seq(1)).unwrap();
         inbox.give(&[item(1)], d).unwrap();
-        inbox.deliver(item(2)).unwrap();
+        inbox.deliver(item(2), Seq(2)).unwrap();
         assert_eq!(inbox.turn_completed(d), vec![item(1)]);
         assert_eq!(inbox.waiting().collect::<Vec<_>>(), vec![item(2)]);
     }
@@ -205,9 +238,9 @@ mod tests {
     fn an_item_cannot_be_given_twice_or_delivered_twice() {
         let d = DriverId::from_u128(1);
         let mut inbox = Inbox::default();
-        inbox.deliver(item(1)).unwrap();
+        inbox.deliver(item(1), Seq(1)).unwrap();
         assert_eq!(
-            inbox.deliver(item(1)),
+            inbox.deliver(item(1), Seq(1)),
             Err(InboxError::AlreadyDelivered(item(1)))
         );
         inbox.give(&[item(1)], d).unwrap();
@@ -222,10 +255,31 @@ mod tests {
     }
 
     #[test]
+    fn items_wait_in_the_order_they_arrived_and_a_lost_turn_keeps_their_place() {
+        let d = DriverId::from_u128(1);
+        let mut inbox = Inbox::default();
+        inbox.deliver(item(3), Seq(10)).unwrap();
+        inbox.deliver(item(1), Seq(11)).unwrap();
+        inbox.deliver(item(2), Seq(12)).unwrap();
+        assert_eq!(
+            inbox.waiting().collect::<Vec<_>>(),
+            [item(3), item(1), item(2)]
+        );
+        assert_eq!(inbox.waiting_since(), Some(Seq(10)));
+        inbox.give(&[item(3), item(1)], d).unwrap();
+        assert_eq!(inbox.waiting_since(), Some(Seq(12)));
+        inbox.turn_lost(d);
+        assert_eq!(
+            inbox.waiting().collect::<Vec<_>>(),
+            [item(3), item(1), item(2)]
+        );
+    }
+
+    #[test]
     fn giving_is_all_or_nothing() {
         let d = DriverId::from_u128(1);
         let mut inbox = Inbox::default();
-        inbox.deliver(item(1)).unwrap();
+        inbox.deliver(item(1), Seq(1)).unwrap();
         assert!(inbox.give(&[item(1), item(2)], d).is_err());
         assert_eq!(inbox.waiting().collect::<Vec<_>>(), vec![item(1)]);
     }

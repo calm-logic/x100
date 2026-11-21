@@ -8,6 +8,7 @@
 
 use serde::Serialize;
 use serde_json::{Map, Value, json};
+use x100_core::access::Access;
 use x100_core::capacity::Priority;
 use x100_core::effort::Effort;
 use x100_core::id::{ActionId, AgentId, CommentId, FileId, JobId, MessageId, TaskId};
@@ -308,6 +309,29 @@ pub(crate) fn schema(tool: Tool) -> Value {
             &[("environment", environment())],
         ),
         Tool::Deploy => object(&[], &[("environment", environment())]),
+        Tool::RequestAccess => object(
+            &[
+                (
+                    "path",
+                    text(
+                        "The file or folder, absolute or under ~/, as the builder wrote it or as \
+                         the work needs it.",
+                    ),
+                ),
+                (
+                    "access",
+                    one_of_values(
+                        [Access::Read, Access::ReadWrite],
+                        "read to look at it only, read_write to change it too.",
+                    ),
+                ),
+                (
+                    "reason",
+                    text("Why the work needs it, in a sentence the builder reads."),
+                ),
+            ],
+            &[],
+        ),
     }
 }
 

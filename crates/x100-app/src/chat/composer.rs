@@ -13,6 +13,7 @@ use x100_core::file::FileRef;
 use x100_core::id::{MessageId, ProjectId};
 
 use super::attach;
+use super::pick::{PickEvent, Picker};
 use crate::glass;
 use crate::input::{InputEvent, TextInput};
 use crate::session::Session;
@@ -62,13 +63,29 @@ pub struct Composer {
     sending: bool,
     error: Option<String>,
     adding: Adding,
-    _subscription: Subscription,
+    /// The `@` picker, while it is open.
+    picking: Option<(Entity<Picker>, Subscription)>,
+    /// How long the text was when it was last looked at, so an `@` just typed opens the picker.
+    seen: usize,
+    _subscriptions: [Subscription; 2],
 }
 
 impl Composer {
     pub fn new(session: Entity<Session>, target: Target, cx: &mut Context<Self>) -> Self {
         let input = cx.new(|cx| TextInput::new("Write to the chief", true, cx));
         let subscription = cx.subscribe(&input, |this, _, InputEvent::Submit, cx| this.send(cx));
+        // An `@` typed at the end of the box, as a word of its own, opens the picker.
+        let typed = cx.observe(&input, |this, input, cx| {
+            let text = input.read(cx).text().to_owned();
+            let grew = text.len() > this.seen;
+            this.seen = text.len();
+            let at = text
+                .strip_suffix('@')
+                .is_some_and(|before| before.chars().last().is_none_or(char::is_whitespace));
+            if grew && at && this.picking.is_none() {
+                this.open_picker(cx);
+            }
+        });
         Self {
             session,
             target,
@@ -80,8 +97,24 @@ impl Composer {
             sending: false,
             error: None,
             adding: Adding::Idle,
-            _subscription: subscription,
+            picking: None,
+            seen: 0,
+            _subscriptions: [subscription, typed],
         }
+    }
+
+    pub fn input_text(&self, cx: &gpui::App) -> String {
+        self.input.read(cx).text().to_owned()
+    }
+
+    pub fn set_text(&mut self, text: &str, cx: &mut Context<Self>) {
+        self.input.update(cx, |i, cx| i.set_text(text, cx));
+        self.seen = text.len();
+    }
+
+    /// Why the last message was not sent, while that is said.
+    pub fn error(&self) -> Option<&str> {
+        self.error.as_deref()
     }
 
     pub fn attachments(&self) -> &[FileRef] {
@@ -145,6 +178,55 @@ impl Composer {
             }
         }
         cx.notify();
+    }
+
+    /// "@": the picker, or closes it again.
+    pub fn pick(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.picking.take().is_none() {
+            let picker = self.open_picker(cx);
+            picker.update(cx, |p, cx| p.focus(window, cx));
+        }
+        cx.notify();
+    }
+
+    pub fn picker(&self) -> Option<&Entity<Picker>> {
+        self.picking.as_ref().map(|(p, _)| p)
+    }
+
+    fn open_picker(&mut self, cx: &mut Context<Self>) -> Entity<Picker> {
+        let (session, project) = (self.session.clone(), self.project());
+        let picker = cx.new(|cx| Picker::new(session, project, cx));
+        let events = cx.subscribe(&picker, |this, _, event, cx| {
+            if let PickEvent::Chosen(path) = event {
+                this.name(path, cx);
+            }
+            this.picking = None;
+            cx.notify();
+        });
+        self.picking = Some((picker.clone(), events));
+        cx.notify();
+        picker
+    }
+
+    /// Puts `path` into the box as a mention that names it and no other, in place of the `@`
+    /// that opened the picker.
+    pub fn name(&mut self, path: &std::path::Path, cx: &mut Context<Self>) {
+        let Some(mention) = x100_core::access::mention(path) else {
+            self.error = Some(format!("{} cannot be named with @", path.display()));
+            return;
+        };
+        self.input.update(cx, |i, cx| {
+            let text = i.text();
+            let before = text.strip_suffix('@').unwrap_or(text);
+            let gap = if before.is_empty() || before.ends_with(char::is_whitespace) {
+                ""
+            } else {
+                " "
+            };
+            let text = format!("{before}{gap}{mention} ");
+            i.set_text(text, cx);
+        });
+        self.seen = self.input.read(cx).text().len();
     }
 
     fn type_path(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -458,6 +540,7 @@ impl Render for Composer {
                     .on_click(cx.listener(|this, _, window, cx| this.focus(window, cx)))
                     .child(self.input.clone()),
             )
+            .when_some(self.picker().cloned(), |d, picker| d.child(picker))
             .child(attachments)
             // The app starts no drags of its own, so any drag is files from the desktop.
             .when(cx.has_active_drag(), |d| {
@@ -490,6 +573,11 @@ impl Render for Composer {
                             .on_click(
                                 cx.listener(|this, _, window, cx| this.add_files(window, cx)),
                             ),
+                    )
+                    .child(
+                        widgets::round_button("name-path", "@")
+                            .debug_selector(|| "name-path".into())
+                            .on_click(cx.listener(|this, _, window, cx| this.pick(window, cx))),
                     )
                     // What "+" is doing shows beside it.
                     .child(div().flex_1().min_w_0().map(|d| {

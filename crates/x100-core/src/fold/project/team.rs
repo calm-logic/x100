@@ -3,7 +3,7 @@
 use super::{Ch, ProjectPart, ProjectState, Stamp};
 use crate::agent::{self, Agent, AgentEvent, AgentState, Position};
 use crate::driver::{self, Driver, DriverEvent, Purpose};
-use crate::event::ProjectEvent;
+use crate::event::{ProjectEvent, Seq};
 use crate::fold::records::{AgentRecord, DriverRecord, RunningProcess, Spent};
 use crate::fold::{Corrupt, Fail, Record, on, unknown};
 use crate::id::{AgentId, DriverId, MessageId};
@@ -154,6 +154,7 @@ impl ProjectState {
 
     pub(super) fn agent_event(
         &mut self,
+        seq: Seq,
         id: AgentId,
         event: &AgentEvent,
         whole: &ProjectEvent,
@@ -169,7 +170,7 @@ impl ProjectState {
         let rec = self.agents.get_mut(&id).ok_or(unknown(record))?;
         match event {
             AgentEvent::Delivered { item, what } => {
-                rec.inbox.deliver(*item).map_err(on(record))?;
+                rec.inbox.deliver(*item, seq).map_err(on(record))?;
                 rec.items.insert(*item, what.clone());
             }
             AgentEvent::WaitOpened(wait) => {

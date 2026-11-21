@@ -42,7 +42,7 @@ use x100_core::project::SettingChange;
 use x100_core::task::{TaskEvent, Verdict};
 use x100_core::time::Timestamp;
 use x100_drivers::terminal::Size;
-use x100_router::{Need, Rank, Upkeep, Warm};
+use x100_router::{Need, Upkeep, Warm};
 
 use crate::Shared;
 use crate::ctx::ProjectCtx;
@@ -75,6 +75,9 @@ pub(crate) enum Ctl {
         at: Timestamp,
         ack: oneshot::Sender<()>,
     },
+    /// The builder took a grant back, which is in the log. Acknowledged once no driver or
+    /// sandbox of the project shows it.
+    TakeBack(oneshot::Sender<()>),
     Shutdown(oneshot::Sender<()>),
 }
 
@@ -139,8 +142,6 @@ struct Loop {
     handoffs: HashMap<AgentId, Handoff>,
     /// The task each agent's drivers last failed on, and the harnesses and models that failed.
     failed_on: HashMap<AgentId, (TaskId, BTreeSet<HarnessModel>)>,
-    /// Where in the log each inbox item arrived, so items go out in the order they came.
-    arrived: HashMap<InboxItemId, u64>,
     /// A change to the project's settings or team since warm drivers were last put to the router.
     /// A driver is put to it as its turn ends, in the same append, and otherwise only after such
     /// a change, so what the orchestrator does stays tied to what the log shows.
@@ -179,7 +180,6 @@ pub(crate) fn spawn(
         failures: HashMap::new(),
         handoffs: HashMap::new(),
         failed_on: HashMap::new(),
-        arrived: HashMap::new(),
         reviewed: HashSet::new(),
         tidy: false,
         msgs,
@@ -254,8 +254,7 @@ impl Loop {
                 event = events.recv() => {
                     let Some(event) = event else { return };
                     match &event.event {
-                        ProjectEvent::Agent { agent, event: AgentEvent::Delivered { item, .. } } => {
-                            self.arrived.insert(*item, event.seq.0);
+                        ProjectEvent::Agent { agent, event: AgentEvent::Delivered { .. } } => {
                             self.delivered.insert(*agent, event.seq.0);
                             self.no_driver.remove(agent);
                             self.gave_up.remove(agent);
@@ -335,6 +334,10 @@ impl Loop {
                     Ctl::Halt { agents, ack } => self.halt(agents.as_deref(), ack),
                     Ctl::Fired { job, at, ack } => {
                         self.fired(job, at).await;
+                        let _ = ack.send(());
+                    }
+                    Ctl::TakeBack(ack) => {
+                        self.take_back().await;
                         let _ = ack.send(());
                     }
                     Ctl::Shutdown(ack) => {
@@ -506,6 +509,44 @@ impl Loop {
         }
     }
 
+    async fn sandbox_current(&self, agent: AgentId) -> bool {
+        let ctx = Arc::clone(&self.ctx);
+        let wanted = blocking(move || ctx.sandbox_mounts()).await;
+        self.shared.sandboxes.current(agent, &wanted).await
+    }
+
+    /// After the builder took a grant back: every driver of the project ends, a turn under way
+    /// too, and every sandbox that still shows the path goes with what runs in it. A grant can
+    /// wait for an agent's next turn; taking one back cannot.
+    async fn take_back(&mut self) {
+        let mut stopping = Vec::new();
+        let mut agents: Vec<AgentId> = self.live.keys().copied().collect();
+        agents.sort();
+        for agent in agents {
+            match self.live.get(&agent) {
+                Some(live) if live.busy => {
+                    let (done, ended) = oneshot::channel();
+                    if live.cmds.send(Cmd::Stop(How::TakenBack, done)).is_ok() {
+                        stopping.push(ended);
+                    }
+                }
+                Some(_) => self.end(agent, RetireReason::SandboxChanged).await,
+                None => {}
+            }
+        }
+        for ended in stopping {
+            let _ = ended.await;
+        }
+        let ctx = Arc::clone(&self.ctx);
+        let wanted = blocking(move || ctx.sandbox_mounts()).await;
+        let ended = self
+            .shared
+            .sandboxes
+            .destroy_stale(self.ctx.id, &wanted)
+            .await;
+        crate::processes_ended(&self.ctx, ended).await;
+    }
+
     async fn shutdown(&mut self) {
         // An eval cut off here is run again when the project is next attached.
         self.scorers.abort_all();
@@ -561,7 +602,7 @@ impl Loop {
         let ctx = Arc::clone(&self.ctx);
         let warm: HashMap<AgentId, Warm> = self.live.iter().map(|(a, l)| (*a, l.warm())).collect();
         let resuming: HashSet<AgentId> = self.handoffs.keys().copied().collect();
-        let mut waiting: Vec<(AgentId, Vec<InboxItemId>, Option<Rank>)> = blocking(move || {
+        let mut waiting: Vec<_> = blocking(move || {
             ctx.store.log.with_state(|s| {
                 // A paused project starts no turn, and work the builder stopped waits for it.
                 if s.is_paused() {
@@ -583,24 +624,15 @@ impl Loop {
                             };
                             x100_router::rank(s, &need)
                         });
-                        (!items.is_empty()).then_some((a.id, items, rank))
+                        (!items.is_empty()).then_some((a.id, items, a.inbox.waiting_since(), rank))
                     })
                     .collect()
             })
         })
         .await;
-        let arrived = |i: &InboxItemId| self.arrived.get(i).copied().unwrap_or(0);
-        for (_, items, _) in &mut waiting {
-            items.sort_by_key(arrived);
-        }
-        waiting.sort_by_key(|(_, items, rank)| {
-            (
-                rank.is_none(),
-                std::cmp::Reverse(*rank),
-                items.first().map(arrived),
-            )
-        });
-        for (agent, items, _) in waiting {
+        waiting
+            .sort_by_key(|(_, _, since, rank)| (rank.is_none(), std::cmp::Reverse(*rank), *since));
+        for (agent, items, _, _) in waiting {
             if self.live.get(&agent).is_some_and(|l| l.busy) {
                 continue;
             }
@@ -626,6 +658,11 @@ impl Loop {
             if held {
                 return false;
             }
+        }
+        // A warm driver's sandbox shows what the project showed when it was made: after a grant,
+        // the turn is on a new driver in a new sandbox, which shows it.
+        if self.live.contains_key(&agent) && !self.sandbox_current(agent).await {
+            self.end(agent, RetireReason::SandboxChanged).await;
         }
         let warm = self.live.get(&agent).map(Live::warm);
         let (shared, ctx) = (Arc::clone(&self.shared), Arc::clone(&self.ctx));

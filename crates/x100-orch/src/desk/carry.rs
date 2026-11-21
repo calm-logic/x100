@@ -45,6 +45,8 @@ pub(super) struct Using {
     pub homebox: crate::integrate::Prefetched,
     pub shared: Option<Arc<Shared>>,
     pub recorder: Option<Arc<dyn x100_recorder::Record>>,
+    /// What no grant may show besides credentials.
+    pub private: crate::access::Private,
 }
 
 /// The call's action, once it is in the log, and how the call ended.
@@ -150,6 +152,14 @@ pub(super) fn plan(
             .unwrap_or_default(),
         _ => Vec::new(),
     };
+    // Where a requested path leads now, looked at again on Approve, since it could have moved.
+    let found = match call {
+        ToolCall::RequestAccess { path, .. } => {
+            let private = w.read(|s| using.private.with_project(s));
+            Some(crate::access::look(path, &private))
+        }
+        _ => None,
+    };
     let (clock, dice) = (w.clock(), w.dice());
     w.read(|s| {
         let ctx = Ctx {
@@ -164,6 +174,7 @@ pub(super) fn plan(
             unmerged,
             own_changes: &own_changes,
             pages: &pages,
+            found: found.as_ref(),
         };
         tools::plan(s, &ctx, call)
     })

@@ -91,6 +91,7 @@ pub fn rule(
         T::ReadNote { .. } | T::SearchNotes { .. } | T::SearchLog { .. } => &rule::RECALL,
         T::ListIntegrations {} => &rule::LIST_INTEGRATIONS,
         T::RecordEvidence { .. } => &rule::RECORD_EVIDENCE,
+        T::RequestAccess { .. } => &rule::REQUEST_ACCESS,
         T::LinkProject { .. } => &rule::LINK_PROJECT,
         // Pushing to a repository x100 has not made yet means making it first.
         T::Deploy { .. } => match state.project() {

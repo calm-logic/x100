@@ -454,6 +454,7 @@ impl World {
             .send_chat(self.project, body.into(), attachments, None)
             .await
             .expect("the message is sent")
+            .message
     }
 
     /// A message to a project that is set up, which the chief takes up as new work: the builder's
@@ -712,6 +713,7 @@ pub fn uncontained(dir: &Path) -> Containment {
         tag: "t".into(),
         programs: Vec::new(),
         proxy: None,
+        private: x100_orch::Private::default(),
     }
 }
 

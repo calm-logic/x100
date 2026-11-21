@@ -453,6 +453,11 @@ fn text(event: &ProjectEvent, n: &Names) -> String {
         ),
         P::StartedAgain { target } => format!("Started {} again", n.stopped(*target)),
         P::TeamChanged(c) => team_changed(n, c),
+        P::AccessGranted(g) => granted(n, g),
+        P::AccessRevoked { path } => format!(
+            "Took back {}: no sandbox of the project shows it any more",
+            path.display()
+        ),
         P::CredentialUsed(u) => {
             let name = n
                 .daemon
@@ -474,6 +479,54 @@ fn text(event: &ProjectEvent, n: &Names) -> String {
 }
 
 /// A change to the team: what it did, and why or what it undid.
+/// A grant, as the Log and Settings say it.
+pub fn granted(n: &Names, g: &x100_core::access::Grant) -> String {
+    use x100_core::access::PathKind;
+    let kind = match g.kind {
+        PathKind::File => "the file",
+        PathKind::Folder => "the folder",
+    };
+    format!(
+        "Gave every agent {kind} {}, {}, {}",
+        g.path.display(),
+        g.access.words(),
+        given(n, &g.given)
+    )
+}
+
+/// How the builder gave a path.
+pub fn given(n: &Names, given: &x100_core::access::Given) -> String {
+    given_in(n.project, given)
+}
+
+fn given_in(p: &ProjectState, given: &x100_core::access::Given) -> String {
+    use x100_core::access::Given;
+    match given {
+        Given::Mention { .. } => "named with @ in a message".to_owned(),
+        Given::Request { action } => {
+            match p.action(*action).and_then(|a| p.agent(a.action.agent)) {
+                Some(a) => format!("asked for by {} and approved", a.role),
+                None => "asked for by an agent and approved".to_owned(),
+            }
+        }
+    }
+}
+
+/// A grant as Settings lists it: its access, how it was given, and when.
+pub fn grant_detail(p: &ProjectState, g: &x100_core::fold::GrantRecord) -> String {
+    use x100_core::access::PathKind;
+    let kind = match g.grant.kind {
+        PathKind::File => "A file",
+        PathKind::Folder => "A folder",
+    };
+    format!(
+        "{kind}, {}, {}, {}",
+        g.grant.access.words(),
+        given_in(p, &g.grant.given),
+        words::moment(g.at)
+    )
+}
+
 pub fn team_changed(n: &Names, c: &TeamChanged) -> String {
     let name = |a| n.agent(a);
     let steps: Vec<String> = c.steps.iter().map(|s| s.words(&name)).collect();

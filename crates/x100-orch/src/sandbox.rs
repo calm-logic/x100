@@ -36,6 +36,8 @@ pub struct Containment {
     /// The egress proxy and its authority's public certificate, which a sandbox trusts. `None`
     /// gives drivers no proxy, for in-process tests that have no vault.
     pub proxy: Option<(Proxy, PathBuf)>,
+    /// What no grant of the builder's may show besides credentials: x100's own data.
+    pub private: crate::access::Private,
 }
 
 /// Where one driver runs and how it gets out, held for the driver's life.
@@ -90,8 +92,9 @@ struct AgentBox {
     /// Unique on the machine; the process list knows its anchor by it.
     name: String,
     sandbox: Sandbox,
-    /// What the project's setup showed when it was made.
-    shown: Vec<PathBuf>,
+    /// What it shows besides the worktree, as the project's setup and grants said when it was
+    /// made.
+    shown: Vec<Mount>,
     /// Each process `start_process` started, and the route it reaches the outside by.
     processes: Mutex<HashMap<ProcessName, (ProcessId, Option<Way>)>>,
 }
@@ -117,12 +120,11 @@ impl Sandboxes {
         }
     }
 
-    /// What a sandbox shows read-only: the programs drivers run, the daemon's `sandbox_programs`
-    /// and the paths the project's setup shows, each only if it exists.
-    fn programs_with(&self, settings: &DaemonSettings, shown: &[PathBuf]) -> Vec<PathBuf> {
+    /// What a sandbox shows read-only so drivers run: the programs drivers run and the daemon's
+    /// `sandbox_programs`, each only if it exists.
+    fn programs_with(&self, settings: &DaemonSettings) -> Vec<PathBuf> {
         let mut programs = self.programs.read().expect("programs lock").clone();
         programs.extend(settings.sandbox_programs.iter().cloned());
-        programs.extend(shown.iter().cloned());
         programs.retain(|p| p.exists());
         programs.sort();
         programs.dedup();
@@ -138,11 +140,51 @@ impl Sandboxes {
         *self.programs.write().expect("programs lock") = programs;
     }
 
+    pub fn private(&self) -> &crate::access::Private {
+        &self.containment.private
+    }
+
+    /// Whether the agent's sandbox, if it has one, shows what `wanted` says. A sandbox's mounts
+    /// are fixed when it is made, on both backends, so one that does not is made again.
+    pub async fn current(&self, agent: AgentId, wanted: &[Mount]) -> bool {
+        self.boxes
+            .lock()
+            .await
+            .get(&agent)
+            .is_none_or(|b| b.shown == wanted)
+    }
+
+    /// Destroys every sandbox of `project` that does not show what `wanted` says, returning the
+    /// processes that ended with each. Called once their agents' drivers have ended.
+    pub async fn destroy_stale(
+        &self,
+        project: ProjectId,
+        wanted: &[Mount],
+    ) -> Vec<(AgentId, Vec<ProcessName>)> {
+        let gone: Vec<(AgentId, Arc<AgentBox>)> = {
+            let mut boxes = self.boxes.lock().await;
+            let stale: Vec<AgentId> = boxes
+                .iter()
+                .filter(|(_, b)| b.project == project && b.shown != wanted)
+                .map(|(a, _)| *a)
+                .collect();
+            stale
+                .into_iter()
+                .filter_map(|a| boxes.remove(&a).map(|b| (a, b)))
+                .collect()
+        };
+        let mut ended = Vec::new();
+        for (agent, b) in gone {
+            ended.push((agent, self.destroy(b).await));
+        }
+        ended
+    }
+
     /// Places `driver` of `agent`, which works in `dir`, in the agent's sandbox, making one if
     /// it has none over `dir`. `login_hosts` are relayed untouched by its proxy route,
     /// `provider` are the hosts of its model provider, which the gate is not asked about,
-    /// `logins` are the login directories a sandbox shows read-write, and `shown` the paths the
-    /// project's setup shows read-only.
+    /// `logins` are the login directories a sandbox shows read-write, and `shown` what the
+    /// project's setup and grants show.
     #[allow(clippy::too_many_arguments)]
     pub async fn place(
         &self,
@@ -151,7 +193,7 @@ impl Sandboxes {
         dir: &Path,
         tools: Option<SocketAddr>,
         logins: Vec<PathBuf>,
-        shown: &[PathBuf],
+        shown: &[Mount],
         login_hosts: &[String],
         provider: &[String],
     ) -> Result<Placed, String> {
@@ -223,10 +265,11 @@ impl Sandboxes {
         dir: &Path,
         tools: Option<SocketAddr>,
         logins: Vec<PathBuf>,
-        shown: &[PathBuf],
+        shown: &[Mount],
     ) -> Result<(Arc<AgentBox>, Vec<ProcessName>), String> {
         let mut boxes = self.boxes.lock().await;
-        // A sandbox made before the builder changed what the project shows is made again.
+        // A sandbox made before the builder changed what the project shows, or granted or took
+        // back a path, is made again.
         if let Some(b) = boxes.get(&agent)
             && b.sandbox.worktree() == dir
             && b.shown == shown
@@ -252,7 +295,8 @@ impl Sandboxes {
         if let Some((_, cert)) = &self.containment.proxy {
             paths.push(Mount::read_only(cert));
         }
-        let programs = self.programs_with(settings, shown);
+        paths.extend(shown.iter().cloned());
+        let programs = self.programs_with(settings);
         let spec = SandboxSpec {
             dir: self.containment.dir.join(short(agent)),
             name: name.clone(),
@@ -422,7 +466,7 @@ impl Sandboxes {
         dir: &Path,
         tools: Option<SocketAddr>,
         logins: Vec<PathBuf>,
-        shown: &[PathBuf],
+        shown: &[Mount],
         login_hosts: &[String],
         provider: &[String],
     ) -> Result<LabBox, String> {
@@ -461,7 +505,8 @@ impl Sandboxes {
         if let Some((_, cert)) = &self.containment.proxy {
             paths.push(Mount::read_only(cert));
         }
-        let programs = self.programs_with(settings, shown);
+        paths.extend(shown.iter().cloned());
+        let programs = self.programs_with(settings);
         let spec = SandboxSpec {
             dir: self.containment.dir.join(format!("lab-{}", short(driver))),
             name: name.clone(),
@@ -515,7 +560,7 @@ impl Sandboxes {
         run_in: &Path,
         hidden: Option<&Path>,
         network: bool,
-        shown: &[PathBuf],
+        shown: &[Mount],
     ) -> Result<EvalBox, String> {
         if settings.run_without_sandbox {
             eprintln!(
@@ -534,8 +579,9 @@ impl Sandboxes {
             format!("no sandbox can be made on this machine ({why}), so it does not run")
         })?;
         let name = format!("{}-{id}", self.containment.tag);
-        let programs = self.programs_with(settings, shown);
+        let programs = self.programs_with(settings);
         let mut paths: Vec<Mount> = hidden.into_iter().map(Mount::read_only).collect();
+        paths.extend(shown.iter().cloned());
         if run_in != checkout {
             paths.push(Mount::read_write(checkout));
         }

@@ -40,6 +40,7 @@ pub(crate) enum Tool {
     ListIntegrations,
     LinkProject,
     Deploy,
+    RequestAccess,
 }
 
 /// What the CEO is told once its call has set the project up.
@@ -61,7 +62,7 @@ pub(crate) const ON_MAIN: &str = "Your work is on the project's main branch now.
      inbox.";
 
 impl Tool {
-    pub const ALL: [Tool; 32] = [
+    pub const ALL: [Tool; 33] = [
         Tool::Delegate,
         Tool::Review,
         Tool::Report,
@@ -94,6 +95,7 @@ impl Tool {
         Tool::ListIntegrations,
         Tool::LinkProject,
         Tool::Deploy,
+        Tool::RequestAccess,
     ];
 
     pub fn of(call: &ToolCall) -> Tool {
@@ -130,6 +132,7 @@ impl Tool {
             ToolCall::ListIntegrations {} => Tool::ListIntegrations,
             ToolCall::LinkProject { .. } => Tool::LinkProject,
             ToolCall::Deploy { .. } => Tool::Deploy,
+            ToolCall::RequestAccess { .. } => Tool::RequestAccess,
         }
     }
 
@@ -172,6 +175,7 @@ impl Tool {
             Tool::ListIntegrations => "list_integrations",
             Tool::LinkProject => "link_project",
             Tool::Deploy => "deploy",
+            Tool::RequestAccess => "request_access",
         }
     }
 
@@ -457,6 +461,16 @@ impl Tool {
                  first and deploy right after, in the same turn. It usually waits for the \
                  builder's approval. The daemon does it in the background, and the deployed \
                  address, or why it failed, comes to your inbox: tell the builder."
+            }
+            Tool::RequestAccess => {
+                "Ask the builder to show you a file or folder of theirs outside the project, such \
+                 as a path they wrote in a message, a dataset or a toolchain the work needs. Give \
+                 the path, `read` or `read_write`, and the reason in a sentence. The builder \
+                 always decides: the call is held until they approve or deny it, so `wait` on the \
+                 decision. Approved, the path is at the same path in every sandbox of the \
+                 project from each agent's next turn. A path that is or holds credentials, or \
+                 x100's own data, is refused at once; ask for a folder inside it instead. A path \
+                 the builder denied is not asked for again unless they name it again."
             }
         }
     }

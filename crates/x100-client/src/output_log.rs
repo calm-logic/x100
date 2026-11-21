@@ -56,6 +56,7 @@ fn retired(r: RetireReason) -> &'static str {
         RetireReason::AgentRetired => "its agent retired",
         RetireReason::Unfit(why) => crate::wording::unfit(why),
         RetireReason::ProjectSetUp => "the project was set up",
+        RetireReason::SandboxChanged => "what its sandbox shows changed",
     }
 }
 
@@ -74,6 +75,7 @@ fn stopped(s: StopReason) -> &'static str {
         StopReason::DaemonRestarted => "the daemon restarted",
         StopReason::LabRunEnded => "its lab run ended",
         StopReason::StoppedByBuilder => "its work was stopped by the builder",
+        StopReason::AccessTakenBack => "the builder took back a path its sandbox showed",
     }
 }
 

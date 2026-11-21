@@ -68,8 +68,10 @@ pub(crate) struct Run<'a> {
     pub owner: String,
     pub sandboxes: &'a Sandboxes,
     pub settings: DaemonSettings,
-    /// What the project's setup shows and gives every sandbox of its own.
+    /// What the project's setup gives every sandbox of its own.
     pub setup: x100_core::sandbox::SandboxSetup,
+    /// What its setup and grants show every sandbox.
+    pub mounts: Vec<x100_sandbox::Mount>,
     /// Short and unique among the machine's sandboxes: it names the run's sandbox.
     pub id: String,
 }
@@ -209,7 +211,7 @@ async fn command(run: &Run<'_>, checkout: &Path) -> (EvalOutcome, Vec<String>) {
             &dir,
             Some(run.hidden),
             run.objective.network,
-            &run.setup.show,
+            &run.mounts,
         )
         .await;
     let eval_box = match made {
@@ -495,6 +497,7 @@ pub(crate) async fn score(
             sandboxes: &shared.sandboxes,
             settings: (shared.settings)(),
             setup: ctx.sandbox_setup(),
+            mounts: ctx.sandbox_mounts(),
             id: format!("e{round}-{}", short(ctx.id)),
         },
         &*ctx.clock,

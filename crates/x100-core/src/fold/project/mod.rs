@@ -1,5 +1,6 @@
 //! The fold of one project's log into what its tabs and views show.
 
+mod access;
 mod control;
 mod gate;
 mod history;
@@ -12,6 +13,7 @@ mod tree;
 mod waiting;
 mod work;
 
+pub use access::{Denial, GrantRecord, requested};
 pub use control::StopRecord;
 pub use history::{CannotRevert, ChangedBy, TeamChangeRecord};
 pub use rating::FirstMessage;
@@ -160,6 +162,9 @@ pub struct ProjectState {
     /// Every change to the team after the chief was created, oldest first.
     #[serde(default)]
     pub(super) team_history: Vec<history::TeamChangeRecord>,
+    /// The paths the builder gave the project's agents, and the requests denied.
+    #[serde(default)]
+    pub(super) access: access::AccessIndex,
     /// Not on the wire, so the protocol's snapshot is unchanged.
     #[serde(skip)]
     pub(super) gate: GateIndex,
@@ -318,7 +323,7 @@ impl ProjectState {
                 Ok(())
             }
             P::AgentAdded(a) => self.agent_added(s, a, ch),
-            P::Agent { agent, event: e } => self.agent_event(*agent, e, event, ch),
+            P::Agent { agent, event: e } => self.agent_event(s.seq, *agent, e, event, ch),
             P::DriverStarted(d) => self.driver_started(s, d, ch),
             P::Driver { driver, event } => self.driver_event(s.at, *driver, event, ch),
             P::ProcessStarted(p) => self.process_started(s, p, ch),
@@ -384,7 +389,14 @@ impl ProjectState {
             P::Stopped(stop) => self.stopped(s, stop, ch),
             P::StartedAgain { target } => self.started_again(*target, ch),
             P::TeamChanged(c) => self.team_changed(s, c, ch),
+            P::AccessGranted(grant) => self.access_granted(s, grant, ch),
+            P::AccessRevoked { path } => self.access_revoked(s, path, ch),
         }?;
+        match event {
+            P::Action { action, event } => self.access_decided(s, *action, event),
+            P::MessageSent(m) => self.access_named(m),
+            _ => {}
+        }
         if matches!(
             event,
             P::Charged(_)

@@ -68,6 +68,8 @@ pub(crate) enum How {
     Halt,
     /// The daemon is stopping.
     Shutdown,
+    /// The builder took back a path its sandbox shows.
+    TakenBack,
 }
 
 pub(crate) struct Start {

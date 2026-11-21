@@ -64,6 +64,21 @@ fn tool(n: &Names, call: &ToolCall) -> String {
             Some(env) => format!("deploy the project through Homebox to {env}"),
             None => "deploy the project through Homebox".into(),
         },
+        ToolCall::RequestAccess {
+            path,
+            access,
+            reason,
+            found,
+        } => {
+            let at = found
+                .as_ref()
+                .map_or_else(|| path.clone(), x100_core::access::Found::words);
+            format!(
+                "see {at} {} in every sandbox of the project, because {}",
+                access.words(),
+                quote(reason)
+            )
+        }
         ToolCall::LoadSkill { skill } => format!("load the skill {}", skill.name.0),
         ToolCall::StartProcess {
             command,
@@ -166,6 +181,7 @@ pub fn kind(kind: ActionKind) -> &'static str {
         ActionKind::TeamChange => "a team change",
         ActionKind::TeamChangeByChief => "the chief's own team change",
         ActionKind::Merge => "a merge",
+        ActionKind::PathAccess => "a request for a path",
         ActionKind::Other => "something else",
     }
 }

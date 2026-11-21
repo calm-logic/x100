@@ -105,6 +105,7 @@ fn call(
         unmerged: false,
         own_changes: &[],
         pages: &[],
+        found: None,
     };
     plan(state, &ctx, c)
 }

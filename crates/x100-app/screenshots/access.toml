@@ -1,0 +1,33 @@
+# The chief of capture-access.sh: it looks at the folder the builder named with @, then asks for the
+# one the builder wrote plainly, and says so; approved, it says the folder is in its sandbox now.
+# %HOME% is the stand-in home the script makes.
+
+[harness]
+name = "fake-anthropic"
+
+[[model]]
+model = "fake-small"
+context_window = 200000
+efforts = ["low", "medium", "high"]
+price = { input = 1.0, output = 5.0 }
+
+[[turn]]
+when = { input_contains = "Folder: " }
+repeat = true
+steps = [
+  { run = "ls %HOME%/photos; ls {{input:Folder}} 2>&1" },
+  { call = { request_access = { path = "{{input:Folder}}", access = "read_write", reason = "You wrote this folder in your message, and the resized photos go there." } } },
+  { call = { message = { to = "builder", body = "I can see the photos you named. I asked for the folder you wrote, which waits for you.", attachments = [] } } },
+]
+
+[[turn]]
+when = { input_contains = "held action was Approved" }
+repeat = true
+steps = [
+  { run = "ls %HOME%/projects/foo" },
+  { call = { message = { to = "builder", body = "Thanks: the folder is in my sandbox now.", attachments = [] } } },
+]
+
+[[turn]]
+repeat = true
+steps = [{ text = "noted" }]

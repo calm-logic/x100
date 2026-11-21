@@ -27,6 +27,9 @@ use x100_core::task::{Assignment, Opening, Task, TaskState};
 use x100_core::team::TeamOp;
 use x100_core::time::Clock;
 
+use x100_core::access::{Access, Found, Given, Grant, mentions};
+
+use crate::access::Private;
 use crate::ctx::{Events, ProjectCtx, git_of};
 use crate::ids::new_id;
 use crate::settle::deliver;
@@ -156,14 +159,44 @@ pub(crate) fn builder_task_open(state: &ProjectState, ceo: AgentId) -> Option<Ta
     })
 }
 
-/// The builder's message to the chief, delivered to its inbox. Blocks.
+/// A message the builder sent.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Sent {
+    pub message: MessageId,
+    /// Where each path it named with `@` leads, in the order named: what every agent of the
+    /// project can read and write from now.
+    pub granted: Vec<std::path::PathBuf>,
+}
+
+/// The builder's message to the chief. Each path it names with `@` is looked at first, and
+/// granted read-write in the same append as the message, before the chief's turn on it, with a
+/// notice in the chat that says where each leads; one that cannot be granted, or that could be
+/// read as a longer path that exists too, refuses the whole message, naming why, so nothing
+/// reaches the chief that names a path its sandbox does not show. Blocks.
 pub(crate) fn send_chat(
     ctx: &ProjectCtx,
+    private: &Private,
     body: String,
     attachments: Vec<FileId>,
     in_reply_to: Option<MessageId>,
-) -> Result<MessageId, Refused> {
-    ctx.commit(|s, clock| -> Decided<MessageId> {
+) -> Result<Sent, Refused> {
+    let private = ctx.store.log.with_state(|s| private.with_project(s));
+    let mut named: Vec<(String, Found)> = Vec::new();
+    for m in mentions(&body) {
+        if let Some(why) = crate::access::ambiguous(&m) {
+            return Err(Refused::Rejected(why));
+        }
+        let found = crate::access::look(&m.path, &private).map_err(|why| {
+            Refused::Rejected(format!(
+                "{} cannot be given to the agents: {why}",
+                m.written
+            ))
+        })?;
+        if !named.iter().any(|(_, n)| n.path == found.path) {
+            named.push((m.written, found));
+        }
+    }
+    ctx.commit(|s, clock| -> Decided<Sent> {
         let ceo = match ceo(s) {
             Ok(c) => c,
             Err(e) => return refused(e),
@@ -182,11 +215,60 @@ pub(crate) fn send_chat(
             attachments: attachments.clone(),
             in_reply_to,
         };
-        let events = vec![
-            (Actor::Builder, ProjectEvent::MessageSent(message)),
-            deliver(clock, ceo, InboxItem::Message { message: id }),
-        ];
-        (events, Ok(id))
+        let mut events = vec![(Actor::Builder, ProjectEvent::MessageSent(message))];
+        let mut said = Vec::new();
+        for (written, f) in &named {
+            let had = s.granted(&f.path, Access::ReadWrite).is_some();
+            said.push(format!(
+                "{}, named {written}{}",
+                f.path.display(),
+                if had { ", which they had already" } else { "" }
+            ));
+            if !had {
+                let grant = Grant {
+                    path: f.path.clone(),
+                    kind: f.kind,
+                    access: Access::ReadWrite,
+                    given: Given::Mention {
+                        message: id,
+                        written: Some(written.clone()),
+                    },
+                };
+                events.push((Actor::Builder, ProjectEvent::AccessGranted(grant)));
+            }
+        }
+        if !said.is_empty() {
+            let body = format!(
+                "Your message gave every agent of this project, to read and write:\n{}",
+                said.join("\n")
+            );
+            events.push(crate::route::notice(clock, body));
+        }
+        events.push(deliver(clock, ceo, InboxItem::Message { message: id }));
+        let granted = named.into_iter().map(|(_, f)| f.path).collect();
+        (
+            events,
+            Ok(Sent {
+                message: id,
+                granted,
+            }),
+        )
+    })?
+}
+
+/// The builder takes back a path given to the project's agents. Blocks.
+pub(crate) fn revoke_access(ctx: &ProjectCtx, path: &std::path::Path) -> Result<(), Refused> {
+    ctx.commit(|s, _| -> Decided<()> {
+        if !s.grants().any(|g| g.grant.path == path) {
+            return refused(Refused::NotFound(format!(
+                "{} is not granted to this project",
+                path.display()
+            )));
+        }
+        let event = ProjectEvent::AccessRevoked {
+            path: path.to_owned(),
+        };
+        (vec![(Actor::Builder, event)], Ok(()))
     })?
 }
 

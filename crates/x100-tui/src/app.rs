@@ -126,6 +126,8 @@ pub enum Then {
     },
     ReplaceValue(CredentialRef),
     RemoveCredential(CredentialRef),
+    /// Take back the grant of this path.
+    TakeBack(std::path::PathBuf),
     DecisionProvider,
     DecisionKey(x100_core::decision::DecisionProvider),
     Agent(crate::agent_edits::AgentAsked),
@@ -449,6 +451,18 @@ impl App {
     /// Applies a message from background work.
     pub fn on_msg(&mut self, msg: Msg) {
         match msg {
+            Msg::Unsent {
+                project,
+                body,
+                error,
+            } => {
+                if let Some(ui) = self.project_ui_mut().filter(|u| u.id == project)
+                    && ui.input.is_empty()
+                {
+                    ui.input.insert_str(&body);
+                }
+                self.fail(format!("Not sent: {error}"));
+            }
             Msg::Notice(text) => match text.strip_prefix("! ") {
                 Some(e) => self.fail(e.to_owned()),
                 None => self.info(text),

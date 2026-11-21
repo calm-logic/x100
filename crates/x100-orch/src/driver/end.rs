@@ -119,6 +119,7 @@ impl Actor_ {
         let event = match how {
             How::Builder => DriverEvent::Stopped(StopReason::ReplacedByBuilder),
             How::Halt => DriverEvent::Stopped(StopReason::StoppedByBuilder),
+            How::TakenBack => DriverEvent::Stopped(StopReason::AccessTakenBack),
             How::Shutdown if mid_turn => DriverEvent::Failed(Failure::DaemonRestarted),
             How::Shutdown => DriverEvent::Stopped(StopReason::DaemonRestarted),
         };
@@ -132,6 +133,10 @@ impl Actor_ {
             },
             How::Halt => Exit::Stopped {
                 why: StopReason::StoppedByBuilder,
+                in_flight,
+            },
+            How::TakenBack => Exit::Stopped {
+                why: StopReason::AccessTakenBack,
                 in_flight,
             },
             How::Shutdown => Exit::Quiet,

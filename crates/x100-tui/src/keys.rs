@@ -190,12 +190,15 @@ impl App {
         }
         let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
         let chat = ui.tab == Tab::Chat;
+        let mentioning =
+            chat && x100_client::paths::typed_mention(ui.input.before_cursor()).is_some();
         match key.code {
             KeyCode::Char('o') if ctrl => {
                 self.at = Where::Projects;
                 self.saved();
                 return;
             }
+            KeyCode::Tab if mentioning => return self.complete_mention(),
             KeyCode::Tab => return self.step_tab(1),
             KeyCode::BackTab => return self.step_tab(TABS.len() - 1),
             KeyCode::Char(c @ ('1'..='9' | '0')) if !chat => {
@@ -372,11 +375,74 @@ impl App {
             open.sort_by_key(|m| m.at);
             open.first().map(|m| m.message.id)
         });
-        let client = self.client.clone();
-        self.spawn(async move {
-            client.send_chat(project, body, files, reply).await?;
-            Ok(String::new())
+        let (client, tx) = (self.client.clone(), self.tx.clone());
+        self.handle.spawn(async move {
+            if let Err(e) = client.send_chat(project, body.clone(), files, reply).await {
+                let error = e.to_string();
+                let _ = tx.send(Msg::Unsent {
+                    project,
+                    body,
+                    error,
+                });
+            }
         });
+    }
+
+    /// Tab after an `@` word in the message box: completes the path as a shell does, and lists
+    /// what it could still be when that is more than one thing. Anywhere else Tab moves to the
+    /// next tab. A path a word cannot hold, such as one with a space, goes in quotes, which close
+    /// after the cursor so that Tab goes on into a folder, and the cursor passes once it is a
+    /// file: what is sent names the path chosen and no shorter one.
+    fn complete_mention(&mut self) {
+        let Some(typed) = self
+            .project_ui()
+            .and_then(|ui| x100_client::paths::typed_mention(ui.input.before_cursor()))
+            .map(|t| (t.path.to_owned(), t.quoted, t.chars))
+        else {
+            return;
+        };
+        let (typed, quoted, chars) = typed;
+        let home = std::env::home_dir().unwrap_or_default();
+        let done = x100_client::paths::complete(&typed, &home);
+        let Some(mention) = x100_core::access::mention(std::path::Path::new(&done.text)) else {
+            return self.fail(format!("{} cannot be named with @", done.text));
+        };
+        let Some(ui) = self.project_ui_mut() else {
+            return;
+        };
+        if quoted || mention.starts_with("@\"") {
+            let file = matches!(done.candidates.as_slice(), [only] if !only.folder);
+            ui.input
+                .replace_before_cursor(chars, &format!("@\"{}", done.text));
+            ui.input.close_quote(file);
+        } else {
+            ui.input.replace_before_cursor(chars, &mention);
+        }
+        match done.candidates.len() {
+            0 => self.fail(format!("Nothing at {typed}")),
+            1 => self.notice = None,
+            _ => {
+                let names: Vec<String> = done
+                    .candidates
+                    .iter()
+                    .take(12)
+                    .map(|e| {
+                        if e.folder {
+                            format!("{}/", e.name)
+                        } else {
+                            e.name.clone()
+                        }
+                    })
+                    .collect();
+                let more = done.candidates.len().saturating_sub(names.len());
+                let more = if more > 0 {
+                    format!(" and {more} more")
+                } else {
+                    String::new()
+                };
+                self.info(format!("{}{more}", names.join("  ")));
+            }
+        }
     }
 
     fn key_held(&mut self, key: KeyEvent) {

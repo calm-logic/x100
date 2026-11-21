@@ -314,6 +314,20 @@ fn samples(tool: Tool) -> Vec<ToolCall> {
                 environment: Some("production".into()),
             },
         ],
+        Tool::RequestAccess => vec![
+            ToolCall::RequestAccess {
+                path: "~/data/photos".into(),
+                access: x100_core::access::Access::ReadWrite,
+                reason: "The builder asked for these photos to be resized.".into(),
+                found: None,
+            },
+            ToolCall::RequestAccess {
+                path: "/opt/toolchain".into(),
+                access: x100_core::access::Access::Read,
+                reason: "The build needs its compiler.".into(),
+                found: None,
+            },
+        ],
         Tool::LoadSkill => vec![
             ToolCall::LoadSkill {
                 skill: skill(SkillScope::Shared),

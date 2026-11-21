@@ -172,7 +172,11 @@ impl Render for HeldStrip {
                             .gap(px(8.))
                             .child(face::face(18., h.look))
                             .child(
+                                // Free to shrink, so a long request, such as a path and what is
+                                // there, wraps inside the card.
                                 div()
+                                    .flex_1()
+                                    .min_w_0()
                                     .text_size(px(theme::TEXT))
                                     .font_weight(FontWeight::SEMIBOLD)
                                     .child(format!("{} wants to {}", h.agent, h.what)),

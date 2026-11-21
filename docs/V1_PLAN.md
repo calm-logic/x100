@@ -481,6 +481,7 @@ a real provider waits for the owner's yes.
 | R12 | x100 builds x100 | all | R7, R8, R9 |
 | R13 | Benchmark tracks Operate and Learn | `x100-bench` | R4, R7, R8 |
 | R14 | Hardening and release (M17) | all | everything |
+| R16 | Access to the builder's files | `x100-core`, `x100-orch`, `x100d`, clients | R12's first part |
 
 **R0. Saved logs replay, and builds that differ say so.** Check: a test folds logs saved from earlier builds
 and asserts facts of the folded state, and fails with the default taken off `Report.shown`. A client and a
@@ -619,6 +620,20 @@ merge, and what the builder had to do by hand is written down.
 measures.
 
 **R14. Hardening and release.** M17, as written above.
+
+**R16. Access to the builder's files.** The owner's request of 2026-11-20: "lets let the agents request to be
+able to view paths and user can approve. for example if a user mentions a path like /home/projects/foo in the
+prompt, the agent should be abel to ask to access this folder. if you provide access, then from then on, the
+system is allowed to read/write within the folder. or if the user says @foo.png (with a rich file picker that
+allows for a specific folder to be selected) then the agent automatically gets access to that file or folder. I
+want to ensure that it is easy for agents to access system resources when they need to or when the user gives
+permission". It replaces the fixed list of toolchain paths proposed for R15, which builds on it. Check: on the
+fake harness, a file and a folder named with `@` in a message, chosen with the picker in the app and with
+completion in the terminal interface, are readable and writable from every agent's sandbox in that project at
+once, with no question; a path written plainly gets an agent's request, which waits for the builder, and is
+visible inside the sandbox only once approved; an agent can request a path by itself; a grant is listed, survives
+a restart and can be revoked, after which the path is gone from every sandbox; a credential location, or a folder
+that holds one, can never be granted.
 
 ## After v1
 

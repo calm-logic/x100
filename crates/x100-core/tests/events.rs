@@ -770,6 +770,54 @@ fn project_events() -> Vec<ProjectEvent> {
                 }),
             })),
         }),
+        P::AccessGranted(x100_core::access::Grant {
+            path: "/home/b/photos".into(),
+            kind: x100_core::access::PathKind::Folder,
+            access: x100_core::access::Access::ReadWrite,
+            given: x100_core::access::Given::Mention {
+                message: MessageId::from_u128(1),
+                written: Some("@~/photos".into()),
+            },
+        }),
+        P::AccessGranted(x100_core::access::Grant {
+            path: "/home/b/.cargo/bin".into(),
+            kind: x100_core::access::PathKind::Folder,
+            access: x100_core::access::Access::Read,
+            given: x100_core::access::Given::Request {
+                action: ActionId::from_u128(2),
+            },
+        }),
+        P::AccessRevoked {
+            path: "/home/b/photos".into(),
+        },
+        P::ActionProposed(Action {
+            id: ActionId::from_u128(2),
+            agent: AgentId::from_u128(1),
+            request: Request::Tool {
+                driver: DriverId::from_u128(1),
+                call: ToolCall::RequestAccess {
+                    path: "~/.cargo/bin".into(),
+                    access: x100_core::access::Access::Read,
+                    reason: "The build needs cargo.".into(),
+                    found: Some(x100_core::access::Found {
+                        path: "/home/b/.cargo/bin".into(),
+                        kind: x100_core::access::PathKind::Folder,
+                        bytes: 4096,
+                        files: 3,
+                        counted_all: true,
+                        repository: false,
+                    }),
+                },
+            },
+        }),
+        P::Driver {
+            driver: DriverId::from_u128(1),
+            event: DriverEvent::Retired(RetireReason::SandboxChanged),
+        },
+        P::Driver {
+            driver: DriverId::from_u128(1),
+            event: DriverEvent::Stopped(x100_core::driver::StopReason::AccessTakenBack),
+        },
         P::TeamChanged(x100_core::team::TeamChanged {
             action: Some(ActionId::from_u128(1)),
             signals: vec![Seq(40)],
@@ -1040,6 +1088,8 @@ fn project_variant(e: &ProjectEvent) -> &'static str {
         P::Stopped(_) => "Stopped",
         P::StartedAgain { .. } => "StartedAgain",
         P::TeamChanged(_) => "TeamChanged",
+        P::AccessGranted(_) => "AccessGranted",
+        P::AccessRevoked { .. } => "AccessRevoked",
     }
 }
 
@@ -1089,7 +1139,7 @@ where
 
 #[test]
 fn every_project_event_round_trips() {
-    round_trip(&project_events(), project_variant, 54);
+    round_trip(&project_events(), project_variant, 56);
 }
 
 #[test]

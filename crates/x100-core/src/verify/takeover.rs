@@ -27,6 +27,7 @@ use crate::driver::{
     PlannedReason, RetireReason, StopReason,
 };
 use crate::effort::Effort;
+use crate::event::Seq;
 use crate::id::{AgentId, DriverId, InboxItemId, TaskId};
 use crate::inbox::{Inbox, InboxError, InboxItem};
 use crate::job::{self, JobEvent, JobState, Schedule};
@@ -157,7 +158,7 @@ impl State {
         let was_waiting_for_driver =
             matches!(self.agent, AgentState::Waiting(Waiting::ForDriver(_)));
         self.agent = agent::next(&self.agent, &AgentEvent::Delivered { item: id, what }).ok()?;
-        self.inbox.deliver(id).ok()?;
+        self.inbox.deliver(id, Seq(self.delivered.into())).ok()?;
         if was_waiting_for_driver {
             self.end_driver_wait();
         }

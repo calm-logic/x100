@@ -9,6 +9,7 @@
 //! method yet it says so, and the control does not pretend to have worked. What a control changed
 //! shows when the state changes.
 
+mod access;
 mod credentials;
 mod daemon;
 mod decision;
@@ -33,6 +34,7 @@ use x100_core::id::{AgentId, ProjectId};
 use x100_core::money::Money;
 use x100_core::project::SettingChange;
 
+pub use access::{AccessPart, GrantLine};
 pub use credentials::{CredentialModel, Credentials};
 pub use daemon::DaemonSettingsView;
 pub use decision::{DecisionPart, DecisionPartModel};
@@ -164,6 +166,7 @@ pub struct SettingsView {
     objective: Entity<ObjectivePart>,
     review: Entity<ReviewPart>,
     sandboxes: Entity<SandboxesPart>,
+    access: Entity<AccessPart>,
     _subscription: Subscription,
 }
 
@@ -197,6 +200,7 @@ impl SettingsView {
         let objective = cx.new(|cx| ObjectivePart::new(session.clone(), project, cx));
         let review = cx.new(|cx| ReviewPart::new(session.clone(), project, cx));
         let sandboxes = cx.new(|cx| SandboxesPart::new(session.clone(), project, cx));
+        let access = cx.new(|cx| AccessPart::new(session.clone(), project, cx));
         let mut view = Self {
             session,
             project,
@@ -212,6 +216,7 @@ impl SettingsView {
             objective,
             review,
             sandboxes,
+            access,
             _subscription: subscription,
         };
         view.refresh(cx);
@@ -237,6 +242,10 @@ impl SettingsView {
 
     pub fn sandboxes(&self) -> &Entity<SandboxesPart> {
         &self.sandboxes
+    }
+
+    pub fn access(&self) -> &Entity<AccessPart> {
+        &self.access
     }
 
     pub fn decision(&self) -> &Entity<DecisionPart> {
@@ -658,6 +667,7 @@ impl Render for SettingsView {
             .child(self.homebox.clone())
             .child(self.sandbox.clone())
             .child(self.sandboxes.clone())
+            .child(self.access.clone())
             .child(self.decision.clone())
             .child(self.integrations.clone())
             .child(div().pt(px(18.)).child(self.credentials.clone()))

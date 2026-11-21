@@ -2,6 +2,7 @@ use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
 
+use crate::access::Grant;
 use crate::action::{Action, ActionEvent, RoutineEgress};
 use crate::agent::{Agent, AgentEvent};
 use crate::comment::Comment;
@@ -247,4 +248,13 @@ pub enum ProjectEvent {
     /// the chief under the project's setting, or a revert by the builder. Its steps are applied
     /// as the events they stand for. Before R3 an approved change was those events alone.
     TeamChanged(TeamChanged),
+
+    /// The builder gave the project's agents a path outside the project (R16): by `@` in a
+    /// message, in the same append, before the message reaches the chief; or by approving an
+    /// agent's request, as the request is carried out. Never by anyone else.
+    AccessGranted(Grant),
+    /// The builder took a grant back. Every sandbox of the project stops showing it.
+    AccessRevoked {
+        path: PathBuf,
+    },
 }

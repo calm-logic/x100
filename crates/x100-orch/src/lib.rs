@@ -23,6 +23,7 @@
 //!   with the connected decision model asked about what no rule covers ([`classify`]), and the
 //!   builder's decision is carried out and told to the agent ([`decide`]).
 
+mod access;
 mod admit;
 mod branches;
 mod builder;
@@ -89,7 +90,8 @@ use x100_jobs::Scheduler;
 use x100_router::Installed;
 use x100_store::{DaemonLog, ProjectStore};
 
-pub use builder::{Raise, Refused};
+pub use access::Private;
+pub use builder::{Raise, Refused, Sent};
 pub use desk::{Desk, Refusal};
 pub use egress::EgressEnd;
 pub use ids::{OsDice, new_id};
@@ -327,9 +329,28 @@ impl Orchestrator {
         body: String,
         attachments: Vec<FileId>,
         in_reply_to: Option<MessageId>,
-    ) -> Result<MessageId, Refused> {
+    ) -> Result<Sent, Refused> {
         let ctx = self.ctx(project)?;
-        blocking(move || builder::send_chat(&ctx, body, attachments, in_reply_to)).await
+        let private = self.shared.sandboxes.private().clone();
+        blocking(move || builder::send_chat(&ctx, &private, body, attachments, in_reply_to)).await
+    }
+
+    /// The builder takes back a path given to the project's agents: every driver of the project
+    /// ends, and every sandbox that shows it goes, before the agents' next turns.
+    pub async fn revoke_access(
+        &self,
+        project: ProjectId,
+        path: std::path::PathBuf,
+    ) -> Result<(), Refused> {
+        let ctx = self.ctx(project)?;
+        blocking(move || builder::revoke_access(&ctx, &path)).await?;
+        if let Some(ctl) = self.ctl(project) {
+            let (ack, done) = oneshot::channel();
+            if ctl.send(project::Ctl::TakeBack(ack)).is_ok() {
+                let _ = done.await;
+            }
+        }
+        Ok(())
     }
 
     /// The builder renames a project that is set up.

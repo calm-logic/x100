@@ -28,6 +28,7 @@ pub mod loglines;
 /// The objective's rounds, its curve and its form, as both interfaces show them.
 pub mod objective;
 pub mod output_log;
+pub mod paths;
 /// The Tasks tab as a living roadmap, and the thread a task or a file opens to.
 pub mod review;
 pub mod roadmap;

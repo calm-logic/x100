@@ -1,16 +1,19 @@
 //! Waiting, on the fake clock: a wait past its deadline, a long wait across a stopped driver, a wait
-//! that ends before the turn that opened it, and an item whose turn never completed.
+//! that ends before the turn that opened it, an item whose turn never completed, and items that
+//! arrive together going to their turn in the order they arrived.
 
 mod common;
 
 use common::*;
 use x100_core::agent::{AgentEvent, AgentState, Waiting};
 use x100_core::driver::{DriverEvent, DriverState, EndReason, StopReason};
+use x100_core::effort::Effort;
 use x100_core::event::ProjectEvent;
+use x100_core::id::{InboxItemId, TaskId};
 use x100_core::inbox::InboxItem;
 use x100_core::job::{JobState, ProjectJob, ProjectRoutine};
-use x100_core::party::Actor;
-use x100_core::task::TaskState;
+use x100_core::party::{Actor, Party};
+use x100_core::task::{Assignment, Opening, TaskState};
 use x100_core::transcript::{Item, TurnEnd};
 use x100_core::wait::WaitEnd;
 
@@ -353,6 +356,101 @@ steps = [
     assert!(matches!(
         w.state().task(brief).unwrap().state,
         TaskState::Done(..)
+    ));
+    w.finish().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn items_delivered_together_reach_the_turn_in_the_order_they_arrived() {
+    // The turn takes up the first task it is given, as the eval test's chief did when a round's
+    // task and a reflection arrived together.
+    let script = script(
+        r#"
+[[turn]]
+when = { start_pack_contains = "ROLE: Chief\n", input_contains = "A task for you" }
+steps = [
+  { call = { report = { task = "{{input:Task}}", outcome = "completed", summary = "Took up the first." } } },
+]
+"#,
+    );
+    let w = World::new(Setup::new(&script)).await;
+    w.settle().await;
+    // Ids made in the same millisecond sort in no particular order: here the one that arrives
+    // first sorts last.
+    let (first, second) = (TaskId::from_u128(2), TaskId::from_u128(1));
+    let (first_item, second_item) = (InboxItemId::from_u128(2), InboxItemId::from_u128(1));
+    let opened = |task, title: &str| {
+        (
+            Actor::Builder,
+            ProjectEvent::TaskOpened {
+                task: x100_core::task::Task {
+                    id: task,
+                    title: title.into(),
+                    ask: title.into(),
+                    part: None,
+                    raised_by: Party::Builder,
+                    attachments: vec![],
+                    parent: None,
+                    serves: None,
+                },
+                opening: Opening::Delegated(Assignment {
+                    delegator: Party::Builder,
+                    assignee: w.ceo,
+                    effort: Effort::High,
+                }),
+            },
+        )
+    };
+    let delivered = |item, task| {
+        (
+            Actor::Daemon,
+            ProjectEvent::Agent {
+                agent: w.ceo,
+                event: AgentEvent::Delivered {
+                    item,
+                    what: InboxItem::Task { task },
+                },
+            },
+        )
+    };
+    w.store
+        .log
+        .append_all(vec![
+            opened(first, "The first"),
+            opened(second, "The second"),
+            delivered(first_item, first),
+            delivered(second_item, second),
+        ])
+        .expect("both tasks arrive in one append");
+    w.until("a task is reported", |s| {
+        [first, second]
+            .iter()
+            .any(|t| !matches!(s.task(*t).unwrap().state, TaskState::InProgress(_)))
+    })
+    .await;
+    let given = w.log().into_iter().find_map(|e| match e.event {
+        ProjectEvent::Driver {
+            event: DriverEvent::TurnStarted { given },
+            ..
+        } if given.contains(&first_item) => Some(given),
+        _ => None,
+    });
+    assert_eq!(
+        given,
+        Some(vec![first_item, second_item]),
+        "the turn's items in the order they arrived"
+    );
+    assert!(
+        matches!(
+            w.state().task(first).unwrap().state,
+            TaskState::Promoting(..) | TaskState::Done(..)
+        ),
+        "the task that arrived first is the one taken up\n{}",
+        w.summary()
+    );
+    assert!(matches!(
+        w.state().task(second).unwrap().state,
+        TaskState::InProgress(_)
     ));
     w.finish().await;
 }

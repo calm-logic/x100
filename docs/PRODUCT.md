@@ -149,6 +149,28 @@ Each item is tagged:
   never its own work or its driver's output. The chat shows what the chief sends the builder and its reports,
   not everything its driver writes.
 - **v1** The chief can ask the builder a question and wait for the answer without stopping other work.
+- **v1 (owner, 2026-11-20, R16)** The builder gives the agents a file or folder of theirs outside the project by
+  naming it with `@` in a message: `@~/photos/cat.png`, `@/home/projects/foo`. It is granted as the message
+  arrives, before the chief reads it, and from then on every agent of the project can read and write it, at the
+  same path, inside its sandbox. In the app `@`, beside `+`, or typing `@`, opens a picker that chooses a file or a
+  whole folder anywhere on the machine, with the paths already granted at the top; in the terminal interface Tab
+  completes a path after `@`.
+  - **proposed (R16)** A path that does not exist, or that cannot be granted (below), is answered at once with
+    why, and the message is not sent until the builder changes it.
+  - **proposed (R16, round 2, 2026-11-20)** A path with a space is written in quotes, `@"~/my photos/cat.png"`,
+    and both clients write it so: the picker and Tab completion quote any path that a word cannot hold, so what
+    is sent names the path chosen and no other. Without quotes a path ends at the first space. Where the words
+    after it on its line make a longer path that exists too, as `@~/my photos/cat.png` does when `~/my` exists,
+    the message is refused naming the longer path and how to quote it: x100 never guesses which was meant.
+    Where they make none that exists, the path is taken as it reads. Each message that names a path with `@`
+    is followed in the chat by x100's note of where each leads, links resolved, and so does the answer to
+    `chat.send`, so a path given by mistake is seen at once.
+- **v1 (owner, 2026-11-20, R16)** A path written plainly in a message, or one an agent needs, is asked for: the
+  agent's request waits for the builder with the path, what is there, why and who asked, and Approve and Deny.
+  Approved, it is granted as an `@` would; denied, it is not asked for again unless the builder names it again.
+  - **proposed (R16)** x100 finds the paths in the builder's messages and tells the chief which ones no sandbox
+    shows yet. An agent asks for read-only where it only needs to look. A request waits for the builder at every
+    "Ask me about" level.
 
 ### Team
 
@@ -408,12 +430,16 @@ Each item is tagged:
     cargo's registry token, `~/.git-credentials`, `~/.ssh`, `~/.config/gh`, a harness's login, x100's own data),
     or the project's own folder, is refused; so is a variable x100 sets itself or one whose name says it holds
     a secret. The paths and variables reach every agent's sandbox, the check command's and the objective's, and
-    take effect at an agent's next driver. With a build room set, a driver of the project starts only while the
+    take effect at an agent's next turn. With a build room set, a driver of the project starts only while the
     disk has the daemon's floor free and the build room again for it and for each of the project's live drivers;
     a check waits for the floor and one build room. Settings has a part of its own for these in the app and
     three rows in the terminal interface.
   - **proposed (R12)** Once an agent's work has merged and it holds no other task, the files git ignores in its
     worktree, its build output above all, are removed. Its branch keeps the work.
+- **v1 (owner, 2026-11-20, R16)** The paths given to the agents: each with how it was given (named with `@` in a
+  message, or asked for by an agent and approved), whether it is read-only, and when, and Take back. Taken back, it
+  is gone from every sandbox of the project at once: a turn under way ends and the agent goes on without it. A
+  grant and a revoke are each in the Log.
 - **v1 (owner, 2026-11-17)** When the chief reflects by itself: at the end of each round, when the score
   stalls, after the builder's task is accepted, and on a schedule the builder sets. Each is on or off.
 - **v1 (owner, 2026-11-17)** The chief reshapes the team: on or off, off for a new project. On, the team changes
@@ -571,6 +597,14 @@ say whether its teams climb better than a lone agent or a team that never change
 
 - **v1** Sandbox isolation. Every agent runs in its own sandbox with its own files, processes and network
   rules. A destructive command affects only the sandbox.
+- **v1 (owner, 2026-11-20, R16)** Nothing of the builder's outside the project is shown to an agent unless the
+  builder gives it.
+  - **proposed (R16, the orchestrator's line)** No path where credentials are kept (`~/.ssh`, `~/.aws`,
+    cargo's credentials, a harness's login, and the rest the R12 setting refuses), no folder that holds one, and
+    nothing of x100's own data or of the project's own folder can be given, by `@` or by approving a request,
+    whatever a link makes it look like. On Approve the daemon looks at the path again, and one that leads
+    elsewhere by then is not granted: the request ends failed, naming where it led and where it leads now.
+    A folder that holds one is refused naming it, so `~` and `~/.cargo` are refused and `~/.cargo/bin` is given.
 - **v1** Auth proxy. Agents hold references to credentials, never the values. The real credential is added to
   the request outside the sandbox. A secret never enters an agent's context, transcript or log.
 - **v1** High-risk action detection, as in [Stay in the loop](#stay-in-the-loop-or-out-of-it): flagged, paused,

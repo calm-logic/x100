@@ -45,6 +45,30 @@ impl Input {
         self.cursor += 1;
     }
 
+    /// Replaces the `chars` characters before the cursor with `with`.
+    pub fn replace_before_cursor(&mut self, chars: usize, with: &str) {
+        let from = self.cursor.saturating_sub(chars);
+        let (a, b) = (self.byte(from), self.byte(self.cursor));
+        self.text.replace_range(a..b, with);
+        self.cursor = from + with.chars().count();
+    }
+
+    /// Makes sure a `"` follows the cursor, and moves past it when `past`.
+    pub fn close_quote(&mut self, past: bool) {
+        let at = self.byte(self.cursor);
+        if !self.text[at..].starts_with('"') {
+            self.text.insert(at, '"');
+        }
+        if past {
+            self.cursor += 1;
+        }
+    }
+
+    /// The text before the cursor.
+    pub fn before_cursor(&self) -> &str {
+        &self.text[..self.byte(self.cursor)]
+    }
+
     pub fn insert_str(&mut self, s: &str) {
         for c in s.chars() {
             self.insert(c);

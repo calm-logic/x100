@@ -70,6 +70,11 @@ fn cause(cause: &HandoffCause) -> String {
             StopReason::StoppedByBuilder => {
                 "stopped by the builder, who has now started the work again".into()
             }
+            StopReason::AccessTakenBack => {
+                "stopped when the builder took back a path the project's sandboxes showed; your \
+                 new sandbox does not show it"
+                    .into()
+            }
         },
         HandoffCause::Planned(p) => format!(
             "handed the task on after bringing its progress note up to date, since {}",

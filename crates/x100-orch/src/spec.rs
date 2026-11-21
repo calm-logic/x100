@@ -131,7 +131,7 @@ pub(crate) async fn place(
             dir,
             shared.desk.tools_addr(),
             logins(shared),
-            &ctx.sandbox_setup().show,
+            &ctx.sandbox_mounts(),
             &harness.login_hosts(),
             &provider_hosts(harness),
         )

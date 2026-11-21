@@ -531,7 +531,17 @@ pub fn samples() -> Vec<Sample> {
                 attachments: vec![],
                 in_reply_to: Some(msg),
             },
-            ChatSent { message: msg },
+            ChatSent {
+                message: msg,
+                granted: vec!["/home/b/photos".into()],
+            },
+        ),
+        s(
+            RevokeAccess {
+                project: prj,
+                path: "/home/b/photos".into(),
+            },
+            Done {},
         ),
         s(
             RaiseTask {

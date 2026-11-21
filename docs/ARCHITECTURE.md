@@ -40,6 +40,7 @@ Two rules hold throughout:
 | [Objective and rounds](#objective-and-rounds) | A number the builder wants moved, scored in a sandbox of its own at each round's end. |
 | [Sandbox](#sandbox), [Vault and auth proxy](#vault-and-auth-proxy), [Gate](#gate) | Containment, credentials and approval. |
 | [A repository x100 did not create](#a-repository-x100-did-not-create) | Opening one, what its sandboxes see, disk, the checks as evidence, and its rules (R12). |
+| [The builder's paths outside the project](#the-builders-paths-outside-the-project) | Granting a file or folder by `@` or by approving a request, what sandboxes then show, and the line no grant crosses (R16). |
 | [Evidence](#evidence) | Recordings of finished work, and the rule a report keeps. |
 | [Integrations](#integrations) | Homebox and GitHub, and deploying. |
 | [Memory, skills and reflection](#memory-skills-and-reflection) | Per-agent memory, skills and the files on disk. |
@@ -836,6 +837,12 @@ message, a report on a task it delegated, a reply from the builder, a decision o
 firing. An agent with unhandled items and no running driver gets one. Items are given to a driver between turns,
 never mid-turn. An item counts as handled only when the turn it was given in completes, so if the driver fails
 first, the item goes to the next driver.
+
+**proposed** (2026-11-20) A turn is given its items in the order they arrived in the log, and so is the turn
+that takes over from a driver that ended. The fold records where in the log each item was delivered, and the
+orchestrator reads the order from the state it decides on. Before this it kept the order in a map of its own,
+filled as it read the log, which could be behind the state: an item it had not read yet went first, so a chief
+given a round's task and a reflection together could take up the reflection as if it were the round.
 
 **proposed** An agent waits by calling `wait` with what it waits for, an optional deadline, and its progress
 note. It can wait for a job, the report on a task it delegated, a reply to a message it sent, the decision on
@@ -1818,9 +1825,10 @@ branch, and asked before `prepare`, so a refused folder is left as it was. Beyon
 **The project's sandboxes.** `Settings.sandbox: SandboxSetup` (serde default: nothing), the builder's alone as the
 fold enforces, set with `SettingChange::Sandbox`:
 
-- `show`: host paths every sandbox of the project shows read-only at the same path, added to the daemon's
+- `show`: host paths every sandbox of the project shows read-only at the same path, beside the daemon's
   `sandbox_programs`: each agent's sandbox, the check command's and the objective's. An agent's sandbox made
-  before a change is made again at its next driver.
+  before a change is made again at its next turn, on a new driver (R16, which also adds the paths the builder
+  grants: [The builder's paths outside the project](#the-builders-paths-outside-the-project)).
 - `env`: variables given to every command there: each harness's driver (through `DriverSpec.env`, which every
   harness puts last), a `start_process` process, the check command and the objective's command.
 - `build_room`: below, under Disk.
@@ -1887,6 +1895,98 @@ changes in the file counts once it is merged; what the builder has not committed
 minutes by default, and a real Claude Code driver ends a command of its own after ten minutes at most. The
 workspace's test suite is longer than either in a sandbox. Nothing in x100 changes for it: the builder raises the
 stall timeout, and a long suite runs with `start_process` or as the check.
+
+## The builder's paths outside the project
+
+**decided (owner, 2026-11-20)** Agents reach a file or folder of the builder's outside the project only once the
+builder gives it: by naming it with `@` in a message, which grants it at once, picked with a file picker that can
+choose a file or a whole folder; or by approving an agent's request. From then on every agent of the project can
+read and write inside what was granted, within the sandbox. It replaces the fixed list of toolchain paths proposed
+for R15. The how below is **proposed (R16, 2026-11-20)**, as built.
+
+**A grant as data.** `x100_core::access::Grant`: the path where it leads with links resolved, file or folder,
+`Access` (`read` or `read_write`), and `Given`, how the builder gave it: `Mention { message, written }` or
+`Request { action }`, where `written` is the mention as the message wrote it, `@` and quotes included. Two stored
+events, `ProjectEvent::AccessGranted(Grant)` and `ProjectEvent::AccessRevoked { path }`; `written` came in round 2
+with `#[serde(default)]`, and a grant stored without it is folded as before. The fold keeps the grants in force
+by path, with when each was made (`ProjectState::grants`, `granted(path, access)`), and the requests the builder
+denied. It refuses a grant from anyone but the builder: a `Mention` must be appended by the builder, name a
+message of the builder's to the chief, and be one of the mentions `access::mentions` finds in that message as
+written (the fold cannot follow links or know the builder's home, so where it leads is the daemon's to check);
+a `Request` must name an action the builder approved whose request is for that same path, kind and access. A revoke is the builder's alone too. An `@` grants read-write, as the owner
+asked; an agent asks for read alone where it only needs to look, as for a toolchain, and the builder approves the
+access it asked for.
+
+**`@` in a message.** The body carries the paths, and `ChatSent.granted` answers with where each leads, links
+resolved, in the order named. `access::mentions` reads `@/a/path`, `@~/a/path`, `@~` and the quoted `@"/a path"`,
+at the start or after a space or an opening bracket, so `@chief` and an address are not paths. A mention without
+quotes ends at the first space, and carries `longer`: what it reads as with each further word of its line, up to
+the next `@`. Before the append the daemon looks at each: where one of the `longer` readings exists
+(`x100_orch::access::ambiguous`), the message is refused naming it and its quoted form, since x100 cannot tell
+which was meant; otherwise the path must exist and pass the line below, links resolved
+(`x100_orch::access::look`). The grants are in the same append as `MessageSent`, after it and before the chief's
+inbox item, so the chief's turn on the message has them, with a notice in the chat (`Route::DaemonToBuilder`) that
+names where each mention leads, so a path taken by mistake is seen. One that cannot be granted refuses the whole
+message, `rejected` with why, and nothing is sent: no agent is ever told of a path its sandbox does not show, and
+the builder's draft stays in the box. The chief's input for the message says what its `@`s granted.
+`access::mention` writes a path as a mention that reads back as that path and no other: as it is, or quoted where
+it holds a space or ends in punctuation, and not at all where it needs quotes and holds one.
+
+**Paths written plainly, and requests.** The daemon spots them (`access::spotted`: words from the root or from
+`~`), and the chief's input for a builder's message lists those no grant covers and outside the project, with how
+to ask. The chief or any agent asks with the tool `request_access { path, access, reason }`, offered to every
+agent. When the call arrives the daemon fills its `found` (`Found`: where it leads, file or folder, its bytes and
+files counted up to 20,000 files, and whether it is in a git repository) over anything the agent sent, so the
+builder decides on what is there. The gate's row `tool.request_access`, kind `PathAccess`, holds it at every level,
+as a team change is held, so it is a held action like any other: in the one list of what needs the builder, in the
+held actions, with the path, what it holds, the reason and who asked, and Approve and Deny. On Approve the daemon
+looks again and grants only if the path still leads where it did; the decision reaches the agent's inbox with the
+reply. A request the tool would refuse never waits: a path that cannot be granted, one already granted with that
+access, one already waiting, and one the builder denied. A denial stands until a later message of the builder's
+names the path again, with `@` or plainly, or the builder grants it.
+
+**Inside the sandbox.** `access::mounts` is what every sandbox of the project shows besides its worktree: the
+builder's setup read-only, then each grant at its own path, read-only or read-write as granted, so a grant of a path
+the setup also shows is writable when it says so. Every agent's sandbox has it, the check command's and the
+objective's too. A lab run's sandbox has the setup only: a trial runs on a throwaway copy and needs none of the
+builder's files. Neither backend can add a mount to a sandbox once it is made (bubblewrap's namespace and a
+container's mounts are fixed at start), so a sandbox is made again when what it should show changes:
+
+- After a grant, an agent's next turn is on a new driver in a new sandbox. Before a turn, a warm driver whose
+  sandbox does not show what the project's does is retired, `RetireReason::SandboxChanged`, and the next driver
+  starts from the start pack. A turn already running keeps what it started with, so a request approved while the
+  agent waits on it is seen in the turn the decision brings.
+- After a revoke, nothing waits for a turn to end. `projects.revoke_access` answers once every driver of the
+  project has ended, one in a turn too (`StopReason::AccessTakenBack`, a takeover like the builder's replacing a
+  driver), and every sandbox that still showed the path is gone with what ran in it, its processes recorded as
+  ended with their sandbox. Each agent goes on in a new sandbox.
+- Background processes started with `start_process` go with a sandbox made again, after a grant at the agent's next
+  turn and after a revoke at once.
+
+A grant shows nothing to the network side: the proxy, its routes and the network rules are unchanged.
+
+**The line that holds.** This is the orchestrator's line, kept unless the owner says otherwise. No grant, by `@` or
+by request, shows a credential location (`CREDENTIAL_PATHS`, under the daemon's home), a path inside one, a folder
+that holds one, x100's own data directory or what it holds, or the project's own folder or what holds it. A folder
+that holds a credential is refused naming what it holds and asking for a folder inside it, so `~`, `~/.cargo` and
+`/` are refused and `~/.cargo/bin` is granted. The path is checked as written and again with its links and the
+home's resolved, so a link to `~/.aws` is refused naming `~/.aws`. `access::refusal` is the rule, tested over every
+entry of `CREDENTIAL_PATHS` through the setup's check, which shares `shows_credentials`.
+
+**Seeing and taking back.** Settings lists the grants in both clients, each with its path, its access, how it was
+given and when, and Take back; the terminal interface takes back the selected one with `x`. The Log has a line for
+each grant and revoke, and a request, its approval and its denial show there as every held action's steps do.
+
+**The clients' `@`.** `x100_client::paths` lists a folder (folders first, hidden ones last), completes a path typed
+after `@` or inside an open `@"` as a shell does, and both clients write a chosen path with `access::mention`. The
+app's composer has an
+`@` button beside `+`, and typing `@` at the end of the box opens the same picker: the project's granted paths,
+the folder being looked at with its entries (a folder opens, a file is chosen), Choose this folder, and the
+desktop's own dialogs for a file or a folder where the platform has them. A choice puts the mention into the box.
+In the terminal interface Tab after an `@` word completes it, and lists the candidates when there are several;
+a path a word cannot hold goes in quotes, which stay open after the cursor while it is a folder Tab can go on
+into and close behind a file.
+The paths are the machine's own, which is the daemon's on Linux and macOS.
 
 ## Evidence
 

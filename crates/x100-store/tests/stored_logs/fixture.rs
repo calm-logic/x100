@@ -423,6 +423,13 @@ fn project_facts(s: &ProjectState) -> Map<String, Value> {
             "reply": m.reply.map(|r| r.to_string()),
         })))),
         "chat": s.chat().iter().map(|c| name(&c.item)).collect::<Vec<_>>(),
+        // Since R16. A fixture from before stores none, and every later build reads its log as
+        // granting nothing.
+        "grants": s.grants().map(|g| json!({
+            "path": g.grant.path,
+            "access": serde_json::to_value(g.grant.access).unwrap(),
+            "given": name(&g.grant.given),
+        })).collect::<Vec<_>>(),
         "jobs": keyed(s.jobs().map(|j| (j.job.id.to_string(), json!({
             "does": name(&j.job.does),
             "state": j.state.name(),

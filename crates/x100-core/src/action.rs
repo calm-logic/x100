@@ -87,6 +87,9 @@ pub enum ActionKind {
     /// gate's bounds. It waits only where the level holds its risk.
     TeamChangeByChief,
     Merge,
+    /// Showing the project's sandboxes a path of the builder's outside the project, which an
+    /// agent asked for. Held whatever the level: only the builder grants a path.
+    PathAccess,
     Other,
 }
 

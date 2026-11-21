@@ -209,6 +209,18 @@ pub enum ToolCall {
     Deploy {
         environment: Option<String>,
     },
+    /// Ask the builder to show a file or folder of theirs outside the project to every sandbox
+    /// of the project, at the same path, with `access`, saying why. Held for the builder always;
+    /// approved, it is granted.
+    RequestAccess {
+        path: String,
+        access: crate::access::Access,
+        reason: String,
+        /// What the daemon found at `path` as the call arrived, filled in by the daemon over
+        /// anything the agent sent, and shown to the builder with the request.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        found: Option<crate::access::Found>,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]

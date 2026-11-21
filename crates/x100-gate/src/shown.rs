@@ -26,7 +26,7 @@ pub struct Shown {
     pub who: Who,
     /// The task the agent was working on (for a merge, the task being merged).
     pub task: Option<TaskLine>,
-    /// Set for a change to the team, which is held whatever the level.
+    /// Set for a change to the team and a request for a path, held whatever the level.
     pub always_held: bool,
 }
 
@@ -71,7 +71,7 @@ impl Shown {
                 id: t.task.id,
                 title: t.task.title.clone(),
             }),
-            always_held: kind == ActionKind::TeamChange,
+            always_held: crate::gate::always_held(kind),
         })
     }
 }
@@ -280,6 +280,22 @@ fn describe(state: &ProjectState, call: &ToolCall) -> String {
             shorten(homebox_project, 120)
         ),
         T::Deploy { environment } => deploy(state, environment.as_deref()),
+        T::RequestAccess {
+            path,
+            access,
+            reason,
+            found,
+        } => {
+            let at = match found {
+                Some(f) => f.words(),
+                None => shorten(path, 300),
+            };
+            format!(
+                "Show {at} {} in every sandbox of the project, because: \"{}\"",
+                access.words(),
+                shorten(reason, 300)
+            )
+        }
     }
 }
 

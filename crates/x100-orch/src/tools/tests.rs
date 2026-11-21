@@ -71,6 +71,7 @@ impl Scene {
             unmerged: false,
             own_changes: &self.own_changes,
             pages: &self.pages,
+            found: None,
         };
         plan(&self.state, &ctx, call)
     }

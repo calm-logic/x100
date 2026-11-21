@@ -422,6 +422,7 @@ pub(crate) fn words(kind: ActionKind) -> &'static str {
         ActionKind::TeamChange => "a change to the team",
         ActionKind::TeamChangeByChief => "a change to the team the chief may make itself",
         ActionKind::Merge => "a merge",
+        ActionKind::PathAccess => "showing the agents a path of the builder's",
         ActionKind::Other => "an action of no named kind",
     }
 }

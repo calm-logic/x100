@@ -75,6 +75,12 @@ impl ProjectCtx {
         })
     }
 
+    /// What every sandbox of the project shows besides its worktree: the builder's setup and
+    /// grants.
+    pub fn sandbox_mounts(&self) -> Vec<x100_sandbox::Mount> {
+        self.store.log.with_state(crate::access::mounts)
+    }
+
     pub fn git(&self) -> Option<Git> {
         self.store.log.with_state(git_of)
     }

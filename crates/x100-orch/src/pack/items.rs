@@ -107,6 +107,9 @@ pub fn describe(state: &ProjectState, item: &InboxItem) -> String {
                     m.message.body,
                     attachments(state, &m.message.attachments)
                 ));
+                if m.message.route == Route::BuilderToCeo {
+                    text.push_str(&paths_named(state, *message, &m.message.body));
+                }
                 text
             }
             None => format!("A message that is not in the log.\nMessage: {message}"),
@@ -489,4 +492,39 @@ fn attachments(state: &ProjectState, files: &[FileId]) -> String {
     } else {
         format!("\nAttached: {}", names.join(", "))
     }
+}
+
+/// What a builder's message did and did not give the agents: the paths its `@`s granted, and the
+/// paths it writes plainly that no grant covers, which the chief may ask for with
+/// `request_access` if the work needs them.
+fn paths_named(state: &ProjectState, message: x100_core::id::MessageId, body: &str) -> String {
+    use x100_core::access::{Access, expand, spotted};
+    let mut out = String::new();
+    for g in state.granted_by(message) {
+        out.push_str(&format!(
+            "\nGranted by the @ in this message: {} is at the same path, {}, in every sandbox of \
+             the project, yours included.",
+            g.grant.path.display(),
+            g.grant.access.words()
+        ));
+    }
+    let home = crate::access::home();
+    let code = state.project().and_then(|p| p.code_dir.clone());
+    let ungranted: Vec<String> = spotted(body)
+        .into_iter()
+        .filter(|p| {
+            let path = expand(p, &home);
+            state.granted(&path, Access::Read).is_none()
+                && !code.as_ref().is_some_and(|c| path.starts_with(c))
+        })
+        .collect();
+    if !ungranted.is_empty() {
+        out.push_str(&format!(
+            "\nPaths this message names that no sandbox of the project shows: {}. If the work \
+             needs one, ask the builder for it with `request_access`, then `wait` on the \
+             decision.",
+            ungranted.join(", ")
+        ));
+    }
+    out
 }
