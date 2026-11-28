@@ -26,6 +26,7 @@ use x100_core::money::{Money, Price, Usage};
 use super::transcript::Transcript;
 use crate::failure::classify_claude;
 use crate::handle::InputError;
+use crate::harness::LoginPlace;
 use crate::limits::{self, looks_like_usage_limit, window_name};
 use crate::output::{Decision, DriverOutput, PermissionId, PermissionRequest, Spent, TurnEnd};
 use crate::protocol::{Effects, HookCall, Input, Key, Protocol, Ready};
@@ -76,6 +77,9 @@ pub(crate) struct Setup {
     pub window: u64,
     /// Where the status line command records Claude Code's status.
     pub status: PathBuf,
+    /// Where the driver's login is, and the link in its home through which Claude Code reaches
+    /// it, so the session file Claude Code names is read where it is on this side.
+    pub login: (LoginPlace, PathBuf),
 }
 
 pub(crate) struct ClaudeTerminal {
@@ -302,7 +306,9 @@ impl Protocol for ClaudeTerminal {
     fn hook(&mut self, call: HookCall, fx: &mut Effects) {
         let body = &call.body;
         if let (None, Some(path)) = (&self.transcript, body["transcript_path"].as_str()) {
-            self.transcript = Some(Transcript::new(path.into()));
+            let (login, link) = &self.setup.login;
+            let path = login.here_for(std::path::Path::new(path), link);
+            self.transcript = Some(Transcript::new(path));
         }
         match call.event.as_str() {
             "PreToolUse" => {
@@ -514,6 +520,7 @@ mod tests {
             price,
             window: 1_000_000,
             status: status.clone(),
+            login: (LoginPlace::same(dir.path()), dir.path().join("link")),
         };
         let mut claude = ClaudeTerminal::new(setup, Screen::blank(Size::default()));
         let turn = |claude: &mut ClaudeTerminal, seven_day: u64| {
@@ -573,6 +580,7 @@ mod tests {
             price,
             window: 1_000_000,
             status: dir.path().join("status.json"),
+            login: (LoginPlace::same(dir.path()), dir.path().join("link")),
         };
         let mut claude = ClaudeTerminal::new(setup, Screen::blank(Size::default()));
         let mut fx = Effects::default();

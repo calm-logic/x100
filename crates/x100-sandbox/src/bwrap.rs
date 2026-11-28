@@ -21,7 +21,7 @@ use async_trait::async_trait;
 use tokio::process::Command;
 
 use crate::{
-    Access, Backend, CommandLine, Enter, Error, Layout, Sandbox, SandboxSpec, io, mounts,
+    Access, Backend, CommandLine, Enter, Error, Layout, Sandbox, SandboxSpec, Source, io, mounts,
     sandbox_env,
 };
 
@@ -193,12 +193,40 @@ fn prefix(
         "/tmp".into(),
     ]);
     let all = mounts(spec, layout);
+    let mut hidden = Vec::new();
     for m in &all {
         // Keep read-only symlinks (such as ~/.local/bin/codex -> .../releases/.../bin/codex) as
         // symlinks when their canonical target is mounted too, so programs that resolve sibling
         // helpers next to /proc/self/exe (like codex-code-mode-host) find them inside the
         // sandbox. Skip when a parent directory of the link is already mounted, since bwrap
         // cannot place a symlink inside a read-only bind mount.
+        match &m.source {
+            Source::Same => {}
+            Source::Host(from) => {
+                let flag = match m.access {
+                    Access::ReadOnly => "--ro-bind",
+                    Access::ReadWrite => "--bind",
+                };
+                a.extend([
+                    flag.into(),
+                    from.display().to_string(),
+                    m.path.display().to_string(),
+                ]);
+                continue;
+            }
+            Source::Nothing => {
+                let p = m.path.display().to_string();
+                if m.path.is_dir() {
+                    // Made read-only once every mount is in place, since a program the sandbox
+                    // shows may be under it, as Codex's own releases are under `~/.codex`.
+                    a.extend(["--tmpfs".into(), p.clone()]);
+                    hidden.push(p);
+                } else {
+                    a.extend(["--ro-bind".into(), "/dev/null".into(), p]);
+                }
+                continue;
+            }
+        }
         if m.access == Access::ReadOnly
             && m.path
                 .symlink_metadata()
@@ -224,6 +252,9 @@ fn prefix(
         };
         let p = m.path.display().to_string();
         a.extend([flag.into(), p.clone(), p]);
+    }
+    for p in hidden {
+        a.extend(["--remount-ro".into(), p]);
     }
     // The skeleton bubblewrap built to hold the mounts is the sandbox's own, but nothing should
     // be written there either.

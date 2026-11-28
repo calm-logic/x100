@@ -55,7 +55,7 @@ async fn edit_and_recall(
     std::fs::create_dir(&work).unwrap();
     let mut spec = spec(1, &work, model, Effort::Low);
     spec.state = state.join(x100_core::id::DriverId::from_u128(1).to_string());
-    spec.login = Some(login);
+    spec.login = Some(x100_drivers::LoginPlace::same(login));
     let handle = match harness.start(spec).await {
         Ok(handle) => handle,
         Err(e) => panic!("the driver did not start: {e}"),

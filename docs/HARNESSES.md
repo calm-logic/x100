@@ -230,7 +230,10 @@ second turn that kept context, compacted on `/compact`, and stopped with nothing
   must use the sandbox's process namespace, not the process group.
 - **Login.** On Linux, a file in the config directory, rewritten by rename when the token refreshes. On macOS,
   the Keychain, keyed to the config directory. A fresh config directory holding only a login file started as
-  a subscriber.
+  a subscriber. 2.1.332's writer, read from its code, falls back to writing the file in place when the rename
+  fails with `EBUSY`, `EXDEV`, `EPERM` or `EEXIST`, so the file bound alone over a mount point still takes a
+  refresh. It locks `.oauth_refresh.lock` inside the config directory and `<config directory>.lock` beside it,
+  each a directory it makes and removes.
 - **Terminal.** Alternate screen, mouse and focus reporting, bracketed paste. It queries the terminal (device
   attributes, version, keyboard) and expects answers.
 
@@ -248,6 +251,9 @@ second turn that kept context, compacted on `/compact`, and stopped with nothing
 - **A further turn.** Paste, then Enter more than 120 ms later. Enter mid-turn steers the running turn.
 - **Extra request.** The terminal asks the model for a thread title once per thread.
 - **Login.** `auth.json` in `CODEX_HOME`, on macOS too, rewritten by rename on refresh. A read-only file fails.
+  0.171 follows a link to `auth.json`, writes the new file beside the file it names and renames it over it, and
+  locks `auth.json.lock` there too; a file bound alone fails with "Resource busy (os error 16)" (seen with
+  `codex login --with-api-key` on a dummy file in bubblewrap, 2026-11-28).
   With a ChatGPT login the terminal needs chatgpt.com reachable at start.
 - **Compaction.** `/compact` works. Automatic compaction can only be pushed away with a high limit.
 
@@ -280,19 +286,23 @@ second turn that kept context, compacted on `/compact`, and stopped with nothing
   before attaching the terminal. Naming it also stops the extra title request.
 - Codex's terminal fetches an announcement from raw.githubusercontent.com at every start, with no setting to
   stop it.
-- A terminal driver reaches the builder's login through a link, not a copy: its home links the builder's Claude
-  Code directory (`make_home` in `crates/x100-drivers/src/claude/terminal/mod.rs`), and its Codex home links
-  `auth.json` (`crates/x100-drivers/src/codex/terminal.rs`). The M3T subagent's run on a maintainer's real logins
-  started both programs this way with no login screen (`docs/STATUS.md`, M3T). A token refresh through the link,
-  and many drivers on one login at once, have not been observed.
+- A terminal driver reaches the builder's login through a link, not a copy. In a sandbox, since 2026-11-28,
+  its home links a directory of the agent's own into which only the builder's `.credentials.json` is bound
+  (`make_home` in `crates/x100-drivers/src/claude/terminal/mod.rs`), and its Codex home links `auth.json` in
+  the builder's Codex directory, shown with every other entry hidden (`crates/x100-drivers/src/codex/terminal.rs`);
+  ARCHITECTURE's "What a sandbox shows of a login" says why each. The M3T subagent's run on a maintainer's real
+  logins started both programs with a link to the whole directory and no login screen (`docs/STATUS.md`, M3T);
+  the narrower view started both on dummy logins (`x100d/tests/sandbox_real.rs`, `terminal.rs`). A token
+  refresh through either, and many drivers on one login at once, have not been observed.
 
 ### Open until a real login settles it
 
 - **Sharing one login among many drivers.** Both programs rewrite the login file when the token refreshes. A
-  copy per driver would go stale when another driver refreshes, and a read-only or single-file mount breaks
-  the rewrite. On macOS Claude's login is not a file at all. The likely answer is that terminal drivers use
-  the builder's own config directory, with all of the builder's own setup switched off by flags. M3T settles
-  it with a real run.
+  copy per driver would go stale when another driver refreshes, and a read-only mount breaks the rewrite, as a
+  single-file mount does for Codex. Claude Code takes a single-file mount (see its Login above). Drivers on one
+  Claude Code login share the lock beside their directories; they do not share a lock with the builder's own
+  Claude Code, so a refresh by both in the same second is not ruled out. On macOS Claude's login is not a file
+  at all. A real run settles it.
 - Whether the proxy must pass each provider's login hosts untouched, since ending TLS there would show x100
   the token.
 - The screens for a usage limit and an expired login. What is known of the first, from the owner's own logins

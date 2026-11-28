@@ -19,8 +19,8 @@ use async_trait::async_trait;
 use tokio::process::Command;
 
 use crate::{
-    Access, Backend, CommandLine, Enter, Error, Layout, Sandbox, SandboxSpec, io, mounts,
-    sandbox_env,
+    Access, Backend, CommandLine, Enter, Error, Layout, Mount, Sandbox, SandboxSpec, Source, io,
+    mounts, sandbox_env,
 };
 
 /// The base image: the system a driver needs, and nothing of the builder's. The programs and
@@ -218,17 +218,24 @@ impl Backend for Container {
         }
         args.extend(["--workdir".into(), spec.worktree.display().to_string()]);
         args.extend(bind(&layout.tmp, Path::new("/tmp"), Access::ReadWrite)?);
-        let inner: Vec<(PathBuf, Access)> =
-            std::iter::once((self.helper.clone(), Access::ReadOnly))
-                .chain(
-                    mounts(&spec, &layout)
-                        .into_iter()
-                        .map(|m| (m.path, m.access)),
-                )
-                .collect();
-        for (path, access) in &inner {
-            make_mount_point(&layout.tmp, path)?;
-            args.extend(bind(path, path, *access)?);
+        let inner: Vec<Mount> = std::iter::once(Mount::read_only(&self.helper))
+            .chain(mounts(&spec, &layout))
+            .collect();
+        for m in &inner {
+            let dir = m.from().unwrap_or(&m.path).is_dir();
+            make_mount_point(&layout.tmp, &m.path, dir)?;
+            match &m.source {
+                Source::Same => args.extend(bind(&m.path, &m.path, m.access)?),
+                Source::Host(from) => args.extend(bind(from, &m.path, m.access)?),
+                // Not writable by the builder's uid, which the container runs as.
+                Source::Nothing if m.path.is_dir() => args.extend([
+                    "--mount".into(),
+                    format!("type=tmpfs,target={},tmpfs-mode=0555", no_comma(&m.path)?),
+                ]),
+                Source::Nothing => {
+                    args.extend(bind(Path::new("/dev/null"), &m.path, Access::ReadOnly)?)
+                }
+            }
         }
         args.extend([self.image.clone(), helper.clone(), "tunnel".into()]);
         let anchor = self
@@ -283,7 +290,7 @@ impl Backend for Container {
 /// A path mounted at itself under `/tmp` lands in the sandbox's own `/tmp`, which is `tmp` on the
 /// host. Its mount point is made there now, as the builder: the runtime would make what is missing
 /// as root, and the builder could not remove it once the sandbox is gone.
-fn make_mount_point(tmp: &Path, path: &Path) -> Result<(), Error> {
+fn make_mount_point(tmp: &Path, path: &Path, dir: bool) -> Result<(), Error> {
     let Ok(inside) = path.strip_prefix("/tmp") else {
         return Ok(());
     };
@@ -291,7 +298,7 @@ fn make_mount_point(tmp: &Path, path: &Path) -> Result<(), Error> {
         return Ok(());
     }
     let point = tmp.join(inside);
-    let made = if path.is_dir() {
+    let made = if dir {
         std::fs::create_dir_all(&point)
     } else {
         point
@@ -308,11 +315,16 @@ fn make_mount_point(tmp: &Path, path: &Path) -> Result<(), Error> {
     made.map_err(io("making a mount point in the sandbox's /tmp"))
 }
 
-fn bind(from: &Path, to: &Path, access: Access) -> Result<[String; 2], Error> {
-    let (from, to) = (from.display().to_string(), to.display().to_string());
-    if from.contains(',') || to.contains(',') {
-        return Err(Error::Spec(format!("{from}: a comma cannot be mounted")));
+fn no_comma(path: &Path) -> Result<String, Error> {
+    let path = path.display().to_string();
+    if path.contains(',') {
+        return Err(Error::Spec(format!("{path}: a comma cannot be mounted")));
     }
+    Ok(path)
+}
+
+fn bind(from: &Path, to: &Path, access: Access) -> Result<[String; 2], Error> {
+    let (from, to) = (no_comma(from)?, no_comma(to)?);
     let ro = match access {
         Access::ReadOnly => ",readonly",
         Access::ReadWrite => "",

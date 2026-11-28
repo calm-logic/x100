@@ -55,7 +55,8 @@ pub trait Backend: Send + Sync {
 }
 
 /// What one agent's sandbox holds and reaches. Every path appears inside at the same path as on
-/// the host, so a path a driver is given means the same thing on both sides.
+/// the host, so a path a driver is given means the same thing on both sides, except what a
+/// [`Mount::bound`] puts elsewhere.
 #[derive(Debug, Clone)]
 pub struct SandboxSpec {
     /// Unique on this machine: it names the container. Letters, digits, `-` and `_`.
@@ -68,8 +69,9 @@ pub struct SandboxSpec {
     /// Directories or files holding the programs a driver runs (`claude`, `codex`, node, cargo,
     /// rustup), read-only. Nothing else of the builder's home is visible.
     pub programs: Vec<PathBuf>,
-    /// Further paths, each read-only or read-write: a terminal harness's login directory, the
-    /// project's git directory (see [`git_paths`]).
+    /// Further paths, each read-only or read-write: what a terminal harness needs of its login,
+    /// the project's git directory (see [`git_paths`]). A [`Mount::hidden`] entry of a directory
+    /// shown here keeps it out of sight.
     pub paths: Vec<Mount>,
     /// Loopback addresses on the host made reachable inside at the same address from the start,
     /// such as the daemon's tools endpoint. More can be mapped later with [`Sandbox::forward`].
@@ -90,11 +92,26 @@ pub enum Access {
     ReadWrite,
 }
 
-/// A host path made visible inside at the same path.
+/// What a [`Mount`] shows at its path inside.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Source {
+    /// The host path of the same name.
+    Same,
+    /// Another host path: one file of a login, shown in a directory of the agent's own, or that
+    /// directory shown where every sandbox on the login finds it.
+    Host(PathBuf),
+    /// Nothing: an empty read-only directory, or an empty file, in place of what is there, so a
+    /// directory shown read-write keeps its other entries out of sight.
+    Nothing,
+}
+
+/// A path made visible inside, at the same path as on the host unless it is [`Mount::bound`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Mount {
+    /// Where it is inside.
     pub path: PathBuf,
     pub access: Access,
+    pub source: Source,
 }
 
 impl Mount {
@@ -102,6 +119,7 @@ impl Mount {
         Self {
             path: path.into(),
             access: Access::ReadOnly,
+            source: Source::Same,
         }
     }
 
@@ -109,6 +127,36 @@ impl Mount {
         Self {
             path: path.into(),
             access: Access::ReadWrite,
+            source: Source::Same,
+        }
+    }
+
+    /// The host path `from`, shown inside at `at`. A file bound so is a mount point inside: a
+    /// program that renames a new file over it fails with `EBUSY`, and must write it in place.
+    pub fn bound(from: impl Into<PathBuf>, at: impl Into<PathBuf>, access: Access) -> Self {
+        Self {
+            path: at.into(),
+            access,
+            source: Source::Host(from.into()),
+        }
+    }
+
+    /// An entry of a directory shown inside, hidden: it reads as empty and cannot be written,
+    /// removed or renamed over. It must exist and must not be a link, which would be followed.
+    pub fn hidden(path: impl Into<PathBuf>) -> Self {
+        Self {
+            path: path.into(),
+            access: Access::ReadOnly,
+            source: Source::Nothing,
+        }
+    }
+
+    /// The host path whose content it shows, if any.
+    pub fn from(&self) -> Option<&Path> {
+        match &self.source {
+            Source::Same => Some(&self.path),
+            Source::Host(from) => Some(from),
+            Source::Nothing => None,
         }
     }
 }
@@ -196,12 +244,32 @@ fn check(spec: &SandboxSpec) -> Result<(), Error> {
             return Err(Error::Spec(format!("{} is not absolute", p.display())));
         }
     }
+    let shown = spec.paths.iter().filter_map(Mount::from);
     for p in std::iter::once(&spec.worktree)
-        .chain(&spec.programs)
-        .chain(spec.paths.iter().map(|m| &m.path))
+        .map(PathBuf::as_path)
+        .chain(spec.programs.iter().map(PathBuf::as_path))
+        .chain(shown)
     {
+        if !p.is_absolute() {
+            return Err(Error::Spec(format!("{} is not absolute", p.display())));
+        }
         if !p.exists() {
             return Err(Error::Spec(format!("{} does not exist", p.display())));
+        }
+    }
+    for m in spec.paths.iter().filter(|m| m.source == Source::Nothing) {
+        // A link would be followed, and what it names hidden instead.
+        match m.path.symlink_metadata() {
+            Ok(md) if !md.file_type().is_symlink() => {}
+            Ok(_) => {
+                return Err(Error::Spec(format!(
+                    "{} is a link and cannot be hidden",
+                    m.path.display()
+                )));
+            }
+            Err(_) => {
+                return Err(Error::Spec(format!("{} does not exist", m.path.display())));
+            }
         }
     }
     Ok(())

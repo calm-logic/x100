@@ -1,20 +1,25 @@
 //! Claude Code's own terminal program, unmodified, run in a pseudo-terminal on the builder's local
 //! login.
 //!
-//! The login is the builder's Claude Code directory (`~/.claude`), reached as `$HOME/.claude` in a
-//! home of the driver's own, so Claude Code reads it and rewrites it in place when the token
-//! refreshes, and x100 never opens it. On macOS the login is in the Keychain under the default
-//! name, which a driver reads because it sets no `CLAUDE_CONFIG_DIR`. Everything else of the
-//! builder's setup is switched off: `--setting-sources ""` (their settings, hooks and plugins),
-//! `--strict-mcp-config` (their MCP servers), `CLAUDE_CODE_DISABLE_CLAUDE_MDS` and
-//! `CLAUDE_CODE_DISABLE_AUTO_MEMORY` (their CLAUDE.md and memory). The global state file
-//! (`$HOME/.claude.json`, with the onboarding, theme and trust answers) is the driver's own.
+//! The login is reached as `$HOME/.claude` in a home of the driver's own, a link to the
+//! [`LoginPlace`](crate::LoginPlace) the driver is given, so Claude Code reads it and rewrites it when the token
+//! refreshes, and x100 never opens it. In a sandbox that place is a directory of the agent's own
+//! holding only the builder's `.credentials.json` ([`LoginNeeds::Files`]), which Claude Code
+//! 2.1.332 rewrites in place when renaming over it fails with `EBUSY`. Without a sandbox it is
+//! the builder's Claude Code directory (`~/.claude`) itself. On macOS the login is in the
+//! Keychain under the default name, which a driver reads because it sets no `CLAUDE_CONFIG_DIR`.
+//! Everything else of the builder's setup is switched off: `--setting-sources ""` (their
+//! settings, hooks and plugins), `--strict-mcp-config` (their MCP servers),
+//! `CLAUDE_CODE_DISABLE_CLAUDE_MDS` and `CLAUDE_CODE_DISABLE_AUTO_MEMORY` (their CLAUDE.md and
+//! memory). The global state file (`$HOME/.claude.json`, with the onboarding, theme and trust
+//! answers) is the driver's own.
 //!
-//! Claude Code still writes into the builder's directory what any session writes there: the
-//! session file under `projects/`, `sessions/`, `session-env/`, `file-history/`,
-//! `shell-snapshots/`, a prompt line in `history.jsonl`, and copies of the driver's own
-//! `.claude.json` under `backups/`, where it keeps the five newest.
-//! `cleanupPeriodDays` is set very high so that a driver never sweeps the builder's old sessions.
+//! Claude Code writes into that directory what any session writes there: the session file under
+//! `projects/`, `sessions/`, `session-env/`, `file-history/`, `shell-snapshots/`, a prompt line in
+//! `history.jsonl`, and copies of the driver's own `.claude.json` under `backups/`, where it keeps
+//! the five newest. In a sandbox all of it is the agent's, and the session file is read on the
+//! daemon's side at [`LoginPlace::here`](crate::LoginPlace::here). `cleanupPeriodDays` is set very high so that a driver
+//! never sweeps old sessions, the builder's own when it runs without a sandbox.
 
 mod hooks;
 mod protocol;
@@ -34,7 +39,7 @@ use x100_core::time::Clock;
 use super::{TOOLS_SERVER, effort_flag, models};
 use crate::handle::DriverHandle;
 use crate::harness::{
-    CommandLine, DEFAULT_INHERITED_ENV, DriverSpec, Harness, Permissions, StartError,
+    CommandLine, DEFAULT_INHERITED_ENV, DriverSpec, Harness, LoginNeeds, Permissions, StartError,
     check_offered, url_host,
 };
 use crate::supervisor::{self, Launch};
@@ -60,6 +65,10 @@ const HOOKS: &[&str] = &[
     "PostCompact",
     "SessionEnd",
 ];
+
+/// The one file of its login directory Claude Code needs: the OAuth tokens it reads and, on a
+/// refresh, rewrites.
+const LOGIN_FILES: &[&str] = &[".credentials.json"];
 
 /// Anthropic's API, its console and claude.ai: where Claude Code takes its account's profile,
 /// refreshes its login and sends its requests on that login.
@@ -167,8 +176,8 @@ impl ClaudeTerminal {
             // used; the command records what it is given beside the driver's settings.
             "statusLine": { "type": "command", "command": status_line },
             "skipDangerousModePermissionPrompt": true,
-            // Sessions older than this are swept from the login's directory, the builder's own
-            // among them, so it is set past any the builder may have chosen.
+            // Sessions older than this are swept from the login's directory, which without a
+            // sandbox is the builder's own, so it is set past any the builder may have chosen.
             "cleanupPeriodDays": 36500,
         })
     }
@@ -238,7 +247,7 @@ fn write_private(path: &Path, content: &str) -> std::io::Result<()> {
 }
 
 /// The driver's home: its own global state file, which answers the first-run questions, and the
-/// builder's Claude Code directory as `.claude`.
+/// directory that holds its login as `.claude`.
 fn make_home(home: &Path, login: &Path, worktree: &Path) -> std::io::Result<()> {
     std::fs::create_dir_all(home)?;
     std::os::unix::fs::symlink(login, home.join(".claude"))?;
@@ -286,6 +295,10 @@ impl Harness for ClaudeTerminal {
         hosts
     }
 
+    fn login_needs(&self) -> Option<LoginNeeds> {
+        Some(LoginNeeds::Files(LOGIN_FILES))
+    }
+
     async fn start(&self, spec: DriverSpec) -> Result<DriverHandle, StartError> {
         check_offered(self.kind(), &self.config.models, &spec, self.supports())?;
         let login = spec.login.clone().ok_or(StartError::NoLogin)?;
@@ -309,7 +322,7 @@ impl Harness for ClaudeTerminal {
             let home = driver_dir.join("home");
             let own = driver_dir.join("x100");
             std::fs::create_dir_all(&own).map_err(StartError::Prepare)?;
-            make_home(&home, &login, &spec.dir).map_err(StartError::Prepare)?;
+            make_home(&home, &login.inside, &spec.dir).map_err(StartError::Prepare)?;
             let mut env = self.environment(&home);
             env.extend(spec.env.iter().cloned());
             let reported = self.version(&spec, &env).await?;
@@ -323,7 +336,7 @@ impl Harness for ClaudeTerminal {
             Ok::<_, StartError>((home, own, env, reported, warning))
         }
         .await;
-        let (_home, own, env, version, warning) = match prepared {
+        let (home, own, env, version, warning) = match prepared {
             Ok(p) => p,
             Err(e) => {
                 remove_dir(cleanup.as_ref()).await;
@@ -460,6 +473,7 @@ impl Harness for ClaudeTerminal {
                 price,
                 window,
                 status: own.join("status.json"),
+                login: (login, home.join(".claude")),
             },
             screen,
         );

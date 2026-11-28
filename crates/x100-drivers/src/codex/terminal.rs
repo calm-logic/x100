@@ -9,7 +9,7 @@
 //! headless driver has, and `auth.json` there is a link to the one in the builder's Codex
 //! directory. Codex 0.167 follows the link when it rewrites the login on a token refresh, so the
 //! builder's file stays current and x100 never opens it. Nothing else of the builder's Codex
-//! directory is read or written. `HOME` is the driver's own too, so skills in the builder's home
+//! directory is read or written, and a sandbox hides the rest of it ([`LoginNeeds::Directory`]). `HOME` is the driver's own too, so skills in the builder's home
 //! are not loaded either.
 
 use std::path::{Path, PathBuf};
@@ -28,7 +28,8 @@ use x100_core::time::Clock;
 use super::{Provider, TOKEN_VAR, config_toml, models, rpc};
 use crate::handle::DriverHandle;
 use crate::harness::{
-    CommandLine, DEFAULT_INHERITED_ENV, DriverSpec, Harness, StartError, check_offered, url_host,
+    CommandLine, DEFAULT_INHERITED_ENV, DriverSpec, Harness, LoginNeeds, StartError, check_offered,
+    url_host,
 };
 use crate::process;
 use crate::supervisor::{self, Launch};
@@ -249,9 +250,17 @@ impl Harness for CodexTerminal {
         hosts
     }
 
+    /// Codex 0.171 rewrites `auth.json` by renaming a new file over it in its own directory (a
+    /// file shown alone fails with `EBUSY`), and locks `auth.json.lock` beside it.
+    fn login_needs(&self) -> Option<LoginNeeds> {
+        Some(LoginNeeds::Directory {
+            keep: &["auth.json", "auth.json.lock"],
+        })
+    }
+
     async fn start(&self, spec: DriverSpec) -> Result<DriverHandle, StartError> {
         check_offered(self.kind(), &self.config.models, &spec, self.supports())?;
-        let login = spec.login.clone().ok_or(StartError::NoLogin)?;
+        let login = spec.login.clone().ok_or(StartError::NoLogin)?.inside;
         let price = self
             .config
             .models

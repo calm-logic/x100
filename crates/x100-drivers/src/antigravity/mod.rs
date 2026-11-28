@@ -4,7 +4,8 @@
 //! - [`Antigravity`] runs on a Gemini API key (`GEMINI_API_KEY`) sent through the vault proxy to
 //!   `generativelanguage.googleapis.com`.
 //! - [`AntigravityLogin`] runs on the builder's local Google login (`~/.gemini/antigravity-cli`),
-//!   symlinking its OAuth token file into each driver's isolated `HOME` without ever reading it.
+//!   symlinking its OAuth token file into each driver's isolated `HOME` without ever reading it. A
+//!   sandbox shows that directory with every other entry hidden ([`LoginNeeds::Directory`]).
 //!
 //! Each driver gets its own `HOME` under its state directory, so personal customizations under the
 //! builder's `~/.gemini` never leak in, and telemetry and built-in customizations are disabled.
@@ -26,8 +27,8 @@ use x100_core::time::Clock;
 
 use crate::handle::DriverHandle;
 use crate::harness::{
-    ApiKey, CommandLine, DEFAULT_INHERITED_ENV, DriverSpec, Harness, Permissions, StartError,
-    check_offered, url_host,
+    ApiKey, CommandLine, DEFAULT_INHERITED_ENV, DriverSpec, Harness, LoginNeeds, Permissions,
+    StartError, check_offered, url_host,
 };
 use crate::supervisor::Launch;
 use crate::version::VersionPolicy;
@@ -413,9 +414,17 @@ impl Harness for AntigravityLogin {
         hosts
     }
 
+    /// How `agy` rewrites its token file on a refresh was not seen, so its directory is shown,
+    /// where both a rename over it and a write in place reach the builder's file.
+    fn login_needs(&self) -> Option<LoginNeeds> {
+        Some(LoginNeeds::Directory {
+            keep: &[OAUTH_TOKEN_FILE],
+        })
+    }
+
     async fn start(&self, spec: DriverSpec) -> Result<DriverHandle, StartError> {
         check_offered(self.kind(), &self.config.models, &spec, self.supports())?;
-        let login = spec.login.clone().ok_or(StartError::NoLogin)?;
+        let login = spec.login.clone().ok_or(StartError::NoLogin)?.inside;
         let price = self
             .config
             .models

@@ -58,7 +58,8 @@ Two rules hold throughout:
 - **decided** Interface and backend in Rust. No browser engine renders the app's own interface.
 - **decided** Open source. Prefer existing open-source parts and the owner's own systems to new infrastructure.
 - **decided** Agents never hold credential values. References only, injection outside the agent, redaction,
-  audit. The one exception is a terminal driver's provider login (see [Harnesses](#harnesses)).
+  audit. The one exception is the token of the provider login a terminal driver runs on (see
+  [Harnesses](#harnesses)).
 - **decided** Explicit state machines are verified, not only tested.
 - **decided** The interface is a client of a daemon from the first commit, so more devices and more machines can
   be added without a rewrite.
@@ -327,10 +328,14 @@ the owner accepted it. Every other credential still goes through the vault. x100
 stores the login, which the providers' terms also require. What limits the exception:
 
 - Nothing else of the builder's home is visible.
+- (The builder, 2026-11-28) Only the login of the harness the driver runs on is visible, and of it only what
+  the program needs: for Claude Code its token file alone, for Codex and Antigravity their login directory with
+  every other entry hidden. See [What a sandbox shows of a login](#what-a-sandbox-shows-of-a-login).
 - The harness is told to refuse reads of the login.
 - Anything a driver emits is scanned for it.
 
-How one login is shared among many drivers is open until M3T tries it on a real login.
+How one login is shared among many drivers is open until M3T tries it on a real login. What is known is under
+[What a sandbox shows of a login](#what-a-sandbox-shows-of-a-login).
 
 **proposed** The providers' terms leave unclear whether several drivers may run at once on one subscription,
 and their limits assume one person's use. So the builder sets how many terminal drivers may run at once on each
@@ -1877,6 +1882,47 @@ passed over with the reason and no driver starts. The daemon setting `run_withou
 marked unsafe in Settings and asked for before it turns on, lets drivers run uncontained as the builder.
 Sandboxes end with the daemon.
 
+### What a sandbox shows of a login
+
+**proposed (the builder's direction, 2026-11-28: the least a harness needs, read-only where possible, only the
+files it must write, never another harness's login, never other agents' session history)** A terminal driver's
+program needs its login to run, and rewrites it when the token refreshes, so the login cannot be read-only. Each
+harness names what of its login directory its program needs (`Harness::login_needs` in `x100-drivers`), and a
+sandbox shows that and nothing else of any login (`Sandboxes::login_view` in `x100-orch`):
+
+- **One login, the driver's own.** A sandbox shows the login of the harness its agent's driver runs on, and
+  none of another harness's or another account's. A sandbox made for one login is made again when the agent's
+  next driver runs on another login, or on none, and the processes in it end with it, as when the project's
+  shown paths change. A lab run's sandbox shows the login of its own driver.
+- **Claude Code: the token file alone** (`LoginNeeds::Files`). The sandbox's home holds a directory of the
+  agent's own for the login, `logins/<harness>`, and the builder's `.credentials.json` is bound read-write into
+  it. The driver's `$HOME/.claude` links to it, so the sessions, prompt history, file history, backups and the
+  rest that Claude Code writes beside its login are the agent's, kept while its sandbox is, and the builder's
+  own history is never inside. The daemon reads the session file there (`LoginPlace::here`). Claude Code 2.1.332
+  renames a new file over its credential on a refresh, gets `EBUSY` over a mount point, and then writes the file
+  in place, which reaches the builder's file. That is read from its code; no refresh has been observed. Inside,
+  the directory is at `logins/<harness>/login` under the daemon's sandboxes directory, the same path in every
+  sandbox on that login, and that `logins/<harness>` is shared by them, so the refresh lock Claude Code makes
+  beside its directory (`login.lock`) is one lock for every agent on the login. The lock it makes inside its
+  directory is the agent's own, and neither is shared with the builder's own Claude Code outside x100.
+- **Codex and Antigravity: the login directory, the rest of it hidden** (`LoginNeeds::Directory`). Codex 0.171
+  rewrites `auth.json` by renaming a new file over it in its own directory, so a file bound alone fails with
+  `EBUSY` (seen with a dummy file), and it locks `auth.json.lock` beside it. How `agy` rewrites its token was not
+  seen, and a directory serves both ways. The login directory is shown read-write at its own path, and every
+  entry in it when the sandbox is made, other than the files the harness keeps (`auth.json` and
+  `auth.json.lock`; `antigravity-oauth-token`), is hidden behind an empty read-only file or directory
+  (`Mount::hidden` in `x100-sandbox`) that cannot be read, written, removed or renamed over. What this leaves:
+  an entry the builder's own program makes there after the sandbox is made is not hidden, and the agent can make
+  new files there, which the builder's own program may read.
+- **What stays.** The program reads its token, so a command the agent runs can read the token too: the
+  exception under [Harnesses](#harnesses). x100 lists the entries of a login directory and opens none of them.
+  A driver run without a sandbox (`run_without_sandbox`) uses the builder's login directory itself.
+
+`x100d/tests/sandbox_real.rs` runs the real `claude` and `codex` in sandboxes with dummy logins and stand-ins for
+the builder's history, and checks that a command finds nothing of another harness's login and none of the
+builder's history in any, cannot write either, and that Claude Code writes nothing into the builder's
+directory. Not verified on macOS, nor on the container backend.
+
 ## A repository x100 did not create
 
 **decided (owner, 2026-11-17)** x100's own repository is a project in x100, and its chief, leads and workers do
@@ -3169,7 +3215,9 @@ None of these blocks work. Each is built as written unless the owner says otherw
 13. After the first team, every change to the team is held for the builder in v1.
 14. Budgets count cost at list price, also under a subscription login.
 15. A headless driver's provider login is an API key in the vault. A terminal driver uses the builder's local
-    login, whose file is visible inside that agent's sandbox, read-only. x100 itself never reads it.
+    login, of which its sandbox shows only what the program needs, read-write since the program rewrites it on
+    a refresh (see [What a sandbox shows of a login](#what-a-sandbox-shows-of-a-login)). x100 itself never reads
+    it.
 16. Opening an agent shows its terminal for watching. The builder does not type into it.
 17. Without an OS keychain the vault's key is a file only the builder's user can read.
 18. A round of the objective that ends by its budget or its time merges nothing the chief has not reported,

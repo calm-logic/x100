@@ -12,11 +12,11 @@ use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, RwLock};
 
-use x100_core::id::{AgentId, ProjectId, TaskId};
+use x100_core::id::{AgentId, HarnessId, ProjectId, TaskId};
 use x100_core::process::{Exposed, ProcessName};
 use x100_core::settings::DaemonSettings;
-use x100_drivers::{CommandLine, CommandWrapper, Expose};
-use x100_sandbox::{Backend, Exit, Mapping, Mount, ProcessId, Sandbox, SandboxSpec};
+use x100_drivers::{CommandLine, CommandWrapper, Expose, LoginNeeds, LoginPlace};
+use x100_sandbox::{Access, Backend, Exit, Mapping, Mount, ProcessId, Sandbox, SandboxSpec};
 use x100_vault::{Proxy, Requester, Route};
 
 use crate::processes::ProcessRegistry;
@@ -50,12 +50,25 @@ pub(crate) struct Placed {
     pub tmp: Option<PathBuf>,
     pub env: Vec<(String, String)>,
     pub contained: bool,
+    /// Where the driver finds the builder's login it runs on, if it runs on one.
+    pub login: Option<LoginPlace>,
     /// Processes of an earlier sandbox of the agent's that went with it.
     pub ended: Vec<ProcessName>,
     /// Dropping it closes the driver's way out.
     _way: Option<Way>,
     /// What the driver's harness mapped into the sandbox through `expose`, unmapped with it.
     _exposed: Arc<Mutex<Vec<Mapping>>>,
+}
+
+/// The builder's login a driver runs on, as [`crate::spec::login`] finds it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Login {
+    pub harness: HarnessId,
+    /// The builder's login directory. x100 lists its entries and never opens one.
+    pub dir: PathBuf,
+    /// What the harness's program needs of it. A sandbox shows nothing of a login for a harness
+    /// that names nothing.
+    pub needs: Option<LoginNeeds>,
 }
 
 /// A route on the proxy and, in a sandbox, its address inside. Dropping it closes both: the host
@@ -95,6 +108,9 @@ struct AgentBox {
     /// What it shows besides the worktree, as the project's setup and grants said when it was
     /// made.
     shown: Vec<Mount>,
+    /// The login it shows what a driver needs of, and where a driver finds it there.
+    login: Option<Login>,
+    login_place: Option<LoginPlace>,
     /// Each process `start_process` started, and the route it reaches the outside by.
     processes: Mutex<HashMap<ProcessName, (ProcessId, Option<Way>)>>,
 }
@@ -204,8 +220,9 @@ impl Sandboxes {
     /// Places `driver` of `agent`, which works in `dir`, in the agent's sandbox, making one if
     /// it has none over `dir`. `login_hosts` are relayed untouched by its proxy route,
     /// `provider` are the hosts of its model provider, which the gate is not asked about,
-    /// `logins` are the login directories a sandbox shows read-write, and `shown` what the
-    /// project's setup and grants show.
+    /// `login` is the builder's login the driver runs on, of which the sandbox shows what the
+    /// harness needs and nothing else, and `shown` what the project's setup and grants show. A
+    /// sandbox made for another login, or none, is made again: its processes end with it.
     #[allow(clippy::too_many_arguments)]
     pub async fn place(
         &self,
@@ -214,7 +231,7 @@ impl Sandboxes {
         task: Option<TaskId>,
         dir: &Path,
         tools: Option<SocketAddr>,
-        logins: Vec<PathBuf>,
+        login: Option<Login>,
         shown: &[Mount],
         login_hosts: &[String],
         provider: &[String],
@@ -234,6 +251,7 @@ impl Sandboxes {
                 tmp: None,
                 env,
                 contained: false,
+                login: login.map(|l| LoginPlace::same(l.dir)),
                 ended: Vec::new(),
                 _way: way,
                 _exposed: Arc::default(),
@@ -253,7 +271,7 @@ impl Sandboxes {
                 (agent, task),
                 dir,
                 tools,
-                logins,
+                login,
                 shown,
             )
             .await?;
@@ -269,6 +287,7 @@ impl Sandboxes {
             tmp: Some(sandbox.tmp()),
             env,
             contained: true,
+            login: agent_box.login_place.clone(),
             ended,
             _way: way,
             _exposed: exposed,
@@ -286,7 +305,7 @@ impl Sandboxes {
         box_key: BoxKey,
         dir: &Path,
         tools: Option<SocketAddr>,
-        logins: Vec<PathBuf>,
+        login: Option<Login>,
         shown: &[Mount],
     ) -> Result<(Arc<AgentBox>, Vec<ProcessName>), String> {
         let (agent, task) = box_key;
@@ -296,6 +315,7 @@ impl Sandboxes {
         if let Some(b) = boxes.get(&box_key)
             && b.sandbox.worktree() == dir
             && b.shown == shown
+            && b.login == login
             && b.sandbox.is_alive()
         {
             return Ok((Arc::clone(b), Vec::new()));
@@ -313,19 +333,18 @@ impl Sandboxes {
         if dir.join(".git").exists() {
             paths.extend(x100_sandbox::git_paths(dir).map_err(|e| e.to_string())?);
         }
-        paths.extend(
-            logins
-                .into_iter()
-                .filter(|l| l.is_dir())
-                .map(Mount::read_write),
-        );
+        let sandbox_dir = self.containment.dir.join(&suffix);
+        let (login_paths, login_place) = self
+            .login_view(login.as_ref(), &sandbox_dir.join("home"))
+            .map_err(|e| format!("the agent's sandbox could not be made: {e}"))?;
+        paths.extend(login_paths);
         if let Some((_, cert)) = &self.containment.proxy {
             paths.push(Mount::read_only(cert));
         }
         paths.extend(shown.iter().cloned());
         let programs = self.programs_with(settings);
         let spec = SandboxSpec {
-            dir: self.containment.dir.join(&suffix),
+            dir: sandbox_dir,
             name: name.clone(),
             worktree: dir.to_path_buf(),
             programs,
@@ -346,9 +365,75 @@ impl Sandboxes {
             sandbox,
             processes: Mutex::new(HashMap::new()),
             shown: shown.to_vec(),
+            login,
+            login_place,
         });
         boxes.insert(box_key, Arc::clone(&made));
         Ok((made, ended))
+    }
+
+    /// What a sandbox whose home will be `home` shows of `login`, and where a driver finds it
+    /// there. For [`LoginNeeds::Files`], a directory of the sandbox's own in `home`, holding the
+    /// login's files bound read-write, shown at `logins/<harness>/login` under the daemon's
+    /// sandboxes directory, where every sandbox on that login finds its own: what the program
+    /// locks beside its directory, as Claude Code its `login.lock` on a token refresh, is then
+    /// one lock for them all. For [`LoginNeeds::Directory`], the login directory at its own path,
+    /// with each entry but those kept hidden. Only entries' names are read, never a file.
+    fn login_view(
+        &self,
+        login: Option<&Login>,
+        home: &Path,
+    ) -> std::io::Result<(Vec<Mount>, Option<LoginPlace>)> {
+        let Some(login) = login.filter(|l| l.dir.is_dir()) else {
+            return Ok((Vec::new(), None));
+        };
+        match login.needs {
+            None => Ok((Vec::new(), None)),
+            Some(LoginNeeds::Files(files)) => {
+                let own = home.join("logins").join(short(login.harness));
+                let shared = self
+                    .containment
+                    .dir
+                    .join("logins")
+                    .join(short(login.harness));
+                let inside = shared.join("login");
+                std::fs::create_dir_all(&own)?;
+                std::fs::create_dir_all(&inside)?;
+                let mut paths = vec![
+                    Mount::read_write(&shared),
+                    Mount::bound(&own, &inside, Access::ReadWrite),
+                ];
+                for file in files {
+                    let from = login.dir.join(file);
+                    if !from.is_file() {
+                        continue;
+                    }
+                    // The mount point, made here as the builder rather than by the backend.
+                    std::fs::OpenOptions::new()
+                        .create(true)
+                        .append(true)
+                        .open(own.join(file))?;
+                    paths.push(Mount::bound(from, inside.join(file), Access::ReadWrite));
+                }
+                Ok((paths, Some(LoginPlace { inside, here: own })))
+            }
+            Some(LoginNeeds::Directory { keep }) => {
+                let mut paths = vec![Mount::read_write(&login.dir)];
+                for entry in std::fs::read_dir(&login.dir)? {
+                    let entry = entry?;
+                    let kept = entry
+                        .file_name()
+                        .to_str()
+                        .is_some_and(|n| keep.contains(&n));
+                    // A link is not followed; what it names is not shown unless kept or hidden.
+                    if !kept && !entry.file_type()?.is_symlink() {
+                        paths.push(Mount::hidden(entry.path()));
+                    }
+                }
+                paths.sort_by(|a, b| a.path.cmp(&b.path));
+                Ok((paths, Some(LoginPlace::same(&login.dir))))
+            }
+        }
     }
 
     /// A route on the proxy for `requester`, mapped into `sandbox` when there is one, and the
@@ -522,7 +607,7 @@ impl Sandboxes {
         requester: Requester,
         dir: &Path,
         tools: Option<SocketAddr>,
-        logins: Vec<PathBuf>,
+        login: Option<Login>,
         shown: &[Mount],
         login_hosts: &[String],
         provider: &[String],
@@ -542,6 +627,7 @@ impl Sandboxes {
                     tmp: None,
                     env,
                     contained: false,
+                    login: login.map(|l| LoginPlace::same(l.dir)),
                     ended: Vec::new(),
                     _way: way,
                     _exposed: Arc::default(),
@@ -554,18 +640,17 @@ impl Sandboxes {
             format!("no sandbox can be made on this machine ({why}), so the lab cannot run")
         })?;
         let name = format!("{}-lab-{}", self.containment.tag, short(driver));
-        let mut paths: Vec<Mount> = logins
-            .into_iter()
-            .filter(|l| l.is_dir())
-            .map(Mount::read_write)
-            .collect();
+        let lab_dir = self.containment.dir.join(format!("lab-{}", short(driver)));
+        let (mut paths, login_place) = self
+            .login_view(login.as_ref(), &lab_dir.join("home"))
+            .map_err(|e| format!("the lab's sandbox could not be made: {e}"))?;
         if let Some((_, cert)) = &self.containment.proxy {
             paths.push(Mount::read_only(cert));
         }
         paths.extend(shown.iter().cloned());
         let programs = self.programs_with(settings);
         let spec = SandboxSpec {
-            dir: self.containment.dir.join(format!("lab-{}", short(driver))),
+            dir: lab_dir,
             name: name.clone(),
             worktree: dir.to_path_buf(),
             programs,
@@ -591,6 +676,7 @@ impl Sandboxes {
             tmp: Some(sandbox.tmp()),
             env,
             contained: true,
+            login: login_place,
             ended: Vec::new(),
             _way: way,
             _exposed: exposed,

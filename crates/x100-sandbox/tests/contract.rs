@@ -9,7 +9,7 @@ use common::*;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
 use x100_core::id::AgentId;
-use x100_sandbox::{Backend, Mount, git_paths};
+use x100_sandbox::{Access, Backend, Mount, git_paths};
 use x100_store::git::{Git, MergeOutcome};
 
 on_both!(
@@ -406,35 +406,93 @@ async fn lab_has_no_way_out(backend: &dyn Backend) {
     sandbox.destroy().await.unwrap();
 }
 
-/// A named read-write path is writable through a link from a home inside, as a terminal
-/// driver's login is: a whole directory linked (Claude Code) and one file linked (Codex), each
-/// rewritten by rename as the programs do on a token refresh.
+/// What a sandbox shows of a login, as each kind of program needs it. One file of the login,
+/// bound read-write into a directory of the agent's own, is rewritten in place and reaches the
+/// builder's file, while renaming over it fails with `EBUSY` (Claude Code writes in place then);
+/// nothing else of the login is inside, and a lock taken beside the agent's directory lands in
+/// the directory shared with every sandbox on the login. A login directory shown whole keeps
+/// renames over its token file working (Codex), and an entry hidden there reads as empty and
+/// cannot be written, removed or renamed over.
 async fn login_link_is_writable(backend: &dyn Backend) {
     let base = scratch();
-    let login = dir(base.path().join("stand-in-login"));
-    std::fs::write(login.join("auth.json"), "old").unwrap();
-    let driver = dir(base.path().join("driver"));
-    let home = dir(driver.join("home"));
-    let codex_home = dir(driver.join("codex"));
-    std::os::unix::fs::symlink(&login, home.join(".claude")).unwrap();
-    std::os::unix::fs::symlink(login.join("auth.json"), codex_home.join("auth.json")).unwrap();
+    let claude = dir(base.path().join("claude-login"));
+    std::fs::write(claude.join(".credentials.json"), "old").unwrap();
+    std::fs::write(claude.join("history.jsonl"), "builder-history").unwrap();
+    let codex = dir(base.path().join("codex-login"));
+    std::fs::write(codex.join("auth.json"), "old").unwrap();
+    std::fs::write(codex.join("history.jsonl"), "builder-history").unwrap();
+    dir(codex.join("sessions"));
+    std::fs::write(codex.join("sessions/one.jsonl"), "builder-session").unwrap();
+    // Codex keeps its own releases in its login directory, and the sandbox shows the program.
+    let release = dir(codex.join("packages/releases/1/bin"));
+    std::fs::write(release.join("codex"), "the-program").unwrap();
+    std::fs::write(codex.join("packages/notes"), "builder-notes").unwrap();
+    let shared = dir(base.path().join("logins/claude"));
+    let inside = dir(shared.join("login"));
+    let own = dir(base.path().join("own"));
+    std::fs::write(own.join(".credentials.json"), "").unwrap();
     let work = dir(base.path().join("work"));
     let mut spec = spec("login", base.path(), &work);
-    spec.paths = vec![Mount::read_write(&login), Mount::read_write(&driver)];
+    spec.paths = vec![
+        Mount::read_write(&shared),
+        Mount::bound(&own, &inside, Access::ReadWrite),
+        Mount::bound(
+            claude.join(".credentials.json"),
+            inside.join(".credentials.json"),
+            Access::ReadWrite,
+        ),
+        Mount::read_write(&codex),
+        Mount::hidden(codex.join("history.jsonl")),
+        Mount::hidden(codex.join("sessions")),
+        Mount::hidden(codex.join("packages")),
+        Mount::read_only(&release),
+    ];
     let sandbox = backend.create(spec).await.unwrap();
-    let mut env = base_env(&sandbox);
-    env[1].1 = home.display().to_string();
     let script = format!(
-        "echo claude > $HOME/.claude/auth.json.tmp && mv $HOME/.claude/auth.json.tmp $HOME/.claude/auth.json &&
-         real=$(readlink -f {codex}/auth.json) && echo codex > $real.tmp && mv $real.tmp $real && echo ok",
-        codex = codex_home.display()
+        "l={inside}; cat $l/.credentials.json; echo; \
+         echo new > $l/.credentials.json.tmp && mv $l/.credentials.json.tmp $l/.credentials.json \
+           2>/dev/null && echo renamed-over-the-mount; \
+         printf claude > $l/.credentials.json && echo wrote-in-place; \
+         echo session > $l/session.jsonl; mkdir $l.lock && echo locked-beside; \
+         ls {claude} 2>/dev/null && echo the-login-dir-is-there; \
+         c={codex}; echo codex > $c/auth.json.tmp && mv $c/auth.json.tmp $c/auth.json && echo renamed; \
+         cat $c/history.jsonl; ls $c/sessions; \
+         echo x >> $c/history.jsonl 2>/dev/null && echo wrote-hidden; \
+         rm -f $c/history.jsonl 2>/dev/null; mv $c/auth.json $c/history.jsonl 2>/dev/null; \
+         touch $c/sessions/two 2>/dev/null && echo wrote-hidden-dir; \
+         cat $c/packages/releases/1/bin/codex; echo; cat $c/packages/notes 2>/dev/null; \
+         touch $c/packages/more 2>/dev/null && echo wrote-hidden-dir; echo done",
+        inside = inside.display(),
+        claude = claude.display(),
+        codex = codex.display(),
     );
-    let out = run_env(&sandbox, &script, &env).await;
-    assert_eq!(stdout(&out), "ok", "{}", text(&out));
+    let out = run(&sandbox, &script).await;
     assert_eq!(
-        std::fs::read_to_string(login.join("auth.json")).unwrap(),
+        stdout(&out),
+        "old\nwrote-in-place\nlocked-beside\nrenamed\nthe-program\ndone",
+        "{}",
+        text(&out)
+    );
+    assert_eq!(
+        std::fs::read_to_string(claude.join(".credentials.json")).unwrap(),
+        "claude"
+    );
+    assert_eq!(
+        std::fs::read_to_string(own.join("session.jsonl")).unwrap(),
+        "session\n",
+        "what the program writes beside its login is the agent's"
+    );
+    assert!(shared.join("login.lock").is_dir());
+    assert_eq!(
+        std::fs::read_to_string(codex.join("auth.json")).unwrap(),
         "codex\n"
     );
+    assert_eq!(
+        std::fs::read_to_string(codex.join("history.jsonl")).unwrap(),
+        "builder-history"
+    );
+    assert!(codex.join("sessions/one.jsonl").exists());
+    assert!(!codex.join("sessions/two").exists());
     sandbox.destroy().await.unwrap();
 }
 
