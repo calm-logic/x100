@@ -12,7 +12,7 @@ mod common;
 use std::net::TcpListener;
 use std::path::{Path, PathBuf};
 
-use common::{Env, WAIT, create_project, dump, gone, running};
+use common::{Env, create_project, gone, running, until};
 use x100_client::Client;
 use x100_core::driver::DriverState;
 use x100_core::event::ProjectEvent;
@@ -141,10 +141,10 @@ fn env() -> Env {
 }
 
 async fn ceo(client: &Client, project: ProjectId) -> AgentId {
-    client
-        .wait_for(WAIT, |s| s.projects.get(&project)?.project().map(|p| p.ceo))
-        .await
-        .unwrap()
+    until(client, project, "the project has its chief", |p| {
+        p.project().map(|p| p.ceo)
+    })
+    .await
 }
 
 /// Sends `body` and waits for the CEO's message `reply`.
@@ -154,17 +154,14 @@ async fn ask(client: &Client, project: ProjectId, body: &str, reply: &str) {
         .map(|p| p.messages().count())
         .unwrap_or(0);
     client.send_chat(project, body, vec![], None).await.unwrap();
-    client
-        .wait_for(WAIT, |s| {
-            let p = s.projects.get(&project)?;
-            let said = p
-                .messages()
-                .skip(before)
-                .any(|m| m.message.body.starts_with(reply));
-            said.then_some(())
-        })
-        .await
-        .unwrap_or_else(|_| panic!("no {reply:?} after {body:?}"));
+    until(client, project, &format!("{reply:?} after {body:?}"), |p| {
+        let said = p
+            .messages()
+            .skip(before)
+            .any(|m| m.message.body.starts_with(reply));
+        said.then_some(())
+    })
+    .await;
 }
 
 async fn transcript(client: &Client, project: ProjectId, agent: AgentId) -> Vec<Item> {
@@ -308,13 +305,10 @@ async fn every_driver_runs_contained_in_its_agents_sandbox() {
     // The message comes mid-turn. A driver stopped before its turn ends leaves the turn's items
     // for the next one, which would then serve again before it fetched.
     let server = *before.last().unwrap();
-    client
-        .wait_for(WAIT, |s| {
-            let state = &s.projects.get(&a)?.driver(server)?.state;
-            (*state == DriverState::Warm).then_some(())
-        })
-        .await
-        .expect("the turn that started the server ends");
+    until(&client, a, "the turn that started the server ends", |p| {
+        (p.driver(server)?.state == DriverState::Warm).then_some(())
+    })
+    .await;
     client
         .request(StopDriver {
             project: a,
@@ -347,18 +341,15 @@ async fn every_driver_runs_contained_in_its_agents_sandbox() {
     // The builder's task, accepted as the chief reports it, merges its lead's worker's work into
     // the project.
     client.send_chat(a, "SHIP", vec![], None).await.unwrap();
-    client
-        .wait_for(WAIT, |s| {
-            let p = s.projects.get(&a)?;
-            p.tasks()
-                .any(|t| {
-                    t.task.raised_by == x100_core::party::Party::Builder
-                        && matches!(t.state, TaskState::Done(..))
-                })
-                .then_some(())
-        })
-        .await
-        .unwrap_or_else(|_| panic!("the task is done: {}", dump(&client, a)));
+    until(&client, a, "the builder's task is done", |p| {
+        p.tasks()
+            .any(|t| {
+                t.task.raised_by == x100_core::party::Party::Builder
+                    && matches!(t.state, TaskState::Done(..))
+            })
+            .then_some(())
+    })
+    .await;
     let main = PathBuf::from(env.project_dir("a"));
     assert_eq!(read(&main.join("shipped.txt")), "shipped");
     // What the worker committed in its sandbox reached main through the daemon's merges, as a
@@ -428,9 +419,12 @@ async fn every_driver_runs_contained_in_its_agents_sandbox() {
             if name.0 == "web")
     });
     assert!(ended, "the server's end is in the log");
-    let s = client
-        .wait_for(WAIT, |s| s.projects.get(&a).cloned())
-        .await
-        .unwrap();
+    let s = until(
+        &client,
+        a,
+        "the daemon started again has the project",
+        |p| Some(p.clone()),
+    )
+    .await;
     assert!(s.agent(ceo_a).unwrap().processes.is_empty());
 }
