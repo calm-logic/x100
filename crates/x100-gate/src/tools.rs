@@ -138,6 +138,7 @@ pub fn rule(
         | T::ReadLog { .. }
         | T::ReadMemories { .. }
         | T::SetUpProject { .. }
+        | T::InitializeProject {}
         | T::UpdateProjectSettings { .. }
         | T::WriteSpecDoc { .. }
         | T::DeleteSpecDoc { .. }

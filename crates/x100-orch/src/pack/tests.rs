@@ -430,6 +430,14 @@ fn imported_folder_start_pack_tells_chief_to_inspect_repo_and_write_project_spec
         ProjectEvent::CodeDirSet {
             dir: "/home/b/x100".into(),
         },
+        ProjectEvent::Opened(x100_core::project::Opened {
+            branch: "main".into(),
+            head: x100_core::git::CommitId("0123abcd".into()),
+            branches: 1,
+            remotes: Vec::new(),
+            added: vec![x100_core::project::Added::Excluded],
+            held: true,
+        }),
     ];
     for (i, event) in events.into_iter().enumerate() {
         s.apply(&Envelope {

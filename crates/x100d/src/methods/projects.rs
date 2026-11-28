@@ -86,17 +86,21 @@ pub async fn create(hub: &Hub, p: CreateProject) -> Result<ProjectCreated, RpcEr
     blocking(move || log.append(Actor::Builder, DaemonEvent::ProjectAdded { project: id }))
         .await
         .map_err(|e| store_error(&e))?;
-    let mut events = vec![(
-        Actor::Builder,
-        ProjectEvent::Created {
-            ceo: new_id(&*clock, AgentId::new),
-            charter: "Own this project, from what the builder asks for to a result the builder \
-                      accepts."
-                .into(),
-            effort: defaults::ceo_effort(),
-            settings,
-        },
-    )];
+    let mut events = vec![
+        (
+            Actor::Builder,
+            ProjectEvent::Created {
+                ceo: new_id(&*clock, AgentId::new),
+                charter:
+                    "Own this project, from what the builder asks for to a result the builder \
+                          accepts."
+                        .into(),
+                effort: defaults::ceo_effort(),
+                settings,
+            },
+        ),
+        (Actor::Builder, ProjectEvent::InitializationRequired),
+    ];
     if let Some(dir) = code_dir {
         events.push((Actor::Builder, ProjectEvent::CodeDirSet { dir }));
     }
@@ -154,8 +158,8 @@ fn open_store(
                     code.display()
                 ));
             }
-            let added = git.prepare().map_err(cannot)?;
-            Some(git.opened(added).map_err(cannot)?)
+            let (added, held) = git.prepare_holding().map_err(cannot)?;
+            Some(git.opened(added, held).map_err(cannot)?)
         }
         None => None,
     };

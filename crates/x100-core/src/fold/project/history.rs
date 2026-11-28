@@ -230,6 +230,7 @@ impl ProjectState {
         change: &TeamChanged,
         ch: &mut Ch,
     ) -> Result<(), Fail> {
+        self.require_initialized()?;
         let by = match (change.reverts, change.action) {
             (Some(target), _) => {
                 if s.by != Actor::Builder {

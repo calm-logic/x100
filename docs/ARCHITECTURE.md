@@ -867,6 +867,20 @@ already set at creation), `brief` is optional: omitting it records the name and 
 task when the builder only imported the repository and has not requested immediate work yet. A later call only
 changes the name or intent.
 
+**decided (the chief, at the builder's request, 2026-11-28)** Initialization is a separate
+step from naming. `ProjectEvent::InitializationRequired` is written right after `Created` by a build that needs it;
+`ProjectEvent::ProjectInitialized` is the chief's `initialize_project`. The fold refuses it unless the project has a
+name and intent and, for an import, its BRD, PRD and ADD each hold a specification: an item of the document,
+written by `write_spec` or `upsert_spec`. An import is a folder that held something before x100 opened it, a file
+other than `.git` and `.x100` or a commit. `Git::prepare_holding` asks before it adds or commits anything and
+`Opened.held` records the answer, so a project created on an empty folder is a new project like one with no folder.
+The fold refuses a second `ProjectInitialized`, and the tool answers a second call with "The project is already
+initialized." and records nothing. The same fold refuses `AgentAdded` and `TeamChanged` until the project is
+initialized, so no path forms a team around it; the tools refuse first, and name what is missing. The first
+`set_up_project` of any project that is not an import records `ProjectInitialized` in the same append as the naming,
+so a new project needs no second call. A log without `InitializationRequired` predates this rule: its team stands as it is,
+and such a project counts as initialized (`Project::is_initialized`). Clients show the state from the folded project.
+
 **proposed** The builder's task is titled in the builder's own words, never the chief's. When the project is set
 up, the title comes from the longest of the builder's messages so far, so a greeting or a short answer does not
 name it. When a message opens a task, the title comes from that message. A title is the first line with text,
@@ -940,7 +954,7 @@ acts on one of the [API resources](#api-resources):
 
 | Acts on | All workers (incl. non-managers) | Managers (Chief, Leads, `manager: true`) | Chief only |
 |---|---|---|---|
-| `/projects/` | `set_preview` | `update_project_settings` (Tier 1: name, intent, preview) | `set_up_project` |
+| `/projects/` | `set_preview` | `update_project_settings` (Tier 1: name, intent, preview) | `set_up_project`, `initialize_project` |
 | `/tasks/` | `update_task`, `report`, `comment` | `raise_task`, `delegate`, `review` (`Accept`, `SendBack`, `Discard`) | `start_task` |
 | `/messages/` | | | `message` (Chief <-> Builder only; worker DMs disallowed) |
 | Waits & jobs | `wait`, `schedule` (Wake self), `cancel_job` | `schedule` (Wake/Delegate children) | |

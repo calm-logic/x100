@@ -63,6 +63,13 @@ pub enum ProjectEvent {
     /// The CEO set the project up with `set_up_project`. The builder's task opens in the same
     /// append.
     SetUp(Identity),
+    /// Written right after `Created` by a build that needs the project initialized before its
+    /// first team. A log without it predates initialization: its team stands as it is.
+    InitializationRequired,
+    /// The chief initialized the project with `initialize_project`, once it has a name and an
+    /// intent and, for an imported folder, its BRD, PRD and ADD have specifications. Until then no
+    /// lead or worker is added to the team.
+    ProjectInitialized,
     /// A later change to the name or the intent, by the CEO or the builder.
     Renamed(Identity),
     SettingChanged(SettingChange),
