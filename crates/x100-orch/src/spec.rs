@@ -135,14 +135,30 @@ pub(crate) async fn place(
         driver,
         purpose: Purpose::Work,
     };
+    let settings = (shared.settings)();
+    let git = match ctx.git() {
+        Some(git) if dir.join(".git").is_file() => {
+            let branch = task.map_or_else(
+                || crate::branches::branch(agent),
+                crate::branches::task_branch,
+            );
+            let worktree = dir.to_path_buf();
+            let uncontained = settings.run_without_sandbox;
+            tokio::task::spawn_blocking(move || git_private(&git, &worktree, &branch, uncontained))
+                .await
+                .map_err(|e| e.to_string())??
+        }
+        _ => None,
+    };
     let placed = shared
         .sandboxes
         .place(
-            &(shared.settings)(),
+            &settings,
             requester,
             task,
             dir,
             shared.desk.tools_addr(),
+            git,
             login(shared, harness_id, harness),
             &ctx.sandbox_mounts(),
             &harness.login_hosts(),
@@ -151,6 +167,33 @@ pub(crate) async fn place(
         .await?;
     crate::processes_ended(ctx, vec![(agent, placed.ended.clone())]).await;
     Ok(placed)
+}
+
+/// What a sandbox over `worktree` writes instead of the project's repository. A driver run
+/// without a sandbox writes the repository itself, so its worktree's private store, if an
+/// earlier sandbox left one, is taken and removed: one left behind would hold a ref the branch
+/// has moved on from.
+pub(crate) fn git_private(
+    git: &x100_store::git::Git,
+    worktree: &Path,
+    branch: &str,
+    uncontained: bool,
+) -> Result<Option<x100_sandbox::GitPrivate>, String> {
+    if uncontained {
+        git.forget_private(worktree);
+        return Ok(None);
+    }
+    let p = git
+        .private_for(worktree, branch)
+        .map_err(|e| format!("the worktree's git could not be set up for its sandbox: {e}"))?;
+    Ok(Some(x100_sandbox::GitPrivate {
+        objects: p.objects,
+        info: p.info,
+        shared: p.shared,
+        refs: p.refs,
+        logs: p.logs,
+        config: p.config,
+    }))
 }
 
 /// The hosts of the model provider a harness's drivers reach: its login's hosts, or the host its

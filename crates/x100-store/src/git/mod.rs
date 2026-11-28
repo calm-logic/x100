@@ -12,6 +12,7 @@
 //! configured cannot change what x100 does, and x100 never asks for a password.
 
 mod branch;
+mod private;
 mod review;
 mod snapshot;
 
@@ -27,6 +28,7 @@ use x100_core::project::{Added, Opened};
 use crate::error::{Error, Result, io};
 
 pub use branch::MergeOutcome;
+pub use private::{Private, Synced};
 pub use review::{DiffPage, Landed, Prepared};
 pub use snapshot::{Change, ChangeKind, Diff};
 
@@ -172,6 +174,11 @@ impl Git {
 
     /// The commit a branch or ref points at.
     pub fn resolve(&self, rev: &str) -> Result<CommitId> {
+        self.sync_in();
+        self.resolve_now(rev)
+    }
+
+    fn resolve_now(&self, rev: &str) -> Result<CommitId> {
         name_ok(rev)?;
         let spec = format!("{rev}^{{commit}}");
         out(&self.project, ["rev-parse", "--verify", &spec], &[]).map(CommitId)
@@ -180,6 +187,11 @@ impl Git {
     /// The text of `path` as committed at `rev` in the project's repository, or `None` when it
     /// has no such file. What is uncommitted, in the checkout or an agent's worktree, is not read.
     pub fn committed_text(&self, rev: &str, path: &str) -> Result<Option<String>> {
+        self.sync_in();
+        self.committed_text_now(rev, path)
+    }
+
+    fn committed_text_now(&self, rev: &str, path: &str) -> Result<Option<String>> {
         name_ok(rev)?;
         name_ok(path)?;
         let spec = format!("{rev}:{path}");
@@ -191,6 +203,11 @@ impl Git {
 
     /// The newest commit both revisions have, as the project's checkout sees them.
     pub fn merge_base(&self, a: &str, b: &str) -> Result<CommitId> {
+        self.sync_in();
+        self.merge_base_now(a, b)
+    }
+
+    fn merge_base_now(&self, a: &str, b: &str) -> Result<CommitId> {
         name_ok(a)?;
         name_ok(b)?;
         out(&self.project, ["merge-base", a, b], &[]).map(CommitId)

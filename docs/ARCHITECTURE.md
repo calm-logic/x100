@@ -818,9 +818,9 @@ backends:
 
 - The chief (the only agent held strictly to delegation-only mode by `branches::hands_out`) has a settled ref,
   `refs/x100/settled/<agent>`, which says where the daemon last left its branch. The daemon sets it when it makes
-  the worktree and moves it only with its own merges into that branch. The sandbox mounts the project's git
-  directory read-only except for the objects, the worktree's own directory and the directory of the agents'
-  branches, so the chief cannot move its settled ref. Non-chief leads may edit files directly and carry no settled
+  the worktree and moves it only with its own merges into that branch. A sandbox shows the project's git
+  directory read-only, and what its git writes goes to a private store of its worktree's (see [What a sandbox
+  shows of the repository](#what-a-sandbox-shows-of-the-repository)), so the chief cannot move its settled ref. Non-chief leads may edit files directly and carry no settled
   ref; any legacy `refs/x100/settled/<agent>` left on a lead from an earlier build is cleared automatically on
   branch refresh, review/report checks, commit, merge preparation, and landing so daemon refreshes from Chief can
   never leave a stale settled ref blocking the lead.
@@ -831,10 +831,9 @@ backends:
   undoes them, and its branch takes no refresh from its delegator.
 
 So nothing the chief writes itself reaches the project, and it can still read, run and start what
-it checks. The rule holds against an agent that writes files or commits them, not one that sets out to
-defeat it. The directory of the agents' branches is writable from every sandbox, so a chief could put a
-commit of its own on a worker's branch and then accept that worker's report. With `run_without_sandbox` on
-it could also move its own settled ref. What git does not enforce at all is that the work is split well:
+it checks. The rule holds against an agent that writes files or commits them, and since 2026-11-28 against
+one that moves another agent's branch: a sandbox can move only its own worktree's branch. With
+`run_without_sandbox` on a chief could still put a commit on a worker's branch, or move its own settled ref. What git does not enforce at all is that the work is split well:
 how many leads the chief forms and how many workers a lead starts is up to their models, guided by their
 prompts.
 The chief's and leads' guides, the descriptions of `delegate`, `review` and `report`, and the start pack's line
@@ -1923,6 +1922,48 @@ the builder's history, and checks that a command finds nothing of another harnes
 builder's history in any, cannot write either, and that Claude Code writes nothing into the builder's
 directory. Not verified on macOS, nor on the container backend.
 
+### What a sandbox shows of the repository
+
+**proposed (the builder's direction, 2026-11-28: an agent cannot delete or rewrite existing objects, move
+another agent's branch or main, or edit `.git/config` or hooks, and can still commit on its own branch, which the
+daemon sees and merges)** Git on a linked worktree reads the project's git directory and writes its objects and
+its branch's ref there, so a sandbox cannot be given those directories to write. Instead each worktree's branch
+has a private store under `.x100/git/<branch>` in the project's folder (`Git::private_for` in `x100-store`), and
+the sandbox (`x100_sandbox::git_paths`) shows, by plain binds that bubblewrap 0.6 and both container runtimes
+make:
+
+- the git directory read-only, its `config` replaced by a copy with only `core.repositoryformatversion`,
+  `core.bare`, the few `core` keys that say how files are read, and `extensions`, so no remote's address is
+  inside, and its `hooks` hidden;
+- the private store's object directory, read-write, at the repository's `objects`, whose only alternate is the
+  repository's own objects shown read-only elsewhere, named in an `info/alternates` the sandbox cannot write.
+  Git inside reads every object and writes new ones privately, and no existing one can be removed or rewritten;
+- a private directory holding only the branch's own ref, read-write, in place of the directory that holds it
+  (`refs/heads/x100`), and its reflog likewise. No other agent's branch is there to see or move, and main, tags
+  and `refs/x100/settled` are under the read-only git directory;
+- the worktree's administrative directory read-write, for its index and `HEAD`, but the links that say which
+  repository the worktree belongs to (the worktree's `.git` file, the directory's `commondir` and `gitdir`)
+  read-only, since the daemon's own git reads them outside the sandbox and would otherwise read a configuration
+  an agent wrote.
+
+The daemon's git takes what the sandboxes wrote before it reads or moves a branch (`Git::sync_in`): for each
+private store whose ref moved, the objects its new tip names that the repository lacks go through `pack-objects`
+into `index-pack --strict`, which computes every object's name from its content, then the tip must resolve with
+the repository's objects alone, then the branch moves, by a fast-forward only. A tip that fails any of it, an
+object whose content is not its name among them, leaves the branch where it was and is written to the daemon's
+error output. A branch the daemon moves itself, by a merge into the worktree, is written back to the private ref
+(`Git::sync_out`) unless the sandbox moved it meanwhile. Before it commits a worktree it takes the objects the
+worktree's index names that only the private store has, and it refuses to commit, merge or land in a worktree
+whose `HEAD` no longer names its own branch, which would otherwise move main. A preview's sandbox, over the
+builder's checkout, shows its `.git` read-only with the same `config` copy and no hooks, and none of `.x100/`.
+
+What this leaves: every committed object of the project is readable from every sandbox, other agents' committed
+work included, and so is `packed-refs`. An agent that rewinds or rewrites its own branch inside is not followed;
+its branch keeps the commits the daemon has. Without a sandbox (`run_without_sandbox`) a driver writes the
+repository itself, and its worktree's private store, if a sandbox left one, is taken and removed.
+`x100-sandbox --test contract git_inside_cannot_touch_the_repository` checks the wall on bubblewrap, and
+`x100-store --test git` the taking. Not verified on macOS or on the container backend.
+
 ## A repository x100 did not create
 
 **decided (owner, 2026-11-17)** x100's own repository is a project in x100, and its chief, leads and workers do
@@ -1944,9 +1985,9 @@ branch, and asked before `prepare`, so a refused folder is left as it was. Beyon
   stays; work it would overwrite makes git refuse it, and the merge goes back as a failed one does.
 - No sandbox shows the builder's checkout: an agent sees its own worktree and the parts of `.git` its branch
   needs (`x100_sandbox::git_paths`), so uncommitted and ignored files, `site/` and `CLAUDE.local.md` among them,
-  are out of every agent's sight. The git directory is shown read-only, `config` included: a remote's address with
-  a password in it would be visible, so a remote with credentials in its address is not supported (none of this
-  repository's are).
+  are out of every agent's sight. The git directory is shown read-only, with `config` replaced by a copy holding
+  only what git needs to open the repository, so a remote's address is not visible (see [What a sandbox shows
+  of the repository](#what-a-sandbox-shows-of-the-repository)).
 - Nothing pushes. x100's own git runs have hooks off and a fixed identity, and no driver holds a credential for a
   remote.
 - Git looks for the repository in the project's folder alone (`GIT_CEILING_DIRECTORIES`): a folder whose `.git`

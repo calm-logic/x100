@@ -231,6 +231,7 @@ impl Sandboxes {
         task: Option<TaskId>,
         dir: &Path,
         tools: Option<SocketAddr>,
+        git: Option<x100_sandbox::GitPrivate>,
         login: Option<Login>,
         shown: &[Mount],
         login_hosts: &[String],
@@ -271,6 +272,7 @@ impl Sandboxes {
                 (agent, task),
                 dir,
                 tools,
+                git,
                 login,
                 shown,
             )
@@ -305,6 +307,7 @@ impl Sandboxes {
         box_key: BoxKey,
         dir: &Path,
         tools: Option<SocketAddr>,
+        git: Option<x100_sandbox::GitPrivate>,
         login: Option<Login>,
         shown: &[Mount],
     ) -> Result<(Arc<AgentBox>, Vec<ProcessName>), String> {
@@ -331,7 +334,13 @@ impl Sandboxes {
         let name = format!("{}-{suffix}", self.containment.tag);
         let mut paths = Vec::new();
         if dir.join(".git").exists() {
-            paths.extend(x100_sandbox::git_paths(dir).map_err(|e| e.to_string())?);
+            let git = git.ok_or_else(|| {
+                format!(
+                    "the agent's sandbox could not be made: {} has no private git store",
+                    dir.display()
+                )
+            })?;
+            paths.extend(x100_sandbox::git_paths(dir, &git).map_err(|e| e.to_string())?);
         }
         let sandbox_dir = self.containment.dir.join(&suffix);
         let (login_paths, login_place) = self
@@ -866,8 +875,17 @@ impl Sandboxes {
         })?;
         let name = format!("{}-preview-{}", self.containment.tag, short(project));
         let mut paths = Vec::new();
-        if code_dir.join(".git").exists() {
-            paths.extend(x100_sandbox::git_paths(code_dir).map_err(|e| e.to_string())?);
+        if code_dir.join(".git").is_dir() {
+            let config = x100_store::git::Git::new(code_dir)
+                .sanitized_config()
+                .map_err(|e| format!("the preview's sandbox could not be made: {e}"))?;
+            paths.extend(x100_sandbox::repo_paths(code_dir, &config).map_err(|e| e.to_string())?);
+        }
+        // The agents' worktrees and what their sandboxes write of the repository are no
+        // preview's to see or change.
+        let agents = code_dir.join(".x100");
+        if agents.symlink_metadata().is_ok_and(|m| m.is_dir()) {
+            paths.push(Mount::hidden(agents));
         }
         paths.extend(shown.iter().cloned());
         let programs = self.programs_with(settings);

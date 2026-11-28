@@ -5,6 +5,22 @@ for the session that orchestrates it. The full running log, run by run, is in `g
 
 ## Where the build stands
 
+- **A sandbox writes nothing of the repository but its own branch (2026-11-28, built, not yet reviewed).** A
+  sandbox showed the project's `objects`, the whole `refs/heads/x100` directory and its reflogs read-write, so an
+  agent could delete or rewrite any object and move any other agent's branch; `config`, with remote addresses,
+  and the hooks were readable; and the worktree's `.git` link and its administrative `commondir` and `HEAD` were
+  writable, which the daemon's own git reads outside the sandbox. Now each worktree's branch has a private store
+  under `.x100/git/`: new objects and the branch's ref go there, the repository's objects are a read-only
+  alternate, `config` is a sanitized copy, hooks are hidden and the links are read-only. The daemon takes the
+  work in (`Git::sync_in`, objects re-indexed so a misnamed one cannot enter, fast-forward only) before every read
+  or move of a branch and writes its own moves back, and refuses to commit in a worktree whose `HEAD` names
+  another branch. A preview shows the checkout's `.git` read-only and none of `.x100/`. Design in ARCHITECTURE,
+  "What a sandbox shows of the repository". Checked on Linux (WSL2), bubblewrap, in this agent's sandbox:
+  `x100-sandbox --test contract bubblewrap::git_inside_cannot_touch_the_repository` failed on the base commit
+  (`cc94ecce`: it removed and overwrote an object, read the remote's token, saw the hook, rewrote the link) and
+  passes here; `x100-store --test git` has five new tests of the taking; `x100d --test sandbox` now has a worker
+  commit inside its sandbox and that commit reach main. The container versions of the contract tests did not
+  run (`X100_SKIP=containers`: no container runtime works here). Not verified on macOS.
 - **A sandbox shows the least of a login (2026-11-28, built, not yet reviewed).** Every agent's and lab's sandbox
   showed every terminal harness's login directory read-write (`~/.claude`, `~/.codex`,
   `~/.gemini/antigravity-cli`, with their session history), seen from inside the chief's sandbox on 2026-11-27.
@@ -2910,9 +2926,8 @@ The marketing site at `https://x100.dev` is deployed by hand through Homebox, no
 
 - **Sandbox (M10, M11):** a driver can read the token of the login it runs on, and in a Codex or Antigravity
   login directory it sees entries made after its sandbox and can make new ones (see ARCHITECTURE, "What a
-  sandbox shows of a login"). A driver can read every committed
-  object of its project and write sibling branch refs, so a chief or a lead could put its own work on a
-  worker's branch and get it past the delegation rule. The proxy refuses literal loopback but not a name that
+  sandbox shows of a login"). A driver can read every committed object of its project, and with
+  `run_without_sandbox` on it can write any branch. The proxy refuses literal loopback but not a name that
   resolves to it, so a driver could reach a local Homebox port (where it holds no key). Process logs inside a
   sandbox and bytes given to `add_file` are not redacted. A process that exits by itself is not recorded as exited.
 - **Gate (M12):** at "Every decision" every tool call is held, `wait` and `report` included.

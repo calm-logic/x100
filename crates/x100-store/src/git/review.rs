@@ -51,6 +51,10 @@ impl Git {
     /// touched. The merge is always a merge commit, so the branches' history says which merge
     /// brought each commit.
     pub fn prepare_merge(&self, into: &str, from: &str, scratch: &Path) -> Result<Prepared> {
+        self.synced(|| self.prepare_merge_now(into, from, scratch))
+    }
+
+    fn prepare_merge_now(&self, into: &str, from: &str, scratch: &Path) -> Result<Prepared> {
         name_ok(into)?;
         name_ok(from)?;
         let base = self.resolve(into)?;
@@ -122,6 +126,13 @@ impl Git {
     /// so what lands is exactly what was made and checked. Says so when it is there already, and
     /// lands nothing when the target has moved on from `base`.
     pub fn land(&self, dir: &Path, commit: &CommitId, base: &CommitId) -> Result<Landed> {
+        self.synced(|| {
+            self.head_is_own(dir)?;
+            self.land_now(dir, commit, base)
+        })
+    }
+
+    fn land_now(&self, dir: &Path, commit: &CommitId, base: &CommitId) -> Result<Landed> {
         name_ok(&commit.0)?;
         let head = CommitId(out(dir, ["rev-parse", "HEAD"], &[])?);
         if &head == commit || self.is_ancestor(commit, &head)? {

@@ -9,13 +9,14 @@ use common::*;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
 use x100_core::id::AgentId;
-use x100_sandbox::{Access, Backend, Mount, git_paths};
+use x100_sandbox::{Access, Backend, GitPrivate, Mount, git_paths};
 use x100_store::git::{Git, MergeOutcome};
 
 on_both!(
     contained,
     sandboxes_are_apart,
     git_commits_inside_and_merges_outside,
+    git_inside_cannot_touch_the_repository,
     next_driver_finds_files_and_server,
     stopping_a_driver_ends_its_background,
     destroy_ends_everything,
@@ -160,7 +161,7 @@ async fn git_commits_inside_and_merges_outside(backend: &dyn Backend) {
         .create_worktree(other, &format!("x100/{other}"), "main")
         .unwrap();
     let mut spec = spec("git", base.path(), &wt);
-    spec.paths = git_paths(&wt).unwrap();
+    spec.paths = git_paths(&wt, &private(&git, &wt, &branch)).unwrap();
     let sandbox = backend.create(spec).await.unwrap();
     let script = format!(
         "test -e {theirs}/README && echo SAW-OTHER
@@ -176,6 +177,120 @@ async fn git_commits_inside_and_merges_outside(backend: &dyn Backend) {
     assert_eq!(
         std::fs::read_to_string(project.join("feature.txt")).unwrap(),
         "from the agent\n"
+    );
+    sandbox.destroy().await.unwrap();
+}
+
+/// The private store the daemon's git makes for a worktree, as a sandbox is given it.
+fn private(git: &Git, wt: &std::path::Path, branch: &str) -> GitPrivate {
+    let p = git.private_for(wt, branch).unwrap();
+    GitPrivate {
+        objects: p.objects,
+        info: p.info,
+        shared: p.shared,
+        refs: p.refs,
+        logs: p.logs,
+        config: p.config,
+    }
+}
+
+/// From inside, git can commit on the worktree's own branch and nothing more: an existing object
+/// cannot be removed or rewritten, neither another agent's branch nor main can be moved, the
+/// repository's configuration and hooks cannot be written and a remote's address cannot be read,
+/// and the link that says which repository the worktree is in cannot be changed. The daemon takes
+/// the commit, and only it.
+async fn git_inside_cannot_touch_the_repository(backend: &dyn Backend) {
+    let base = scratch();
+    let project = dir(base.path().join("project"));
+    std::fs::write(project.join("README"), "a project\n").unwrap();
+    let git = Git::new(&project);
+    git.prepare().unwrap();
+    let common = project.join(".git");
+    let remote = std::process::Command::new("git")
+        .arg("-C")
+        .arg(&project)
+        .args([
+            "remote",
+            "add",
+            "origin",
+            "https://someone:s3cret-token@example.com/r.git",
+        ])
+        .status()
+        .unwrap();
+    assert!(remote.success());
+    std::fs::write(common.join("hooks/pre-commit"), "#!/bin/sh\n").unwrap();
+    let (agent, other) = (AgentId::from_u128(1), AgentId::from_u128(2));
+    let branch = format!("x100/{agent}");
+    let theirs = format!("x100/{other}");
+    let wt = git.create_worktree(agent, &branch, "main").unwrap();
+    git.create_worktree(other, &theirs, "main").unwrap();
+    let main_was = git.resolve("main").unwrap();
+    let theirs_was = git.resolve(&theirs).unwrap();
+    let objects: Vec<std::path::PathBuf> = std::fs::read_dir(common.join("objects"))
+        .unwrap()
+        .flatten()
+        .filter(|e| e.file_name().len() == 2)
+        .flat_map(|e| {
+            std::fs::read_dir(e.path())
+                .unwrap()
+                .flatten()
+                .map(|f| f.path())
+        })
+        .collect();
+    let object = objects.first().expect("a loose object").clone();
+    let object_was = std::fs::read(&object).unwrap();
+    let p = private(&git, &wt, &branch);
+    let mut spec = spec("gitwall", base.path(), &wt);
+    spec.paths = git_paths(&wt, &p).unwrap();
+    let sandbox = backend.create(spec).await.unwrap();
+    let rel = object.strip_prefix(common.join("objects")).unwrap();
+    let script = format!(
+        "c={common}; s={shared}; \
+         rm -f $s/{rel} 2>/dev/null; test -e $s/{rel} || echo removed-object; \
+         true > $s/{rel} 2>/dev/null && echo overwrote-object; \
+         rm -f $c/objects/{rel} 2>/dev/null; \
+         git update-ref refs/heads/main HEAD 2>/dev/null && echo moved-main; \
+         git update-ref refs/heads/{theirs} HEAD~0 2>/dev/null; \
+         git branch -f elsewhere 2>/dev/null; \
+         echo x >> $c/config 2>/dev/null && echo wrote-config; \
+         grep -q s3cret $c/config && echo read-remote; \
+         echo x > $c/hooks/pre-commit 2>/dev/null && echo wrote-hook; \
+         test -e $c/hooks/pre-commit && echo saw-hook; \
+         printf 'gitdir: /elsewhere\\n' > .git 2>/dev/null && echo rewrote-link; \
+         echo 'from the agent' > feature.txt && git add -A && \
+         git -c user.name=agent -c user.email=agent@x100 commit -qm 'agent work' && \
+         git rev-parse HEAD",
+        common = common.display(),
+        shared = p.shared.display(),
+        rel = rel.display(),
+    );
+    let out = run(&sandbox, &script).await;
+    let said = stdout(&out);
+    for refused in [
+        "removed-object",
+        "overwrote-object",
+        "moved-main",
+        "wrote-config",
+        "read-remote",
+        "wrote-hook",
+        "saw-hook",
+        "rewrote-link",
+    ] {
+        assert!(!said.contains(refused), "{refused}: {}", text(&out));
+    }
+    let committed = said.lines().last().unwrap_or_default().to_owned();
+    assert_eq!(committed.len(), 40, "the agent committed: {}", text(&out));
+    assert_eq!(std::fs::read(&object).unwrap(), object_was);
+    // What the sandbox wrote is taken, and only the agent's own branch moves.
+    git.sync_in();
+    assert_eq!(git.resolve(&branch).unwrap().0, committed);
+    assert_eq!(git.resolve("main").unwrap(), main_was);
+    assert_eq!(git.resolve(&theirs).unwrap(), theirs_was);
+    assert!(git.resolve("elsewhere").is_err());
+    assert!(
+        std::fs::read_to_string(common.join("config"))
+            .unwrap()
+            .contains("s3cret")
     );
     sandbox.destroy().await.unwrap();
 }
