@@ -239,7 +239,7 @@ impl Run {
                 requester,
                 &setup.dir,
                 shared.desk.tools_addr(),
-                spec::logins(shared),
+                spec::login(shared, choice.harness, &*harness),
                 &shown,
                 &harness.login_hosts(),
                 &spec::provider_hosts(&*harness),

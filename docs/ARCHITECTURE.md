@@ -58,7 +58,8 @@ Two rules hold throughout:
 - **decided** Interface and backend in Rust. No browser engine renders the app's own interface.
 - **decided** Open source. Prefer existing open-source parts and the owner's own systems to new infrastructure.
 - **decided** Agents never hold credential values. References only, injection outside the agent, redaction,
-  audit. The one exception is a terminal driver's provider login (see [Harnesses](#harnesses)).
+  audit. The one exception is the token of the provider login a terminal driver runs on (see
+  [Harnesses](#harnesses)).
 - **decided** Explicit state machines are verified, not only tested.
 - **decided** The interface is a client of a daemon from the first commit, so more devices and more machines can
   be added without a rewrite.
@@ -335,10 +336,14 @@ the owner accepted it. Every other credential still goes through the vault. x100
 stores the login, which the providers' terms also require. What limits the exception:
 
 - Nothing else of the builder's home is visible.
+- (The builder, 2026-11-28) Only the login of the harness the driver runs on is visible, and of it only what
+  the program needs, its token file alone, which a command the agent runs can still read. See [What a sandbox
+  shows of a login](#what-a-sandbox-shows-of-a-login).
 - The harness is told to refuse reads of the login.
 - Anything a driver emits is scanned for it.
 
-How one login is shared among many drivers is open until M3T tries it on a real login.
+How one login is shared among many drivers is open until M3T tries it on a real login. What is known is under
+[What a sandbox shows of a login](#what-a-sandbox-shows-of-a-login).
 
 **proposed** The providers' terms leave unclear whether several drivers may run at once on one subscription,
 and their limits assume one person's use. So the builder sets how many terminal drivers may run at once on each
@@ -821,9 +826,9 @@ backends:
 
 - The chief (the only agent held strictly to delegation-only mode by `branches::hands_out`) has a settled ref,
   `refs/x100/settled/<agent>`, which says where the daemon last left its branch. The daemon sets it when it makes
-  the worktree and moves it only with its own merges into that branch. The sandbox mounts the project's git
-  directory read-only except for the objects, the worktree's own directory and the directory of the agents'
-  branches, so the chief cannot move its settled ref. Non-chief leads may edit files directly and carry no settled
+  the worktree and moves it only with its own merges into that branch. A sandbox shows the project's git
+  directory read-only, and what its git writes goes to a private store of its worktree's (see [What a sandbox
+  shows of the repository](#what-a-sandbox-shows-of-the-repository)), so the chief cannot move its settled ref. Non-chief leads may edit files directly and carry no settled
   ref; any legacy `refs/x100/settled/<agent>` left on a lead from an earlier build is cleared automatically on
   branch refresh, review/report checks, commit, merge preparation, and landing so daemon refreshes from Chief can
   never leave a stale settled ref blocking the lead.
@@ -834,10 +839,9 @@ backends:
   undoes them, and its branch takes no refresh from its delegator.
 
 So nothing the chief writes itself reaches the project, and it can still read, run and start what
-it checks. The rule holds against an agent that writes files or commits them, not one that sets out to
-defeat it. The directory of the agents' branches is writable from every sandbox, so a chief could put a
-commit of its own on a worker's branch and then accept that worker's report. With `run_without_sandbox` on
-it could also move its own settled ref. What git does not enforce at all is that the work is split well:
+it checks. The rule holds against an agent that writes files or commits them, and since 2026-11-28 against
+one that moves another agent's branch: a sandbox can move only its own worktree's branch. With
+`run_without_sandbox` on a chief could still put a commit on a worker's branch, or move its own settled ref. What git does not enforce at all is that the work is split well:
 how many leads the chief forms and how many workers a lead starts is up to their models, guided by their
 prompts.
 The chief's and leads' guides, the descriptions of `delegate`, `review` and `report`, and the start pack's line
@@ -1889,6 +1893,145 @@ passed over with the reason and no driver starts. The daemon setting `run_withou
 marked unsafe in Settings and asked for before it turns on, lets drivers run uncontained as the builder.
 Sandboxes end with the daemon.
 
+**As built (2026-11-28).** No sandbox shows the daemon's socket or its data directory, so nothing run inside can
+speak the daemon's protocol: the builder's own tools are kept from agents by the tool catalogue, and this is the
+other half. A sandbox's own directory is under the data directory's `sb`, and the proxy's public certificate
+(`vault/authority.pem`) is shown to a sandbox that has the proxy; a lab run's checkout is under the data
+directory too. Nothing else of it is shown. `x100d --test daemon_socket` runs one probe from inside an agent's,
+a preview's, a check's and a lab driver's sandbox, through a real daemon: the socket is not at its path,
+connecting there fails, no socket anywhere the sandbox shows has the daemon socket's device and inode, and no
+file of the data directory is listed outside `sb`, the sandbox's working directory and the certificate. The same
+probe run on the host finds the live socket and connects. With the data directory added to any one kind's
+programs, that kind's probe connects to the daemon and the test fails.
+
+### What a sandbox shows of a login
+
+**proposed (the builder's direction, 2026-11-28: the least a harness needs, read-only where possible, only the
+files it must write, never another harness's login, never other agents' session history)** A terminal driver's
+program needs its login to run, and rewrites it when the token refreshes, so the login cannot be read-only. Each
+harness names the files of its login directory its program needs (`Harness::login_files` in `x100-drivers`), and
+a sandbox shows those and nothing else of any login (`login_view` in `x100-orch/src/sandbox.rs`):
+
+- **One login, the driver's own.** A sandbox shows the login of the harness its agent's driver runs on, and
+  none of another harness's or another account's. A sandbox made for one login is made again when the agent's
+  next driver runs on another login, or on none, and the processes in it end with it, as when the project's
+  shown paths change. A lab run's sandbox shows the login of its own driver.
+- **The token file alone, in a directory of the agent's own.** For Claude Code `.credentials.json`, for Codex
+  `auth.json`, for Antigravity `antigravity-oauth-token`. The sandbox's own directory holds, beside its home and
+  out of the agent's reach but through the bind below, a directory of the agent's own for the login,
+  `logins/<harness>`, and the builder's token file is bound read-write into it. Nothing the daemon makes or binds
+  there is followed through a link: a link or a file in the way, as an agent could leave in a sandbox directory
+  that outlived its sandbox, is removed first (`real_dir`), and the session file is read only while it resolves
+  inside that directory and is not itself a link. Claude Code's `$HOME/.claude` links to it (Codex's `CODEX_HOME` and Antigravity's home link the token file
+  in it), so the sessions, prompt history, file history, backups and the
+  rest that Claude Code writes beside its login are the agent's, kept while its sandbox is, and the builder's
+  own history is never inside. The daemon reads the session file there (`LoginPlace::here`). Claude Code 2.1.332
+  renames a new file over its credential on a refresh, gets `EBUSY` over a mount point, and then writes the file
+  in place, which reaches the builder's file. That is read from its code; no refresh has been observed. Inside,
+  the directory is at `logins/<harness>/login` under the daemon's sandboxes directory, the same path in every
+  sandbox on that login, and that `logins/<harness>` is shared by them, so the refresh lock Claude Code makes
+  beside its directory (`login.lock`) is one lock for every agent on the login. The lock it makes inside its
+  directory is the agent's own, and neither is shared with the builder's own Claude Code outside x100.
+- **The one thing agents on a login share** is that directory, `logins/<harness>` under the daemon's sandboxes
+  directory, read-write in each of their sandboxes, for the lock. It holds the mount point `login`, empty on the
+  daemon's side, and the lock while one is held. The lock cannot be narrower: Claude Code makes and removes it as
+  a directory beside its own, so its parent must be writable. Whatever else is there when a sandbox on the login
+  is made, a lock left standing past Claude Code's own 60 seconds included, the daemon removes and says so on its
+  error output (`sweep_shared`). Between two sandboxes being made, an agent could leave a file there for another
+  agent on the login to read: a channel between agents, carrying nothing of the builder's.
+- **Codex and Antigravity fail at the first token refresh they attempt.** Codex 0.171 rewrites `auth.json` by
+  renaming a new file over it, which over a file bound alone fails with `EBUSY` (seen with a dummy file); how
+  `agy` rewrites its token was not seen, and a rename fails the same way. The directory around the file is not
+  shown instead, since a sandbox that could write the builder's `~/.codex` could make a name there the builder's
+  own Codex reads outside any sandbox (`config.toml`, `AGENTS.md`) and would see what that Codex writes later. The
+  driver's failure says what happened and what to do (`failure::login_not_saved`): sign in again outside x100,
+  since the provider may already have replaced the refresh token the builder's file holds. How often Codex
+  0.171 refreshes was not found in its program. Hiding the token itself from the agent's commands needs the
+  token out of the sandbox: the builder's long-lived token in the vault and a placeholder the proxy swaps, a
+  follow-up that changes the decided "a terminal driver uses the builder's local login" and is the builder's to
+  choose.
+- **What stays.** The program reads its token, so a command the agent runs can read the token too: the
+  exception under [Harnesses](#harnesses). x100 opens no file of a login.
+  A driver run without a sandbox (`run_without_sandbox`) uses the builder's login directory itself.
+
+`login_tests` in `x100-orch/src/sandbox.rs` checks the mounts a sandbox gets: the token file and the agent's own
+directory, nothing else of the login or of another harness's, nothing for a harness on no login, and the shared
+directory swept. `x100d/tests/sandbox_real.rs` runs the real `claude` and `codex` in sandboxes with dummy logins
+and stand-ins for the builder's history, where they are installed, and checks that a command finds nothing of
+another harness's login and none of the builder's history in any, cannot write either, and that Claude Code
+writes nothing into the builder's directory. Not verified on macOS, nor on the container backend.
+
+### What a sandbox shows of the repository
+
+**proposed (the builder's direction, 2026-11-28: an agent cannot delete or rewrite existing objects, move
+another agent's branch or main, or edit `.git/config` or hooks, and can still commit on its own branch, which the
+daemon sees and merges)** Git on a linked worktree reads the project's git directory and writes its objects and
+its branch's ref there, so a sandbox cannot be given those directories to write. Instead each worktree's branch
+has a private store under `.x100/git/<branch>` in the project's folder (`Git::private_for` in `x100-store`), and
+the sandbox (`x100_sandbox::git_paths`) shows, by plain binds that bubblewrap 0.6 and both container runtimes
+make:
+
+- nothing of the repository's own git directory but its objects, read-only, as the only alternate of the
+  private ones. Git inside takes for the repository's common directory a git directory x100 owns, `common` in
+  the store: the worktree's `commondir` is shown naming it instead. There are no mount points under the
+  repository's `.git` that its own git removes or renames over: on 2026-11-28 something of the builder's packed
+  the refs (`pack-refs --prune` removes an empty `refs/heads/x100`), which detached the read-write ref mount of
+  every sandbox made before, so their agents could no longer commit inside;
+- in `common`, read-only and written by the daemon alone: a `config` with only
+  `core.repositoryformatversion`, `core.bare`, the few `core` keys that say how files are read, and
+  `extensions`, so no remote's address is inside and no hook is; `HEAD`; `info/exclude`; and a `packed-refs`
+  holding the repository's refs but the agents' branches and x100's checkpoints, written again before and
+  after each of the daemon's git runs (`packed_view`), so main and tags move inside as they move outside;
+- `common/objects`, read-write, whose `info/alternates`, read-only, names the repository's objects. Git inside
+  reads every object and writes new ones privately, and no existing one can be removed or rewritten;
+- `common/refs` and `common/logs`, read-write, where the branch's own ref is, and `common/refs/x100`
+  read-only, so the settled refs a chief resets to are there and cannot be moved. Another branch moved
+  inside moves only the sandbox's own view of it;
+- the worktree's administrative directory read-write, for what git writes there (its index, `HEAD`, `ORIG_HEAD`,
+  `logs/`, a rebase's state), but the files that say which repository the worktree belongs to (the worktree's
+  `.git`, the directory's `gitdir`, and its `commondir` as shown) and its per-worktree configuration
+  (`config.worktree`, made an empty file of its own, whatever was there) read-only. Each must be a file of its
+  own, never a link, or no sandbox is made over the worktree, since a bind follows a link.
+
+The daemon's git takes what the sandboxes wrote before it reads or moves a branch (`Git::sync_in`): for each
+private store whose ref moved, the objects its new tip names that the repository lacks go through `pack-objects`
+into `index-pack --strict`, which computes every object's name from its content, then the tip must resolve with
+the repository's objects alone, then the branch moves, by a fast-forward only. A tip that fails any of it, an
+object whose content is not its name among them, leaves the branch where it was and is written to the daemon's
+error output. A branch the daemon moves itself, by a merge into the worktree, is written back to the private ref
+(`Git::sync_out`) unless the sandbox moved it meanwhile. Before it commits a worktree it takes the objects the
+worktree's index names that only the private store has, and it refuses to commit, merge or land in a worktree
+whose `HEAD` no longer names its own branch, which would otherwise move main, or whose `.git`, `commondir`,
+`gitdir` or `config.worktree` is a link, or whose `config.worktree` is not empty. What it reads of a store, a ref
+above all, it reads only from a file of its own, never through a link, and never repeats what a ref held; what it
+writes there, it writes by a new file renamed over the old, which replaces a link rather than writing through it.
+Every git x100 runs also has `gc.auto=0` and `maintenance.auto=false`: x100 never packs the builder's repository
+itself. Every git x100 runs has `core.fsmonitor` and `core.hooksPath` off on its command line, which no
+configuration overrides: a `core.fsmonitor` planted in a worktree's configuration ran its program outside the
+sandbox under x100's own git on the base commit (`a_planted_fsmonitor_runs_nothing_outside_the_sandbox`). A
+filter, diff or merge driver a worktree's `.gitattributes` names is defined only in configuration (the
+repository's, read-only inside, and the builder's own global and system files, which no sandbox shows), so an
+agent can pick among the builder's own drivers, such as git-lfs, and not name a program of its own.
+
+A tip that does not follow the branch, because the agent rewound or rewrote its own branch inside, is not taken,
+and not dropped unsaid: the next commit of the worktree, at the agent's report, is refused with words the agent
+gets back, naming the branch's tip and how to put the work on top of it (`git reset --soft <tip>` and a new
+commit). The daemon's error output says it once per tip.
+
+The cost, measured on this repository (45 branches, 665 commits) in an agent's sandbox on a loaded machine, 20
+worktrees each with a private store: a checkpoint takes about 24 ms against 11 ms with no store, 43 ms when the
+store has a new commit to take in, and a `resolve` 2.5 ms against 1 ms. The taking walks only what the
+repository's refs do not reach. If it shows on a large repository, the next step is to take the work in only
+where a branch is read for a report, a merge or a diff, rather than before every read. A preview's sandbox, over the
+builder's checkout, shows none of its `.git` and none of `.x100/`, and the daemon reads the preview's log only if
+it is a file of its own, since what it reads there goes back to the agent.
+
+What this leaves: every committed object of the project is readable from every sandbox, other agents' committed
+work included, and so is `packed-refs`. Without a sandbox (`run_without_sandbox`) a driver writes the
+repository itself, and its worktree's private store, if a sandbox left one, is taken and removed.
+`x100-sandbox --test contract git_inside_cannot_touch_the_repository` checks the wall on bubblewrap, and
+`x100-store --test git` the taking. Not verified on macOS or on the container backend.
+
 ## A repository x100 did not create
 
 **decided (owner, 2026-11-17)** x100's own repository is a project in x100, and its chief, leads and workers do
@@ -1910,9 +2053,9 @@ branch, and asked before `prepare`, so a refused folder is left as it was. Beyon
   stays; work it would overwrite makes git refuse it, and the merge goes back as a failed one does.
 - No sandbox shows the builder's checkout: an agent sees its own worktree and the parts of `.git` its branch
   needs (`x100_sandbox::git_paths`), so uncommitted and ignored files, `site/` and `CLAUDE.local.md` among them,
-  are out of every agent's sight. The git directory is shown read-only, `config` included: a remote's address with
-  a password in it would be visible, so a remote with credentials in its address is not supported (none of this
-  repository's are).
+  are out of every agent's sight. The git directory is shown read-only, with `config` replaced by a copy holding
+  only what git needs to open the repository, so a remote's address is not visible (see [What a sandbox shows
+  of the repository](#what-a-sandbox-shows-of-the-repository)).
 - Nothing pushes. x100's own git runs have hooks off and a fixed identity, and no driver holds a credential for a
   remote.
 - Git looks for the repository in the project's folder alone (`GIT_CEILING_DIRECTORIES`): a folder whose `.git`
@@ -1938,7 +2081,8 @@ path and in the daemon's home: a path that is, holds or sits in one of `CREDENTI
 `.gnupg`, `.netrc`, `.npmrc`, `.pypirc`, `.aws`, `.docker/config.json`, `.kube`, the harnesses' logins, x100's own
 data), so `~/.cargo` whole, `~/.config`, the home itself and `/` are refused; a path that does not exist; the
 daemon's data directory or the project's own folder, or anything holding either; a variable x100 or a harness sets
-(`HOME`, `PATH`, `TMPDIR`, the proxy and certificate variables, `CODEX_HOME`, `CLAUDE_CONFIG_DIR`, any `X100_`); and
+(`HOME`, `PATH`, `TMPDIR`, the proxy and certificate variables, `CODEX_HOME`, `CLAUDE_CONFIG_DIR`, the harnesses'
+telemetry switches such as `DISABLE_TELEMETRY` and `DO_NOT_TRACK`, any `X100_`); and
 a variable whose name says it holds a secret (`TOKEN`, `SECRET`, `PASSWORD`, `CREDENTIAL`, `API_KEY`, `AUTH`, and
 the like).
 
@@ -2206,7 +2350,34 @@ restart rebuilds them by folding the log again.
 event, not four. The gate still rules on each request. Every other action keeps its proposal and an event for
 each step, and every credential use is still an event of its own.
 
-**As built.** The one event is `RoutineEgress`: the agent, its driver, the method and host, the rule's kind and
+**proposed (the builder, 2026-11-28, PRD-75)** A request out is ruled, and named in every line about it, by its
+method, its host and its path. The proxy reads the path from the request's target before it swaps any reference
+in it, and keeps it without its query, fragment and anything before it, so no token, password or user name is in
+the log or the action (`x100_core::action::egress_path`, cut at 200 characters). Git's smart HTTP is told apart
+before any host's row: a fetch or clone (`git-upload-pack`, and its `info/refs?service=git-upload-pack`
+discovery) is `egress.git.fetch`, a read at low risk on any host, and a push (`git-receive-pack`) is
+`egress.git.push`, high risk and of the kind "sending something outside" on any host, since x100 itself never
+pushes an agent's work, so at "High risk only" a push waits for the builder and a fetch goes. The service is read
+from the discovery's query (`x100_core::action::git_service`) and kept as the action's `git`, the query itself
+nowhere. A code host's other writes keep their rows (`egress.forge.write`, Medium; `egress.forge.delete`, High),
+which now name their path. The service is told as a server would read the path: percent-decoded, empty segments
+dropped (so `//` and a trailing `/` count for nothing), each segment's `;params` cut, and git's service names
+matched whatever their case, in the path and in `service=`, since a server may route without it. A path that does
+not decode, a broken escape or bytes that are not UTF-8, is not guessed at: it is `egress.path.unclear`, High.
+git's own headers count too, read and kept nowhere: every value of each, a byte that is not visible ASCII read in
+place rather than the value dropped, so a second `Content-Type` or an odd byte cannot hide the push type. A request
+whose `Content-Type` is `application/x-git-receive-pack-request`, or whose `Accept` asks for git's push
+advertisement, is a push whatever its path, and where path and headers disagree the higher risk wins. git's fetch
+headers alone never make a request a fetch, which would rule it lower than its
+host and method do. The path the log keeps is the path as sent, with what looks like a secret cut to `<cut>`
+(`cut_secrets`): a webhook's last segment (Slack's `/services/T…/B…/<secret>`, Discord's
+`/api/webhooks/<id>/<token>`), a Telegram bot's token (`/bot<id>:<token>/`), and any segment of 24 characters or
+more with letters and digits and over 3.5 bits a character, which cuts a commit's name too. The daemon's
+redactor, which knows the vault's values, runs over the path as well; a vault credential is still a reference
+when the path is read. An Approve lets the same method, host and path through once. Repeated routine requests
+still fold into one line per method and host (`egress_run`), without their paths.
+
+**As built.** The one event is `RoutineEgress`: the agent, its driver, the method, host and path, the rule's kind and
 words, and whether the request was carried out or failed, with why. It is written when the proxy reports how the
 request ended, so nothing is written to the log before a routine request goes out. A daemon that stops between
 letting one out and its report leaves no record of that request; every other ruling is recorded before the
@@ -3207,7 +3378,9 @@ None of these blocks work. Each is built as written unless the owner says otherw
 13. After the first team, every change to the team is held for the builder in v1.
 14. Budgets count cost at list price, also under a subscription login.
 15. A headless driver's provider login is an API key in the vault. A terminal driver uses the builder's local
-    login, whose file is visible inside that agent's sandbox, read-only. x100 itself never reads it.
+    login, of which its sandbox shows only what the program needs, read-write since the program rewrites it on
+    a refresh (see [What a sandbox shows of a login](#what-a-sandbox-shows-of-a-login)). x100 itself never reads
+    it.
 16. Opening an agent shows its terminal for watching. The builder does not type into it.
 17. Without an OS keychain the vault's key is a file only the builder's user can read.
 18. A round of the objective that ends by its budget or its time merges nothing the chief has not reported,
