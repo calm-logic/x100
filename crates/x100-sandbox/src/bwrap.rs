@@ -193,7 +193,6 @@ fn prefix(
         "/tmp".into(),
     ]);
     let all = mounts(spec, layout);
-    let mut hidden = Vec::new();
     for m in &all {
         // Keep read-only symlinks (such as ~/.local/bin/codex -> .../releases/.../bin/codex) as
         // symlinks when their canonical target is mounted too, so programs that resolve sibling
@@ -217,10 +216,7 @@ fn prefix(
             Source::Nothing => {
                 let p = m.path.display().to_string();
                 if m.path.is_dir() {
-                    // Made read-only once every mount is in place, since a program the sandbox
-                    // shows may be under it, as Codex's own releases are under `~/.codex`.
-                    a.extend(["--tmpfs".into(), p.clone()]);
-                    hidden.push(p);
+                    a.extend(["--tmpfs".into(), p.clone(), "--remount-ro".into(), p]);
                 } else {
                     a.extend(["--ro-bind".into(), "/dev/null".into(), p]);
                 }
@@ -252,9 +248,6 @@ fn prefix(
         };
         let p = m.path.display().to_string();
         a.extend([flag.into(), p.clone(), p]);
-    }
-    for p in hidden {
-        a.extend(["--remount-ro".into(), p]);
     }
     // The skeleton bubblewrap built to hold the mounts is the sandbox's own, but nothing should
     // be written there either.

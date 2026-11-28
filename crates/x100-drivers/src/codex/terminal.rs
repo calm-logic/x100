@@ -6,11 +6,14 @@
 //! draws every turn the daemon starts, for the builder to watch.
 //!
 //! The login: each driver has a `CODEX_HOME` of its own with x100's configuration, as the
-//! headless driver has, and `auth.json` there is a link to the one in the builder's Codex
-//! directory. Codex 0.167 follows the link when it rewrites the login on a token refresh, so the
-//! builder's file stays current and x100 never opens it. Nothing else of the builder's Codex
-//! directory is read or written, and a sandbox hides the rest of it ([`LoginNeeds::Directory`]). `HOME` is the driver's own too, so skills in the builder's home
-//! are not loaded either.
+//! headless driver has, and `auth.json` there is a link to the login's. Without a sandbox that is
+//! the builder's Codex directory: Codex 0.167 follows the link when it rewrites the login on a
+//! token refresh, so the builder's file stays current. In a sandbox the link names the builder's
+//! `auth.json` bound alone into a directory of the agent's own ([`Harness::login_files`]), and
+//! Codex 0.171's rewrite, a rename over it, fails with `EBUSY`; the driver's failure then says
+//! so (`failure::login_not_saved`). x100 never opens the file, and nothing else of the builder's
+//! Codex directory is read or written. `HOME` is the driver's own too, so skills in the builder's
+//! home are not loaded either.
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -28,8 +31,7 @@ use x100_core::time::Clock;
 use super::{Provider, TOKEN_VAR, config_toml, models, rpc};
 use crate::handle::DriverHandle;
 use crate::harness::{
-    CommandLine, DEFAULT_INHERITED_ENV, DriverSpec, Harness, LoginNeeds, StartError, check_offered,
-    url_host,
+    CommandLine, DEFAULT_INHERITED_ENV, DriverSpec, Harness, StartError, check_offered, url_host,
 };
 use crate::process;
 use crate::supervisor::{self, Launch};
@@ -250,12 +252,10 @@ impl Harness for CodexTerminal {
         hosts
     }
 
-    /// Codex 0.171 rewrites `auth.json` by renaming a new file over it in its own directory (a
-    /// file shown alone fails with `EBUSY`), and locks `auth.json.lock` beside it.
-    fn login_needs(&self) -> Option<LoginNeeds> {
-        Some(LoginNeeds::Directory {
-            keep: &["auth.json", "auth.json.lock"],
-        })
+    /// Only the token file, bound alone: a program that renames over it on a refresh gets
+    /// `EBUSY`, and the driver says so (see `failure::login_not_saved`).
+    fn login_files(&self) -> &'static [&'static str] {
+        &["auth.json"]
     }
 
     async fn start(&self, spec: DriverSpec) -> Result<DriverHandle, StartError> {

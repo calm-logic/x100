@@ -142,7 +142,9 @@ Researched and verified against `agy 1.5.14` on the local fake provider (no mode
     models (`gemini-4-neon` top, `gemini-4-hydrogen` mid, `gemini-3.8-flash` small).
   - `AntigravityLogin` (`HarnessKind::AntigravityLogin`): uses the builder's local Google login at
     `~/.gemini/antigravity-cli` (overridable via `--antigravity-login` or `X100_ANTIGRAVITY_LOGIN`). Each
-    driver gets its own `HOME` and symlinks `antigravity-oauth-token` without x100 ever reading it. Also offers
+    driver gets its own `HOME` and symlinks `antigravity-oauth-token` without x100 ever reading it. In a
+    sandbox the link names that file bound alone; how `agy` rewrites it on a refresh was not seen, and a rename
+    over it fails, when the driver's failure says to sign in to `agy` again outside x100. Also offers
     `gemini-4-argon` and hosted Claude models (`claude-opus-5-5`, `claude-sonnet-5-5`).
 - **Isolation.** Each driver runs with `HOME=<driver_dir>/home` so `~/.gemini/GEMINI.md` and personal settings
   are never loaded, with telemetry and built-in customizations disabled. `agy` sends a background title request
@@ -253,7 +255,10 @@ second turn that kept context, compacted on `/compact`, and stopped with nothing
 - **Login.** `auth.json` in `CODEX_HOME`, on macOS too, rewritten by rename on refresh. A read-only file fails.
   0.171 follows a link to `auth.json`, writes the new file beside the file it names and renames it over it, and
   locks `auth.json.lock` there too; a file bound alone fails with "Resource busy (os error 16)" (seen with
-  `codex login --with-api-key` on a dummy file in bubblewrap, 2026-11-28).
+  `codex login --with-api-key` on a dummy file in bubblewrap, 2026-11-28). In a sandbox that is what x100 shows
+  it, so a Codex terminal driver fails at its first refresh; the failure reads "Codex could not save its refreshed
+  login inside the sandbox ... Run `codex login` outside x100 to sign in again, then say in Settings that you have
+  logged in." How often 0.171 refreshes was not found in its program.
   With a ChatGPT login the terminal needs chatgpt.com reachable at start.
 - **Compaction.** `/compact` works. Automatic compaction can only be pushed away with a high limit.
 
@@ -288,9 +293,9 @@ second turn that kept context, compacted on `/compact`, and stopped with nothing
   stop it.
 - A terminal driver reaches the builder's login through a link, not a copy. In a sandbox, since 2026-11-28,
   its home links a directory of the agent's own into which only the builder's `.credentials.json` is bound
-  (`make_home` in `crates/x100-drivers/src/claude/terminal/mod.rs`), and its Codex home links `auth.json` in
-  the builder's Codex directory, shown with every other entry hidden (`crates/x100-drivers/src/codex/terminal.rs`);
-  ARCHITECTURE's "What a sandbox shows of a login" says why each. The M3T subagent's run on a maintainer's real
+  (`make_home` in `crates/x100-drivers/src/claude/terminal/mod.rs`), and its Codex home and Antigravity home link
+  the token file, bound alone into such a directory (`crates/x100-drivers/src/codex/terminal.rs`,
+  `antigravity/mod.rs`); ARCHITECTURE's "What a sandbox shows of a login" says why. The M3T subagent's run on a maintainer's real
   logins started both programs with a link to the whole directory and no login screen (`docs/STATUS.md`, M3T);
   the narrower view started both on dummy logins (`x100d/tests/sandbox_real.rs`, `terminal.rs`). A token
   refresh through either, and many drivers on one login at once, have not been observed.
@@ -299,7 +304,8 @@ second turn that kept context, compacted on `/compact`, and stopped with nothing
 
 - **Sharing one login among many drivers.** Both programs rewrite the login file when the token refreshes. A
   copy per driver would go stale when another driver refreshes, and a read-only mount breaks the rewrite, as a
-  single-file mount does for Codex. Claude Code takes a single-file mount (see its Login above). Drivers on one
+  single-file mount does for Codex, whose sandboxed drivers so fail at their first refresh. Claude Code takes a
+  single-file mount (see its Login above). Drivers on one
   Claude Code login share the lock beside their directories; they do not share a lock with the builder's own
   Claude Code, so a refresh by both in the same second is not ruled out. On macOS Claude's login is not a file
   at all. A real run settles it.

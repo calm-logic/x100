@@ -251,6 +251,6 @@ pub(crate) fn login(
     Some(crate::sandbox::Login {
         harness: harness_id,
         dir,
-        needs: harness.login_needs(),
+        files: harness.login_files(),
     })
 }

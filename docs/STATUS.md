@@ -24,21 +24,19 @@ for the session that orchestrates it. The full running log, run by run, is in `g
 - **A sandbox shows the least of a login (2026-11-28, built, not yet reviewed).** Every agent's and lab's sandbox
   showed every terminal harness's login directory read-write (`~/.claude`, `~/.codex`,
   `~/.gemini/antigravity-cli`, with their session history), seen from inside the chief's sandbox on 2026-11-27.
-  Now a sandbox shows only the login of the harness its driver runs on, and of it only what the program needs:
-  for Claude Code the builder's `.credentials.json`, bound into a directory of the agent's own where its
-  sessions and history go; for Codex and Antigravity their login directory with every other entry hidden,
-  since Codex renames over `auth.json` in place. A sandbox made for one login is made again for another. The
-  design and what it leaves (the token itself is still readable by the agent's commands; new entries in a
-  Codex or Antigravity login directory are not hidden and the agent can make some) are in ARCHITECTURE, "What a
-  sandbox shows of a login". Previews never showed a login. Checked on Linux (WSL2), bubblewrap, in this agent's
-  sandbox: `x100d --test sandbox_real` with the real `claude` 2.1.332 and `codex` 0.171 on dummy logins now
-  probes every login, and failed on the base commit (`cc94ecce`) for both programs (the Claude Code driver
-  read the builder's history in both logins, the Codex token and the Claude token, and wrote into both login
-  directories) and passes here; `x100d --test terminal` passes; `x100-sandbox --test contract
-  login_link_is_writable` passes on bubblewrap. Not verified on macOS or on the container backend, and no
-  token refresh was observed: that a refresh still reaches the builder's file is read from Claude Code's code
-  and, for Codex, from a rename over a dummy file. The Antigravity login was not exercised (`agy` was not on the
-  test's `PATH`).
+  Now a sandbox shows only the login of the harness its driver runs on, and of it only its token file, bound into
+  a directory of the agent's own where the program's sessions and history go. A sandbox made for one login is
+  made again for another. Codex and Antigravity drivers fail at their first token refresh, saying to sign in
+  again outside x100. The design and what it leaves (the token is still readable by the agent's commands; the
+  agents on a login share one directory for Claude Code's refresh lock) are in ARCHITECTURE, "What a sandbox
+  shows of a login". Previews never showed a login. Checked on Linux (WSL2), in this agent's sandbox:
+  `x100-orch` `login_tests` (three, mount level, run everywhere); `x100d --test sandbox_real` with the real
+  `claude` 2.1.332 and `codex` 0.171 on dummy logins, which failed on the base commit (`cc94ecce`) for both
+  programs and passes here, where they are installed (CI's `X100_SKIP` names them); `x100-sandbox --test
+  contract bubblewrap::login_link_is_writable`. The container version did not run. A real `claude -p` on the
+  builder's login with only the bound token in a fresh home answered and wrote nothing into `~/.claude`. Not
+  verified on macOS or on the container backend, and no token refresh was observed: that a Claude Code
+  refresh reaches the builder's file is read from its code.
 - **Project initialization (2026-11-28, built, not yet reviewed).** A project is initialized before its team is
   formed. The chief's `initialize_project` records `ProjectInitialized` once the project has a name and intent and,
   for an import (a folder that held files or a commit, `Opened.held`), its BRD, PRD and ADD each hold a

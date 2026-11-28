@@ -40,10 +40,12 @@ pub trait Harness: Send + Sync {
     fn login_hosts(&self) -> Vec<String> {
         Vec::new()
     }
-    /// What of the builder's login directory the program needs where it runs, so that a sandbox
-    /// shows that and nothing else of it. `None` for a harness that runs on no login.
-    fn login_needs(&self) -> Option<LoginNeeds> {
-        None
+    /// The files of the builder's login directory the program reads, and rewrites in place on
+    /// a token refresh, where it runs. A sandbox shows these, in a directory of the agent's own
+    /// that the program takes for its login directory, and nothing else of any login. Empty for a
+    /// harness that runs on no login.
+    fn login_files(&self) -> &'static [&'static str] {
+        &[]
     }
     /// Where a harness run on an API key reads it, and the host the key is sent to, so the
     /// daemon can give it a vault reference the proxy swaps for the value there.
@@ -53,19 +55,6 @@ pub trait Harness: Send + Sync {
     /// Starts the child process and returns once the harness has said it is ready, so a version it
     /// cannot work with is refused here rather than mid-task.
     async fn start(&self, spec: DriverSpec) -> Result<DriverHandle, StartError>;
-}
-
-/// What of the builder's login directory a terminal harness's program needs where it runs.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum LoginNeeds {
-    /// These files of the login, which the program reads and rewrites in place, shown in a
-    /// directory of the agent's own that the program takes for its login directory. What else
-    /// the program writes there, its sessions and history among them, stays the agent's.
-    Files(&'static [&'static str]),
-    /// The login directory itself, at its own path, since the program rewrites `keep` by renaming
-    /// a new file over it there and locks beside it. Every other entry there when the sandbox is
-    /// made is hidden.
-    Directory { keep: &'static [&'static str] },
 }
 
 /// Where a driver finds its login: the directory as the program names it where it runs, and the
@@ -134,7 +123,7 @@ pub struct DriverSpec {
     pub on_spawn: SpawnHook,
     /// Where the driver finds the builder's own login for this harness: the directory the
     /// harness keeps it in (`~/.claude`, `~/.codex`), or what a sandbox shows of it (see
-    /// [`LoginNeeds`]). Terminal harnesses run on it; headless ones take a key in
+    /// [`Harness::login_files`]). Terminal harnesses run on it; headless ones take a key in
     /// [`DriverSpec::env`] and ignore it. x100 passes the path on and never opens the login.
     pub login: Option<LoginPlace>,
     /// Provider session or thread id to resume in this driver, when continuing a prior driver's

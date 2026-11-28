@@ -41,8 +41,8 @@ mod wire;
 pub use failure::{classify_antigravity, classify_claude, classify_codex};
 pub use handle::{DriverControl, DriverHandle, DriverInfo, InputError};
 pub use harness::{
-    ApiKey, CommandLine, CommandWrapper, DriverSpec, Expose, Harness, LoginNeeds, LoginPlace,
-    Permissions, SpawnHook, StallPolicy, StartError, ToolEndpoint,
+    ApiKey, CommandLine, CommandWrapper, DriverSpec, Expose, Harness, LoginPlace, Permissions,
+    SpawnHook, StallPolicy, StartError, ToolEndpoint,
 };
 pub use output::{Decision, DriverOutput, PermissionId, PermissionRequest, Spent, TurnEnd};
 pub use process::group_is_empty;

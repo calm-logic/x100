@@ -329,8 +329,8 @@ stores the login, which the providers' terms also require. What limits the excep
 
 - Nothing else of the builder's home is visible.
 - (The builder, 2026-11-28) Only the login of the harness the driver runs on is visible, and of it only what
-  the program needs: for Claude Code its token file alone, for Codex and Antigravity their login directory with
-  every other entry hidden. See [What a sandbox shows of a login](#what-a-sandbox-shows-of-a-login).
+  the program needs, its token file alone, which a command the agent runs can still read. See [What a sandbox
+  shows of a login](#what-a-sandbox-shows-of-a-login).
 - The harness is told to refuse reads of the login.
 - Anything a driver emits is scanned for it.
 
@@ -1886,16 +1886,18 @@ Sandboxes end with the daemon.
 **proposed (the builder's direction, 2026-11-28: the least a harness needs, read-only where possible, only the
 files it must write, never another harness's login, never other agents' session history)** A terminal driver's
 program needs its login to run, and rewrites it when the token refreshes, so the login cannot be read-only. Each
-harness names what of its login directory its program needs (`Harness::login_needs` in `x100-drivers`), and a
-sandbox shows that and nothing else of any login (`Sandboxes::login_view` in `x100-orch`):
+harness names the files of its login directory its program needs (`Harness::login_files` in `x100-drivers`), and
+a sandbox shows those and nothing else of any login (`login_view` in `x100-orch/src/sandbox.rs`):
 
 - **One login, the driver's own.** A sandbox shows the login of the harness its agent's driver runs on, and
   none of another harness's or another account's. A sandbox made for one login is made again when the agent's
   next driver runs on another login, or on none, and the processes in it end with it, as when the project's
   shown paths change. A lab run's sandbox shows the login of its own driver.
-- **Claude Code: the token file alone** (`LoginNeeds::Files`). The sandbox's home holds a directory of the
+- **The token file alone, in a directory of the agent's own.** For Claude Code `.credentials.json`, for Codex
+  `auth.json`, for Antigravity `antigravity-oauth-token`. The sandbox's home holds a directory of the
   agent's own for the login, `logins/<harness>`, and the builder's `.credentials.json` is bound read-write into
-  it. The driver's `$HOME/.claude` links to it, so the sessions, prompt history, file history, backups and the
+  it. Claude Code's `$HOME/.claude` links to it (Codex's `CODEX_HOME` and Antigravity's home link the token file
+  in it), so the sessions, prompt history, file history, backups and the
   rest that Claude Code writes beside its login are the agent's, kept while its sandbox is, and the builder's
   own history is never inside. The daemon reads the session file there (`LoginPlace::here`). Claude Code 2.1.332
   renames a new file over its credential on a refresh, gets `EBUSY` over a mount point, and then writes the file
@@ -1904,23 +1906,34 @@ sandbox shows that and nothing else of any login (`Sandboxes::login_view` in `x1
   sandbox on that login, and that `logins/<harness>` is shared by them, so the refresh lock Claude Code makes
   beside its directory (`login.lock`) is one lock for every agent on the login. The lock it makes inside its
   directory is the agent's own, and neither is shared with the builder's own Claude Code outside x100.
-- **Codex and Antigravity: the login directory, the rest of it hidden** (`LoginNeeds::Directory`). Codex 0.171
-  rewrites `auth.json` by renaming a new file over it in its own directory, so a file bound alone fails with
-  `EBUSY` (seen with a dummy file), and it locks `auth.json.lock` beside it. How `agy` rewrites its token was not
-  seen, and a directory serves both ways. The login directory is shown read-write at its own path, and every
-  entry in it when the sandbox is made, other than the files the harness keeps (`auth.json` and
-  `auth.json.lock`; `antigravity-oauth-token`), is hidden behind an empty read-only file or directory
-  (`Mount::hidden` in `x100-sandbox`) that cannot be read, written, removed or renamed over. What this leaves:
-  an entry the builder's own program makes there after the sandbox is made is not hidden, and the agent can make
-  new files there, which the builder's own program may read.
+- **The one thing agents on a login share** is that directory, `logins/<harness>` under the daemon's sandboxes
+  directory, read-write in each of their sandboxes, for the lock. It holds the mount point `login`, empty on the
+  daemon's side, and the lock while one is held. The lock cannot be narrower: Claude Code makes and removes it as
+  a directory beside its own, so its parent must be writable. Whatever else is there when a sandbox on the login
+  is made, a lock left standing past Claude Code's own 60 seconds included, the daemon removes and says so on its
+  error output (`sweep_shared`). Between two sandboxes being made, an agent could leave a file there for another
+  agent on the login to read: a channel between agents, carrying nothing of the builder's.
+- **Codex and Antigravity fail at the first token refresh they attempt.** Codex 0.171 rewrites `auth.json` by
+  renaming a new file over it, which over a file bound alone fails with `EBUSY` (seen with a dummy file); how
+  `agy` rewrites its token was not seen, and a rename fails the same way. The directory around the file is not
+  shown instead, since a sandbox that could write the builder's `~/.codex` could make a name there the builder's
+  own Codex reads outside any sandbox (`config.toml`, `AGENTS.md`) and would see what that Codex writes later. The
+  driver's failure says what happened and what to do (`failure::login_not_saved`): sign in again outside x100,
+  since the provider may already have replaced the refresh token the builder's file holds. How often Codex
+  0.171 refreshes was not found in its program. Hiding the token itself from the agent's commands needs the
+  token out of the sandbox: the builder's long-lived token in the vault and a placeholder the proxy swaps, a
+  follow-up that changes the decided "a terminal driver uses the builder's local login" and is the builder's to
+  choose.
 - **What stays.** The program reads its token, so a command the agent runs can read the token too: the
-  exception under [Harnesses](#harnesses). x100 lists the entries of a login directory and opens none of them.
+  exception under [Harnesses](#harnesses). x100 opens no file of a login.
   A driver run without a sandbox (`run_without_sandbox`) uses the builder's login directory itself.
 
-`x100d/tests/sandbox_real.rs` runs the real `claude` and `codex` in sandboxes with dummy logins and stand-ins for
-the builder's history, and checks that a command finds nothing of another harness's login and none of the
-builder's history in any, cannot write either, and that Claude Code writes nothing into the builder's
-directory. Not verified on macOS, nor on the container backend.
+`login_tests` in `x100-orch/src/sandbox.rs` checks the mounts a sandbox gets: the token file and the agent's own
+directory, nothing else of the login or of another harness's, nothing for a harness on no login, and the shared
+directory swept. `x100d/tests/sandbox_real.rs` runs the real `claude` and `codex` in sandboxes with dummy logins
+and stand-ins for the builder's history, where they are installed, and checks that a command finds nothing of
+another harness's login and none of the builder's history in any, cannot write either, and that Claude Code
+writes nothing into the builder's directory. Not verified on macOS, nor on the container backend.
 
 ### What a sandbox shows of the repository
 

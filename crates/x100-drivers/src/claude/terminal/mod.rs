@@ -4,7 +4,7 @@
 //! The login is reached as `$HOME/.claude` in a home of the driver's own, a link to the
 //! [`LoginPlace`](crate::LoginPlace) the driver is given, so Claude Code reads it and rewrites it when the token
 //! refreshes, and x100 never opens it. In a sandbox that place is a directory of the agent's own
-//! holding only the builder's `.credentials.json` ([`LoginNeeds::Files`]), which Claude Code
+//! holding only the builder's `.credentials.json` ([`Harness::login_files`]), which Claude Code
 //! 2.1.332 rewrites in place when renaming over it fails with `EBUSY`. Without a sandbox it is
 //! the builder's Claude Code directory (`~/.claude`) itself. On macOS the login is in the
 //! Keychain under the default name, which a driver reads because it sets no `CLAUDE_CONFIG_DIR`.
@@ -39,7 +39,7 @@ use x100_core::time::Clock;
 use super::{TOOLS_SERVER, effort_flag, models};
 use crate::handle::DriverHandle;
 use crate::harness::{
-    CommandLine, DEFAULT_INHERITED_ENV, DriverSpec, Harness, LoginNeeds, Permissions, StartError,
+    CommandLine, DEFAULT_INHERITED_ENV, DriverSpec, Harness, Permissions, StartError,
     check_offered, url_host,
 };
 use crate::supervisor::{self, Launch};
@@ -295,8 +295,8 @@ impl Harness for ClaudeTerminal {
         hosts
     }
 
-    fn login_needs(&self) -> Option<LoginNeeds> {
-        Some(LoginNeeds::Files(LOGIN_FILES))
+    fn login_files(&self) -> &'static [&'static str] {
+        LOGIN_FILES
     }
 
     async fn start(&self, spec: DriverSpec) -> Result<DriverHandle, StartError> {
@@ -486,5 +486,36 @@ impl Harness for ClaudeTerminal {
             cleanup,
         };
         supervisor::launch(launch, Box::new(protocol), wire).await
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    /// The driver's home: `.claude` is the directory its login place names, which in a sandbox is
+    /// the agent's own holding only the bound token file (`x100-orch`'s `login_view`), never the
+    /// builder's Claude Code directory, and the first-run answers are the driver's own.
+    #[test]
+    fn the_home_links_claude_to_the_login_place_and_answers_the_first_run_itself() {
+        let base = tempfile::tempdir().unwrap();
+        let place = base.path().join("logins/h/login");
+        let worktree = base.path().join("work");
+        std::fs::create_dir_all(&worktree).unwrap();
+        let home = base.path().join("home");
+        super::make_home(&home, &place, &worktree).unwrap();
+        assert_eq!(std::fs::read_link(home.join(".claude")).unwrap(), place);
+        let state: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(home.join(".claude.json")).unwrap())
+                .unwrap();
+        assert_eq!(state["hasCompletedOnboarding"], true);
+        assert_eq!(
+            state["projects"][worktree.display().to_string()]["hasTrustDialogAccepted"],
+            true
+        );
+        let mut names: Vec<_> = std::fs::read_dir(&home)
+            .unwrap()
+            .map(|e| e.unwrap().file_name())
+            .collect();
+        names.sort();
+        assert_eq!(names, [".claude", ".claude.json"]);
     }
 }
