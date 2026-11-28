@@ -16,6 +16,8 @@ path = "src/main.rs"
 x100-client = { path = "../x100-client" }
 x100-core = { path = "../x100-core" }
 x100-proto = { path = "../x100-proto" }
+# The code that confirms turning on a switch that asks first.
+getrandom = "0.4"
 # The official MCP SDK, as x100-orch serves the workers' tools with it; here over stdio.
 rmcp = { version = "3.9", default-features = false, features = ["server", "transport-io"] }
 serde = "1"
@@ -26,4 +28,6 @@ tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "time"
 # The test is the builder's agent: an MCP client on the server's stdin and stdout.
 rmcp = { version = "3.9", default-features = false, features = ["client", "transport-async-rw"] }
 tempfile = "3"
+# To read the daemon's log once it has stopped, for who changed a setting.
+x100-store = { path = "../x100-store" }
 tokio = { version = "1", features = ["process"] }

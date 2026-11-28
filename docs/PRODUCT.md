@@ -589,6 +589,13 @@ Each item is tagged:
     "for every project", since what they change is the daemon's. The decision model's threshold, running without
     a sandbox and desktop notifications also have a control there or in Needs you; both read and change the one
     setting.
+  - **proposed (builder, 2026-11-28, PRD-80)** The builder's MCP server reads them all with `daemon_settings`, in
+    the same words, with the decision models connected and whether each is on, and changes one with
+    `change_daemon_setting`, by name and typed value or back to its default; a connected decision model is turned
+    on or off there too. Each change is the builder's, as from the app. A switch that asks first, such as running
+    without a sandbox, is never turned on by one call: the first is refused with the question and a one-time
+    code, and only a later call that gives the code back turns it on. Connecting or removing a decision model
+    takes its key and stays in the app. No agent tool reads or changes any of them.
 
 ### Objective and rounds
 

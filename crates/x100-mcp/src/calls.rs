@@ -23,6 +23,7 @@ use x100_proto::{
     PauseProject, ReadTranscript, ResumeProject, SendChat, Snapshot, StartWorkAgain, StopWork,
 };
 
+use crate::confirm::{self, Confirmations};
 use crate::tools::{Args, Tool};
 use crate::view;
 
@@ -35,7 +36,12 @@ fn failed(e: ClientError) -> String {
     e.to_string()
 }
 
-pub async fn call(c: &Client, tool: Tool, a: &Args) -> Result<String, String> {
+pub async fn call(
+    c: &Client,
+    confirms: &Confirmations,
+    tool: Tool,
+    a: &Args,
+) -> Result<String, String> {
     match tool {
         Tool::Projects => Ok(c.with_state(view::projects)),
         Tool::NewProject => new_project(c, a).await,
@@ -44,6 +50,8 @@ pub async fn call(c: &Client, tool: Tool, a: &Args) -> Result<String, String> {
             view::settings(p, d).ok_or_else(|| "the project is not there yet".into())
         }),
         Tool::ChangeSetting => change_setting(c, a).await,
+        Tool::DaemonSettings => Ok(c.with_state(|s| view::daemon_settings(&s.daemon))),
+        Tool::ChangeDaemonSetting => change_daemon_setting(c, confirms, a).await,
         Tool::Send => send(c, a).await,
         Tool::Chat => {
             let after = a.number("after").map(Seq);
@@ -308,6 +316,105 @@ async fn change_setting(c: &Client, a: &Args) -> Result<String, String> {
         .await;
     let now = read(c, a, |p, d| Ok(view::settings(p, d).unwrap_or_default()))?;
     Ok(format!("Changed {value}.\n\n{now}"))
+}
+
+async fn change_daemon_setting(
+    c: &Client,
+    confirms: &Confirmations,
+    a: &Args,
+) -> Result<String, String> {
+    use x100_client::daemon_settings::{Field, decision};
+    let name = a.needed("name").trim();
+    let reset = a.flag("reset").unwrap_or(false);
+    let value = a.text("value");
+    if reset == value.is_some() {
+        return Err("give either `value` or `reset: true`".into());
+    }
+    if name == "decision_model" {
+        let Some(value) = value else {
+            return Err(format!(
+                "a decision model has no default to put back. {}",
+                decision::NEEDS_KEY
+            ));
+        };
+        let (provider, on) = decision::parse(value)?;
+        c.set_decision_model_enabled(provider, on)
+            .await
+            .map_err(|e| match e {
+                ClientError::Rpc(r) if r.code == x100_proto::ErrorCode::NotFound => format!(
+                    "{} is not connected. {}",
+                    words::decision_provider(provider),
+                    decision::NEEDS_KEY
+                ),
+                e => failed(e),
+            })?;
+        let _ = c
+            .wait_for(SETTLE, |s| {
+                decision::connected(s.daemon.settings())
+                    .contains(&(provider, on))
+                    .then_some(())
+            })
+            .await;
+        let now = c.with_state(|s| decision::shown(s.daemon.settings()));
+        return Ok(format!("Changed. {}: {now}", decision::LABEL));
+    }
+    let field = Field::ALL
+        .into_iter()
+        .find(|f| f.name() == name)
+        .ok_or_else(|| {
+            format!("there is no daemon setting `{name}`: `daemon_settings` lists them")
+        })?;
+    let change = match value {
+        Some(v) => field.parse(v)?,
+        None => field.reset().ok_or_else(|| {
+            format!(
+                "{} has no default a change can name: it is the daemon's own. Give a value instead.",
+                field.label()
+            )
+        })?,
+    };
+    // A switch that asks first is turned on only by a second call, with the code the first gave.
+    let turns_on = field.switched(true).as_ref() == Some(&change)
+        && c.with_state(|s| field.is_on(s.daemon.settings())) != Some(true);
+    if let (Some(ask), true) = (field.ask_before_on(), turns_on) {
+        let confirmed = a
+            .text("confirm")
+            .is_some_and(|code| confirms.take(code, &change));
+        if !confirmed {
+            let code = confirms.ask(&change)?;
+            let given = if a.text("confirm").is_some() {
+                "That code is not this change's, was used already or has expired, so nothing \
+                 changed. "
+            } else {
+                "Not changed: this switch asks first. "
+            };
+            return Err(format!(
+                "{given}{ask}\nTo turn it on, call change_daemon_setting again with name={} \
+                 value=\"{}\" confirm=\"{code}\". The code works once, for this change only, \
+                 for {} minutes.",
+                field.name(),
+                value.unwrap_or("on"),
+                confirm::LIFETIME.as_secs() / 60,
+            ));
+        }
+    }
+    c.request(x100_proto::SetDaemonSetting {
+        setting: change.clone(),
+    })
+    .await
+    .map_err(failed)?;
+    let _ = c
+        .wait_for(SETTLE, |s| {
+            (field.setting(s.daemon.settings()).as_ref() == Some(&change)).then_some(())
+        })
+        .await;
+    let row = c.with_state(|s| {
+        x100_client::daemon_settings::rows(s.daemon.settings())
+            .into_iter()
+            .find(|r| r.field == field)
+    });
+    let now = row.map(|r| view::daemon_setting(&r)).unwrap_or_default();
+    Ok(format!("Changed.\n{now}"))
 }
 
 /// The sequence number of a message's line in the chat, once the client holds it.
