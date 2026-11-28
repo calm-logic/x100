@@ -158,8 +158,8 @@ fn open_store(
                     code.display()
                 ));
             }
-            let added = git.prepare().map_err(cannot)?;
-            Some(git.opened(added).map_err(cannot)?)
+            let (added, held) = git.prepare_holding().map_err(cannot)?;
+            Some(git.opened(added, held).map_err(cannot)?)
         }
         None => None,
     };

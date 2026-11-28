@@ -71,9 +71,16 @@ pub(crate) const SET_UP: &str = "The project is set up and the builder's task is
 
 /// What the CEO is told once its call has set up an imported project without opening a task yet.
 pub(crate) const SET_UP_IMPORTED: &str = "The imported project is set up with its name and intent \
-     and no task was opened yet. You are already in its working directory: write or update the \
-     project-level specs (BRD, and PRD/ADD as appropriate) describing the project itself based on \
-     the repository, form your initial team if appropriate, and answer the builder with `message`.";
+     and no task was opened yet. You are already in its working directory: write the \
+     project-level specs (BRD, PRD and ADD, each with at least one specification) describing the \
+     project itself based on the repository, then call `initialize_project`. Form your initial \
+     team after that if appropriate, and answer the builder with `message`.";
+
+/// What the CEO is told once its call has set up and initialized a project on an empty folder
+/// without opening a task yet.
+pub(crate) const SET_UP_READY: &str = "The project is set up with its name and intent and is \
+     initialized, and no task was opened yet. You are already in its working directory: form your \
+     initial team if appropriate, and answer the builder with `message`.";
 
 /// What the model is told after a call that ends its part in the turn.
 pub(crate) const END_THE_TURN: &str = "Your part in this turn is done: end the turn now, with at \

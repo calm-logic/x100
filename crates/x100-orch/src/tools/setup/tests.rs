@@ -350,7 +350,8 @@ fn gated_new_project() -> ProjectState {
     )
 }
 
-/// An imported folder, before its name and specs: the code directory and the import's record.
+/// An imported folder, one that held files, before its name and specs: the code directory and
+/// the import's record.
 fn gated_import() -> ProjectState {
     fold(
         &gated_new_project(),
@@ -370,6 +371,7 @@ fn gated_import() -> ProjectState {
                         branches: 1,
                         remotes: Vec::new(),
                         added: vec![Added::Excluded],
+                        held: true,
                     }),
                 ),
             ],

@@ -93,8 +93,8 @@ pub struct Project {
     /// When the project was initialized, by `initialize_project`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub initialized: Option<Timestamp>,
-    /// Whether the project was opened on an existing folder, whose specifications must be written
-    /// before it is initialized.
+    /// Whether the project was opened on a folder that held something, whose specifications must
+    /// be written before it is initialized. A project on an empty folder is a new one.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub imported: bool,
     /// The address of the development build, from `set_preview`.
@@ -358,8 +358,8 @@ impl ProjectState {
             P::CodeDirSet { dir } => self.code_dir_set(dir, ch),
             // A record for the builder: what the folder held and what x100 added, which the
             // project's state does not need.
-            P::Opened(_) => {
-                self.project_mut()?.imported = true;
+            P::Opened(opened) => {
+                self.project_mut()?.imported = opened.held;
                 Ok(())
             }
             P::SetUp(identity) => self.identify(identity, false, ch),
@@ -599,7 +599,10 @@ impl ProjectState {
                 (SpecKind::Prd, "PRD"),
                 (SpecKind::Add, "ADD"),
             ] {
-                if !self.specs.contains_key(&kind) {
+                // A specification is an item of the document, whether `write_spec` wrote it as a
+                // line of the body or `upsert_spec` on its own.
+                let doc = crate::id::SpecDocId::legacy(kind);
+                if !self.spec_items.values().any(|r| r.spec.doc == doc) {
                     missing.push(format!("the {name} has no specifications yet"));
                 }
             }

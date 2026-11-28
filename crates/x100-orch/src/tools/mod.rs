@@ -37,7 +37,7 @@ use x100_core::tool::ToolCall;
 use crate::branches::Target;
 use crate::ctx::Events;
 
-pub(crate) use catalogue::{END_THE_TURN, ON_MAIN, SET_UP, SET_UP_IMPORTED, Tool};
+pub(crate) use catalogue::{END_THE_TURN, ON_MAIN, SET_UP, SET_UP_IMPORTED, SET_UP_READY, Tool};
 pub(crate) use evidence::RecordJob;
 pub(crate) use memory::{MemoryPlan, QUERY_WORDS};
 pub(crate) use process::ProcessPlan;

@@ -1019,6 +1019,10 @@ fn no_text_a_model_reads_about_its_tools_has_a_run_of_spaces_or_a_line_break() {
             crate::tools::catalogue::SET_UP_IMPORTED.into(),
         ),
         (
+            "SET_UP_READY".into(),
+            crate::tools::catalogue::SET_UP_READY.into(),
+        ),
+        (
             "END_THE_TURN".into(),
             crate::tools::catalogue::END_THE_TURN.into(),
         ),

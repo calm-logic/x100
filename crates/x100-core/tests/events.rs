@@ -118,6 +118,7 @@ fn project_events() -> Vec<ProjectEvent> {
             branches: 2,
             remotes: vec!["origin".into()],
             added: vec![x100_core::project::Added::Excluded],
+            held: true,
         }),
         P::SettingChanged(SettingChange::Sandbox(x100_core::sandbox::SandboxSetup {
             show: vec!["/home/b/.rustup".into()],

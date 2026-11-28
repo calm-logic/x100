@@ -121,6 +121,33 @@ fn preparing_a_directory_starts_a_repository_and_hides_x100_without_touching_git
 }
 
 #[test]
+fn an_empty_folder_held_nothing_and_one_with_files_or_a_commit_held_something() {
+    let empty = tempfile::tempdir().unwrap();
+    let git = Git::new(empty.path());
+    let (added, held) = git.prepare_holding().unwrap();
+    assert!(!held, "an empty folder is a new project");
+    assert!(
+        added.iter().any(|a| matches!(a, Added::FirstCommit(_))),
+        "x100's own first commit does not count as the folder's"
+    );
+    assert!(!git.prepare_holding().unwrap().1, "nor does its `.git` or `.x100`");
+
+    let files = tempfile::tempdir().unwrap();
+    write(&files.path().join("notes.txt"), "n\n");
+    assert!(Git::new(files.path()).prepare_holding().unwrap().1);
+
+    // A repository whose files were all deleted still has its history.
+    let committed = tempfile::tempdir().unwrap();
+    let p = committed.path();
+    sh(p, &["init", "-q", "-b", "main"]);
+    write(&p.join("f"), "1\n");
+    sh(p, &["add", "-A"]);
+    sh(p, &["commit", "-q", "-m", "mine"]);
+    fs::remove_file(p.join("f")).unwrap();
+    assert!(Git::new(p).prepare_holding().unwrap().1);
+}
+
+#[test]
 fn an_existing_repository_keeps_its_history_and_gets_no_extra_commit() {
     let dir = tempfile::tempdir().unwrap();
     let p = dir.path();
@@ -135,9 +162,11 @@ fn an_existing_repository_keeps_its_history_and_gets_no_extra_commit() {
     sh(p, &["remote", "add", "origin", "/nonexistent/origin.git"]);
 
     let git = Git::new(p);
-    let added = git.prepare().unwrap();
+    let (added, held) = git.prepare_holding().unwrap();
     assert_eq!(added, vec![Added::Excluded], "only the exclude line");
-    let opened = git.opened(added).unwrap();
+    assert!(held, "a repository with history is an import");
+    let opened = git.opened(added, held).unwrap();
+    assert!(opened.held);
     assert_eq!(opened.branch, "trunk");
     assert_eq!(opened.head.0, before.trim());
     assert_eq!(opened.branches, 2);
@@ -148,7 +177,7 @@ fn an_existing_repository_keeps_its_history_and_gets_no_extra_commit() {
 
     sh(p, &["checkout", "-q", "--detach"]);
     assert!(
-        git.opened(vec![]).is_err(),
+        git.opened(vec![], true).is_err(),
         "a detached checkout has no branch to merge into"
     );
 }
