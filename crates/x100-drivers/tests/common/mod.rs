@@ -2,10 +2,12 @@
 
 #![allow(dead_code)]
 
+#[path = "../../../x100-sandbox/tests/common/available.rs"]
+pub mod available;
 pub mod fake;
 pub mod terminal;
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::time::Duration;
 
 use x100_core::effort::Effort;
@@ -120,14 +122,5 @@ pub fn read_pid(path: &Path) -> Option<i32> {
     std::fs::read_to_string(path).ok()?.trim().parse().ok()
 }
 
-/// A program on PATH, or `None` with a note on stderr so a skipped test is visible.
-pub fn installed(program: &str) -> Option<PathBuf> {
-    let path = std::env::var_os("PATH")?;
-    let found = std::env::split_paths(&path)
-        .map(|dir| dir.join(program))
-        .find(|candidate| candidate.is_file());
-    if found.is_none() {
-        eprintln!("SKIPPED: {program} is not installed on this machine");
-    }
-    found
-}
+#[allow(unused_imports)]
+pub use available::installed;

@@ -7,7 +7,8 @@
 //! No request leaves the machine and no real login is touched: the login is a dummy in a throwaway
 //! directory the daemon is pointed at, the daemon's home and environment are throwaway, and the
 //! model, the base URL and the proxy are the fake provider on localhost, which refuses and records
-//! any attempt to reach another host. Skipped, saying so, when `claude` is not installed.
+//! any attempt to reach another host. Fails when `claude` is not installed, unless the run names it
+//! in `X100_SKIP`.
 
 mod common;
 
@@ -45,15 +46,6 @@ impl Drop for Daemon {
         let _ = self.0.kill();
         let _ = self.0.wait();
     }
-}
-
-fn claude_installed() -> bool {
-    let found = std::env::var_os("PATH")
-        .is_some_and(|p| std::env::split_paths(&p).any(|d| d.join("claude").is_file()));
-    if !found {
-        eprintln!("SKIPPED: claude is not installed on this machine");
-    }
-    found
 }
 
 /// A subscription login as Claude Code writes it, with dummy tokens.
@@ -116,7 +108,8 @@ async fn read_all(client: &Client, project: ProjectId, driver: DriverId) -> Vec<
 
 #[test]
 fn the_ceos_view_shows_its_terminal_drivers_screen_as_recorded() {
-    if !claude_installed() || common::available::skip_without_sandbox() {
+    if common::available::installed("claude").is_none() || common::available::skip_without_sandbox()
+    {
         return;
     }
     let mut cx = TestAppContext::single();

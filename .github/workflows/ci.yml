@@ -27,9 +27,14 @@ jobs:
             libx11-xcb-dev libwayland-dev libfontconfig-dev libvulkan1 bubblewrap dbus
           # Ubuntu's AppArmor stops an ordinary user making user namespaces, which bubblewrap needs.
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
-          echo "X100_REQUIRE_SANDBOX=1" >> "$GITHUB_ENV"
-          # The app's test that no notification is sent with notifications off needs a bus of its own.
-          echo "X100_REQUIRE_SESSION_BUS=1" >> "$GITHUB_ENV"
+          # A test that lacks what it needs fails unless X100_SKIP names it. The hosted runner has
+          # no harness programs; everything else the tests need is installed above or on the image.
+          echo "X100_SKIP=claude,codex,agy" >> "$GITHUB_ENV"
+      # macOS has no bubblewrap and the hosted runner no container runtime, so the tests about
+      # containment are skipped by name, and the daemon's other tests run uncontained.
+      - name: Name what the macOS runner lacks
+        if: runner.os == 'macOS'
+        run: echo "X100_SKIP=sandbox,bubblewrap,containers,claude,codex,agy" >> "$GITHUB_ENV"
       # rustup reads rust-toolchain.toml and installs the pinned channel and components.
       - name: Install the pinned toolchain
         run: rustup show active-toolchain || rustup toolchain install
@@ -44,6 +49,9 @@ jobs:
   # Visual Studio provides MSVC and the Windows SDK, whose resource compiler GPUI's build needs.
   windows-clients:
     runs-on: windows-latest
+    # The client's unit tests need nothing of the machine, so none is skipped.
+    env:
+      X100_SKIP: ""
     steps:
       - uses: actions/checkout@v4
       - name: Install the pinned toolchain

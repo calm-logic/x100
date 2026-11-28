@@ -45,22 +45,20 @@ repeat = true
 steps = [{ text = "noted" }]
 "##;
 
-/// The data directory the builder prepared for `name`, if the run was asked for.
-fn prepared(name: &str) -> Option<PathBuf> {
-    if std::env::var_os("X100_REAL_DECISIONS").is_none() {
-        eprintln!("SKIPPED: set X100_REAL_DECISIONS=1 to make a real call");
-        return None;
-    }
+/// The data directory the builder prepared for `name`. Without the opt-in the test fails before
+/// any call rather than passing having done nothing.
+fn prepared(name: &str) -> PathBuf {
+    common::available::opted_in("X100_REAL_DECISIONS", "makes a real call to a paid model");
     let dir = std::env::var_os("X100_REAL_DECISIONS_DIR")
         .map(PathBuf::from)
         .expect("X100_REAL_DECISIONS_DIR names the prepared data directories")
         .join(name);
     assert!(dir.is_dir(), "{} was not prepared", dir.display());
-    Some(dir)
+    dir
 }
 
 async fn one_real_call(provider: DecisionProvider, name: &str) {
-    let Some(data) = prepared(name) else { return };
+    let data = prepared(name);
     if common::available::skip_without_sandbox() {
         return;
     }

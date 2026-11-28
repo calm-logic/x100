@@ -23,14 +23,12 @@ use x100_drivers::claude::{ClaudeCode, ClaudeCodeConfig};
 use x100_drivers::codex::{Codex, CodexConfig};
 use x100_drivers::{DriverOutput, Harness, TurnEnd, group_is_empty};
 
-/// The key, if the run was asked for. Without the opt-in a test returns before any call.
-fn opted_in(key_var: &str) -> Option<String> {
-    if std::env::var("X100_REAL_PROVIDERS").as_deref() != Ok("1") {
-        eprintln!("SKIPPED: set X100_REAL_PROVIDERS=1 to call a paid provider");
-        return None;
-    }
+/// The key. Without the opt-in a test fails before any call rather than passing having done
+/// nothing.
+fn opted_in(key_var: &str) -> String {
+    available::opted_in("X100_REAL_PROVIDERS", "calls a paid provider");
     match std::env::var(key_var) {
-        Ok(key) if !key.is_empty() => Some(key),
+        Ok(key) if !key.is_empty() => key,
         _ => panic!("X100_REAL_PROVIDERS=1 but {key_var} is not set"),
     }
 }
@@ -101,9 +99,7 @@ async fn edit_and_recall(
 #[tokio::test]
 #[ignore = "calls Anthropic's paid API; see the module docs"]
 async fn claude_code_with_its_real_provider() {
-    let Some(key) = opted_in("ANTHROPIC_API_KEY") else {
-        return;
-    };
+    let key = opted_in("ANTHROPIC_API_KEY");
     let program = installed("claude").expect("claude must be installed for this test");
     let dir = tempfile::tempdir().unwrap();
     let work = dir.path().join("work");
@@ -118,9 +114,7 @@ async fn claude_code_with_its_real_provider() {
 #[tokio::test]
 #[ignore = "calls OpenAI's paid API; see the module docs"]
 async fn codex_with_its_real_provider() {
-    let Some(key) = opted_in("OPENAI_API_KEY") else {
-        return;
-    };
+    let key = opted_in("OPENAI_API_KEY");
     let program = installed("codex").expect("codex must be installed for this test");
     let dir = tempfile::tempdir().unwrap();
     let work = dir.path().join("work");
