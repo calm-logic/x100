@@ -673,7 +673,8 @@ async fn the_gate_is_asked_with_the_path_and_git_service_and_no_query() {
 }
 
 /// Through the proxy, a push however its path is spelled, or sent to another path with git's push
-/// content type, reaches the gate as a push; the path the gate gets is the path as sent, and no
+/// content type, reaches the gate as a push, also when that type is a second `Content-Type` or
+/// holds a byte that is not visible ASCII; the path the gate gets is the path as sent, and no
 /// header value is in the report.
 #[tokio::test]
 async fn a_push_however_spelled_reaches_the_gate_as_a_push() {
@@ -688,17 +689,22 @@ async fn a_push_however_spelled_reaches_the_gate_as_a_push() {
         .open_route(requester(Purpose::Work), &[], &[])
         .await
         .unwrap();
-    let push = "application/x-git-receive-pack-request";
-    let cases = [
-        ("/o/r.git/git%2Dreceive-pack", None, Some(GitService::Push)),
-        ("/o/r.git/git-receive-pack/", None, Some(GitService::Push)),
-        ("/repos/o/r/issues", Some(push), Some(GitService::Push)),
-        ("/repos/o/r/issues", None, None),
+    let push: &[u8] = b"application/x-git-receive-pack-request";
+    let json: &[u8] = b"application/json";
+    let odd: &[u8] = b"application/x-git-receive-pack-request\x80";
+    let cases: [(&str, &[&[u8]], _); 6] = [
+        ("/o/r.git/git%2Dreceive-pack", &[], Some(GitService::Push)),
+        ("/o/r.git/git-receive-pack/", &[], Some(GitService::Push)),
+        ("/repos/o/r/issues", &[push], Some(GitService::Push)),
+        ("/repos/o/r/issues", &[json, push], Some(GitService::Push)),
+        ("/repos/o/r/issues", &[odd], Some(GitService::Push)),
+        ("/repos/o/r/issues", &[json], None),
     ];
-    for (target, content_type, git) in cases {
+    for (target, content_types, git) in cases {
         let mut request = Request::post(target).header("host", ALLOWED);
-        if let Some(c) = content_type {
-            request = request.header("content-type", c);
+        for c in content_types {
+            // The builder appends, so a second value goes as a second header line.
+            request = request.header("content-type", http::HeaderValue::from_bytes(c).unwrap());
         }
         let seen = https_via(
             &route,
@@ -713,7 +719,11 @@ async fn a_push_however_spelled_reaches_the_gate_as_a_push() {
         assert_eq!(
             (report.path.as_str(), report.git),
             (target, git),
-            "{target}"
+            "{target} with {:?}",
+            content_types
+                .iter()
+                .map(|c| String::from_utf8_lossy(c))
+                .collect::<Vec<_>>()
         );
         assert!(
             !format!("{report:?}").contains("application/"),

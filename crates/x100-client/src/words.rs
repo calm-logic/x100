@@ -575,6 +575,38 @@ pub fn signal(s: &x100_core::signal::Signal) -> String {
     line
 }
 
+/// What a window still connecting to the daemon says, once that has taken a while: the step it
+/// waits on, and why the last try failed.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Connecting {
+    /// The client's step; `None` once the client holds the daemon's state and the window has not
+    /// taken it.
+    pub awaiting: Option<crate::Awaiting>,
+    pub last_error: Option<String>,
+}
+
+impl Connecting {
+    /// What the window says until its projects fill in.
+    pub const START: &'static str = "Connecting to the daemon…";
+
+    pub fn says(&self) -> String {
+        use crate::Awaiting;
+        let step = match self.awaiting {
+            Some(Awaiting::Connection) => "Nothing has answered yet, and x100 keeps trying.",
+            Some(Awaiting::Handshake) => "Connected, and waiting for the daemon to say hello.",
+            Some(Awaiting::Snapshot) => "Connected, and receiving the daemon's state.",
+            None => "The daemon's state is here, and the window has not taken it yet.",
+        };
+        let mut said = format!("{} {step}", Self::START);
+        if self.awaiting.is_some()
+            && let Some(why) = &self.last_error
+        {
+            said.push_str(&format!(" The last try: {why}."));
+        }
+        said
+    }
+}
+
 /// Whether a project is initialized, which its team waits for, in the words every client shows.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Initialization {
@@ -634,9 +666,121 @@ pub fn version_tag() -> String {
     format!("x100 {} · build {}", x100_proto::VERSION, x100_proto::BUILD)
 }
 
+/// One step of an agent's activity as a line: its verb, then what it acted on. A target that
+/// already opens with the verb, as a harness's own description of a command often does ("Run
+/// the tests", "Reading the log"), says it once, so the line never reads "Run Run the tests".
+pub fn step(verb: &str, target: &str) -> String {
+    let target = target.trim();
+    if target.is_empty() {
+        return verb.to_owned();
+    }
+    if opens_with_verb(verb, target) {
+        let mut chars = target.chars();
+        return match chars.next() {
+            Some(first) => format!("{}{}", first.to_uppercase(), chars.as_str()),
+            None => verb.to_owned(),
+        };
+    }
+    format!("{verb} {target}")
+}
+
+/// Whether `target`'s first word is `verb` or one of its forms: "run", "runs", "running".
+fn opens_with_verb(verb: &str, target: &str) -> bool {
+    // A verb of several words ("Set up project") is matched whole, against as many words.
+    let verb = verb.to_lowercase();
+    let lower = target.to_lowercase();
+    // Only a space ends the verb: "run.sh" and "read_me.rs" are names, not the verb.
+    let whole = lower
+        .strip_prefix(&verb)
+        .is_some_and(|rest| rest.chars().next().is_none_or(char::is_whitespace));
+    whole || word_form(&verb, first_word(&lower))
+}
+
+fn first_word(text: &str) -> &str {
+    text.split(char::is_whitespace).next().unwrap_or("")
+}
+
+fn word_form(verb: &str, word: &str) -> bool {
+    if verb.contains(' ') || word.is_empty() {
+        return false;
+    }
+    let stem = verb.strip_suffix('e').unwrap_or(verb);
+    let doubled = verb.chars().last().map(|c| format!("{verb}{c}"));
+    let forms = [
+        format!("{verb}s"),
+        format!("{verb}es"),
+        format!("{verb}d"),
+        format!("{stem}ed"),
+        format!("{stem}ing"),
+    ];
+    forms.iter().any(|f| f == word)
+        || doubled.is_some_and(|d| word == format!("{d}ing") || word == format!("{d}ed"))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_step_says_its_verb_once() {
+        // The builder's screenshot read "Run Run turns analysis script".
+        assert_eq!(
+            step("Run", "Run turns analysis script"),
+            "Run turns analysis script"
+        );
+        assert_eq!(step("Run", "run the tests"), "Run the tests");
+        assert_eq!(step("Run", "Running the tests"), "Running the tests");
+        assert_eq!(step("Run", "Runs clippy"), "Runs clippy");
+        assert_eq!(step("Read", "Reading the log"), "Reading the log");
+        assert_eq!(step("Write", "Writing notes"), "Writing notes");
+        assert_eq!(step("Edit", "Edited main.rs"), "Edited main.rs");
+        assert_eq!(
+            step("Set up project", "Set up project x"),
+            "Set up project x"
+        );
+        // A word that only starts with the verb's letters is not the verb.
+        assert_eq!(step("Run", "Runtime checks"), "Run Runtime checks");
+        assert_eq!(step("Read", "README.md"), "Read README.md");
+        assert_eq!(step("Edit", "editor.rs"), "Edit editor.rs");
+        assert_eq!(step("Run", "run.sh --fast"), "Run run.sh --fast");
+        assert_eq!(step("Read", "read_me.rs"), "Read read_me.rs");
+        assert_eq!(step("Run", "running.log"), "Run running.log");
+        // Every other step keeps its verb.
+        assert_eq!(step("Run", "Check main branch"), "Run Check main branch");
+        assert_eq!(step("Read", "src/main.rs"), "Read src/main.rs");
+        assert_eq!(step("Read", ""), "Read");
+        assert_eq!(step("Read log", "  "), "Read log");
+    }
+
+    #[test]
+    fn a_window_still_connecting_says_which_step_it_waits_on() {
+        use crate::Awaiting;
+        let says = |awaiting, last_error: Option<&str>| {
+            Connecting {
+                awaiting,
+                last_error: last_error.map(String::from),
+            }
+            .says()
+        };
+        assert_eq!(
+            says(Some(Awaiting::Connection), Some("connection refused")),
+            "Connecting to the daemon… Nothing has answered yet, and x100 keeps trying. The last \
+             try: connection refused."
+        );
+        assert_eq!(
+            says(Some(Awaiting::Handshake), None),
+            "Connecting to the daemon… Connected, and waiting for the daemon to say hello."
+        );
+        assert_eq!(
+            says(Some(Awaiting::Snapshot), None),
+            "Connecting to the daemon… Connected, and receiving the daemon's state."
+        );
+        assert_eq!(
+            says(None, Some("stale")),
+            "Connecting to the daemon… The daemon's state is here, and the window has not taken \
+             it yet."
+        );
+    }
 
     /// A log an earlier build wrote before initialization existed: set up, with a lead on its
     /// team and no `ProjectInitialized`. Every client reads its state through these words.

@@ -58,7 +58,8 @@ pub enum GitService {
 }
 
 /// The headers of a request that git's smart HTTP sets, as the proxy sees them, for
-/// [`git_service`]. Read there and kept nowhere.
+/// [`git_service`]: each one's every value, joined, with bytes that are not visible ASCII read
+/// in place. Read there and kept nowhere.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct GitHeaders<'a> {
     pub content_type: Option<&'a str>,
@@ -189,7 +190,8 @@ pub fn git_service(target: &str, headers: GitHeaders<'_>) -> Option<GitService> 
     };
     let (path, query) = rest.split_once('?').unwrap_or((rest, ""));
     let path = path.split('#').next().unwrap_or_default();
-    let by_name = |name: &str| match name {
+    // A server whose routes ignore case would take `GIT-RECEIVE-PACK` as git's own.
+    let by_name = |name: &str| match name.to_ascii_lowercase().as_str() {
         "git-upload-pack" => Some(GitService::Fetch),
         "git-receive-pack" => Some(GitService::Push),
         _ => None,
@@ -583,6 +585,14 @@ mod tests {
                 Some(GitService::Push),
             ),
             ("/o/r.git/git%2Dupload-pack", Some(GitService::Fetch)),
+            // A server whose routes ignore case takes these as git's own.
+            ("/o/r.git/GIT-RECEIVE-PACK", Some(GitService::Push)),
+            ("/o/r.git/Git-Receive-Pack", Some(GitService::Push)),
+            (
+                "/o/r.git/info/refs?service=GIT-RECEIVE-PACK",
+                Some(GitService::Push),
+            ),
+            ("/o/r.git/GIT-UPLOAD-PACK", Some(GitService::Fetch)),
             ("/o/r.git/git%ZZreceive-pack", Some(GitService::Unclear)),
             ("/o/%FF%FE/x", Some(GitService::Unclear)),
             (

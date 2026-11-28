@@ -173,8 +173,12 @@ Each item is tagged:
   with the tasks opened since the builder last wrote (done of total) and how many agents have worked on them, the
   chief included. Under it one line names what the chief is doing now ("Read src/foo.rs", "Run tests",
   "Thinking"), with light running across it. Clicking that line lists every step of the turn, each with an icon
-  for its kind, and clicking a step shows its full thought text, arguments, and output. Completed turns that
-  performed work stay inline as a clickable summary line. A report that is simply done reads as the chief's
+  for its kind, and clicking a step shows its full thought text, arguments, and output. Each step says its verb
+  once: a command whose description already opens with it reads "Run the tests", never "Run Run the tests". A
+  step that failed is in red; hovering it says why, and clicking it shows the error first. An expanded list shows
+  about 25 steps and scrolls inside itself past that, so the box to write in stays where it is; while steps
+  arrive it follows the newest, unless the builder has scrolled up in it. A button at its foot, above the box,
+  folds it. Completed turns that performed work stay inline as a clickable summary line. A report that is simply done reads as the chief's
   answer, with no label over it; a failed report or one that asks something says so above it. A task or agent id
   in the chief's message is shown as the task's title or the agent's role, in colour, and clicking it opens it.
 - **v1** The box the builder writes in is made taller by the button at its top right, which maximizes it and

@@ -244,10 +244,21 @@ async fn forward(
     // Read before any reference in the target is swapped for its value, and kept without its
     // query, which may carry a token.
     let raw = req.uri().to_string();
-    let header = |name: header::HeaderName| req.headers().get(name).and_then(|v| v.to_str().ok());
+    // Every value of the header, each read whole, so a second line or a byte that is not
+    // visible ASCII cannot hide git's push type behind one that reads as something else.
+    let header = |name: header::HeaderName| {
+        let values: Vec<_> = req
+            .headers()
+            .get_all(name)
+            .iter()
+            .map(|v| String::from_utf8_lossy(v.as_bytes()))
+            .collect();
+        (!values.is_empty()).then(|| values.join(", "))
+    };
+    let (content_type, accept) = (header(header::CONTENT_TYPE), header(header::ACCEPT));
     let headers = GitHeaders {
-        content_type: header(header::CONTENT_TYPE),
-        accept: header(header::ACCEPT),
+        content_type: content_type.as_deref(),
+        accept: accept.as_deref(),
     };
     let (path, git) = (egress_path(&raw), git_service(&raw, headers));
     let report = Report::new(ctx, req.method().as_str(), &target.host, target.port).at(&path, git);

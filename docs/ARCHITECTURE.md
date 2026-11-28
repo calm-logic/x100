@@ -2350,11 +2350,14 @@ pushes an agent's work, so at "High risk only" a push waits for the builder and 
 from the discovery's query (`x100_core::action::git_service`) and kept as the action's `git`, the query itself
 nowhere. A code host's other writes keep their rows (`egress.forge.write`, Medium; `egress.forge.delete`, High),
 which now name their path. The service is told as a server would read the path: percent-decoded, empty segments
-dropped (so `//` and a trailing `/` count for nothing), each segment's `;params` cut. A path that does not decode,
-a broken escape or bytes that are not UTF-8, is not guessed at: it is `egress.path.unclear`, High. git's own headers
-count too, read and kept nowhere: a request whose `Content-Type` is `application/x-git-receive-pack-request`, or
-whose `Accept` asks for git's push advertisement, is a push whatever its path, and where path and headers disagree
-the higher risk wins. git's fetch headers alone never make a request a fetch, which would rule it lower than its
+dropped (so `//` and a trailing `/` count for nothing), each segment's `;params` cut, and git's service names
+matched whatever their case, in the path and in `service=`, since a server may route without it. A path that does
+not decode, a broken escape or bytes that are not UTF-8, is not guessed at: it is `egress.path.unclear`, High.
+git's own headers count too, read and kept nowhere: every value of each, a byte that is not visible ASCII read in
+place rather than the value dropped, so a second `Content-Type` or an odd byte cannot hide the push type. A request
+whose `Content-Type` is `application/x-git-receive-pack-request`, or whose `Accept` asks for git's push
+advertisement, is a push whatever its path, and where path and headers disagree the higher risk wins. git's fetch
+headers alone never make a request a fetch, which would rule it lower than its
 host and method do. The path the log keeps is the path as sent, with what looks like a secret cut to `<cut>`
 (`cut_secrets`): a webhook's last segment (Slack's `/services/T…/B…/<secret>`, Discord's
 `/api/webhooks/<id>/<token>`), a Telegram bot's token (`/bot<id>:<token>/`), and any segment of 24 characters or
@@ -2943,6 +2946,20 @@ close. On Windows the relay (see Protocol) starts it inside WSL in the same way.
 - One event subscription covers the daemon's log and every project's, with a sequence number per log, so the
   sidebar can show every project live.
 - A client starts by asking for a snapshot, then follows the stream after the sequence numbers the snapshot gave.
+- **decided (the builder, 2026-11-28)** The client and an interface's session agree on this. `Client::start`
+  returns at once and keeps trying until it holds the first snapshot, with the same backoff as after a lost
+  connection: a socket with nothing on it, a relay that stops, or a daemon that hangs up or does not say welcome
+  within `startup_timeout` is tried again, for as long as the client lives. Its `ready` gives `Ok` once the snapshot
+  is held, and an error only when trying again cannot help: the daemon is another build, the daemon could not be
+  launched, or the client was closed. `Client::connect`, for a command that should not wait forever, gives up after
+  `startup_timeout` with `NoDaemon` and the last try's reason. Every snapshot is announced as `Change::Reset` on
+  `Client::changes`, which is a broadcast, so a session that subscribes later misses it. A session therefore
+  subscribes first and then reads `Client::is_ready`. If the client already holds a snapshot, the session takes
+  it as if `Reset` had come: `Link::Up`, the files' names, the first project selected, what waits for the
+  builder. `Reset`, `ready` and that read each lead to the same step once, whichever comes first. Until the
+  snapshot, `Client::awaiting` says which step the client is on (the connection, the handshake, the snapshot) and
+  `Client::last_error` why the last try failed. After `session::SAY_WHY_AFTER` (3 s) the window says that, in
+  the words of `x100_client::words::Connecting`.
 - An agent's transcript is too large for the event log. It is followed by a subscription of its own, opened when
   its view is.
 - The same protocol goes over a network transport later, for other devices.
@@ -3249,7 +3266,10 @@ Neither interface holds logic of its own beyond drawing and input.
   `InputEvent::Blur` and auto-save on blur, Enter, or a 600ms debounce timer without "Set" confirmation buttons;
   selects, toggles, and pickers save immediately on click. `ChatView` follows the CEO's transcript via
   `Client::follow_transcript` (`chat::activity::ActivityFeed`) to stream live thoughts and tool calls directly
-  into the chat with an elapsed working timer and click-to-expand details. `markdown::Markdown::parse_naming`
+  into the chat with an elapsed working timer and click-to-expand details. An expanded turn's steps are a list
+  of their own, at most `activity::VISIBLE_STEPS` (25) lines high, scrolled by the turn's `ScrollHandle`, which
+  is sent to its foot on each render only while it was there at the last one; a fold button sits under it. A
+  step's line is `x100_client::words::step`, which says a verb once when the target already opens with it. `markdown::Markdown::parse_naming`
   puts each `tsk_` and `agt_` id a message names by the task's title or the agent's role, as a link that
   `ChatView` opens on its project's `MainPanel`. The binary starts the client with
   `Client::start`, which returns at once, and opens the opening first: `loading::Splash` on a see-through
@@ -3257,7 +3277,8 @@ Neither interface holds logic of its own beyond drawing and input.
   window manager is also told, through `winsafe`, to draw no frame, border or shadow round it). Its ball follows
   `site/x100/glass.js`'s shading and is drawn on the CPU, on every core, into a `RenderImage`; `loading::Timeline`
   says where it is. When it covers the window, the main window opens under it on `Session::connecting`, whose
-  `session::Link` is `Connecting` until the first snapshot, then `Up`, `Down` or `Failed`, and the cover fades once
+  `session::Link` is `Connecting` until the window takes the first snapshot (see Protocol for how a session made
+after it does), then `Up`, `Down` or `Failed`, and the cover fades once
   that window has the focus. The UI font is Inter, bundled in
   `assets/fonts` (SIL OFL 1.1) and registered by `x100_app::init`. `harnesses.connect` and
   `harnesses.disconnect` persist multi-account provider entries in

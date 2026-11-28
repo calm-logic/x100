@@ -139,7 +139,7 @@ impl ChatView {
         let subscription = cx.subscribe(&session, |this, _, event, cx| match event {
             SessionEvent::Changed(change) => this.changed(change, cx),
             SessionEvent::Preview => cx.notify(),
-            SessionEvent::Selected | SessionEvent::Needs => {}
+            SessionEvent::Selected | SessionEvent::Needs | SessionEvent::Waiting => {}
         });
         let mut view = Self {
             session,
@@ -593,9 +593,14 @@ impl Render for ChatView {
             return first_run(self.composer.clone().into_any_element(), None, None);
         }
         let step_total: usize = self.activity.turns.iter().map(|t| t.steps.len()).sum();
-        if lines.len() != self.lines || step_total != self.activity_steps {
-            self.lines = lines.len();
-            self.activity_steps = step_total;
+        // A new message always brings the chat to its foot; a new step of the chief's only while
+        // the builder has not scrolled up to read.
+        let at_foot = -self.scroll.offset().y >= self.scroll.max_offset().y - px(1.);
+        let new_line = lines.len() != self.lines;
+        let new_step = step_total != self.activity_steps;
+        self.lines = lines.len();
+        self.activity_steps = step_total;
+        if new_line || (new_step && at_foot) {
             self.scroll.scroll_to_bottom();
         }
 

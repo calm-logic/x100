@@ -19,7 +19,10 @@ for the session that orchestrates it. The full running log, run by run, is in `g
   closes two ways past the push rule: the service is told from the percent-decoded, normalised path (an encoded
   `git%2Dreceive-pack`, a trailing `/` and `;params` were Medium and let through on the first build, `3f29b344`)
   and from git's push `Content-Type` and `Accept`; a path that does not decode is `egress.path.unclear`, High.
-  Webhook and bot secrets and token-like segments are cut from the path, and the redactor runs over it.
+  Webhook and bot secrets and token-like segments are cut from the path, and the redactor runs over it. A third
+  round matches git's service names whatever their case (`/o/r.git/GIT-RECEIVE-PACK` was a forge write on
+  `5dd68d9b`) and reads every `Content-Type` and `Accept` value whole (a push type sent as a second
+  `Content-Type`, or with a byte that is not visible ASCII, reached the gate as no git at all there).
 - **A sandbox writes nothing of the repository but its own branch (2026-11-28, built, not yet reviewed).** A
   sandbox showed the project's `objects`, the whole `refs/heads/x100` directory and its reflogs read-write, so an
   agent could delete or rewrite any object and move any other agent's branch; `config`, with remote addresses,
@@ -65,6 +68,45 @@ for the session that orchestrates it. The full running log, run by run, is in `g
   builder's login with only the bound token in a fresh home answered and wrote nothing into `~/.claude`. Not
   verified on macOS or on the container backend, and no token refresh was observed: that a Claude Code
   refresh reaches the builder's file is read from its code.
+- **The chief's live activity list folds from its foot, scrolls in itself, and says each step once (2026-11-28,
+  built, not yet reviewed).** The builder's report (msg_01M8HXDTNM9VTV3X32C6B6W0BH): a long expanded list could
+  only be folded from its top, pushed far up the chat, read "Run Run turns analysis script", and showed a failed
+  "Read log" in red with nothing saying why. An expanded turn's steps are now a list of their own, at most 25
+  lines high (`chat::activity::VISIBLE_STEPS`), that scrolls inside itself; it follows the newest step while it is
+  at its foot and holds still once the builder scrolls up, and the chat itself follows new steps only while it is
+  at its foot. A chevron button under the last step folds the list. A step's line is
+  `x100_client::words::step`, which drops the verb when the target already opens with it or a form of it ("Run
+  the tests", "Running the tests"). A failed step keeps its reason (`ActivityStep::Tool::error`, from the tool's
+  result, or what it streamed when the result is empty, or "Failed, and the tool gave no reason."), always opens,
+  says the reason first in red, and says it in a tooltip on hover. Checked by `x100-app --test chat_activity`
+  `a_long_live_list_scrolls_in_itself_follows_the_newest_and_folds_from_its_foot` (a fake chief's turn in three
+  batches: 25-line height, the newest in view, the fold button between the list and the composer, the composer
+  unmoved, the list holding still while scrolled up, the failed step's tooltip and details, following again at
+  the foot, folding), which fails with the scroll-following, the height cap or the follow-only-at-the-foot rule
+  taken out; by `x100-app`'s `a_command_described_with_its_verb_reads_the_verb_once` and
+  `a_failed_step_keeps_why_it_failed`; and by `x100-client`'s `a_step_says_its_verb_once`. Seen in the real
+  window on Xvfb with `crates/x100-app/screenshots/capture-activity.sh` (`activity-scrolled-up.png`,
+  `activity-failed-open.png`, `activity-fold-button.png`); in this sandbox llvmpipe's Vulkan drew nothing on
+  Xvfb, so the app ran with `VK_ICD_FILENAMES=/nonexistent.json` and drew with OpenGL. The terminal interface's
+  chat has no activity list (it says only "The chief is working…"), so none of this applies there yet. Not
+  verified on macOS or Windows.
+- **The app leaves "Connecting to the daemon…" however fast the daemon answers (2026-11-28, built, not yet
+  reviewed).** Through the WSL relay the handshake and the snapshot took about 0.2 s, and the main window made its
+  session only after the opening (about 0.9 s), so the client's `Reset` and `Connection` broadcasts had gone by
+  and the window stayed on "Connecting to the daemon…" on the new-project composer. A session now subscribes,
+  then reads the new `Client::is_ready` and takes a snapshot the client already holds; `ready`'s `Ok` does the
+  same, and so does `Reset`, once. The client also no longer gives up when its first connection is cut off before
+  the snapshot (a relay restarted, a daemon gone) or when nothing answers within `startup_timeout`: it tries again
+  with its backoff until it holds one. Only another build, a daemon that cannot be launched, or closing ends it.
+  `Client::connect` keeps its limit, so the terminal's commands still end with "no daemon answered". After 3 s
+  of connecting, the window says which step it waits on (nothing answering, the daemon's hello, its state, or a
+  window that has not taken it) and why the last try failed (T-008). The contract is in `docs/ARCHITECTURE.md`,
+  under Protocol. Checked by `x100-app --test connecting`:
+  `a_window_made_after_the_client_took_its_snapshot_opens_on_the_first_project`,
+  `a_first_connection_cut_off_before_its_snapshot_is_tried_again` and
+  `a_window_connecting_for_a_while_says_which_step_it_waits_on`, which fail on the build before this change, and
+  by `x100-client`'s `a_window_still_connecting_says_which_step_it_waits_on`. Not verified on Windows: the
+  relay's case is played on Linux by a socket that hangs up during the handshake.
 - **Project initialization (2026-11-28, built, not yet reviewed).** A project is initialized before its team is
   formed, and every project log is held to it, with no marker event. The chief's `initialize_project` records
   `ProjectInitialized` once the project has a name and intent and, for an import (a folder that held files or a
