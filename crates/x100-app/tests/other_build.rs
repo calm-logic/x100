@@ -38,7 +38,8 @@ fn a_daemon_of_another_build_is_named_where_the_projects_would_be() {
             .read(|cx| window.read(cx).unwrap().says(cx))
             .expect("the window says something where the projects would be")
             .to_string();
-        if says != "Connecting to the daemon…" {
+        // Connecting says what it waits for after a while; the answer is something else.
+        if !says.starts_with("Connecting to the daemon…") {
             break says;
         }
         assert!(

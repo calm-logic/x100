@@ -2786,6 +2786,20 @@ close. On Windows the relay (see Protocol) starts it inside WSL in the same way.
 - One event subscription covers the daemon's log and every project's, with a sequence number per log, so the
   sidebar can show every project live.
 - A client starts by asking for a snapshot, then follows the stream after the sequence numbers the snapshot gave.
+- **decided (the builder, 2026-11-28)** The client and an interface's session agree on this. `Client::start`
+  returns at once and keeps trying until it holds the first snapshot, with the same backoff as after a lost
+  connection: a socket with nothing on it, a relay that stops, or a daemon that hangs up or does not say welcome
+  within `startup_timeout` is tried again, for as long as the client lives. Its `ready` gives `Ok` once the snapshot
+  is held, and an error only when trying again cannot help: the daemon is another build, the daemon could not be
+  launched, or the client was closed. `Client::connect`, for a command that should not wait forever, gives up after
+  `startup_timeout` with `NoDaemon` and the last try's reason. Every snapshot is announced as `Change::Reset` on
+  `Client::changes`, which is a broadcast, so a session that subscribes later misses it. A session therefore
+  subscribes first and then reads `Client::is_ready`. If the client already holds a snapshot, the session takes
+  it as if `Reset` had come: `Link::Up`, the files' names, the first project selected, what waits for the
+  builder. `Reset`, `ready` and that read each lead to the same step once, whichever comes first. Until the
+  snapshot, `Client::awaiting` says which step the client is on (the connection, the handshake, the snapshot) and
+  `Client::last_error` why the last try failed. After `session::SAY_WHY_AFTER` (3 s) the window says that, in
+  the words of `x100_client::words::Connecting`.
 - An agent's transcript is too large for the event log. It is followed by a subscription of its own, opened when
   its view is.
 - The same protocol goes over a network transport later, for other devices.
@@ -3100,7 +3114,8 @@ Neither interface holds logic of its own beyond drawing and input.
   window manager is also told, through `winsafe`, to draw no frame, border or shadow round it). Its ball follows
   `site/x100/glass.js`'s shading and is drawn on the CPU, on every core, into a `RenderImage`; `loading::Timeline`
   says where it is. When it covers the window, the main window opens under it on `Session::connecting`, whose
-  `session::Link` is `Connecting` until the first snapshot, then `Up`, `Down` or `Failed`, and the cover fades once
+  `session::Link` is `Connecting` until the window takes the first snapshot (see Protocol for how a session made
+after it does), then `Up`, `Down` or `Failed`, and the cover fades once
   that window has the focus. The UI font is Inter, bundled in
   `assets/fonts` (SIL OFL 1.1) and registered by `x100_app::init`. `harnesses.connect` and
   `harnesses.disconnect` persist multi-account provider entries in
