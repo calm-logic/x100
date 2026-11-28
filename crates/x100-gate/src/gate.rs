@@ -90,10 +90,16 @@ pub fn assess(state: &ProjectState, action: &Action, workspace: Option<&str>) ->
             Reading::Ordinary => ruled(Matched::of(&rule::CMD_ORDINARY)),
             Reading::Unknown => classify::ask(action, Subject::Command(command), Risk::Low, level),
         },
-        Request::Egress { host, method, .. } => match egress::read(state, host, method) {
+        Request::Egress {
+            host,
+            method,
+            path,
+            git,
+            ..
+        } => match egress::read(state, host, method, path, *git) {
             egress::Reading::Matched(m) => ruled(m),
             egress::Reading::Unknown { floor } => {
-                classify::ask(action, Subject::Egress { host, method }, floor, level)
+                classify::ask(action, Subject::Egress { host, method, path }, floor, level)
             }
         },
     }

@@ -62,6 +62,8 @@ impl Log {
             driver: DRIVER,
             host: host.into(),
             method: method.into(),
+            path: String::new(),
+            git: None,
         };
         self.push(
             Actor::Agent(agent),
@@ -102,6 +104,8 @@ impl Log {
             driver: DRIVER,
             host: host.into(),
             method: method.into(),
+            path: String::new(),
+            git: None,
             kind: ActionKind::Other,
             why: "Downloads packages.".into(),
             ended: Ended::of(error.map(str::to_owned)),

@@ -465,3 +465,18 @@ impl Harness for AntigravityLogin {
         .await
     }
 }
+
+#[cfg(test)]
+mod quiet_tests {
+    /// Every Antigravity driver starts `agy` with its telemetry off, its one switch for it.
+    #[test]
+    fn every_antigravity_driver_starts_with_its_telemetry_off() {
+        for permissions in [
+            crate::harness::Permissions::AllowAll,
+            crate::harness::Permissions::AskDaemon,
+        ] {
+            let args = super::build_args(permissions, None);
+            assert!(args.iter().any(|a| a == "--disable-telemetry"), "{args:?}");
+        }
+    }
+}

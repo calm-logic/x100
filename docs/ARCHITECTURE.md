@@ -2043,7 +2043,8 @@ path and in the daemon's home: a path that is, holds or sits in one of `CREDENTI
 `.gnupg`, `.netrc`, `.npmrc`, `.pypirc`, `.aws`, `.docker/config.json`, `.kube`, the harnesses' logins, x100's own
 data), so `~/.cargo` whole, `~/.config`, the home itself and `/` are refused; a path that does not exist; the
 daemon's data directory or the project's own folder, or anything holding either; a variable x100 or a harness sets
-(`HOME`, `PATH`, `TMPDIR`, the proxy and certificate variables, `CODEX_HOME`, `CLAUDE_CONFIG_DIR`, any `X100_`); and
+(`HOME`, `PATH`, `TMPDIR`, the proxy and certificate variables, `CODEX_HOME`, `CLAUDE_CONFIG_DIR`, the harnesses'
+telemetry switches such as `DISABLE_TELEMETRY` and `DO_NOT_TRACK`, any `X100_`); and
 a variable whose name says it holds a secret (`TOKEN`, `SECRET`, `PASSWORD`, `CREDENTIAL`, `API_KEY`, `AUTH`, and
 the like).
 
@@ -2311,7 +2312,20 @@ restart rebuilds them by folding the log again.
 event, not four. The gate still rules on each request. Every other action keeps its proposal and an event for
 each step, and every credential use is still an event of its own.
 
-**As built.** The one event is `RoutineEgress`: the agent, its driver, the method and host, the rule's kind and
+**proposed (the builder, 2026-11-28, PRD-75)** A request out is ruled, and named in every line about it, by its
+method, its host and its path. The proxy reads the path from the request's target before it swaps any reference
+in it, and keeps it without its query, fragment and anything before it, so no token, password or user name is in
+the log or the action (`x100_core::action::egress_path`, cut at 200 characters). Git's smart HTTP is told apart
+before any host's row: a fetch or clone (`git-upload-pack`, and its `info/refs?service=git-upload-pack`
+discovery) is `egress.git.fetch`, a read at low risk on any host, and a push (`git-receive-pack`) is
+`egress.git.push`, high risk and of the kind "sending something outside" on any host, since x100 itself never
+pushes an agent's work, so at "High risk only" a push waits for the builder and a fetch goes. The service is read
+from the discovery's query (`x100_core::action::git_service`) and kept as the action's `git`, the query itself
+nowhere. A code host's other writes keep their rows (`egress.forge.write`, Medium; `egress.forge.delete`, High),
+which now name their path. An Approve lets the same method, host and path through once. Repeated routine requests
+still fold into one line per method and host (`egress_run`), without their paths.
+
+**As built.** The one event is `RoutineEgress`: the agent, its driver, the method, host and path, the rule's kind and
 words, and whether the request was carried out or failed, with why. It is written when the proxy reports how the
 request ended, so nothing is written to the log before a routine request goes out. A daemon that stops between
 letting one out and its report leaves no record of that request; every other ruling is recorded before the

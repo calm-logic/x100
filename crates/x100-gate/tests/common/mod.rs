@@ -111,6 +111,21 @@ pub fn command(agent: AgentId, command: &str) -> Action {
     )
 }
 
+/// A request out as the proxy asks it: `target` is the request's path and query, of which the
+/// action keeps the path and what git it is.
+pub fn egress_at(agent: AgentId, host: &str, method: &str, target: &str) -> Action {
+    action(
+        agent,
+        Request::Egress {
+            driver: driver(),
+            host: host.into(),
+            method: method.into(),
+            path: x100_core::action::egress_path(target),
+            git: x100_core::action::git_service(target),
+        },
+    )
+}
+
 pub fn egress(agent: AgentId, host: &str, method: &str) -> Action {
     action(
         agent,
@@ -118,6 +133,8 @@ pub fn egress(agent: AgentId, host: &str, method: &str) -> Action {
             driver: driver(),
             host: host.into(),
             method: method.into(),
+            path: String::new(),
+            git: None,
         },
     )
 }

@@ -414,6 +414,9 @@ Each item is tagged:
 - **v1** Every action by every agent, newest first: who, when, what. Includes driver choices and handoffs, jobs
   scheduled and fired, workers started, files added or removed, deploys, settings the builder changed, and the
   rating of the builder's first message with the chief's model and effort it chose.
+- **v1** Each line about a network request names its method, its path and its host, such as "POST
+  /o/r.git/git-upload-pack to github.com". Nothing of the request's query is shown or kept, so a token in a
+  link never reaches the record.
 - **v1** Repeated routine network requests by one agent to the same host, such as package downloads, show as
   one line with a count. Anything held, approved, denied or failed always shows on its own lines. The record
   keeps every event.
@@ -670,6 +673,9 @@ say whether its teams climb better than a lone agent or a team that never change
 ### Stay in the loop, or out of it
 
 - **v1** Classifiers label every action an agent is about to take with a kind and a risk level.
+- **v1** A git fetch or clone over HTTPS is a read at low risk from any remote. A git push to any remote is high
+  risk, so at "High risk only" it waits for the builder: x100 never pushes an agent's work itself. A code host's
+  other writes, such as opening an issue, are medium risk, and a delete there is high.
 - **v1** The "Ask me about" setting decides which actions wait for the builder. The rest go through.
 - **v1** A waiting action shows what it is, why it was flagged, and Approve and Deny.
 - **v1** One list, across every project, shows everything that waits for the builder (the owner's decision of

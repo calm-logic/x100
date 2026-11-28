@@ -27,7 +27,7 @@ use async_trait::async_trait;
 use tokio::net::TcpListener;
 use tokio::sync::{mpsc, watch};
 use tokio::task::JoinHandle;
-use x100_core::action::Request as Action;
+use x100_core::action::{GitService, Request as Action};
 use x100_core::credential::{CredentialUse, UseOutcome, Via};
 use x100_core::id::{ActionId, CredentialRef};
 
@@ -89,7 +89,16 @@ pub enum Admit {
 /// its time: the request waits, and nothing of it has gone out.
 #[async_trait]
 pub trait Admission: Send + Sync {
-    async fn admit(&self, requester: Requester, method: &str, host: &str) -> Admit;
+    /// `path` is the request's path as `x100_core::action::egress_path` keeps it, and `git`
+    /// what git over HTTPS it is, told from its path and query.
+    async fn admit(
+        &self,
+        requester: Requester,
+        method: &str,
+        host: &str,
+        path: &str,
+        git: Option<GitService>,
+    ) -> Admit;
 }
 
 /// One request through the proxy, told to the caller once the request has gone out (or was
@@ -100,6 +109,9 @@ pub struct EgressReport {
     pub method: String,
     pub host: String,
     pub port: u16,
+    /// The request's path, without its query: empty for a tunnel, whose requests are not seen.
+    pub path: String,
+    pub git: Option<GitService>,
     /// The gate's action for it. `None` when the gate was not asked: a request to the driver's
     /// own provider, one to a host the proxy refuses, or one that broke before it was asked.
     pub action: Option<ActionId>,
@@ -146,6 +158,8 @@ impl EgressReport {
             driver: self.requester.driver,
             host: self.host.clone(),
             method: self.method.clone(),
+            path: self.path.clone(),
+            git: self.git,
         }
     }
 }

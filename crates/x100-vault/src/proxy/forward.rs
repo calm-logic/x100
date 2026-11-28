@@ -18,6 +18,7 @@ use hyper_util::rt::TokioIo;
 use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::watch;
 use tokio_rustls::{TlsAcceptor, TlsConnector};
+use x100_core::action::{egress_path, git_service};
 use x100_core::credential::{UseOutcome, Via};
 use x100_core::id::CredentialRef;
 
@@ -240,7 +241,11 @@ async fn forward(
     ctx: &RouteCtx,
     upstream: &Upstream,
 ) -> Response<Body> {
-    let report = Report::new(ctx, req.method().as_str(), &target.host, target.port);
+    // Read before any reference in the target is swapped for its value, and kept without its
+    // query, which may carry a token.
+    let raw = req.uri().to_string();
+    let (path, git) = (egress_path(&raw), git_service(&raw));
+    let report = Report::new(ctx, req.method().as_str(), &target.host, target.port).at(&path, git);
     if ctx.shared.is_refused(&target.host) {
         report.finish(EgressOutcome::HostRefused);
         return plain(StatusCode::FORBIDDEN, "host refused");
@@ -254,7 +259,10 @@ async fn forward(
             );
         };
         let method = req.method().as_str().to_owned();
-        match admission.admit(ctx.requester, &method, &target.host).await {
+        match admission
+            .admit(ctx.requester, &method, &target.host, &path, git)
+            .await
+        {
             Admit::Go { action } => report.of(action),
             Admit::Refuse { action, why } => {
                 if let Some(action) = action {
@@ -569,11 +577,22 @@ impl Report {
                 method: method.to_owned(),
                 host: host.to_owned(),
                 port,
+                path: String::new(),
+                git: None,
                 action: None,
                 uses: Vec::new(),
                 outcome: EgressOutcome::Failed("the request was abandoned".into()),
             }),
         }))
+    }
+
+    fn at(self, path: &str, git: Option<x100_core::action::GitService>) -> Self {
+        {
+            let mut report = self.0.report.lock().expect("report");
+            report.path = path.to_owned();
+            report.git = git;
+        }
+        self
     }
 
     fn of(&self, action: x100_core::id::ActionId) {

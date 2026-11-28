@@ -5,6 +5,17 @@ for the session that orchestrates it. The full running log, run by run, is in `g
 
 ## Where the build stands
 
+- **Egress lines name method and path; a git push is high risk (2026-11-28, built, not yet reviewed, PRD-75).**
+  A request out is now kept and shown with its path, never its query, fragment or user information
+  (`egress_path`), and git's smart HTTP is told from its path and the discovery's `service`: a fetch is
+  `egress.git.fetch` (Low, any host) and a push `egress.git.push` (High, any host), so at "High risk only" a push
+  waits and a fetch goes. A code host's API writes keep `egress.forge.write` (Medium). `x100d --test gate
+  a_git_fetch_goes_through_a_push_is_held_and_each_line_names_its_path` failed on main (`ad9e6bed`: the push
+  discovery and the push both went, 200, and each line read only "POST github.com") and passes here; so do the
+  new `x100-gate --test table`, `x100-vault --test proxy` and `x100-core` tests. `Request::Egress` and
+  `RoutineEgress` have two new optional fields (`path`, `git`), which an older log does without; the stored-log
+  fixtures were not saved again from this build, since this agent's sandbox cannot commit. Every harness now
+  starts with its own telemetry switches on (HARNESSES, "What a harness sends besides the work").
 - **A sandbox writes nothing of the repository but its own branch (2026-11-28, built, not yet reviewed).** A
   sandbox showed the project's `objects`, the whole `refs/heads/x100` directory and its reflogs read-write, so an
   agent could delete or rewrite any object and move any other agent's branch; `config`, with remote addresses,

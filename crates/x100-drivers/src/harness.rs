@@ -384,6 +384,36 @@ pub const DEFAULT_INHERITED_ENV: &[&str] = &[
     "PATH", "HOME", "USER", "LOGNAME", "SHELL", "LANG", "LC_ALL", "TERM", "TZ", "TMPDIR",
 ];
 
+/// A driver's spec for unit tests of what a harness writes or sets before it starts anything.
+#[cfg(test)]
+pub(crate) fn test_spec() -> DriverSpec {
+    DriverSpec {
+        driver: x100_core::id::DriverId::from_u128(1),
+        model: x100_core::harness::ModelName("m".into()),
+        effort: x100_core::effort::Effort::Low,
+        dir: "/work".into(),
+        state: "/state".into(),
+        wrap: CommandWrapper::identity(),
+        expose: Expose::nothing(),
+        tmp: None,
+        start_pack: String::new(),
+        initial_context: String::new(),
+        tools: None,
+        env: Vec::new(),
+        stall: StallPolicy {
+            silent: Duration::from_secs(60),
+            while_tool_runs: Duration::from_secs(60),
+            check_every: Duration::from_secs(60),
+        },
+        permissions: Permissions::AllowAll,
+        on_spawn: SpawnHook::ignore(),
+        login: None,
+        resume: None,
+        session_dir: None,
+        long_cache: false,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     #[test]

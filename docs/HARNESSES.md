@@ -319,6 +319,29 @@ second turn that kept context, compacted on `/compact`, and stopped with nothing
   at 100%, a real login at its limit settles. The drivers read the words from the hook first and the screen
   second (`crates/x100-drivers/src/limits.rs`).
 
+### What a harness sends besides the work (2026-11-28)
+
+Every driver x100 starts, in a terminal or headless, has its program's own switches for telemetry and other
+non-essential traffic on, so nothing of it reaches the proxy for the builder to judge. The proxy still holds a
+host no rule covers, and there is no rule that lets a telemetry host through: what sends anyway is seen.
+
+- **Claude Code** (`claude::QUIET`): `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC`, `DISABLE_TELEMETRY`, `DO_NOT_TRACK`
+  (the three 2.1.332 checks for its "essential-traffic" and "no-telemetry" levels, which also stop its feature
+  flags), `DISABLE_ERROR_REPORTING`, `CLAUDE_CODE_DISABLE_FEEDBACK_SURVEY` and `DISABLE_AUTOUPDATER`. A project's
+  setup may not set any of them. With them on, a `claude -p` with a dummy login, its proxy a logger that refused
+  every tunnel, asked for `api.anthropic.com` alone (3 attempts), as it did without them (22 attempts while it
+  retried); neither run reached the point where it sends telemetry, so what a working session sends with them on
+  was not seen.
+- **Codex** (the `config.toml` each driver gets): `check_for_update_on_startup = false`, `[analytics] enabled =
+  false`, `[feedback] enabled = false`, and `[otel]` with `exporter`, `trace_exporter` and `metrics_exporter` all
+  `"none"`, which 0.171 accepts (it refuses an unknown exporter by name).
+- **Antigravity**: `agy acp --disable-telemetry`, its one switch for it.
+
+The builder denied a `POST http-intake.logs.us5.datadoghq.com` on 2026-11-28 (action `act_01M8HN7ZJZ8HE73HP6MDN6DZMS`,
+12:03:56 CST). It was not a driver's: an agent ran the real `claude -p` by hand in its sandbox with a clean
+environment and none of these variables, to check a login, seconds before. Anyone who runs a harness by hand in a
+sandbox sets the same variables first.
+
 ### Usage windows (R9)
 
 - **Claude Code** gives only its status line the login's windows: `rate_limits.five_hour` and

@@ -182,6 +182,11 @@ impl ClaudeTerminal {
         })
     }
 
+    #[cfg(test)]
+    pub(crate) fn environment_for_test(&self, home: &Path) -> Vec<(String, String)> {
+        self.environment(home)
+    }
+
     fn environment(&self, home: &Path) -> Vec<(String, String)> {
         let mut env: Vec<(String, String)> = self
             .config
@@ -197,9 +202,7 @@ impl ClaudeTerminal {
             ("HOME", home.display().to_string()),
             ("TERM", "xterm-256color".into()),
             ("COLORTERM", "truecolor".into()),
-            ("DISABLE_AUTOUPDATER", "1".into()),
             ("DISABLE_AUTO_COMPACT", "1".into()),
-            ("CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC", "1".into()),
             ("CLAUDE_CODE_DISABLE_CLAUDE_MDS", "1".into()),
             ("CLAUDE_CODE_DISABLE_AUTO_MEMORY", "1".into()),
             // Background sessions and agent view share the login's directory, so without this a
@@ -210,14 +213,17 @@ impl ClaudeTerminal {
                 "CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL",
                 "1".into(),
             ),
-            ("DISABLE_TELEMETRY", "1".into()),
-            ("DISABLE_ERROR_REPORTING", "1".into()),
             (
                 "CLAUDE_CODE_MAX_RETRIES",
                 self.config.max_retries.to_string(),
             ),
         ];
         env.extend(set.into_iter().map(|(k, v)| (k.to_owned(), v)));
+        env.extend(
+            super::QUIET
+                .iter()
+                .map(|(k, v)| ((*k).to_owned(), (*v).to_owned())),
+        );
         if let Some(url) = &self.config.base_url {
             env.push(("ANTHROPIC_BASE_URL".into(), url.clone()));
         }
