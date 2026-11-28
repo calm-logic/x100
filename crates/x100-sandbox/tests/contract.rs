@@ -262,6 +262,13 @@ async fn git_inside_cannot_touch_the_repository(backend: &dyn Backend) {
          a=$(git rev-parse --path-format=absolute --git-dir); \
          echo '[core]' > $a/config.worktree 2>/dev/null && echo wrote-worktree-config; \
          echo elsewhere > $a/commondir 2>/dev/null && echo rewrote-commondir; \
+         g=$(git rev-parse --path-format=absolute --git-common-dir); \
+         test \"$g\" = $c && echo common-is-the-repositorys; \
+         grep -q s3cret $g/config && echo read-private-remote; \
+         echo x >> $g/config 2>/dev/null && echo wrote-private-config; \
+         echo x > $g/hooks/pre-commit 2>/dev/null && echo wrote-private-hook; \
+         echo x >> $g/packed-refs 2>/dev/null && echo wrote-packed-refs; \
+         echo 0000000000000000000000000000000000000000 > $g/refs/x100/planted 2>/dev/null && echo wrote-settled; \
          echo 'from the agent' > feature.txt && git add -A && \
          git -c user.name=agent -c user.email=agent@x100 commit -qm 'agent work' && \
          git rev-parse HEAD",
@@ -283,6 +290,15 @@ async fn git_inside_cannot_touch_the_repository(backend: &dyn Backend) {
         "rewrote-link",
         "wrote-worktree-config",
         "rewrote-commondir",
+        // `$c` is the repository's own git directory, which this layout no longer shows, so
+        // the lines above about it could never print: the same is asked of the git directory
+        // the sandbox's git does use.
+        "common-is-the-repositorys",
+        "read-private-remote",
+        "wrote-private-config",
+        "wrote-private-hook",
+        "wrote-packed-refs",
+        "wrote-settled",
     ] {
         assert!(!said.contains(refused), "{refused}: {}", text(&out));
     }

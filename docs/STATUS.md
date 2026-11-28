@@ -5,6 +5,15 @@ for the session that orchestrates it. The full running log, run by run, is in `g
 
 ## Where the build stands
 
+- **No sandbox can reach the daemon's socket (2026-11-28, built, not yet reviewed).** The builder's own tools were
+  kept from agents by the tool catalogue alone, and no test pinned that no sandbox shows the daemon's socket.
+  `x100d --test daemon_socket` runs one probe from inside an agent's, a preview's, a check's and a lab driver's
+  sandbox, through a real daemon. The socket is not at its path, connecting there fails, no socket anywhere the
+  sandbox shows has its device and inode, and nothing of the data directory is shown but the sandbox's own `sb`
+  directory, a lab run's own checkout and the proxy's certificate. The same probe on the host finds the live
+  socket and connects. With the data directory added to any one kind's programs, that kind's probe connects to
+  the daemon (`CONNECT 0`) and the test fails. Checked on Linux (WSL2) with bubblewrap,
+  `X100_SKIP=containers,browser,agy`: 2 passed. Not verified on macOS or on the container backend.
 - **Egress lines name method and path; a git push is high risk (2026-11-28, built, not yet reviewed, PRD-75).**
   A request out is now kept and shown with its path, never its query, fragment or user information
   (`egress_path`), and git's smart HTTP is told from its path and the discovery's `service`: a fetch is
@@ -51,7 +60,11 @@ for the session that orchestrates it. The full running log, run by run, is in `g
   (`cc94ecce`: it removed and overwrote an object, read the remote's token, saw the hook, rewrote the link) and
   passes here; `x100-store --test git` has five new tests of the taking; `x100d --test sandbox` now has a worker
   commit inside its sandbox and that commit reach main. The container versions of the contract tests did not
-  run (`X100_SKIP=containers`: no container runtime works here). Not verified on macOS.
+  run (`X100_SKIP=containers`: no container runtime works here). Not verified on macOS. Under the new layout
+  `git_inside_cannot_touch_the_repository` asked its config, hook and remote questions of the repository's own
+  `.git`, which the sandbox no longer shows, so those lines could not print; it now asks the same of the git
+  directory the sandbox's git uses (no remote token in its config; its config, hooks, `packed-refs` and
+  `refs/x100` not writable), and with that directory and `refs/x100` mounted read-write it fails.
 - **A sandbox shows the least of a login (2026-11-28, built, not yet reviewed).** Every agent's and lab's sandbox
   showed every terminal harness's login directory read-write (`~/.claude`, `~/.codex`,
   `~/.gemini/antigravity-cli`, with their session history), seen from inside the chief's sandbox on 2026-11-27.
