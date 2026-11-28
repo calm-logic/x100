@@ -20,6 +20,10 @@ pub const PROTOCOL_VERSION: u32 = 3;
 /// A client and a daemon talk only when theirs are the same.
 pub const BUILD: &str = env!("X100_BUILD");
 
+/// x100's version, set once for the whole workspace in the root `Cargo.toml`. Two builds of one
+/// version may still differ, so a client and a daemon compare [`BUILD`], never this.
+pub const VERSION: &str = env!("CARGO_PKG_VERSION");
+
 /// One side of a connection, as its hello or welcome describes it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Side {

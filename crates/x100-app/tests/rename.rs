@@ -1,11 +1,13 @@
 //! The Settings tab's view of what the project is: its name, intent and code directory, which the
-//! CEO set when it set the project up, read-only but for the name, which the builder may change.
+//! CEO set when it set the project up, read-only but for the name, which the builder may change;
+//! and at its foot, which x100 it is: the version and the build.
 
 mod common;
 
 use common::*;
 use x100_app::settings::{Control, SettingsView};
 use x100_app::tabs::Tab;
+use x100_proto::{BUILD, VERSION};
 
 #[test]
 fn settings_show_the_project_and_the_builder_renames_it() {
@@ -46,6 +48,16 @@ fn settings_show_the_project_and_the_builder_renames_it() {
     let code = run.daemon.projects_root().join("fernleaf");
     assert_eq!(shown.name.as_deref(), Some("Fernleaf"));
     assert_eq!(shown.code_dir, Some(code.display().to_string()));
+
+    // The foot of the page, under everything else, names the version and the build.
+    assert_eq!(
+        vcx.read(|cx| settings.read(cx).version_tag().to_string()),
+        format!("x100 {VERSION} \u{b7} build {BUILD}")
+    );
+    assert_eq!(VERSION, env!("CARGO_PKG_VERSION"));
+    let tag = bounds(&mut vcx, "version-tag").expect("the version tag is drawn");
+    let delete = bounds(&mut vcx, "project-delete-open").expect("Delete is drawn");
+    assert!(tag.top() >= delete.bottom(), "{tag:?} is under {delete:?}");
 
     assert!(
         bounds(&mut vcx, "name-set").is_none(),
