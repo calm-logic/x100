@@ -391,6 +391,7 @@ fn samples(tool: Tool) -> Vec<ToolCall> {
         Tool::SetPreview => vec![ToolCall::SetPreview {
             url: "http://127.0.0.1:5173".into(),
         }],
+        Tool::InitializeProject => vec![ToolCall::InitializeProject {}],
         Tool::SetUpProject => vec![
             ToolCall::SetUpProject {
                 name: "Todo app".into(),
@@ -1016,6 +1017,10 @@ fn no_text_a_model_reads_about_its_tools_has_a_run_of_spaces_or_a_line_break() {
         (
             "SET_UP_IMPORTED".into(),
             crate::tools::catalogue::SET_UP_IMPORTED.into(),
+        ),
+        (
+            "SET_UP_READY".into(),
+            crate::tools::catalogue::SET_UP_READY.into(),
         ),
         (
             "END_THE_TURN".into(),

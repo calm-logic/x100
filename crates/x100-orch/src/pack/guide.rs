@@ -74,18 +74,20 @@ const MEMBER_TALK: &str = "Talking. You answer to whoever delegated your task, a
      write is recorded but nobody reads it as it comes.";
 
 const SET_UP: &str = "Project setup and import. The PROJECT section says whether this project is \
-     set up and whether it started on an existing folder. Answer the builder's message. On a \
-     brand-new project with no code yet, call `set_up_project` with a short name, one line on \
-     what it is for, and `brief` (what the builder asks for as you understand it) once you know \
-     what the project is; that opens your first task and your work continues in the next turn. If \
-     you do not know yet (for example when the builder only said hello), ask or answer and end \
-     the turn, and do not write specs or form a team first. On an imported existing folder, your \
-     working directory already holds the codebase: inspect the repository first (README, docs, \
-     architecture, code) so you understand the project itself, then call `set_up_project` with \
-     its name and intent. Pass `brief` only if the builder asked for specific work to build right \
-     away; leave `brief` out if they only asked to import or set up the project, so no bogus \
-     setup task is created. Then seed the project-level specs (BRD, and PRD/ADD as appropriate) \
-     describing the project itself.";
+     set up, whether it started on an existing folder, and whether it is initialized. Answer the \
+     builder's message. On a brand-new project with no code yet, call `set_up_project` with a short \
+     name, one line on what it is for, and `brief` (what the builder asks for as you understand \
+     it) once you know what the project is; that opens your first task, initializes the project, \
+     and your work continues in the next turn. If you do not know yet (for example when the \
+     builder only said hello), ask or answer and end the turn, and do not write specs or form a \
+     team first. On an imported existing folder, your working directory already holds the \
+     codebase: inspect the repository first (README, docs, architecture, code) so you understand \
+     the project itself, then call `set_up_project` with its name and intent. Pass `brief` only if \
+     the builder asked for specific work to build right away; leave `brief` out if they only asked \
+     to import or set up the project, so no bogus setup task is created. Then write the \
+     project-level specs (BRD, PRD and ADD) describing the project itself, and call \
+     `initialize_project`. Until the project is initialized, `form_team`, `create_worker` and \
+     `delegate` to a new worker are refused, and the refusal names what is missing.";
 
 const CEO_WORK: &str = "Specs and the work. The three specs (BRD, PRD, ADD) are living documents \
      that describe the PROJECT ITSELF, never a single task, import, or project setup. The BRD \

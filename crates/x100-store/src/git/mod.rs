@@ -72,8 +72,22 @@ impl Git {
     /// time. Nothing else of the folder is touched: not its history, branches, remotes, ignored
     /// or uncommitted files.
     pub fn prepare(&self) -> Result<Vec<Added>> {
+        Ok(self.prepare_holding()?.0)
+    }
+
+    /// `prepare`, also saying whether the folder held anything before it: a file other than
+    /// `.git` and `.x100`, or a commit. Asked before anything is added or committed, since the
+    /// first commit of an empty folder is x100's own.
+    pub fn prepare_holding(&self) -> Result<(Vec<Added>, bool)> {
         let mut added = Vec::new();
         fs::create_dir_all(&self.project).map_err(io(&self.project))?;
+        let files = fs::read_dir(&self.project)
+            .map_err(io(&self.project))?
+            .filter_map(std::result::Result::ok)
+            .any(|e| e.file_name() != ".git" && e.file_name() != ".x100");
+        let committed = self.project.join(".git").exists()
+            && run(&self.project, ["rev-parse", "--verify", "-q", "HEAD"], &[]).is_ok();
+        let held = files || committed;
         if !self.project.join(".git").exists() {
             run(&self.project, ["init", "-q", "-b", "main"], &[])?;
             added.push(Added::Repository);
@@ -97,13 +111,13 @@ impl Git {
             let first = out(&self.project, ["rev-parse", "HEAD"], &[])?;
             added.push(Added::FirstCommit(CommitId(first)));
         }
-        Ok(added)
+        Ok((added, held))
     }
 
     /// What the repository holds now, for the record of opening it: the branch checked out,
     /// where it is, how many branches and which remotes. Fails on a detached checkout, since the
     /// builder's tasks merge into the branch checked out.
-    pub fn opened(&self, added: Vec<Added>) -> Result<Opened> {
+    pub fn opened(&self, added: Vec<Added>, held: bool) -> Result<Opened> {
         let branch = self.current_branch(&self.project)?;
         let head = self.resolve("HEAD")?;
         let branches = out(
@@ -124,6 +138,7 @@ impl Git {
             branches,
             remotes,
             added,
+            held,
         })
     }
 

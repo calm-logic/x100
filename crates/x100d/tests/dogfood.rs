@@ -81,6 +81,10 @@ steps = [
 when = { input_contains = "A message from the builder." }
 steps = [
   { call = { set_up_project = { name = "x100", intent = "x100 builds x100.", brief = "One change." } } },
+  { call = { write_spec = { spec = "brd", status = "draft", body = "- BRD-1: x100 builds x100." } } },
+  { call = { write_spec = { spec = "prd", status = "draft", body = "- PRD-1: A change lands on main." } } },
+  { call = { write_spec = { spec = "add", status = "draft", body = "- ADD-1: One Cargo workspace." } } },
+  { call = { initialize_project = {} } },
   { call = { message = { to = "builder", body = "set up", attachments = [] } } },
 ]
 

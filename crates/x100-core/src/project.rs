@@ -120,6 +120,11 @@ pub struct Opened {
     /// The names of its remotes. x100 never pushes to one.
     pub remotes: Vec<String>,
     pub added: Vec<Added>,
+    /// Whether the folder held anything before x100 opened it: a file other than `.git` and
+    /// `.x100`, or a commit. A folder that held something is an import, whose BRD, PRD and ADD
+    /// are written before the project is initialized; an empty one is a new project.
+    #[serde(default)]
+    pub held: bool,
 }
 
 /// One thing x100 added to a folder it was opened on.

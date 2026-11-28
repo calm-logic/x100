@@ -8,14 +8,17 @@ use x100_core::effort::EffortRange;
 use x100_core::event::{Envelope, ProjectEvent, Seq};
 use x100_core::file::{ContentHash, FileRef};
 use x100_core::fold::ProjectState;
+use x100_core::git::CommitId;
 use x100_core::id::{AgentId, FileId, MessageId};
 use x100_core::inbox::InboxItem;
 use x100_core::message::{Message, Route};
 use x100_core::money::{Money, Percent};
 use x100_core::party::{Actor, Party};
-use x100_core::project::Settings;
+use x100_core::project::{Added, Opened, Settings};
 use x100_core::settings::DaemonSettings;
+use x100_core::spec::{SpecKind, SpecRevision, SpecStatus};
 use x100_core::task::TaskState;
+use x100_core::team::LeadSpec;
 use x100_core::testing::fernleaf;
 use x100_core::time::{Clock, FakeClock, Timestamp};
 use x100_core::tool::ToolCall;
@@ -334,4 +337,156 @@ fn a_slug_is_lower_case_words_joined_by_dashes() {
     assert_eq!(slug("  Fernleaf: the Shop!! "), "fernleaf-the-shop");
     assert_eq!(slug("Café 2"), "caf-2");
     assert_eq!(slug("???"), "project");
+}
+
+/// A new project as a build that needs initialization creates it: its marker follows the creation.
+fn gated_new_project() -> ProjectState {
+    fold(
+        &new_project(),
+        Plan {
+            events: vec![(Actor::Builder, ProjectEvent::InitializationRequired)],
+            ..Plan::default()
+        },
+    )
+}
+
+/// An imported folder, one that held files, before its name and specs: the code directory and
+/// the import's record.
+fn gated_import() -> ProjectState {
+    fold(
+        &gated_new_project(),
+        Plan {
+            events: vec![
+                (
+                    Actor::Builder,
+                    ProjectEvent::CodeDirSet {
+                        dir: "/home/b/shop".into(),
+                    },
+                ),
+                (
+                    Actor::Builder,
+                    ProjectEvent::Opened(Opened {
+                        branch: "main".into(),
+                        head: CommitId("0123abcd".into()),
+                        branches: 1,
+                        remotes: Vec::new(),
+                        added: vec![Added::Excluded],
+                        held: true,
+                    }),
+                ),
+            ],
+            ..Plan::default()
+        },
+    )
+}
+
+fn spec_written(kind: SpecKind) -> (Actor, ProjectEvent) {
+    (
+        Actor::Agent(CEO),
+        ProjectEvent::SpecWritten(SpecRevision {
+            kind,
+            author: CEO,
+            revision: 1,
+            status: SpecStatus::Draft,
+            body: "# Shop\n\n- Sells tea.".into(),
+        }),
+    )
+}
+
+fn form_team() -> ToolCall {
+    ToolCall::FormTeam {
+        leads: vec![LeadSpec {
+            role: "Tech".into(),
+            charter: "Builds the shop.".into(),
+            effort: EffortRange::FULL,
+            budget: Money::from_dollars(5),
+            driver: None,
+        }],
+    }
+}
+
+#[test]
+fn a_new_projects_first_call_initializes_it_so_its_team_can_form() {
+    let state = gated_new_project();
+    let refused = call(&state, CEO, Some("/x"), &form_team()).unwrap_err();
+    assert!(
+        refused.starts_with("Initialize the project first: the project has no name and intent yet"),
+        "{refused}"
+    );
+    let plan = call(
+        &state,
+        CEO,
+        Some("/x"),
+        &set_up("Todo app", Some("Make it.")),
+    )
+    .unwrap();
+    assert!(
+        plan.events
+            .iter()
+            .any(|(_, e)| matches!(e, ProjectEvent::ProjectInitialized)),
+        "the first call initializes the project in the same append"
+    );
+    let after = fold(&state, plan);
+    assert!(after.project().unwrap().is_initialized());
+    call(&after, CEO, Some("/x"), &form_team()).unwrap();
+}
+
+#[test]
+fn an_import_is_initialized_once_its_brd_prd_and_add_are_written() {
+    let state = gated_import();
+    let named = fold(
+        &state,
+        call(&state, CEO, None, &set_up("Shop", None)).unwrap(),
+    );
+    let refused = call(&named, CEO, None, &form_team()).unwrap_err();
+    assert_eq!(
+        refused,
+        "Initialize the project first: the BRD has no specifications yet; the PRD has no \
+         specifications yet; the ADD has no specifications yet. Then call `initialize_project`"
+    );
+    let create = ToolCall::CreateWorker {
+        role: "dev".into(),
+        charter: "Writes the code.".into(),
+        manager: false,
+        effort: None,
+        budget: None,
+        max_concurrency: None,
+        driver: None,
+    };
+    let refused = call(&named, CEO, None, &create).unwrap_err();
+    assert!(
+        refused.starts_with("Initialize the project first:"),
+        "{refused}"
+    );
+
+    let early = call(&named, CEO, None, &ToolCall::InitializeProject {}).unwrap_err();
+    assert!(
+        early.starts_with("the project cannot be initialized yet: the BRD has no"),
+        "{early}"
+    );
+
+    let written = fold(
+        &named,
+        Plan {
+            events: vec![
+                spec_written(SpecKind::Brd),
+                spec_written(SpecKind::Prd),
+                spec_written(SpecKind::Add),
+            ],
+            ..Plan::default()
+        },
+    );
+    let initialized = fold(
+        &written,
+        call(&written, CEO, None, &ToolCall::InitializeProject {}).unwrap(),
+    );
+    assert!(initialized.project().unwrap().is_initialized());
+    call(&initialized, CEO, None, &form_team()).unwrap();
+
+    // A second call records nothing: the answer says it is done.
+    let twice = call(&initialized, CEO, None, &ToolCall::InitializeProject {}).unwrap();
+    assert!(
+        twice.events.is_empty(),
+        "a second initialization records no event"
+    );
 }

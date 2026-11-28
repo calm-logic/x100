@@ -18,6 +18,7 @@ use crate::wait::WaitOn;
 
 impl ProjectState {
     pub(super) fn agent_added(&mut self, s: Stamp, a: &Agent, ch: &mut Ch) -> Result<(), Fail> {
+        self.require_initialized()?;
         let op = TeamOp::Join {
             agent: a.id,
             position: a.position.clone(),

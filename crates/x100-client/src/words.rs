@@ -575,6 +575,58 @@ pub fn signal(s: &x100_core::signal::Signal) -> String {
     line
 }
 
+/// Whether a project is initialized, which its team waits for, in the words every client shows.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Initialization {
+    /// The chief has not named the project yet.
+    NotSetUp,
+    /// Named, and not initialized yet: no lead or worker can join.
+    NotInitialized,
+    Initialized,
+}
+
+impl Initialization {
+    pub fn of(project: &x100_core::fold::Project) -> Self {
+        if !project.is_set_up() {
+            Self::NotSetUp
+        } else if project.is_initialized() {
+            Self::Initialized
+        } else {
+            Self::NotInitialized
+        }
+    }
+
+    /// The state in a few words, such as "not initialized", for a list or a line.
+    pub fn word(self) -> &'static str {
+        match self {
+            Self::NotSetUp => "not set up",
+            Self::NotInitialized => "not initialized",
+            Self::Initialized => "initialized",
+        }
+    }
+
+    /// The state as a value on its own, such as "Not initialized".
+    pub fn value(self) -> &'static str {
+        match self {
+            Self::NotSetUp => "Not set up",
+            Self::NotInitialized => "Not initialized",
+            Self::Initialized => "Initialized",
+        }
+    }
+
+    /// What the state means for the team.
+    pub fn meaning(self) -> &'static str {
+        match self {
+            Self::NotSetUp => "The chief sets the project up first, then initializes it.",
+            Self::NotInitialized => {
+                "The team waits for the chief to initialize the project with \
+                 `initialize_project`, once it has its specs."
+            }
+            Self::Initialized => "The project is initialized, so the chief can form its team.",
+        }
+    }
+}
+
 /// The tag at the foot of Settings in both clients, such as "x100 0.1.0-dev · build e313f776cd85":
 /// the workspace's version and the build id a client and a daemon compare, so a builder reporting
 /// a problem can say exactly which x100 they run.

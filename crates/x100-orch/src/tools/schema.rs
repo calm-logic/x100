@@ -420,7 +420,7 @@ pub(crate) fn schema(tool: Tool) -> Value {
         ),
         Tool::ReadMemories => object(&[("agent", id(AgentId::PREFIX, "The agent."))], &[]),
         Tool::ProposeChange => proposal(),
-        Tool::ListIntegrations => object(&[], &[]),
+        Tool::InitializeProject | Tool::ListIntegrations => object(&[], &[]),
         Tool::LinkProject => object(
             &[(
                 "homebox_project",
