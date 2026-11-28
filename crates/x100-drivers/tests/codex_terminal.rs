@@ -456,3 +456,30 @@ async fn codex_in_a_terminal_loads_nothing_of_the_builders_setup_and_writes_noth
     );
     s.assert_nothing_left_the_machine();
 }
+
+/// A held `wait` must not outlast Codex's limit on one of the daemon's tool calls, so the
+/// terminal's Codex is given x100's, as the headless driver's is.
+#[tokio::test]
+async fn codex_in_a_terminal_keeps_a_tool_call_open_as_long_as_x100_holds_one() {
+    let Some(s) = setup().await else { return };
+    s.provider.reply(Reply::Text("Hello.".into()));
+    let mut spec = s.spec(9);
+    spec.tools = Some(endpoint(&s.provider.mcp_url()));
+    let config = spec.state.join("codex-home").join("config.toml");
+    let mut w = s.start(spec).await;
+    w.handle.turn("Say hello.").await.unwrap();
+    w.until_end().await;
+    let written = std::fs::read_to_string(&config).unwrap();
+    w.handle.stop().await;
+    let table = written
+        .split("\n[")
+        .find(|t| t.starts_with("mcp_servers.x100]"))
+        .unwrap_or_else(|| panic!("no daemon's tools in {written}"));
+    assert!(
+        table.contains(&format!(
+            "tool_timeout_sec = {}",
+            x100_drivers::MCP_TOOL_TIMEOUT_MS / 1000
+        )),
+        "{table}"
+    );
+}

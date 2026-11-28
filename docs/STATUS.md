@@ -5,6 +5,30 @@ for the session that orchestrates it. The full running log, run by run, is in `g
 
 ## Where the build stands
 
+- **Agents keep their session while they wait (2026-11-28, built, not yet reviewed).** On Claude Code and
+  Codex, headless and in a terminal (`Support::holds_calls`), the desk holds a `wait` open for up to four minutes
+  (`x100_orch::WAIT_HOLD`), following the log with no lock held, and answers it with what reached the agent's
+  inbox, given to the running turn (`DriverEvent::ItemsGiven`), so the agent deals with it in the same turn
+  instead of ending it and starting another with a new start pack and a branch update. At the bound it answers
+  that nothing came yet and the next `wait` on the same thing resumes the open wait; after 30 minutes of nothing
+  it tells the agent to end its turn. The bound comes from measurements on the fake provider: Claude Code 2.1.332
+  ends a tool call at 60 s unless `MCP_TOOL_TIMEOUT` is set, and Codex 0.171.0's `exec` hands its model a running
+  cell at about 31 s unless the call's first line asks for a longer yield (`#[ignore]`d
+  `how_long_claude_code_keeps_a_tool_call_open` and `how_long_codex_keeps_a_tool_call_open`, with an MCP tool
+  `hold` added to the fake provider). The drivers now set `MCP_TOOL_TIMEOUT` and `tool_timeout_sec` to ten
+  minutes, and the guide asks for the `exec` pragma. A comment from an agent's supervisor or the builder rides
+  on its next tool result as a steer. A supervisor's `comment` with `stop`, or the builder's new
+  `agents.interrupt_turn`, ends the running turn (`DriverEvent::TurnInterrupted`); the comment, marked `stop` on
+  its record, starts the next. `wait` now also takes the task an agent handed on with `delegate` `held`. The fake
+  harness holds only for a script with `supports = { holds_calls = true }`, and plays what a held `wait`
+  answered with as the next input of the same turn; with turns one at a time (`serial`, the fake clock) nothing
+  is held. `x100d --wait-hold-secs` shortens the hold for fake harnesses only. Checked by
+  `x100d --test keep_session` (six tests: a report answering a waiting chief in one turn, a steer on a busy
+  worker's next tool result, a stop, the bound and a resumed wait, a wait in a handed-on task, and the stall
+  rule), `x100-orch`'s `only_the_assignees_supervisor_stops_its_turn`, and the terminal drivers'
+  `*_in_a_terminal_keeps_a_tool_call_open_as_long_as_x100_holds_one`. Not built: Stop turn controls in the app,
+  the terminal and the builder's MCP server, which have the protocol method to call. Not measured yet: turns per
+  hour on this project's own log after the change, which needs the daemon to run this build.
 - **The app leaves "Connecting to the daemon…" however fast the daemon answers (2026-11-28, built, not yet
   reviewed).** Through the WSL relay the handshake and the snapshot took about 0.2 s, and the main window made its
   session only after the opening (about 0.9 s), so the client's `Reset` and `Connection` broadcasts had gone by

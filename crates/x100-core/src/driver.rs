@@ -441,6 +441,13 @@ pub enum DriverEvent {
         given: Vec<InboxItemId>,
     },
     TurnEnded,
+    /// Inbox items given to the running turn, as the answer to its `wait` or alongside another
+    /// tool call's result. Like `TurnStarted`'s, they are handled only if the turn ends.
+    ItemsGiven {
+        given: Vec<InboxItemId>,
+    },
+    /// The turn was stopped on request before it ended: what it was given waits for the next.
+    TurnInterrupted,
     ContextReported(ContextFill),
     CompactionStarted,
     Compacted,
@@ -456,6 +463,8 @@ impl DriverEvent {
         match self {
             DriverEvent::TurnStarted { .. } => "TurnStarted",
             DriverEvent::TurnEnded => "TurnEnded",
+            DriverEvent::ItemsGiven { .. } => "ItemsGiven",
+            DriverEvent::TurnInterrupted => "TurnInterrupted",
             DriverEvent::ContextReported(_) => "ContextReported",
             DriverEvent::CompactionStarted => "CompactionStarted",
             DriverEvent::Compacted => "Compacted",
@@ -476,7 +485,8 @@ pub fn next(state: &DriverState, event: &DriverEvent) -> Result<DriverState, Rej
     let next = match (state, event) {
         (S::Ended(_) | S::Failed(_), _) => None,
         (S::Starting | S::Warm, E::TurnStarted { .. }) => Some(S::Running),
-        (S::Running, E::TurnEnded) => Some(S::Warm),
+        (S::Running, E::TurnEnded | E::TurnInterrupted) => Some(S::Warm),
+        (S::Running, E::ItemsGiven { .. }) => Some(S::Running),
         (S::HandingOff(reason), E::TurnEnded) => Some(S::Ended(EndReason::HandedOff(*reason))),
         (live, E::ContextReported(_)) => Some(live.clone()),
         (S::Warm, E::CompactionStarted) => Some(S::Compacting),

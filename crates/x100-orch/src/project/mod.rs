@@ -63,6 +63,12 @@ pub(crate) enum Ctl {
         size: Size,
         ack: oneshot::Sender<bool>,
     },
+    /// Stop the agent's running turn now, keeping its driver. Acknowledged with whether a turn
+    /// was running to stop.
+    Interrupt {
+        agent: AgentId,
+        ack: oneshot::Sender<bool>,
+    },
     /// The builder stopped work: the drivers of these agents, or of every agent for `None`, end
     /// now, a turn in progress with them. Acknowledged once every one has ended.
     Halt {
@@ -380,6 +386,7 @@ impl Loop {
                 Some(c) = ctl.recv() => match c {
                     Ctl::Stop { driver, ack } => self.stop(driver, ack),
                     Ctl::Resize { driver, size, ack } => self.resize(driver, size, ack),
+                    Ctl::Interrupt { agent, ack } => self.interrupt(agent, ack),
                     Ctl::Halt { agents, ack } => self.halt(agents.as_deref(), ack),
                     Ctl::Fired { job, at, ack } => {
                         self.fired(job, at).await;
@@ -545,6 +552,26 @@ impl Loop {
                 let _ = ended.await;
             }
             let _ = ack.send(());
+        });
+    }
+
+    /// Told to each of the agent's drivers with a turn running. No running turn answers no.
+    fn interrupt(&self, agent: AgentId, ack: oneshot::Sender<bool>) {
+        let asked: Vec<_> = self
+            .live
+            .iter()
+            .filter(|((a, _), live)| *a == agent && live.busy)
+            .filter_map(|(_, live)| {
+                let (tx, rx) = oneshot::channel();
+                live.cmds.send(Cmd::Interrupt(tx)).ok().map(|()| rx)
+            })
+            .collect();
+        tokio::spawn(async move {
+            let mut any = false;
+            for stopped in asked {
+                any |= stopped.await.unwrap_or(false);
+            }
+            let _ = ack.send(any);
         });
     }
 

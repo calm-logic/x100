@@ -124,6 +124,7 @@ fn every_tool_call_round_trips_inside_an_action() {
             evidence: vec![],
             request_review: false,
             no_evidence: None,
+            stop: false,
         },
         ToolCall::UpdateTask {
             task: TaskId::from_u128(1),

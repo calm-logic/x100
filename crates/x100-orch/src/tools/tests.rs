@@ -1352,6 +1352,7 @@ fn first_class_spec_docs_specs_codebases_environments_evidence_and_vault_scopes(
                 evidence: vec![],
                 request_review: false,
                 no_evidence: None,
+                stop: false,
             },
         )
         .expect("worker can comment on spec");
@@ -1637,4 +1638,39 @@ fn a_project_from_before_initialization_keeps_its_team_at_work_and_grows_it_once
     assert!(initialized.state.project().unwrap().is_initialized());
     initialized.folds(s.f.tech, &create);
     initialized.folds(s.f.ceo, &add_lead);
+}
+
+#[test]
+fn only_the_assignees_supervisor_stops_its_turn() {
+    let s = scene();
+    let stop = |on| ToolCall::Comment {
+        on: x100_core::comment::Target::Task(on),
+        body: "Stop now.".into(),
+        in_reply_to: None,
+        mentions: vec![],
+        evidence: vec![],
+        request_review: false,
+        no_evidence: None,
+        stop: true,
+    };
+    // Backend holds the API task, and Tech is its supervisor.
+    let plan = s
+        .call(s.f.tech, &stop(s.f.api))
+        .expect("Tech stops Backend's turn");
+    assert_eq!(plan.interrupt, Some(s.f.backend));
+    let stopping = plan.events.iter().any(|(_, e)| {
+        matches!(e, x100_core::event::ProjectEvent::Commented(c) if c.stop && c.body == "Stop now.")
+    });
+    assert!(stopping, "the comment records that it stopped the turn");
+    // Another lead, the assignee itself and the chief above its supervisor are refused.
+    for who in [s.f.product, s.f.backend, s.f.ceo] {
+        let refused = s.refused(who, &stop(s.f.api));
+        assert!(refused.contains("only the supervisor"), "{who}: {refused}");
+    }
+    // A plain comment from any of them stops nothing.
+    let mut plain = stop(s.f.api);
+    if let ToolCall::Comment { stop, .. } = &mut plain {
+        *stop = false;
+    }
+    assert_eq!(s.call(s.f.product, &plain).unwrap().interrupt, None);
 }

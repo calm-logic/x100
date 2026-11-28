@@ -236,6 +236,8 @@ impl Harness for CodexTerminal {
             context_fill: true,
             permission_hook: true,
             session_resume: true,
+            // Measured: with the timeout x100 sets, a call stays open past the hold.
+            holds_calls: true,
         }
     }
 

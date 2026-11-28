@@ -189,6 +189,8 @@ impl Harness for ClaudeCode {
             context_fill: true,
             permission_hook: true,
             session_resume: true,
+            // Measured: with the timeout x100 sets, a call stays open past the hold.
+            holds_calls: true,
         }
     }
 
@@ -291,6 +293,9 @@ impl Harness for ClaudeCode {
             ("CLAUDE_CONFIG_DIR", config_dir.display().to_string()),
             ("DISABLE_AUTOUPDATER", "1".into()),
             ("DISABLE_AUTO_COMPACT", "1".into()),
+            // Claude Code ends a call to an MCP tool after 60 s without this, which a held `wait`
+            // outlasts; measured on 2.1.332.
+            ("MCP_TOOL_TIMEOUT", crate::MCP_TOOL_TIMEOUT_MS.to_string()),
             ("CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC", "1".into()),
             ("DISABLE_TELEMETRY", "1".into()),
             ("DISABLE_ERROR_REPORTING", "1".into()),

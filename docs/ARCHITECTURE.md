@@ -952,6 +952,36 @@ the one it waits for, so a member of the team can always be reached. Its other w
 A waiting agent has no running driver. Its driver is Warm and spends nothing. If the wait outlasts the warm
 period, the driver retires, and when the agent wakes it gets a new driver from its start pack.
 
+**decided (the builder, 2026-11-28)** On a harness that keeps one of the daemon's tool calls open
+(`Support::holds_calls`: Claude Code and Codex, headless and in a terminal), the agent keeps its session across
+its waits. The desk records a `wait` as above and then holds the call open (`desk/hold.rs`), following the log
+with no lock held, until something reaches the agent's inbox or `x100_orch::WAIT_HOLD` (four minutes) passes.
+What arrived answers the call, in the words a turn's input uses, as `arrived`. It is given to the running turn
+with `DriverEvent::ItemsGiven`, so the inbox hands it out once, the turn handles it when it ends, and a turn that
+fails or is stopped gives it back, as a turn's start items are. At the hold's end the answer says nothing came
+yet, and a `wait` on the same thing resumes the open wait instead of opening another. After 30 minutes held with
+nothing (`desk::hold::IDLE_LIMIT`) the answer tells the agent to end its turn, which ends with its wait open as
+above. The hold is four minutes because Claude Code ends a call after 60 s unless `MCP_TOOL_TIMEOUT` says
+otherwise and Codex's `exec` gives its model a running cell after about 31 s (both measured on the fake provider,
+2026-11-28, by the `#[ignore]`d `how_long_*_keeps_a_tool_call_open` tests). So the drivers set
+`MCP_TOOL_TIMEOUT` and `tool_timeout_sec` to ten minutes, and the guide asks a model whose tools run inside
+`exec` to start a `wait` with `// @exec: {"yield_time_ms": 300000}`. Four minutes is also inside the providers'
+five-minute prompt cache and the warm period, so a `wait` called again reads its context from the cache, and far
+inside the stall limit while a tool runs. The hold answers early when its driver's desk is closed or its turn is
+over. A daemon that stops drops the open call; the wait stays recorded, and the next item starts a turn as
+above. With turns run one at a time (`serial`, on the fake clock) nothing is held, since a held call would keep
+every other turn from starting.
+
+**decided (the builder, 2026-11-28)** While an agent is busy on such a harness, a comment on its task from its
+supervisor or the builder rides on its next tool result, after the line "STEER (act on this now):", and is
+given to the turn the same way. It goes to the inbox first, so it is not lost if no tool result comes. A
+supervisor's `comment` with `stop` (only the assignee's supervisor may set it) and the builder's
+`agents.interrupt_turn` stop the running turn (`DriverEvent::TurnInterrupted`): what it was given goes back to
+the inbox, the driver stays warm, and the comment, marked `stop` on its record so no held call takes it, starts
+the next turn. A driver restarts only for what `RetireReason` names; waiting inside the turn removes the turn
+ends and starts, the warm period's job scheduled and called off, and the branch refresh at each start that every
+inbox item used to bring.
+
 **proposed** An agent never sits on a task with nothing to wait for. A turn that ends with the task neither
 reported nor waited on is followed by another, which asks the agent to carry on, wait or report. After a set
 number of such turns in a row, the task is reported failed, carrying a clipped snippet of the agent's last
