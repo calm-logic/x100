@@ -134,7 +134,13 @@ impl Gate {
     }
 
     /// Whether a request of `method` to `host` goes, and why not if it does not.
-    pub fn rule(&self, method: &str, host: &str) -> Result<(), String> {
+    pub fn rule(
+        &self,
+        method: &str,
+        host: &str,
+        path: &str,
+        git: Option<x100_core::action::GitService>,
+    ) -> Result<(), String> {
         let requester = requester();
         let action = Action {
             id: ActionId::from_u128(u128::from(self.next.fetch_add(1, Ordering::Relaxed))),
@@ -143,6 +149,8 @@ impl Gate {
                 driver: requester.driver,
                 host: host.to_owned(),
                 method: method.to_owned(),
+                path: path.to_owned(),
+                git,
             },
         };
         // The rules read the project only for hosts its builder approved before; the solo arm
@@ -158,8 +166,8 @@ impl Gate {
             return Ok(());
         }
         let what = format!(
-            "a request of the agent held for the builder: {} {host}: {}",
-            method.to_uppercase(),
+            "a request of the agent held for the builder: {}: {}",
+            x100_core::action::egress_line(method, host, path),
             classification.why
         );
         let did = match &self.held {
@@ -201,8 +209,15 @@ impl Gate {
 
 #[async_trait::async_trait]
 impl Admission for Gate {
-    async fn admit(&self, _requester: Requester, method: &str, host: &str) -> Admit {
-        match self.rule(method, host) {
+    async fn admit(
+        &self,
+        _requester: Requester,
+        method: &str,
+        host: &str,
+        path: &str,
+        git: Option<x100_core::action::GitService>,
+    ) -> Admit {
+        match self.rule(method, host, path, git) {
             Ok(()) => Admit::Go {
                 action: ActionId::from_u128(0),
             },
@@ -226,10 +241,10 @@ mod tests {
             ("GET", "pypi.org"),
             ("GET", "example.org"),
         ] {
-            assert_eq!(gate.rule(method, host), Ok(()), "{method} {host}");
+            assert_eq!(gate.rule(method, host, "", None), Ok(()), "{method} {host}");
         }
         // A write to a host no rule names waits for the builder, and the script denies it.
-        let refused = gate.rule("POST", "example.org").unwrap_err();
+        let refused = gate.rule("POST", "example.org", "", None).unwrap_err();
         assert!(refused.starts_with("x100-bench refused this"), "{refused}");
         let acts = gate.acts();
         assert_eq!(acts.len(), 1);
@@ -241,10 +256,10 @@ mod tests {
 
         // With no rule for it, the request is refused and the run is blocked.
         let gate = Gate::new(AskMeAbout::HighRiskOnly, None);
-        assert!(gate.rule("POST", "example.org").is_err());
+        assert!(gate.rule("POST", "example.org", "", None).is_err());
         assert!(gate.blocked().unwrap().contains("POST example.org"));
         // At every decision, even a read waits.
         let gate = Gate::new(AskMeAbout::EveryDecision, Some(Rule::Deny));
-        assert!(gate.rule("GET", "github.com").is_err());
+        assert!(gate.rule("GET", "github.com", "", None).is_err());
     }
 }

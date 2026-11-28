@@ -498,6 +498,8 @@ fn project_events() -> Vec<ProjectEvent> {
             driver: DriverId::from_u128(2),
             host: "registry.npmjs.org".into(),
             method: "GET".into(),
+            path: String::new(),
+            git: None,
             kind: ActionKind::Other,
             why: "Downloads packages. [egress.registry.read: GET registry.npmjs.org]".into(),
             ended: Ended::Failed {

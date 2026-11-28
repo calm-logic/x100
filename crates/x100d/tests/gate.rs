@@ -45,6 +45,7 @@ use x100_proto::{
 const DEPLOY_HOST: &str = "api.vercel.com";
 const REGISTRY_HOST: &str = "registry.npmjs.org";
 const UNKNOWN_HOST: &str = "mail.x100.test";
+const GIT_HOST: &str = "github.com";
 
 const SCRIPT: &str = r##"
 [harness]
@@ -84,6 +85,15 @@ when = { input_contains = "MAIL" }
 repeat = true
 steps = [
   { run = "curl -s -o /dev/null -w '%{http_code}\n' -X POST http://mail.x100.test:{{input:Port}}/send >> mail.txt" },
+]
+
+# Git's smart HTTP: a fetch's discovery and pack, then a push's, the discovery with a token in its
+# query, and a code host's API write.
+[[turn]]
+when = { input_contains = "GIT" }
+repeat = true
+steps = [
+  { run = "g=http://github.com:{{input:Port}}/o/r.git; c='curl -s -o /dev/null -w %{http_code}\\n'; $c \"$g/info/refs?service=git-upload-pack\" >> git.txt; $c -X POST $g/git-upload-pack >> git.txt; $c \"$g/info/refs?service=git-receive-pack&access_token=s3cret-in-query\" >> git.txt; $c -X POST $g/git-receive-pack >> git.txt; $c -X POST http://github.com:{{input:Port}}/repos/o/r/issues >> git.txt; $c -X POST http://github.com:{{input:Port}}/api/webhooks/123/w3bhook-s3cret-token >> git.txt; $c -X POST -H 'Content-Type: application/x-git-receive-pack-request' http://github.com:{{input:Port}}/repos/o/r/issues/1 >> git.txt" },
 ]
 
 [[turn]]
@@ -156,8 +166,9 @@ fn spawn(env: &Env) -> DaemonProc {
     std::fs::write(env.scripts.join("fake.toml"), SCRIPT).unwrap();
     let mut args = env.daemon_args(Path::new(env!("CARGO_BIN_EXE_x100d-fake-harness")));
     args.extend(["--fake-clock".into(), "1794000000000".into()]);
-    let resolve =
-        format!("{DEPLOY_HOST}=127.0.0.1,{REGISTRY_HOST}=127.0.0.1,{UNKNOWN_HOST}=127.0.0.1");
+    let resolve = format!(
+        "{DEPLOY_HOST}=127.0.0.1,{REGISTRY_HOST}=127.0.0.1,{UNKNOWN_HOST}=127.0.0.1,{GIT_HOST}=127.0.0.1"
+    );
     DaemonProc::spawn_adding(args, &[(x100d::PROXY_RESOLVE_ENV, resolve)])
 }
 
@@ -586,6 +597,117 @@ async fn the_level_decides_what_waits() {
     let (_, noted) = said(&client, &asked, "noted: Your held action was Approved").await;
     assert!(noted.contains(&spec.action.id.to_string()), "{noted}");
 
+    daemon.terminate();
+}
+
+/// PRD-75 through the daemon's proxy and gate: each egress line names the method and the path
+/// and no query, a git fetch is a read that goes through at "High risk only", a push is high
+/// risk and held, and a code host's API write keeps its own medium rating. A token in a query
+/// is nowhere in the log.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_git_fetch_goes_through_a_push_is_held_and_each_line_names_its_path() {
+    if common::available::skip_without_sandbox() {
+        return;
+    }
+    let env = Env::new();
+    let (port, seen) = server().await;
+    let mut daemon = spawn(&env);
+    let client = env.client().await;
+    let p = project(&client, &env, "git", AskMeAbout::HighRiskOnly).await;
+    say(&client, &p, &format!("GIT\nPort: {port}")).await;
+    assert_eq!(
+        lines(&p.work, "git.txt", 7).await,
+        ["200", "200", "403", "403", "200", "200", "403"],
+        "the fetch and the API writes went, the pushes were held"
+    );
+    assert_eq!(sent(&seen, GIT_HOST), 4);
+    let s = state(&client, &p).await;
+    let by_path = |path: &str, method: &str| {
+        egress_to(&s, GIT_HOST)
+            .find(|a| {
+                matches!(&a.action.request, Request::Egress { path: p, method: m, .. }
+                    if p == path && m == method)
+            })
+            .cloned()
+            .unwrap_or_else(|| {
+                panic!(
+                    "no {method} {path} among {:#?}",
+                    s.actions().collect::<Vec<_>>()
+                )
+            })
+    };
+    let rated = |a: &ActionRecord| a.classification.clone().expect("rated");
+    let fetch = by_path("/o/r.git/git-upload-pack", "POST");
+    assert_eq!(fetch.state, ActionState::CarriedOut);
+    let why = rated(&fetch).why;
+    assert!(
+        why.contains("egress.git.fetch: POST /o/r.git/git-upload-pack to github.com"),
+        "{why}"
+    );
+    assert_eq!(rated(&fetch).risk, Risk::Low);
+    let discoveries: Vec<ActionState> = egress_to(&s, GIT_HOST)
+        .filter(|a| {
+            matches!(&a.action.request, Request::Egress { path, method, .. }
+                if path == "/o/r.git/info/refs" && method == "GET")
+        })
+        .map(|a| a.state)
+        .collect();
+    assert!(
+        discoveries.contains(&ActionState::CarriedOut) && discoveries.contains(&ActionState::Held),
+        "the fetch's discovery went and the push's was held: {discoveries:?}"
+    );
+    for push in [
+        s.actions()
+            .find(|a| {
+                matches!(&a.action.request, Request::Egress { path, method, .. }
+            if path == "/o/r.git/info/refs" && method == "GET"
+                && a.state == ActionState::Held)
+            })
+            .cloned()
+            .expect("the push's discovery"),
+        by_path("/o/r.git/git-receive-pack", "POST"),
+    ] {
+        assert_eq!(push.state, ActionState::Held, "{push:?}");
+        let r = rated(&push);
+        assert_eq!((r.risk, r.kind), (Risk::High, ActionKind::SendOutside));
+        assert!(r.why.contains("[egress.git.push: "), "{}", r.why);
+    }
+    let api = by_path("/repos/o/r/issues", "POST");
+    let r = rated(&api);
+    assert_eq!(api.state, ActionState::CarriedOut);
+    assert_eq!(r.risk, Risk::Medium);
+    assert!(
+        r.why
+            .contains("egress.forge.write: POST /repos/o/r/issues to github.com"),
+        "{}",
+        r.why
+    );
+    // No query, and so no token, in any event of the log.
+    let events = format!("{:?}", log(&client, p.id).await);
+    assert!(
+        !events.contains("s3cret-in-query"),
+        "the token is in the log"
+    );
+    assert!(!events.contains("service="), "a query is in the log");
+    // A webhook's secret in the path is cut; a POST to an API path with git's push content type
+    // is held as a push.
+    assert!(
+        !events.contains("w3bhook-s3cret-token"),
+        "the webhook's secret is in the log"
+    );
+    let hook = by_path("/api/webhooks/123/<cut>", "POST");
+    assert_eq!(hook.state, ActionState::CarriedOut);
+    let typed = by_path("/repos/o/r/issues/1", "POST");
+    assert_eq!(typed.state, ActionState::Held);
+    assert!(
+        rated(&typed).why.contains("[egress.git.push: "),
+        "{}",
+        rated(&typed).why
+    );
+    assert!(
+        !events.contains("x-git-receive-pack-request"),
+        "a header value is in the log"
+    );
     daemon.terminate();
 }
 

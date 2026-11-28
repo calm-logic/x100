@@ -21,7 +21,7 @@ use async_trait::async_trait;
 use tokio::process::Command;
 
 use crate::{
-    Access, Backend, CommandLine, Enter, Error, Layout, Sandbox, SandboxSpec, io, mounts,
+    Access, Backend, CommandLine, Enter, Error, Layout, Sandbox, SandboxSpec, Source, io, mounts,
     sandbox_env,
 };
 
@@ -199,6 +199,30 @@ fn prefix(
         // helpers next to /proc/self/exe (like codex-code-mode-host) find them inside the
         // sandbox. Skip when a parent directory of the link is already mounted, since bwrap
         // cannot place a symlink inside a read-only bind mount.
+        match &m.source {
+            Source::Same => {}
+            Source::Host(from) => {
+                let flag = match m.access {
+                    Access::ReadOnly => "--ro-bind",
+                    Access::ReadWrite => "--bind",
+                };
+                a.extend([
+                    flag.into(),
+                    from.display().to_string(),
+                    m.path.display().to_string(),
+                ]);
+                continue;
+            }
+            Source::Nothing => {
+                let p = m.path.display().to_string();
+                if m.path.is_dir() {
+                    a.extend(["--tmpfs".into(), p.clone(), "--remount-ro".into(), p]);
+                } else {
+                    a.extend(["--ro-bind".into(), "/dev/null".into(), p]);
+                }
+                continue;
+            }
+        }
         if m.access == Access::ReadOnly
             && m.path
                 .symlink_metadata()

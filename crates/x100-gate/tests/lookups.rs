@@ -94,6 +94,8 @@ fn requests(driver: DriverId) -> Vec<Request> {
             driver,
             host: (*h).into(),
             method: (*m).into(),
+            path: String::new(),
+            git: None,
         })
     });
     commands.chain(egress).collect()
@@ -515,6 +517,8 @@ fn a_written_history_gives_the_rulings_the_old_scan_gave() {
         driver: DriverId::from_u128(77),
         host: host.into(),
         method: "POST".into(),
+        path: String::new(),
+        git: None,
     };
     let retry = DriverId::from_u128(9_000);
     let grants = |run: &Run, agent, request: &Request| {
@@ -553,6 +557,8 @@ fn a_written_history_gives_the_rulings_the_old_scan_gave() {
         driver: DriverId::from_u128(77),
         host: "api.acme.example".into(),
         method: "GET".into(),
+        path: String::new(),
+        git: None,
     };
     assert!(run.routine(backend, read.clone(), false).is_some());
     assert!(run.routine(backend, read.clone(), true).is_some());

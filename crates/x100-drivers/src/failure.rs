@@ -152,6 +152,22 @@ fn status_from_detail(detail: &str) -> Option<u16> {
     None
 }
 
+/// The words a terminal driver fails with when its program could not save a refreshed login: in
+/// a sandbox its token file is bound alone, so a program that rewrites it by renaming a new file
+/// over it gets `EBUSY` ("Resource busy", os error 16). The provider may already have replaced
+/// the refresh token the builder's file holds, so the builder signs in again outside x100.
+/// `None` when `detail` is not that.
+pub fn login_not_saved(program: &str, sign_in: &str, detail: &str) -> Option<String> {
+    let busy = ["Resource busy", "os error 16", "EBUSY"];
+    busy.iter().any(|b| detail.contains(b)).then(|| {
+        format!(
+            "{program} could not save its refreshed login inside the sandbox, which shows only its \
+             token file and does not let it be replaced ({detail}). Run `{sign_in}` outside x100 \
+             to sign in again, then say in Settings that you have logged in."
+        )
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -271,5 +287,22 @@ mod tests {
                 resets_at: None,
             })
         );
+    }
+
+    #[test]
+    fn a_login_that_could_not_be_saved_says_what_happened_and_what_to_do() {
+        let said = super::login_not_saved(
+            "Codex",
+            "codex login",
+            "OAuth token refresh failed: Resource busy (os error 16)",
+        )
+        .expect("recognised");
+        assert!(
+            said.starts_with("Codex could not save its refreshed login"),
+            "{said}"
+        );
+        assert!(said.contains("Run `codex login` outside x100"), "{said}");
+        assert!(said.contains("Resource busy (os error 16)"), "{said}");
+        assert!(super::login_not_saved("Codex", "codex login", "stream disconnected").is_none());
     }
 }

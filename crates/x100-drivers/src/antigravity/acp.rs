@@ -10,11 +10,25 @@ use x100_core::ledger::CostBasis;
 use x100_core::money::{Price, Usage};
 
 use super::VERSIONS;
-use crate::failure::classify_antigravity;
+use crate::failure::{classify_antigravity, login_not_saved};
 use crate::handle::InputError;
 use crate::harness::{DriverSpec, ToolEndpoint};
 use crate::output::{Decision, DriverOutput, PermissionId, PermissionRequest, Spent, TurnEnd};
 use crate::protocol::{Effects, Input, Protocol, Ready};
+
+/// A failed prompt, in the words of a login that could not be saved when that is what it is.
+fn failed(detail: String) -> Failure {
+    match login_not_saved("Antigravity", "agy", &detail) {
+        Some(said) => Failure::Error {
+            detail: said,
+            provider: Some(x100_core::harness::ProviderFailure::KeyRefused),
+        },
+        None => {
+            let provider = classify_antigravity(None, &detail);
+            Failure::Error { detail, provider }
+        }
+    }
+}
 
 /// The MCP server name x100's tools appear under.
 const TOOLS_SERVER: &str = "x100";
@@ -288,8 +302,7 @@ impl AntigravityAcp {
                     .as_str()
                     .map(str::to_owned)
                     .unwrap_or_else(|| error.to_string());
-                let provider = classify_antigravity(None, &detail);
-                fx.emit(DriverOutput::Failed(Failure::Error { detail, provider }));
+                fx.emit(DriverOutput::Failed(failed(detail)));
             }
             (Request::Prompt, None) => self.on_prompt_completed(result, fx),
             (Request::Other, Some(error)) => {
@@ -311,8 +324,7 @@ impl AntigravityAcp {
             basis: CostBasis::Listed,
         }));
         if let Some(detail) = self.turn_error.take() {
-            let provider = classify_antigravity(None, &detail);
-            fx.emit(DriverOutput::Failed(Failure::Error { detail, provider }));
+            fx.emit(DriverOutput::Failed(failed(detail)));
             return;
         }
         match result["stopReason"].as_str() {

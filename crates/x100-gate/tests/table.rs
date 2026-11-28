@@ -942,6 +942,149 @@ fn egress_is_ruled_by_host_and_method() {
     }
 }
 
+/// PRD-75: git over HTTPS is told from its path and, for the discovery, the service in its query.
+/// A fetch is a read on any host and a push is high risk on any host, held at "High risk only";
+/// a code host's other writes keep their own rows. Every ruling names the method and the path,
+/// and nothing of the query.
+#[test]
+fn a_git_fetch_is_a_read_and_a_push_to_any_remote_is_held() {
+    let (state, f) = fern(AskMeAbout::HighRiskOnly);
+    let cases = [
+        (
+            "github.com",
+            "POST",
+            "/o/r.git/git-upload-pack",
+            "egress.git.fetch",
+            false,
+            "POST /o/r.git/git-upload-pack to github.com",
+        ),
+        (
+            "github.com",
+            "GET",
+            "/o/r.git/info/refs?service=git-upload-pack",
+            "egress.git.fetch",
+            false,
+            "GET /o/r.git/info/refs to github.com",
+        ),
+        (
+            "git.example.org",
+            "GET",
+            "/o/r.git/info/refs?service=git-receive-pack&access_token=s3cret",
+            "egress.git.push",
+            true,
+            "GET /o/r.git/info/refs to git.example.org",
+        ),
+        (
+            "github.com",
+            "POST",
+            "/o/r.git/git-receive-pack",
+            "egress.git.push",
+            true,
+            "POST /o/r.git/git-receive-pack to github.com",
+        ),
+        (
+            "gitlab.example.com",
+            "POST",
+            "/group/r.git/git-receive-pack",
+            "egress.git.push",
+            true,
+            "POST /group/r.git/git-receive-pack to gitlab.example.com",
+        ),
+        (
+            "api.github.com",
+            "POST",
+            "/repos/o/r/issues?per_page=1",
+            "egress.forge.write",
+            false,
+            "POST /repos/o/r/issues to api.github.com",
+        ),
+        (
+            "api.github.com",
+            "PATCH",
+            "/repos/o/r",
+            "egress.forge.write",
+            false,
+            "PATCH /repos/o/r to api.github.com",
+        ),
+        (
+            "api.github.com",
+            "DELETE",
+            "/repos/o/r",
+            "egress.forge.delete",
+            true,
+            "DELETE /repos/o/r to api.github.com",
+        ),
+    ];
+    for (host, method, target, rule_id, held, line) in cases {
+        let a = egress_at(f.backend, host, method, target);
+        let r = ruling(&state, &a);
+        assert_eq!(
+            rule_of(&r).as_deref(),
+            Some(rule_id),
+            "{method} {host}{target}"
+        );
+        assert_eq!(r.is_held(), held, "{method} {host}{target}");
+        let why = &r.classification().why;
+        assert!(why.contains(line), "{why}");
+        assert!(!why.contains('?') && !why.contains("s3cret"), "{why}");
+        if rule_id == "egress.git.push" {
+            assert_eq!(r.classification().risk, Risk::High);
+        }
+    }
+}
+
+/// A push however its path is spelled for a server that normalises it, or sent to any path with
+/// git's push content type, is held at High; a path that does not decode is held too; a code
+/// host's plain API POST is still Medium, and git's fetch content type alone does not lower it.
+#[test]
+fn a_push_however_spelled_is_held_at_high() {
+    let (state, f) = fern(AskMeAbout::HighRiskOnly);
+    let push = Some("application/x-git-receive-pack-request");
+    let fetch = Some("application/x-git-upload-pack-request");
+    let cases = [
+        ("/o/r.git/git%2Dreceive-pack", None, "egress.git.push", true),
+        ("/o/r.git/git-receive-pack/", None, "egress.git.push", true),
+        ("/o/r.git//git-receive-pack", None, "egress.git.push", true),
+        (
+            "/o/r.git/git-receive-pack;v=2",
+            None,
+            "egress.git.push",
+            true,
+        ),
+        ("/repos/o/r/issues", push, "egress.git.push", true),
+        ("/o/r.git/git-upload-pack", push, "egress.git.push", true),
+        (
+            "/o/r.git/git%ZZreceive-pack",
+            None,
+            "egress.path.unclear",
+            true,
+        ),
+        ("/repos/o/r/issues", None, "egress.forge.write", false),
+        ("/repos/o/r/issues", fetch, "egress.forge.write", false),
+        ("/o/r.git/git-upload-pack", fetch, "egress.git.fetch", false),
+    ];
+    for (target, content_type, rule_id, held) in cases {
+        let a = egress_with(f.backend, "github.com", "POST", target, content_type);
+        let r = ruling(&state, &a);
+        assert_eq!(
+            rule_of(&r).as_deref(),
+            Some(rule_id),
+            "{target} {content_type:?}"
+        );
+        assert_eq!(r.is_held(), held, "{target} {content_type:?}");
+        if held {
+            assert_eq!(r.classification().risk, Risk::High, "{target}");
+        }
+        // The line shows the path as sent, and nothing of the headers.
+        let why = &r.classification().why;
+        assert!(
+            why.contains(&format!("POST {target} to github.com")),
+            "{why}"
+        );
+        assert!(!why.contains("application/"), "{why}");
+    }
+}
+
 /// What x100 settled itself, the driver's own provider and a host the proxy refuses, is recorded
 /// as allowed at every level, under a row of the table, and never asks the classifier.
 #[test]
@@ -955,7 +1098,7 @@ fn egress_x100_settled_is_recorded_under_its_own_rows() {
         (x100_gate::Settled::LabRead, "egress.lab.read"),
         (x100_gate::Settled::LabWrite, "egress.lab.write"),
     ] {
-        let r = x100_gate::settled(how, "API.Example.com:443", "post");
+        let r = x100_gate::settled(how, "API.Example.com:443", "post", "");
         assert!(!r.is_held());
         assert_eq!(rule_of(&r).as_deref(), Some(id));
         assert!(r.classification().why.contains("POST api.example.com"));
@@ -968,14 +1111,14 @@ fn egress_x100_settled_is_recorded_under_its_own_rows() {
 fn a_lab_drivers_request_reads_or_is_a_refused_write() {
     for m in ["GET", "head", "OPTIONS"] {
         assert_eq!(
-            x100_gate::Settled::lab(m),
+            x100_gate::Settled::lab(m, None),
             x100_gate::Settled::LabRead,
             "{m}"
         );
     }
     for m in ["POST", "put", "PATCH", "DELETE", "PROPFIND"] {
         assert_eq!(
-            x100_gate::Settled::lab(m),
+            x100_gate::Settled::lab(m, None),
             x100_gate::Settled::LabWrite,
             "{m}"
         );

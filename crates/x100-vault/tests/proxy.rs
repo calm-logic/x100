@@ -572,3 +572,162 @@ async fn the_gate_is_asked_first_and_a_refused_request_never_leaves() {
     assert_eq!(report.action, None);
     assert_eq!(s.admitted.asked.lock().unwrap().len(), 2);
 }
+
+/// PRD-75 at the proxy: the gate is asked with the request's path and what git it is, told from
+/// the path and the discovery's `service`, and neither the report nor the action it makes holds
+/// the query, a token in it, or the user information of an absolute target.
+#[tokio::test]
+async fn the_gate_is_asked_with_the_path_and_git_service_and_no_query() {
+    use x100_core::action::{GitService, Request as Action};
+    let mut s = setup();
+    let server = TestServer::https(Some(s.ca.server_config(&[ALLOWED])), |_req| async {
+        respond(200, "ok")
+    })
+    .await;
+    let route = s
+        .proxy
+        .open_route(requester(Purpose::Work), &[], &[])
+        .await
+        .unwrap();
+    let cases = [
+        (
+            "POST",
+            "/o/r.git/git-upload-pack".to_owned(),
+            "/o/r.git/git-upload-pack",
+            Some(GitService::Fetch),
+        ),
+        (
+            "GET",
+            "/o/r.git/info/refs?service=git-receive-pack&access_token=s3cret".to_owned(),
+            "/o/r.git/info/refs",
+            Some(GitService::Push),
+        ),
+        (
+            "GET",
+            format!("/search?key={}&q=x", s.reference),
+            "/search",
+            None,
+        ),
+    ];
+    for (method, target, path, git) in &cases {
+        let request = Request::builder()
+            .method(*method)
+            .uri(target.as_str())
+            .header("host", ALLOWED)
+            .body(empty())
+            .unwrap();
+        let seen = https_via(&route, &s.authority, ALLOWED, server.port, request).await;
+        assert_eq!(seen.status, 200, "{method} {target}");
+        let report = s.report().await;
+        assert_eq!((report.path.as_str(), report.git), (*path, *git));
+        let Action::Egress {
+            path: asked_path,
+            git: asked_git,
+            ..
+        } = report.request()
+        else {
+            panic!("a request out");
+        };
+        assert_eq!((asked_path.as_str(), asked_git), (*path, *git));
+        let all = format!("{report:?}");
+        // The reference is the credential use it records; neither it nor its value is in the
+        // path, and the value is nowhere.
+        for secret in ["s3cret", "service=", VALUE] {
+            assert!(!all.contains(secret), "{secret} in {all}");
+        }
+        assert!(!report.path.contains(&s.reference.to_string()));
+    }
+    let targets = s.admitted.targets.lock().unwrap().clone();
+    assert_eq!(
+        targets,
+        cases
+            .iter()
+            .map(|(_, _, p, g)| ((*p).to_owned(), *g))
+            .collect::<Vec<_>>()
+    );
+
+    // An absolute target over plain HTTP, with user information and a query.
+    let plain = TestServer::https(None, |_req| async { respond(200, "plain") }).await;
+    let tcp = tokio::net::TcpStream::connect(route.addr()).await.unwrap();
+    let (mut sender, conn) =
+        hyper::client::conn::http1::handshake(hyper_util::rt::TokioIo::new(tcp))
+            .await
+            .unwrap();
+    tokio::spawn(conn);
+    let request = Request::post(format!(
+        "http://someone:pa55-s3cret@{ALLOWED}:{}/o/r.git/git-receive-pack?token=s3cret",
+        plain.port
+    ))
+    .header("host", ALLOWED)
+    .header("proxy-authorization", proxy_auth(&route))
+    .body(empty())
+    .unwrap();
+    let _ = read(sender.send_request(request).await.unwrap()).await;
+    let report = s.report().await;
+    assert_eq!(
+        (report.path.as_str(), report.git),
+        ("/o/r.git/git-receive-pack", Some(GitService::Push))
+    );
+    let all = format!("{report:?} {:?}", report.request());
+    assert!(!all.contains("s3cret"), "{all}");
+}
+
+/// Through the proxy, a push however its path is spelled, or sent to another path with git's push
+/// content type, reaches the gate as a push, also when that type is a second `Content-Type` or
+/// holds a byte that is not visible ASCII; the path the gate gets is the path as sent, and no
+/// header value is in the report.
+#[tokio::test]
+async fn a_push_however_spelled_reaches_the_gate_as_a_push() {
+    use x100_core::action::GitService;
+    let mut s = setup();
+    let server = TestServer::https(Some(s.ca.server_config(&[ALLOWED])), |_req| async {
+        respond(200, "ok")
+    })
+    .await;
+    let route = s
+        .proxy
+        .open_route(requester(Purpose::Work), &[], &[])
+        .await
+        .unwrap();
+    let push: &[u8] = b"application/x-git-receive-pack-request";
+    let json: &[u8] = b"application/json";
+    let odd: &[u8] = b"application/x-git-receive-pack-request\x80";
+    let cases: [(&str, &[&[u8]], _); 6] = [
+        ("/o/r.git/git%2Dreceive-pack", &[], Some(GitService::Push)),
+        ("/o/r.git/git-receive-pack/", &[], Some(GitService::Push)),
+        ("/repos/o/r/issues", &[push], Some(GitService::Push)),
+        ("/repos/o/r/issues", &[json, push], Some(GitService::Push)),
+        ("/repos/o/r/issues", &[odd], Some(GitService::Push)),
+        ("/repos/o/r/issues", &[json], None),
+    ];
+    for (target, content_types, git) in cases {
+        let mut request = Request::post(target).header("host", ALLOWED);
+        for c in content_types {
+            // The builder appends, so a second value goes as a second header line.
+            request = request.header("content-type", http::HeaderValue::from_bytes(c).unwrap());
+        }
+        let seen = https_via(
+            &route,
+            &s.authority,
+            ALLOWED,
+            server.port,
+            request.body(empty()).unwrap(),
+        )
+        .await;
+        assert_eq!(seen.status, 200, "{target}");
+        let report = s.report().await;
+        assert_eq!(
+            (report.path.as_str(), report.git),
+            (target, git),
+            "{target} with {:?}",
+            content_types
+                .iter()
+                .map(|c| String::from_utf8_lossy(c))
+                .collect::<Vec<_>>()
+        );
+        assert!(
+            !format!("{report:?}").contains("application/"),
+            "{report:?}"
+        );
+    }
+}

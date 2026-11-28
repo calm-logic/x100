@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use x100_core::credential::Projects;
 use x100_core::driver::Purpose;
-use x100_core::id::{AgentId, DriverId};
+use x100_core::id::{AgentId, DriverId, HarnessId};
 use x100_drivers::{DriverSpec, Harness, Permissions, SpawnHook, StallPolicy};
 use x100_router::Choice;
 use x100_vault::Requester;
@@ -79,12 +79,6 @@ pub(crate) fn build(
     tools: x100_drivers::ToolEndpoint,
     session: SessionOpts,
 ) -> DriverSpec {
-    // The path is passed on to the harness, which reaches the login there; x100 never opens it.
-    let login = shared.daemon.with_state(|d| {
-        d.harness(choice.harness)
-            .and_then(|h| h.login.as_ref())
-            .map(|l| PathBuf::from(&l.0))
-    });
     let mut env = placed.env.clone();
     env.extend(ctx.sandbox_setup().vars());
     env.extend(api_key(shared, ctx, choice.harness, harness));
@@ -103,7 +97,8 @@ pub(crate) fn build(
         env,
         stall: StallPolicy::from_settings(&(shared.settings)()),
         permissions: PERMISSIONS,
-        login,
+        // The path is passed on to the harness, which reaches the login there; x100 never opens it.
+        login: placed.login.clone(),
         resume: session.resume,
         session_dir: session.session_dir,
         long_cache: session.long_cache,
@@ -123,12 +118,14 @@ pub(crate) fn build(
 
 /// Puts `driver` in its agent's sandbox, and records the processes of a sandbox that had to be
 /// replaced, such as the scratch directory's once the project has code.
+#[allow(clippy::too_many_arguments)]
 pub(crate) async fn place(
     shared: &Shared,
     ctx: &Arc<ProjectCtx>,
     agent: AgentId,
     driver: DriverId,
     task: Option<x100_core::id::TaskId>,
+    harness_id: HarnessId,
     harness: &dyn Harness,
     dir: &Path,
 ) -> Result<Placed, String> {
@@ -138,15 +135,31 @@ pub(crate) async fn place(
         driver,
         purpose: Purpose::Work,
     };
+    let settings = (shared.settings)();
+    let git = match ctx.git() {
+        Some(git) if dir.join(".git").is_file() => {
+            let branch = task.map_or_else(
+                || crate::branches::branch(agent),
+                crate::branches::task_branch,
+            );
+            let worktree = dir.to_path_buf();
+            let uncontained = settings.run_without_sandbox;
+            tokio::task::spawn_blocking(move || git_private(&git, &worktree, &branch, uncontained))
+                .await
+                .map_err(|e| e.to_string())??
+        }
+        _ => None,
+    };
     let placed = shared
         .sandboxes
         .place(
-            &(shared.settings)(),
+            &settings,
             requester,
             task,
             dir,
             shared.desk.tools_addr(),
-            logins(shared),
+            git,
+            login(shared, harness_id, harness),
             &ctx.sandbox_mounts(),
             &harness.login_hosts(),
             &provider_hosts(harness),
@@ -154,6 +167,34 @@ pub(crate) async fn place(
         .await?;
     crate::processes_ended(ctx, vec![(agent, placed.ended.clone())]).await;
     Ok(placed)
+}
+
+/// What a sandbox over `worktree` writes instead of the project's repository. A driver run
+/// without a sandbox writes the repository itself, so its worktree's private store, if an
+/// earlier sandbox left one, is taken and removed: one left behind would hold a ref the branch
+/// has moved on from.
+pub(crate) fn git_private(
+    git: &x100_store::git::Git,
+    worktree: &Path,
+    branch: &str,
+    uncontained: bool,
+) -> Result<Option<x100_sandbox::GitPrivate>, String> {
+    if uncontained {
+        git.forget_private(worktree);
+        return Ok(None);
+    }
+    let p = git
+        .private_for(worktree, branch)
+        .map_err(|e| format!("the worktree's git could not be set up for its sandbox: {e}"))?;
+    Ok(Some(x100_sandbox::GitPrivate {
+        common: p.common,
+        objects: p.objects,
+        info: p.info,
+        shared: p.shared,
+        refs: p.refs,
+        logs: p.logs,
+        commondir: p.commondir,
+    }))
 }
 
 /// The hosts of the model provider a harness's drivers reach: its login's hosts, or the host its
@@ -195,12 +236,22 @@ pub(crate) fn api_key(
     })
 }
 
-/// The login directories a sandbox shows read-write: every terminal harness's, since an agent's
-/// next driver may run on another program than its first.
-pub(crate) fn logins(shared: &Shared) -> Vec<PathBuf> {
-    shared.daemon.with_state(|d| {
-        d.harnesses()
-            .filter_map(|h| h.login.as_ref().map(|l| PathBuf::from(&l.0)))
-            .collect()
+/// The builder's login a driver of `harness_id` runs on, if it runs on one, and what its program
+/// needs of it. A sandbox shows that and nothing of any other harness's login, since x100 never
+/// gives an agent more of a credential than its driver needs.
+pub(crate) fn login(
+    shared: &Shared,
+    harness_id: HarnessId,
+    harness: &dyn Harness,
+) -> Option<crate::sandbox::Login> {
+    let dir = shared.daemon.with_state(|d| {
+        d.harness(harness_id)
+            .and_then(|h| h.login.as_ref())
+            .map(|l| PathBuf::from(&l.0))
+    })?;
+    Some(crate::sandbox::Login {
+        harness: harness_id,
+        dir,
+        files: harness.login_files(),
     })
 }

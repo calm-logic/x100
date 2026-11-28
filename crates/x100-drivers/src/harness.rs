@@ -4,7 +4,7 @@ use std::ffi::OsString;
 use std::fmt;
 use std::future::Future;
 use std::net::SocketAddr;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::pin::Pin;
 use std::sync::Arc;
 use std::time::Duration;
@@ -40,6 +40,13 @@ pub trait Harness: Send + Sync {
     fn login_hosts(&self) -> Vec<String> {
         Vec::new()
     }
+    /// The files of the builder's login directory the program reads, and rewrites in place on
+    /// a token refresh, where it runs. A sandbox shows these, in a directory of the agent's own
+    /// that the program takes for its login directory, and nothing else of any login. Empty for a
+    /// harness that runs on no login.
+    fn login_files(&self) -> &'static [&'static str] {
+        &[]
+    }
     /// Where a harness run on an API key reads it, and the host the key is sent to, so the
     /// daemon can give it a vault reference the proxy swaps for the value there.
     fn api_key(&self) -> Option<ApiKey> {
@@ -48,6 +55,34 @@ pub trait Harness: Send + Sync {
     /// Starts the child process and returns once the harness has said it is ready, so a version it
     /// cannot work with is refused here rather than mid-task.
     async fn start(&self, spec: DriverSpec) -> Result<DriverHandle, StartError>;
+}
+
+/// Where a driver finds its login: the directory as the program names it where it runs, and the
+/// same directory on the daemon's side. They differ when a sandbox shows the login elsewhere.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LoginPlace {
+    pub inside: PathBuf,
+    pub here: PathBuf,
+}
+
+impl LoginPlace {
+    /// A login the program reaches at the path it has on the daemon's side.
+    pub fn same(dir: impl Into<PathBuf>) -> Self {
+        let dir = dir.into();
+        Self {
+            inside: dir.clone(),
+            here: dir,
+        }
+    }
+
+    /// Where the daemon reads a file the program names at `path`, inside the login directory as
+    /// it reaches it through `link` or at [`LoginPlace::inside`]. Any other path is the same.
+    pub fn here_for(&self, path: &Path, link: &Path) -> PathBuf {
+        [link, self.inside.as_path()]
+            .iter()
+            .find_map(|prefix| path.strip_prefix(prefix).ok())
+            .map_or_else(|| path.to_path_buf(), |rest| self.here.join(rest))
+    }
 }
 
 /// Everything one driver is started with.
@@ -86,10 +121,11 @@ pub struct DriverSpec {
     /// daemon killed during the handshake has already written the process down. A terminal driver
     /// may call it more than once.
     pub on_spawn: SpawnHook,
-    /// Where the builder's own login for this harness lives: the directory the harness keeps it
-    /// in (`~/.claude`, `~/.codex`). Terminal harnesses run on it; headless ones take a key in
+    /// Where the driver finds the builder's own login for this harness: the directory the
+    /// harness keeps it in (`~/.claude`, `~/.codex`), or what a sandbox shows of it (see
+    /// [`Harness::login_files`]). Terminal harnesses run on it; headless ones take a key in
     /// [`DriverSpec::env`] and ignore it. x100 passes the path on and never opens the login.
-    pub login: Option<PathBuf>,
+    pub login: Option<LoginPlace>,
     /// Provider session or thread id to resume in this driver, when continuing a prior driver's
     /// conversation before its prompt cache expires. `None` starts a fresh conversation.
     pub resume: Option<String>,
@@ -348,6 +384,36 @@ pub const DEFAULT_INHERITED_ENV: &[&str] = &[
     "PATH", "HOME", "USER", "LOGNAME", "SHELL", "LANG", "LC_ALL", "TERM", "TZ", "TMPDIR",
 ];
 
+/// A driver's spec for unit tests of what a harness writes or sets before it starts anything.
+#[cfg(test)]
+pub(crate) fn test_spec() -> DriverSpec {
+    DriverSpec {
+        driver: x100_core::id::DriverId::from_u128(1),
+        model: x100_core::harness::ModelName("m".into()),
+        effort: x100_core::effort::Effort::Low,
+        dir: "/work".into(),
+        state: "/state".into(),
+        wrap: CommandWrapper::identity(),
+        expose: Expose::nothing(),
+        tmp: None,
+        start_pack: String::new(),
+        initial_context: String::new(),
+        tools: None,
+        env: Vec::new(),
+        stall: StallPolicy {
+            silent: Duration::from_secs(60),
+            while_tool_runs: Duration::from_secs(60),
+            check_every: Duration::from_secs(60),
+        },
+        permissions: Permissions::AllowAll,
+        on_spawn: SpawnHook::ignore(),
+        login: None,
+        resume: None,
+        session_dir: None,
+        long_cache: false,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     #[test]
@@ -361,5 +427,33 @@ mod tests {
         ] {
             assert_eq!(super::url_host(url).as_deref(), Some(host), "{url}");
         }
+    }
+
+    #[test]
+    fn a_file_named_inside_a_sandbox_is_read_where_it_is_on_this_side() {
+        use std::path::Path;
+        let login = super::LoginPlace {
+            inside: "/sb/logins/h/login".into(),
+            here: "/sb/agent/home/logins/h".into(),
+        };
+        let link = Path::new("/sb/agent/home/d/drv/home/.claude");
+        for (named, read) in [
+            (
+                "/sb/agent/home/d/drv/home/.claude/projects/p/s.jsonl",
+                "/sb/agent/home/logins/h/projects/p/s.jsonl",
+            ),
+            (
+                "/sb/logins/h/login/projects/p/s.jsonl",
+                "/sb/agent/home/logins/h/projects/p/s.jsonl",
+            ),
+            ("/elsewhere/s.jsonl", "/elsewhere/s.jsonl"),
+        ] {
+            assert_eq!(login.here_for(Path::new(named), link), Path::new(read));
+        }
+        let same = super::LoginPlace::same("/home/b/.claude");
+        assert_eq!(
+            same.here_for(Path::new("/home/b/.claude/projects/s.jsonl"), link),
+            Path::new("/home/b/.claude/projects/s.jsonl")
+        );
     }
 }

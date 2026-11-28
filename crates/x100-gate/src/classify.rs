@@ -241,7 +241,11 @@ pub struct Pending {
 
 pub(crate) enum Subject<'a> {
     Command(&'a str),
-    Egress { host: &'a str, method: &'a str },
+    Egress {
+        host: &'a str,
+        method: &'a str,
+        path: &'a str,
+    },
 }
 
 impl Pending {
@@ -350,13 +354,14 @@ pub(crate) fn ask(
             ),
             vec![command.to_owned()],
         ),
-        Subject::Egress { host, method } => (
+        Subject::Egress { host, method, path } => (
             format!(
-                "make a network request out of its sandbox:\nhost: {}\nmethod: {}",
+                "make a network request out of its sandbox:\nhost: {}\nmethod: {}\npath: {}",
                 quote(host, 200),
-                quote(method, 20)
+                quote(method, 20),
+                quote(path, 200)
             ),
-            vec![host.to_owned(), method.to_owned()],
+            vec![host.to_owned(), method.to_owned(), path.to_owned()],
         ),
     };
     if let Some(phrase) = quoted.iter().find_map(|t| addressed(t)) {

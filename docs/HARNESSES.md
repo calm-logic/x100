@@ -142,7 +142,9 @@ Researched and verified against `agy 1.5.14` on the local fake provider (no mode
     models (`gemini-4-neon` top, `gemini-4-hydrogen` mid, `gemini-3.8-flash` small).
   - `AntigravityLogin` (`HarnessKind::AntigravityLogin`): uses the builder's local Google login at
     `~/.gemini/antigravity-cli` (overridable via `--antigravity-login` or `X100_ANTIGRAVITY_LOGIN`). Each
-    driver gets its own `HOME` and symlinks `antigravity-oauth-token` without x100 ever reading it. Also offers
+    driver gets its own `HOME` and symlinks `antigravity-oauth-token` without x100 ever reading it. In a
+    sandbox the link names that file bound alone; how `agy` rewrites it on a refresh was not seen, and a rename
+    over it fails, when the driver's failure says to sign in to `agy` again outside x100. Also offers
     `gemini-4-argon` and hosted Claude models (`claude-opus-5-5`, `claude-sonnet-5-5`).
 - **Isolation.** Each driver runs with `HOME=<driver_dir>/home` so `~/.gemini/GEMINI.md` and personal settings
   are never loaded, with telemetry and built-in customizations disabled. `agy` sends a background title request
@@ -230,7 +232,10 @@ second turn that kept context, compacted on `/compact`, and stopped with nothing
   must use the sandbox's process namespace, not the process group.
 - **Login.** On Linux, a file in the config directory, rewritten by rename when the token refreshes. On macOS,
   the Keychain, keyed to the config directory. A fresh config directory holding only a login file started as
-  a subscriber.
+  a subscriber. 2.1.332's writer, read from its code, falls back to writing the file in place when the rename
+  fails with `EBUSY`, `EXDEV`, `EPERM` or `EEXIST`, so the file bound alone over a mount point still takes a
+  refresh. It locks `.oauth_refresh.lock` inside the config directory and `<config directory>.lock` beside it,
+  each a directory it makes and removes.
 - **Terminal.** Alternate screen, mouse and focus reporting, bracketed paste. It queries the terminal (device
   attributes, version, keyboard) and expects answers.
 
@@ -248,6 +253,12 @@ second turn that kept context, compacted on `/compact`, and stopped with nothing
 - **A further turn.** Paste, then Enter more than 120 ms later. Enter mid-turn steers the running turn.
 - **Extra request.** The terminal asks the model for a thread title once per thread.
 - **Login.** `auth.json` in `CODEX_HOME`, on macOS too, rewritten by rename on refresh. A read-only file fails.
+  0.171 follows a link to `auth.json`, writes the new file beside the file it names and renames it over it, and
+  locks `auth.json.lock` there too; a file bound alone fails with "Resource busy (os error 16)" (seen with
+  `codex login --with-api-key` on a dummy file in bubblewrap, 2026-11-28). In a sandbox that is what x100 shows
+  it, so a Codex terminal driver fails at its first refresh; the failure reads "Codex could not save its refreshed
+  login inside the sandbox ... Run `codex login` outside x100 to sign in again, then say in Settings that you have
+  logged in." How often 0.171 refreshes was not found in its program.
   With a ChatGPT login the terminal needs chatgpt.com reachable at start.
 - **Compaction.** `/compact` works. Automatic compaction can only be pushed away with a high limit.
 
@@ -280,19 +291,24 @@ second turn that kept context, compacted on `/compact`, and stopped with nothing
   before attaching the terminal. Naming it also stops the extra title request.
 - Codex's terminal fetches an announcement from raw.githubusercontent.com at every start, with no setting to
   stop it.
-- A terminal driver reaches the builder's login through a link, not a copy: its home links the builder's Claude
-  Code directory (`make_home` in `crates/x100-drivers/src/claude/terminal/mod.rs`), and its Codex home links
-  `auth.json` (`crates/x100-drivers/src/codex/terminal.rs`). The M3T subagent's run on a maintainer's real logins
-  started both programs this way with no login screen (`docs/STATUS.md`, M3T). A token refresh through the link,
-  and many drivers on one login at once, have not been observed.
+- A terminal driver reaches the builder's login through a link, not a copy. In a sandbox, since 2026-11-28,
+  its home links a directory of the agent's own into which only the builder's `.credentials.json` is bound
+  (`make_home` in `crates/x100-drivers/src/claude/terminal/mod.rs`), and its Codex home and Antigravity home link
+  the token file, bound alone into such a directory (`crates/x100-drivers/src/codex/terminal.rs`,
+  `antigravity/mod.rs`); ARCHITECTURE's "What a sandbox shows of a login" says why. The M3T subagent's run on a maintainer's real
+  logins started both programs with a link to the whole directory and no login screen (`docs/STATUS.md`, M3T);
+  the narrower view started both on dummy logins (`x100d/tests/sandbox_real.rs`, `terminal.rs`). A token
+  refresh through either, and many drivers on one login at once, have not been observed.
 
 ### Open until a real login settles it
 
 - **Sharing one login among many drivers.** Both programs rewrite the login file when the token refreshes. A
-  copy per driver would go stale when another driver refreshes, and a read-only or single-file mount breaks
-  the rewrite. On macOS Claude's login is not a file at all. The likely answer is that terminal drivers use
-  the builder's own config directory, with all of the builder's own setup switched off by flags. M3T settles
-  it with a real run.
+  copy per driver would go stale when another driver refreshes, and a read-only mount breaks the rewrite, as a
+  single-file mount does for Codex, whose sandboxed drivers so fail at their first refresh. Claude Code takes a
+  single-file mount (see its Login above). Drivers on one
+  Claude Code login share the lock beside their directories; they do not share a lock with the builder's own
+  Claude Code, so a refresh by both in the same second is not ruled out. On macOS Claude's login is not a file
+  at all. A real run settles it.
 - Whether the proxy must pass each provider's login hosts untouched, since ending TLS there would show x100
   the token.
 - The screens for a usage limit and an expired login. What is known of the first, from the owner's own logins
@@ -302,6 +318,29 @@ second turn that kept context, compacted on `/compact`, and stopped with nothing
   carries these words, a category, or neither, and whether Codex's `usageLimitExceeded` comes with its windows
   at 100%, a real login at its limit settles. The drivers read the words from the hook first and the screen
   second (`crates/x100-drivers/src/limits.rs`).
+
+### What a harness sends besides the work (2026-11-28)
+
+Every driver x100 starts, in a terminal or headless, has its program's own switches for telemetry and other
+non-essential traffic on, so nothing of it reaches the proxy for the builder to judge. The proxy still holds a
+host no rule covers, and there is no rule that lets a telemetry host through: what sends anyway is seen.
+
+- **Claude Code** (`claude::QUIET`): `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC`, `DISABLE_TELEMETRY`, `DO_NOT_TRACK`
+  (the three 2.1.332 checks for its "essential-traffic" and "no-telemetry" levels, which also stop its feature
+  flags), `DISABLE_ERROR_REPORTING`, `CLAUDE_CODE_DISABLE_FEEDBACK_SURVEY` and `DISABLE_AUTOUPDATER`. A project's
+  setup may not set any of them. With them on, a `claude -p` with a dummy login, its proxy a logger that refused
+  every tunnel, asked for `api.anthropic.com` alone (3 attempts), as it did without them (22 attempts while it
+  retried); neither run reached the point where it sends telemetry, so what a working session sends with them on
+  was not seen.
+- **Codex** (the `config.toml` each driver gets): `check_for_update_on_startup = false`, `[analytics] enabled =
+  false`, `[feedback] enabled = false`, and `[otel]` with `exporter`, `trace_exporter` and `metrics_exporter` all
+  `"none"`, which 0.171 accepts (it refuses an unknown exporter by name).
+- **Antigravity**: `agy acp --disable-telemetry`, its one switch for it.
+
+The builder denied a `POST http-intake.logs.us5.datadoghq.com` on 2026-11-28 (action `act_01M8HN7ZJZ8HE73HP6MDN6DZMS`,
+12:03:56 CST). It was not a driver's: an agent ran the real `claude -p` by hand in its sandbox with a clean
+environment and none of these variables, to check a login, seconds before. Anyone who runs a harness by hand in a
+sandbox sets the same variables first.
 
 ### Usage windows (R9)
 

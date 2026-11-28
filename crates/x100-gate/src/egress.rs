@@ -1,11 +1,15 @@
-//! Network requests out of the sandbox, by host and method.
+//! Network requests out of the sandbox, by host, method and, for git over HTTPS, what git does.
+//!
+//! A git fetch (`git-upload-pack`, and its `info/refs?service=git-upload-pack` discovery) is a
+//! read on any host, and a push (`git-receive-pack`) is high risk on any host, since x100 itself
+//! never pushes from an agent's work.
 //!
 //! Hosts of a known kind (registries, code hosts, messaging, hosting, payments, sign-in) are ruled
 //! by what they are. Any other host is ruled by whether the builder has already approved a request
 //! to it. A host nobody has approved is not ruled: the classifier is asked, and its answer cannot
 //! go below the floor given here.
 
-use x100_core::action::{Risk, normal_host};
+use x100_core::action::{GitService, Risk, egress_line, normal_host};
 use x100_core::fold::ProjectState;
 
 use crate::gate::{Ruling, from_rule};
@@ -26,9 +30,10 @@ pub enum Settled {
 }
 
 impl Settled {
-    /// How a lab driver's request is settled: a read goes, a write does not.
-    pub fn lab(method: &str) -> Settled {
-        if is_read(method) {
+    /// How a lab driver's request is settled: a read, a git fetch among them, goes; a write does
+    /// not.
+    pub fn lab(method: &str, git: Option<GitService>) -> Settled {
+        if is_read(method) && git.is_none() || git == Some(GitService::Fetch) {
             Settled::LabRead
         } else {
             Settled::LabWrite
@@ -38,14 +43,14 @@ impl Settled {
 
 /// The ruling recorded for egress x100 settled: allowed, since the gate holds nothing back from
 /// it, with the row that says why.
-pub fn settled(how: Settled, host: &str, method: &str) -> Ruling {
+pub fn settled(how: Settled, host: &str, method: &str, path: &str) -> Ruling {
     let row = match how {
         Settled::Provider => &rule::EGRESS_PROVIDER,
         Settled::RefusedByProxy => &rule::EGRESS_REFUSED,
         Settled::LabRead => &rule::EGRESS_LAB_READ,
         Settled::LabWrite => &rule::EGRESS_LAB_WRITE,
     };
-    let detail = format!("{} {}", method.to_uppercase(), normal_host(host));
+    let detail = egress_line(method, &normal_host(host), path);
     Ruling::Allow(from_rule(&Matched::because(row, detail)))
 }
 
@@ -207,8 +212,27 @@ fn is_host(host: &str, listed: &str) -> bool {
             .is_some_and(|rest| rest.ends_with('.'))
 }
 
-pub fn read(state: &ProjectState, host: &str, method: &str) -> Reading {
+pub fn read(
+    state: &ProjectState,
+    host: &str,
+    method: &str,
+    path: &str,
+    git: Option<GitService>,
+) -> Reading {
     let host = normal_host(host);
+    let detail = egress_line(method, &host, path);
+    match git {
+        Some(GitService::Push) => {
+            return Reading::Matched(Matched::because(&rule::EGRESS_GIT_PUSH, detail));
+        }
+        Some(GitService::Fetch) => {
+            return Reading::Matched(Matched::because(&rule::EGRESS_GIT_FETCH, detail));
+        }
+        Some(GitService::Unclear) => {
+            return Reading::Matched(Matched::because(&rule::EGRESS_PATH_UNCLEAR, detail));
+        }
+        None => {}
+    }
     let read = is_read(method);
     let hit = ROWS.iter().find(|row| {
         row.hosts.iter().any(|h| is_host(&host, h))
@@ -218,7 +242,6 @@ pub fn read(state: &ProjectState, host: &str, method: &str) -> Reading {
                 Method::Only(methods) => methods.iter().any(|m| method.eq_ignore_ascii_case(m)),
             }
     });
-    let detail = format!("{} {host}", method.to_uppercase());
     if let Some(row) = hit {
         return Reading::Matched(Matched::because(row.rule, detail));
     }
