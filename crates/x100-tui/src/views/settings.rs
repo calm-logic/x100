@@ -141,18 +141,6 @@ fn grants(page: &mut Page, p: &x100_core::fold::ProjectState) {
     );
 }
 
-/// Whether the project is initialized, and what its team waits for if it is not.
-fn initialized_words(project: &x100_core::fold::Project) -> String {
-    if !project.is_set_up() {
-        "no, not set up yet".into()
-    } else if project.is_initialized() {
-        "yes".into()
-    } else {
-        "no: the team waits for `initialize_project`, the chief's call once the project is ready"
-            .into()
-    }
-}
-
 fn on(flag: bool) -> &'static str {
     if flag { "[x]" } else { "[ ]" }
 }
@@ -172,9 +160,11 @@ pub fn page(c: &Ctx, ig: &crate::integrations::Integrations) -> Page {
         DIM,
     );
     page.blank().heading("This project");
+    let initialization = words::Initialization::of(project);
     page.line(spans(vec![
-        span(cell("  Initialized", 28), Default::default()),
-        span(initialized_words(project), BOLD),
+        span(cell("  Initialization", 28), Default::default()),
+        span(initialization.value(), BOLD),
+        span(format!("  {}", initialization.meaning()), DIM),
     ]));
     page.row(
         spans(vec![

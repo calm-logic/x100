@@ -130,7 +130,15 @@ fn an_empty_folder_held_nothing_and_one_with_files_or_a_commit_held_something() 
         added.iter().any(|a| matches!(a, Added::FirstCommit(_))),
         "x100's own first commit does not count as the folder's"
     );
-    assert!(!git.prepare_holding().unwrap().1, "nor does its `.git` or `.x100`");
+
+    // A repository with no commit yet, and x100's own folder, are not the builder's files.
+    let bare = tempfile::tempdir().unwrap();
+    sh(bare.path(), &["init", "-q", "-b", "main"]);
+    write(&bare.path().join(".x100/store.sqlite"), "db");
+    assert!(
+        !Git::new(bare.path()).prepare_holding().unwrap().1,
+        "an empty repository and `.x100` hold nothing"
+    );
 
     let files = tempfile::tempdir().unwrap();
     write(&files.path().join("notes.txt"), "n\n");
