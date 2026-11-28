@@ -23,7 +23,7 @@ use x100_core::objective::{
     Scored,
 };
 use x100_core::party::{Actor, Party};
-use x100_core::project::{Identity, Settings};
+use x100_core::project::Settings;
 use x100_core::signal::{Reflection, Signal, SignalKind, Strength, Trigger};
 use x100_core::task::{
     Assignment, Opening, Outcome, Report, Task, TaskEvent, TaskFailure, Verdict,
@@ -67,13 +67,7 @@ fn project() -> P {
             dir: "/code/shop".into(),
         },
     );
-    b.push(
-        Actor::Agent(ceo),
-        ProjectEvent::SetUp(Identity {
-            name: "Shop".into(),
-            intent: "A shop.".into(),
-        }),
-    );
+    b.set_up(ceo, "Shop", "A shop.");
     let lead = b.id(AgentId::new);
     b.push(
         Actor::Agent(ceo),

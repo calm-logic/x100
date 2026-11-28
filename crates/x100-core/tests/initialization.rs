@@ -1,7 +1,8 @@
-//! A project is initialized before its team is formed: the fold refuses a lead until then, an
-//! import (a folder that held files) is initialized only once its BRD, PRD and ADD hold a
-//! specification each, and a project on an empty folder is a new one. A log that predates the rule
-//! keeps its team as it stands.
+//! A project is initialized before its team is formed: a lead is not admitted to the log until
+//! then, an import (a folder that held files) is initialized only once its BRD, PRD and ADD hold a
+//! specification each, and a project on an empty folder is a new one. The rule is checked when an
+//! event is appended, never on replay, so a log from before the rule folds with its team, reads as
+//! not initialized, and takes no new agent until its chief initializes it.
 
 use x100_core::action::AskMeAbout;
 use x100_core::agent::{Agent, Position};
@@ -15,10 +16,12 @@ use x100_core::money::{Money, Percent};
 use x100_core::party::Actor;
 use x100_core::project::{Added, Identity, Opened, Settings};
 use x100_core::spec::{SpecKind, SpecRevision, SpecStatus};
+use x100_core::team::{TeamChanged, TeamStep};
 use x100_core::time::Timestamp;
 
 const CEO: AgentId = AgentId::from_u128(1);
 const LEAD: AgentId = AgentId::from_u128(2);
+const SECOND: AgentId = AgentId::from_u128(3);
 
 fn created() -> ProjectEvent {
     ProjectEvent::Created {
@@ -73,8 +76,12 @@ fn spec(kind: SpecKind) -> ProjectEvent {
 }
 
 fn lead() -> ProjectEvent {
-    ProjectEvent::AgentAdded(Agent {
-        id: LEAD,
+    ProjectEvent::AgentAdded(agent(LEAD))
+}
+
+fn agent(id: AgentId) -> Agent {
+    Agent {
+        id,
         role: "Tech".into(),
         charter: "Build it.".into(),
         position: Position::Lead {
@@ -84,56 +91,76 @@ fn lead() -> ProjectEvent {
         appearance: Appearance::default(),
         driver: None,
         max_concurrency: 1,
-    })
+    }
 }
 
-/// Folds `events` one after another, stopping at the first the fold refuses.
+/// Appends `events` as the daemon's log does, each admitted and then applied, stopping at the
+/// first refused.
 fn fold(events: Vec<ProjectEvent>) -> Result<ProjectState, Corrupt> {
     let mut state = ProjectState::default();
     append(&mut state, events)?;
     Ok(state)
 }
 
+fn envelope(state: &ProjectState, event: ProjectEvent) -> Envelope<ProjectEvent> {
+    let seq = Seq(state.seq().map_or(1, |s| s.0 + 1));
+    Envelope {
+        seq,
+        at: Timestamp::from_millis(1_000 + seq.0),
+        by: Actor::Agent(CEO),
+        event,
+    }
+}
+
 fn append(state: &mut ProjectState, events: Vec<ProjectEvent>) -> Result<(), Corrupt> {
     for event in events {
-        let seq = Seq(state.seq().map_or(1, |s| s.0 + 1));
-        let envelope = Envelope {
-            seq,
-            at: Timestamp::from_millis(1_000 + seq.0),
-            by: Actor::Agent(CEO),
-            event,
-        };
+        let envelope = envelope(state, event);
+        state.admit(&envelope).map_err(|e| e.cause.clone())?;
         state.apply(&envelope).map_err(|e| e.cause)?;
     }
     Ok(())
+}
+
+/// Folds a stored log as opening it does: applied only, with no admission.
+fn replay(events: Vec<ProjectEvent>) -> ProjectState {
+    let mut log = Vec::new();
+    let mut seq = 0;
+    for event in events {
+        seq += 1;
+        log.push(Envelope {
+            seq: Seq(seq),
+            at: Timestamp::from_millis(1_000 + seq),
+            by: Actor::Agent(CEO),
+            event,
+        });
+    }
+    ProjectState::fold(&log).expect("a stored log folds")
 }
 
 fn initialized(state: &ProjectState) -> bool {
     state.project().unwrap().is_initialized()
 }
 
+fn in_team(state: &ProjectState, agent: AgentId) -> bool {
+    state
+        .project()
+        .unwrap()
+        .team
+        .members()
+        .any(|(m, _)| m == agent)
+}
+
 #[test]
 fn a_new_project_refuses_a_lead_until_it_is_initialized_and_takes_one_after() {
-    let mut state = fold(vec![created(), ProjectEvent::InitializationRequired]).unwrap();
+    let mut state = fold(vec![created()]).unwrap();
     assert!(!initialized(&state));
     assert_eq!(
-        fold(vec![
-            created(),
-            ProjectEvent::InitializationRequired,
-            lead()
-        ])
-        .unwrap_err(),
+        fold(vec![created(), lead()]).unwrap_err(),
         Corrupt::NotInitialized
     );
     append(&mut state, vec![set_up()]).unwrap();
     assert_eq!(
-        fold(vec![
-            created(),
-            ProjectEvent::InitializationRequired,
-            set_up(),
-            lead()
-        ])
-        .unwrap_err(),
+        fold(vec![created(), set_up(), lead()]).unwrap_err(),
         Corrupt::NotInitialized,
         "a name and an intent alone do not initialize it"
     );
@@ -141,24 +168,12 @@ fn a_new_project_refuses_a_lead_until_it_is_initialized_and_takes_one_after() {
     append(&mut state, vec![ProjectEvent::ProjectInitialized]).unwrap();
     assert!(initialized(&state));
     append(&mut state, vec![lead()]).unwrap();
-    assert!(
-        state
-            .project()
-            .unwrap()
-            .team
-            .members()
-            .any(|(m, _)| m == LEAD)
-    );
+    assert!(in_team(&state, LEAD));
 }
 
 #[test]
 fn a_project_is_not_initialized_before_it_has_a_name_and_intent() {
-    let err = fold(vec![
-        created(),
-        ProjectEvent::InitializationRequired,
-        ProjectEvent::ProjectInitialized,
-    ])
-    .unwrap_err();
+    let err = fold(vec![created(), ProjectEvent::ProjectInitialized]).unwrap_err();
     assert!(
         matches!(&err, Corrupt::NotReadyToInitialize(why) if why.contains("no name and intent")),
         "{err}"
@@ -167,7 +182,7 @@ fn a_project_is_not_initialized_before_it_has_a_name_and_intent() {
 
 #[test]
 fn an_import_is_initialized_only_once_its_brd_prd_and_add_hold_a_specification() {
-    let mut events = vec![created(), ProjectEvent::InitializationRequired];
+    let mut events = vec![created()];
     events.extend(opened(true));
     events.push(set_up());
     let mut state = fold(events).unwrap();
@@ -207,7 +222,7 @@ fn an_import_is_initialized_only_once_its_brd_prd_and_add_hold_a_specification()
 
 #[test]
 fn a_project_on_an_empty_folder_is_new_and_needs_no_specifications() {
-    let mut events = vec![created(), ProjectEvent::InitializationRequired];
+    let mut events = vec![created()];
     events.extend(opened(false));
     events.push(set_up());
     let mut state = fold(events).unwrap();
@@ -217,14 +232,8 @@ fn a_project_on_an_empty_folder_is_new_and_needs_no_specifications() {
 }
 
 #[test]
-fn a_second_initialization_is_refused_by_the_fold() {
-    let mut state = fold(vec![
-        created(),
-        ProjectEvent::InitializationRequired,
-        set_up(),
-        ProjectEvent::ProjectInitialized,
-    ])
-    .unwrap();
+fn a_second_initialization_is_refused_on_append() {
+    let mut state = fold(vec![created(), set_up(), ProjectEvent::ProjectInitialized]).unwrap();
     assert_eq!(
         append(&mut state, vec![ProjectEvent::ProjectInitialized]).unwrap_err(),
         Corrupt::AlreadyInitialized
@@ -232,18 +241,69 @@ fn a_second_initialization_is_refused_by_the_fold() {
 }
 
 #[test]
-fn a_log_without_the_marker_predates_initialization_and_keeps_its_team() {
+fn a_log_from_before_initialization_replays_with_its_team_and_reads_not_initialized() {
+    // Written before the rule: a team and no `ProjectInitialized`. Appending it now is refused.
     let mut events = vec![created()];
     events.extend(opened(true));
     events.extend([set_up(), lead()]);
-    let state = fold(events).unwrap();
+    assert_eq!(
+        fold(events.clone()).unwrap_err(),
+        Corrupt::NotInitialized,
+        "a new log may not do what the old one did"
+    );
+
+    // Replayed, it folds with its team as it stands.
+    let mut state = replay(events);
+    assert!(in_team(&state, LEAD), "its lead is still on the team");
+    assert!(!initialized(&state), "it reads as not initialized");
+
+    // Its team takes no new agent until the chief initializes it.
+    assert_eq!(
+        append(&mut state, vec![ProjectEvent::AgentAdded(agent(SECOND))]).unwrap_err(),
+        Corrupt::NotInitialized
+    );
+    assert!(!in_team(&state, SECOND));
+    // Its folder held something, so it waits for its specifications first.
+    assert_eq!(
+        append(&mut state.clone(), vec![ProjectEvent::ProjectInitialized]).unwrap_err(),
+        Corrupt::NotReadyToInitialize(
+            "the BRD has no specifications yet; the PRD has no specifications yet; the ADD has no \
+             specifications yet"
+                .into()
+        )
+    );
+    append(
+        &mut state,
+        vec![
+            spec(SpecKind::Brd),
+            spec(SpecKind::Prd),
+            spec(SpecKind::Add),
+            ProjectEvent::ProjectInitialized,
+            ProjectEvent::AgentAdded(agent(SECOND)),
+        ],
+    )
+    .unwrap();
     assert!(initialized(&state));
-    assert!(
-        state
-            .project()
-            .unwrap()
-            .team
-            .members()
-            .any(|(m, _)| m == LEAD)
+    assert!(in_team(&state, LEAD) && in_team(&state, SECOND));
+}
+
+#[test]
+fn before_initialization_a_team_change_that_adds_no_one_is_admitted_and_one_that_adds_is_not() {
+    let state = replay(vec![created(), set_up(), lead()]);
+    let change = |steps| {
+        ProjectEvent::TeamChanged(TeamChanged {
+            action: None,
+            signals: Vec::new(),
+            why: String::new(),
+            steps,
+            reverts: None,
+        })
+    };
+    let retire = envelope(&state, change(vec![TeamStep::Retire { agent: LEAD }]));
+    assert_eq!(state.admit(&retire), Ok(()));
+    let join = envelope(&state, change(vec![TeamStep::Join(agent(SECOND))]));
+    assert_eq!(
+        state.admit(&join).unwrap_err().cause,
+        Corrupt::NotInitialized
     );
 }

@@ -149,6 +149,14 @@ long the project runs. The Log tab reads events from the store a page at a time 
 ones. The store appends only events the fold accepts, so an event the fold rejects when a log is read back is
 corruption and is reported, not skipped.
 
+**decided (the builder, 2026-11-28)** A rule a new event is held to, which a log written before the rule may break,
+is a rule of admission: `ProjectState::admit` judges an event against the state before it, and the store's
+`EventLog::append_all` admits each event and then applies it, while opening a stored log only applies. So a rule
+added later needs no marker event to say which logs it covers: every log is held to it from the next append, and
+an older log that breaks it still opens as it was. Initialization is the first such rule (see "Delegation, the
+inbox and waiting"). Rules every log has always kept stay in `apply`, where a stored log that breaks one is
+corruption.
+
 Core entities (aligned with the 20-entity organisation model; stored-log wire names `agent`/`agt_` and `driver`/`drv_` are preserved for backward-compatible event replay):
 
 | Entity | What it holds |
@@ -871,19 +879,23 @@ already set at creation), `brief` is optional: omitting it records the name and 
 task when the builder only imported the repository and has not requested immediate work yet. A later call only
 changes the name or intent.
 
-**decided (the chief, at the builder's request, 2026-11-28)** Initialization is a separate
-step from naming. `ProjectEvent::InitializationRequired` is written right after `Created` by a build that needs it;
-`ProjectEvent::ProjectInitialized` is the chief's `initialize_project`. The fold refuses it unless the project has a
+**decided (the chief, at the builder's request, 2026-11-28; the marker removed at the builder's request the same
+day)** Initialization is a separate step from naming, and every project log is held to it.
+`ProjectEvent::ProjectInitialized` is the chief's `initialize_project`. It is admitted only once the project has a
 name and intent and, for an import, its BRD, PRD and ADD each hold a specification: an item of the document,
 written by `write_spec` or `upsert_spec`. An import is a folder that held something before x100 opened it, a file
 other than `.git` and `.x100` or a commit. `Git::prepare_holding` asks before it adds or commits anything and
 `Opened.held` records the answer, so a project created on an empty folder is a new project like one with no folder.
-The fold refuses a second `ProjectInitialized`, and the tool answers a second call with "The project is already
-initialized." and records nothing. The same fold refuses `AgentAdded` and `TeamChanged` until the project is
-initialized, so no path forms a team around it; the tools refuse first, and name what is missing. The first
-`set_up_project` of any project that is not an import records `ProjectInitialized` in the same append as the naming,
-so a new project needs no second call. A log without `InitializationRequired` predates this rule: its team stands as it is,
-and such a project counts as initialized (`Project::is_initialized`). Clients show the state from the folded project.
+A second `ProjectInitialized` is not admitted, and the tool answers a second call with "The project is already
+initialized." and records nothing. Until the project is initialized, `AgentAdded` and a `TeamChanged` with a
+`Join` step are not admitted, so no path adds a lead or a worker; the tools (`form_team`, `create_worker`,
+`delegate` to a new worker, `propose_change` adding a lead) refuse first, and name what is missing. The first
+`set_up_project` of a project that is not an import records `ProjectInitialized` in the same append as the naming,
+so a new project needs no second call; a later call, a rename, records none. These are rules of admission, not of
+the fold, so a log written before them, with a team and no `ProjectInitialized`, opens with its team, and that
+team keeps taking turns, delegating to the workers it has and reporting. `Project::is_initialized` is
+`initialized.is_some()`, so such a project reads as not initialized until its chief calls `initialize_project`.
+Clients show the state from the folded project.
 
 **proposed** The builder's task is titled in the builder's own words, never the chief's. When the project is set
 up, the title comes from the longest of the builder's messages so far, so a greeting or a short answer does not

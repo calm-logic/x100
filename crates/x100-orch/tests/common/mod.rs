@@ -335,6 +335,8 @@ impl World {
                 intent: "A waitlist page for Fernleaf, a plant shop.".into(),
             };
             events.push((Actor::Agent(ceo), ProjectEvent::SetUp(identity)));
+            // As `set_up_project` leaves a new project: initialized, so its team can be formed.
+            events.push((Actor::Agent(ceo), ProjectEvent::ProjectInitialized));
         }
         store.log.append_all(events).expect("created");
 

@@ -1,7 +1,8 @@
 //! An event log in SQLite with its folded state kept in memory.
 //!
-//! The state is the only judge of what may be appended: an event is applied to it first, and
-//! written only if the fold accepts it, so a stored log always folds. The state and the table
+//! The state is the only judge of what may be appended: an event is admitted and applied to it
+//! first, and written only if the fold accepts it, so a stored log always folds. Replay only
+//! applies, so a log written before a rule of admission existed still opens. The state and the table
 //! change together under one lock, and a subscriber is registered under the same lock, so a
 //! snapshot and the stream after it have no gap and no repeat.
 
@@ -32,12 +33,21 @@ CREATE TABLE IF NOT EXISTS events (
 pub trait Folded: Default + Clone + Send + 'static {
     type Event: Clone + Serialize + DeserializeOwned + Send + 'static;
 
+    /// Whether `e` may be appended next, by the rules a new event is held to and a stored one is
+    /// not.
+    fn admit(&self, _e: &Envelope<Self::Event>) -> Result<(), FoldError> {
+        Ok(())
+    }
     fn apply(&mut self, e: &Envelope<Self::Event>) -> Result<(), FoldError>;
     fn last(&self) -> Option<Seq>;
 }
 
 impl Folded for ProjectState {
     type Event = ProjectEvent;
+
+    fn admit(&self, e: &Envelope<ProjectEvent>) -> Result<(), FoldError> {
+        ProjectState::admit(self, e)
+    }
 
     fn apply(&mut self, e: &Envelope<ProjectEvent>) -> Result<(), FoldError> {
         ProjectState::apply(self, e).map(drop)
@@ -150,7 +160,8 @@ impl<S: Folded> EventLog<S> {
         // which holds none of this batch. Failures are rare, and cloning the state for every
         // append is not.
         for envelope in &envelopes {
-            if let Err(e) = sh.state.apply(envelope) {
+            let state = &mut sh.state;
+            if let Err(e) = state.admit(envelope).and_then(|()| state.apply(envelope)) {
                 sh.state = fold_stored(&sh.conn)?;
                 return Err(Error::Rejected(Box::new(e)));
             }

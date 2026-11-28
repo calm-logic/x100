@@ -420,3 +420,78 @@ fn matching_finds_events_by_the_words_in_them_newest_first_and_in_pages() {
     assert!(store.log.matching(&["%"], None, 10).unwrap().is_empty());
     assert!(store.log.matching(&["_"], None, 10).unwrap().len() < recorded.len());
 }
+
+/// A project log from a build before initialization: the project set up and a lead on its team,
+/// with no `ProjectInitialized`, written behind the store's back as that build stored it.
+#[test]
+fn a_log_from_before_initialization_opens_with_its_team_and_takes_no_new_agent_until_initialized() {
+    use x100_core::agent::Position;
+    let recorded = fernleaf().log;
+    let created = recorded[0].clone();
+    let set_up = recorded
+        .iter()
+        .find(|e| matches!(e.event, ProjectEvent::SetUp(_)))
+        .unwrap()
+        .clone();
+    let leads: Vec<_> = recorded
+        .iter()
+        .filter_map(|e| match &e.event {
+            ProjectEvent::AgentAdded(a) if matches!(a.position, Position::Lead { .. }) => {
+                Some((e.by, a.clone()))
+            }
+            _ => None,
+        })
+        .collect();
+    let (by, first) = leads[0].clone();
+    let (_, second) = leads[1].clone();
+
+    let dir = tempfile::tempdir().unwrap();
+    let (_fake, clock) = common::clock();
+    drop(ProjectStore::open(dir.path(), clock.clone()).unwrap());
+    let conn = Connection::open(database_path(dir.path())).unwrap();
+    for (seq, by, event) in [
+        (1, created.by, created.event),
+        (2, set_up.by, set_up.event),
+        (3, by, ProjectEvent::AgentAdded(first.clone())),
+    ] {
+        conn.execute(
+            "INSERT INTO events (seq, at, by, event) VALUES (?1, ?1, ?2, ?3)",
+            (
+                seq,
+                serde_json::to_string(&by).unwrap(),
+                serde_json::to_string(&event).unwrap(),
+            ),
+        )
+        .unwrap();
+    }
+    drop(conn);
+
+    // It opens: the rule is not checked on replay, so its lead is still on the team.
+    let store = ProjectStore::open(dir.path(), clock.clone()).unwrap();
+    let state = store.log.state();
+    let project = state.project().unwrap();
+    assert!(project.team.members().any(|(m, _)| m == first.id));
+    assert!(!project.is_initialized(), "it reads as not initialized");
+
+    // A new agent is refused at append, and nothing is written.
+    assert!(matches!(
+        store.log.append(by, ProjectEvent::AgentAdded(second.clone())),
+        Err(Error::Rejected(e)) if e.cause == x100_core::fold::Corrupt::NotInitialized
+    ));
+    assert_eq!(store.log.last(), Some(Seq(3)));
+
+    // Once its chief initializes it, the team takes one.
+    store
+        .log
+        .append_all(vec![
+            (by, ProjectEvent::ProjectInitialized),
+            (by, ProjectEvent::AgentAdded(second.clone())),
+        ])
+        .unwrap();
+    drop(store);
+    let store = ProjectStore::open(dir.path(), clock).unwrap();
+    let state = store.log.state();
+    let project = state.project().unwrap();
+    assert!(project.is_initialized());
+    assert!(project.team.members().any(|(m, _)| m == second.id));
+}
