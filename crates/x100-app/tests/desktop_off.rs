@@ -9,10 +9,10 @@
 //! not change in its own process, so a process of its own calls it: this file's program, run
 //! again with [`CALLER`] set. That is why it has its own `main`.
 //!
-//! On a machine with no `dbus-daemon` or `dbus-monitor` the test is passed over and says so; with
-//! `X100_REQUIRE_SESSION_BUS` set, as CI sets it on Linux, that is a failure. Off Linux it is
-//! passed over: there the notifier reaches the system's notification centre, which no bus of the
-//! test's own stands in for.
+//! On a machine with no `dbus-daemon` or `dbus-monitor` the test fails, unless the run names
+//! `session-bus` in `X100_SKIP` (see `x100-sandbox/tests/common/available.rs`). Off Linux it is
+//! passed over and says so: there the notifier reaches the system's notification centre, which no
+//! bus of the test's own stands in for, so there is nothing for it to show.
 
 use std::io::{BufRead, BufReader};
 use std::path::Path;
@@ -20,9 +20,11 @@ use std::process::{Child, Command, Stdio};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+#[path = "../../x100-sandbox/tests/common/available.rs"]
+mod available;
+
 /// Set in the process that calls the notifier.
 const CALLER: &str = "X100_TEST_NOTIFIER_CALLER";
-const REQUIRE: &str = "X100_REQUIRE_SESSION_BUS";
 /// What the caller sends, so the monitor counts only this test's notification.
 const TITLE: &str = "x100 desktop_off test";
 
@@ -35,29 +37,24 @@ fn main() {
         return;
     }
     if !cfg!(target_os = "linux") {
-        println!("SKIPPED: desktop_off runs on Linux only");
+        println!("SKIPPED desktop_off: needs Linux, whose session bus it tests");
         return;
     }
     let dir = tempfile::tempdir_in(env!("CARGO_TARGET_TMPDIR")).expect("a temporary directory");
     let bus = match Bus::start(dir.path()) {
         Ok(bus) => bus,
         Err(why) => {
-            assert!(
-                std::env::var_os(REQUIRE).is_none(),
-                "a session bus of the test's own is required here: {why}"
+            available::missing(
+                "session-bus",
+                &format!("desktop_off: no session bus of the test's own: {why}"),
             );
-            println!("SKIPPED: desktop_off: no session bus of the test's own: {why}");
             return;
         }
     };
     let monitor = match Monitor::start(&bus.address) {
         Ok(monitor) => monitor,
         Err(why) => {
-            assert!(
-                std::env::var_os(REQUIRE).is_none(),
-                "dbus-monitor is required here: {why}"
-            );
-            println!("SKIPPED: desktop_off: {why}");
+            available::missing("session-bus", &format!("desktop_off: {why}"));
             return;
         }
     };

@@ -45,7 +45,7 @@ macro_rules! on_both {
 #[path = "available.rs"]
 mod available;
 #[allow(unused_imports)]
-pub use available::{bubblewrap_works, containers_work, unusable};
+pub use available::{bubblewrap_works, containers_work, installed, unusable};
 
 pub fn bubblewrap() -> Bubblewrap {
     Bubblewrap::new(HELPER)
@@ -187,9 +187,6 @@ pub async fn grows(path: &Path) {
 
 /// The paths that hold `program` as installed on this machine, if it is on the search path.
 pub fn program_paths(program: &str) -> Option<Vec<PathBuf>> {
-    let path = std::env::var_os("PATH")?;
-    let found = std::env::split_paths(&path)
-        .map(|d| d.join(program))
-        .find(|p| p.is_file())?;
+    let found = installed(program)?;
     Some(x100_sandbox::program_paths(&found))
 }

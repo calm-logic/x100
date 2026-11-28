@@ -41,23 +41,20 @@ pub fn programs() -> Programs {
     programs
 }
 
-/// The browser the suite plays in, or `None` where there is none, said so. With
-/// `X100_REQUIRE_BROWSER` set a missing browser is a failure.
+/// The browser the suite plays in, or `None` where there is none and `X100_SKIP` names
+/// `browser`; without one the test otherwise fails.
 pub fn browser() -> Option<PathBuf> {
     match x100_bench::score::find_browser() {
         Ok(b) => Some(b),
         Err(why) => {
-            assert!(
-                std::env::var_os("X100_REQUIRE_BROWSER").is_none(),
-                "a browser is required here: {why}"
-            );
-            eprintln!("SKIPPED: {why}");
+            available::missing("browser", &why);
             None
         }
     }
 }
 
-/// Whether this test should return at once: a run needs a sandbox and a browser.
+/// Whether this test should return at once, as `X100_SKIP` asks: a run needs a sandbox and a
+/// browser, and fails without either otherwise.
 pub fn skip() -> Option<PathBuf> {
     if available::skip_without_sandbox() {
         return None;

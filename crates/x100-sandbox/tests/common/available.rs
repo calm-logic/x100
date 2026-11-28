@@ -1,27 +1,41 @@
-//! Whether this machine can make a sandbox, decided once per test process. It is included by path
-//! into the test fixtures of every package whose tests start a daemon, so that one rule decides
-//! for all of them and no crate exists only to hold it.
+//! What this machine can do for a test, decided once per test process, and what a test does
+//! when the machine lacks it. It is included by path into the test fixtures of every package
+//! whose tests need a sandbox, a browser, a session bus or an installed program, so that one rule
+//! decides for all of them and no crate exists only to hold it.
 //!
-//! A machine without the tools (a Mac, a runner with no container runtime) passes over the tests
-//! that need a sandbox and runs the rest without one. With `X100_REQUIRE_SANDBOX` set, as CI sets
-//! it on Linux, a missing sandbox is a failure, so nothing can go quiet and nothing runs
-//! uncontained.
+//! A test that cannot run here never passes: it fails, naming what is missing. A run that knows
+//! its machine lacks something says so in `X100_SKIP`, a comma-separated list of the names
+//! [`missing`] is given, such as `X100_SKIP=sandbox,browser,claude`; a test that needs only what
+//! the list names then returns at once and prints `SKIPPED <test>: needs <need>`, so the run asked
+//! for every skip it gets and its log counts them. Tests that spend money are `#[ignore]`d and
+//! opt in by a variable of their own instead.
 
 #![allow(dead_code)]
 
 use std::sync::OnceLock;
 
-/// Whether a backend's tests should be passed over on this machine. With `X100_REQUIRE_SANDBOX`
-/// set a missing backend is a failure.
+/// A test that cannot run here because the machine lacks `need`: fails, saying `why`, unless
+/// `X100_SKIP` names `need`, when it prints `SKIPPED` and the test returns.
+pub fn missing(need: &str, why: &str) {
+    let skip = std::env::var("X100_SKIP").unwrap_or_default();
+    assert!(
+        skip.split(',').map(str::trim).any(|s| s == need),
+        "this test needs {need}, which this machine lacks: {why}. A run that cannot have it \
+         names it in X100_SKIP (X100_SKIP={need}) to skip the tests that need it"
+    );
+    // The test harness names each test's thread after the test, so a log can be counted for skips.
+    let thread = std::thread::current();
+    let test = thread.name().unwrap_or("this test");
+    eprintln!("SKIPPED {test}: needs {need}, which X100_SKIP names: {why}");
+}
+
+/// Whether a backend's tests should be passed over on this machine: never unless `X100_SKIP`
+/// names the backend, and otherwise a failure.
 pub fn unusable(backend: &str, works: bool) -> bool {
     if works {
         return false;
     }
-    assert!(
-        std::env::var_os("X100_REQUIRE_SANDBOX").is_none(),
-        "{backend} is required here and does not work"
-    );
-    eprintln!("SKIPPED: {backend} does not work on this machine");
+    missing(backend, &format!("{backend} does not work on this machine"));
     true
 }
 
@@ -64,15 +78,37 @@ pub fn sandbox_works() -> bool {
 }
 
 /// For a test whose assertions mean something only inside a sandbox: true when it should return
-/// at once, having said why.
+/// at once because `X100_SKIP` names `sandbox`; without a sandbox it otherwise fails.
 pub fn skip_without_sandbox() -> bool {
     if sandbox_works() {
         return false;
     }
-    assert!(
-        std::env::var_os("X100_REQUIRE_SANDBOX").is_none(),
-        "a sandbox is required here and none can be made"
-    );
-    eprintln!("SKIPPED: no sandbox can be made on this machine");
+    missing("sandbox", "no sandbox can be made on this machine");
     true
+}
+
+/// A program on `PATH`, or `None` when it is not installed and `X100_SKIP` names it; without it
+/// the test otherwise fails.
+pub fn installed(program: &str) -> Option<std::path::PathBuf> {
+    let found = std::env::var_os("PATH").and_then(|path| {
+        std::env::split_paths(&path)
+            .map(|dir| dir.join(program))
+            .find(|candidate| candidate.is_file())
+    });
+    if found.is_none() {
+        missing(
+            program,
+            &format!("{program} is not installed on this machine"),
+        );
+    }
+    found
+}
+
+/// For a test `#[ignore]`d because it spends money or uses the builder's own logins: run with
+/// `--ignored` but without its opt-in, it fails rather than passing having done nothing.
+pub fn opted_in(var: &str, what: &str) {
+    assert!(
+        std::env::var(var).as_deref() == Ok("1"),
+        "this test {what}, so it runs only when asked: set {var}=1 with --ignored"
+    );
 }

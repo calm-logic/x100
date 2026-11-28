@@ -3,8 +3,7 @@
 //! records it and reports, and the chief accepts it and reports. The Files tab shows the recording
 //! first, tagged as evidence with the worker's task, and it is a GIF the app can play.
 //!
-//! A machine with no browser passes over this test and says so. With `X100_REQUIRE_BROWSER` set, a
-//! missing browser is a failure.
+//! A machine with no browser fails this test, unless the run names `browser` in `X100_SKIP`.
 
 mod common;
 
@@ -77,11 +76,10 @@ steps = [{ text = "noted" }]
 #[test]
 fn a_recorded_page_shows_in_files_as_evidence_of_its_task() {
     if let Err(why) = x100_recorder::Chromium::default().find() {
-        assert!(
-            std::env::var_os("X100_REQUIRE_BROWSER").is_none(),
-            "a browser is required here: {why}"
+        common::available::missing(
+            "browser",
+            &format!("no Chrome or Chromium on this machine: {why}"),
         );
-        eprintln!("SKIPPED: no Chrome or Chromium on this machine: {why}");
         return;
     }
     let mut run = Run::scripted(SCRIPT);
