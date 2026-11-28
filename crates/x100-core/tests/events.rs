@@ -135,7 +135,6 @@ fn project_events() -> Vec<ProjectEvent> {
             name: "Fernleaf shop".into(),
             intent: "A waitlist page for a plant shop.".into(),
         }),
-        P::InitializationRequired,
         P::ProjectInitialized,
         P::SettingChanged(SettingChange::Allow {
             harness: hm().harness,
@@ -1225,7 +1224,6 @@ fn project_variant(e: &ProjectEvent) -> &'static str {
         P::Opened(_) => "Opened",
         P::SetUp(_) => "SetUp",
         P::Renamed(_) => "Renamed",
-        P::InitializationRequired => "InitializationRequired",
         P::ProjectInitialized => "ProjectInitialized",
         P::SettingChanged(_) => "SettingChanged",
         P::PreviewSet { .. } => "PreviewSet",
@@ -1345,7 +1343,7 @@ where
 
 #[test]
 fn every_project_event_round_trips() {
-    round_trip(&project_events(), project_variant, 73);
+    round_trip(&project_events(), project_variant, 72);
 }
 
 #[test]

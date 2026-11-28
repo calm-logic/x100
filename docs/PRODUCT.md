@@ -213,8 +213,10 @@ Each item is tagged:
 - **v1** A project is initialized before its team is formed. A brand-new project is initialized by its first
   `set_up_project`, with no folder or on an empty one; an imported folder, one that held files or commits before x100
   opened it, by `initialize_project`, once the chief has written a specification in each of its BRD, PRD and ADD. Until
-  then no lead or worker joins the team: `form_team`, `create_worker` and `delegate` to a new worker are refused, and
-  the refusal names what is missing. The terminal's Settings, the app's Settings, and the `projects` and `settings`
+  then no lead or worker joins the team: `form_team`, `create_worker`, `delegate` to a new worker and a team change
+  that adds a lead are refused, and the refusal names what is missing. Every project is held to this. A project
+  whose team was formed before the rule existed keeps that team at work, and reads as not initialized until its
+  chief calls `initialize_project`. The terminal's Settings, the app's Settings, and the `projects` and `settings`
   the builder's MCP server shows each say whether the project is not set up, not initialized or initialized, in the
   same words from `x100_client::words::Initialization`.
 - **v1** Unified agent detail view focused on one agent at a time, starting on the chief. The focused agent's face

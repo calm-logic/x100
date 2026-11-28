@@ -212,6 +212,11 @@ fn team(
     for change in changes {
         match change {
             TeamChange::AddLead(lead) => {
+                // Asked here so the chief hears what is missing now, not when the builder
+                // approves a change the log would refuse.
+                if !at.project.is_initialized() {
+                    return Err(super::setup::uninitialized(at));
+                }
                 if lead.role.trim().is_empty() {
                     return Err("every lead needs a role".into());
                 }
