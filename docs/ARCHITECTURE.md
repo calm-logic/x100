@@ -2811,6 +2811,11 @@ at the start, and in place of "Reconnecting to the daemon" if a daemon of anothe
 | Raise `PROTOCOL_VERSION` when a shape changes | One number | Every change to an event, a record or a fold changes a shape, so it would be forgotten, which is how 2026-11-14 happened. |
 | Compare the git commit | Names a build a person can find | Any commit, even one to a document, makes them differ; a build from a copy without git has none. |
 
+**proposed** x100's version is set once, as `version` under `[workspace.package]` in the root `Cargo.toml`,
+and every crate takes it with `version.workspace = true`. `x100_proto::VERSION` carries it beside `BUILD`, and
+the foot of both clients' Settings shows the two in one wording from `x100-client`. Nothing compares versions:
+the handshake compares builds, and no stored shape holds the version.
+
 **proposed** How a client connects is one type in `x100-client`, `Transport`: the socket
 on Linux and macOS, the relay on Windows. `Options::from_flags` picks it for the platform, so an interface
 names no platform. `--socket` and `--daemon` are paths on the daemon's machine, so on Windows they are WSL

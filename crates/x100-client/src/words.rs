@@ -575,6 +575,13 @@ pub fn signal(s: &x100_core::signal::Signal) -> String {
     line
 }
 
+/// The tag at the foot of Settings in both clients, such as "x100 0.1.0-dev · build e313f776cd85":
+/// the workspace's version and the build id a client and a daemon compare, so a builder reporting
+/// a problem can say exactly which x100 they run.
+pub fn version_tag() -> String {
+    format!("x100 {} · build {}", x100_proto::VERSION, x100_proto::BUILD)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

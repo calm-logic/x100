@@ -447,6 +447,10 @@ Each item is tagged:
 ### Settings (per project)
 
 - **v1** All toggle switches across Settings use monochrome white when turned on.
+- **v1 (owner, 2026-11-28)** The foot of Settings, in the app and in the terminal interface, names x100's version
+  and build in the same words, such as "x100 0.1.0-dev · build e313f776cd85". The version is set once for the
+  whole workspace in the root `Cargo.toml`, and is 0.1.0-dev until the first release. The build is the id a client
+  and a daemon compare before they talk, so two builds of one version are told apart.
 - **v1** Project name (Intent is no longer shown in Settings), Archive project, and Delete project. Archiving hides
   the project under the sidebar's collapsible Archived section with a Restore button. Deleting asks for
   confirmation and lets the builder select the scope of deletion: local x100 state (memories, specs, linked files,

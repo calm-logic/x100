@@ -23,6 +23,20 @@ for the session that orchestrates it. The full running log, run by run, is in `g
 - **Latest whole-workspace runs recorded:** after R16, the orchestrator's run on 2026-11-20 with browser, sandbox and
   session-bus tests forced on: 1,200 passed, 1 failed (a merge-order test, passing 20 of 20 alone, being traced) and
   16 ignored, clippy and fmt clean. Earlier runs are in each milestone's entry below.
+- **Settings name x100's version and build; the version is 0.1.0-dev (2026-11-28).** The version is set once,
+  under `[workspace.package]` in the root `Cargo.toml`, and every crate takes it with `version.workspace =
+  true`; `x100_proto::VERSION` carries it beside `BUILD`. The foot of the app's Settings tab and the last line of
+  the terminal's Settings both read `x100_client::words::version_tag()`, such as "x100 0.1.0-dev · build
+  511a185bd33d" at this change. Nothing compares or stores the version: the handshake compares builds, the stored-log fixtures
+  hold no version, and the MCP servers' and the Codex driver's `CARGO_PKG_VERSION` now say 0.1.0-dev. Checked on
+  Linux (WSL2) by `x100-app --test rename`, which asserts the tag from the real constants and that it is drawn
+  under Delete project (it failed with the tag's element renamed), and `x100-tui --test version`, which asserts
+  the tag is the page's last line on a 200-row screen. Whole workspace in this agent's sandbox, without debuginfo for disk room
+  (`CARGO_PROFILE_DEV_DEBUG=0`, `CARGO_PROFILE_TEST_DEBUG=0`, `CARGO_INCREMENTAL=0`): build, clippy and fmt clean;
+  1,292 tests passed, 9 failed and 16 ignored. The same 9 fail at the commit before this change in the same
+  sandbox, which has no network and no nested bubblewrap: `x100-sandbox --test contract` (3), `x100d --test
+  expose` (2) and `--test objective` (1) with "Network is unreachable", `x100-app --test access` (2) timing out
+  on the chief's answer, and `x100d --test dogfood` (1). Not verified on macOS or on the Windows client.
 - **The builder's MCP server (2026-11-27, proposed).** `x100-mcp`, a new crate and binary, serves the builder's
   tools over stdio MCP, so Claude Code can import a project, talk to its chief and settle what waits for the
   builder while the owner watches the app. Its 26 tools cover projects, settings, chat and the chief's live

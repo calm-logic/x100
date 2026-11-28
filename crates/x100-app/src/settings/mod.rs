@@ -309,6 +309,8 @@ pub struct SettingsView {
     review: Entity<ReviewPart>,
     sandboxes: Entity<SandboxesPart>,
     access: Entity<AccessPart>,
+    /// The foot of the page, from the wording the terminal's Settings uses too.
+    version_tag: SharedString,
     _subscription: Subscription,
 }
 
@@ -363,10 +365,16 @@ impl SettingsView {
             review,
             sandboxes,
             access,
+            version_tag: words::version_tag().into(),
             _subscription: subscription,
         };
         view.refresh(cx);
         view
+    }
+
+    /// What the foot of the page says: x100's version and build.
+    pub fn version_tag(&self) -> &SharedString {
+        &self.version_tag
     }
 
     pub fn shown(&self) -> Option<&SettingsModel> {
@@ -1398,5 +1406,15 @@ impl Render for SettingsView {
                 None,
             ))
             .child(ui::card(danger_rows))
+            .child(
+                div()
+                    .debug_selector(|| "version-tag".into())
+                    .pt(px(14.))
+                    .flex()
+                    .justify_center()
+                    .text_size(px(theme::TINY))
+                    .text_color(theme::dim())
+                    .child(self.version_tag.clone()),
+            )
     }
 }
