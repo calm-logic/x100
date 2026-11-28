@@ -19,12 +19,18 @@ use x100_core::party::Party;
 use x100_core::task::TaskState;
 
 use super::icons::{self, StepKind};
-use crate::{select, theme};
+use crate::{select, theme, words};
 
 /// Maximum bytes of input/output kept per tool call for expanded inspection.
 const MAX_DETAIL_BYTES: usize = 6_000;
 /// One-line summary width cap in characters.
 const SUMMARY_CHARS: usize = 110;
+/// How many single-line steps an expanded list shows before it scrolls inside itself, so a long
+/// turn never pushes the composer down.
+pub const VISIBLE_STEPS: usize = 25;
+/// The height of one single-line step, and the gap between two.
+const STEP_ROW: f32 = 20.;
+const STEP_GAP: f32 = 4.;
 
 /// One thought or tool call in a turn's activity stream.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -46,7 +52,8 @@ pub enum ActivityStep {
         /// Tool output, formatted as YAML when it is a JSON object or array, else plain text.
         output: String,
         done: bool,
-        is_error: bool,
+        /// Why the step failed, when it did: the tool's error, or empty when it gave none.
+        error: Option<String>,
     },
 }
 
@@ -61,6 +68,9 @@ pub struct TurnActivity {
     pub expanded: bool,
     /// Indices of individual steps whose full contents are expanded.
     pub expanded_steps: BTreeSet<usize>,
+    /// Where the expanded list is scrolled to. It scrolls inside itself past
+    /// [`VISIBLE_STEPS`] steps, and follows the newest step until the builder scrolls up.
+    pub scroll: gpui::ScrollHandle,
 }
 
 impl TurnActivity {
@@ -72,6 +82,7 @@ impl TurnActivity {
             steps: Vec::new(),
             expanded: false,
             expanded_steps: BTreeSet::new(),
+            scroll: gpui::ScrollHandle::new(),
         }
     }
 
@@ -166,7 +177,7 @@ impl ActivityFeed {
                     input: formatted,
                     output: String::new(),
                     done: false,
-                    is_error: false,
+                    error: None,
                 });
                 true
             }
@@ -196,7 +207,7 @@ impl ActivityFeed {
                 if let Some(ActivityStep::Tool {
                     output: buf,
                     done,
-                    is_error: err,
+                    error,
                     ..
                 }) = turn
                     .steps
@@ -205,9 +216,23 @@ impl ActivityFeed {
                     .find(|s| matches!(s, ActivityStep::Tool { call: c, .. } if c == call))
                 {
                     *done = true;
-                    *err = *is_error;
-                    if buf.is_empty() && !output.trim().is_empty() {
-                        push_capped(buf, output.trim(), MAX_DETAIL_BYTES);
+                    let output = output.trim();
+                    if *is_error {
+                        // The result says why the step failed. A tool that streamed its output
+                        // and ended with no result text has its reason in what it streamed.
+                        let mut why = String::new();
+                        push_capped(
+                            &mut why,
+                            if output.is_empty() {
+                                buf.trim()
+                            } else {
+                                output
+                            },
+                            MAX_DETAIL_BYTES,
+                        );
+                        *error = Some(why);
+                    } else if buf.is_empty() && !output.is_empty() {
+                        push_capped(buf, output, MAX_DETAIL_BYTES);
                     }
                     return true;
                 }
@@ -315,7 +340,7 @@ fn current_action(turn: &TurnActivity) -> (StepKind, String) {
             ..
         }) => (
             StepKind::of_verb(verb),
-            single_line(&format!("{verb} {target}"), SUMMARY_CHARS),
+            single_line(&words::step(verb, target), SUMMARY_CHARS),
         ),
         Some(_) => (StepKind::Think, "Thinking".to_owned()),
         None => (StepKind::Think, "Starting chief".to_owned()),
@@ -428,6 +453,77 @@ fn current_line(
         .into_any_element()
 }
 
+/// The height of `steps` single-line steps in an expanded list.
+pub fn list_height(steps: usize) -> f32 {
+    steps as f32 * STEP_ROW + steps.saturating_sub(1) as f32 * STEP_GAP
+}
+
+/// Whether a list is scrolled to its foot, as it was last laid out. One never laid out, or too
+/// short to scroll, is.
+fn at_foot(scroll: &gpui::ScrollHandle) -> bool {
+    -scroll.offset().y >= scroll.max_offset().y - px(1.)
+}
+
+/// The icon-button under an expanded list that folds it, so a long list folds without scrolling
+/// back up to its header.
+fn fold_button(
+    selector: String,
+    on_click: impl Fn(&gpui::ClickEvent, &mut gpui::Window, &mut gpui::App) + 'static,
+) -> AnyElement {
+    crate::widgets::clickable(gpui::ElementId::Name(selector.clone().into()))
+        .debug_selector(move || selector.clone())
+        .flex_none()
+        .self_start()
+        .size(px(22.))
+        .rounded(px(6.))
+        .flex()
+        .items_center()
+        .justify_center()
+        .tooltip(|_, cx| cx.new(|_| Tip("Fold the steps".into(), None)).into())
+        .on_click(on_click)
+        .child(icons::fold(14.))
+        .into_any_element()
+}
+
+/// What hovering a control or a failed step shows.
+struct Tip(SharedString, Option<&'static str>);
+
+impl Render for Tip {
+    fn render(&mut self, _: &mut gpui::Window, _: &mut gpui::Context<Self>) -> impl IntoElement {
+        let selector = self.1;
+        div()
+            .when_some(selector, |d, s| d.debug_selector(move || s.into()))
+            .max_w(px(520.))
+            .px(px(9.))
+            .py(px(5.))
+            .rounded(px(7.))
+            .bg(theme::raised())
+            .border_1()
+            .border_color(theme::line())
+            .shadow(vec![gpui::BoxShadow {
+                color: gpui::hsla(0., 0., 0., 0.55),
+                offset: gpui::point(px(0.), px(4.)),
+                blur_radius: px(14.),
+                spread_radius: px(0.),
+                inset: false,
+            }])
+            .text_size(px(theme::TINY))
+            .line_height(px(15.))
+            .text_color(theme::body())
+            .child(self.0.clone())
+    }
+}
+
+/// How a failed step says why: the tool's words, or that it gave none.
+pub fn failure(error: &str) -> String {
+    let error = error.trim();
+    if error.is_empty() {
+        "Failed, and the tool gave no reason.".to_owned()
+    } else {
+        format!("Failed: {error}")
+    }
+}
+
 /// Renders one turn of the chief's work. A live turn shows how long it has run and what the
 /// request has become, with the step it is on under it; clicking that step lists every step. A
 /// finished turn is one line until clicked.
@@ -473,22 +569,48 @@ pub fn render_turn(
 
     let body = if turn.expanded && !turn.steps.is_empty() {
         let last = turn.steps.len() - 1;
+        // Follow the newest step while the list is at its foot; once the builder scrolls up it
+        // stays where they put it, until they scroll back down.
+        if at_foot(&turn.scroll) {
+            turn.scroll.scroll_to_bottom();
+        }
+        let list_id = format!("{selector}-steps");
+        let fold_selector = format!("{selector}-fold");
+        let fold_toggle = on_toggle_turn.clone();
         Some(
             div()
-                .debug_selector(|| "chat-activity-details".into())
-                .pt(px(4.))
                 .flex()
                 .flex_col()
-                .gap(px(4.))
-                .children(turn.steps.iter().enumerate().map(|(i, step)| {
-                    let step_open = turn.expanded_steps.contains(&i);
-                    let toggle = on_toggle_step.clone();
-                    let now = live.is_some() && i == last;
-                    render_step_item(index, i, step, step_open, now, move |ev, window, cx| {
-                        cx.stop_propagation();
-                        toggle(i, ev, window, cx);
-                    })
-                }))
+                .gap(px(2.))
+                .child(
+                    div()
+                        .id(gpui::ElementId::Name(list_id.into()))
+                        .debug_selector(|| "chat-activity-details".into())
+                        .mt(px(4.))
+                        .max_h(px(list_height(VISIBLE_STEPS)))
+                        .overflow_y_scroll()
+                        .track_scroll(&turn.scroll)
+                        .flex()
+                        .flex_col()
+                        .gap(px(STEP_GAP))
+                        .children(turn.steps.iter().enumerate().map(|(i, step)| {
+                            let step_open = turn.expanded_steps.contains(&i);
+                            let toggle = on_toggle_step.clone();
+                            let now = live.is_some() && i == last;
+                            render_step_item(
+                                index,
+                                i,
+                                step,
+                                step_open,
+                                now,
+                                move |ev, window, cx| {
+                                    cx.stop_propagation();
+                                    toggle(i, ev, window, cx);
+                                },
+                            )
+                        })),
+                )
+                .child(fold_button(fold_selector, fold_toggle))
                 .into_any_element(),
         )
     } else if live.is_some() {
@@ -564,9 +686,12 @@ fn step_has_detail(step: &ActivityStep) -> bool {
             command,
             input,
             output,
+            error,
             ..
         } => {
-            command.as_deref().is_some_and(|c| !c.trim().is_empty())
+            // A failed step always opens, to say why it failed.
+            error.is_some()
+                || command.as_deref().is_some_and(|c| !c.trim().is_empty())
                 || !input.trim().is_empty()
                 || !output.trim().is_empty()
         }
@@ -663,14 +788,12 @@ fn render_step_item(
             input,
             output,
             done,
-            is_error,
+            error,
             ..
         } => {
-            let label = if target.is_empty() {
-                verb.clone()
-            } else {
-                format!("{verb} {target}")
-            };
+            let label = words::step(verb, target);
+            let is_error = error.is_some();
+            let why = error.as_deref().map(failure);
             let row = if expandable {
                 crate::widgets::clickable_active(
                     gpui::ElementId::Name(sel.clone().into()),
@@ -690,6 +813,13 @@ fn render_step_item(
             .rounded(px(4.))
             .text_size(px(theme::SMALL))
             .line_height(px(18.))
+            .when_some(why.clone(), |d, why| {
+                let tip: SharedString = why.into();
+                d.tooltip(move |_, cx| {
+                    cx.new(|_| Tip(tip.clone(), Some("chat-activity-error-tip")))
+                        .into()
+                })
+            })
             .child(icons::step(StepKind::of_verb(verb), 14.))
             .child(
                 div()
@@ -703,7 +833,7 @@ fn render_step_item(
                     } else {
                         FontWeight::NORMAL
                     })
-                    .when(*is_error, |d| d.text_color(theme::error()))
+                    .when(is_error, |d| d.text_color(theme::error()))
                     .child(if now && !done {
                         shining(
                             ("chat-activity-shine", step_idx),
@@ -731,6 +861,13 @@ fn render_step_item(
                 .map(|c| format!("$ {c}"));
             let input_text = input.trim().to_owned();
             let output_text = format_output(output);
+            // The reason is said first; output that only repeats it is not said again.
+            let output_text = if error.as_deref().is_some_and(|e| e.trim() == output_text) {
+                String::new()
+            } else {
+                output_text
+            };
+            let error_sel = format!("chat-activity-step-error-{turn_idx}-{step_idx}");
 
             div()
                 .flex()
@@ -749,6 +886,16 @@ fn render_step_item(
                             .flex()
                             .flex_col()
                             .gap(px(6.))
+                            .when_some(why, |box_div, why| {
+                                box_div.child(
+                                    div()
+                                        .debug_selector(move || error_sel.clone())
+                                        .text_size(px(theme::SMALL))
+                                        .line_height(px(18.))
+                                        .text_color(theme::error())
+                                        .child(select::text(why)),
+                                )
+                            })
                             .when_some(cmd_text, |box_div, cmd| {
                                 box_div.child(
                                     div()
@@ -775,7 +922,7 @@ fn render_step_item(
                                         .font_family(theme::MONO)
                                         .text_size(px(theme::TINY))
                                         .line_height(px(15.))
-                                        .text_color(if *is_error {
+                                        .text_color(if is_error {
                                             theme::error()
                                         } else {
                                             theme::body()
@@ -1239,7 +1386,7 @@ mod tests {
                 input: "file_path: src/main.rs".into(),
                 output: "fn main() {}".into(),
                 done: true,
-                is_error: false,
+                error: None,
             }
         );
     }
@@ -1278,6 +1425,94 @@ mod tests {
             Some("Check main branch commits and files")
         );
         assert!(input.is_empty(), "extra yaml should be empty: {input}");
+    }
+
+    #[test]
+    fn a_command_described_with_its_verb_reads_the_verb_once() {
+        let mut feed = ActivityFeed::default();
+        feed.push(&entry(1000, Item::TurnStarted));
+        feed.push(&entry(
+            1100,
+            Item::ToolCall {
+                call: "c1".into(),
+                name: "Bash".into(),
+                input: serde_json::json!({
+                    "command": "python3 turns.py",
+                    "description": "Run turns analysis script"
+                }),
+            },
+        ));
+        assert_eq!(
+            current_action(&feed.turns[0]),
+            (StepKind::Run, "Run turns analysis script".to_owned())
+        );
+    }
+
+    #[test]
+    fn a_failed_step_keeps_why_it_failed() {
+        let mut feed = ActivityFeed::default();
+        feed.push(&entry(1000, Item::TurnStarted));
+        let call = |id: &str| {
+            entry(
+                1100,
+                Item::ToolCall {
+                    call: id.into(),
+                    name: "read_log".into(),
+                    input: serde_json::json!({}),
+                },
+            )
+        };
+        let error = |step: &ActivityStep| match step {
+            ActivityStep::Tool { error, .. } => error.clone(),
+            other => panic!("expected a tool step, got {other:?}"),
+        };
+        // The result says why.
+        feed.push(&call("c1"));
+        feed.push(&entry(
+            1200,
+            Item::ToolResult {
+                call: "c1".into(),
+                output: "no such log: x100d.log".into(),
+                is_error: true,
+            },
+        ));
+        // It streamed its output first: the result's reason is still kept.
+        feed.push(&call("c2"));
+        feed.push(&entry(
+            1300,
+            Item::ToolOutput {
+                call: "c2".into(),
+                chunk: "reading…".into(),
+            },
+        ));
+        feed.push(&entry(
+            1400,
+            Item::ToolResult {
+                call: "c2".into(),
+                output: "permission denied".into(),
+                is_error: true,
+            },
+        ));
+        // It gave no reason at all.
+        feed.push(&call("c3"));
+        feed.push(&entry(
+            1500,
+            Item::ToolResult {
+                call: "c3".into(),
+                output: String::new(),
+                is_error: true,
+            },
+        ));
+        let steps = &feed.turns[0].steps;
+        assert_eq!(error(&steps[0]).as_deref(), Some("no such log: x100d.log"));
+        assert_eq!(error(&steps[1]).as_deref(), Some("permission denied"));
+        assert_eq!(error(&steps[2]).as_deref(), Some(""));
+        assert!(steps.iter().all(step_has_detail), "a failed step opens");
+        assert_eq!(
+            failure("no such log: x100d.log"),
+            "Failed: no such log: x100d.log"
+        );
+        assert_eq!(failure(""), "Failed, and the tool gave no reason.");
     }
 
     #[test]
