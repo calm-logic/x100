@@ -48,6 +48,8 @@ A tool that takes `project` may leave it out when there is only one project, or 
 | `delete_project` | Deletes a project and x100's data for it. Remote cleanup is off unless asked for. |
 | `settings` | Reads a project's settings, whether it is set up and initialized, each setting with the change that sets it, and the harness accounts with their models. |
 | `change_setting` | Changes one setting, in the protocol's `SettingChange` form. |
+| `daemon_settings` | Reads the daemon's own settings, which hold for every project: each with its value, whether it is the default and what the default is, what it does, and the `change_daemon_setting` call that changes it, in the words of the app's and the terminal's daemon page. Also the decision models connected and whether each is on, with no credential. |
+| `change_daemon_setting` | Changes one daemon setting by `name`, with `value` as it would be typed (`70`, `4`, `10m`, `50G`, an absolute path, `on`/`off`) or `reset: true` for its default, and answers with its new line. What the daemon refuses comes back in its words. `name=decision_model value="gemini off"` turns a connected decision model on or off. A switch that asks first, today `run_without_sandbox`, is never turned on by one call: see below. |
 | `send` | Sends a message to the chief, with attachments, a model and an effort if wanted. |
 | `chat` | Reads the chat after a point, with open questions marked, and the chief's state. |
 | `activity` | Reads an agent's live steps from its transcript: the chief's unless named. |
@@ -68,10 +70,20 @@ A tool that takes `project` may leave it out when there is only one project, or 
 | `stop`, `start_again` | Stops a task or an agent, or starts stopped work again. |
 | `wait` | Waits until something new happens, up to a timeout, and reports what changed. |
 
+### A switch that asks first
+
+`change_daemon_setting` turns on a setting the app asks about before it turns it on (`Field::ask_before_on` in
+`x100_client::daemon_settings`, today running drivers without a sandbox) only in a second call. The first call is
+refused, changes nothing, and says the app's question and a code made at random then. A later call that gives the
+same name and value with `confirm` set to that code turns it on. The code is for that setting and value only,
+works once, lasts five minutes and lives in the server's memory, so no single call can turn the switch on however
+it is written. Turning such a switch off needs no code. Every change, either way, is recorded in the daemon's log
+as the builder's, as one from the app is: the two cannot be told apart there.
+
 ## What it leaves to the app
 
-- Credentials, harness sign-in and API keys, integrations, decision models and the daemon's own settings. No
-  tool takes or shows a credential.
+- Credentials, harness sign-in and API keys, integrations, and connecting or removing a decision model, which
+  takes its key. No tool takes or shows a credential.
 - Methods the daemon has that no tool wraps yet: renaming and archiving a project, the objective, a lead's
   budget, an agent's effort range and looks, reverting a team change, memories, skills and trials, reflecting
   now, previews and deploys, taking back a path, and cancelling a job.
