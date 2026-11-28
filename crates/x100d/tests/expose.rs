@@ -123,6 +123,15 @@ async fn ask(client: &Client, project: ProjectId, body: &str, reply: &str) -> St
 /// The address in the CEO's "serving at" message.
 async fn serve(client: &Client, project: ProjectId, body: &str) -> SocketAddr {
     let said = ask(client, project, body, "serving at").await;
+    // The message comes mid-turn. A daemon stopped before the turn ends gives its items to the
+    // next driver, which would start the server again after the restart.
+    common::until(
+        client,
+        project,
+        "the turn that started the server ends",
+        |p| (!common::working(p)).then_some(()),
+    )
+    .await;
     let url = said.trim_start_matches("serving at ");
     url.strip_prefix("http://")
         .and_then(|a| a.parse().ok())
@@ -136,6 +145,13 @@ fn state(client: &Client, project: ProjectId) -> ProjectState {
 /// Waits until the project's state satisfies `f`.
 async fn until(client: &Client, project: ProjectId, what: &str, f: impl Fn(&ProjectState) -> bool) {
     common::until(client, project, what, |p| f(p).then_some(())).await;
+}
+
+/// Whether the chief has a process the daemon records as running.
+fn serving(s: &ProjectState) -> bool {
+    s.project()
+        .and_then(|p| s.agent(p.ceo))
+        .is_some_and(|a| !a.processes.is_empty())
 }
 
 fn preview(s: &ProjectState) -> Option<String> {
@@ -327,10 +343,15 @@ async fn a_server_an_agent_exposes_answers_on_the_builders_loopback_until_its_pr
         fetch(&client, b, at_b, "/page.txt").await,
         "served once for b"
     );
-    until(&client, b, "b's server is recorded as ended", |s| {
-        let ceo = s.project().and_then(|p| s.agent(p.ceo));
-        preview(s).is_none() && ceo.is_some_and(|a| a.processes.is_empty())
-    })
+    // Its end comes with nothing else working: the daemon records it once the process exits,
+    // so the wait lasts while the daemon still has it running.
+    common::until_while(
+        &client,
+        b,
+        "b's server is recorded as ended",
+        |s| common::working(s) || serving(s),
+        |s| (preview(s).is_none() && !serving(s)).then_some(()),
+    )
     .await;
     closed(at_b).await;
     let log = events(&client, b).await;

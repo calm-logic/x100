@@ -71,12 +71,23 @@ pub fn working(p: &ProjectState) -> bool {
 /// without the builder or the clock, so it fails at once with what the project is in. The client's
 /// copy alone cannot say that: it folds an append an event at a time, and can look idle between
 /// two events of one. So a busy machine slows a test and cannot fail it. Only for what the
-/// project's agents and merges bring about: a process's end or a job on the real clock comes with
-/// nothing working.
+/// project's agents and merges bring about: a process's end comes with nothing working, and is
+/// waited for with [`until_while`].
 pub async fn until<T>(
     client: &Client,
     project: ProjectId,
     what: &str,
+    f: impl Fn(&ProjectState) -> Option<T>,
+) -> T {
+    until_while(client, project, what, working, f).await
+}
+
+/// [`until`], for as long as `busy` says the project is still on its way to it.
+pub async fn until_while<T>(
+    client: &Client,
+    project: ProjectId,
+    what: &str,
+    busy: impl Fn(&ProjectState) -> bool,
     f: impl Fn(&ProjectState) -> Option<T>,
 ) -> T {
     loop {
@@ -85,7 +96,7 @@ pub async fn until<T>(
                 let p = s.projects.get(&project)?;
                 match f(p) {
                     Some(v) => Some(Some(v)),
-                    None => (!working(p)).then_some(None),
+                    None => (!busy(p)).then_some(None),
                 }
             })
             .await
@@ -97,7 +108,7 @@ pub async fn until<T>(
         // Seen in the client's copy, it may be the first event of an append whose others are on
         // their way: the catching up below brings them in before the test reads on.
         let found = seen.or_else(|| f(&whole));
-        if found.is_none() && !working(&whole) {
+        if found.is_none() && !busy(&whole) {
             panic!(
                 "nothing is left working, and never: {what}\n{}",
                 dump(client, project)
