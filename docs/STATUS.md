@@ -5,6 +5,36 @@ for the session that orchestrates it. The full running log, run by run, is in `g
 
 ## Where the build stands
 
+- **Tests that raced the daemon under load now wait on what it announces (2026-11-28, built, not yet reviewed).**
+  - x100-mcp `a_merge_is_read_commented_on_sent_back_and_approved_over_mcp` approved the resubmitted merge as soon
+    as its diff showed, while it was still being made ready, checked or ruled on ("the merge is not held for your
+    review: Being made ready…" / "Its check holds…"). It now waits until `task` says the merge waits for the
+    builder's review, as the builder would. The same window showed a product fault: a client folds an append an
+    event at a time, and between the gate's proposal of a merge and its ruling the merge read as landing
+    ("Merging into main") just before it was held. `MergeView::stage` now reads an action still `Proposed` or
+    `Classified` as `Ruling`; the daemon, which folds the whole append, never sees one. Checked by x100-orch
+    `a_merge_the_gate_has_not_ruled_on_never_reads_as_landing_event_by_event`, which fails on the build before
+    at the proposal's event. Runs: 30 of 30 alone and 10 of 10 under 48 busy loops on 32 cores, where the build
+    before passed 0 of 10.
+  - x100d review's three `a_wait_on_a_merge_…_is_over_at_once` failed under load at the "every task is Done"
+    assertion, not the wait: the chief's reflection after its accepted report opens a task of its own after the
+    three are Done, which a slow machine read in progress. The test turns that trigger off. Its "check passed
+    before the call" case slept 4 s in the fake lead's script for the merge to land; the lead now waits on a job
+    that never fires and is woken by "The merge is done.", then waits on the merge. Runs: the whole review target
+    10 of 10 under the same load, where the build before failed 8 of 9 of these tests in 3 runs.
+  - x100-app `a_long_live_list_scrolls_in_itself_follows_the_newest_and_folds_from_its_foot` (the activity list)
+    let a fake driver's 5 s pauses stand between batches the test looked at. The test now plays the turn into
+    the chat itself (`ChatView::on_transcript` is public for it), a batch whenever it has looked at the last. Doing
+    so showed the chat did not stay at its foot when the list opened under its last line; it now stays at its foot
+    whenever it was there, and a new message still always brings it down. Runs: 30 of 30 alone, 10 of 10 under
+    load.
+  - x100d capacity `twenty_agents_run_a_scripted_project_to_the_end_within_the_caps` ("7 drivers were live at
+    once, over the cap of 6" on the host): not reproduced in 17 runs here (3 idle, 8 under 48 busy loops, 6 under
+    96), the log never held more than 6 live at any event, and every path that ends a driver records its end
+    before it gives its room back (`x100-orch` `driver/mod.rs`, `driver/end.rs`, `project/mod.rs`). So it is not
+    explained. The test now also replays the log an event at a time and fails on the first state over the cap
+    with the events around it, and says when only the client's sample was over, so the next failure on the host
+    names its cause. This machine has no working sandbox, so its drivers run uncontained, unlike the host's.
 - **Daemon settings are read and changed over the builder's MCP server (2026-11-28, built, not yet reviewed).**
   This touches what the builder alone may change. `daemon_settings` lists all 22 settings `daemon.set_setting`
   takes, group by group, each with its value, its default, what it does and the `change_daemon_setting` call that
