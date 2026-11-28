@@ -97,6 +97,7 @@ fn project(allowed: &[HarnessId]) -> LogBuilder {
             },
         },
     );
+    b.set_up(CEO, "Shop", "A shop.");
     b.push(
         Actor::Agent(CEO),
         ProjectEvent::AgentAdded(x100_core::agent::Agent {

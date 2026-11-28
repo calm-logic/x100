@@ -135,6 +135,7 @@ impl Run {
                 (Actor::Builder, created),
                 (Actor::Builder, ProjectEvent::CodeDirSet { dir: code }),
                 (Actor::Agent(ceo), ProjectEvent::SetUp(identity)),
+                (Actor::Agent(ceo), ProjectEvent::ProjectInitialized),
             ])
             .unwrap();
 

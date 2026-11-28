@@ -6,21 +6,24 @@ for the session that orchestrates it. The full running log, run by run, is in `g
 ## Where the build stands
 
 - **Project initialization (2026-11-28, built, not yet reviewed).** A project is initialized before its team is
-  formed. The chief's `initialize_project` records `ProjectInitialized` once the project has a name and intent and,
-  for an import (a folder that held files or a commit, `Opened.held`), its BRD, PRD and ADD each hold a
-  specification. The first `set_up_project` of any other project initializes it in the same append; a second
-  `initialize_project` records nothing and says the project is already initialized. The fold refuses `AgentAdded` and `TeamChanged` until then;
-  `form_team`, `create_worker` and `delegate` to a new worker refuse first and name what is missing. A log without
-  the `InitializationRequired` marker predates the rule and counts as initialized, so the x100 project's own log
-  reads as before. The app's Settings, the terminal's Settings, the MCP `projects` and `settings` show the state in
-  the words of `x100_client::words::Initialization`. The scripted chiefs of the daemon's rigs follow the product:
-  the dogfood test's chief, on a folder with x100's files, writes a BRD, PRD and ADD and calls
-  `initialize_project` before its team. The stored-log fixtures are from this build (`fe560b89`), with
-  `InitializationRequired` after each `Created` and `Opened.held`; the earlier `expose` and `dogfood` fixtures stay,
-  since those two tests cannot run where this change was made (no network, no nested sandbox).
+  formed, and every project log is held to it, with no marker event. The chief's `initialize_project` records
+  `ProjectInitialized` once the project has a name and intent and, for an import (a folder that held files or a
+  commit, `Opened.held`), its BRD, PRD and ADD each hold a specification. The first `set_up_project` of any other
+  project initializes it in the same append; a second `initialize_project` records nothing and says the project is
+  already initialized. The rules are checked when an event is appended (`ProjectState::admit`, called by the
+  store's `append_all`), never on replay: `AgentAdded` and a `TeamChanged` that adds a lead are not admitted until
+  then, and `form_team`, `create_worker`, `delegate` to a new worker and `propose_change` adding a lead refuse first
+  and name what is missing. A log from before the rule, with a team and no `ProjectInitialized`, opens with its
+  team, which keeps working; it reads as not initialized until its chief calls `initialize_project`. That includes
+  the x100 project's own log. Checked by `x100-core --test initialization`, `x100-store --test log`
+  (a pre-rule log written into SQLite), the `x100-orch` tool tests on Fernleaf as a pre-rule build stored it, and
+  the shared words in `x100-client`. The app's Settings, the terminal's Settings, the MCP `projects` and `settings`
+  show the state in the words of `x100_client::words::Initialization`. The scripted chiefs of the daemon's rigs
+  follow the product: the dogfood test's chief, on a folder with x100's files, writes a BRD, PRD and ADD and calls
+  `initialize_project` before its team. STORED_FIXTURES_LINE
   Not yet built: the import skill's last step, which runs `initialize_project` (its own task). The design is in
-  `docs/ARCHITECTURE.md`, under "Delegation, the inbox and waiting" (the paragraph on `set_up_project`); the wording
-  is in `docs/PRODUCT.md`, under Team.
+  `docs/ARCHITECTURE.md`, under "Domain model" (rules of admission) and "Delegation, the inbox and waiting" (the
+  paragraph on `set_up_project`); the wording is in `docs/PRODUCT.md`, under Team.
 - **Built:** every milestone that runs on the fake harness, M0 to M16 with S1, M3T, M12D and M12I. See [Accepted
   milestones](#accepted-milestones).
 - **Proven on real models:** the end-to-end run passed on 2026-11-13, on Codex. A builder's brief became a todo
