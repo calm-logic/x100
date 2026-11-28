@@ -1,0 +1,29 @@
+[package]
+name = "x100-mcp"
+version = "0.0.0"
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[lints]
+workspace = true
+
+[[bin]]
+name = "x100-mcp"
+path = "src/main.rs"
+
+[dependencies]
+x100-client = { path = "../x100-client" }
+x100-core = { path = "../x100-core" }
+x100-proto = { path = "../x100-proto" }
+# The official MCP SDK, as x100-orch serves the workers' tools with it; here over stdio.
+rmcp = { version = "3.9", default-features = false, features = ["server", "transport-io"] }
+serde = "1"
+serde_json = "1"
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "time", "io-std", "fs"] }
+
+[dev-dependencies]
+# The test is the builder's agent: an MCP client on the server's stdin and stdout.
+rmcp = { version = "3.9", default-features = false, features = ["client", "transport-async-rw"] }
+tempfile = "3"
+tokio = { version = "1", features = ["process"] }

@@ -1,0 +1,762 @@
+//! Each tool's call: read the folded state through `view`, or make the one daemon request the app
+//! makes for the same thing.
+
+use std::collections::BTreeSet;
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+use serde_json::Value;
+use x100_client::{Client, ClientError, review, words};
+use x100_core::action::Decision;
+use x100_core::comment::Target;
+use x100_core::control::StopTarget;
+use x100_core::event::Seq;
+use x100_core::fold::{ChatItem, DaemonState, ProjectState};
+use x100_core::harness::ModelName;
+use x100_core::id::{
+    ActionId, AgentId, CommentId, EvidenceId, FileId, MessageId, ProjectId, SpecDocId, TaskId,
+};
+use x100_core::message::Route;
+use x100_core::project::SettingChange;
+use x100_core::transcript::Pos;
+use x100_proto::{
+    PauseProject, ReadTranscript, ResumeProject, SendChat, Snapshot, StartWorkAgain, StopWork,
+};
+
+use crate::tools::{Args, Tool};
+use crate::view;
+
+/// How long an acting call waits for the client to hold what it did, so the answer can say so.
+const SETTLE: Duration = Duration::from_secs(10);
+/// Text longer than this comes back cut, with the whole saved to a file.
+const INLINE: usize = 100_000;
+
+fn failed(e: ClientError) -> String {
+    e.to_string()
+}
+
+pub async fn call(c: &Client, tool: Tool, a: &Args) -> Result<String, String> {
+    match tool {
+        Tool::Projects => Ok(c.with_state(view::projects)),
+        Tool::NewProject => new_project(c, a).await,
+        Tool::DeleteProject => delete_project(c, a).await,
+        Tool::Settings => read(c, a, |p, d| {
+            view::settings(p, d).ok_or_else(|| "the project is not there yet".into())
+        }),
+        Tool::ChangeSetting => change_setting(c, a).await,
+        Tool::Send => send(c, a).await,
+        Tool::Chat => {
+            let after = a.number("after").map(Seq);
+            read(c, a, |p, _| Ok(view::chat(p, after)))
+        }
+        Tool::Activity => activity(c, a).await,
+        Tool::Specs => read(c, a, |p, _| Ok(view::specs(p))),
+        Tool::Spec => {
+            let id = a.needed("id");
+            read(c, a, |p, _| {
+                let found = match id.parse::<SpecDocId>() {
+                    Ok(doc) => view::spec_doc(p, doc),
+                    Err(_) => view::thread(p, id.parse::<Target>()?),
+                };
+                found.ok_or_else(|| format!("no spec {id} in this project"))
+            })
+        }
+        Tool::Comment => comment(c, a).await,
+        Tool::Tasks => {
+            let finished = a.flag("finished").unwrap_or(true);
+            read(c, a, |p, _| Ok(view::tasks(p, finished)))
+        }
+        Tool::Task => read(c, a, |p, _| {
+            let task = task_id(p, a.needed("task"))?;
+            view::task(p, task).ok_or_else(|| format!("no task {task}"))
+        }),
+        Tool::MergeDiff => {
+            let id = project(c, a)?;
+            let task = read(c, a, |p, _| task_id(p, a.needed("task")))?;
+            let page = usize::try_from(a.number("page").unwrap_or(0)).unwrap_or(usize::MAX);
+            let diff = c.merge_diff(id, task, page).await.map_err(failed)?;
+            read(c, a, |p, _| Ok(view::diff(p, &diff)))
+        }
+        Tool::ReviewMerge => review_merge(c, a).await,
+        Tool::Files => read(c, a, |p, _| {
+            let task = a.text("task").map(|t| task_id(p, t)).transpose()?;
+            Ok(view::files(p, task))
+        }),
+        Tool::ReadFile => read_file(c, a).await,
+        Tool::Inbox => Ok(c.with_state(view::inbox)),
+        Tool::Decide => {
+            let id = project(c, a)?;
+            let action: ActionId = parse(a.needed("action"))?;
+            let approve = a.flag("approve").unwrap_or(false);
+            let what = read(c, a, |p, d| {
+                let held = p
+                    .action(action)
+                    .ok_or_else(|| format!("no action {action}"))?;
+                let files = Default::default();
+                let names = x100_client::wording::Names {
+                    project: p,
+                    daemon: d,
+                    files: &files,
+                };
+                Ok(format!(
+                    "{} wants to {}",
+                    p.agent(held.action.agent)
+                        .map_or("An agent", |r| r.role.as_str()),
+                    x100_client::wording::request(&names, &held.action.request)
+                ))
+            })?;
+            let decision = if approve {
+                Decision::Approved
+            } else {
+                Decision::Denied
+            };
+            c.decide_action(id, action, decision)
+                .await
+                .map_err(failed)?;
+            Ok(format!(
+                "{} {action}: {what}.",
+                if approve { "Approved" } else { "Denied" }
+            ))
+        }
+        Tool::Team => read(c, a, |p, d| Ok(view::team(p, d))),
+        Tool::Log => log(c, a).await,
+        Tool::Pause => {
+            let project = project(c, a)?;
+            c.request(PauseProject { project }).await.map_err(failed)?;
+            Ok(format!(
+                "Paused {project}: no turn starts until it is resumed."
+            ))
+        }
+        Tool::Resume => {
+            let project = project(c, a)?;
+            c.request(ResumeProject { project }).await.map_err(failed)?;
+            Ok(format!("Resumed {project}."))
+        }
+        Tool::Stop => {
+            let project = project(c, a)?;
+            let target = read(c, a, |p, _| stop_target(p, a.needed("target")))?;
+            c.request(StopWork { project, target })
+                .await
+                .map_err(failed)?;
+            Ok(format!("Stopped {}.", target_words(target)))
+        }
+        Tool::StartAgain => {
+            let project = project(c, a)?;
+            let target = read(c, a, |p, _| stop_target(p, a.needed("target")))?;
+            c.request(StartWorkAgain { project, target })
+                .await
+                .map_err(failed)?;
+            Ok(format!("Started {} again.", target_words(target)))
+        }
+        Tool::Wait => wait(c, a).await,
+    }
+}
+
+fn parse<T: std::str::FromStr>(text: &str) -> Result<T, String>
+where
+    T::Err: std::fmt::Display,
+{
+    text.trim().parse().map_err(|e| format!("{text}: {e}"))
+}
+
+/// The project a call is about: by id or name, or the only one there is.
+fn pick(s: &Snapshot, given: Option<&str>) -> Result<ProjectId, String> {
+    if let Some(given) = given.map(str::trim) {
+        if let Ok(id) = given.parse::<ProjectId>() {
+            return if s.projects.contains_key(&id) {
+                Ok(id)
+            } else {
+                Err(format!("no project {id}; `projects` lists them"))
+            };
+        }
+        let named: Vec<ProjectId> = s
+            .projects
+            .iter()
+            .filter(|(_, p)| {
+                p.project()
+                    .and_then(|x| x.name())
+                    .is_some_and(|n| n.eq_ignore_ascii_case(given))
+            })
+            .map(|(id, _)| *id)
+            .collect();
+        return match named.as_slice() {
+            [one] => Ok(*one),
+            [] => Err(format!("no project named {given}; `projects` lists them")),
+            _ => Err(format!(
+                "more than one project is named {given}: give its id"
+            )),
+        };
+    }
+    let mut ids = s.projects.keys();
+    match (ids.next(), ids.next()) {
+        (Some(only), None) => Ok(*only),
+        (None, _) => Err("there is no project yet; start one with `new_project`".into()),
+        _ => Err("there is more than one project: give `project`".into()),
+    }
+}
+
+fn project(c: &Client, a: &Args) -> Result<ProjectId, String> {
+    c.with_state(|s| pick(s, a.text("project")))
+}
+
+/// Reads the project the call is about.
+fn read<T>(
+    c: &Client,
+    a: &Args,
+    f: impl FnOnce(&ProjectState, &DaemonState) -> Result<T, String>,
+) -> Result<T, String> {
+    c.with_state(|s| {
+        let id = pick(s, a.text("project"))?;
+        let p = s.projects.get(&id).ok_or("the project is gone")?;
+        f(p, &s.daemon)
+    })
+}
+
+/// A task by its id or its number, `T-004` or `4`.
+fn task_id(p: &ProjectState, given: &str) -> Result<TaskId, String> {
+    let given = given.trim();
+    if let Ok(id) = given.parse::<TaskId>() {
+        return p
+            .task(id)
+            .map(|_| id)
+            .ok_or_else(|| format!("no task {id} in this project"));
+    }
+    let number: usize = given
+        .trim_start_matches(['T', 't'])
+        .trim_start_matches('-')
+        .parse()
+        .map_err(|_| format!("{given} is neither a task id (tsk_...) nor a number (T-004)"))?;
+    let mut order: Vec<_> = p.tasks().map(|t| (t.seq, t.task.id)).collect();
+    order.sort();
+    number
+        .checked_sub(1)
+        .and_then(|i| order.get(i))
+        .map(|(_, id)| *id)
+        .ok_or_else(|| format!("no task T-{number:03} in this project"))
+}
+
+fn stop_target(p: &ProjectState, given: &str) -> Result<StopTarget, String> {
+    if let Ok(agent) = given.trim().parse::<AgentId>() {
+        return Ok(StopTarget::Agent(agent));
+    }
+    task_id(p, given).map(StopTarget::Task)
+}
+
+fn target_words(t: StopTarget) -> String {
+    match t {
+        StopTarget::Task(t) => format!("task {t} with its branch"),
+        StopTarget::Agent(a) => format!("agent {a} with its tasks"),
+    }
+}
+
+async fn new_project(c: &Client, a: &Args) -> Result<String, String> {
+    let dir = a.text("dir").map(str::trim).map(str::to_owned);
+    if let Some(d) = &dir
+        && !Path::new(d).is_absolute()
+    {
+        return Err(format!("{d} is not an absolute path"));
+    }
+    let id = c.create_project(dir.clone()).await.map_err(failed)?;
+    c.wait_for(SETTLE, |s| s.projects.get(&id)?.project().map(|_| ()))
+        .await
+        .map_err(failed)?;
+    let mut out = match &dir {
+        Some(d) => format!("Created project {id} on the existing folder {d}."),
+        None => format!("Created project {id}; the chief sets it up from your first message."),
+    };
+    if let Some(m) = a.text("message").filter(|m| !m.trim().is_empty()) {
+        let sent = c.send_chat(id, m, vec![], None).await.map_err(failed)?;
+        let seq = message_seq(c, id, sent).await;
+        out.push_str(&format!(
+            " Sent the first message, {sent}. Follow the chief's answer with `wait` \
+             project={id} after={seq} until=chat."
+        ));
+    }
+    Ok(out)
+}
+
+async fn delete_project(c: &Client, a: &Args) -> Result<String, String> {
+    let id = project(c, a)?;
+    let name = c.with_state(|s| words::project_name(s.projects.get(&id)));
+    let infra = a.flag("delete_remote_infra").unwrap_or(false);
+    let repo = a.flag("delete_remote_repo").unwrap_or(false);
+    c.delete_project(id, infra, repo).await.map_err(failed)?;
+    let _ = c
+        .wait_for(SETTLE, |s| (!s.projects.contains_key(&id)).then_some(()))
+        .await;
+    let kept = match (infra, repo) {
+        (false, false) => "Its Homebox infrastructure and GitHub repository, if any, are kept.",
+        (true, false) => "Its Homebox infrastructure was deleted; its GitHub repository is kept.",
+        (false, true) => "Its GitHub repository was deleted; its Homebox infrastructure is kept.",
+        (true, true) => "Its Homebox infrastructure and GitHub repository were deleted too.",
+    };
+    Ok(format!("Deleted {name} ({id}). {kept}"))
+}
+
+async fn change_setting(c: &Client, a: &Args) -> Result<String, String> {
+    let id = project(c, a)?;
+    let value = a.object("change")?;
+    let change: SettingChange = serde_json::from_value(value.clone())
+        .map_err(|e| format!("{value} is not a setting change: {e}. `settings` shows the forms"))?;
+    let before = c.with_state(|s| s.projects.get(&id).and_then(|p| p.project()).cloned());
+    c.change_setting(id, change).await.map_err(failed)?;
+    let _ = c
+        .wait_for(SETTLE, |s| {
+            let now = s.projects.get(&id)?.project().cloned();
+            (now != before).then_some(())
+        })
+        .await;
+    let now = read(c, a, |p, d| Ok(view::settings(p, d).unwrap_or_default()))?;
+    Ok(format!("Changed {value}.\n\n{now}"))
+}
+
+/// The sequence number of a message's line in the chat, once the client holds it.
+async fn message_seq(c: &Client, project: ProjectId, message: MessageId) -> u64 {
+    c.wait_for(SETTLE, |s| {
+        s.projects
+            .get(&project)?
+            .chat()
+            .iter()
+            .find_map(|e| matches!(e.item, ChatItem::Message(m) if m == message).then_some(e.seq.0))
+    })
+    .await
+    .unwrap_or(0)
+}
+
+async fn send(c: &Client, a: &Args) -> Result<String, String> {
+    let id = project(c, a)?;
+    let body = a.needed("message");
+    if body.trim().is_empty() {
+        return Err("the message is empty".into());
+    }
+    let in_reply_to = match a.text("in_reply_to") {
+        Some(r) => Some(parse::<MessageId>(r)?),
+        None if a.flag("new_thread").unwrap_or(false) => None,
+        // As the composer does: a message answers the question the chief waits on.
+        None => read(c, a, |p, _| {
+            let mut open: Vec<_> = p
+                .open_questions()
+                .filter(|m| m.message.route == Route::CeoToBuilder)
+                .collect();
+            open.sort_by_key(|m| m.at);
+            Ok(open.first().map(|m| m.message.id))
+        })?,
+    };
+    let mut attachments = Vec::new();
+    for path in a.list("attach") {
+        let path = PathBuf::from(path);
+        let data = tokio::fs::read(&path)
+            .await
+            .map_err(|e| format!("{}: {e}", path.display()))?;
+        let name = path
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .ok_or_else(|| format!("{} names no file", path.display()))?;
+        let media = words::media_type(&name);
+        let file = c.upload_file(id, name, media, data).await.map_err(failed)?;
+        attachments.push(file.id);
+    }
+    let effort = a
+        .text("effort")
+        .map(|e| serde_json::from_value(Value::from(e)))
+        .transpose()
+        .map_err(|e| format!("effort: {e}"))?;
+    let sent = c
+        .request(SendChat {
+            project: id,
+            body: body.to_owned(),
+            attachments,
+            in_reply_to,
+            model: a.text("model").map(|m| ModelName(m.to_owned())),
+            effort,
+        })
+        .await
+        .map_err(failed)?;
+    let seq = message_seq(c, id, sent.message).await;
+    let mut out = format!("Sent {}", sent.message);
+    if let Some(q) = in_reply_to {
+        out.push_str(&format!(", answering {q}"));
+    }
+    out.push('.');
+    for g in &sent.granted {
+        out.push_str(&format!(
+            " Gave the agents {} to read and write.",
+            g.display()
+        ));
+    }
+    out.push_str(&format!(
+        " Follow the answer with `wait` project={id} after={seq} until=chat."
+    ));
+    Ok(out)
+}
+
+async fn activity(c: &Client, a: &Args) -> Result<String, String> {
+    let project = project(c, a)?;
+    let agent = match a.text("agent") {
+        Some(given) => parse::<AgentId>(given)?,
+        None => read(c, a, |p, _| {
+            p.project()
+                .map(|x| x.ceo)
+                .ok_or("the chief is not there yet".into())
+        })?,
+    };
+    let limit = a.number("limit").unwrap_or(60).clamp(1, 500) as usize;
+    let page = |after: Option<Pos>, limit: u32| {
+        c.request(ReadTranscript {
+            project,
+            agent,
+            after,
+            limit,
+        })
+    };
+    let entries = match a.number("after") {
+        Some(after) => {
+            page(Some(Pos(after)), limit as u32)
+                .await
+                .map_err(failed)?
+                .entries
+        }
+        // The latest entries: the transcript is read to its end, keeping the last ones.
+        None => {
+            let mut kept = std::collections::VecDeque::with_capacity(limit);
+            let mut after = None;
+            loop {
+                let got = page(after, 500).await.map_err(failed)?.entries;
+                let full = got.len() == 500;
+                after = got.last().map(|e| e.position).or(after);
+                for e in got {
+                    if kept.len() == limit {
+                        kept.pop_front();
+                    }
+                    kept.push_back(e);
+                }
+                if !full {
+                    break;
+                }
+            }
+            kept.into_iter().collect()
+        }
+    };
+    let role = read(c, a, |p, _| {
+        Ok(p.agent(agent)
+            .map_or_else(|| agent.to_string(), |r| r.role.clone()))
+    })?;
+    let next = entries.last().map(|e| e.position.0);
+    let mut out = format!("{role} ({agent}):\n{}", view::activity(&entries));
+    if let Some(n) = next {
+        out.push_str(&format!("Next: `activity` after={n}\n"));
+    }
+    Ok(out)
+}
+
+async fn comment(c: &Client, a: &Args) -> Result<String, String> {
+    let id = project(c, a)?;
+    let on = read(c, a, |p, _| {
+        let given = a.needed("on").trim();
+        match given.parse::<Target>() {
+            Ok(t) => Ok(t),
+            Err(why) => task_id(p, given).map(Target::Task).map_err(|_| why),
+        }
+    })?;
+    let in_reply_to = a.text("in_reply_to").map(parse::<CommentId>).transpose()?;
+    let reaches = read(c, a, |p, _| {
+        Ok(x100_client::roadmap::Thread::read(p, on.clone())
+            .map_or_else(|| "its owner".to_owned(), |t| t.reaches))
+    })?;
+    let body = a.needed("body");
+    let Some(file) = a.text("file") else {
+        let comment = c
+            .comment(id, on.clone(), body, in_reply_to)
+            .await
+            .map_err(failed)?;
+        return Ok(format!(
+            "Commented {comment} on {on}; it reaches {reaches}, who answers in the thread. \
+             Follow with `wait`, then read the thread again."
+        ));
+    };
+    // A line of the merge, as the diff made ready now shows it.
+    let Target::Task(task) = on else {
+        return Err("`file` and `line` are for a task's merge".into());
+    };
+    let line = a
+        .number("line")
+        .and_then(|n| u32::try_from(n).ok())
+        .ok_or("a comment on a file of the merge needs `line`")?;
+    let commit = c.merge_diff(id, task, 0).await.map_err(failed)?.commit;
+    let at = x100_core::comment::LineRef {
+        file: file.to_owned(),
+        line,
+        commit,
+        removed: a.flag("removed").unwrap_or(false),
+    };
+    let comment = c
+        .comment_on_line(id, task, at, body)
+        .await
+        .map_err(failed)?;
+    Ok(format!(
+        "Commented {comment} on {file}, line {line} of the merge of {task}; it reaches the agent \
+         that wrote the line, and goes with the merge if you send it back."
+    ))
+}
+
+async fn review_merge(c: &Client, a: &Args) -> Result<String, String> {
+    let id = project(c, a)?;
+    let (task, review) = read(c, a, |p, _| {
+        let task = task_id(p, a.needed("task"))?;
+        let r = review::Review::read(p, task)
+            .ok_or_else(|| format!("{task} has no merge under way"))?;
+        Ok((task, r))
+    })?;
+    match a.needed("verdict") {
+        "approve" => {
+            let action = review.held.ok_or_else(|| {
+                format!("the merge is not held for your review: {}", review.status)
+            })?;
+            c.decide_action(id, action, Decision::Approved)
+                .await
+                .map_err(failed)?;
+            Ok(format!("Approved the merge of {task}: it lands."))
+        }
+        "send_back" => {
+            let note = a
+                .text("note")
+                .filter(|n| !n.trim().is_empty())
+                .ok_or("say what to change in `note`")?;
+            if !review.can_send_back {
+                return Err(format!(
+                    "the merge is not waiting for you: {}",
+                    review.status
+                ));
+            }
+            c.send_back(id, task, note).await.map_err(failed)?;
+            Ok(format!(
+                "Sent the merge of {task} back; it goes to its assignee with your line comments."
+            ))
+        }
+        _ => {
+            if !review.can_check_again {
+                return Err(format!(
+                    "its check is not waiting for you: {}",
+                    review.status
+                ));
+            }
+            c.check_again(id, task).await.map_err(failed)?;
+            Ok(format!("The check on the merge of {task} runs again."))
+        }
+    }
+}
+
+fn is_text(media_type: &str, data: &[u8]) -> bool {
+    let textual = media_type.starts_with("text/")
+        || ["json", "xml", "yaml", "toml", "javascript", "x-sh"]
+            .iter()
+            .any(|t| media_type.contains(t));
+    (textual || !data.contains(&0)) && std::str::from_utf8(data).is_ok()
+}
+
+/// Where a file read from the daemon is kept on this machine, under the system's temporary
+/// folder: one folder per file, keeping its own name.
+fn saved_at(file: FileId, name: &str) -> PathBuf {
+    let safe: String = name
+        .chars()
+        .map(|c| if c == '/' || c == '\\' { '_' } else { c })
+        .collect();
+    std::env::temp_dir()
+        .join("x100-mcp")
+        .join(file.to_string())
+        .join(safe)
+}
+
+async fn read_file(c: &Client, a: &Args) -> Result<String, String> {
+    let id = project(c, a)?;
+    let given = a.needed("id").trim();
+    let (mut out, file) = match given.parse::<EvidenceId>() {
+        Ok(evidence) => read(c, a, |p, _| {
+            let e = p
+                .evidence(evidence)
+                .ok_or_else(|| format!("no evidence {evidence}"))?;
+            let text = format!(
+                "{} on {}: {}\n",
+                e.item.id,
+                view::task_code(p, e.item.task),
+                e.item.summary
+            );
+            Ok((text, e.item.file))
+        })?,
+        Err(_) => (String::new(), Some(parse::<FileId>(given)?)),
+    };
+    let Some(file) = file else {
+        out.push_str("It has no file.");
+        return Ok(out);
+    };
+    let (rf, data) = c.read_file(id, file).await.map_err(failed)?;
+    let about = format!(
+        "{} ({}, {}, {})",
+        rf.name,
+        file,
+        words::kind(&rf.media_type),
+        words::size(rf.size)
+    );
+    let save = || async {
+        let path = saved_at(file, &rf.name);
+        if let Some(dir) = path.parent() {
+            tokio::fs::create_dir_all(dir)
+                .await
+                .map_err(|e| format!("{}: {e}", dir.display()))?;
+        }
+        tokio::fs::write(&path, &data)
+            .await
+            .map_err(|e| format!("{}: {e}", path.display()))?;
+        Ok::<_, String>(path)
+    };
+    if is_text(&rf.media_type, &data) {
+        let text = String::from_utf8_lossy(&data);
+        match text.char_indices().nth(INLINE) {
+            None => out.push_str(&format!("{about}:\n{text}")),
+            Some((cut, _)) => {
+                let path = save().await?;
+                out.push_str(&format!(
+                    "{about}, the first {INLINE} characters; the whole is at {}:\n{}",
+                    path.display(),
+                    &text[..cut]
+                ));
+            }
+        }
+    } else {
+        let path = save().await?;
+        out.push_str(&format!(
+            "{about} is binary, saved at {}: open it with a file reader.",
+            path.display()
+        ));
+    }
+    Ok(out)
+}
+
+async fn log(c: &Client, a: &Args) -> Result<String, String> {
+    let id = project(c, a)?;
+    let events = match a.number("after") {
+        Some(after) => c
+            .read_events_after(id, Some(Seq(after)), 500)
+            .await
+            .map_err(failed)?,
+        None => {
+            let last = a.number("last").unwrap_or(50).clamp(1, 500) as u32;
+            let mut e = c.read_events_before(id, None, last).await.map_err(failed)?;
+            e.reverse();
+            e
+        }
+    };
+    let next = events.last().map(|e| e.seq.0);
+    let lines = read(c, a, |p, d| Ok(view::log_lines(&events, p, d)))?;
+    let mut out = if lines.is_empty() {
+        "Nothing in the log there.\n".to_owned()
+    } else {
+        lines.join("\n") + "\n"
+    };
+    if let Some(n) = next {
+        out.push_str(&format!("Next: `log` after={n}\n"));
+    }
+    Ok(out)
+}
+
+/// No turn running or starting, and nothing in any inbox waiting for one.
+fn quiet(p: &ProjectState) -> bool {
+    use x100_core::driver::DriverState;
+    let busy = p.drivers().any(|d| {
+        matches!(
+            d.state,
+            DriverState::Starting | DriverState::Running | DriverState::Compacting
+        )
+    });
+    !busy && p.agents().all(|a| a.inbox.waiting().next().is_none())
+}
+
+fn waiting_keys(p: &ProjectState) -> BTreeSet<x100_core::fold::Key> {
+    p.waiting().iter().map(|w| w.key()).collect()
+}
+
+async fn wait(c: &Client, a: &Args) -> Result<String, String> {
+    let id = project(c, a)?;
+    let secs = a.number("timeout_secs").unwrap_or(60).min(600);
+    let until = a.text("until").unwrap_or("event");
+    let (now, waited_before) = read(c, a, |p, _| Ok((p.seq(), waiting_keys(p))))?;
+    let after = a.number("after").map(Seq).or(now);
+    let found = c
+        .wait_for(Duration::from_secs(secs), |s| {
+            let p = s.projects.get(&id)?;
+            let moved = p.seq() > after;
+            let done = match until {
+                "chat" => p.chat().iter().any(|e| {
+                    Some(e.seq) > after
+                        && match e.item {
+                            ChatItem::Message(m) => p
+                                .message(m)
+                                .is_some_and(|m| m.message.route != Route::BuilderToCeo),
+                            ChatItem::Report { .. } => true,
+                        }
+                }),
+                "inbox" => !waiting_keys(p).is_subset(&waited_before),
+                "idle" => moved && quiet(p),
+                _ => moved,
+            };
+            done.then_some(())
+        })
+        .await;
+    let (seq, name, chat, waiting, chief) = c.with_state(|s| {
+        let p = s.projects.get(&id);
+        (
+            p.and_then(|p| p.seq()),
+            words::project_name(p),
+            p.map(|p| view::chat_lines(p, after)).unwrap_or_default(),
+            view::inbox_lines(s, Some(id)),
+            p.map(view::chief).unwrap_or_default(),
+        )
+    });
+    let seq_words = seq.map_or_else(|| "0".to_owned(), |s| s.0.to_string());
+    let mut out = match found {
+        Ok(()) => format!(
+            "New in {name} since #{}, now at #{seq_words}:\n",
+            after.map_or(0, |s| s.0)
+        ),
+        Err(ClientError::Timeout) => {
+            format!("Nothing new ({until}) in {secs}s in {name}; it is at #{seq_words}.\n")
+        }
+        Err(e) => return Err(failed(e)),
+    };
+    if found.is_ok() {
+        if !chat.is_empty() {
+            out.push_str(&format!("Chat:\n{}\n", chat.join("\n")));
+        }
+        let events = c.read_events_after(id, after, 500).await.map_err(failed)?;
+        let lines = read(c, a, |p, d| Ok(view::log_lines(&events, p, d)))?;
+        const SHOWN: usize = 40;
+        if lines.len() > SHOWN {
+            out.push_str(&format!(
+                "Log, the last {SHOWN} of {} lines (`log` after={} for all):\n",
+                lines.len(),
+                after.map_or(0, |s| s.0)
+            ));
+        } else if !lines.is_empty() {
+            out.push_str("Log:\n");
+        }
+        for l in lines.iter().skip(lines.len().saturating_sub(SHOWN)) {
+            out.push_str(l);
+            out.push('\n');
+        }
+    }
+    if waiting.is_empty() {
+        out.push_str("Nothing waits for you here.\n");
+    } else {
+        out.push_str(&format!("Waiting for you:\n{}\n", waiting.join("\n")));
+    }
+    out.push_str(&chief);
+    out.push_str(&format!(
+        "\nNext: `wait` project={id} after={seq_words}{}",
+        if until == "event" {
+            String::new()
+        } else {
+            format!(" until={until}")
+        }
+    ));
+    Ok(out)
+}

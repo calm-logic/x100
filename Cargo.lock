@@ -9066,6 +9066,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "x100-mcp"
+version = "0.0.0"
+dependencies = [
+ "rmcp",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "x100-client",
+ "x100-core",
+ "x100-proto",
+]
+
+[[package]]
 name = "x100-memory"
 version = "0.0.0"
 dependencies = [

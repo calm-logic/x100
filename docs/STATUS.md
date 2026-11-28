@@ -13,6 +13,20 @@ for the session that orchestrates it. The full running log, run by run, is in `g
 - **Latest whole-workspace runs recorded:** after R16, the orchestrator's run on 2026-11-20 with browser, sandbox and
   session-bus tests forced on: 1,200 passed, 1 failed (a merge-order test, passing 20 of 20 alone, being traced) and
   16 ignored, clippy and fmt clean. Earlier runs are in each milestone's entry below.
+- **The builder's MCP server (2026-11-27, proposed).** `x100-mcp`, a new crate and binary, serves the builder's
+  tools over stdio MCP, so Claude Code can import a project, talk to its chief and settle what waits for the
+  builder while the owner watches the app. Its 26 tools cover projects, settings, chat and the chief's live
+  activity, specs, tasks, merges and their review, files and evidence, the inbox, held actions, the team, the
+  log, pause and stop, and a `wait` that returns when the project moves. Usage is in `docs/MCP.md`, the design in
+  `docs/ARCHITECTURE.md`. Checked on Linux (WSL2) by `crates/x100-mcp/tests/builder.rs`, two tests against a
+  real `x100d` on the fake harness with an MCP client on the server's stdio: a folder imported, a message sent,
+  the chief's answer waited for, the chat, tasks, a task's thread and the specs read, a question answered, a held
+  action approved and the inbox read; and a merge into main read, commented on by line, sent back, read again
+  with the line changed, and approved until the builder's task is done. A mutation that stopped `send` answering
+  the open question failed the first test. Whole workspace: build, 1,300 tests passed with 0 failed and 16
+  ignored, clippy and fmt clean. Not registered with Claude Code by this change, not run on a real provider, and
+  not verified on macOS or as a Windows client. The import has no "update" step in this build: no app control and
+  no daemon method by that name, so none is exposed.
 - **Start pack sections are capped (2026-11-27).** One pack had reached 2.4 million characters, nearly all of it the
   diff of vendored files, and the providers refused it. The tool-call section now shows the latest 20 calls clipped
   and counts the rest by tool, the diff section lists every file with line counts and shows hunks only for source

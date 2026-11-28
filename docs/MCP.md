@@ -1,0 +1,77 @@
+# The builder's MCP server
+
+`x100-mcp` lets an outside agent, such as Claude Code, be a project's builder. Over MCP it does what the builder
+does in the app or the terminal interface: it imports a folder as a project, talks to the chief, reads the specs,
+the tasks and their evidence, and settles what waits for the builder. The app shows the same project live
+meanwhile, since both are clients of one daemon.
+
+The design is in `docs/ARCHITECTURE.md`, [The builder's MCP server](ARCHITECTURE.md#the-builders-mcp-server).
+
+## Register it with Claude Code
+
+Build it, then add it as a stdio server named `x100`:
+
+```sh
+cargo build --release -p x100-mcp -p x100d
+claude mcp add x100 -- /home/you/code/x100/target/release/x100-mcp
+```
+
+Claude Code then lists its tools as `mcp__x100__<tool>`, for example `mcp__x100__send`. The server finds the
+daemon as the app and `x100` do: at the default socket, starting the `x100d` beside it if nothing answers. Give
+`--socket PATH` for another daemon, `--daemon PATH` to start one there, and `--connect-timeout SECS` to wait
+longer for it. The server answers its client at once and reaches the daemon on the first call.
+
+## The loop
+
+1. `new_project` with `dir` imports an existing folder, and with `message` sends the first message. Change
+   what matters first with `settings` and `change_setting`.
+2. `send` talks to the chief. A message answers the chief's open question unless it says otherwise.
+3. `wait` returns when something new happens: any event, a chat line that is not yours (`until=chat`),
+   something new waiting for you (`until=inbox`), or the team going idle (`until=idle`). It reports the new chat
+   and log lines and what waits, and ends with the `after=` to pass next time.
+4. `inbox` lists what waits for you across projects, and each item names the tool that settles it: `send` for a
+   question, `decide` for a held action, `merge_diff` and `review_merge` for a merge, `resume` and
+   `start_again` for paused or stopped work.
+5. `chat`, `activity`, `specs`, `spec`, `tasks`, `task`, `files`, `read_file`, `team` and `log` read the
+   project. `comment` comments on a task, a spec, a file, or a line of a merge.
+
+Ids carry their kind: `prj_` project, `msg_` message, `tsk_` task (or its number, `T-004`), `agt_` agent,
+`act_` held action, `cmt_` comment, `sdc_` spec document, `spc_` specification, `fil_` file, `evi_` evidence.
+A tool that takes `project` may leave it out when there is only one project, or name the project.
+
+## Tools
+
+| Tool | What it does |
+|---|---|
+| `projects` | Lists every project with its folder, agents, state and how much waits. |
+| `new_project` | Starts a project, on an existing folder with `dir`, with an optional first message. |
+| `delete_project` | Deletes a project and x100's data for it. Remote cleanup is off unless asked for. |
+| `settings` | Reads a project's settings, each with the change that sets it, and the harness accounts with their models. |
+| `change_setting` | Changes one setting, in the protocol's `SettingChange` form. |
+| `send` | Sends a message to the chief, with attachments, a model and an effort if wanted. |
+| `chat` | Reads the chat after a point, with open questions marked, and the chief's state. |
+| `activity` | Reads an agent's live steps from its transcript: the chief's unless named. |
+| `specs` | Lists the spec documents and their specifications. |
+| `spec` | Reads a document whole, or one specification with its thread. |
+| `comment` | Comments on a task, a specification, a legacy spec item, a file, or a line of a merge. |
+| `tasks` | Reads the task tree as the Tasks tab shows it. |
+| `task` | Reads a task: assignee, status, progress, thread, evidence and merge. |
+| `merge_diff` | Reads a page of a task's merge with the comments on its lines. |
+| `review_merge` | Approves a merge, sends it back with a note, or runs its check again. |
+| `files` | Lists the project's files and evidence. |
+| `read_file` | Returns a text file inline, and saves a binary one on this machine and gives its path. |
+| `inbox` | Lists what waits for the builder across projects. |
+| `decide` | Approves or denies a held action. |
+| `team` | Reads the team tree with each agent's state, task and driver. |
+| `log` | Reads the Log after a point, or its latest lines. |
+| `pause`, `resume` | Pauses or resumes a project. |
+| `stop`, `start_again` | Stops a task or an agent, or starts stopped work again. |
+| `wait` | Waits until something new happens, up to a timeout, and reports what changed. |
+
+## What it leaves to the app
+
+- Credentials, harness sign-in and API keys, integrations, decision models and the daemon's own settings. No
+  tool takes or shows a credential.
+- Methods the daemon has that no tool wraps yet: renaming and archiving a project, the objective, a lead's
+  budget, an agent's effort range and looks, reverting a team change, memories, skills and trials, reflecting
+  now, previews and deploys, taking back a path, and cancelling a job.

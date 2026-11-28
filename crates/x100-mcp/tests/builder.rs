@@ -1,0 +1,557 @@
+//! The builder's loop over MCP, against a real `x100d` on the fake harness and clock: `x100-mcp`
+//! runs as a child on stdio, and an MCP client, standing in for Claude Code, imports a folder as a
+//! project, talks to the chief, follows its answers with `wait`, reads the chat, the tasks, a task's
+//! thread and the specs, answers the chief's question, approves a held action and reads the inbox.
+//! Every assertion is on the text the builder's agent reads.
+
+#[path = "../../x100-sandbox/tests/common/available.rs"]
+mod available;
+
+use std::path::{Path, PathBuf};
+use std::process::{Child, Command, Stdio};
+use std::time::{Duration, Instant};
+
+use rmcp::model::CallToolRequestParams;
+use rmcp::service::RunningService;
+use rmcp::{RoleClient, ServiceExt};
+use serde_json::{Value, json};
+use x100_client::{Client, Options};
+use x100_core::settings::DaemonSetting;
+use x100_proto::SetDaemonSetting;
+
+const START: u64 = 1_794_387_600_000;
+const WAIT: Duration = Duration::from_secs(60);
+
+const SCRIPT: &str = r##"
+[harness]
+name = "fake-mcp"
+
+[[model]]
+model = "fake-one"
+context_window = 200000
+cache_lifetime_secs = 604800
+efforts = ["low", "medium", "high", "max"]
+price = { input = 1.0, output = 5.0 }
+
+[[turn]]
+when = { start_pack_contains = "PROJECT: not set up yet", input_contains = "Build the MCP demo" }
+steps = [
+  { text = "The builder wants a demo." },
+  { call = { message = { to = "builder", body = "A demo it is. Setting it up.", attachments = [], in_reply_to = "{{input:Message}}" } } },
+  { call = { set_up_project = { name = "Demo", intent = "A demo for the builder's MCP server.", brief = "Build the MCP demo." } } },
+]
+
+[[turn]]
+when = { start_pack_contains = "ROLE: Chief\n", input_contains = "A task for you: Build the MCP demo" }
+steps = [
+  { call = { write_spec = { spec = "brd", status = "draft", body = "# BRD\n## Demo\n- BRD-1: The builder follows the work over MCP.\n" } } },
+  { call = { raise_task = { title = "Demo page", ask = "One page that says hello.", attachments = [], serves = { spec = "brd", section = "Demo" } } }, save = "page" },
+  { call = { comment = { on = "{{page.task}}", body = "Start with the header." } } },
+  { call = { message = { to = "builder", body = "Blue or green?", attachments = [] } }, save = "question" },
+  { call = { wait = { on = { reply = { message = "{{question.message}}", from = "builder" } }, task = "{{input:Current task}}", progress = { note = "Waiting on the colour.", done = 10 } } } },
+]
+
+[[turn]]
+when = { start_pack_contains = "ROLE: Chief\n", input_contains = "Green." }
+steps = [
+  { call = { message = { to = "builder", body = "Green it is.", attachments = [] } } },
+]
+
+[[turn]]
+repeat = true
+steps = [{ text = "noted" }]
+"##;
+
+/// A binary of the workspace's, beside the test's own executable, built if missing: a test of
+/// this package cannot name another package's binary.
+fn binary(name: &str) -> PathBuf {
+    let exe = std::env::current_exe().expect("the test's path");
+    let dir = exe
+        .parent()
+        .and_then(Path::parent)
+        .expect("target/<profile>/deps");
+    let path = dir.join(name);
+    if !path.exists() {
+        let cargo = std::env::var("CARGO").unwrap_or_else(|_| "cargo".into());
+        let status = Command::new(cargo)
+            .args(["build", "-p", "x100d", "--bins"])
+            .status()
+            .expect("cargo runs");
+        assert!(status.success(), "building x100d failed");
+    }
+    path
+}
+
+struct Daemon {
+    dir: tempfile::TempDir,
+    child: Child,
+}
+
+impl Daemon {
+    fn start(script: &str) -> Daemon {
+        // Under the build's own directory, not `/tmp`, which a sandbox replaces with its own.
+        let dir = tempfile::tempdir_in(env!("CARGO_TARGET_TMPDIR")).expect("a temporary directory");
+        let scripts = dir.path().join("scripts");
+        std::fs::create_dir_all(&scripts).expect("the scripts directory");
+        std::fs::write(scripts.join("fake.toml"), script).expect("the script is written");
+        let child = Command::new(binary("x100d"))
+            .arg("--data-dir")
+            .arg(dir.path().join("data"))
+            .arg("--projects-root")
+            .arg(dir.path().join("projects"))
+            .arg("--scripts-dir")
+            .arg(&scripts)
+            .arg("--fake-harness")
+            .arg(binary("x100d-fake-harness"))
+            .arg("--fake-clock")
+            .arg(START.to_string())
+            .arg("--seed")
+            .arg("7")
+            .env("X100_NO_KEYCHAIN", "1")
+            .env("X100_DOCKER", "/nonexistent/x100-test/docker")
+            .env("X100_GH", "/nonexistent/x100-test/gh")
+            .stdin(Stdio::null())
+            .spawn()
+            .expect("x100d starts");
+        Daemon { dir, child }
+    }
+
+    fn socket(&self) -> PathBuf {
+        self.dir.path().join("data/x100d.sock")
+    }
+}
+
+impl Drop for Daemon {
+    /// SIGTERM lets the daemon stop its drivers; SIGKILL would leave them behind.
+    fn drop(&mut self) {
+        let _ = Command::new("kill")
+            .args(["-TERM", &self.child.id().to_string()])
+            .status();
+        let until = Instant::now() + Duration::from_secs(10);
+        while Instant::now() < until {
+            if let Ok(Some(_)) = self.child.try_wait() {
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+}
+
+type Mcp = RunningService<RoleClient, ()>;
+
+/// Calls a tool and returns the text it answered, failing the test on an error result.
+async fn call(mcp: &Mcp, tool: &str, args: Value) -> String {
+    let (text, is_error) = try_call(mcp, tool, args.clone()).await;
+    assert!(!is_error, "{tool} {args} failed: {text}");
+    text
+}
+
+async fn try_call(mcp: &Mcp, tool: &str, args: Value) -> (String, bool) {
+    let Value::Object(args) = args else {
+        panic!("arguments are an object")
+    };
+    let result = mcp
+        .call_tool(CallToolRequestParams::new(tool.to_owned()).with_arguments(args))
+        .await
+        .unwrap_or_else(|e| panic!("{tool} was not answered: {e}"));
+    let text = result
+        .content
+        .iter()
+        .filter_map(|c| c.as_text().map(|t| t.text.clone()))
+        .collect::<Vec<_>>()
+        .join("\n");
+    (text, result.is_error == Some(true))
+}
+
+/// The first word in `text` that starts with `prefix`, on the first line that holds `on`.
+fn id_in(text: &str, on: &str, prefix: &str) -> String {
+    let line = text
+        .lines()
+        .find(|l| l.contains(on))
+        .unwrap_or_else(|| panic!("no line with {on} in\n{text}"));
+    line.split(|c: char| !(c.is_ascii_alphanumeric() || c == '_'))
+        .find(|w| w.starts_with(prefix))
+        .unwrap_or_else(|| panic!("no {prefix} id on {line}"))
+        .to_owned()
+}
+
+/// The `after=` an answer says to follow it with.
+fn after(text: &str) -> u64 {
+    let at = text
+        .rfind("after=")
+        .expect("the answer says what to wait after")
+        + 6;
+    text[at..]
+        .split(|c: char| !c.is_ascii_digit())
+        .next()
+        .and_then(|n| n.parse().ok())
+        .expect("a sequence number")
+}
+
+struct Session {
+    daemon: Daemon,
+    server: tokio::process::Child,
+    mcp: Mcp,
+}
+
+/// A daemon running `script`, and `x100-mcp` on it with an MCP client on its stdio.
+async fn session(script: &str) -> Session {
+    let daemon = Daemon::start(script);
+    // Set up as every daemon test is: waits that outlast the fake clock, and no sandbox where
+    // none can be made. Neither is the builder's to do over MCP.
+    let mut options = Options::new(daemon.socket(), "test");
+    options.startup_timeout = WAIT;
+    let setup = Client::connect(options).await.expect("the daemon answers");
+    setup
+        .request(SetDaemonSetting {
+            setting: DaemonSetting::DefaultWaitDeadline(Duration::from_secs(7 * 86_400)),
+        })
+        .await
+        .expect("the setting is taken");
+    if !available::sandbox_works() {
+        setup
+            .request(SetDaemonSetting {
+                setting: DaemonSetting::RunWithoutSandbox(true),
+            })
+            .await
+            .expect("the setting is taken");
+    }
+
+    let mut server = tokio::process::Command::new(env!("CARGO_BIN_EXE_x100-mcp"))
+        .arg("--socket")
+        .arg(daemon.socket())
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .kill_on_drop(true)
+        .spawn()
+        .expect("x100-mcp starts");
+    let io = (
+        server.stdout.take().expect("its stdout"),
+        server.stdin.take().expect("its stdin"),
+    );
+    let mcp: Mcp = ().serve(io).await.expect("the server initializes");
+    Session {
+        daemon,
+        server,
+        mcp,
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_builder_runs_a_project_over_mcp() {
+    let Session {
+        daemon,
+        mut server,
+        mcp,
+    } = session(SCRIPT).await;
+    let info = mcp.peer_info().expect("the server says who it is");
+    assert_eq!(
+        info.server_info.as_ref().map(|i| i.name.as_str()),
+        Some("x100")
+    );
+    let tools = mcp.list_all_tools().await.expect("the tools are listed");
+    for name in [
+        "new_project",
+        "send",
+        "wait",
+        "inbox",
+        "decide",
+        "review_merge",
+    ] {
+        assert!(tools.iter().any(|t| t.name == name), "no {name} tool");
+    }
+
+    // 1. A project on an existing folder.
+    assert!(
+        call(&mcp, "projects", json!({}))
+            .await
+            .contains("No projects yet")
+    );
+    let folder = tempfile::tempdir_in(env!("CARGO_TARGET_TMPDIR")).unwrap();
+    std::fs::write(folder.path().join("README.md"), "A demo.\n").unwrap();
+    let dir = folder.path().canonicalize().unwrap().display().to_string();
+    let created = call(&mcp, "new_project", json!({ "dir": dir })).await;
+    assert!(
+        created.contains(&format!("on the existing folder {dir}")),
+        "{created}"
+    );
+    let project = id_in(&created, "Created project", "prj_");
+    let listed = call(&mcp, "projects", json!({})).await;
+    assert!(
+        listed.contains(&project) && listed.contains(&dir),
+        "{listed}"
+    );
+
+    // 2. The first message, and 3. the chief's answer, waited for.
+    let sent = call(&mcp, "send", json!({ "message": "Build the MCP demo" })).await;
+    assert!(sent.starts_with("Sent msg_"), "{sent}");
+    let answer = call(
+        &mcp,
+        "wait",
+        json!({ "after": after(&sent), "until": "chat" }),
+    )
+    .await;
+    assert!(answer.contains("chief"), "{answer}");
+    assert!(answer.contains("A demo it is. Setting it up."), "{answer}");
+    let question = call(&mcp, "wait", json!({ "until": "inbox" })).await;
+    assert!(
+        question.contains("The chief asks: Blue or green?"),
+        "{question}"
+    );
+    assert!(question.contains("settle with `send`"), "{question}");
+
+    // 4. The chat, the tasks, a task's thread and the specs.
+    let chat = call(&mcp, "chat", json!({ "project": project })).await;
+    assert!(chat.contains("you msg_"), "{chat}");
+    assert!(chat.contains("Build the MCP demo"), "{chat}");
+    let asked = id_in(&chat, "Blue or green?", "msg_");
+    assert!(
+        chat.lines()
+            .any(|l| l.contains("Blue or green?") && l.contains("open question")),
+        "{chat}"
+    );
+    let tasks = call(&mcp, "tasks", json!({})).await;
+    assert!(tasks.contains("[Epic]"), "{tasks}");
+    let page = id_in(&tasks, "Demo page", "tsk_");
+    let task = call(&mcp, "task", json!({ "task": page })).await;
+    assert!(task.contains("asked: Demo page"), "{task}");
+    assert!(task.contains("One page that says hello."), "{task}");
+    assert!(task.contains("Chief: Start with the header."), "{task}");
+    assert!(
+        task.contains("Comments, to answer with `comment`"),
+        "{task}"
+    );
+    let specs = call(&mcp, "specs", json!({})).await;
+    assert!(specs.contains("BRD-1"), "{specs}");
+    let doc = id_in(&specs, "revision", "sdc_");
+    let brd = call(&mcp, "spec", json!({ "id": doc })).await;
+    assert!(
+        brd.contains("The builder follows the work over MCP."),
+        "{brd}"
+    );
+    let commented = call(
+        &mcp,
+        "comment",
+        json!({ "on": page, "body": "Keep it to one screen." }),
+    )
+    .await;
+    assert!(commented.starts_with("Commented cmt_"), "{commented}");
+
+    // Every call of the chief's waits for the builder from now on.
+    let changed = call(
+        &mcp,
+        "change_setting",
+        json!({ "change": { "ask_me_about": "every_decision" } }),
+    )
+    .await;
+    assert!(
+        changed.contains("{\"ask_me_about\": \"every_decision\"}"),
+        "{changed}"
+    );
+
+    // 5. The answer goes to the open question by itself.
+    let answered = call(&mcp, "send", json!({ "message": "Green." })).await;
+    assert!(
+        answered.contains(&format!("answering {asked}")),
+        "{answered}"
+    );
+
+    // 6. The chief's next call is held; approved, it is carried out.
+    let held = call(&mcp, "wait", json!({ "until": "inbox" })).await;
+    assert!(held.contains("Held action"), "{held}");
+    let action = id_in(&held, "action=act_", "act_");
+    let decided = call(&mcp, "decide", json!({ "action": action, "approve": true })).await;
+    assert!(
+        decided.starts_with(&format!("Approved {action}: Chief wants to")),
+        "{decided}"
+    );
+    let reply = call(
+        &mcp,
+        "wait",
+        json!({ "after": after(&answered), "until": "chat" }),
+    )
+    .await;
+    assert!(reply.contains("Green it is."), "{reply}");
+
+    // 7. Nothing waits now: the question is answered and the action decided.
+    let inbox = call(&mcp, "inbox", json!({})).await;
+    assert!(!inbox.contains("Question"), "{inbox}");
+    assert!(!inbox.contains("Held action"), "{inbox}");
+
+    // The rest of the builder's view reads the same project.
+    let team = call(&mcp, "team", json!({})).await;
+    assert!(team.starts_with("Chief agt_"), "{team}");
+    let log = call(&mcp, "log", json!({ "last": 20 })).await;
+    assert!(log.contains("Next: `log` after="), "{log}");
+    let activity = call(&mcp, "activity", json!({})).await;
+    assert!(activity.contains("calls message"), "{activity}");
+
+    // A refusal is a result the model reads, with the reason.
+    let (refused, is_error) = try_call(&mcp, "task", json!({ "task": "T-999" })).await;
+    assert!(is_error);
+    assert_eq!(refused, "no task T-999 in this project");
+
+    mcp.cancel().await.expect("the session ends");
+    let _ = server.wait().await;
+    // The daemon stops before the folder it works in is removed.
+    drop(daemon);
+    drop(folder);
+}
+
+/// Calls `wait` until what it reports holds `needle`, as an agent following the work does.
+async fn wait_for(mcp: &Mcp, until: &str, needle: &str) -> String {
+    let deadline = Instant::now() + 2 * WAIT;
+    let mut after: Option<u64> = None;
+    loop {
+        let mut args = json!({ "until": until, "timeout_secs": 10 });
+        if let Some(a) = after {
+            args["after"] = json!(a);
+        }
+        let text = call(mcp, "wait", args).await;
+        if text.contains(needle) {
+            return text;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "{needle} was never reported; the last wait said\n{text}"
+        );
+        after = Some(self::after(&text));
+    }
+}
+
+const REVIEW: &str = include_str!("../../x100-app/screenshots/review.toml");
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_merge_is_read_commented_on_sent_back_and_approved_over_mcp() {
+    let Session {
+        daemon,
+        mut server,
+        mcp,
+    } = session(REVIEW).await;
+    let created = call(
+        &mcp,
+        "new_project",
+        json!({ "message": "Ship the Fernleaf site" }),
+    )
+    .await;
+    assert!(created.contains("Sent the first message"), "{created}");
+    wait_for(&mcp, "inbox", "then say Go ahead").await;
+    call(
+        &mcp,
+        "change_setting",
+        json!({ "change": { "merge_review": "main" } }),
+    )
+    .await;
+    // A check before every merge, as the terminal interface's review test sets.
+    let checked = call(
+        &mcp,
+        "change_setting",
+        json!({ "change": { "check": {
+            "command": "echo 'test result: ok. 1 passed'",
+            "dir": "",
+            "limit": { "secs": 600, "nanos": 0 },
+            "network": false,
+            "gates": "every",
+        } } }),
+    )
+    .await;
+    assert!(
+        checked.contains("echo 'test result: ok. 1 passed'"),
+        "{checked}"
+    );
+    let go = call(&mcp, "send", json!({ "message": "Go ahead" })).await;
+    assert!(go.contains("answering msg_"), "{go}");
+
+    // The chief's report on the builder's task waits for review before it merges into main.
+    let waiting = wait_for(&mcp, "inbox", "Merge to review").await;
+    assert!(
+        waiting
+            .contains("The work on \u{201c}Ship the Fernleaf site\u{201d} waits for your review"),
+        "{waiting}"
+    );
+    let task = id_in(&waiting, "verdict=approve", "tsk_");
+    let read = call(&mcp, "task", json!({ "task": task })).await;
+    assert!(
+        read.contains("Merge: Waits for your review to merge into main."),
+        "{read}"
+    );
+    let diff = call(&mcp, "merge_diff", json!({ "task": task })).await;
+    assert!(diff.contains("=== site.html (added"), "{diff}");
+    assert!(diff.contains("+    9   <h1>Fernleaf</h1>"), "{diff}");
+
+    // A comment on a line reaches the worker that wrote it, which answers.
+    let commented = call(
+        &mcp,
+        "comment",
+        json!({ "on": task, "body": "Name the farm in full.", "file": "site.html", "line": 9 }),
+    )
+    .await;
+    assert!(
+        commented.contains("on site.html, line 9 of the merge"),
+        "{commented}"
+    );
+    wait_for(&mcp, "event", "Agreed: I will name the farm in full.").await;
+    let diff = call(&mcp, "merge_diff", json!({ "task": task })).await;
+    assert!(diff.contains(">> You: Name the farm in full."), "{diff}");
+
+    // Sent back with the comment, the work comes back up to a new merge with the line changed.
+    let sent_back = call(
+        &mcp,
+        "review_merge",
+        json!({ "task": task, "verdict": "send_back", "note": "See my comment." }),
+    )
+    .await;
+    assert!(sent_back.starts_with("Sent the merge of"), "{sent_back}");
+    let deadline = Instant::now() + 2 * WAIT;
+    let mut seen = call(&mcp, "wait", json!({ "timeout_secs": 1 })).await;
+    loop {
+        let (diff, refused) = try_call(&mcp, "merge_diff", json!({ "task": task })).await;
+        if !refused && diff.contains("+    9   <h1>Fernleaf Farms</h1>") {
+            assert!(diff.contains("on line 9 of an earlier version"), "{diff}");
+            break;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "the new merge never came; the diff reads\n{diff}"
+        );
+        seen = call(
+            &mcp,
+            "wait",
+            json!({ "after": after(&seen), "timeout_secs": 10 }),
+        )
+        .await;
+    }
+
+    // Approved, it lands, and the builder's task is done.
+    let approved = call(
+        &mcp,
+        "review_merge",
+        json!({ "task": task, "verdict": "approve" }),
+    )
+    .await;
+    assert!(approved.contains("it lands"), "{approved}");
+    let (refused, is_error) = try_call(
+        &mcp,
+        "review_merge",
+        json!({ "task": task, "verdict": "approve" }),
+    )
+    .await;
+    assert!(is_error, "{refused}");
+    let deadline = Instant::now() + WAIT;
+    loop {
+        let tasks = call(&mcp, "tasks", json!({})).await;
+        if tasks.contains("Done · Ship the Fernleaf site") {
+            break;
+        }
+        assert!(Instant::now() < deadline, "the work never landed:\n{tasks}");
+        call(&mcp, "wait", json!({ "until": "idle", "timeout_secs": 5 })).await;
+    }
+    let log = call(&mcp, "log", json!({ "last": 500 })).await;
+    assert!(log.contains("The builder approved"), "{log}");
+
+    mcp.cancel().await.expect("the session ends");
+    let _ = server.wait().await;
+    drop(daemon);
+}

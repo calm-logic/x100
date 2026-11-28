@@ -1,0 +1,659 @@
+//! The builder's tools: one table of what each is called, what it does and what it takes, from
+//! which both the listing and the argument checks are made, so the two cannot disagree.
+
+use serde_json::{Map, Value, json};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Tool {
+    Projects,
+    NewProject,
+    DeleteProject,
+    Settings,
+    ChangeSetting,
+    Send,
+    Chat,
+    Activity,
+    Specs,
+    Spec,
+    Comment,
+    Tasks,
+    Task,
+    MergeDiff,
+    ReviewMerge,
+    Files,
+    ReadFile,
+    Inbox,
+    Decide,
+    Team,
+    Log,
+    Pause,
+    Resume,
+    Stop,
+    StartAgain,
+    Wait,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub enum Kind {
+    Text,
+    Number,
+    Flag,
+    Object,
+    List,
+    OneOf(&'static [&'static str]),
+}
+
+pub struct Param {
+    pub name: &'static str,
+    pub kind: Kind,
+    pub about: &'static str,
+    pub required: bool,
+}
+
+pub struct Spec {
+    pub tool: Tool,
+    pub name: &'static str,
+    pub about: &'static str,
+    pub params: &'static [Param],
+}
+
+const fn req(name: &'static str, kind: Kind, about: &'static str) -> Param {
+    Param {
+        name,
+        kind,
+        about,
+        required: true,
+    }
+}
+
+const fn opt(name: &'static str, kind: Kind, about: &'static str) -> Param {
+    Param {
+        name,
+        kind,
+        about,
+        required: false,
+    }
+}
+
+const PROJECT: Param = opt(
+    "project",
+    Kind::Text,
+    "The project's id (prj_...) or its name. May be left out when there is only one project.",
+);
+const PROJECT_REQUIRED: Param = req("project", Kind::Text, "The project's id (prj_...).");
+const AFTER_SEQ: Param = opt(
+    "after",
+    Kind::Number,
+    "Only what came after this sequence number, as an earlier answer gave it.",
+);
+
+pub const TOOLS: &[Spec] = &[
+    Spec {
+        tool: Tool::Projects,
+        name: "projects",
+        about: "List every project: its id, name, folder, how many agents, whether it is live, idle \
+                or paused, and how much waits for you in it.",
+        params: &[],
+    },
+    Spec {
+        tool: Tool::NewProject,
+        name: "new_project",
+        about: "Start a project, as the app's composer does. With `dir`, an absolute path to an \
+                existing folder, the folder is imported: it is the project's code directory from \
+                the start, a git repository is started there if it has none, and the chief reads \
+                it and writes the project's specs. With `message`, that is sent to the chief as \
+                the first message. Change settings with `change_setting` before the first message \
+                if they matter to it. Returns the project's id.",
+        params: &[
+            opt(
+                "dir",
+                Kind::Text,
+                "An existing folder to import, as an absolute path on the daemon's machine.",
+            ),
+            opt("message", Kind::Text, "The first message to the chief."),
+        ],
+    },
+    Spec {
+        tool: Tool::DeleteProject,
+        name: "delete_project",
+        about: "Permanently delete a project and x100's local data for it: its log, specs, files, \
+                memory, worktrees and project credentials. The folder it was imported from is \
+                not deleted. Remote Homebox infrastructure and the GitHub repository are kept \
+                unless asked for. This cannot be undone.",
+        params: &[
+            PROJECT_REQUIRED,
+            opt(
+                "delete_remote_infra",
+                Kind::Flag,
+                "Also delete the project's Homebox infrastructure. Off unless given.",
+            ),
+            opt(
+                "delete_remote_repo",
+                Kind::Flag,
+                "Also delete the project's GitHub repository. Off unless given.",
+            ),
+        ],
+    },
+    Spec {
+        tool: Tool::Settings,
+        name: "settings",
+        about: "Read a project's settings: Ask me about, budget, lab share, harness accounts and \
+                their models, merge review, check command, sandbox, reflection, remote repository. \
+                Each line shows the `change` that `change_setting` takes for it.",
+        params: &[PROJECT],
+    },
+    Spec {
+        tool: Tool::ChangeSetting,
+        name: "change_setting",
+        about: "Change one project setting. `change` is one of the forms `settings` shows, for \
+                example {\"ask_me_about\": \"every_decision\"} (nothing, high_risk_only, \
+                medium_and_up, every_decision), {\"budget\": 40000000} (micro-dollars), \
+                {\"lab_share\": 10}, {\"allow\": {\"harness\": \"hns_...\", \"allowed\": true}}, \
+                {\"merge_review\": \"main\"} (none, main, all, or null to follow Ask me about), \
+                {\"check\": {\"command\": \"cargo test\", \"dir\": \"\", \"limit\": {\"secs\": 5400, \
+                \"nanos\": 0}, \"network\": false, \"gates\": \"main\"}} or null, {\"sandbox\": \
+                {...}} (the whole setup, as `settings` shows it), {\"remote_repo\": false}, \
+                {\"trial_before_commit\": false}, {\"reshape_team\": false}.",
+        params: &[
+            PROJECT,
+            req("change", Kind::Object, "The setting and its new value."),
+        ],
+    },
+    Spec {
+        tool: Tool::Send,
+        name: "send",
+        about: "Send a message to the project's chief, the only agent the builder talks to. It \
+                answers the chief's open question, the oldest if there are several, unless \
+                `in_reply_to` names another or `new_thread` is set. A path written with @ \
+                (@/a/path) is given to the project's agents to read and write. Returns the \
+                message's id; follow the answer with `wait`.",
+        params: &[
+            PROJECT,
+            req("message", Kind::Text, "What to say."),
+            opt(
+                "in_reply_to",
+                Kind::Text,
+                "The id (msg_...) of the chief's question this answers.",
+            ),
+            opt(
+                "new_thread",
+                Kind::Flag,
+                "Answer no question, even if one is open.",
+            ),
+            opt(
+                "attach",
+                Kind::List,
+                "Absolute paths of files on this machine to upload and attach.",
+            ),
+            opt(
+                "model",
+                Kind::Text,
+                "The model for the chief's turn on this message, one `settings` lists. Automatic \
+                 if left out.",
+            ),
+            opt(
+                "effort",
+                Kind::OneOf(&["low", "medium", "high", "max"]),
+                "The effort for the chief's turn on this message. Automatic if left out.",
+            ),
+        ],
+    },
+    Spec {
+        tool: Tool::Chat,
+        name: "chat",
+        about: "Read the chat with the chief, oldest first: each line's sequence number, who, and \
+                the text, with open questions marked. Ends with what the chief is doing now.",
+        params: &[PROJECT, AFTER_SEQ],
+    },
+    Spec {
+        tool: Tool::Activity,
+        name: "activity",
+        about: "An agent's live activity from its transcript: turns, what it wrote, each tool call \
+                and its result, with positions. The chief's unless `agent` is given.",
+        params: &[
+            PROJECT,
+            opt(
+                "agent",
+                Kind::Text,
+                "The agent's id (agt_...). The chief by default.",
+            ),
+            opt(
+                "after",
+                Kind::Number,
+                "Only entries after this position. Without it, the latest entries.",
+            ),
+            opt(
+                "limit",
+                Kind::Number,
+                "At most this many entries (default 60).",
+            ),
+        ],
+    },
+    Spec {
+        tool: Tool::Specs,
+        name: "specs",
+        about: "List the project's spec documents and the specifications in each: ids, codes, \
+                titles, status, revision and comment counts.",
+        params: &[PROJECT],
+    },
+    Spec {
+        tool: Tool::Spec,
+        name: "spec",
+        about: "Read a spec document (sdc_...) with every specification's text, or one \
+                specification (spc_...) or legacy spec item (spec:brd:<item>) with its comment \
+                thread and the tasks linked to it.",
+        params: &[
+            PROJECT,
+            req(
+                "id",
+                Kind::Text,
+                "The document's, the specification's or the item's id.",
+            ),
+        ],
+    },
+    Spec {
+        tool: Tool::Comment,
+        name: "comment",
+        about: "Comment on a task (tsk_...), a specification (spc_...), a legacy spec item \
+                (spec:brd:<item>) or a file (fil_...). The agent that owns it, the chief for \
+                specs, is woken to act on it and answers in the same thread. With `file` and \
+                `line`, it is on a line of a task's merge, reaches the agent that wrote the line, \
+                and goes with the merge if you send it back.",
+        params: &[
+            PROJECT,
+            req("on", Kind::Text, "What the comment is on."),
+            req("body", Kind::Text, "The comment."),
+            opt(
+                "in_reply_to",
+                Kind::Text,
+                "The comment (cmt_...) in that thread this answers.",
+            ),
+            opt(
+                "file",
+                Kind::Text,
+                "On a task under review: the file of its merge the comment is on, as \
+                 `merge_diff` names it.",
+            ),
+            opt(
+                "line",
+                Kind::Number,
+                "With `file`: the line, numbered as `merge_diff` shows it.",
+            ),
+            opt(
+                "removed",
+                Kind::Flag,
+                "With `file`: the line is one the merge removes.",
+            ),
+        ],
+    },
+    Spec {
+        tool: Tool::Tasks,
+        name: "tasks",
+        about: "The task tree as the Tasks tab shows it: each task's number, id, level, status, \
+                title, who works on it, comment count and whether it needs you.",
+        params: &[
+            PROJECT,
+            opt(
+                "finished",
+                Kind::Flag,
+                "Include finished work (default true).",
+            ),
+        ],
+    },
+    Spec {
+        tool: Tool::Task,
+        name: "task",
+        about: "Read one task: what it asks, its assignee, status and progress, the specs it \
+                serves, its whole thread (comments, reports, checks), its evidence, and its merge \
+                if one waits for you.",
+        params: &[
+            PROJECT,
+            req(
+                "task",
+                Kind::Text,
+                "The task's id (tsk_...) or number (T-004).",
+            ),
+        ],
+    },
+    Spec {
+        tool: Tool::MergeDiff,
+        name: "merge_diff",
+        about: "One page of a task's merge as the review shows it: each file, its changed lines \
+                and the comments on them.",
+        params: &[
+            PROJECT,
+            req(
+                "task",
+                Kind::Text,
+                "The task's id (tsk_...) or number (T-004).",
+            ),
+            opt("page", Kind::Number, "The page, from 0."),
+        ],
+    },
+    Spec {
+        tool: Tool::ReviewMerge,
+        name: "review_merge",
+        about: "Decide a task's merge that waits for you: approve it so it lands, send it back \
+                with a note (the comments on its lines go with it), or run a check that could \
+                not run once more.",
+        params: &[
+            PROJECT,
+            req(
+                "task",
+                Kind::Text,
+                "The task's id (tsk_...) or number (T-004).",
+            ),
+            req(
+                "verdict",
+                Kind::OneOf(&["approve", "send_back", "check_again"]),
+                "What to do with the merge.",
+            ),
+            opt("note", Kind::Text, "What to change, for send_back."),
+        ],
+    },
+    Spec {
+        tool: Tool::Files,
+        name: "files",
+        about: "List the project's files (uploads, attachments, recordings, check logs) and its \
+                evidence items, with ids to read them by.",
+        params: &[
+            PROJECT,
+            opt(
+                "task",
+                Kind::Text,
+                "Only the evidence of this task (tsk_... or T-004).",
+            ),
+        ],
+    },
+    Spec {
+        tool: Tool::ReadFile,
+        name: "read_file",
+        about: "Read a file (fil_...) or an evidence item (evi_...). Text comes back inline. A \
+                binary file, such as a screenshot or a recording, is saved on this machine and \
+                its path given, to open with a file reader.",
+        params: &[
+            PROJECT,
+            req("id", Kind::Text, "The file's or the evidence item's id."),
+        ],
+    },
+    Spec {
+        tool: Tool::Inbox,
+        name: "inbox",
+        about: "What waits for you across every project, oldest first: questions, held actions, \
+                merges to review, checks that could not run, budgets reached, stuck agents, \
+                stopped work and pauses. Each item says which tool settles it.",
+        params: &[],
+    },
+    Spec {
+        tool: Tool::Decide,
+        name: "decide",
+        about: "Approve or deny an action the gate holds for you.",
+        params: &[
+            PROJECT,
+            req("action", Kind::Text, "The held action's id (act_...)."),
+            req("approve", Kind::Flag, "true to approve, false to deny."),
+        ],
+    },
+    Spec {
+        tool: Tool::Team,
+        name: "team",
+        about: "The project's agents as a tree under the chief: each one's id, role, state, task, \
+                and the driver it runs on (harness, model, effort).",
+        params: &[PROJECT],
+    },
+    Spec {
+        tool: Tool::Log,
+        name: "log",
+        about: "The project's log, as the Log tab words it, oldest first: sequence number, time, \
+                who and what.",
+        params: &[
+            PROJECT,
+            AFTER_SEQ,
+            opt(
+                "last",
+                Kind::Number,
+                "Without `after`, how many of the latest events (default 50).",
+            ),
+        ],
+    },
+    Spec {
+        tool: Tool::Pause,
+        name: "pause",
+        about: "Pause the project: no turn starts until it is resumed.",
+        params: &[PROJECT],
+    },
+    Spec {
+        tool: Tool::Resume,
+        name: "resume",
+        about: "Resume a paused project.",
+        params: &[PROJECT],
+    },
+    Spec {
+        tool: Tool::Stop,
+        name: "stop",
+        about: "Stop a task with its whole branch, or an agent with every task it holds.",
+        params: &[
+            PROJECT,
+            req(
+                "target",
+                Kind::Text,
+                "The task's id (tsk_... or T-004) or the agent's id (agt_...).",
+            ),
+        ],
+    },
+    Spec {
+        tool: Tool::StartAgain,
+        name: "start_again",
+        about: "Start work you stopped again.",
+        params: &[
+            PROJECT,
+            req(
+                "target",
+                Kind::Text,
+                "The task's id (tsk_... or T-004) or the agent's id (agt_...).",
+            ),
+        ],
+    },
+    Spec {
+        tool: Tool::Wait,
+        name: "wait",
+        about: "Wait until something new happens in the project, then say what changed: new chat \
+                lines, new log lines and what waits for you. `until` picks what counts: any \
+                event (the default), a line in the chat that is not yours (the chief's or \
+                x100's), something new waiting for you, or the team going idle. Gives up after \
+                `timeout_secs` (default 60) and says so. Pass the sequence number it ends with as \
+                `after` next time to follow the work without polling.",
+        params: &[
+            PROJECT,
+            opt(
+                "after",
+                Kind::Number,
+                "Wait for what comes after this sequence number. Now, if left out.",
+            ),
+            opt(
+                "until",
+                Kind::OneOf(&["event", "chat", "inbox", "idle"]),
+                "What to wait for (default event).",
+            ),
+            opt(
+                "timeout_secs",
+                Kind::Number,
+                "How long to wait, at most 600 (default 60).",
+            ),
+        ],
+    },
+];
+
+impl Tool {
+    pub fn named(name: &str) -> Option<&'static Spec> {
+        TOOLS.iter().find(|s| s.name == name)
+    }
+}
+
+/// The JSON schema of a tool's arguments: plain, with no references.
+pub fn schema(spec: &Spec) -> Map<String, Value> {
+    let mut properties = Map::new();
+    for p in spec.params {
+        let mut s = match p.kind {
+            Kind::Text => json!({ "type": "string" }),
+            Kind::Number => json!({ "type": "integer", "minimum": 0 }),
+            Kind::Flag => json!({ "type": "boolean" }),
+            Kind::Object => json!({ "type": "object" }),
+            Kind::List => json!({ "type": "array", "items": { "type": "string" } }),
+            Kind::OneOf(values) => json!({ "type": "string", "enum": values }),
+        };
+        s["description"] = Value::from(p.about);
+        properties.insert(p.name.to_owned(), s);
+    }
+    let required: Vec<&str> = spec
+        .params
+        .iter()
+        .filter(|p| p.required)
+        .map(|p| p.name)
+        .collect();
+    let Value::Object(schema) = json!({
+        "type": "object",
+        "properties": properties,
+        "required": required,
+        "additionalProperties": false,
+    }) else {
+        unreachable!("a schema is an object")
+    };
+    schema
+}
+
+/// A call's arguments, checked against its tool's parameters before any is read.
+pub struct Args(Map<String, Value>);
+
+impl Args {
+    pub fn check(spec: &Spec, args: Map<String, Value>) -> Result<Args, String> {
+        for name in args.keys() {
+            if !spec.params.iter().any(|p| p.name == name) {
+                return Err(format!("`{}` takes no `{name}`", spec.name));
+            }
+        }
+        for p in spec.params {
+            let v = match args.get(p.name) {
+                None | Some(Value::Null) if p.required => {
+                    return Err(format!("`{}` needs `{}`", spec.name, p.name));
+                }
+                None | Some(Value::Null) => continue,
+                Some(v) => v,
+            };
+            let fits = match p.kind {
+                Kind::Text => v.is_string(),
+                Kind::Number => v.is_u64(),
+                Kind::Flag => v.is_boolean(),
+                Kind::Object => v.is_object() || v.is_string(),
+                Kind::List => v.as_array().is_some_and(|a| a.iter().all(Value::is_string)),
+                Kind::OneOf(values) => v.as_str().is_some_and(|s| values.contains(&s)),
+            };
+            if !fits {
+                return Err(match p.kind {
+                    Kind::OneOf(values) => {
+                        format!("`{}` is one of {}", p.name, values.join(", "))
+                    }
+                    _ => format!("`{}` is not {}", p.name, kind_words(p.kind)),
+                });
+            }
+        }
+        Ok(Args(args))
+    }
+
+    pub fn text(&self, name: &str) -> Option<&str> {
+        self.0.get(name).and_then(Value::as_str)
+    }
+
+    /// A parameter the table marks required, so present once checked.
+    pub fn needed(&self, name: &str) -> &str {
+        self.text(name).unwrap_or_default()
+    }
+
+    pub fn number(&self, name: &str) -> Option<u64> {
+        self.0.get(name).and_then(Value::as_u64)
+    }
+
+    pub fn flag(&self, name: &str) -> Option<bool> {
+        self.0.get(name).and_then(Value::as_bool)
+    }
+
+    pub fn list(&self, name: &str) -> Vec<String> {
+        self.0
+            .get(name)
+            .and_then(Value::as_array)
+            .map(|a| {
+                a.iter()
+                    .filter_map(|v| v.as_str().map(str::to_owned))
+                    .collect()
+            })
+            .unwrap_or_default()
+    }
+
+    /// An object, or the same written as a JSON string, which some clients send.
+    pub fn object(&self, name: &str) -> Result<Value, String> {
+        match self.0.get(name) {
+            Some(Value::String(s)) => {
+                serde_json::from_str(s).map_err(|e| format!("`{name}` is not JSON: {e}"))
+            }
+            Some(v) => Ok(v.clone()),
+            None => Err(format!("`{name}` is missing")),
+        }
+    }
+}
+
+fn kind_words(kind: Kind) -> &'static str {
+    match kind {
+        Kind::Text => "text",
+        Kind::Number => "a whole number of 0 or more",
+        Kind::Flag => "true or false",
+        Kind::Object => "an object",
+        Kind::List => "a list of text",
+        Kind::OneOf(_) => "one of its values",
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn names_are_unique_and_plain() {
+        for (i, s) in TOOLS.iter().enumerate() {
+            assert!(
+                s.name.chars().all(|c| c.is_ascii_lowercase() || c == '_'),
+                "{}",
+                s.name
+            );
+            assert!(
+                TOOLS[i + 1..].iter().all(|o| o.name != s.name),
+                "{}",
+                s.name
+            );
+            assert_eq!(Tool::named(s.name).map(|n| n.tool), Some(s.tool));
+        }
+    }
+
+    #[test]
+    fn arguments_are_checked_against_the_table() {
+        let send = Tool::named("send").unwrap();
+        let args = |v: Value| match v {
+            Value::Object(m) => Args::check(send, m),
+            _ => unreachable!(),
+        };
+        assert!(args(json!({ "message": "hi" })).is_ok());
+        assert_eq!(
+            args(json!({})).err().as_deref(),
+            Some("`send` needs `message`")
+        );
+        assert_eq!(
+            args(json!({ "message": "hi", "to": "x" })).err().as_deref(),
+            Some("`send` takes no `to`")
+        );
+        assert_eq!(
+            args(json!({ "message": "hi", "effort": "huge" }))
+                .err()
+                .as_deref(),
+            Some("`effort` is one of low, medium, high, max")
+        );
+    }
+}

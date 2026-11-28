@@ -1,0 +1,952 @@
+//! What each reading tool returns: the folded state in the words the app and `x100` use, one
+//! labelled line per thing, each with the id a later call needs. Nothing here asks the daemon.
+
+use std::collections::HashMap;
+use std::fmt::Write as _;
+
+use x100_client::roadmap::{self, Folding, Roadmap, Thread, What};
+use x100_client::waiting::{self, Across};
+use x100_client::wording::Names;
+use x100_client::{output_log, review, words};
+use x100_core::comment::Target;
+use x100_core::event::{Envelope, ProjectEvent, Seq};
+use x100_core::fold::{ChatItem, DaemonState, ProjectState, WaitingKind};
+use x100_core::id::{AgentId, FileId, ProjectId, SpecDocId, TaskId};
+use x100_core::message::Route;
+use x100_core::party::Party;
+use x100_core::spec::SpecStatus;
+use x100_core::task::Level;
+use x100_core::transcript::{Item, TurnEnd};
+use x100_proto::{PositionedEntry, Snapshot};
+
+/// Continuation lines of a multi-line text, indented under the line that starts it.
+fn block(text: &str) -> String {
+    text.trim_end().replace('\n', "\n    ")
+}
+
+fn count(n: usize, what: &str) -> String {
+    match n {
+        1 => format!("1 {what}"),
+        n => format!("{n} {what}s"),
+    }
+}
+
+fn clip(text: &str, max: usize) -> String {
+    let one = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    match one.char_indices().nth(max) {
+        Some((i, _)) => format!("{}…", &one[..i]),
+        None => one,
+    }
+}
+
+fn party(p: &ProjectState, by: Party) -> String {
+    match by {
+        Party::Builder => "You".into(),
+        Party::Agent(a) => role(p, a),
+    }
+}
+
+fn role(p: &ProjectState, a: AgentId) -> String {
+    p.agent(a)
+        .map_or_else(|| "an agent".into(), |r| r.role.clone())
+}
+
+fn status_words(s: SpecStatus) -> &'static str {
+    match s {
+        SpecStatus::Draft => "Draft",
+        SpecStatus::Approved => "Approved",
+    }
+}
+
+fn level_words(l: Level) -> &'static str {
+    match l {
+        Level::Epic => "Epic",
+        Level::Story => "Story",
+        Level::Task => "Task",
+    }
+}
+
+/// A task's number as the builder sees it, `T-004`, from the order the tasks were opened.
+pub fn task_code(p: &ProjectState, task: TaskId) -> String {
+    let mut order: Vec<_> = p.tasks().map(|t| (t.seq, t.task.id)).collect();
+    order.sort();
+    let n = order
+        .iter()
+        .position(|(_, t)| *t == task)
+        .map_or(0, |i| i + 1);
+    format!("T-{n:03}")
+}
+
+fn task_named(p: &ProjectState, task: TaskId) -> String {
+    p.task(task).map_or_else(
+        || task.to_string(),
+        |t| {
+            format!(
+                "{} \u{201c}{}\u{201d} ({task})",
+                task_code(p, task),
+                t.task.title
+            )
+        },
+    )
+}
+
+fn names<'a>(
+    p: &'a ProjectState,
+    d: &'a DaemonState,
+    files: &'a HashMap<FileId, String>,
+) -> Names<'a> {
+    Names {
+        project: p,
+        daemon: d,
+        files,
+    }
+}
+
+pub fn projects(s: &Snapshot) -> String {
+    if s.projects.is_empty() {
+        return "No projects yet. Start one with `new_project`.".into();
+    }
+    let waiting = Across::default().update(&s.projects, &s.daemon);
+    let mut out = String::new();
+    for (id, p) in &s.projects {
+        let folder = p
+            .project()
+            .and_then(|x| x.code_dir.as_ref())
+            .map_or_else(|| "no folder yet".to_owned(), |d| d.display().to_string());
+        let state = if p.is_paused() {
+            "paused"
+        } else if p.is_live() {
+            "live"
+        } else {
+            "idle"
+        };
+        let needs = waiting.iter().filter(|i| i.project == Some(*id)).count();
+        let _ = writeln!(
+            out,
+            "{id}  {}  · folder {folder} · {} · {state} · {needs} waiting for you",
+            words::project_name(Some(p)),
+            words::agents(p.agent_count()),
+        );
+    }
+    out
+}
+
+/// The chief's state in one line, for the end of the chat and of a wait.
+pub fn chief(p: &ProjectState) -> String {
+    let Some(ceo) = p.project().map(|x| x.ceo) else {
+        return "The chief is not there yet.".into();
+    };
+    let Some(a) = p.agent(ceo) else {
+        return "The chief is not there yet.".into();
+    };
+    let doing = match p.current_task(ceo) {
+        Some(t) => format!(", on {}", task_named(p, t.task.id)),
+        None => String::new(),
+    };
+    let paused = if p.is_paused() {
+        " The project is paused."
+    } else {
+        ""
+    };
+    format!(
+        "Chief ({ceo}): {}{doing}.{paused} Its live steps: `activity`.",
+        words::agent_state(&a.state)
+    )
+}
+
+/// The chat's lines after `after`, oldest first.
+pub fn chat_lines(p: &ProjectState, after: Option<Seq>) -> Vec<String> {
+    let open: Vec<_> = p.open_questions().map(|m| m.message.id).collect();
+    p.chat()
+        .iter()
+        .filter(|e| Some(e.seq) > after)
+        .filter_map(|e| {
+            let text = match &e.item {
+                ChatItem::Message(id) => {
+                    let m = p.message(*id)?;
+                    let who = match m.message.route {
+                        Route::BuilderToCeo => "you",
+                        Route::DaemonToBuilder => "x100",
+                        _ => "chief",
+                    };
+                    let mut tags = Vec::new();
+                    if open.contains(id) {
+                        tags.push("open question: answer with `send`".to_owned());
+                    }
+                    if let Some(r) = m.message.in_reply_to {
+                        tags.push(format!("answers {r}"));
+                    }
+                    if !m.message.attachments.is_empty() {
+                        let files: Vec<String> = m
+                            .message
+                            .attachments
+                            .iter()
+                            .map(|f| f.to_string())
+                            .collect();
+                        tags.push(format!("attached {}", files.join(", ")));
+                    }
+                    let tags = if tags.is_empty() {
+                        String::new()
+                    } else {
+                        format!(" [{}]", tags.join("; "))
+                    };
+                    format!("#{} {who} {id}{tags}: {}", e.seq.0, block(&m.message.body))
+                }
+                ChatItem::Report { task, report } => format!(
+                    "#{} chief reports on {}: {}",
+                    e.seq.0,
+                    task_named(p, *task),
+                    block(&report.summary)
+                ),
+            };
+            Some(text)
+        })
+        .collect()
+}
+
+pub fn chat(p: &ProjectState, after: Option<Seq>) -> String {
+    let lines = chat_lines(p, after);
+    let mut out = if lines.is_empty() {
+        "Nothing in the chat yet.\n".to_owned()
+    } else {
+        lines.join("\n") + "\n"
+    };
+    out.push_str(&chief(p));
+    out
+}
+
+pub fn specs(p: &ProjectState) -> String {
+    let mut docs: Vec<_> = p.spec_docs().collect();
+    docs.sort_by_key(|d| (d.at, d.doc.id));
+    if docs.is_empty() {
+        return "No specs yet: the chief writes them.".into();
+    }
+    let mut out = String::new();
+    for d in docs {
+        let items = p.specs_in_doc(d.doc.id);
+        let _ = writeln!(
+            out,
+            "{} {} · {} · revision {} · {}",
+            d.doc.id,
+            d.doc.title,
+            status_words(d.doc.status),
+            d.doc.revision,
+            count(items.len(), "specification")
+        );
+        for s in items {
+            let _ = writeln!(out, "  {}", spec_line(s));
+        }
+    }
+    out
+}
+
+/// A specification in one line: its id, code, title, place, status and comments.
+fn spec_line(s: &x100_core::fold::SpecItemRecord) -> String {
+    let category = match &s.spec.subcategory {
+        Some(sub) => format!("{} / {sub}", s.spec.category),
+        None => s.spec.category.clone(),
+    };
+    // A legacy spec's item is titled by its code.
+    let code = s
+        .spec
+        .code
+        .as_deref()
+        .filter(|c| *c != s.spec.title)
+        .map(|c| format!("{c} "))
+        .unwrap_or_default();
+    format!(
+        "{} {code}{} · {category} · {} · {}",
+        s.spec.id,
+        s.spec.title,
+        status_words(s.spec.status),
+        count(
+            s.thread.iter().filter(|e| e.comment().is_some()).count(),
+            "comment"
+        ),
+    )
+}
+
+pub fn spec_doc(p: &ProjectState, doc: SpecDocId) -> Option<String> {
+    let d = p.spec_doc(doc)?;
+    let mut out = format!(
+        "{} {} · {} · revision {}\n",
+        d.doc.id,
+        d.doc.title,
+        status_words(d.doc.status),
+        d.doc.revision
+    );
+    if !d.doc.description.is_empty() {
+        let _ = writeln!(out, "{}", d.doc.description);
+    }
+    for s in p.specs_in_doc(doc) {
+        let _ = writeln!(out, "\n{}\n    {}", spec_line(s), block(&s.spec.body));
+    }
+    Some(out)
+}
+
+/// A task's, a file's or a spec's thread, as the panel that opens it shows it, then the ids of
+/// its comments to answer.
+pub fn thread(p: &ProjectState, on: Target) -> Option<String> {
+    let (head, rest) = thread_parts(p, on)?;
+    Some(head + &rest)
+}
+
+/// What a thread is about, and the thread itself, so a task's own lines go between them.
+fn thread_parts(p: &ProjectState, on: Target) -> Option<(String, String)> {
+    let t = Thread::read(p, on.clone())?;
+    let head = format!("{}\n{}\n", t.title, t.about);
+    let mut out = String::new();
+    if let Target::Spec(id) = &on
+        && let Some(s) = p.spec_entity(*id)
+    {
+        let _ = writeln!(out, "    {}", block(&s.spec.body));
+    }
+    if !t.spec_links.is_empty() {
+        let links: Vec<String> = t
+            .spec_links
+            .iter()
+            .map(|l| {
+                if l.missing {
+                    format!("{} (no longer in the spec)", l.label)
+                } else {
+                    l.label.clone()
+                }
+            })
+            .collect();
+        let _ = writeln!(out, "Serves: {}", links.join("; "));
+    }
+    for a in &t.active_tasks {
+        let _ = writeln!(
+            out,
+            "Active task: {} {} ({}) · {} · {}",
+            a.code,
+            a.title,
+            a.id,
+            a.status.label(),
+            a.targets.join("; ")
+        );
+    }
+    let _ = writeln!(
+        out,
+        "A comment here reaches {}{}.\n\nThread:",
+        t.reaches,
+        if t.finished {
+            "; the task is finished, so it reopens nothing"
+        } else {
+            ""
+        }
+    );
+    for e in &t.entries {
+        let what = match &e.what {
+            What::Asked { title, body } => format!("asked: {title}\n    {}", block(body)),
+            What::Comment {
+                body,
+                answers,
+                line,
+                evidence,
+            } => {
+                let mut s = String::new();
+                if let Some(a) = answers {
+                    let _ = write!(s, "(answering \u{201c}{a}\u{201d}) ");
+                }
+                if let Some(l) = line {
+                    let _ = write!(s, "(on {l}) ");
+                }
+                s.push_str(&block(body));
+                for ev in evidence {
+                    let _ = write!(
+                        s,
+                        "\n    evidence {} {} on {}: {}{}",
+                        ev.id,
+                        ev.kind,
+                        ev.environment,
+                        ev.summary,
+                        ev.file
+                            .as_ref()
+                            .map(|f| format!(" (file {} {})", f.id, f.name))
+                            .unwrap_or_default()
+                    );
+                }
+                s
+            }
+            What::Recording {
+                file,
+                name,
+                how,
+                comments,
+                ..
+            } => format!(
+                "recording {name} ({file}), {how}, {}",
+                count(*comments, "comment")
+            ),
+            What::Report {
+                failed,
+                summary,
+                recordings,
+            } => format!(
+                "reported {}: {} ({})",
+                if *failed { "it failed" } else { "it done" },
+                block(summary),
+                count(*recordings, "recording")
+            ),
+            What::Remade { words } => words.clone(),
+            What::Check { words, output, .. } => {
+                let tail: Vec<&str> = output.lines().rev().take(20).collect();
+                let tail: Vec<&str> = tail.into_iter().rev().collect();
+                format!("check: {words}\n    {}", block(&tail.join("\n")))
+            }
+        };
+        let _ = writeln!(out, "  {} {}: {what}", e.at, e.who.name());
+    }
+    let ids: Vec<String> = p
+        .thread(on)
+        .unwrap_or_default()
+        .iter()
+        .filter_map(|e| e.comment())
+        .map(|c| format!("  {} by {}: {}", c.id, party(p, c.by), clip(&c.body, 60)))
+        .collect();
+    if !ids.is_empty() {
+        let _ = writeln!(out, "\nComments, to answer with `comment` in_reply_to:");
+        out.push_str(&ids.join("\n"));
+        out.push('\n');
+    }
+    Some((head, out))
+}
+
+pub fn tasks(p: &ProjectState, finished: bool) -> String {
+    let map = Roadmap::read(
+        p,
+        &Folding {
+            finished,
+            collapsed: Default::default(),
+        },
+    );
+    if map.rows.is_empty() {
+        return match map.finished_words() {
+            Some(w) => format!("No open tasks; {w}."),
+            None => "No tasks yet.".into(),
+        };
+    }
+    let mut out = String::new();
+    for r in &map.rows {
+        let workers: Vec<String> = r
+            .workers
+            .iter()
+            .map(|w| {
+                format!(
+                    "{} {}{}",
+                    w.role,
+                    w.id,
+                    if w.working { " working" } else { "" }
+                )
+            })
+            .collect();
+        let mut extra = Vec::new();
+        if !workers.is_empty() {
+            extra.push(format!("with {}", workers.join(", ")));
+        }
+        if let Some(b) = &r.below {
+            extra.push(b.words());
+        }
+        if r.comments > 0 {
+            extra.push(count(r.comments, "comment"));
+        }
+        if let Some(n) = r.needs_words() {
+            extra.push(n);
+        }
+        if !r.serves.is_empty() {
+            extra.push(format!("serves {}", r.serves.join(", ")));
+        }
+        let _ = writeln!(
+            out,
+            "{}{} {} [{}] {} · {}{}",
+            "  ".repeat(r.depth),
+            r.code(),
+            r.id,
+            level_words(r.level),
+            r.status.label(),
+            r.title,
+            if extra.is_empty() {
+                String::new()
+            } else {
+                format!(" · {}", extra.join(" · "))
+            }
+        );
+    }
+    if let Some(w) = map.finished_words() {
+        let _ = writeln!(out, "({w})");
+    }
+    out
+}
+
+pub fn task(p: &ProjectState, task: TaskId) -> Option<String> {
+    let t = p.task(task)?;
+    let mut out = String::new();
+    let status = roadmap::Status::of(p, t).label();
+    match t.state.assignment() {
+        Some(a) => {
+            let _ = writeln!(
+                out,
+                "Assignee: {} ({}) · {status} · effort {}",
+                role(p, a.assignee),
+                a.assignee,
+                words::effort(a.effort)
+            );
+        }
+        None => {
+            let _ = writeln!(out, "Assignee: nobody yet · {status}");
+        }
+    }
+    if let Some(pr) = &t.progress {
+        let done = pr
+            .done
+            .map(|d| format!("{}% ", u8::from(d)))
+            .unwrap_or_default();
+        let _ = writeln!(out, "Progress: {done}{}", pr.note);
+    }
+    if let Some(note) = &t.sent_back {
+        let _ = writeln!(out, "Sent back: {note}");
+    }
+    if let Some(r) = review::Review::read(p, task) {
+        let _ = writeln!(out, "Merge: {}.", r.status);
+        if r.held.is_some() || r.can_send_back {
+            let _ = writeln!(
+                out,
+                "  Review it with `merge_diff`, then `review_merge` (approve{}{}).",
+                if r.can_send_back { ", send_back" } else { "" },
+                if r.can_check_again {
+                    ", check_again"
+                } else {
+                    ""
+                }
+            );
+        }
+        for c in &r.checks {
+            let _ = writeln!(out, "  check: {}", c.words);
+        }
+    }
+    let evidence: Vec<String> = p
+        .task_evidences(task)
+        .map(|e| {
+            format!(
+                "  {} {} · {}{}",
+                e.item.id,
+                evidence_kind(&e.item.kind),
+                e.item.summary,
+                e.item
+                    .file
+                    .map(|f| format!(" · file {f}"))
+                    .unwrap_or_default()
+            )
+        })
+        .collect();
+    let (head, thread) = thread_parts(p, Target::Task(task))?;
+    let mut out = format!("{} {head}{out}{thread}", task_code(p, task));
+    if !evidence.is_empty() {
+        let _ = writeln!(
+            out,
+            "\nEvidence, read with `read_file`:\n{}",
+            evidence.join("\n")
+        );
+    }
+    Some(out)
+}
+
+fn evidence_kind(k: &x100_core::evidence::EvidenceKind) -> String {
+    use x100_core::evidence::EvidenceKind as K;
+    match k {
+        K::BrowserRecording { of, .. } => format!("browser recording of {of}"),
+        K::Screenshot { of } => format!("screenshot of {of}"),
+        K::CommandLog { command, exit_code } => match exit_code {
+            Some(c) => format!("output of `{command}`, exit {c}"),
+            None => format!("output of `{command}`"),
+        },
+        K::Metric { name, value, unit } => {
+            format!("metric {name} = {value}{}", unit.as_deref().unwrap_or(""))
+        }
+        K::Artifact { media_type } => format!("artifact ({media_type})"),
+    }
+}
+
+pub fn files(p: &ProjectState, task: Option<TaskId>) -> String {
+    let mut out = String::new();
+    if task.is_none() {
+        let mut files: Vec<_> = p.files().collect();
+        files.sort_by_key(|f| (f.added, f.file.id));
+        if files.is_empty() {
+            out.push_str("No files.\n");
+        } else {
+            out.push_str("Files:\n");
+        }
+        for f in files {
+            let from = match (&f.file.evidence, f.file.attached_to) {
+                (Some(e), _) => format!(" · {}", roadmap::recorded(e)),
+                (None, Some(m)) => format!(" · attached to {m}"),
+                (None, None) => String::new(),
+            };
+            let comments = count(
+                f.thread.iter().filter(|e| e.comment().is_some()).count(),
+                "comment",
+            );
+            let _ = writeln!(
+                out,
+                "  {} {} · {} · {} · by {}{from} · {comments}",
+                f.file.id,
+                f.file.name,
+                words::kind(&f.file.media_type),
+                words::size(f.file.size),
+                party(p, f.file.added_by),
+            );
+        }
+    }
+    let mut evidence: Vec<_> = p
+        .evidences()
+        .filter(|e| task.is_none_or(|t| e.item.task == t))
+        .collect();
+    evidence.sort_by_key(|e| (e.at, e.item.id));
+    if evidence.is_empty() {
+        out.push_str("No evidence.\n");
+    } else {
+        out.push_str("Evidence:\n");
+    }
+    for e in evidence {
+        let _ = writeln!(
+            out,
+            "  {} on {} · {} · {} · by {}{}",
+            e.item.id,
+            task_named(p, e.item.task),
+            evidence_kind(&e.item.kind),
+            e.item.summary,
+            party(p, e.item.by),
+            e.item
+                .file
+                .map(|f| format!(" · file {f}"))
+                .unwrap_or_default()
+        );
+    }
+    out
+}
+
+/// What settles an item, as a hint after it.
+fn settle(w: &WaitingKind, project: Option<ProjectId>) -> String {
+    let p = project.map_or_else(String::new, |p| format!(" project={p}"));
+    match w {
+        WaitingKind::Held { action, .. } => {
+            format!("`decide`{p} action={action} approve=true|false")
+        }
+        WaitingKind::Merge { task, .. } => {
+            format!("`merge_diff`, then `review_merge`{p} task={task} verdict=approve|send_back")
+        }
+        WaitingKind::Check { task, .. } => {
+            format!("`review_merge`{p} task={task} verdict=check_again|send_back")
+        }
+        WaitingKind::Question { message } => format!("`send`{p} in_reply_to={message}"),
+        WaitingKind::Budget { .. } => format!("`change_setting`{p} change={{\"budget\": ...}}"),
+        WaitingKind::Stuck { agent, .. } => {
+            format!("see `team`{p} and `settings`; or `stop` target={agent}")
+        }
+        WaitingKind::Stopped { target } => {
+            let t = match target {
+                x100_core::control::StopTarget::Task(t) => t.to_string(),
+                x100_core::control::StopTarget::Agent(a) => a.to_string(),
+            };
+            format!("`start_again`{p} target={t}")
+        }
+        WaitingKind::Paused => format!("`resume`{p}"),
+        WaitingKind::Harness { .. } => {
+            "the harness's account, in the app's settings; credentials are not handled here".into()
+        }
+    }
+}
+
+pub fn inbox_lines(s: &Snapshot, only: Option<ProjectId>) -> Vec<String> {
+    Across::default()
+        .update(&s.projects, &s.daemon)
+        .iter()
+        .filter(|i| only.is_none() || i.project == only || i.project.is_none())
+        .map(|i| {
+            let p = i.project.and_then(|p| s.projects.get(&p));
+            format!(
+                "{} · {} · since {} · {}\n    settle with {}",
+                waiting::place(p),
+                waiting::label(&i.waiting),
+                words::moment(i.waiting.since),
+                waiting::title(p, &s.daemon, &i.waiting),
+                settle(&i.waiting.kind, i.project),
+            )
+        })
+        .collect()
+}
+
+pub fn inbox(s: &Snapshot) -> String {
+    let lines = inbox_lines(s, None);
+    if lines.is_empty() {
+        "Nothing waits for you.".into()
+    } else {
+        lines.join("\n") + "\n"
+    }
+}
+
+pub fn team(p: &ProjectState, d: &DaemonState) -> String {
+    let Some(ceo) = p.project().map(|x| x.ceo) else {
+        return "No team yet.".into();
+    };
+    let mut out = String::new();
+    let mut stack = vec![(ceo, 0usize)];
+    while let Some((a, depth)) = stack.pop() {
+        let Some(row) = p.row(a) else { continue };
+        let task = row
+            .task
+            .map(|t| format!(" · on {}", task_named(p, t.task.id)))
+            .unwrap_or_default();
+        let driver = match row.driver {
+            Some(dr) => format!(
+                " · driver {} ({}, {})",
+                dr.driver.id,
+                output_log::driver_label(d, &dr.driver),
+                words::driver_state(&dr.state)
+            ),
+            None => " · no driver".into(),
+        };
+        let _ = writeln!(
+            out,
+            "{}{} {} · {} · effort {}-{}{task}{driver}",
+            "  ".repeat(depth),
+            row.agent.role,
+            a,
+            words::agent_state(&row.agent.state),
+            words::effort(row.effort.min()),
+            words::effort(row.effort.max()),
+        );
+        for c in p.children(a).into_iter().rev() {
+            stack.push((c, depth + 1));
+        }
+    }
+    out
+}
+
+/// The Log's lines for `events`, oldest first in and out.
+pub fn log_lines(
+    events: &[Envelope<ProjectEvent>],
+    p: &ProjectState,
+    d: &DaemonState,
+) -> Vec<String> {
+    let mut files = HashMap::new();
+    for e in events {
+        if let ProjectEvent::FileAdded(f) = &e.event {
+            files.insert(f.id, f.name.clone());
+        }
+    }
+    let mut lines = x100_client::loglines::LogLines::default();
+    lines.add_newer(events, &names(p, d, &files));
+    lines
+        .iter()
+        .rev()
+        .map(|r| format!("#{} {} {}: {}", r.seq.0, r.at, r.who, block(&r.text)))
+        .collect()
+}
+
+pub fn settings(p: &ProjectState, d: &DaemonState) -> Option<String> {
+    let project = p.project()?;
+    let s = &project.settings;
+    let mut out = format!(
+        "{} ({}) · folder {}\n",
+        words::project_name(Some(p)),
+        project
+            .identity
+            .as_ref()
+            .map_or("not set up yet", |_| "set up"),
+        project
+            .code_dir
+            .as_ref()
+            .map_or_else(|| "none yet".into(), |d| d.display().to_string()),
+    );
+    let _ = writeln!(
+        out,
+        "Ask me about: {}  change {{\"ask_me_about\": {}}}",
+        words::ask_me_about(s.ask_me_about),
+        json(&s.ask_me_about)
+    );
+    let _ = writeln!(
+        out,
+        "Budget: {}  change {{\"budget\": {}}} (micro-dollars)",
+        words::money(s.budget),
+        json(&s.budget)
+    );
+    let _ = writeln!(
+        out,
+        "Lab share: {}%  change {{\"lab_share\": {}}}",
+        json(&s.lab_share),
+        json(&s.lab_share)
+    );
+    let _ = writeln!(
+        out,
+        "Merges that wait for you: {}  change {{\"merge_review\": {}}}",
+        words::merge_review(s.review.merges),
+        json(&s.review.merges)
+    );
+    let _ = writeln!(
+        out,
+        "Check command: change {{\"check\": {}}}",
+        json(&s.review.check)
+    );
+    let _ = writeln!(out, "Sandbox: change {{\"sandbox\": {}}}", json(&s.sandbox));
+    let _ = writeln!(out, "Reflection: {}", json(&s.reflection));
+    let _ = writeln!(
+        out,
+        "Remote repository sync: {}  change {{\"remote_repo\": {}}}",
+        if s.remote_repo { "on" } else { "off" },
+        s.remote_repo
+    );
+    let _ = writeln!(
+        out,
+        "Trial before commit: {}  change {{\"trial_before_commit\": {}}}",
+        if s.trial_before_commit { "on" } else { "off" },
+        s.trial_before_commit
+    );
+    let _ = writeln!(
+        out,
+        "Harness accounts, each change {{\"allow\": {{\"harness\": ID, \"allowed\": true|false}}}}:"
+    );
+    for h in d.harnesses() {
+        let models: Vec<&str> = h.models.iter().map(|m| m.model.0.as_str()).collect();
+        let _ = writeln!(
+            out,
+            "  {} {} · {} · models: {}",
+            h.id,
+            words::harness_account(d, h),
+            if s.allowed.contains(&h.id) {
+                "allowed"
+            } else {
+                "not allowed"
+            },
+            if models.is_empty() {
+                "none reported".into()
+            } else {
+                models.join(", ")
+            }
+        );
+    }
+    let grants: Vec<String> = p
+        .grants()
+        .map(|g| format!("  {} ({:?})", g.grant.path.display(), g.grant.access))
+        .collect();
+    if !grants.is_empty() {
+        let _ = writeln!(out, "Paths given to the agents:\n{}", grants.join("\n"));
+    }
+    Some(out)
+}
+
+/// Serde's form of a setting's value, as `change_setting` takes it.
+fn json<T: serde::Serialize>(v: &T) -> String {
+    serde_json::to_string(v).unwrap_or_default()
+}
+
+pub fn activity(entries: &[PositionedEntry]) -> String {
+    let mut out = String::new();
+    for e in entries {
+        let what = match &e.entry.item {
+            Item::StartPack { .. } | Item::Usage { .. } | Item::ToolOutput { .. } => continue,
+            Item::TurnStarted => "turn started".to_owned(),
+            Item::Text { text } => format!("says: {}", block(&clip_lines(text, 1_500))),
+            Item::ToolCall { name, input, .. } => {
+                format!("calls {name} {}", clip(&input.to_string(), 300))
+            }
+            Item::ToolResult {
+                output, is_error, ..
+            } => format!(
+                "{}: {}",
+                if *is_error { "error" } else { "result" },
+                clip(output, 300)
+            ),
+            Item::TurnEnded { how } => match how {
+                TurnEnd::Completed => "turn ended".to_owned(),
+                TurnEnd::Failed { detail } => format!("turn failed: {}", clip(detail, 300)),
+                TurnEnd::Interrupted => "turn interrupted".to_owned(),
+            },
+            Item::DriverChanged { .. } => format!("now on driver {}", e.entry.driver),
+        };
+        let _ = writeln!(
+            out,
+            "@{} {} {what}",
+            e.position.0,
+            words::moment(e.entry.at)
+        );
+    }
+    if out.is_empty() {
+        out.push_str("No activity.\n");
+    }
+    out
+}
+
+fn clip_lines(text: &str, max: usize) -> String {
+    match text.char_indices().nth(max) {
+        Some((i, _)) => format!("{}…", &text[..i]),
+        None => text.to_owned(),
+    }
+}
+
+const LONG_LINE: usize = 300;
+
+pub fn diff(p: &ProjectState, d: &x100_core::review::MergeDiff) -> String {
+    use x100_core::review::LineKind;
+    let mut out = format!(
+        "Merge of {}: {}\n",
+        task_named(p, d.task),
+        review::summary(d)
+    );
+    for row in review::rows(p, d) {
+        let _ = match row {
+            review::Row::File {
+                path,
+                status,
+                counts,
+                note,
+            } => writeln!(
+                out,
+                "\n=== {path} ({status}, {counts}){}",
+                note.map(|n| format!(": {n}")).unwrap_or_default()
+            ),
+            review::Row::Hunk { header } => writeln!(out, "{header}"),
+            review::Row::Line {
+                kind,
+                old,
+                new,
+                text,
+                ..
+            } => {
+                let (mark, at) = match kind {
+                    LineKind::Added => ('+', new),
+                    LineKind::Removed => ('-', old),
+                    LineKind::Context => (' ', new),
+                };
+                // A minified line would fill the reader's context; its start says what it is.
+                let shown = match text.char_indices().nth(LONG_LINE) {
+                    Some((cut, _)) => format!(
+                        "{}… ({} more characters)",
+                        &text[..cut],
+                        text[cut..].chars().count()
+                    ),
+                    None => text,
+                };
+                writeln!(
+                    out,
+                    "{mark}{:>5} {shown}",
+                    at.map_or_else(String::new, |n| n.to_string())
+                )
+            }
+            review::Row::Comment {
+                who, body, moved, ..
+            } => writeln!(
+                out,
+                "      >> {who}: {}{}",
+                block(&body),
+                moved.map(|m| format!(" ({m})")).unwrap_or_default()
+            ),
+        };
+    }
+    if d.pages > d.page + 1 {
+        let _ = writeln!(out, "\nMore on page {}.", d.page + 1);
+    }
+    out
+}

@@ -114,10 +114,12 @@ daemon. Closing the window does not stop the agents.
 | `x100-app` | The desktop interface, in GPUI. |
 | `x100-preview` | The Preview tab's helper process, which shows the project's page in an OS web view, and the protocol the app talks to it in. |
 | `x100-tui` | The terminal interface. |
+| `x100-mcp` | The builder's MCP server: the builder's tools for an outside agent, over stdio. |
 | `x100-bench` | The benchmark's runner: one arm of a task run to its budget against a daemon, the curve of the best score against dollars, the report, and `x100-bench score`, the program a task's eval runs to play its hidden suite in a browser. |
 
-**proposed** Three binaries: `x100d` (the daemon), `x100` (the terminal interface and its single commands, from
-`x100-tui`) and `x100-app` (the desktop app). A fourth, `x100-preview`, builds only with its `webkit` feature.
+**proposed** Four binaries: `x100d` (the daemon), `x100` (the terminal interface and its single commands, from
+`x100-tui`), `x100-app` (the desktop app) and `x100-mcp` (the builder's MCP server). A fifth, `x100-preview`,
+builds only with its `webkit` feature.
 `x100-bench` is the benchmark's, not the product's.
 
 **proposed** Dependencies point one way:
@@ -127,7 +129,8 @@ daemon. Closing the window does not stop the agents.
   `x100-recorder` sit on `x100-core`, use `x100-store` where they persist anything, and do not depend on each other.
 - `x100-orch` sits on all of those, `x100-lab` on `x100-orch`, and `x100d` on everything. The daemon routes the
   reflection tools to `x100-lab`, so `x100-orch` never depends on it.
-- `x100-client` depends on `x100-core` and `x100-proto` only. The two interfaces depend on `x100-client`.
+- `x100-client` depends on `x100-core` and `x100-proto` only. The two interfaces and `x100-mcp` depend on
+  `x100-client`.
 - `x100-preview` depends on no other crate of the workspace. `x100-app` depends on it.
 - `x100-bench` is a client of the daemon: it depends on `x100-client`, `x100-proto` and `x100-core`, and on
   `x100-drivers`, `x100-sandbox`, `x100-vault` and `x100-gate` only for the solo arm, which runs one harness
@@ -3073,6 +3076,33 @@ Neither interface holds logic of its own beyond drawing and input.
   `DaemonSettings.accounts` (`HarnessAccount` with `HarnessAuth::Login` or `HarnessAuth::ApiKey`), giving each
   account its own `HarnessId`, optional label, vault credential or login path, and distinct router `Account` for
   seamless handover.
+
+### The builder's MCP server
+
+**proposed (2026-11-27)** `x100-mcp` is a third client of the daemon, for an outside agent that acts as the
+builder: Claude Code imports a project, talks to its chief and settles what waits for the builder, while the owner
+watches the same project in the app. It is a stdio MCP server named `x100`, on the official SDK (`rmcp`) that
+`x100-orch` serves the workers' tools with. How to register it is in `docs/MCP.md`.
+
+- It is a crate of its own, not a binary of `x100-tui`, so neither carries the other's dependencies: the
+  terminal interface has no MCP SDK and the server has no ratatui. It depends on `x100-client`, `x100-core` and
+  `x100-proto` only.
+- It holds nothing of its own. Each reading tool words the state `x100-client` folds, in the words both
+  interfaces use (`words`, `wording`, `loglines`, `roadmap`, `review`, `waiting`), and each acting tool is the
+  daemon method the app calls for the same thing. A message answers the chief's open question by default, as
+  the composer does.
+- One table in `tools.rs` names every tool, says what it does and lists its parameters. The listing's JSON
+  schemas and the check of each call's arguments are both made from it, so they cannot disagree.
+- It reaches the daemon on the first call, starting it as the other clients do, so it answers its own client
+  at once. A call made while the daemon cannot be reached says why, and the next one tries again.
+- `wait` blocks until the project's log moves past a sequence number (or a new chat line, a new item waiting
+  for the builder, or a quiet team), up to a timeout of 60 seconds by default, and reports what changed with the
+  number to wait after next. A caller follows the work without polling.
+- Answers are plain text with ids, made for a model to read. A refusal is a tool result with its reason, not a
+  protocol error. Credentials are never taken or shown; harness accounts, integrations and the daemon's own
+  settings stay in the app. A binary file read is saved under the system's temporary folder and its path given.
+- Tested by `crates/x100-mcp/tests/builder.rs` against a real `x100d` on the fake harness, with an MCP client on
+  the server's stdio.
 
 ## Multi-device and remote machines (later)
 
