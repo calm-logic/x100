@@ -30,10 +30,11 @@ for the session that orchestrates it. The full running log, run by run, is in `g
   specification in each and calls `initialize_project` before `form_team`. That fix was not run where it was
   made: every x100-bench test that plays a task needs a browser, which the agents' sandboxes on this machine do
   not have, and until this change such a test printed "SKIPPED" and passed. So the whole-workspace runs made in
-  agents' sandboxes counted the seven climb and endings tests as passed, and the regression reached main. Not yet
-  explained: x100d review's `a_wait_on_a_merge_whose_check_passed_before_the_call_is_over_at_once`, which failed
-  twice on the builder's machine and passes 3 of 3 here, alone and with its whole binary, contained (bubblewrap
-  works in these sandboxes).
+  agents' sandboxes counted the seven climb and endings tests as passed, and the regression reached main. The
+  builder's other failure on `cc94ecce`, x100d review's
+  `a_wait_on_a_merge_whose_check_passed_before_the_call_is_over_at_once`, was a timeout under load at its
+  `wait_for(WAIT * 4, …)`: it passed alone and 5 of 5 with its whole target on the builder's machine, and 3 of 3
+  in an agent's sandbox, and it is with the flaky tests.
 - **A test that cannot run here fails, unless the run asks to skip it (2026-11-28).** At the builder's request, a
   test that needs what the machine lacks (a sandbox, a browser, a session bus, an installed program) fails and
   names what is missing, by one rule, `missing` in `crates/x100-sandbox/tests/common/available.rs`, which the
@@ -48,7 +49,17 @@ for the session that orchestrates it. The full running log, run by run, is in `g
   done nothing. Left as it was: `desktop_off` off Linux, where there is no session bus to test, prints "SKIPPED"
   and passes. The by-hand dogfood check (`docs/DOGFOOD.md`, `CANNOT_RUN_NESTED`) names the benchmark's
   browser tests with `--skip`, beside the recorder's and the evidence test, so they run on the host and in CI.
-  RESULTS.
+  A skip prints `SKIPPED <test>: needs <name>, which X100_SKIP names: <why>`; a passing test's output reaches the
+  log only with `-- --show-output` or `--nocapture`, so a run that skips counts its skips that way.
+  Checked in an agent's sandbox (Linux, WSL2, lean profile without debuginfo), with no `X100_SKIP`: build,
+  clippy and fmt clean; 1,261 passed, 51 failed, 16 ignored. 34 failures are this rule naming what the sandbox
+  lacks: 18 need a browser (the benchmark's 14: climb 1, endings 6, fair 2, reach 2, suite 3; the recorder's 3;
+  the app's evidence test) and 16 need a container runtime (the sandbox crate's `container::` tests). 9 fail as on the base in these sandboxes, for no network or Docker's socket. 7 run the
+  real `claude` or `codex`, which are on this sandbox's path but cannot be mounted into a sandbox nested in it
+  ("bwrap: Can't bind mount /oldroot/home/ant/.local…"); they skipped quietly before wherever neither was
+  installed. 1, the merge-order test in x100-orch's `merge_review`, passed 3 of 3 alone. With
+  `X100_SKIP=browser`, climb and endings print one `SKIPPED` line each and pass. Not run: CI with this change, and
+  macOS.
 - **Built:** every milestone that runs on the fake harness, M0 to M16 with S1, M3T, M12D and M12I. See [Accepted
   milestones](#accepted-milestones).
 - **Proven on real models:** the end-to-end run passed on 2026-11-13, on Codex. A builder's brief became a todo

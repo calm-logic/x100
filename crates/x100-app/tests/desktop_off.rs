@@ -37,7 +37,7 @@ fn main() {
         return;
     }
     if !cfg!(target_os = "linux") {
-        println!("SKIPPED: desktop_off runs on Linux only");
+        println!("SKIPPED desktop_off: needs Linux, whose session bus it tests");
         return;
     }
     let dir = tempfile::tempdir_in(env!("CARGO_TARGET_TMPDIR")).expect("a temporary directory");

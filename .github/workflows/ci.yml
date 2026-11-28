@@ -49,6 +49,9 @@ jobs:
   # Visual Studio provides MSVC and the Windows SDK, whose resource compiler GPUI's build needs.
   windows-clients:
     runs-on: windows-latest
+    # The client's unit tests need nothing of the machine, so none is skipped.
+    env:
+      X100_SKIP: ""
     steps:
       - uses: actions/checkout@v4
       - name: Install the pinned toolchain
