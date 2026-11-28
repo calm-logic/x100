@@ -200,9 +200,6 @@ fn text(event: &ProjectEvent, n: &Names) -> String {
         P::CodeDirSet { dir } => format!("Keeps the project's code in {}", dir.display()),
         P::Opened(o) => opened(o),
         P::SetUp(i) => format!("Set the project up as {}: {}", quote(&i.name), i.intent),
-        P::InitializationRequired => {
-            "Requires the project to be initialized before its team".into()
-        }
         P::ProjectInitialized => "Initialized the project: its team can be formed".into(),
         P::Renamed(i) => format!("Renamed the project {}: {}", quote(&i.name), i.intent),
         P::SettingChanged(change) => setting(n, change),

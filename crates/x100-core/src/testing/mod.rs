@@ -104,7 +104,8 @@ impl LogBuilder {
         make(Ulid::from_parts(self.now.as_millis(), self.serial))
     }
 
-    /// Appends one event a second after the last, and folds it.
+    /// Appends one event a second after the last, and folds it, held to the rules of a new event
+    /// as the daemon's log holds it.
     ///
     /// # Panics
     ///
@@ -117,7 +118,11 @@ impl LogBuilder {
             by,
             event,
         };
-        if let Err(e) = self.state.apply(&envelope) {
+        if let Err(e) = self
+            .state
+            .admit(&envelope)
+            .and_then(|()| self.state.apply(&envelope).map(drop))
+        {
             panic!("{e}\n{envelope:#?}");
         }
         self.log.push(envelope);
@@ -151,6 +156,20 @@ impl LogBuilder {
         let item = self.id(InboxItemId::new);
         self.agent_event(agent, AgentEvent::Delivered { item, what });
         item
+    }
+
+    /// The chief sets a new project up, which initializes it in the same call, as
+    /// `set_up_project` does, so its team can be formed.
+    pub fn set_up(&mut self, ceo: AgentId, name: &str, intent: &str) {
+        let by = Actor::Agent(ceo);
+        self.push(
+            by,
+            ProjectEvent::SetUp(crate::project::Identity {
+                name: name.into(),
+                intent: intent.into(),
+            }),
+        );
+        self.push(by, ProjectEvent::ProjectInitialized);
     }
 
     /// The router's choice of a driver for `agent`.

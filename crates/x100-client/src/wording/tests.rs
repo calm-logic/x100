@@ -417,7 +417,7 @@ fn held_team_change_names_what_it_changes_and_its_details() {
 }
 
 #[test]
-fn initialization_reads_as_a_sentence_and_the_team_waits_for_it() {
+fn initialization_reads_as_a_sentence() {
     use x100_core::event::Seq;
     use x100_core::time::Timestamp;
     let f = fernleaf();
@@ -430,22 +430,12 @@ fn initialization_reads_as_a_sentence_and_the_team_waits_for_it() {
         files: &files,
     };
     let at = Timestamp::from_millis(1_000);
-    let marker = Envelope {
-        seq: Seq(1),
-        at,
-        by: Actor::Builder,
-        event: ProjectEvent::InitializationRequired,
-    };
     let initialized = Envelope {
-        seq: Seq(2),
+        seq: Seq(1),
         at,
         by: Actor::Agent(f.ceo),
         event: ProjectEvent::ProjectInitialized,
     };
-    assert_eq!(
-        line(&marker, &names).text,
-        "Requires the project to be initialized before its team"
-    );
     assert_eq!(
         line(&initialized, &names).text,
         "Initialized the project: its team can be formed"
