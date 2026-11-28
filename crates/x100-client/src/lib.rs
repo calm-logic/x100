@@ -62,7 +62,9 @@ pub struct Options {
     pub transport: Transport,
     /// Who is connecting, for the daemon's log.
     pub name: String,
-    /// How long [`Client::connect`] tries before it gives up.
+    /// How long [`Client::connect`] tries before it gives up, and how long one first handshake
+    /// may take before that attempt is dropped and tried again. [`Client::start`] itself never
+    /// gives up for want of an answer.
     pub startup_timeout: Duration,
 }
 
@@ -137,6 +139,38 @@ pub enum ClientError {
     Timeout,
 }
 
+/// What a client that does not hold the daemon's state yet is waiting for, from the first try to
+/// the first snapshot.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Awaiting {
+    /// Nothing has answered on the transport yet: no socket, or no relay that stays up.
+    Connection,
+    /// A connection is open and the daemon has not said welcome.
+    Handshake,
+    /// The daemon said welcome and its snapshot of every log is on its way.
+    Snapshot,
+}
+
+impl Awaiting {
+    pub(crate) fn code(step: Option<Awaiting>) -> u8 {
+        match step {
+            None => 0,
+            Some(Awaiting::Connection) => 1,
+            Some(Awaiting::Handshake) => 2,
+            Some(Awaiting::Snapshot) => 3,
+        }
+    }
+
+    fn from_code(code: u8) -> Option<Awaiting> {
+        match code {
+            1 => Some(Awaiting::Connection),
+            2 => Some(Awaiting::Handshake),
+            3 => Some(Awaiting::Snapshot),
+            _ => None,
+        }
+    }
+}
+
 /// What changed in the held state. After `Reset` everything may have.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Change {
@@ -156,6 +190,10 @@ pub(crate) struct Shared {
     pub state: RwLock<Snapshot>,
     /// Whether `state` has ever been filled by a snapshot, so a reconnect knows to resume.
     pub have_snapshot: std::sync::atomic::AtomicBool,
+    /// Before the first snapshot, the step the client waits on, as [`Awaiting::code`].
+    pub awaiting: std::sync::atomic::AtomicU8,
+    /// Why the last try before the first snapshot did not get there, for an interface to say.
+    pub last_error: Mutex<Option<String>>,
     pub changes: broadcast::Sender<Change>,
     /// Why the last attempt to reconnect was refused, while the daemon is another build.
     pub mismatch: Mutex<Option<Mismatch>>,
@@ -210,22 +248,38 @@ pub struct Client {
 }
 
 impl Client {
-    /// Connects, and returns once the first snapshot is held.
+    /// Connects, and returns once the first snapshot is held. Gives up after the options'
+    /// `startup_timeout` with [`ClientError::NoDaemon`], saying why the last try failed.
     pub async fn connect(options: Options) -> Result<Client, ClientError> {
+        let limit = options.startup_timeout;
         let (client, ready) = Client::start(options);
-        ready.await.map_err(|_| ClientError::Closed)??;
+        match tokio::time::timeout(limit, ready).await {
+            Ok(ready) => ready.map_err(|_| ClientError::Closed)??,
+            Err(_) => {
+                return Err(ClientError::NoDaemon(client.last_error().unwrap_or_else(
+                    || format!("nothing answered in {} s", limit.as_secs()),
+                )));
+            }
+        }
         Ok(client)
     }
 
     /// Starts connecting and returns at once, for an interface that shows itself before the
-    /// daemon answers. The state is empty until `ready` says the first snapshot is held, which is
-    /// announced as [`Change::Reset`]. If `ready` gives an error, the client has stopped trying.
-    /// Must be called within a Tokio runtime.
+    /// daemon answers. The state is empty until the first snapshot is held: then `ready` gives
+    /// `Ok`, [`Client::is_ready`] is true and [`Change::Reset`] is announced. A try that fails
+    /// before then, a relay that stops or a daemon that goes away, is tried again with the
+    /// usual backoff, for as long as the client lives. `ready` gives an error only when trying
+    /// again cannot help: the daemon is another build, the daemon could not be launched, or the
+    /// client was closed. Then the client has stopped trying. An interface that subscribes to
+    /// [`Client::changes`] after the first snapshot reads [`Client::is_ready`] to know it was
+    /// missed. Must be called within a Tokio runtime.
     pub fn start(options: Options) -> (Client, oneshot::Receiver<Result<(), ClientError>>) {
         let (changes, _) = broadcast::channel(4096);
         let shared = Arc::new(Shared {
             state: RwLock::new(Snapshot::default()),
             have_snapshot: false.into(),
+            awaiting: Awaiting::code(Some(Awaiting::Connection)).into(),
+            last_error: Mutex::new(None),
             changes,
             mismatch: Mutex::new(None),
         });
@@ -251,6 +305,35 @@ impl Client {
         let value = rx.await.map_err(|_| ClientError::Closed)??;
         serde_json::from_value(value)
             .map_err(|e| ClientError::Protocol(format!("a malformed result of {}: {e}", M::NAME)))
+    }
+
+    /// Whether the client holds a snapshot of the daemon's state. Read after subscribing to
+    /// [`Client::changes`], it says whether the first [`Change::Reset`] came before that.
+    pub fn is_ready(&self) -> bool {
+        self.inner
+            .shared
+            .have_snapshot
+            .load(std::sync::atomic::Ordering::SeqCst)
+    }
+
+    /// Before the first snapshot, the step the client is waiting on; `None` once it was held.
+    pub fn awaiting(&self) -> Option<Awaiting> {
+        Awaiting::from_code(
+            self.inner
+                .shared
+                .awaiting
+                .load(std::sync::atomic::Ordering::SeqCst),
+        )
+    }
+
+    /// Why the last try before the first snapshot failed, while the client is still trying.
+    pub fn last_error(&self) -> Option<String> {
+        self.inner
+            .shared
+            .last_error
+            .lock()
+            .expect("last error lock")
+            .clone()
     }
 
     /// While the connection is down because the daemon is now another build, why. A view that

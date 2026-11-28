@@ -5,6 +5,23 @@ for the session that orchestrates it. The full running log, run by run, is in `g
 
 ## Where the build stands
 
+- **The app leaves "Connecting to the daemon…" however fast the daemon answers (2026-11-28, built, not yet
+  reviewed).** Through the WSL relay the handshake and the snapshot took about 0.2 s, and the main window made its
+  session only after the opening (about 0.9 s), so the client's `Reset` and `Connection` broadcasts had gone by
+  and the window stayed on "Connecting to the daemon…" on the new-project composer. A session now subscribes,
+  then reads the new `Client::is_ready` and takes a snapshot the client already holds; `ready`'s `Ok` does the
+  same, and so does `Reset`, once. The client also no longer gives up when its first connection is cut off before
+  the snapshot (a relay restarted, a daemon gone) or when nothing answers within `startup_timeout`: it tries again
+  with its backoff until it holds one. Only another build, a daemon that cannot be launched, or closing ends it.
+  `Client::connect` keeps its limit, so the terminal's commands still end with "no daemon answered". After 3 s
+  of connecting, the window says which step it waits on (nothing answering, the daemon's hello, its state, or a
+  window that has not taken it) and why the last try failed (T-008). The contract is in `docs/ARCHITECTURE.md`,
+  under Protocol. Checked by `x100-app --test connecting`:
+  `a_window_made_after_the_client_took_its_snapshot_opens_on_the_first_project`,
+  `a_first_connection_cut_off_before_its_snapshot_is_tried_again` and
+  `a_window_connecting_for_a_while_says_which_step_it_waits_on`, which fail on the build before this change, and
+  by `x100-client`'s `a_window_still_connecting_says_which_step_it_waits_on`. Not verified on Windows: the
+  relay's case is played on Linux by a socket that hangs up during the handshake.
 - **Project initialization (2026-11-28, built, not yet reviewed).** A project is initialized before its team is
   formed, and every project log is held to it, with no marker event. The chief's `initialize_project` records
   `ProjectInitialized` once the project has a name and intent and, for an import (a folder that held files or a

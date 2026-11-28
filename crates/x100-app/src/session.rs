@@ -22,7 +22,12 @@ pub enum SessionEvent {
     Preview,
     /// What waits for the builder changed, or the list was opened or closed.
     Needs,
+    /// The window is still connecting, and what it says it waits for may have moved on.
+    Waiting,
 }
+
+/// How long the window says only "Connecting to the daemon…" before it says what it waits for.
+pub const SAY_WHY_AFTER: std::time::Duration = std::time::Duration::from_secs(3);
 
 /// How a notification reaches the desktop: the system's own, or a stand-in in tests.
 pub type Notifier = Arc<dyn Fn(String, String) + Send + Sync>;
@@ -112,6 +117,8 @@ pub struct Session {
     notifier: Notifier,
     /// Every notification sent, as title and body, oldest first.
     sent: Vec<(String, String)>,
+    /// When the session was made, for how long it has been connecting.
+    made: std::time::Instant,
     _pump: Task<()>,
 }
 
@@ -119,16 +126,16 @@ impl EventEmitter<SessionEvent> for Session {}
 
 impl Session {
     pub fn with_notifier(client: Client, notifier: Notifier, cx: &mut Context<Self>) -> Self {
-        let mut session = Self::new(client, Link::Up, notifier, cx);
-        session.learn_file_names();
-        session.select_first();
-        session.update_needs();
+        let mut session = Self::new(client, Link::Connecting, notifier, cx);
+        session.hold();
         session
     }
 
-    /// A session on a client still connecting. The window shows it at once; its projects fill in
-    /// when the first snapshot arrives. If the connection fails, `failed` is set and the window
-    /// says why.
+    /// A session on a client that may still be connecting. The window shows it at once; its
+    /// projects fill in when the first snapshot arrives, from whichever says so first: the
+    /// client's `Reset`, `ready`, or, for a session made after both had gone by, the client
+    /// already holding it. If the connection fails for good, `failed` is set and the window says
+    /// why.
     pub fn connecting(
         client: Client,
         ready: oneshot::Receiver<Result<(), ClientError>>,
@@ -138,7 +145,14 @@ impl Session {
     ) -> Self {
         cx.spawn(async move |this, cx| {
             let why = match ready.await {
-                Ok(Ok(())) => return,
+                Ok(Ok(())) => {
+                    let _ = this.update(cx, |s, cx| {
+                        if s.hold() {
+                            s.held(cx);
+                        }
+                    });
+                    return;
+                }
                 Ok(Err(ClientError::Mismatch(m))) => crate::other_build::says(&m),
                 Ok(Err(e)) => format!("Could not reach the daemon: {e}."),
                 Err(_) => "The connection to the daemon stopped before it answered.".into(),
@@ -153,7 +167,63 @@ impl Session {
             });
         })
         .detach();
-        Self::new(client, Link::Connecting, notifier, cx)
+        // While it connects, the window looks again now and then, so it can say what it waits
+        // for once that has taken a while.
+        cx.spawn(async move |this, cx| {
+            loop {
+                cx.background_executor()
+                    .timer(std::time::Duration::from_secs(1))
+                    .await;
+                let still = this.update(cx, |s, cx| {
+                    let connecting = s.link == Link::Connecting;
+                    if connecting {
+                        cx.emit(SessionEvent::Waiting);
+                    }
+                    connecting
+                });
+                if !matches!(still, Ok(true)) {
+                    return;
+                }
+            }
+        })
+        .detach();
+        let mut session = Self::new(client, Link::Connecting, notifier, cx);
+        // Read after `new` subscribed, so a snapshot is either held now or announced to the pump.
+        session.hold();
+        session
+    }
+
+    /// Takes the client's state as the window's first, if the client holds one and the window
+    /// has not taken it yet: the link is up, the window learns the files' names, opens on the
+    /// first project and works out what waits for the builder. Says whether it did; doing it
+    /// again does nothing, whichever of `Reset`, `ready` and a late session comes second.
+    fn hold(&mut self) -> bool {
+        if self.link != Link::Connecting || !self.client.is_ready() {
+            return false;
+        }
+        self.link = Link::Up;
+        self.learn_file_names();
+        self.select_first();
+        self.update_needs();
+        true
+    }
+
+    /// Tells the views that the window took the client's state.
+    fn held(&mut self, cx: &mut Context<Self>) {
+        cx.emit(SessionEvent::Changed(Change::Reset));
+        cx.emit(SessionEvent::Selected);
+        cx.emit(SessionEvent::Needs);
+    }
+
+    /// While the window is connecting and has been for a while, what it waits for.
+    pub fn waiting_for(&self) -> Option<x100_client::words::Connecting> {
+        if self.link != Link::Connecting || self.made.elapsed() < SAY_WHY_AFTER {
+            return None;
+        }
+        Some(x100_client::words::Connecting {
+            awaiting: self.client.awaiting(),
+            last_error: self.client.last_error(),
+        })
     }
 
     fn new(client: Client, link: Link, notifier: Notifier, cx: &mut Context<Self>) -> Self {
@@ -187,6 +257,7 @@ impl Session {
             active: true,
             notifier,
             sent: Vec::new(),
+            made: std::time::Instant::now(),
             _pump: pump,
         }
     }
@@ -238,10 +309,12 @@ impl Session {
     fn apply(&mut self, change: Change, cx: &mut Context<Self>) {
         // The first snapshot of a window that opened before the daemon answered: it opens on the
         // first project then, as one opened on a connected client does at once.
-        let first_snapshot = change == Change::Reset && self.link == Link::Connecting;
+        let first_snapshot = change == Change::Reset && self.hold();
         match (&change, &self.link) {
             (_, Link::Failed(_)) => {}
             (Change::Reset, _) => self.link = Link::Up,
+            // Connected is not yet held: until the first snapshot, the window is connecting.
+            (Change::Connection { connected: true }, Link::Connecting) => {}
             (Change::Connection { connected }, _) => {
                 self.link = if *connected { Link::Up } else { Link::Down };
             }
@@ -257,7 +330,6 @@ impl Session {
         }
         let mut selection_changed = false;
         if first_snapshot {
-            self.select_first();
             selection_changed = self.selected.is_some();
         } else if matches!(change, Change::Daemon(_) | Change::Reset)
             && let Some(selected) = self.selected

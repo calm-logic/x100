@@ -78,7 +78,7 @@ impl Shell {
     pub fn new(session: Entity<Session>, cx: &mut Context<Self>) -> Self {
         let sidebar = cx.new(|cx| Sidebar::new(session.clone(), cx));
         let subscription = cx.subscribe(&session, |this, _, event, cx| match event {
-            SessionEvent::Selected | SessionEvent::Needs => cx.notify(),
+            SessionEvent::Selected | SessionEvent::Needs | SessionEvent::Waiting => cx.notify(),
             SessionEvent::Changed(Change::Project { project, changes })
                 if changes.parts.contains(&ProjectPart::Chat)
                     && Some(*project) == this.session.read(cx).selected() =>
@@ -613,8 +613,12 @@ impl Shell {
     /// What the main area says in place of the projects, while there are none to show yet: the
     /// daemon has not answered, or the first connection failed.
     pub fn says(&self, cx: &gpui::App) -> Option<gpui::SharedString> {
-        match self.session.read(cx).link() {
-            Link::Connecting => Some("Connecting to the daemon…".into()),
+        let session = self.session.read(cx);
+        match session.link() {
+            Link::Connecting => Some(match session.waiting_for() {
+                Some(waiting) => waiting.says().into(),
+                None => x100_client::words::Connecting::START.into(),
+            }),
             Link::Failed(why) => Some(why.clone()),
             Link::Up | Link::Down => None,
         }
