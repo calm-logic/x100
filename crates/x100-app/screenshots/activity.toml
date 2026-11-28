@@ -1,0 +1,92 @@
+# The chief's live activity list, for capture-activity.sh: one long turn that runs a command whose
+# description opens with its verb, runs one that fails, writes 32 notes a little apart, so the list
+# grows past the 25 it shows, and stays live.
+
+[harness]
+name = "fake-activity"
+
+[[model]]
+model = "fake-one"
+context_window = 200000
+cache_lifetime_secs = 604800
+efforts = ["low", "medium", "high", "max"]
+price = { input = 1.0, output = 5.0 }
+
+[[turn]]
+when = { input_contains = "Review the turns" }
+steps = [
+  { call = { set_up_project = { name = "Turns", intent = "A look at how the turns went.", brief = "Review the turns." } } },
+  { text = "Looking at how the turns went." },
+  { ask = "Bash", input = { command = "ls", description = "Run turns analysis script" } },
+  { run = "cat x100d.log" },
+  { text = "The log is not there; writing a note per turn instead." },
+  { write = "notes/turn-1.md", content = "Turn 1: fine." },
+  { sleep_ms = 300 },
+  { write = "notes/turn-2.md", content = "Turn 2: fine." },
+  { sleep_ms = 300 },
+  { write = "notes/turn-3.md", content = "Turn 3: fine." },
+  { sleep_ms = 300 },
+  { write = "notes/turn-4.md", content = "Turn 4: fine." },
+  { sleep_ms = 300 },
+  { write = "notes/turn-5.md", content = "Turn 5: fine." },
+  { sleep_ms = 300 },
+  { write = "notes/turn-6.md", content = "Turn 6: fine." },
+  { sleep_ms = 300 },
+  { write = "notes/turn-7.md", content = "Turn 7: fine." },
+  { sleep_ms = 300 },
+  { write = "notes/turn-8.md", content = "Turn 8: fine." },
+  { sleep_ms = 300 },
+  { write = "notes/turn-9.md", content = "Turn 9: fine." },
+  { sleep_ms = 300 },
+  { write = "notes/turn-10.md", content = "Turn 10: fine." },
+  { sleep_ms = 300 },
+  { write = "notes/turn-11.md", content = "Turn 11: fine." },
+  { sleep_ms = 300 },
+  { write = "notes/turn-12.md", content = "Turn 12: fine." },
+  { sleep_ms = 300 },
+  { write = "notes/turn-13.md", content = "Turn 13: fine." },
+  { sleep_ms = 300 },
+  { write = "notes/turn-14.md", content = "Turn 14: fine." },
+  { sleep_ms = 300 },
+  { write = "notes/turn-15.md", content = "Turn 15: fine." },
+  { sleep_ms = 300 },
+  { write = "notes/turn-16.md", content = "Turn 16: fine." },
+  { sleep_ms = 300 },
+  { write = "notes/turn-17.md", content = "Turn 17: fine." },
+  { sleep_ms = 300 },
+  { write = "notes/turn-18.md", content = "Turn 18: fine." },
+  { sleep_ms = 300 },
+  { write = "notes/turn-19.md", content = "Turn 19: fine." },
+  { sleep_ms = 300 },
+  { write = "notes/turn-20.md", content = "Turn 20: fine." },
+  { sleep_ms = 300 },
+  { write = "notes/turn-21.md", content = "Turn 21: fine." },
+  { sleep_ms = 300 },
+  { write = "notes/turn-22.md", content = "Turn 22: fine." },
+  { sleep_ms = 300 },
+  { write = "notes/turn-23.md", content = "Turn 23: fine." },
+  { sleep_ms = 300 },
+  { write = "notes/turn-24.md", content = "Turn 24: fine." },
+  { sleep_ms = 300 },
+  { write = "notes/turn-25.md", content = "Turn 25: fine." },
+  { sleep_ms = 300 },
+  { write = "notes/turn-26.md", content = "Turn 26: fine." },
+  { sleep_ms = 300 },
+  { write = "notes/turn-27.md", content = "Turn 27: fine." },
+  { sleep_ms = 300 },
+  { write = "notes/turn-28.md", content = "Turn 28: fine." },
+  { sleep_ms = 300 },
+  { write = "notes/turn-29.md", content = "Turn 29: fine." },
+  { sleep_ms = 300 },
+  { write = "notes/turn-30.md", content = "Turn 30: fine." },
+  { sleep_ms = 300 },
+  { write = "notes/turn-31.md", content = "Turn 31: fine." },
+  { sleep_ms = 300 },
+  { write = "notes/turn-32.md", content = "Turn 32: fine." },
+  { sleep_ms = 300 },
+  { sleep_ms = 600000 },
+]
+
+[[turn]]
+repeat = true
+steps = [{ text = "done" }]
