@@ -134,6 +134,33 @@ impl App {
                             self.change(project, SettingChange::Check(Some(check)));
                         }
                     }
+                    Setting::CheckNetwork
+                    | Setting::CheckNestedSandbox
+                    | Setting::CheckSessionBus => {
+                        if let Some(mut check) = settings.review.check {
+                            match s {
+                                Setting::CheckNetwork => check.network = !check.network,
+                                Setting::CheckNestedSandbox => {
+                                    check.nested_sandbox = !check.nested_sandbox
+                                }
+                                _ => check.session_bus = !check.session_bus,
+                            }
+                            self.change(project, SettingChange::Check(Some(check)));
+                        }
+                    }
+                    Setting::CheckBrowser => {
+                        let now = settings
+                            .review
+                            .check
+                            .and_then(|c| c.browser)
+                            .map_or_else(|| "none".to_owned(), |b| b.display().to_string());
+                        self.ask_with(
+                            "The browser's path, or none. Install one once with `npx playwright \
+                             install chromium`; a snap's browser cannot start in a sandbox",
+                            Then::CheckBrowser,
+                            &now,
+                        );
+                    }
                     Setting::ClearCheck => self.change(project, SettingChange::Check(None)),
                     Setting::Sandbox => {
                         let now = settings
@@ -308,6 +335,16 @@ impl App {
                 )
             }
             Then::CheckCommand => {}
+            Then::CheckBrowser => {
+                let now = client
+                    .project(project)
+                    .and_then(|p| p.project()?.settings.review.check.clone());
+                if let Some(mut check) = now {
+                    let text = text.trim();
+                    check.browser = (!text.is_empty() && text != "none").then(|| text.into());
+                    self.change(project, SettingChange::Check(Some(check)));
+                }
+            }
             Then::SandboxShow => {
                 let now = client
                     .project(project)
@@ -357,6 +394,9 @@ impl App {
                             dir: "".into(),
                             limit,
                             network: now.as_ref().is_some_and(|c| c.network),
+                            nested_sandbox: now.as_ref().is_some_and(|c| c.nested_sandbox),
+                            browser: now.as_ref().and_then(|c| c.browser.clone()),
+                            session_bus: now.as_ref().is_some_and(|c| c.session_bus),
                             gates: now.map(|c| c.gates).unwrap_or_default(),
                         })),
                     )

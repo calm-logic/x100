@@ -497,6 +497,9 @@ async fn builds_itself(
         dir: "".into(),
         limit: check_limit,
         network: false,
+        nested_sandbox: false,
+        browser: None,
+        session_bus: false,
         gates: CheckGates::Every,
     })))
     .await

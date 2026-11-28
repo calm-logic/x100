@@ -134,6 +134,8 @@ pub enum Then {
     CheckLimit {
         command: String,
     },
+    /// The browser the check is granted, by its path, or none.
+    CheckBrowser,
     /// The project's sandbox setup: the paths shown, then the variables, then the build room.
     SandboxShow,
     SandboxEnv {

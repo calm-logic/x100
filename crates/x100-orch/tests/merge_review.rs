@@ -162,6 +162,9 @@ fn check(command: &str, limit: Duration, gates: CheckGates) -> SettingChange {
         dir: "".into(),
         limit,
         network: false,
+        nested_sandbox: false,
+        browser: None,
+        session_bus: false,
         gates,
     }))
 }
@@ -1077,6 +1080,9 @@ async fn runs_when_the_check_changed_under_review(before: CheckAs, after: CheckA
             dir: dir.into(),
             limit,
             network,
+            nested_sandbox: false,
+            browser: None,
+            session_bus: false,
             gates: CheckGates::Main,
         }))
     };

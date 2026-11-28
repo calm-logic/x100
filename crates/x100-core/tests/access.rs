@@ -259,3 +259,68 @@ fn only_the_builder_takes_a_grant_back() {
         "what is not granted cannot be taken back"
     );
 }
+
+/// Each capability the check may be granted beyond an agent's sandbox is the builder's to give:
+/// a setting change that grants one, from any agent and whatever tool it came through, is
+/// refused where every event is folded, and the builder's is taken.
+#[test]
+fn only_the_builder_grants_the_check_what_an_agents_sandbox_lacks() {
+    use std::time::Duration;
+    use x100_core::project::SettingChange;
+    use x100_core::review::{CheckCommand, CheckGates};
+    let base = CheckCommand {
+        command: "cargo test --workspace -- --show-output".into(),
+        dir: "".into(),
+        limit: Duration::from_secs(1800),
+        network: false,
+        nested_sandbox: false,
+        browser: None,
+        session_bus: false,
+        gates: CheckGates::Main,
+    };
+    let grants = [
+        CheckCommand {
+            network: true,
+            ..base.clone()
+        },
+        CheckCommand {
+            nested_sandbox: true,
+            ..base.clone()
+        },
+        CheckCommand {
+            browser: Some("/opt/google/chrome/chrome".into()),
+            ..base.clone()
+        },
+        CheckCommand {
+            session_bus: true,
+            ..base.clone()
+        },
+    ];
+    let mut log = Log::new();
+    for granted in grants {
+        let change = || ProjectEvent::SettingChanged(SettingChange::Check(Some(granted.clone())));
+        assert_eq!(
+            log.push(Actor::Agent(CEO), change()),
+            Err(Corrupt::BuildersOnly),
+            "an agent granted the check {:?}",
+            granted.granted()
+        );
+        assert_ne!(
+            log.state.project().unwrap().settings.review.check.as_ref(),
+            Some(&granted)
+        );
+        log.push(Actor::Builder, change()).unwrap();
+        assert_eq!(
+            log.state.project().unwrap().settings.review.check.as_ref(),
+            Some(&granted)
+        );
+    }
+    // Taking a grant back is the builder's too.
+    assert_eq!(
+        log.push(
+            Actor::Agent(CEO),
+            ProjectEvent::SettingChanged(SettingChange::Check(Some(base)))
+        ),
+        Err(Corrupt::BuildersOnly)
+    );
+}

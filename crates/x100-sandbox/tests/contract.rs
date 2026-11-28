@@ -29,7 +29,41 @@ on_both!(
     a_path_under_tmp_leaves_nothing_behind,
     a_served_port_is_reachable_on_the_hosts_loopback_only,
     the_network_is_there_only_when_asked_for,
+    a_sandbox_inside_is_there_only_when_asked_for,
 );
+
+/// A command can make a user namespace of its own, which a sandbox inside the sandbox is made
+/// of, only when the spec asks for nesting, as agents' sandboxes do and a check does when the
+/// builder granted it. A container never can: its runtime's seccomp profile refuses, and the
+/// backend says so. Either way the command itself runs.
+async fn a_sandbox_inside_is_there_only_when_asked_for(backend: &dyn Backend) {
+    let base = scratch();
+    let work = dir(base.path().join("work"));
+    let script = "if unshare --user true 2>/dev/null; then echo nested; else echo refused; fi";
+    for nested in [false, true] {
+        let spec = x100_sandbox::SandboxSpec {
+            nested,
+            ..spec("nested", base.path(), &work)
+        };
+        let sandbox = backend.create(spec).await.unwrap();
+        let out = run(&sandbox, script).await;
+        let want = if nested && backend.nests() {
+            "nested"
+        } else {
+            "refused"
+        };
+        assert_eq!(stdout(&out), want, "nested {nested}: {}", text(&out));
+        // The limit leaves the next command its own namespaces.
+        let again = run(&sandbox, script).await;
+        assert_eq!(
+            stdout(&again),
+            want,
+            "nested {nested}, again: {}",
+            text(&again)
+        );
+        sandbox.destroy().await.unwrap();
+    }
+}
 
 /// A sandbox has loopback and nothing else, unless its spec asks for the machine's network, as an
 /// objective's eval may; then it has the backend's own network, and it is still contained in

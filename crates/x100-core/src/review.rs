@@ -15,6 +15,9 @@ use crate::action::AskMeAbout;
 use crate::git::CommitId;
 use crate::id::{FileId, TaskId};
 
+mod host;
+pub use host::{HostTest, SkippedTest, TestOutcome, host_tests};
+
 /// Which merges wait for the builder's review. The builder's setting alone.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -93,10 +96,24 @@ pub struct CheckCommand {
     pub dir: PathBuf,
     /// How long it may run before it is stopped and the builder told.
     pub limit: Duration,
-    /// Whether it has the network, which installing dependencies needs. Off unless the builder
-    /// turns it on.
+    /// Whether it has the machine's own network, which installing dependencies needs, with no
+    /// proxy: what it reaches is not in the Log and not gated. Off unless the builder turns it on.
     #[serde(default)]
     pub network: bool,
+    /// Whether it may make user namespaces, so a test can make a sandbox inside it. Off unless
+    /// the builder turns it on; without it the check's sandbox refuses any namespace below its
+    /// own.
+    #[serde(default)]
+    pub nested_sandbox: bool,
+    /// A browser that starts in a sandbox (Chrome, or Chromium from Playwright, not a snap's),
+    /// whose directory the check is shown read-only and whose path `X100_BENCH_BROWSER` and
+    /// `CHROME` name. `None` unless the builder gives one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub browser: Option<PathBuf>,
+    /// Whether the check starts a session bus of its own inside its sandbox, whose address
+    /// `DBUS_SESSION_BUS_ADDRESS` names. Off unless the builder turns it on.
+    #[serde(default)]
+    pub session_bus: bool,
     /// Which merges it must pass before: the merge into main unless the builder chose every
     /// merge. Always written, so a log keeps the choice it was set with whatever the default.
     #[serde(default)]
@@ -149,7 +166,55 @@ impl CheckCommand {
         if self.limit < Duration::from_secs(1) || self.limit > MAX_CHECK {
             return Err("the check's time limit must be between a second and six hours".into());
         }
+        if let Some(browser) = &self.browser {
+            if !browser.is_absolute() {
+                return Err(format!(
+                    "the browser {} must be named by its whole path",
+                    browser.display()
+                ));
+            }
+            if browser.parent().is_none_or(|d| d == Path::new("/")) {
+                return Err(format!(
+                    "the browser {} must be in a directory of its own, which the check is shown",
+                    browser.display()
+                ));
+            }
+        }
         Ok(())
+    }
+
+    /// What the check is given that an agent's sandbox lacks, in the names the tests' skip rule
+    /// uses (`crates/x100-sandbox/tests/common/available.rs`): a test that prints `USES` with
+    /// one of these ran only because the builder granted it.
+    pub fn granted(&self) -> Vec<&'static str> {
+        let mut out = Vec::new();
+        if self.nested_sandbox {
+            out.extend(["sandbox", "bubblewrap"]);
+        }
+        if self.browser.is_some() {
+            out.push("browser");
+        }
+        if self.session_bus {
+            out.push("session-bus");
+        }
+        out
+    }
+
+    /// The check's `X100_SKIP`: each capability it was not granted, and `containers` always,
+    /// since a container runtime's socket is root on the machine and no check is given one.
+    pub fn skips(&self) -> String {
+        let mut out = Vec::new();
+        if self.browser.is_none() {
+            out.push("browser");
+        }
+        if !self.session_bus {
+            out.push("session-bus");
+        }
+        if !self.nested_sandbox {
+            out.extend(["sandbox", "bubblewrap"]);
+        }
+        out.push("containers");
+        out.join(",")
     }
 
     /// What a run of this command is of: every part of it that changes what is executed or what
@@ -160,6 +225,9 @@ impl CheckCommand {
             command,
             dir,
             network,
+            nested_sandbox,
+            browser,
+            session_bus,
             // A pass ended within whatever limit it had, and a run stopped at its limit is no
             // pass, so a pass counts under any limit.
             limit: _,
@@ -170,6 +238,9 @@ impl CheckCommand {
             command: command.clone(),
             dir: dir.clone(),
             network: Some(*network),
+            nested_sandbox: *nested_sandbox,
+            browser: browser.clone(),
+            session_bus: *session_bus,
         }
     }
 
@@ -190,6 +261,14 @@ pub struct CheckSpec {
     /// and the check runs again, since a pass with the network says nothing about a run without.
     #[serde(default)]
     pub network: Option<bool>,
+    /// What else it was granted, as [`CheckCommand`] has it. A pass with one says nothing about a
+    /// run without, nor the other way, so a pass counts only for the same grants.
+    #[serde(default)]
+    pub nested_sandbox: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub browser: Option<PathBuf>,
+    #[serde(default)]
+    pub session_bus: bool,
 }
 
 /// What a merge brings, as one patch: its diff against what it merges into, binary files whole,
@@ -285,6 +364,13 @@ pub struct CheckRun {
     /// run stored before R12.
     #[serde(default)]
     pub log: Option<FileId>,
+    /// Each test that ran only because the builder granted what it needs, which agents'
+    /// sandboxes lack, with how it went: from its `USES` line and libtest's result line.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub ran_host_only: Vec<HostTest>,
+    /// Each test that printed `SKIPPED`, with what it needed: never counted as passed.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub skipped: Vec<SkippedTest>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -541,6 +627,46 @@ pub fn paginate(lines: &[u32]) -> (Vec<usize>, usize) {
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn a_check_skips_what_it_was_not_granted_and_containers_always() {
+        let none = CheckCommand {
+            command: "true".into(),
+            dir: "".into(),
+            limit: Duration::from_secs(60),
+            network: false,
+            nested_sandbox: false,
+            browser: None,
+            session_bus: false,
+            gates: CheckGates::Main,
+        };
+        assert_eq!(
+            none.skips(),
+            "browser,session-bus,sandbox,bubblewrap,containers"
+        );
+        assert!(none.granted().is_empty());
+        let all = CheckCommand {
+            network: true,
+            nested_sandbox: true,
+            browser: Some("/opt/google/chrome/chrome".into()),
+            session_bus: true,
+            ..none.clone()
+        };
+        assert_eq!(all.skips(), "containers");
+        assert_eq!(
+            all.granted(),
+            ["sandbox", "bubblewrap", "browser", "session-bus"]
+        );
+        // A pass with a grant is no pass without it.
+        assert_ne!(all.runs(), none.runs());
+        for bad in ["chrome", "/chrome"] {
+            let named = CheckCommand {
+                browser: Some(bad.into()),
+                ..none.clone()
+            };
+            assert!(named.check().is_err(), "{bad} was taken");
+        }
+    }
     use super::*;
 
     #[test]
@@ -588,6 +714,9 @@ mod tests {
                 dir: PathBuf::new(),
                 limit: DEFAULT_CHECK_LIMIT,
                 network: false,
+                nested_sandbox: false,
+                browser: None,
+                session_bus: false,
                 gates,
             })
             .unwrap()
@@ -619,6 +748,9 @@ mod tests {
             dir: PathBuf::new(),
             limit: DEFAULT_CHECK_LIMIT,
             network: false,
+            nested_sandbox: false,
+            browser: None,
+            session_bus: false,
             gates: CheckGates::Every,
         };
         assert!(ok.check().is_ok());
@@ -656,6 +788,9 @@ mod tests {
             dir: PathBuf::new(),
             limit: DEFAULT_CHECK_LIMIT,
             network: false,
+            nested_sandbox: false,
+            browser: None,
+            session_bus: false,
             gates: CheckGates::Main,
         };
         let run: CheckRun = serde_json::from_value(serde_json::json!({

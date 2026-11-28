@@ -614,6 +614,13 @@ impl Render for ReviewView {
                                 .child(select::text(c.words.clone())),
                         ),
                 )
+                .child(
+                    div()
+                        .debug_selector(move || format!("review-check-host-{i}"))
+                        .text_size(px(theme::TINY))
+                        .text_color(theme::muted())
+                        .child(select::text(c.host.clone())),
+                )
                 .when(!tail.is_empty(), |d| {
                     d.child(
                         div()

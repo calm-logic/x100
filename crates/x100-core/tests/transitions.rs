@@ -55,6 +55,7 @@ fn driver_transitions() {
     let fail = E::Failed(Failure::StreamBroke);
     let given = E::ItemsGiven {
         given: vec![InboxItemId::from_u128(2)],
+        via: x100_core::driver::Via::Wait,
     };
     let events = [
         turn.clone(),

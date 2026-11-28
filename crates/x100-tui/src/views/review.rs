@@ -60,6 +60,7 @@ pub fn page(c: &Ctx, ui: &ReviewUi) -> Page {
                 Default::default(),
             ),
         ]));
+        page.styled(clip(&format!("    {}", check.host), c.width), DIM);
         if !check.passed {
             let tail: Vec<&str> = check.output.lines().rev().take(8).collect();
             for line in tail.into_iter().rev() {

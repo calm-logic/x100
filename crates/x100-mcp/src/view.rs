@@ -7,7 +7,7 @@ use std::fmt::Write as _;
 use x100_client::roadmap::{self, Folding, Roadmap, Thread, What};
 use x100_client::waiting::{self, Across};
 use x100_client::wording::Names;
-use x100_client::{output_log, review, words};
+use x100_client::{daemon_settings, output_log, review, words};
 use x100_core::comment::Target;
 use x100_core::event::{Envelope, ProjectEvent, Seq};
 use x100_core::fold::{ChatItem, DaemonState, ProjectState, WaitingKind};
@@ -526,6 +526,7 @@ pub fn task(p: &ProjectState, task: TaskId) -> Option<String> {
         }
         for c in &r.checks {
             let _ = writeln!(out, "  check: {}", c.words);
+            let _ = writeln!(out, "    {}", c.host);
         }
     }
     let evidence: Vec<String> = p
@@ -794,6 +795,37 @@ pub fn settings(p: &ProjectState, d: &DaemonState) -> Option<String> {
         "Check command: change {{\"check\": {}}}",
         json(&s.review.check)
     );
+    if let Some(c) = &s.review.check {
+        use x100_client::review::{
+            GRANT_BROWSER, GRANT_NESTED_SANDBOX, GRANT_NETWORK, GRANT_SESSION_BUS, NO_CONTAINERS,
+        };
+        let on = |b: bool| if b { "on" } else { "off" };
+        let browser = c
+            .browser
+            .as_ref()
+            .map_or_else(|| "none".to_owned(), |b| b.display().to_string());
+        for (grant, field, value) in [
+            (GRANT_NETWORK, "network", on(c.network).to_owned()),
+            (
+                GRANT_NESTED_SANDBOX,
+                "nested_sandbox",
+                on(c.nested_sandbox).to_owned(),
+            ),
+            (GRANT_BROWSER, "browser", browser),
+            (
+                GRANT_SESSION_BUS,
+                "session_bus",
+                on(c.session_bus).to_owned(),
+            ),
+        ] {
+            let _ = writeln!(
+                out,
+                "  {} (`{field}`): {value}. {}",
+                grant.label, grant.help
+            );
+        }
+        let _ = writeln!(out, "  {NO_CONTAINERS}");
+    }
     let _ = writeln!(out, "Sandbox: change {{\"sandbox\": {}}}", json(&s.sandbox));
     let _ = writeln!(out, "Reflection: {}", json(&s.reflection));
     let _ = writeln!(
@@ -951,6 +983,67 @@ pub fn diff(p: &ProjectState, d: &x100_core::review::MergeDiff) -> String {
     }
     if d.pages > d.page + 1 {
         let _ = writeln!(out, "\nMore on page {}.", d.page + 1);
+    }
+    out
+}
+
+/// One of the daemon's settings as `daemon_settings` lists it: label, value, default, meaning,
+/// and the call that changes it, all in the words the app's and the terminal's daemon page use.
+pub fn daemon_setting(row: &daemon_settings::Row) -> String {
+    let field = row.field;
+    let value = if row.typed.is_empty() {
+        "...".to_owned()
+    } else {
+        row.typed.clone()
+    };
+    let mut out = format!(
+        "{}: {} ({})\n    {}\n    change: change_daemon_setting name={} value=\"{}\" ({})",
+        field.label(),
+        row.now,
+        row.default_words(),
+        field.about(),
+        field.name(),
+        value,
+        field.kind().hint(),
+    );
+    if field.reset().is_some() && !row.at_default {
+        let _ = write!(out, "; or name={} reset=true for the default", field.name());
+    }
+    if let Some(ask) = field.ask_before_on() {
+        let _ = write!(
+            out,
+            "\n    Turning it on asks first: {ask} The first call is refused with a code, and a \
+             second call with confirm=<code> turns it on."
+        );
+    }
+    out
+}
+
+/// Every daemon setting, group by group, then the decision models.
+pub fn daemon_settings(d: &DaemonState) -> String {
+    use daemon_settings::{Group, decision};
+    let s = d.settings();
+    let rows = daemon_settings::rows(s);
+    let mut out = "The daemon's own settings, for every project at once. A project's own are in \
+                   `settings`.\n"
+        .to_owned();
+    for group in Group::ALL {
+        let _ = writeln!(out, "\n## {}", group.title());
+        for row in rows.iter().filter(|r| r.field.group() == group) {
+            let _ = writeln!(out, "{}", daemon_setting(row));
+        }
+        if group == Group::Decision {
+            let _ = writeln!(
+                out,
+                "{}: {}\n    {}\n    change: change_daemon_setting name=decision_model \
+                 value=\"<{}> <on or off>\" for one already connected. {}",
+                decision::LABEL,
+                decision::shown(s),
+                decision::ABOUT,
+                decision::ALL.map(decision::name).join(" | "),
+                decision::NEEDS_KEY,
+            );
+        }
     }
     out
 }

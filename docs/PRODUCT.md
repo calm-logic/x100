@@ -173,8 +173,12 @@ Each item is tagged:
   with the tasks opened since the builder last wrote (done of total) and how many agents have worked on them, the
   chief included. Under it one line names what the chief is doing now ("Read src/foo.rs", "Run tests",
   "Thinking"), with light running across it. Clicking that line lists every step of the turn, each with an icon
-  for its kind, and clicking a step shows its full thought text, arguments, and output. Completed turns that
-  performed work stay inline as a clickable summary line. A report that is simply done reads as the chief's
+  for its kind, and clicking a step shows its full thought text, arguments, and output. Each step says its verb
+  once: a command whose description already opens with it reads "Run the tests", never "Run Run the tests". A
+  step that failed is in red; hovering it says why, and clicking it shows the error first. An expanded list shows
+  about 25 steps and scrolls inside itself past that, so the box to write in stays where it is; while steps
+  arrive it follows the newest, unless the builder has scrolled up in it. A button at its foot, above the box,
+  folds it. Completed turns that performed work stay inline as a clickable summary line. A report that is simply done reads as the chief's
   answer, with no label over it; a failed report or one that asks something says so above it. A task or agent id
   in the chief's message is shown as the task's title or the agent's role, in colour, and clicking it opens it.
 - **v1** The box the builder writes in is made taller by the button at its top right, which maximizes it and
@@ -519,6 +523,18 @@ Each item is tagged:
 - **v1 (owner, 2026-11-17)** Review before merge: which merges wait for the builder (none, the chief's report on
   the builder's task, or all), and a check command that must pass before a merge, with its directory, its time
   limit and whether it has the network. Only the builder sets either.
+  - **proposed (2026-11-28, PRD-76)** The tests that need the host run in the check without the builder, with
+    their permission: Settings, Review, Check has a switch for each capability an agent's sandbox lacks, off
+    until the builder turns it on, each saying what it lets the agents' code reach. Network: "The tests agents
+    wrote can reach any host from this machine, without the proxy, so these requests are not in the Log." Nested
+    sandbox: the tests can make a sandbox inside the check's. Browser: a path to Google Chrome, or Chromium from
+    Playwright, which `npx playwright install chromium` installs once; a snap's browser cannot start in a
+    sandbox. Session bus: a bus of the check's own, not the desktop's. No switch gives containers. The check
+    stays in a sandbox of its own whatever is granted, and never sees the builder's home, logins or credentials.
+    Review says under each run which of those tests ran and how they went, and what was still not checked:
+    "Checked with network, nested sandbox and browser: 41 tests that agents' sandboxes skip ran, 41 passed. Not
+    checked here: 16 that need containers." Containers are named every time. The terminal and the builder's MCP
+    server show the same switches and the same line. No agent can set or change a grant.
   - **proposed (R7, for the owner to confirm)** Until the builder chooses, which merges wait follows Ask me about
     as it did before: the merge into main at Medium and up, every merge at Every decision. Once chosen, the choice
     alone decides. The check runs on the files the merge would make, in a sandbox of its own with no credentials,
@@ -592,6 +608,13 @@ Each item is tagged:
     "for every project", since what they change is the daemon's. The decision model's threshold, running without
     a sandbox and desktop notifications also have a control there or in Needs you; both read and change the one
     setting.
+  - **proposed (builder, 2026-11-28, PRD-80)** The builder's MCP server reads them all with `daemon_settings`, in
+    the same words, with the decision models connected and whether each is on, and changes one with
+    `change_daemon_setting`, by name and typed value or back to its default; a connected decision model is turned
+    on or off there too. Each change is the builder's, as from the app. A switch that asks first, such as running
+    without a sandbox, is never turned on by one call: the first is refused with the question and a one-time
+    code, and only a later call that gives the code back turns it on. Connecting or removing a decision model
+    takes its key and stays in the app. No agent tool reads or changes any of them.
 
 ### Objective and rounds
 

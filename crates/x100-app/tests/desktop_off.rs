@@ -58,6 +58,7 @@ fn main() {
             return;
         }
     };
+    available::uses("session-bus");
 
     call_notifier(&bus.address, Some("off"));
     // The caller has exited, so whatever it sent has reached the bus; the monitor is given time

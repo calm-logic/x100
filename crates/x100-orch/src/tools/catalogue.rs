@@ -350,6 +350,22 @@ impl Tool {
                 self.name()
             ));
         }
+        // The agents' one tool for project settings names each it takes. Serde would pass over
+        // any other quietly, so an agent that tried to set the check, or what it is granted,
+        // would read as if it had: it is told instead that they are the builder's.
+        if self == Tool::UpdateProjectSettings
+            && let Some(other) = arguments.as_object().and_then(|a| {
+                let schema = super::schema::schema(self);
+                a.keys()
+                    .find(|k| schema["properties"].get(k.as_str()).is_none())
+                    .cloned()
+            })
+        {
+            return Err(format!(
+                "`{other}` is not a setting agents change: the check command and what it is \
+                 granted, merge review, the sandbox and every guardrail are the builder's"
+            ));
+        }
         let call = ToolCall::from_model(json!({ self.name(): arguments }))
             .map_err(|e| format!("the arguments do not fit `{}`: {e}", self.name()))?;
         debug_assert_eq!(Tool::of(&call), self);
@@ -749,5 +765,36 @@ impl Tool {
                  issues, or eval outputs rather than single next-step decisions."
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The daemon's settings are the builder's alone (PRD-80). The builder's MCP server reads and
+    /// changes them with these tools, and `daemon.set_setting` is a method of the builder's
+    /// socket, which no sandbox shows. Agents reach x100 only through this catalogue, whose
+    /// listing and parsing both read it, so a tool added here that read or changed them fails.
+    #[test]
+    fn no_agent_tool_reads_or_changes_the_daemons_settings() {
+        const BUILDERS: [&str; 3] = ["daemon_settings", "change_daemon_setting", "set_setting"];
+        for tool in Tool::ALL {
+            let name = tool.name();
+            assert!(
+                !BUILDERS.contains(&name) && !name.contains("daemon"),
+                "agents are offered `{name}`, which reaches the daemon's own settings"
+            );
+        }
+        for name in BUILDERS {
+            assert_eq!(Tool::named(name), None, "`{name}` is the builder's");
+            let call = json!({ name: { "name": "run_without_sandbox", "value": "on" } });
+            assert!(
+                ToolCall::from_model(call).is_err(),
+                "`{name}` is no call an agent can make"
+            );
+        }
+        let call = json!({ "set_setting": { "setting": { "run_without_sandbox": true } } });
+        assert!(ToolCall::from_model(call).is_err());
     }
 }

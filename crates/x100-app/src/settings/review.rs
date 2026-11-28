@@ -3,6 +3,9 @@
 //! merges it gates. Changes save automatically in real time.
 
 use std::path::PathBuf;
+use x100_client::review::{
+    GRANT_BROWSER, GRANT_NESTED_SANDBOX, GRANT_NETWORK, GRANT_SESSION_BUS, NO_CONTAINERS,
+};
 
 use gpui::{Context, Entity, SharedString, Subscription, Task, Window, div, prelude::*, px};
 use x100_client::{Change, words};
@@ -45,6 +48,10 @@ pub struct ReviewPart {
     dir: String,
     limit: Entity<TextInput>,
     network: bool,
+    nested_sandbox: bool,
+    /// The browser granted to the check, by its path; empty for none.
+    browser: Entity<TextInput>,
+    session_bus: bool,
     gates: CheckGates,
     open_menu: Option<OpenMenu>,
     debounce: Option<Task<()>>,
@@ -56,6 +63,7 @@ impl ReviewPart {
     pub fn new(session: Entity<Session>, project: ProjectId, cx: &mut Context<Self>) -> Self {
         let command = cx.new(|cx| TextInput::new("cargo test --workspace", false, cx));
         let limit = cx.new(|cx| TextInput::new("30m", false, cx));
+        let browser = cx.new(|cx| TextInput::new("/opt/google/chrome/chrome", false, cx));
         let mut subscriptions = vec![cx.subscribe(&session, |this, _, event, cx| {
             let ours = match event {
                 SessionEvent::Changed(Change::Project { project, changes }) => {
@@ -68,7 +76,7 @@ impl ReviewPart {
                 this.refresh(cx);
             }
         })];
-        for field in [&command, &limit] {
+        for field in [&command, &limit, &browser] {
             subscriptions.push(cx.subscribe(field, |this, _, event, cx| match event {
                 InputEvent::Changed => this.schedule_save(cx),
                 InputEvent::Submit => this.save(true, cx),
@@ -83,6 +91,9 @@ impl ReviewPart {
             dir: String::new(),
             limit,
             network: false,
+            nested_sandbox: false,
+            browser,
+            session_bus: false,
             gates: CheckGates::default(),
             open_menu: None,
             debounce: None,
@@ -138,6 +149,14 @@ impl ReviewPart {
     fn fill(&mut self, cx: &mut Context<Self>) {
         let check = self.model.review.check.clone();
         self.network = check.as_ref().is_some_and(|c| c.network);
+        self.nested_sandbox = check.as_ref().is_some_and(|c| c.nested_sandbox);
+        self.session_bus = check.as_ref().is_some_and(|c| c.session_bus);
+        let browser = check
+            .as_ref()
+            .and_then(|c| c.browser.as_ref())
+            .map(|b| b.display().to_string())
+            .unwrap_or_default();
+        self.browser.update(cx, |f, cx| f.set_text(browser, cx));
         self.gates = check.as_ref().map(|c| c.gates).unwrap_or_default();
         let (command, dir, limit) = match check {
             Some(c) => (
@@ -170,6 +189,16 @@ impl ReviewPart {
 
     pub fn set_network(&mut self, on: bool, cx: &mut Context<Self>) {
         self.network = on;
+        self.save(false, cx);
+    }
+
+    pub fn set_nested_sandbox(&mut self, on: bool, cx: &mut Context<Self>) {
+        self.nested_sandbox = on;
+        self.save(false, cx);
+    }
+
+    pub fn set_session_bus(&mut self, on: bool, cx: &mut Context<Self>) {
+        self.session_bus = on;
         self.save(false, cx);
     }
 
@@ -247,6 +276,11 @@ impl ReviewPart {
             dir: self.dir.trim().into(),
             limit,
             network: self.network,
+            nested_sandbox: self.nested_sandbox,
+            browser: Some(self.browser.read(cx).text().trim())
+                .filter(|b| !b.is_empty())
+                .map(Into::into),
+            session_bus: self.session_bus,
             gates: self.gates,
         };
         if self.model.review.check.as_ref() == Some(&check) {
@@ -303,11 +337,7 @@ impl Render for ReviewPart {
                     CheckGates::Main => "merge into main",
                 },
                 words::duration(c.limit),
-                if c.network {
-                    "with network"
-                } else {
-                    "no network"
-                }
+                x100_client::review::grants_words(&c.runs())
             ),
             None => "No check configured: merges land without running a check.".to_owned(),
         };
@@ -379,6 +409,8 @@ impl Render for ReviewPart {
         );
 
         let network = self.network;
+        let nested = self.nested_sandbox;
+        let bus = self.session_bus;
         let dir_value = (!self.dir.is_empty()).then(|| self.dir.clone());
         let mut rows = vec![
             ui::row(
@@ -442,12 +474,43 @@ impl Render for ReviewPart {
             ui::row(
                 "help-check-network",
                 "Check network",
-                Some(SharedString::from(
-                    "When on, the check shares this machine's network to install what it needs.",
-                )),
+                Some(SharedString::from(GRANT_NETWORK.help)),
                 ui::toggle("check-network", network, false)
                     .debug_selector(|| "check-network".into())
                     .on_click(cx.listener(move |this, _, _, cx| this.set_network(!network, cx))),
+            )
+            .into_any_element(),
+            ui::row(
+                "help-check-nested-sandbox",
+                "Check nested sandbox",
+                Some(SharedString::from(GRANT_NESTED_SANDBOX.help)),
+                ui::toggle("check-nested-sandbox", nested, false)
+                    .debug_selector(|| "check-nested-sandbox".into())
+                    .on_click(
+                        cx.listener(move |this, _, _, cx| this.set_nested_sandbox(!nested, cx)),
+                    ),
+            )
+            .into_any_element(),
+            ui::row(
+                "help-check-browser",
+                "Check browser",
+                Some(SharedString::from(format!(
+                    "{} Leave it empty for none.",
+                    GRANT_BROWSER.help
+                ))),
+                ui::input_box("check-browser".into(), Some(260.), self.browser.clone()),
+            )
+            .into_any_element(),
+            ui::row(
+                "help-check-session-bus",
+                "Check session bus",
+                Some(SharedString::from(format!(
+                    "{} {NO_CONTAINERS}",
+                    GRANT_SESSION_BUS.help
+                ))),
+                ui::toggle("check-session-bus", bus, false)
+                    .debug_selector(|| "check-session-bus".into())
+                    .on_click(cx.listener(move |this, _, _, cx| this.set_session_bus(!bus, cx))),
             )
             .into_any_element(),
         ];

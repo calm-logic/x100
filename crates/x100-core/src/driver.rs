@@ -433,6 +433,16 @@ impl DriverState {
     }
 }
 
+/// How items reached a turn that was already running.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Via {
+    /// As the answer to a `wait` held open in the turn.
+    Wait,
+    /// As a steer, after another tool call's result.
+    Steer,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum DriverEvent {
@@ -442,9 +452,12 @@ pub enum DriverEvent {
     },
     TurnEnded,
     /// Inbox items given to the running turn, as the answer to its `wait` or alongside another
-    /// tool call's result. Like `TurnStarted`'s, they are handled only if the turn ends.
+    /// tool call's result. Like `TurnStarted`'s, they are handled only if the turn ends. Each
+    /// item's kind is in its `Delivered`, as for a turn's first items, so a count of turns started
+    /// and one of items handled inside a turn read the same events.
     ItemsGiven {
         given: Vec<InboxItemId>,
+        via: Via,
     },
     /// The turn was stopped on request before it ended: what it was given waits for the next.
     TurnInterrupted,

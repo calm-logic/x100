@@ -294,7 +294,7 @@ impl ProjectState {
         if rec.driver.purpose == Purpose::Work {
             let a = self.agent_mut(agent)?;
             match event {
-                DriverEvent::TurnStarted { given } | DriverEvent::ItemsGiven { given } => {
+                DriverEvent::TurnStarted { given } | DriverEvent::ItemsGiven { given, .. } => {
                     a.inbox.give(given, id).map_err(on(record))?;
                     let read: Vec<MessageId> = given
                         .iter()

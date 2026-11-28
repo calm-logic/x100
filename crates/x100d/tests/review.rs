@@ -320,6 +320,9 @@ async fn a_failing_check_stops_the_merge_and_the_chief_is_told_why() {
         dir: "".into(),
         limit: Duration::from_secs(60),
         network: false,
+        nested_sandbox: false,
+        browser: None,
+        session_bus: false,
         gates: CheckGates::Main,
     };
     let refused = client
@@ -561,6 +564,9 @@ async fn a_failing_check_on_a_workers_merge_tells_the_worker_why() {
         dir: "".into(),
         limit: Duration::from_secs(60),
         network: false,
+        nested_sandbox: false,
+        browser: None,
+        session_bus: false,
         gates: CheckGates::Every,
     };
     client
@@ -712,6 +718,9 @@ async fn a_wait_after_the_merge(check: Option<CheckGates>, delay_ms: u32) {
             dir: "".into(),
             limit: Duration::from_secs(60),
             network: false,
+            nested_sandbox: false,
+            browser: None,
+            session_bus: false,
             gates,
         };
         client
@@ -855,5 +864,218 @@ async fn leftovers_of_a_killed_daemons_checks_and_merges_are_cleared_at_the_next
         !git(code, &["worktree", "list", "--porcelain"]).contains(&at),
         "and no longer registered"
     );
+    daemon.terminate();
+}
+
+/// A project on the every-merge script whose check is `check`, with nothing held for review.
+async fn every_merge_checked(check: CheckCommand) -> (Env, common::DaemonProc, Client, ProjectId) {
+    let env = Env::new();
+    let toml = |s: &str| s.replace('\n', "\\n");
+    let script = EVERY_MERGE
+        .replace("\"SECOND\"", &format!("\"{}\"", toml(SECOND)))
+        .replace("\"FIRST\"", &format!("\"{}\"", toml(FIRST)));
+    std::fs::write(env.scripts.join("fake.toml"), script).unwrap();
+    let daemon = env.spawn();
+    let client = env.client().await;
+    let project = create_project(&client, &env, "fernleaf").await;
+    client
+        .change_setting(project, SettingChange::MergeReview(Some(MergeReview::None)))
+        .await
+        .unwrap();
+    client
+        .change_setting(project, SettingChange::Check(Some(check)))
+        .await
+        .unwrap();
+    client
+        .send_chat(project, "Ship it", vec![], None)
+        .await
+        .unwrap();
+    (env, daemon, client, project)
+}
+
+/// Every check run on the worker's task, once there are `n`.
+async fn worker_checks(
+    client: &Client,
+    project: ProjectId,
+    n: usize,
+) -> Vec<x100_core::review::CheckRun> {
+    client
+        .wait_for(WAIT * 4, |s| {
+            let p = s.projects.get(&project)?;
+            let t = p.tasks().find(|t| t.task.title == "Write the site")?;
+            let runs: Vec<_> = p
+                .thread(Target::Task(t.task.id))?
+                .iter()
+                .filter_map(|e| match &e.said {
+                    Said::Check(r) => Some(r.clone()),
+                    _ => None,
+                })
+                .collect();
+            (runs.len() >= n).then_some(runs)
+        })
+        .await
+        .unwrap_or_else(|_| panic!("the worker's merge is checked\n{}", dump(client, project)))
+}
+
+fn check(command: &str) -> CheckCommand {
+    CheckCommand {
+        command: command.into(),
+        dir: "".into(),
+        limit: Duration::from_secs(60),
+        network: false,
+        nested_sandbox: false,
+        browser: None,
+        session_bus: false,
+        gates: CheckGates::Every,
+    }
+}
+
+/// A check that ran a test only because the builder granted what it needs: the failing run sends
+/// the worker's merge back and the passing one lets the work reach main, and each run keeps which
+/// such tests ran, how they went, and which were still skipped, as its `USES`, `SKIPPED` and
+/// result lines said. The Review's words name containers either way.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_check_granted_a_nested_sandbox_says_which_host_tests_ran_and_gates_the_merge() {
+    let granted = CheckCommand {
+        nested_sandbox: true,
+        ..check(
+            "echo \"X100_SKIP=$X100_SKIP\"; echo 'running 2 tests'; \
+             echo 'USES site::names_the_farm: sandbox'; \
+             echo 'SKIPPED site::in_a_container: needs containers, which X100_SKIP names: no'; \
+             if grep -q 'Fernleaf Farms' site.html; then echo 'test site::names_the_farm ... ok'; \
+             else echo 'test site::names_the_farm ... FAILED'; exit 1; fi",
+        )
+    };
+    let (_env, mut daemon, client, project) = every_merge_checked(granted).await;
+    let runs = worker_checks(&client, project, 2).await;
+    let (failed, passed) = (&runs[0], &runs[1]);
+    assert_eq!(failed.outcome, CheckOutcome::Failed { exit: Some(1) });
+    assert_eq!(passed.outcome, CheckOutcome::Passed);
+    use x100_core::review::{HostTest, SkippedTest, TestOutcome};
+    let ran = |outcome| {
+        vec![HostTest {
+            test: "site::names_the_farm".into(),
+            need: "sandbox".into(),
+            outcome,
+        }]
+    };
+    assert_eq!(failed.ran_host_only, ran(TestOutcome::Failed));
+    assert_eq!(passed.ran_host_only, ran(TestOutcome::Passed));
+    let skipped = vec![SkippedTest {
+        test: "site::in_a_container".into(),
+        need: "containers".into(),
+    }];
+    assert_eq!((&failed.skipped, &passed.skipped), (&skipped, &skipped));
+    // What the check was not granted is skipped, and containers always.
+    assert!(
+        failed
+            .output
+            .contains("X100_SKIP=browser,session-bus,containers"),
+        "{}",
+        failed.output
+    );
+    assert_eq!(
+        x100_client::review::host_words(passed),
+        "Checked with nested sandbox: 1 test that agents' sandboxes skip ran, 1 passed. Not \
+         checked here: 1 that need containers."
+    );
+    assert_eq!(
+        x100_client::review::host_words(failed),
+        "Checked with nested sandbox: 1 test that agents' sandboxes skip ran, 0 passed, 1 \
+         failed. Not checked here: 1 that need containers."
+    );
+    // The failing run sent the work back, and the passing one let it reach main.
+    let landed = client
+        .wait_for(WAIT * 4, |s| {
+            let p = s.projects.get(&project)?;
+            let task = builders_task(p)?;
+            matches!(p.task(task)?.state, TaskState::Done(..)).then_some(())
+        })
+        .await;
+    assert!(
+        landed.is_ok(),
+        "the fixed work reaches main\n{}",
+        dump(&client, project)
+    );
+    let p = client.project(project).unwrap();
+    let written = p
+        .tasks()
+        .find(|t| t.task.title == "Write the site")
+        .unwrap()
+        .task
+        .id;
+    let log = client
+        .read_events_before(project, None, 5_000)
+        .await
+        .unwrap();
+    assert!(log.iter().any(|e| matches!(&e.event,
+        ProjectEvent::Task { task, event: x100_core::task::TaskEvent::MergeFailed { conflict } }
+            if *task == written && conflict.contains("names_the_farm ... FAILED"))));
+    daemon.terminate();
+}
+
+/// What the check reaches, probed from inside it: a namespace below its own, a session bus, a
+/// browser and the network.
+const PROBE: &str = "if unshare --user true 2>/dev/null; then echo NAMESPACE=yes; else \
+     echo NAMESPACE=no; fi; \
+     if [ -n \"$DBUS_SESSION_BUS_ADDRESS\" ] && [ -S \"${DBUS_SESSION_BUS_ADDRESS#unix:path=}\" ]; \
+     then echo BUS=yes; else echo BUS=no; fi; \
+     if [ -n \"$CHROME$X100_BENCH_BROWSER\" ] && [ -x \"$CHROME\" ]; then echo BROWSER=yes; \
+     else echo BROWSER=no; fi; \
+     echo NETWORK=$(tail -n +3 /proc/net/dev | grep -cv ' lo:'); \
+     echo \"SKIP=$X100_SKIP\"";
+
+/// With nothing granted, the check has no user namespace to make, no session bus, no browser and
+/// no network, and skips every test that needs one.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_check_granted_nothing_has_no_namespace_bus_browser_or_network() {
+    if common::available::skip_without_sandbox() {
+        return;
+    }
+    let (_env, mut daemon, client, project) = every_merge_checked(check(PROBE)).await;
+    let run = &worker_checks(&client, project, 1).await[0];
+    assert_eq!(run.outcome, CheckOutcome::Passed, "{}", run.output);
+    for line in [
+        "NAMESPACE=no",
+        "BUS=no",
+        "BROWSER=no",
+        "NETWORK=0",
+        "SKIP=browser,session-bus,sandbox,bubblewrap,containers",
+    ] {
+        assert!(run.output.contains(line), "no {line} in {}", run.output);
+    }
+    daemon.terminate();
+}
+
+/// A check granted a nested sandbox, a browser and a session bus has each, and still no network,
+/// which it was not granted; it skips only what needs containers.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_granted_check_sees_what_was_granted_and_nothing_more() {
+    if common::available::skip_without_sandbox() {
+        return;
+    }
+    let Some(_) = common::available::installed("dbus-daemon") else {
+        return;
+    };
+    // Any program stands in for the browser: what is checked is that the check is shown it.
+    let browser = std::fs::canonicalize("/bin/sh").unwrap();
+    let granted = CheckCommand {
+        nested_sandbox: true,
+        browser: Some(browser),
+        session_bus: true,
+        ..check(PROBE)
+    };
+    let (_env, mut daemon, client, project) = every_merge_checked(granted).await;
+    let run = &worker_checks(&client, project, 1).await[0];
+    assert_eq!(run.outcome, CheckOutcome::Passed, "{}", run.output);
+    for line in [
+        "NAMESPACE=yes",
+        "BUS=yes",
+        "BROWSER=yes",
+        "NETWORK=0",
+        "SKIP=containers",
+    ] {
+        assert!(run.output.contains(line), "no {line} in {}", run.output);
+    }
     daemon.terminate();
 }

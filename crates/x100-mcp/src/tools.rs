@@ -10,6 +10,8 @@ pub enum Tool {
     DeleteProject,
     Settings,
     ChangeSetting,
+    DaemonSettings,
+    ChangeDaemonSetting,
     Send,
     Chat,
     Activity,
@@ -151,12 +153,54 @@ pub const TOOLS: &[Spec] = &[
                 {\"lab_share\": 10}, {\"allow\": {\"harness\": \"hns_...\", \"allowed\": true}}, \
                 {\"merge_review\": \"main\"} (none, main, all, or null to follow Ask me about), \
                 {\"check\": {\"command\": \"cargo test\", \"dir\": \"\", \"limit\": {\"secs\": 5400, \
-                \"nanos\": 0}, \"network\": false, \"gates\": \"main\"}} or null, {\"sandbox\": \
+                \"nanos\": 0}, \"network\": false, \"nested_sandbox\": false, \"browser\": \
+                \"/opt/google/chrome/chrome\", \"session_bus\": false, \"gates\": \"main\"}} or \
+                null (each grant lets the code agents wrote reach more, as `settings` says), \
+                {\"sandbox\": \
                 {...}} (the whole setup, as `settings` shows it), {\"remote_repo\": false}, \
                 {\"trial_before_commit\": false}, {\"reshape_team\": false}.",
         params: &[
             PROJECT,
             req("change", Kind::Object, "The setting and its new value."),
+        ],
+    },
+    Spec {
+        tool: Tool::DaemonSettings,
+        name: "daemon_settings",
+        about: "Read the daemon's own settings, which hold for every project: drivers and their \
+                limits, usage windows, the machine's room, scheduling, the sandbox, the decision \
+                models and the app. Each line gives the value, whether it is the default, what \
+                it does, and the `change_daemon_setting` call that changes it.",
+        params: &[],
+    },
+    Spec {
+        tool: Tool::ChangeDaemonSetting,
+        name: "change_daemon_setting",
+        about: "Change one of the daemon's settings, by the name `daemon_settings` shows, with \
+                `value` as it would be typed (70, 4, 10m, 50G, an absolute path, on or off), or \
+                `reset` to put back its default. A decision model is turned on or off with name \
+                decision_model and a value such as \"gemini off\". A switch that asks first, \
+                such as run_without_sandbox, is never turned on by one call: the first is \
+                refused with the question and a code, and only a second call with that code as \
+                `confirm` turns it on. Turning it off needs no code.",
+        params: &[
+            req(
+                "name",
+                Kind::Text,
+                "The setting's name, as `daemon_settings` shows it.",
+            ),
+            opt("value", Kind::Text, "Its new value, as it would be typed."),
+            opt(
+                "reset",
+                Kind::Flag,
+                "Put back the setting's default instead.",
+            ),
+            opt(
+                "confirm",
+                Kind::Text,
+                "The code a refused call gave, to turn on a switch that asks first. It is for \
+                 that setting and value only, works once, and lasts five minutes.",
+            ),
         ],
     },
     Spec {

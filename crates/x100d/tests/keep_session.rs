@@ -281,6 +281,38 @@ fn count(events: &[ProjectEvent], driver: DriverId, wanted: fn(&DriverEvent) -> 
         .count()
 }
 
+/// The kind of each item given to `driver`'s running turns, from its `Delivered` event, in the
+/// names the inbox's items take in the log: what a count of items handled inside a turn reads.
+fn given_kinds(events: &[ProjectEvent], driver: DriverId) -> Vec<&'static str> {
+    let given: Vec<x100_core::id::InboxItemId> = events
+        .iter()
+        .filter_map(|e| match e {
+            ProjectEvent::Driver {
+                driver: d,
+                event: DriverEvent::ItemsGiven { given, .. },
+            } if *d == driver => Some(given.clone()),
+            _ => None,
+        })
+        .flatten()
+        .collect();
+    events
+        .iter()
+        .filter_map(|e| match e {
+            ProjectEvent::Agent {
+                event: x100_core::agent::AgentEvent::Delivered { item, what },
+                ..
+            } if given.contains(item) => Some(match what {
+                x100_core::inbox::InboxItem::Report { .. } => "report",
+                x100_core::inbox::InboxItem::Comment { .. } => "comment",
+                x100_core::inbox::InboxItem::Message { .. } => "message",
+                x100_core::inbox::InboxItem::Task { .. } => "task",
+                _ => "other",
+            }),
+            _ => None,
+        })
+        .collect()
+}
+
 /// The agent whose role is `role`.
 fn agent_named(s: &ProjectState, role: &str) -> Option<AgentId> {
     s.agents().find(|a| a.role == role).map(|a| a.id)
@@ -348,9 +380,20 @@ async fn a_report_reaching_a_waiting_chief_is_handled_in_the_same_turn() {
         "the chief's task ran in one turn"
     );
     assert_eq!(
-        count(&log, chief, |e| matches!(e, DriverEvent::ItemsGiven { .. })),
+        count(&log, chief, |e| matches!(
+            e,
+            DriverEvent::ItemsGiven {
+                via: x100_core::driver::Via::Wait,
+                ..
+            }
+        )),
         1,
-        "the report was given to the turn that waited"
+        "the report was given to the turn that waited, as the answer to its wait"
+    );
+    assert_eq!(
+        given_kinds(&log, chief),
+        ["report"],
+        "the log says what was given, as for a turn's first items"
     );
     drop(r.daemon);
 }
@@ -384,6 +427,21 @@ async fn a_supervisors_comment_reaches_a_busy_worker_on_its_next_tool_result_as_
         )),
         1,
         "the steer came inside the turn"
+    );
+    assert!(
+        count(&log, driver, |e| matches!(
+            e,
+            DriverEvent::ItemsGiven {
+                via: x100_core::driver::Via::Steer,
+                ..
+            }
+        )) >= 1,
+        "the log says the comment came as a steer"
+    );
+    assert!(
+        given_kinds(&log, driver).contains(&"comment"),
+        "{:?}",
+        given_kinds(&log, driver)
     );
     drop(r.daemon);
 }

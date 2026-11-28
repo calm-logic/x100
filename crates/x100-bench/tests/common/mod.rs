@@ -45,7 +45,10 @@ pub fn programs() -> Programs {
 /// `browser`; without one the test otherwise fails.
 pub fn browser() -> Option<PathBuf> {
     match x100_bench::score::find_browser() {
-        Ok(b) => Some(b),
+        Ok(b) => {
+            available::uses("browser");
+            Some(b)
+        }
         Err(why) => {
             available::missing("browser", &why);
             None

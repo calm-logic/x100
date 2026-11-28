@@ -29,6 +29,52 @@ for the session that orchestrates it. The full running log, run by run, is in `g
   `*_in_a_terminal_keeps_a_tool_call_open_as_long_as_x100_holds_one`. Not built: Stop turn controls in the app,
   the terminal and the builder's MCP server, which have the protocol method to call. Not measured yet: turns per
   hour on this project's own log after the change, which needs the daemon to run this build.
+- **Daemon settings are read and changed over the builder's MCP server (2026-11-28, built, not yet reviewed).**
+  This touches what the builder alone may change. `daemon_settings` lists all 22 settings `daemon.set_setting`
+  takes, group by group, each with its value, its default, what it does and the `change_daemon_setting` call that
+  changes it, and the connected decision models with whether each is on (no credential), all in
+  `x100_client::daemon_settings`' words, which the terminal's daemon page now also takes for "the default" and the
+  decision models (`Row::default_words`, `decision`). `change_daemon_setting` takes a name and a typed value or
+  `reset`, sends `daemon.set_setting` (or `decision_model.set_enabled` for `decision_model`), and answers with the
+  new line or the daemon's own refusal. A field whose `ask_before_on` is `Some` (today running without a sandbox)
+  is never turned on by one call: the first is refused with the app's question and a random code, and only a later
+  call that gives it back as `confirm` turns it on (one setting and value, once, five minutes,
+  `crates/x100-mcp/src/confirm.rs`); off needs no code. Connecting or removing a decision model takes a key and
+  stays in the app. The daemon records each change as `Actor::Builder`, the same as from the app, so the two cannot
+  be told apart in its log, and no client words daemon events. Checked by `x100-mcp --test builder`
+  `the_daemons_settings_are_read_and_changed_over_mcp` (all 22 lines in the shared words, a raised cap read back,
+  the daemon's refusals in its words with nothing changed, a decision model not connected, a reset, and the
+  daemon's log holding exactly the two changes, by the builder) and
+  `an_unsafe_switch_never_turns_on_in_one_call_over_mcp` (one call with any `confirm` guess refused and still off,
+  the code turns it on once, off with none, the used code refused, and the log holding on then off, by the
+  builder; it fails with the confirmation taken out); before this change both fail, the tools not existing. That
+  no agent reaches either: `x100-orch`'s `no_agent_tool_reads_or_changes_the_daemons_settings`, which fails if a
+  tool by either name, or any name with "daemon", joins the agents' catalogue, and checks no `ToolCall` parses
+  from them; the daemon's socket is not among the paths a sandbox shows (`x100-orch/src/sandbox.rs`), which no
+  test here checks. Docs: `docs/MCP.md`, PRODUCT (Settings for every project), ARCHITECTURE (The builder's MCP
+  server). Not verified on macOS or Windows.
+- **The chief's live activity list folds from its foot, scrolls in itself, and says each step once (2026-11-28,
+  built, not yet reviewed).** The builder's report (msg_01M8HXDTNM9VTV3X32C6B6W0BH): a long expanded list could
+  only be folded from its top, pushed far up the chat, read "Run Run turns analysis script", and showed a failed
+  "Read log" in red with nothing saying why. An expanded turn's steps are now a list of their own, at most 25
+  lines high (`chat::activity::VISIBLE_STEPS`), that scrolls inside itself; it follows the newest step while it is
+  at its foot and holds still once the builder scrolls up, and the chat itself follows new steps only while it is
+  at its foot. A chevron button under the last step folds the list. A step's line is
+  `x100_client::words::step`, which drops the verb when the target already opens with it or a form of it ("Run
+  the tests", "Running the tests"). A failed step keeps its reason (`ActivityStep::Tool::error`, from the tool's
+  result, or what it streamed when the result is empty, or "Failed, and the tool gave no reason."), always opens,
+  says the reason first in red, and says it in a tooltip on hover. Checked by `x100-app --test chat_activity`
+  `a_long_live_list_scrolls_in_itself_follows_the_newest_and_folds_from_its_foot` (a fake chief's turn in three
+  batches: 25-line height, the newest in view, the fold button between the list and the composer, the composer
+  unmoved, the list holding still while scrolled up, the failed step's tooltip and details, following again at
+  the foot, folding), which fails with the scroll-following, the height cap or the follow-only-at-the-foot rule
+  taken out; by `x100-app`'s `a_command_described_with_its_verb_reads_the_verb_once` and
+  `a_failed_step_keeps_why_it_failed`; and by `x100-client`'s `a_step_says_its_verb_once`. Seen in the real
+  window on Xvfb with `crates/x100-app/screenshots/capture-activity.sh` (`activity-scrolled-up.png`,
+  `activity-failed-open.png`, `activity-fold-button.png`); in this sandbox llvmpipe's Vulkan drew nothing on
+  Xvfb, so the app ran with `VK_ICD_FILENAMES=/nonexistent.json` and drew with OpenGL. The terminal interface's
+  chat has no activity list (it says only "The chief is working…"), so none of this applies there yet. Not
+  verified on macOS or Windows.
 - **The app leaves "Connecting to the daemon…" however fast the daemon answers (2026-11-28, built, not yet
   reviewed).** Through the WSL relay the handshake and the snapshot took about 0.2 s, and the main window made its
   session only after the opening (about 0.9 s), so the client's `Reset` and `Connection` broadcasts had gone by

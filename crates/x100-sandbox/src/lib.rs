@@ -52,6 +52,13 @@ use processes::Processes;
 #[async_trait]
 pub trait Backend: Send + Sync {
     async fn create(&self, spec: SandboxSpec) -> Result<Sandbox, Error>;
+
+    /// Whether a command inside can make a sandbox of its own when [`SandboxSpec::nested`] asks.
+    /// Docker's and Podman's default seccomp profiles refuse user namespaces, so a container
+    /// never can.
+    fn nests(&self) -> bool {
+        true
+    }
 }
 
 /// What one agent's sandbox holds and reaches. Every path appears inside at the same path as on
@@ -82,6 +89,12 @@ pub struct SandboxSpec {
     /// whose builder turned it on. Every agent's sandbox has it off. With it on, endpoints are
     /// not mapped, since the host's addresses are there already.
     pub network: bool,
+    /// Whether a command inside may make user namespaces below the one it runs in, as a test
+    /// that makes a sandbox of its own needs. Agents' sandboxes have it; a check has it only when
+    /// the builder granted it. Without it, bubblewrap's anchor allows below its own user
+    /// namespace only those each command's `bwrap` makes, so one more is refused, and the sandbox
+    /// runs one command at a time.
+    pub nested: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

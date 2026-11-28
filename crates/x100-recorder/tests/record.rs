@@ -41,7 +41,10 @@ fetch('http://example.com/escape').catch(() => {});
 fn browser() -> Option<Chromium> {
     let chromium = Chromium::default();
     match chromium.find() {
-        Ok(_) => Some(chromium),
+        Ok(_) => {
+            available::uses("browser");
+            Some(chromium)
+        }
         Err(why) => {
             available::missing(
                 "browser",

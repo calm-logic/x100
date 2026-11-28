@@ -76,6 +76,7 @@ async fn probe(backend: &dyn Backend, config: &Config, base: &Path) -> Result<()
         paths: Vec::new(),
         endpoints: Vec::new(),
         network: false,
+        nested: true,
     };
     let made = backend.create(spec).await;
     let _ = std::fs::remove_dir_all(&work);

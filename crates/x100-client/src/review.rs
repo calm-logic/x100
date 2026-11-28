@@ -5,7 +5,9 @@
 use x100_core::comment::{Comment, Said, Target};
 use x100_core::fold::{MergeStage, ProjectState};
 use x100_core::id::{ActionId, FileId, TaskId};
-use x100_core::review::{Carries, CheckRun, FileBody, FileStatus, LineKind, MergeDiff, MergeInto};
+use x100_core::review::{
+    Carries, CheckRun, CheckSpec, FileBody, FileStatus, LineKind, MergeDiff, MergeInto, TestOutcome,
+};
 use x100_core::task::TaskState;
 
 use crate::words;
@@ -202,6 +204,128 @@ pub fn check_words(run: &CheckRun) -> String {
     format!("`{}` {how}", run.of.command)
 }
 
+/// One capability the builder may grant the check: its switch's label, and what turning it on lets
+/// the code agents wrote reach. Said once for the app, the terminal and the builder's MCP server.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Grant {
+    pub label: &'static str,
+    pub help: &'static str,
+}
+
+pub const GRANT_NETWORK: Grant = Grant {
+    label: "Network",
+    help: "The tests agents wrote can reach any host from this machine, without the proxy, so \
+           these requests are not in the Log.",
+};
+
+pub const GRANT_NESTED_SANDBOX: Grant = Grant {
+    label: "Nested sandbox",
+    help: "The tests agents wrote can make user namespaces, so a test can make a sandbox inside \
+           the check's. The check itself stays in its sandbox.",
+};
+
+pub const GRANT_BROWSER: Grant = Grant {
+    label: "Browser",
+    help: "The tests agents wrote can start the browser you name, whose folder the check is \
+           shown read-only. It must start in a sandbox: Google Chrome, or Chromium from \
+           Playwright, which `npx playwright install chromium` installs once. A snap's browser \
+           cannot start in a sandbox.",
+};
+
+pub const GRANT_SESSION_BUS: Grant = Grant {
+    label: "Session bus",
+    help: "The check starts a session bus of its own inside its sandbox, for the tests agents \
+           wrote. It is not your desktop's bus.",
+};
+
+/// Why no switch grants containers, said beside the switches.
+pub const NO_CONTAINERS: &str = "No check is given containers: a container runtime's socket is \
+     root on this machine. Tests that need them run only in your own runs and CI.";
+
+/// What a check ran with beyond an agent's sandbox: "network, nested sandbox and browser", or
+/// "nothing an agent's sandbox lacks".
+pub fn grants_words(of: &CheckSpec) -> String {
+    let mut on: Vec<&str> = Vec::new();
+    if of.network == Some(true) {
+        on.push("network");
+    }
+    if of.nested_sandbox {
+        on.push("nested sandbox");
+    }
+    if of.browser.is_some() {
+        on.push("browser");
+    }
+    if of.session_bus {
+        on.push("session bus");
+    }
+    match on.as_slice() {
+        [] => "nothing an agent's sandbox lacks".into(),
+        [one] => (*one).into(),
+        [rest @ .., last] => format!("{} and {last}", rest.join(", ")),
+    }
+}
+
+/// What a run says about the tests agents' sandboxes cannot run: "Checked with network, nested
+/// sandbox and browser: 41 tests that agents' sandboxes skip ran, 41 passed. Not checked here: 16
+/// that need containers." Containers are named every time, so a pass is never read as covering
+/// them.
+pub fn host_words(run: &CheckRun) -> String {
+    let mut tests: std::collections::BTreeMap<&str, TestOutcome> = Default::default();
+    for t in &run.ran_host_only {
+        let worst = tests.entry(t.test.as_str()).or_insert(TestOutcome::Passed);
+        match (t.outcome, *worst) {
+            (TestOutcome::Failed, _) => *worst = TestOutcome::Failed,
+            (TestOutcome::Unreported, TestOutcome::Passed) => *worst = TestOutcome::Unreported,
+            _ => {}
+        }
+    }
+    let count = |o: TestOutcome| tests.values().filter(|v| **v == o).count();
+    let ran = match tests.len() {
+        0 => "no test that agents' sandboxes skip ran".to_owned(),
+        n => {
+            let mut parts = vec![format!(
+                "{n} {} that agents' sandboxes skip ran",
+                if n == 1 { "test" } else { "tests" }
+            )];
+            parts.push(format!("{} passed", count(TestOutcome::Passed)));
+            if count(TestOutcome::Failed) > 0 {
+                parts.push(format!("{} failed", count(TestOutcome::Failed)));
+            }
+            if count(TestOutcome::Unreported) > 0 {
+                parts.push(format!(
+                    "{} gave no result line",
+                    count(TestOutcome::Unreported)
+                ));
+            }
+            parts.join(", ")
+        }
+    };
+    let mut needs: std::collections::BTreeMap<&str, usize> = Default::default();
+    needs.insert("containers", 0);
+    let mut seen = std::collections::BTreeSet::new();
+    for s in &run.skipped {
+        if seen.insert((s.test.as_str(), s.need.as_str())) {
+            *needs.entry(s.need.as_str()).or_default() += 1;
+        }
+    }
+    // Containers first, since no check is ever given them.
+    let containers = needs.remove("containers").unwrap_or_default();
+    let mut not = vec![match containers {
+        0 => "tests that need containers, which no check is given".to_owned(),
+        n => format!("{n} that need containers"),
+    }];
+    not.extend(
+        needs
+            .iter()
+            .map(|(need, n)| format!("{n} that need {need}")),
+    );
+    format!(
+        "Checked with {}: {ran}. Not checked here: {}.",
+        grants_words(&run.of),
+        not.join(", ")
+    )
+}
+
 fn short(commit: &str) -> &str {
     &commit[..commit.len().min(10)]
 }
@@ -211,6 +335,8 @@ fn short(commit: &str) -> &str {
 pub struct CheckView {
     pub passed: bool,
     pub words: String,
+    /// What it ran with and which tests that needs covered, as [`host_words`] says it.
+    pub host: String,
     /// Its end, as the log keeps it.
     pub output: String,
     /// The project's file with the whole of it, and that file's name.
@@ -266,6 +392,7 @@ impl Review {
                 Said::Check(run) => Some(CheckView {
                     passed: run.outcome.passed(),
                     words: check_words(run),
+                    host: host_words(run),
                     output: run.output.clone(),
                     log: run
                         .log

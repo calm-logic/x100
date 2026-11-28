@@ -47,6 +47,17 @@ const SYSTEM: &[&str] = &[
     "/usr", "/bin", "/sbin", "/lib", "/lib32", "/lib64", "/libx32", "/etc",
 ];
 
+/// How many user namespaces each command's `bwrap` makes: given `--uid`, one to be root in and
+/// one that maps the builder back.
+const BWRAP_NAMESPACES: u32 = 2;
+
+/// The host programs each command is started with.
+struct Tools {
+    nsenter: String,
+    bwrap: String,
+    unshare: String,
+}
+
 /// A fixed search path for the anchor, which starts from an empty environment.
 const ANCHOR_PATH: &str = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin";
 
@@ -54,7 +65,11 @@ const ANCHOR_PATH: &str = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sb
 impl Backend for Bubblewrap {
     async fn create(&self, spec: SandboxSpec) -> Result<Sandbox, Error> {
         let layout = Layout::make(&spec)?;
-        let tools = (find("nsenter")?, find("bwrap")?);
+        let tools = Tools {
+            nsenter: find("nsenter")?,
+            bwrap: find("bwrap")?,
+            unshare: find("unshare")?,
+        };
         let mut unshare = vec!["--user", "--map-root-user"];
         if !spec.network {
             unshare.push("--net");
@@ -70,11 +85,12 @@ impl Backend for Bubblewrap {
             "-c",
         ]);
         // A new network namespace starts with loopback down; the host's is up already.
-        unshare.push(if spec.network {
-            "exec \"$0\" tunnel"
-        } else {
-            "ip link set lo up && exec \"$0\" tunnel"
-        });
+        let mut script = String::new();
+        if !spec.network {
+            script.push_str("ip link set lo up && ");
+        }
+        script.push_str("exec \"$0\" tunnel");
+        unshare.push(&script);
         let anchor = Command::new("unshare")
             .args(unshare)
             .arg(&self.helper)
@@ -134,12 +150,12 @@ pub(crate) fn find(program: &str) -> Result<String, Error> {
         .ok_or_else(|| Error::Spec(format!("`{program}` is not on the search path")))
 }
 
-fn prefix(
-    anchor: u32,
-    (nsenter, bwrap): (String, String),
-    spec: &SandboxSpec,
-    layout: &Layout,
-) -> Vec<String> {
+fn prefix(anchor: u32, tools: Tools, spec: &SandboxSpec, layout: &Layout) -> Vec<String> {
+    let Tools {
+        nsenter,
+        bwrap,
+        unshare,
+    } = tools;
     let ns = |flag: &str, file: &str| format!("--{flag}=/proc/{anchor}/ns/{file}");
     let mut a: Vec<String> = vec![
         nsenter,
@@ -156,6 +172,25 @@ fn prefix(
         // The anchor's children, not the anchor itself, are in the sandbox's process namespace.
         format!("--pid=/proc/{anchor}/ns/pid_for_children"),
         "--".into(),
+    ]);
+    // Without nesting, each command's `bwrap` starts in a user namespace of the command's own
+    // whose `max_user_namespaces` allows just what that `bwrap` makes. The kernel counts every
+    // level below a namespace against its limit, so the command can make no user namespace, and
+    // no sandbox, of its own. A namespace of the command's own, not the anchor's, since the kernel
+    // frees an ended command's namespaces only later, which would count against the next.
+    if !spec.nested {
+        a.extend([
+            unshare,
+            "--user".into(),
+            "--map-root-user".into(),
+            "--".into(),
+            "/bin/sh".into(),
+            "-c".into(),
+            format!("echo {BWRAP_NAMESPACES} > /proc/sys/user/max_user_namespaces && exec \"$@\""),
+            "sh".into(),
+        ]);
+    }
+    a.extend([
         bwrap,
         // The anchor's user namespace maps the builder to root; this one maps them back, with no
         // capabilities, so nothing inside can change its own mounts.
@@ -267,9 +302,15 @@ mod tests {
             paths: Vec::new(),
             endpoints: Vec::new(),
             network: false,
+            nested: true,
         };
         let layout = Layout::make(&spec).unwrap();
-        let args = prefix(1, ("nsenter".into(), "bwrap".into()), &spec, &layout);
+        let tools = Tools {
+            nsenter: "nsenter".into(),
+            bwrap: "bwrap".into(),
+            unshare: "unshare".into(),
+        };
+        let args = prefix(1, tools, &spec, &layout);
         let canonical = real_bin.canonicalize().unwrap().display().to_string();
         let link_str = link.display().to_string();
         let has_symlink = args

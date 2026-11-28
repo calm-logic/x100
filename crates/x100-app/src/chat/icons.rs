@@ -1,6 +1,6 @@
 //! Small line icons for the chat: one per kind of step in the chief's activity, the person beside
-//! the count of agents, and the composer's maximize and restore. Drawn as SVG in the muted text
-//! colour, since the app registers no icon assets.
+//! the count of agents, the fold under an expanded list, and the composer's maximize and restore.
+//! Drawn as SVG in the muted text colour, since the app registers no icon assets.
 
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
@@ -71,6 +71,7 @@ impl StepKind {
 const PERSON: &str =
     r#"<circle cx="12" cy="8" r="3.5"/><path d="M5 20c.8-4 3.4-6 7-6s6.2 2 7 6"/>"#;
 const MAXIMIZE: &str = r#"<path d="M14 4h6v6M10 20H4v-6M20 4l-6.5 6.5M4 20l6.5-6.5"/>"#;
+const FOLD: &str = r#"<path d="M6 15l6-6 6 6"/>"#;
 const RESTORE: &str = r#"<path d="M20 10h-6V4M4 14h6v6M14 10l6.5-6.5M10 14l-6.5 6.5"/>"#;
 
 /// The icon drawn from `paths`, made once.
@@ -108,6 +109,11 @@ pub fn person(size: f32) -> impl IntoElement {
 /// Arrows out, to make the box larger.
 pub fn maximize(size: f32) -> impl IntoElement {
     icon(MAXIMIZE, size)
+}
+
+/// A chevron pointing up, to fold a list.
+pub fn fold(size: f32) -> impl IntoElement {
+    icon(FOLD, size)
 }
 
 /// Arrows in, to bring the box back to the size of its text.

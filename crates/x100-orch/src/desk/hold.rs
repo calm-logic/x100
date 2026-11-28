@@ -268,7 +268,13 @@ impl Desk {
                     Actor::Daemon,
                     ProjectEvent::Driver {
                         driver,
-                        event: DriverEvent::ItemsGiven { given: still },
+                        event: DriverEvent::ItemsGiven {
+                            given: still,
+                            via: match which {
+                                Take::Everything => x100_core::driver::Via::Wait,
+                                Take::Steers => x100_core::driver::Via::Steer,
+                            },
+                        },
                     },
                 ));
                 (events, Some(text))
