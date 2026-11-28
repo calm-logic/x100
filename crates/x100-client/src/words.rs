@@ -575,6 +575,38 @@ pub fn signal(s: &x100_core::signal::Signal) -> String {
     line
 }
 
+/// What a window still connecting to the daemon says, once that has taken a while: the step it
+/// waits on, and why the last try failed.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Connecting {
+    /// The client's step; `None` once the client holds the daemon's state and the window has not
+    /// taken it.
+    pub awaiting: Option<crate::Awaiting>,
+    pub last_error: Option<String>,
+}
+
+impl Connecting {
+    /// What the window says until its projects fill in.
+    pub const START: &'static str = "Connecting to the daemon…";
+
+    pub fn says(&self) -> String {
+        use crate::Awaiting;
+        let step = match self.awaiting {
+            Some(Awaiting::Connection) => "Nothing has answered yet, and x100 keeps trying.",
+            Some(Awaiting::Handshake) => "Connected, and waiting for the daemon to say hello.",
+            Some(Awaiting::Snapshot) => "Connected, and receiving the daemon's state.",
+            None => "The daemon's state is here, and the window has not taken it yet.",
+        };
+        let mut said = format!("{} {step}", Self::START);
+        if self.awaiting.is_some()
+            && let Some(why) = &self.last_error
+        {
+            said.push_str(&format!(" The last try: {why}."));
+        }
+        said
+    }
+}
+
 /// Whether a project is initialized, which its team waits for, in the words every client shows.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Initialization {
@@ -637,6 +669,36 @@ pub fn version_tag() -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_window_still_connecting_says_which_step_it_waits_on() {
+        use crate::Awaiting;
+        let says = |awaiting, last_error: Option<&str>| {
+            Connecting {
+                awaiting,
+                last_error: last_error.map(String::from),
+            }
+            .says()
+        };
+        assert_eq!(
+            says(Some(Awaiting::Connection), Some("connection refused")),
+            "Connecting to the daemon… Nothing has answered yet, and x100 keeps trying. The last \
+             try: connection refused."
+        );
+        assert_eq!(
+            says(Some(Awaiting::Handshake), None),
+            "Connecting to the daemon… Connected, and waiting for the daemon to say hello."
+        );
+        assert_eq!(
+            says(Some(Awaiting::Snapshot), None),
+            "Connecting to the daemon… Connected, and receiving the daemon's state."
+        );
+        assert_eq!(
+            says(None, Some("stale")),
+            "Connecting to the daemon… The daemon's state is here, and the window has not taken \
+             it yet."
+        );
+    }
 
     /// A log an earlier build wrote before initialization existed: set up, with a lead on its
     /// team and no `ProjectInitialized`. Every client reads its state through these words.

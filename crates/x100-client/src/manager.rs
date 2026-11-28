@@ -15,7 +15,7 @@ use x100_proto::{
 };
 
 use crate::transport::{Connection, Reader};
-use crate::{Change, ClientError, Cmd, Options, Shared, Target};
+use crate::{Awaiting, Change, ClientError, Cmd, Options, Shared, Target};
 
 type Reply = oneshot::Sender<Result<Value, ClientError>>;
 
@@ -25,8 +25,6 @@ struct Manager {
     cmds: mpsc::UnboundedReceiver<Cmd>,
     followers: HashMap<u64, Target>,
     next_follower: u64,
-    /// When the first connection must be up by.
-    deadline: Instant,
     /// Guards against an infinite replace loop if the replacement daemon is still mismatched.
     replaced: bool,
 }
@@ -69,14 +67,12 @@ pub(crate) async fn run(
     cmds: mpsc::UnboundedReceiver<Cmd>,
     ready: oneshot::Sender<Result<(), ClientError>>,
 ) {
-    let deadline = Instant::now() + options.startup_timeout;
     let mut m = Manager {
         options,
         shared,
         cmds,
         followers: HashMap::new(),
         next_follower: 0,
-        deadline,
         replaced: false,
     };
     let mut ready = Some(ready);
@@ -107,6 +103,23 @@ impl Manager {
         let _ = self.shared.changes.send(change);
     }
 
+    /// The step the first snapshot waits on, while none is held.
+    fn awaiting(&self, step: Awaiting) {
+        if !self.shared.have_snapshot.load(Ordering::SeqCst) {
+            self.shared
+                .awaiting
+                .store(Awaiting::code(Some(step)), Ordering::SeqCst);
+        }
+    }
+
+    /// Why a try before the first snapshot failed. The client tries again; an interface may say
+    /// it while it waits, and [`crate::Client::connect`] gives it when it gives up.
+    fn tried(&self, why: String) {
+        if !self.shared.have_snapshot.load(Ordering::SeqCst) {
+            *self.shared.last_error.lock().expect("last error lock") = Some(why);
+        }
+    }
+
     async fn connect(
         &mut self,
         ready: &mut Option<oneshot::Sender<Result<(), ClientError>>>,
@@ -114,6 +127,7 @@ impl Manager {
         let mut backoff = Duration::from_millis(25);
         let mut launched: Option<Instant> = None;
         let mut spawned: Option<tokio::process::Child> = None;
+        self.awaiting(Awaiting::Connection);
         loop {
             match self.options.transport.open().await {
                 Ok(stream) => return Some(stream),
@@ -142,12 +156,9 @@ impl Manager {
                             }
                         }
                     }
-                    if ready.is_some() && Instant::now() > self.deadline {
-                        if let Some(r) = ready.take() {
-                            let _ = r.send(Err(ClientError::NoDaemon(e.to_string())));
-                        }
-                        return None;
-                    }
+                    // Nothing answering is no reason to stop: the daemon may be starting, or
+                    // the relay's machine waking. `Client::connect` has a limit of its own.
+                    self.tried(e.to_string());
                 }
             }
             let nap = tokio::time::sleep(backoff);
@@ -223,11 +234,12 @@ impl Manager {
             lagged_follows: Vec::new(),
         };
         let allow_replace = ready.is_some();
+        self.awaiting(Awaiting::Handshake);
         let shaken = match ready {
-            // The first connection is bounded, so a relay that never answers is not waited on
-            // forever.
-            Some(_) => tokio::time::timeout_at(
-                self.deadline.into(),
+            // A first handshake is bounded, so a relay that never answers is dropped and started
+            // again rather than waited on forever.
+            Some(_) => tokio::time::timeout(
+                self.options.startup_timeout,
                 self.handshake(&mut conn, allow_replace),
             )
             .await
@@ -239,19 +251,28 @@ impl Manager {
                 self.replaced = false;
             }
             Ok(Handshake::Replacing) => return End::Replacing,
-            Err(e) => {
+            // Another build: trying again gives the same answer, so the first connection ends
+            // here and says why. Later, the client keeps trying, for a daemon replaced again.
+            Err(e @ ClientError::Mismatch(_)) => {
                 if let Some(r) = ready.take() {
-                    let e = match (e, relay) {
-                        (e @ (ClientError::Disconnected | ClientError::Timeout), Some(relay)) => {
-                            let said = relay.said().await;
-                            ClientError::NoDaemon(
-                                said.unwrap_or_else(|| format!("through the relay: {e}")),
-                            )
-                        }
-                        (e, _) => e,
-                    };
                     let _ = r.send(Err(e));
                     return End::Closed;
+                }
+                return End::Refused;
+            }
+            Err(ClientError::Closed) => return End::Closed,
+            // A relay that stopped, a daemon that went away or did not answer in time: tried
+            // again with the backoff, before the first snapshot as after it.
+            Err(e) => {
+                if ready.is_some() {
+                    let why = match (&e, relay) {
+                        (ClientError::Disconnected | ClientError::Timeout, Some(relay)) => relay
+                            .said()
+                            .await
+                            .unwrap_or_else(|| format!("through the relay: {e}")),
+                        _ => e.to_string(),
+                    };
+                    self.tried(why);
                 }
                 return End::Refused;
             }
@@ -343,6 +364,7 @@ impl Manager {
             self.announce(Change::Connection { connected: false });
             return Err(ClientError::Mismatch(m));
         }
+        self.awaiting(Awaiting::Snapshot);
         self.subscribe_events(conn).await?;
         let ids: Vec<u64> = self.followers.keys().copied().collect();
         for id in ids {
@@ -370,6 +392,10 @@ impl Manager {
         if let Some(snapshot) = snapshot {
             *self.shared.state.write().expect("state lock") = snapshot;
             self.shared.have_snapshot.store(true, Ordering::SeqCst);
+            self.shared
+                .awaiting
+                .store(Awaiting::code(None), Ordering::SeqCst);
+            *self.shared.last_error.lock().expect("last error lock") = None;
             self.announce(Change::Reset);
         }
         Ok(())
