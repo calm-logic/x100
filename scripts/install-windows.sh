@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Build and install the native Windows release build of x100 (`x100-app.exe` and `x100.exe`) with
-# a Start Menu shortcut, and keep the WSL daemon binaries in `~/.cargo/bin` at the same build so
-# the client and daemon handshakes match.
+# a Start Menu shortcut, and keep the WSL daemon binaries and the builder's MCP server (`x100-mcp`)
+# in `~/.cargo/bin` at the same build so the client and daemon handshakes match.
 #
 # Run from WSL inside the repository:
 #   scripts/install-windows.sh [--windows-only]
@@ -37,12 +37,12 @@ WIN_INSTALL_DIR="${WIN_LOCALAPPDATA}\\Programs\\x100"
 WIN_SHORTCUT="${WIN_APPDATA}\\Microsoft\\Windows\\Start Menu\\Programs\\x100.lnk"
 
 if [ "$WINDOWS_ONLY" -eq 0 ]; then
-    echo "==> Building WSL release binaries (x100d, x100d-sandbox, x100, x100-app)"
-    cargo build --manifest-path "$REPO/Cargo.toml" --release -p x100d -p x100-tui -p x100-app
+    echo "==> Building WSL release binaries (x100d, x100d-sandbox, x100, x100-app, x100-mcp)"
+    cargo build --manifest-path "$REPO/Cargo.toml" --release -p x100d -p x100-tui -p x100-app -p x100-mcp
 
     BIN_DIR="$HOME/.cargo/bin"
     mkdir -p "$BIN_DIR"
-    for bin in x100d x100d-sandbox x100d-fake-harness x100 x100-app; do
+    for bin in x100d x100d-sandbox x100d-fake-harness x100 x100-app x100-mcp; do
         src="$REPO/target/release/$bin"
         if [ -f "$src" ]; then
             # Copy to a sibling temp file then rename so a running binary is replaced atomically
