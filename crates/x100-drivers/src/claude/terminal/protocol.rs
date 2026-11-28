@@ -308,7 +308,7 @@ impl Protocol for ClaudeTerminal {
         if let (None, Some(path)) = (&self.transcript, body["transcript_path"].as_str()) {
             let (login, link) = &self.setup.login;
             let path = login.here_for(std::path::Path::new(path), link);
-            self.transcript = Some(Transcript::new(path));
+            self.transcript = Some(Transcript::within(path, &login.here));
         }
         match call.event.as_str() {
             "PreToolUse" => {

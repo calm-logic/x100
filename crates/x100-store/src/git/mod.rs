@@ -246,6 +246,12 @@ where
             // for them to run (see `Git::head_is_own` in `private.rs`).
             "-c",
             "core.fsmonitor=false",
+            // x100 never packs refs or objects itself: a sandbox's view does not depend on it,
+            // but the builder's repository is the builder's to tidy.
+            "-c",
+            "gc.auto=0",
+            "-c",
+            "maintenance.auto=false",
         ])
         .args(args)
         .env("GIT_TERMINAL_PROMPT", "0")

@@ -17,6 +17,7 @@ on_both!(
     sandboxes_are_apart,
     git_commits_inside_and_merges_outside,
     git_inside_cannot_touch_the_repository,
+    a_ref_pack_on_the_host_leaves_commits_inside_working,
     next_driver_finds_files_and_server,
     stopping_a_driver_ends_its_background,
     destroy_ends_everything,
@@ -185,12 +186,13 @@ async fn git_commits_inside_and_merges_outside(backend: &dyn Backend) {
 fn private(git: &Git, wt: &std::path::Path, branch: &str) -> GitPrivate {
     let p = git.private_for(wt, branch).unwrap();
     GitPrivate {
+        common: p.common,
         objects: p.objects,
         info: p.info,
         shared: p.shared,
         refs: p.refs,
         logs: p.logs,
-        config: p.config,
+        commondir: p.commondir,
     }
 }
 
@@ -269,10 +271,11 @@ async fn git_inside_cannot_touch_the_repository(backend: &dyn Backend) {
     );
     let out = run(&sandbox, &script).await;
     let said = stdout(&out);
+    // Moving main or another branch inside moves only the sandbox's own view of them; the
+    // repository's are checked below.
     for refused in [
         "removed-object",
         "overwrote-object",
-        "moved-main",
         "wrote-config",
         "read-remote",
         "wrote-hook",
@@ -297,6 +300,56 @@ async fn git_inside_cannot_touch_the_repository(backend: &dyn Backend) {
             .unwrap()
             .contains("s3cret")
     );
+    sandbox.destroy().await.unwrap();
+}
+
+/// The builder's own git packing the repository's refs while a sandbox is up (`git pack-refs
+/// --all --prune`, as `git gc` and `git maintenance` do) removes an empty `refs/heads/x100` on
+/// the host. Nothing of the sandbox's is mounted there, so git inside still commits on its branch,
+/// and the daemon still takes the commit.
+async fn a_ref_pack_on_the_host_leaves_commits_inside_working(backend: &dyn Backend) {
+    let base = scratch();
+    let project = dir(base.path().join("project"));
+    std::fs::write(project.join("README"), "a project\n").unwrap();
+    let git = Git::new(&project);
+    git.prepare().unwrap();
+    let agent = AgentId::from_u128(1);
+    let branch = format!("x100/{agent}");
+    let wt = git.create_worktree(agent, &branch, "main").unwrap();
+    let mut spec = spec("pack", base.path(), &wt);
+    spec.paths = git_paths(&wt, &private(&git, &wt, &branch)).unwrap();
+    let sandbox = backend.create(spec).await.unwrap();
+    let commit = |n: u32| {
+        format!(
+            "echo {n} > n{n}.txt && git add -A && \\
+             git -c user.name=agent -c user.email=agent@x100 commit -qm 'commit {n}' && \\
+             git rev-parse HEAD"
+        )
+    };
+    let first = run(&sandbox, &commit(1)).await;
+    assert_eq!(stdout(&first).len(), 40, "{}", text(&first));
+    // The builder's git packs every ref and prunes the loose ones, and their emptied directories.
+    let packed = std::process::Command::new("git")
+        .arg("-C")
+        .arg(&project)
+        .args(["pack-refs", "--all", "--prune"])
+        .status()
+        .unwrap();
+    assert!(packed.success());
+    assert!(
+        !project.join(".git/refs/heads/x100").exists(),
+        "the pack removed the agents' ref directory"
+    );
+    let second = run(&sandbox, &commit(2)).await;
+    let tip = stdout(&second);
+    assert_eq!(
+        tip.len(),
+        40,
+        "the commit after the pack: {}",
+        text(&second)
+    );
+    git.sync_in();
+    assert_eq!(git.resolve(&branch).unwrap().0, tip, "the daemon took it");
     sandbox.destroy().await.unwrap();
 }
 
@@ -851,4 +904,50 @@ fn listening_on(port: u16) -> Vec<String> {
         }
     }
     found
+}
+
+/// A `config.worktree` an agent made a link, under an earlier build or with no sandbox, is
+/// replaced by an empty file of its own before it is bound, so the bind shows nothing it names,
+/// and the file it named is left as it was. A worktree's `.git` that is a link is refused.
+#[test]
+fn links_in_the_worktrees_git_files_are_replaced_or_refused() {
+    let base = scratch();
+    let project = dir(base.path().join("project"));
+    std::fs::write(project.join("README"), "a project\n").unwrap();
+    let git = Git::new(&project);
+    git.prepare().unwrap();
+    let agent = AgentId::from_u128(1);
+    let branch = format!("x100/{agent}");
+    let wt = git.create_worktree(agent, &branch, "main").unwrap();
+    let p = private(&git, &wt, &branch);
+    let admin = project.join(".git/worktrees").join(agent.to_string());
+    let builders = base.path().join("builders-config");
+    std::fs::write(&builders, "[core]\n\tfsmonitor = /bin/true\n").unwrap();
+    let config = admin.join("config.worktree");
+    let _ = std::fs::remove_file(&config);
+    std::os::unix::fs::symlink(&builders, &config).unwrap();
+    let mounts = git_paths(&wt, &p).unwrap();
+    let md = std::fs::symlink_metadata(&config).unwrap();
+    assert!(md.file_type().is_file() && md.len() == 0, "{md:?}");
+    assert_eq!(
+        std::fs::read_to_string(&builders).unwrap(),
+        "[core]\n\tfsmonitor = /bin/true\n"
+    );
+    assert!(mounts.contains(&Mount::read_only(&config)));
+    // Nothing of the repository's own git directory is bound but its objects, read-only.
+    let real = project.join(".git");
+    for m in &mounts {
+        if m.path.starts_with(&real) && m.path != real.join("worktrees").join(agent.to_string()) {
+            assert!(m.path.starts_with(&admin), "{m:?}");
+        }
+    }
+    // A `.git` that is a link is not made a sandbox over.
+    let marker = wt.join(".git");
+    let text = std::fs::read_to_string(&marker).unwrap();
+    let elsewhere = base.path().join("elsewhere.git");
+    std::fs::write(&elsewhere, &text).unwrap();
+    std::fs::remove_file(&marker).unwrap();
+    std::os::unix::fs::symlink(&elsewhere, &marker).unwrap();
+    let refused = git_paths(&wt, &p).unwrap_err().to_string();
+    assert!(refused.contains("not a file of its own"), "{refused}");
 }

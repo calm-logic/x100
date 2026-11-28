@@ -1906,9 +1906,12 @@ a sandbox shows those and nothing else of any login (`login_view` in `x100-orch/
   next driver runs on another login, or on none, and the processes in it end with it, as when the project's
   shown paths change. A lab run's sandbox shows the login of its own driver.
 - **The token file alone, in a directory of the agent's own.** For Claude Code `.credentials.json`, for Codex
-  `auth.json`, for Antigravity `antigravity-oauth-token`. The sandbox's home holds a directory of the
-  agent's own for the login, `logins/<harness>`, and the builder's `.credentials.json` is bound read-write into
-  it. Claude Code's `$HOME/.claude` links to it (Codex's `CODEX_HOME` and Antigravity's home link the token file
+  `auth.json`, for Antigravity `antigravity-oauth-token`. The sandbox's own directory holds, beside its home and
+  out of the agent's reach but through the bind below, a directory of the agent's own for the login,
+  `logins/<harness>`, and the builder's token file is bound read-write into it. Nothing the daemon makes or binds
+  there is followed through a link: a link or a file in the way, as an agent could leave in a sandbox directory
+  that outlived its sandbox, is removed first (`real_dir`), and the session file is read only while it resolves
+  inside that directory and is not itself a link. Claude Code's `$HOME/.claude` links to it (Codex's `CODEX_HOME` and Antigravity's home link the token file
   in it), so the sessions, prompt history, file history, backups and the
   rest that Claude Code writes beside its login are the agent's, kept while its sandbox is, and the builder's
   own history is never inside. The daemon reads the session file there (`LoginPlace::here`). Claude Code 2.1.332
@@ -1957,20 +1960,27 @@ has a private store under `.x100/git/<branch>` in the project's folder (`Git::pr
 the sandbox (`x100_sandbox::git_paths`) shows, by plain binds that bubblewrap 0.6 and both container runtimes
 make:
 
-- the git directory read-only, its `config` replaced by a copy with only `core.repositoryformatversion`,
-  `core.bare`, the few `core` keys that say how files are read, and `extensions`, so no remote's address is
-  inside, and its `hooks` hidden;
-- the private store's object directory, read-write, at the repository's `objects`, whose only alternate is the
-  repository's own objects shown read-only elsewhere, named in an `info/alternates` the sandbox cannot write.
-  Git inside reads every object and writes new ones privately, and no existing one can be removed or rewritten;
-- a private directory holding only the branch's own ref, read-write, in place of the directory that holds it
-  (`refs/heads/x100`), and its reflog likewise. No other agent's branch is there to see or move, and main, tags
-  and `refs/x100/settled` are under the read-only git directory;
+- nothing of the repository's own git directory but its objects, read-only, as the only alternate of the
+  private ones. Git inside takes for the repository's common directory a git directory x100 owns, `common` in
+  the store: the worktree's `commondir` is shown naming it instead. There are no mount points under the
+  repository's `.git` that its own git removes or renames over: on 2026-11-28 something of the builder's packed
+  the refs (`pack-refs --prune` removes an empty `refs/heads/x100`), which detached the read-write ref mount of
+  every sandbox made before, so their agents could no longer commit inside;
+- in `common`, read-only and written by the daemon alone: a `config` with only
+  `core.repositoryformatversion`, `core.bare`, the few `core` keys that say how files are read, and
+  `extensions`, so no remote's address is inside and no hook is; `HEAD`; `info/exclude`; and a `packed-refs`
+  holding the repository's refs but the agents' branches and x100's checkpoints, written again before and
+  after each of the daemon's git runs (`packed_view`), so main and tags move inside as they move outside;
+- `common/objects`, read-write, whose `info/alternates`, read-only, names the repository's objects. Git inside
+  reads every object and writes new ones privately, and no existing one can be removed or rewritten;
+- `common/refs` and `common/logs`, read-write, where the branch's own ref is, and `common/refs/x100`
+  read-only, so the settled refs a chief resets to are there and cannot be moved. Another branch moved
+  inside moves only the sandbox's own view of it;
 - the worktree's administrative directory read-write, for what git writes there (its index, `HEAD`, `ORIG_HEAD`,
-  `logs/`, a rebase's state), but the links that say which repository the worktree belongs to (the worktree's
-  `.git` file, the directory's `commondir` and `gitdir`) and its per-worktree configuration (`config.worktree`,
-  made empty) read-only, since the daemon's own git reads them outside the sandbox and would otherwise run with a
-  configuration an agent wrote.
+  `logs/`, a rebase's state), but the files that say which repository the worktree belongs to (the worktree's
+  `.git`, the directory's `gitdir`, and its `commondir` as shown) and its per-worktree configuration
+  (`config.worktree`, made an empty file of its own, whatever was there) read-only. Each must be a file of its
+  own, never a link, or no sandbox is made over the worktree, since a bind follows a link.
 
 The daemon's git takes what the sandboxes wrote before it reads or moves a branch (`Git::sync_in`): for each
 private store whose ref moved, the objects its new tip names that the repository lacks go through `pack-objects`
@@ -1980,8 +1990,12 @@ object whose content is not its name among them, leaves the branch where it was 
 error output. A branch the daemon moves itself, by a merge into the worktree, is written back to the private ref
 (`Git::sync_out`) unless the sandbox moved it meanwhile. Before it commits a worktree it takes the objects the
 worktree's index names that only the private store has, and it refuses to commit, merge or land in a worktree
-whose `HEAD` no longer names its own branch, which would otherwise move main, or whose `config.worktree` is not
-empty. Every git x100 runs has `core.fsmonitor` and `core.hooksPath` off on its command line, which no
+whose `HEAD` no longer names its own branch, which would otherwise move main, or whose `.git`, `commondir`,
+`gitdir` or `config.worktree` is a link, or whose `config.worktree` is not empty. What it reads of a store, a ref
+above all, it reads only from a file of its own, never through a link, and never repeats what a ref held; what it
+writes there, it writes by a new file renamed over the old, which replaces a link rather than writing through it.
+Every git x100 runs also has `gc.auto=0` and `maintenance.auto=false`: x100 never packs the builder's repository
+itself. Every git x100 runs has `core.fsmonitor` and `core.hooksPath` off on its command line, which no
 configuration overrides: a `core.fsmonitor` planted in a worktree's configuration ran its program outside the
 sandbox under x100's own git on the base commit (`a_planted_fsmonitor_runs_nothing_outside_the_sandbox`). A
 filter, diff or merge driver a worktree's `.gitattributes` names is defined only in configuration (the
@@ -1998,7 +2012,8 @@ worktrees each with a private store: a checkpoint takes about 24 ms against 11 m
 store has a new commit to take in, and a `resolve` 2.5 ms against 1 ms. The taking walks only what the
 repository's refs do not reach. If it shows on a large repository, the next step is to take the work in only
 where a branch is read for a report, a merge or a diff, rather than before every read. A preview's sandbox, over the
-builder's checkout, shows its `.git` read-only with the same `config` copy and no hooks, and none of `.x100/`.
+builder's checkout, shows none of its `.git` and none of `.x100/`, and the daemon reads the preview's log only if
+it is a file of its own, since what it reads there goes back to the agent.
 
 What this leaves: every committed object of the project is readable from every sandbox, other agents' committed
 work included, and so is `packed-refs`. Without a sandbox (`run_without_sandbox`) a driver writes the

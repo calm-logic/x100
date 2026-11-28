@@ -2,13 +2,19 @@
 //! it.
 //!
 //! A sandbox cannot be given the repository's own `objects` or ref directory to write: an agent
-//! could then delete or rewrite any object, or move any branch beside its own. So each worktree's
-//! branch has a private store under `.x100/git/`, which its sandbox shows in place of those
-//! directories: new objects go into a private object directory whose only alternate is the
-//! repository's (shown read-only), and the branch's ref into a private directory holding that
-//! ref alone. The daemon brings both into the repository before it reads or moves a branch
-//! ([`Git::sync_in`]), recomputing every object's name as it does, and writes the branch back
-//! after it moved it ([`Git::sync_out`]).
+//! could then delete or rewrite any object, or move any branch beside its own. Nor can it be shown
+//! the repository's git directory with private directories bound over parts of it: the builder's
+//! own git removes and renames what is there (`pack-refs` prunes an empty `refs/heads/x100`, `git
+//! config` renames over `config`), and a mount point removed on the host is detached in every
+//! sandbox. So each worktree's branch has a private store under `.x100/git/`, holding a git
+//! directory of its own, `common`, which its sandbox's git takes for the repository's common
+//! directory. The daemon alone writes its top: a sanitized `config`, `HEAD`, and a `packed-refs`
+//! that copies the repository's refs but the agents' branches. The sandbox writes `objects`, an
+//! object directory whose only alternate is the repository's own (shown read-only), `refs`, where
+//! its branch's ref is, and `logs`. The daemon brings what the sandbox wrote into the repository
+//! before it reads or moves a branch ([`Git::sync_in`]), recomputing every object's name as it
+//! does, and writes the branch back after it moved it ([`Git::sync_out`]). Nothing it reads in the
+//! sandbox's parts is followed through a link, and nothing it writes there is written through one.
 
 use std::fs;
 use std::io::Write as _;
@@ -27,19 +33,22 @@ use crate::error::{Error, Result, io};
 pub struct Private {
     /// The branch the worktree has checked out, such as `x100/agt_...`.
     pub branch: String,
-    /// New objects, shown read-write at the repository's `objects`.
+    /// The git directory a sandboxed git takes for the repository's common one, shown
+    /// read-only: its `config` holds only what git needs to open the repository, so a remote's
+    /// address, which may carry a token, is not in it.
+    pub common: PathBuf,
+    /// New objects, shown read-write.
     pub objects: PathBuf,
     /// The private objects' `info`, shown read-only, whose `alternates` names [`Private::shared`].
     pub info: PathBuf,
     /// Where the repository's own objects are shown inside, read-only.
     pub shared: PathBuf,
-    /// The branch's ref alone, shown read-write in place of the directory that holds it.
+    /// The private refs, the branch's own among them, shown read-write.
     pub refs: PathBuf,
-    /// The branch's reflog, likewise.
+    /// Their logs, likewise.
     pub logs: PathBuf,
-    /// The repository's configuration with only what git needs to open it, shown read-only in
-    /// place of `config`: a remote's address, which may carry a token, is not in it.
-    pub config: PathBuf,
+    /// A file naming [`Private::common`], shown in place of the worktree's own `commondir`.
+    pub commondir: PathBuf,
 }
 
 /// Each private store and the value its ref had once [`Git::sync_in`] was done with it.
@@ -68,9 +77,63 @@ fn read_trim(p: &Path) -> Option<String> {
     fs::read_to_string(p).ok().map(|s| s.trim().to_owned())
 }
 
-/// The file the branch's ref is kept in, inside [`Private::refs`].
-fn leaf(branch: &str) -> &str {
-    branch.rsplit('/').next().unwrap_or(branch)
+/// A ref the sandbox wrote, read only if it is a short file of its own: never through a link,
+/// which could name any file the daemon can read.
+fn read_ref(p: &Path) -> Option<String> {
+    let md = fs::symlink_metadata(p).ok()?;
+    if !md.file_type().is_file() || md.len() > 200 {
+        return None;
+    }
+    read_trim(p)
+}
+
+/// Where the branch's own ref is in the store at `dir`.
+fn own_ref(dir: &Path, branch: &str) -> PathBuf {
+    dir.join("common").join("refs").join("heads").join(branch)
+}
+
+fn objects_of(dir: &Path) -> PathBuf {
+    dir.join("common").join("objects")
+}
+
+/// Makes `rel` under `base` a directory, each part of it a directory of its own: what is there
+/// instead, a link above all, is removed first, so nothing made under it lands elsewhere.
+pub(crate) fn real_dir(base: &Path, rel: &Path) -> Result<PathBuf> {
+    let mut at = base.to_path_buf();
+    for part in rel.components() {
+        at.push(part);
+        match fs::symlink_metadata(&at) {
+            Ok(md) if md.file_type().is_dir() => continue,
+            Ok(_) => fs::remove_file(&at).map_err(io(&at))?,
+            Err(_) => {}
+        }
+        match fs::create_dir(&at) {
+            Ok(()) => {}
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {}
+            Err(e) => return Err(io(&at)(e)),
+        }
+    }
+    Ok(at)
+}
+
+/// Writes `text` to `path` by a new file renamed over it, which replaces a link there rather than
+/// writing through it.
+pub(crate) fn write_new(path: &Path, text: &str) -> Result<()> {
+    static SERIAL: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let name = path.file_name().unwrap_or_default().to_string_lossy();
+    let tmp = path.with_file_name(format!(
+        ".{name}.x100-{}-{}",
+        std::process::id(),
+        SERIAL.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+    ));
+    let mut f = fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&tmp)
+        .map_err(io(&tmp))?;
+    f.write_all(text.as_bytes()).map_err(io(&tmp))?;
+    drop(f);
+    fs::rename(&tmp, path).map_err(io(path))
 }
 
 impl Git {
@@ -108,49 +171,105 @@ impl Git {
         let dir = self.privates();
         fs::create_dir_all(&dir).map_err(io(&dir))?;
         let path = dir.join("config");
-        fs::write(&path, text).map_err(io(&path))?;
+        write_new(&path, &text)?;
         Ok(path)
     }
 
+    /// The repository's refs as a sandboxed git sees them, in `packed-refs` form: every ref but
+    /// the agents' branches and x100's checkpoints. The branch's own ref is the store's, loose,
+    /// and `refs/x100`, where the settled refs are, is read-only inside.
+    fn packed_view(&self) -> String {
+        let o = run_raw(
+            &self.project,
+            ["for-each-ref", "--format=%(objectname) %(refname)"],
+            &[],
+        );
+        let listed = o
+            .map(|o| String::from_utf8_lossy(&o.stdout).into_owned())
+            .unwrap_or_default();
+        let mut text = String::new();
+        for line in listed.lines() {
+            let refname = line.split_once(' ').map_or("", |(_, r)| r);
+            // The settled refs say where the daemon left each chief's branch, which a chief
+            // resets to; the checkpoints hold other agents' uncommitted work.
+            let x100_own =
+                refname.starts_with("refs/x100/") && !refname.starts_with("refs/x100/settled/");
+            if refname.starts_with("refs/heads/x100/") || x100_own {
+                continue;
+            }
+            text.push_str(line);
+            text.push('\n');
+        }
+        text
+    }
+
+    /// Writes the view of the repository's refs in the store at `dir`, if it changed.
+    fn refresh_view(dir: &Path, view: &str) {
+        let path = dir.join("common").join("packed-refs");
+        if fs::read_to_string(&path).ok().as_deref() != Some(view) {
+            let _ = write_new(&path, view);
+        }
+    }
+
     /// Makes the private store of `worktree`, which has `branch` checked out, or brings an
-    /// existing one up to date: what an earlier
-    /// sandbox of the worktree left is taken first, then the private ref is set to the branch.
+    /// existing one up to date: what an earlier sandbox of the worktree left is taken first, then
+    /// the private ref is set to the branch.
     pub fn private_for(&self, worktree: &Path, branch: &str) -> Result<Private> {
         super::name_ok(branch)?;
         let branch = branch.to_owned();
         let dir = self.private_dir(&branch);
+        fs::create_dir_all(&dir).map_err(io(&dir))?;
+        let common = real_dir(&dir, Path::new("common"))?;
         let p = Private {
             branch: branch.clone(),
-            objects: dir.join("objects"),
-            info: dir.join("objects").join("info"),
-            shared: dir.join("shared"),
-            refs: dir.join("refs"),
-            logs: dir.join("logs"),
-            config: self.sanitized_config()?,
+            objects: real_dir(&common, Path::new("objects"))?,
+            info: real_dir(&common, Path::new("objects/info"))?,
+            shared: real_dir(&dir, Path::new("shared"))?,
+            refs: real_dir(&common, Path::new("refs"))?,
+            logs: real_dir(&common, Path::new("logs"))?,
+            commondir: dir.join("commondir"),
+            common: common.clone(),
         };
-        for d in [&p.info, &p.shared, &p.refs, &p.logs] {
-            fs::create_dir_all(d).map_err(io(d))?;
+        real_dir(&common, Path::new("refs/tags"))?;
+        real_dir(&common, Path::new("refs/x100"))?;
+        if let Some(parent) = Path::new("refs/heads").join(&branch).parent() {
+            real_dir(&common, parent)?;
         }
-        let alternates = p.info.join("alternates");
-        fs::write(&alternates, format!("{}\n", p.shared.display())).map_err(io(&alternates))?;
+        let config = self.sanitized_config()?;
+        let config = fs::read_to_string(&config).map_err(io(&config))?;
+        write_new(&common.join("config"), &config)?;
+        let real = self.project.join(".git");
+        let head = read_trim(&real.join("HEAD")).unwrap_or_else(|| "ref: refs/heads/main".into());
+        write_new(&common.join("HEAD"), &format!("{head}\n"))?;
+        real_dir(&common, Path::new("info"))?;
+        let exclude = fs::read_to_string(real.join("info").join("exclude")).unwrap_or_default();
+        write_new(&common.join("info").join("exclude"), &exclude)?;
+        if let Ok(shallow) = fs::read_to_string(real.join("shallow")) {
+            write_new(&common.join("shallow"), &shallow)?;
+        }
+        write_new(
+            &p.info.join("alternates"),
+            &format!("{}\n", p.shared.display()),
+        )?;
+        write_new(&p.commondir, &format!("{}\n", common.display()))?;
         for (name, text) in [
             ("branch", branch.clone()),
             ("worktree", worktree.display().to_string()),
         ] {
-            let f = dir.join(name);
-            fs::write(&f, text).map_err(io(&f))?;
+            write_new(&dir.join(name), &text)?;
         }
         let seen = self.sync_in();
-        let own = p.refs.join(leaf(&branch));
-        let taken = seen.0.iter().any(|(d, _, _)| d == &dir) || !own.exists();
+        let own = own_ref(&dir, &branch);
+        let taken = seen.0.iter().any(|(d, _, _)| d == &dir) || read_ref(&own).is_none();
         if taken {
             let tip = out(
                 &self.project,
                 ["rev-parse", "--verify", &format!("refs/heads/{branch}")],
                 &[],
             )?;
-            fs::write(&own, format!("{tip}\n")).map_err(io(&own))?;
+            write_new(&own, &format!("{tip}\n"))?;
         }
+        Self::refresh_view(&dir, &self.packed_view());
         Ok(p)
     }
 
@@ -215,7 +334,7 @@ impl Git {
         if missing.is_empty() {
             return Ok(());
         }
-        let objects = dir.join("objects");
+        let objects = objects_of(&dir);
         let alt = [("GIT_ALTERNATE_OBJECT_DIRECTORIES", objects.as_os_str())];
         let pack = piped(
             &self.project,
@@ -250,8 +369,24 @@ impl Git {
             ["rev-parse", "--path-format=absolute", "--git-dir"],
             &[],
         )?;
-        let config = Path::new(&admin).join("config.worktree");
-        if fs::metadata(&config).is_ok_and(|m| m.len() > 0) {
+        let admin = Path::new(&admin);
+        // What says which repository the worktree is in, and its own configuration, must each be
+        // a file of its own: a link there would have x100's git read what it names.
+        for file in [
+            worktree.join(".git"),
+            admin.join("commondir"),
+            admin.join("gitdir"),
+            admin.join("config.worktree"),
+        ] {
+            if fs::symlink_metadata(&file).is_ok_and(|m| !m.file_type().is_file()) {
+                return Err(refuse(format!(
+                    "{} is not a file of its own, which x100 does not run git with",
+                    file.display()
+                )));
+            }
+        }
+        let config = admin.join("config.worktree");
+        if fs::symlink_metadata(&config).is_ok_and(|m| m.len() > 0) {
             return Err(refuse(format!(
                 "{} holds a configuration of its own ({}), which x100 does not run git with",
                 worktree.display(),
@@ -308,7 +443,7 @@ impl Git {
             let Some(branch) = read_trim(&dir.join("branch")) else {
                 continue;
             };
-            let Some(tip) = read_trim(&dir.join("refs").join(leaf(&branch))) else {
+            let Some(tip) = read_ref(&own_ref(&dir, &branch)) else {
                 continue;
             };
             if tips.get(&format!("refs/heads/{branch}")) == Some(&tip) {
@@ -329,6 +464,16 @@ impl Git {
                 }
             }
         }
+        // Each store's view of the repository's refs, kept as the repository's own move.
+        let view = self.packed_view();
+        for dir in synced
+            .0
+            .iter()
+            .map(|(d, _, _)| d)
+            .chain(synced.1.iter().map(|(d, _)| d))
+        {
+            Self::refresh_view(dir, &view);
+        }
         synced
     }
 
@@ -338,9 +483,8 @@ impl Git {
             stderr: why,
         };
         if !hex(tip) {
-            return Err(refuse(format!(
-                "its ref holds {tip:?}, not a commit's name"
-            )));
+            // Never what it holds: whatever it holds came from the sandbox.
+            return Err(refuse("its ref does not hold a commit's name".into()));
         }
         let name = format!("refs/heads/{branch}");
         let real = run_raw(&self.project, ["rev-parse", "--verify", "-q", &name], &[])?;
@@ -348,7 +492,7 @@ impl Git {
         if real == tip {
             return Ok(());
         }
-        let objects = dir.join("objects");
+        let objects = objects_of(dir);
         let alt = [("GIT_ALTERNATE_OBJECT_DIRECTORIES", objects.as_os_str())];
         let kind = out(&self.project, ["cat-file", "-t", tip], &alt)?;
         if kind != "commit" {
@@ -413,13 +557,15 @@ impl Git {
             return;
         }
         let tips = self.tips();
+        let view = self.packed_view();
         for (dir, branch, was) in &seen.0 {
-            let own = dir.join("refs").join(leaf(branch));
+            Self::refresh_view(dir, &view);
+            let own = own_ref(dir, branch);
             let Some(now) = tips.get(&format!("refs/heads/{branch}")) else {
                 continue;
             };
-            if now != was && read_trim(&own).as_deref() == Some(was.as_str()) {
-                let _ = fs::write(&own, format!("{now}\n"));
+            if now != was && read_ref(&own).as_deref() == Some(was.as_str()) {
+                let _ = write_new(&own, &format!("{now}\n"));
             }
         }
     }

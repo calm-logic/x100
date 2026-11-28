@@ -157,8 +157,21 @@ fn socket_outside(socket: &Path, tmp: Option<&Path>) -> std::io::Result<PathBuf>
         Err(_) => return Ok(socket.to_path_buf()),
     };
     match (tmp, target.strip_prefix("/tmp")) {
-        (Some(tmp), Ok(rest)) => Ok(tmp.join(rest)),
-        _ => Ok(target),
+        (Some(tmp), Ok(rest))
+            if !rest
+                .components()
+                .any(|c| matches!(c, std::path::Component::ParentDir)) =>
+        {
+            Ok(tmp.join(rest))
+        }
+        // In a sandbox the link is the sandbox's to write, so one naming a socket outside its
+        // `/tmp` is not followed: the daemon would connect to whatever socket of the host it names.
+        (Some(_), _) => Err(std::io::Error::other(format!(
+            "{} links to {}, outside the sandbox's /tmp",
+            socket.display(),
+            target.display()
+        ))),
+        (None, _) => Ok(target),
     }
 }
 
@@ -363,5 +376,33 @@ impl Harness for CodexTerminal {
                 Err(StartError::Spawn(e))
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    /// The app-server's socket is reached where its link says only inside the sandbox's own
+    /// `/tmp`: a link to any other socket of the host is refused.
+    #[test]
+    fn a_socket_link_out_of_the_sandboxs_tmp_is_refused() {
+        let base = tempfile::tempdir().unwrap();
+        let tmp = base.path().join("tmp");
+        std::fs::create_dir_all(&tmp).unwrap();
+        let socket = base.path().join("app.sock");
+        for (target, ok) in [
+            ("/tmp/codex-daemon-1/s.sock", true),
+            ("/var/run/docker.sock", false),
+            ("/tmp/../var/run/docker.sock", false),
+        ] {
+            let _ = std::fs::remove_file(&socket);
+            std::os::unix::fs::symlink(target, &socket).unwrap();
+            let got = super::socket_outside(&socket, Some(&tmp));
+            assert_eq!(got.is_ok(), ok, "{target}: {got:?}");
+            if ok {
+                assert!(got.unwrap().starts_with(&tmp));
+            }
+        }
+        // Without a sandbox there is no /tmp of its own, and the link is the program's.
+        assert!(super::socket_outside(&socket, None).is_ok());
     }
 }

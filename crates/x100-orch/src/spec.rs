@@ -187,12 +187,13 @@ pub(crate) fn git_private(
         .private_for(worktree, branch)
         .map_err(|e| format!("the worktree's git could not be set up for its sandbox: {e}"))?;
     Ok(Some(x100_sandbox::GitPrivate {
+        common: p.common,
         objects: p.objects,
         info: p.info,
         shared: p.shared,
         refs: p.refs,
         logs: p.logs,
-        config: p.config,
+        commondir: p.commondir,
     }))
 }
 

@@ -656,6 +656,11 @@ fn inside(git: &Git, wt: &Path, p: &x100_store::git::Private, args: &[&str]) -> 
     String::from_utf8_lossy(&o.stdout).trim().to_owned()
 }
 
+/// The branch's own ref in its private store, where its sandbox writes it.
+fn own_ref(p: &x100_store::git::Private) -> std::path::PathBuf {
+    p.refs.join("heads").join(&p.branch)
+}
+
 /// A commit made in a sandbox: its objects in the private store and the private ref moved to
 /// it, the repository untouched.
 fn commit_inside(git: &Git, wt: &Path, p: &x100_store::git::Private, file: &str) -> String {
@@ -680,8 +685,7 @@ fn commit_inside(git: &Git, wt: &Path, p: &x100_store::git::Private, file: &str)
         p,
         &["commit-tree", &tree, "-p", head.trim(), "-m", "agent"],
     );
-    let leaf = p.branch.rsplit('/').next().unwrap();
-    write(&p.refs.join(leaf), &format!("{commit}\n"));
+    write(&own_ref(p), &format!("{commit}\n"));
     commit
 }
 
@@ -702,13 +706,12 @@ fn a_sandboxs_commit_is_taken_into_its_own_branch_and_the_daemons_moves_reach_it
     let branch = format!("x100/{agent}");
     let wt = git.create_worktree(agent, &branch, "main").unwrap();
     let p = git.private_for(&wt, &branch).unwrap();
-    let leaf = agent.to_string();
     assert_eq!(
-        fs::read_to_string(p.refs.join(&leaf)).unwrap().trim(),
+        fs::read_to_string(own_ref(&p)).unwrap().trim(),
         git.resolve("main").unwrap().0,
         "the private ref starts where the branch is"
     );
-    let config = fs::read_to_string(&p.config).unwrap();
+    let config = fs::read_to_string(p.common.join("config")).unwrap();
     assert!(config.contains("repositoryformatversion"), "{config}");
     let commit = commit_inside(&git, &wt, &p, "feature.txt");
     assert!(!has(&git, &commit), "the repository does not have it yet");
@@ -724,10 +727,7 @@ fn a_sandboxs_commit_is_taken_into_its_own_branch_and_the_daemons_moves_reach_it
     let MergeOutcome::Merged { commit: tip } = merged else {
         panic!("{merged:?}");
     };
-    assert_eq!(
-        fs::read_to_string(p.refs.join(&leaf)).unwrap().trim(),
-        tip.0
-    );
+    assert_eq!(fs::read_to_string(own_ref(&p)).unwrap().trim(), tip.0);
     // Removing the worktree takes what is left and removes the store.
     git.remove_worktree(agent).unwrap();
     assert!(!p.refs.exists());
@@ -782,8 +782,7 @@ fn a_rewritten_history_is_not_taken() {
         &p,
         &["commit-tree", &tree, "-p", parent.trim(), "-m", "beside"],
     );
-    let leaf = agent.to_string();
-    write(&p.refs.join(&leaf), &format!("{beside}\n"));
+    write(&own_ref(&p), &format!("{beside}\n"));
     assert_eq!(git.resolve(&branch).unwrap(), first);
     // The agent is told at its next report, in words that say what to do.
     write(&wt.join("more.txt"), "more\n");
@@ -799,11 +798,11 @@ fn a_rewritten_history_is_not_taken() {
         "nothing was committed"
     );
     // A branch rewound inside is refused the same way.
-    write(&p.refs.join(&leaf), &format!("{parent}\n"));
+    write(&own_ref(&p), &format!("{parent}\n"));
     let refused = git.commit(&wt, "report").unwrap_err().to_string();
     assert!(refused.contains("is behind"), "{refused}");
     // Put back on top, the work is taken.
-    write(&p.refs.join(&leaf), &format!("{}\n", first.0));
+    write(&own_ref(&p), &format!("{}\n", first.0));
     let commit = git.commit(&wt, "report").unwrap().expect("a commit");
     assert_eq!(git.resolve(&branch).unwrap(), commit);
 }
@@ -873,4 +872,56 @@ fn what_a_sandbox_staged_and_did_not_commit_is_committed_whole() {
     inside(&git, &wt, &p, &["add", "staged.txt"]);
     let commit = git.commit(&wt, "report").unwrap().expect("a commit");
     sh(git.project_dir(), &["rev-list", "--objects", &commit.0]);
+}
+
+/// What a sandbox writes in its store is never followed through a link: a ref made a link to a
+/// file of the builder's is neither read nor written through, and the file is left as it was.
+#[test]
+fn a_link_planted_in_the_store_is_neither_read_nor_written_through() {
+    let (dir, git) = project_with_history();
+    let agent = AgentId::from_u128(7);
+    let branch = format!("x100/{agent}");
+    let wt = git.create_worktree(agent, &branch, "main").unwrap();
+    let p = git.private_for(&wt, &branch).unwrap();
+    let builders = dir.path().join("builders-file");
+    let main = git.resolve("main").unwrap();
+    write(&builders, &format!("{}\n", main.0));
+    fs::remove_file(own_ref(&p)).unwrap();
+    symlink(&builders, own_ref(&p)).unwrap();
+    // The daemon's merge into the worktree writes the branch back to the store.
+    write(&git.project_dir().join("later.txt"), "later\n");
+    sh(git.project_dir(), &["add", "-A"]);
+    sh(git.project_dir(), &["commit", "-qm", "later"]);
+    git.merge(&wt, "main").unwrap();
+    git.private_for(&wt, &branch).unwrap();
+    assert_eq!(
+        fs::read_to_string(&builders).unwrap(),
+        format!("{}\n", main.0),
+        "the builder's file is as it was"
+    );
+    assert!(
+        fs::symlink_metadata(own_ref(&p))
+            .unwrap()
+            .file_type()
+            .is_file(),
+        "the link was replaced by a ref of the store's own"
+    );
+}
+
+/// A worktree's `config.worktree` that is a link, as one planted under an earlier build would
+/// be, makes x100 refuse to commit there.
+#[test]
+fn a_linked_config_worktree_is_refused() {
+    let (dir, git) = project_with_history();
+    let agent = AgentId::from_u128(7);
+    let branch = format!("x100/{agent}");
+    let wt = git.create_worktree(agent, &branch, "main").unwrap();
+    git.private_for(&wt, &branch).unwrap();
+    let admin = sh(&wt, &["rev-parse", "--path-format=absolute", "--git-dir"]);
+    let elsewhere = dir.path().join("elsewhere.config");
+    write(&elsewhere, "");
+    symlink(&elsewhere, Path::new(admin.trim()).join("config.worktree")).unwrap();
+    write(&wt.join("feature.txt"), "x\n");
+    let refused = git.commit(&wt, "report").unwrap_err().to_string();
+    assert!(refused.contains("not a file of its own"), "{refused}");
 }

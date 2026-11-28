@@ -30,7 +30,15 @@ for the session that orchestrates it. The full running log, run by run, is in `g
   base commit a `core.fsmonitor` planted in a worktree's `config.worktree` ran its program under x100's own git,
   outside the sandbox (`x100-store --test git a_planted_fsmonitor_runs_nothing_outside_the_sandbox` failed
   there, "x100's git ran the planted program"). A checkpoint with 20 private stores costs about 24 ms against
-  11 ms. A preview shows the checkout's `.git` read-only and none of `.x100/`. Design in ARCHITECTURE,
+  11 ms. Since the builder's own git packed this repository's refs at 13:27 on 2026-11-28, which detached
+  the read-write ref mount in every sandbox made before (agents' commits inside failed with "Read-only file
+  system", and the daemon committed for them at report), a sandbox's git takes a git directory x100 owns for the
+  repository's common one, with nothing mounted under the repository's `.git` but its objects, read-only:
+  `x100-sandbox --test contract bubblewrap::a_ref_pack_on_the_host_leaves_commits_inside_working` fails on main
+  (`ad9e6bed`) and on the first build of this change (`1c663648`) and passes here. x100's own git never packs
+  (`gc.auto=0`, `maintenance.auto=false`). Nothing the daemon makes, binds or reads under a path an agent
+  writes is followed through a link (the login's place, the drivers' directories and process logs in the home,
+  the preview's log, the Claude Code session file, the store's refs, `config.worktree`, the Codex socket). A preview shows the checkout's `.git` read-only and none of `.x100/`. Design in ARCHITECTURE,
   "What a sandbox shows of the repository". Checked on Linux (WSL2), bubblewrap, in this agent's sandbox:
   `x100-sandbox --test contract bubblewrap::git_inside_cannot_touch_the_repository` failed on the base commit
   (`cc94ecce`: it removed and overwrote an object, read the remote's token, saw the hook, rewrote the link) and
