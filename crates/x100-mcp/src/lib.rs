@@ -8,6 +8,7 @@
 //! and the next call tries again.
 
 mod calls;
+mod confirm;
 pub mod tools;
 mod view;
 
@@ -42,6 +43,7 @@ pub struct Server {
 struct Daemon {
     options: Options,
     client: Mutex<Option<Client>>,
+    confirms: confirm::Confirmations,
 }
 
 impl Server {
@@ -50,6 +52,7 @@ impl Server {
             daemon: Arc::new(Daemon {
                 options,
                 client: Mutex::new(None),
+                confirms: confirm::Confirmations::default(),
             }),
         }
     }
@@ -120,9 +123,11 @@ impl ServerHandler for Server {
             Ok(c) => c,
             Err(why) => return Ok(result(why, true)),
         };
-        Ok(match calls::call(&client, spec.tool, &args).await {
-            Ok(text) => result(text, false),
-            Err(why) => result(why, true),
-        })
+        Ok(
+            match calls::call(&client, &self.daemon.confirms, spec.tool, &args).await {
+                Ok(text) => result(text, false),
+                Err(why) => result(why, true),
+            },
+        )
     }
 }

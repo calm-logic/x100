@@ -1893,6 +1893,17 @@ passed over with the reason and no driver starts. The daemon setting `run_withou
 marked unsafe in Settings and asked for before it turns on, lets drivers run uncontained as the builder.
 Sandboxes end with the daemon.
 
+**As built (2026-11-28).** No sandbox shows the daemon's socket or its data directory, so nothing run inside can
+speak the daemon's protocol: the builder's own tools are kept from agents by the tool catalogue, and this is the
+other half. A sandbox's own directory is under the data directory's `sb`, and the proxy's public certificate
+(`vault/authority.pem`) is shown to a sandbox that has the proxy; a lab run's checkout is under the data
+directory too. Nothing else of it is shown. `x100d --test daemon_socket` runs one probe from inside an agent's,
+a preview's, a check's and a lab driver's sandbox, through a real daemon: the socket is not at its path,
+connecting there fails, no socket anywhere the sandbox shows has the daemon socket's device and inode, and no
+file of the data directory is listed outside `sb`, the sandbox's working directory and the certificate. The same
+probe run on the host finds the live socket and connects. With the data directory added to any one kind's
+programs, that kind's probe connects to the daemon and the test fails.
+
 ### What a sandbox shows of a login
 
 **proposed (the builder's direction, 2026-11-28: the least a harness needs, read-only where possible, only the
@@ -3308,8 +3319,16 @@ watches the same project in the app. It is a stdio MCP server named `x100`, on t
   for the builder, or a quiet team), up to a timeout of 60 seconds by default, and reports what changed with the
   number to wait after next. A caller follows the work without polling.
 - Answers are plain text with ids, made for a model to read. A refusal is a tool result with its reason, not a
-  protocol error. Credentials are never taken or shown; harness accounts, integrations and the daemon's own
-  settings stay in the app. A binary file read is saved under the system's temporary folder and its path given.
+  protocol error. Credentials are never taken or shown; harness accounts, integrations and connecting a
+  decision model stay in the app. A binary file read is saved under the system's temporary folder and its path
+  given.
+- **proposed (2026-11-28, PRD-80)** `daemon_settings` and `change_daemon_setting` read and change the daemon's
+  own settings with `x100_client::daemon_settings`, as the app's and the terminal's daemon pages do, through
+  `daemon.set_setting` and `decision_model.set_enabled`. A field whose `ask_before_on` is `Some` is turned on only
+  by a call that gives back a code the server made at random when it refused an earlier one (`confirm.rs`: one
+  setting and value, once, five minutes, in memory). Agents have neither: their tools are `x100-orch`'s catalogue,
+  which `no_agent_tool_reads_or_changes_the_daemons_settings` holds apart from these, and the daemon's socket is in
+  no sandbox.
 - Tested by `crates/x100-mcp/tests/builder.rs` against a real `x100d` on the fake harness, with an MCP client on
   the server's stdio.
 

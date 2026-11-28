@@ -124,6 +124,9 @@ impl Daemon {
 impl Drop for Daemon {
     /// SIGTERM lets the daemon stop its drivers; SIGKILL would leave them behind.
     fn drop(&mut self) {
+        if let Ok(Some(_)) = self.child.try_wait() {
+            return;
+        }
         let _ = Command::new("kill")
             .args(["-TERM", &self.child.id().to_string()])
             .status();
@@ -577,4 +580,289 @@ async fn a_merge_is_read_commented_on_sent_back_and_approved_over_mcp() {
     mcp.cancel().await.expect("the session ends");
     let _ = server.wait().await;
     drop(daemon);
+}
+
+/// A daemon left as it starts, with `x100-mcp` on it: nothing set before the builder's agent
+/// reads or changes the daemon's settings, and no project.
+async fn bare_session() -> Session {
+    let daemon = Daemon::start(SCRIPT);
+    let mut options = Options::new(daemon.socket(), "test");
+    options.startup_timeout = WAIT;
+    Client::connect(options).await.expect("the daemon answers");
+    let mut server = tokio::process::Command::new(env!("CARGO_BIN_EXE_x100-mcp"))
+        .arg("--socket")
+        .arg(daemon.socket())
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .kill_on_drop(true)
+        .spawn()
+        .expect("x100-mcp starts");
+    let io = (
+        server.stdout.take().expect("its stdout"),
+        server.stdin.take().expect("its stdin"),
+    );
+    let mcp: Mcp = ().serve(io).await.expect("the server initializes");
+    Session {
+        daemon,
+        server,
+        mcp,
+    }
+}
+
+/// Stops the daemon and reads every setting change in its log, with who made it.
+fn settings_changed(daemon: &mut Daemon) -> Vec<(x100_core::party::Actor, DaemonSetting)> {
+    let _ = Command::new("kill")
+        .args(["-TERM", &daemon.child.id().to_string()])
+        .status();
+    let _ = daemon.child.wait();
+    let clock = std::sync::Arc::new(x100_core::time::FakeClock::new(
+        x100_core::time::Timestamp::from_millis(START),
+    ));
+    let log = x100_store::open_daemon_log(&daemon.dir.path().join("data"), clock)
+        .expect("the daemon's log opens once it has stopped");
+    log.read_after(None, usize::MAX)
+        .expect("the daemon's log reads")
+        .into_iter()
+        .filter_map(|e| match e.event {
+            x100_core::event::DaemonEvent::SettingChanged(s) => Some((e.by, s)),
+            _ => None,
+        })
+        .collect()
+}
+
+/// The line `daemon_settings` gives `field`, as the shared words make it.
+fn line_of(text: &str, field: x100_client::daemon_settings::Field) -> String {
+    text.lines()
+        .find(|l| l.starts_with(&format!("{}:", field.label())))
+        .unwrap_or_else(|| panic!("no line for {}\n{text}", field.label()))
+        .to_owned()
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_daemons_settings_are_read_and_changed_over_mcp() {
+    use x100_client::daemon_settings::{Field, Group, decision, rows};
+    let Session {
+        mut daemon,
+        server: _server,
+        mcp,
+    } = bare_session().await;
+
+    // Every setting the daemon page shows, with its value, default and meaning, in its words.
+    let text = call(&mcp, "daemon_settings", json!({})).await;
+    let defaults = x100_core::settings::DaemonSettings::default();
+    for row in rows(&defaults) {
+        let f = row.field;
+        assert!(
+            text.contains(&format!(
+                "{}: {} ({})",
+                f.label(),
+                row.now,
+                row.default_words()
+            )),
+            "{f:?}\n{text}"
+        );
+        assert!(text.contains(f.about()), "{f:?}'s meaning\n{text}");
+        assert!(
+            text.contains(&format!("change_daemon_setting name={}", f.name())),
+            "{f:?}'s change\n{text}"
+        );
+    }
+    assert_eq!(Field::ALL.len(), 22);
+    for group in Group::ALL {
+        assert!(text.contains(&format!("## {}", group.title())), "{text}");
+    }
+    assert!(
+        text.contains(&format!(
+            "{}: {}",
+            decision::LABEL,
+            decision::shown(&defaults)
+        )),
+        "{text}"
+    );
+    assert!(!text.contains("crd_"), "no credential is shown: {text}");
+    assert_eq!(
+        line_of(&text, Field::TerminalDriversPerLogin),
+        "Terminal drivers per login: 4 (the default)"
+    );
+
+    // Raising the cap takes, and reads back.
+    let changed = call(
+        &mcp,
+        "change_daemon_setting",
+        json!({ "name": "terminal_drivers_per_login", "value": "6" }),
+    )
+    .await;
+    assert!(
+        changed.contains("Terminal drivers per login: 6 (default 4)"),
+        "{changed}"
+    );
+    let text = call(&mcp, "daemon_settings", json!({})).await;
+    assert_eq!(
+        line_of(&text, Field::TerminalDriversPerLogin),
+        "Terminal drivers per login: 6 (default 4)"
+    );
+
+    // What the daemon refuses comes back in its words, and changes nothing.
+    let (why, refused) = try_call(
+        &mcp,
+        "change_daemon_setting",
+        json!({ "name": "new_work_below", "value": "99" }),
+    )
+    .await;
+    assert!(refused, "{why}");
+    assert!(
+        why.contains("new work must stop at or below where the chief's and the leads' turns stop"),
+        "{why}"
+    );
+    let (why, refused) = try_call(
+        &mcp,
+        "change_daemon_setting",
+        json!({ "name": "stall_timeout", "value": "0s" }),
+    )
+    .await;
+    assert!(refused, "{why}");
+    assert!(why.contains("a duration must be above zero"), "{why}");
+    let (why, refused) = try_call(
+        &mcp,
+        "change_daemon_setting",
+        json!({ "name": "disk_floor", "value": "lots" }),
+    )
+    .await;
+    assert!(refused && why.contains("not a size"), "{why}");
+    let text = call(&mcp, "daemon_settings", json!({})).await;
+    assert_eq!(
+        line_of(&text, Field::NewWorkBelow),
+        "New work waits past: 90% (the default)"
+    );
+    assert_eq!(
+        line_of(&text, Field::StallTimeout),
+        format!(
+            "Stall timeout: {} (the default)",
+            Field::StallTimeout.shown(&defaults)
+        )
+    );
+
+    // A decision model is switched only once connected, which takes its key in the app.
+    let (why, refused) = try_call(
+        &mcp,
+        "change_daemon_setting",
+        json!({ "name": "decision_model", "value": "gemini off" }),
+    )
+    .await;
+    assert!(refused, "{why}");
+    assert!(why.contains("Gemini Decision 1 is not connected"), "{why}");
+    assert!(why.contains(decision::NEEDS_KEY), "{why}");
+
+    // Back to the default.
+    let changed = call(
+        &mcp,
+        "change_daemon_setting",
+        json!({ "name": "terminal_drivers_per_login", "reset": true }),
+    )
+    .await;
+    assert!(
+        changed.contains("Terminal drivers per login: 4 (the default)"),
+        "{changed}"
+    );
+
+    // The daemon's log has each change, made by the builder, and nothing it refused.
+    let changes = settings_changed(&mut daemon);
+    use x100_core::party::Actor;
+    assert_eq!(
+        changes,
+        vec![
+            (Actor::Builder, DaemonSetting::TerminalDriversPerLogin(6)),
+            (Actor::Builder, DaemonSetting::TerminalDriversPerLogin(4)),
+        ]
+    );
+}
+
+/// The code a refusal gives, from its `confirm="..."`.
+fn code_in(text: &str) -> String {
+    let at = text.find("confirm=\"").expect("the refusal gives a code") + 9;
+    text[at..].split('"').next().expect("a code").to_owned()
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_unsafe_switch_never_turns_on_in_one_call_over_mcp() {
+    use x100_client::daemon_settings::Field;
+    let Session {
+        mut daemon,
+        server: _server,
+        mcp,
+    } = bare_session().await;
+    let ask = Field::RunWithoutSandbox
+        .ask_before_on()
+        .expect("running without a sandbox asks first");
+    let off = "Run drivers without a sandbox (unsafe): Off (the default)";
+    let on_now = "Run drivers without a sandbox (unsafe): On (default Off)";
+    let reads = |text: &str| line_of(text, Field::RunWithoutSandbox);
+
+    // One call, however it is written, is refused with the question and how to confirm.
+    let first = json!({ "name": "run_without_sandbox", "value": "on" });
+    let (refusal, refused) = try_call(&mcp, "change_daemon_setting", first).await;
+    assert!(refused, "{refusal}");
+    assert!(
+        refusal.contains(ask),
+        "it asks what the app asks: {refusal}"
+    );
+    assert!(
+        refusal.contains("call change_daemon_setting again with name=run_without_sandbox"),
+        "{refusal}"
+    );
+    let code = code_in(&refusal);
+    for guess in ["true", "yes", "on", "confirm", ""] {
+        let (why, refused) = try_call(
+            &mcp,
+            "change_daemon_setting",
+            json!({ "name": "run_without_sandbox", "value": "on", "confirm": guess }),
+        )
+        .await;
+        assert!(refused, "{guess}: {why}");
+    }
+    assert_eq!(reads(&call(&mcp, "daemon_settings", json!({})).await), off);
+
+    // The second call, with the code, turns it on; the code then works no more.
+    let on = call(
+        &mcp,
+        "change_daemon_setting",
+        json!({ "name": "run_without_sandbox", "value": "on", "confirm": code }),
+    )
+    .await;
+    assert!(on.contains(on_now), "{on}");
+    assert_eq!(
+        reads(&call(&mcp, "daemon_settings", json!({})).await),
+        on_now
+    );
+
+    // Turning it off needs no code.
+    let off_again = call(
+        &mcp,
+        "change_daemon_setting",
+        json!({ "name": "run_without_sandbox", "value": "off" }),
+    )
+    .await;
+    assert!(off_again.contains(off), "{off_again}");
+    let (why, refused) = try_call(
+        &mcp,
+        "change_daemon_setting",
+        json!({ "name": "run_without_sandbox", "value": "on", "confirm": code }),
+    )
+    .await;
+    assert!(refused && why.contains("was used already"), "{why}");
+    assert_eq!(reads(&call(&mcp, "daemon_settings", json!({})).await), off);
+
+    // The daemon's log: on once, after the confirmation, and off, each by the builder.
+    use x100_core::party::Actor;
+    let sandbox: Vec<_> = settings_changed(&mut daemon)
+        .into_iter()
+        .filter(|(_, s)| matches!(s, DaemonSetting::RunWithoutSandbox(_)))
+        .collect();
+    assert_eq!(
+        sandbox,
+        vec![
+            (Actor::Builder, DaemonSetting::RunWithoutSandbox(true)),
+            (Actor::Builder, DaemonSetting::RunWithoutSandbox(false)),
+        ]
+    );
 }
