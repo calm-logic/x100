@@ -35,7 +35,8 @@ pub struct GitPrivate {
 /// replaced by private ones holding that ref alone, so no other branch can be moved or seen
 /// there; the worktree's administrative directory read-write, but the links that say which
 /// repository the worktree belongs to (its `.git` file, the directory's `commondir` and `gitdir`)
-/// read-only, since the daemon's own git reads them outside the sandbox.
+/// and its per-worktree `config.worktree` read-only, since the daemon's own git reads them
+/// outside the sandbox.
 ///
 /// Known limits: every committed object of the project is readable, other agents' committed
 /// work included, and so is `packed-refs`. A worktree that is a whole repository of its own is
@@ -95,6 +96,13 @@ pub fn git_paths(worktree: &Path, private: &GitPrivate) -> Result<Vec<Mount>, Er
                 paths.push(Mount::read_only(file));
             }
         }
+        // Git reads a per-worktree configuration here when the repository enables
+        // `extensions.worktreeConfig`; an empty one, read-only, leaves nothing to plant.
+        let config = admin.join("config.worktree");
+        if !config.exists() {
+            std::fs::write(&config, "").map_err(io(format!("making {}", config.display())))?;
+        }
+        paths.push(Mount::read_only(config));
     }
     Ok(paths)
 }

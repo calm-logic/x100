@@ -257,6 +257,9 @@ async fn git_inside_cannot_touch_the_repository(backend: &dyn Backend) {
          echo x > $c/hooks/pre-commit 2>/dev/null && echo wrote-hook; \
          test -e $c/hooks/pre-commit && echo saw-hook; \
          printf 'gitdir: /elsewhere\\n' > .git 2>/dev/null && echo rewrote-link; \
+         a=$(git rev-parse --path-format=absolute --git-dir); \
+         echo '[core]' > $a/config.worktree 2>/dev/null && echo wrote-worktree-config; \
+         echo elsewhere > $a/commondir 2>/dev/null && echo rewrote-commondir; \
          echo 'from the agent' > feature.txt && git add -A && \
          git -c user.name=agent -c user.email=agent@x100 commit -qm 'agent work' && \
          git rev-parse HEAD",
@@ -275,6 +278,8 @@ async fn git_inside_cannot_touch_the_repository(backend: &dyn Backend) {
         "wrote-hook",
         "saw-hook",
         "rewrote-link",
+        "wrote-worktree-config",
+        "rewrote-commondir",
     ] {
         assert!(!said.contains(refused), "{refused}: {}", text(&out));
     }

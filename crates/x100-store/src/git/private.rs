@@ -16,6 +16,10 @@ use std::path::{Path, PathBuf};
 use std::process::Stdio;
 
 use super::{Git, command, out, run, run_raw};
+
+/// The refusals already written to the daemon's error output, each once.
+static TOLD: std::sync::Mutex<std::collections::BTreeSet<(PathBuf, String)>> =
+    std::sync::Mutex::new(std::collections::BTreeSet::new());
 use crate::error::{Error, Result, io};
 
 /// A worktree's private store, as its sandbox is to show it.
@@ -40,7 +44,7 @@ pub struct Private {
 
 /// Each private store and the value its ref had once [`Git::sync_in`] was done with it.
 #[derive(Debug, Default)]
-pub struct Synced(Vec<(PathBuf, String, String)>);
+pub struct Synced(Vec<(PathBuf, String, String)>, Vec<(PathBuf, String)>);
 
 /// The keys of the repository's configuration a sandboxed git is shown: what opening the
 /// repository and reading its files need, and nothing that names a remote or a command.
@@ -228,39 +232,47 @@ impl Git {
         .map(drop)
     }
 
-    /// Refuses to commit or merge in an agent's worktree whose `HEAD` an agent pointed at another
-    /// branch, which would move that branch, main among them.
+    /// Refuses to commit, merge or land in an agent's worktree whose `HEAD` an agent pointed at
+    /// another branch, which would move that branch, main among them, or whose administrative
+    /// directory holds a per-worktree configuration, which git reads when the repository enables
+    /// `extensions.worktreeConfig` and x100 never writes. Every git x100 runs also has
+    /// `core.fsmonitor` and `core.hooksPath` off whatever the configuration says.
     pub(super) fn head_is_own(&self, worktree: &Path) -> Result<()> {
         let Some(branch) = self.own_branch(worktree) else {
             return Ok(());
         };
+        let refuse = |why: String| Error::Git {
+            args: "symbolic-ref HEAD".into(),
+            stderr: why,
+        };
+        let admin = out(
+            worktree,
+            ["rev-parse", "--path-format=absolute", "--git-dir"],
+            &[],
+        )?;
+        let config = Path::new(&admin).join("config.worktree");
+        if fs::metadata(&config).is_ok_and(|m| m.len() > 0) {
+            return Err(refuse(format!(
+                "{} holds a configuration of its own ({}), which x100 does not run git with",
+                worktree.display(),
+                config.display()
+            )));
+        }
         let head = run_raw(worktree, ["symbolic-ref", "-q", "HEAD"], &[])?;
         let head = String::from_utf8_lossy(&head.stdout).trim().to_owned();
         if head == format!("refs/heads/{branch}") {
             return Ok(());
         }
-        Err(Error::Git {
-            args: "symbolic-ref HEAD".into(),
-            stderr: format!(
-                "{} has {} checked out, not its own branch {branch}",
-                worktree.display(),
-                if head.is_empty() { "no branch" } else { &head }
-            ),
-        })
+        Err(refuse(format!(
+            "{} has {} checked out, not its own branch {branch}",
+            worktree.display(),
+            if head.is_empty() { "no branch" } else { &head }
+        )))
     }
 
-    /// Brings what every sandbox committed into the repository: each private store's new objects,
-    /// by a pack whose objects' names are computed again as it is indexed, then the branch, once
-    /// everything its new tip names is in the repository itself. A store whose tip fails any of
-    /// that is left as it is, the branch unmoved, and the failure is written to the daemon's
-    /// error output. Returns what each private ref was after.
-    pub fn sync_in(&self) -> Synced {
-        let mut synced = Synced::default();
-        let Ok(entries) = fs::read_dir(self.privates()) else {
-            return synced;
-        };
-        // Every branch's tip in one call, so a store whose ref has not moved costs no more.
-        let tips: std::collections::HashMap<String, String> = run_raw(
+    /// Every branch's tip, by ref name, in one call.
+    fn tips(&self) -> std::collections::HashMap<String, String> {
+        run_raw(
             &self.project,
             [
                 "for-each-ref",
@@ -276,7 +288,21 @@ impl Git {
                 .map(|(r, t)| (r.to_owned(), t.to_owned()))
                 .collect()
         })
-        .unwrap_or_default();
+        .unwrap_or_default()
+    }
+
+    /// Brings what every sandbox committed into the repository: each private store's new objects,
+    /// by a pack whose objects' names are computed again as it is indexed, then the branch, once
+    /// everything its new tip names is in the repository itself. A store whose tip fails any of
+    /// that is left as it is, the branch unmoved, and the failure is written to the daemon's
+    /// error output. Returns what each private ref was after.
+    pub fn sync_in(&self) -> Synced {
+        let mut synced = Synced::default();
+        let Ok(entries) = fs::read_dir(self.privates()) else {
+            return synced;
+        };
+        // Every branch's tip in one call, so a store whose ref has not moved costs no more.
+        let tips = self.tips();
         for e in entries.flatten() {
             let dir = e.path();
             let Some(branch) = read_trim(&dir.join("branch")) else {
@@ -292,7 +318,14 @@ impl Git {
             match self.import(&dir, &branch, &tip) {
                 Ok(()) => synced.0.push((dir, branch, tip)),
                 Err(e) => {
-                    eprintln!("x100: the work on {branch} was not taken from its sandbox: {e}")
+                    let said = e.to_string();
+                    let mut told = TOLD.lock().unwrap_or_else(|p| p.into_inner());
+                    if told.insert((dir.clone(), tip.clone())) {
+                        eprintln!(
+                            "x100: the work on {branch} was not taken from its sandbox: {said}"
+                        );
+                    }
+                    synced.1.push((dir, said));
                 }
             }
         }
@@ -337,9 +370,10 @@ impl Git {
             )?;
         }
         // Everything the tip names must now be in the repository itself, under its true name.
+        // What the existing refs reach is in it already, so only the rest is walked.
         run(
             &self.project,
-            ["rev-list", "--objects", "--quiet", tip],
+            ["rev-list", "--objects", "--quiet", tip, "--not", "--all"],
             &[],
         )
         .map_err(|e| refuse(format!("it names objects the repository lacks: {e}")))?;
@@ -351,18 +385,20 @@ impl Git {
             tip,
         ];
         if !real.is_empty() {
-            // Only forward: a private ref behind the branch is one the daemon moved since, or a
-            // store left from before the worktree ran without a sandbox, and is not taken.
+            // Only forward: a rewound or rewritten history is refused, and said so at the next
+            // commit of the worktree (`Git::refused`), never followed or dropped unsaid.
             let ancestor = |a: &str, b: &str| {
                 run_raw(&self.project, ["merge-base", "--is-ancestor", a, b], &[])
                     .map(|o| o.status.success())
             };
-            if ancestor(tip, &real)? {
-                return Ok(());
-            }
             if !ancestor(&real, tip)? {
+                let how = if ancestor(tip, &real)? {
+                    "is behind"
+                } else {
+                    "does not follow"
+                };
                 return Err(refuse(format!(
-                    "{tip} does not follow {real}: a branch's history is not rewritten"
+                    "its tip {tip} {how} the branch's {real}, and a branch only moves forward"
                 )));
             }
             args.push(&real);
@@ -373,25 +409,51 @@ impl Git {
     /// Writes each branch the daemon moved since `seen` back to its private store, unless its
     /// sandbox moved the private ref meanwhile.
     pub fn sync_out(&self, seen: &Synced) {
+        if seen.0.is_empty() {
+            return;
+        }
+        let tips = self.tips();
         for (dir, branch, was) in &seen.0 {
             let own = dir.join("refs").join(leaf(branch));
-            let Ok(now) = out(
-                &self.project,
-                ["rev-parse", "--verify", &format!("refs/heads/{branch}")],
-                &[],
-            ) else {
+            let Some(now) = tips.get(&format!("refs/heads/{branch}")) else {
                 continue;
             };
-            if &now != was && read_trim(&own).as_deref() == Some(was.as_str()) {
+            if now != was && read_trim(&own).as_deref() == Some(was.as_str()) {
                 let _ = fs::write(&own, format!("{now}\n"));
             }
         }
     }
 
+    /// Fails when what `worktree`'s sandbox committed was refused by `seen`'s taking, in words the
+    /// agent gets back from the report or review that asked for the commit.
+    pub(super) fn refused(&self, worktree: &Path, seen: &Synced) -> Result<()> {
+        let Some(dir) = self.store_of(worktree) else {
+            return Ok(());
+        };
+        let Some((_, why)) = seen.1.iter().find(|(d, _)| d == &dir) else {
+            return Ok(());
+        };
+        let branch = read_trim(&dir.join("branch")).unwrap_or_default();
+        let real = out(
+            &self.project,
+            ["rev-parse", "--verify", &format!("refs/heads/{branch}")],
+            &[],
+        )
+        .unwrap_or_default();
+        Err(Error::Git {
+            args: format!("commit {branch}"),
+            stderr: format!(
+                "the commits on {branch} in your sandbox were not taken ({why}). x100 takes only \
+                 commits that follow the branch as it has it, {real}. Put your work on top of it, \
+                 for example with `git reset --soft {real}` and a new commit, then try again."
+            ),
+        })
+    }
+
     /// Runs `f` with every sandbox's work taken first and every branch it moves written back.
-    pub(super) fn synced<T>(&self, f: impl FnOnce() -> Result<T>) -> Result<T> {
+    pub(super) fn synced<T>(&self, f: impl FnOnce(&Synced) -> Result<T>) -> Result<T> {
         let seen = self.sync_in();
-        let r = f();
+        let r = f(&seen);
         self.sync_out(&seen);
         r
     }

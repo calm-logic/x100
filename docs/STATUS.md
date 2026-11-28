@@ -14,7 +14,12 @@ for the session that orchestrates it. The full running log, run by run, is in `g
   alternate, `config` is a sanitized copy, hooks are hidden and the links are read-only. The daemon takes the
   work in (`Git::sync_in`, objects re-indexed so a misnamed one cannot enter, fast-forward only) before every read
   or move of a branch and writes its own moves back, and refuses to commit in a worktree whose `HEAD` names
-  another branch. A preview shows the checkout's `.git` read-only and none of `.x100/`. Design in ARCHITECTURE,
+  another branch or which has a `config.worktree`; a rewound or rewritten branch is refused at the agent's
+  report with words saying how to put the work back on top. Every git x100 runs has `core.fsmonitor` off: on the
+  base commit a `core.fsmonitor` planted in a worktree's `config.worktree` ran its program under x100's own git,
+  outside the sandbox (`x100-store --test git a_planted_fsmonitor_runs_nothing_outside_the_sandbox` failed
+  there, "x100's git ran the planted program"). A checkpoint with 20 private stores costs about 24 ms against
+  11 ms. A preview shows the checkout's `.git` read-only and none of `.x100/`. Design in ARCHITECTURE,
   "What a sandbox shows of the repository". Checked on Linux (WSL2), bubblewrap, in this agent's sandbox:
   `x100-sandbox --test contract bubblewrap::git_inside_cannot_touch_the_repository` failed on the base commit
   (`cc94ecce`: it removed and overwrote an object, read the remote's token, saw the hook, rewrote the link) and

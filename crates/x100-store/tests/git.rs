@@ -785,6 +785,63 @@ fn a_rewritten_history_is_not_taken() {
     let leaf = agent.to_string();
     write(&p.refs.join(&leaf), &format!("{beside}\n"));
     assert_eq!(git.resolve(&branch).unwrap(), first);
+    // The agent is told at its next report, in words that say what to do.
+    write(&wt.join("more.txt"), "more\n");
+    let refused = git.commit(&wt, "report").unwrap_err().to_string();
+    assert!(refused.contains("were not taken"), "{refused}");
+    assert!(
+        refused.contains(&format!("git reset --soft {}", first.0)),
+        "{refused}"
+    );
+    assert_eq!(
+        git.resolve(&branch).unwrap(),
+        first,
+        "nothing was committed"
+    );
+    // A branch rewound inside is refused the same way.
+    write(&p.refs.join(&leaf), &format!("{parent}\n"));
+    let refused = git.commit(&wt, "report").unwrap_err().to_string();
+    assert!(refused.contains("is behind"), "{refused}");
+    // Put back on top, the work is taken.
+    write(&p.refs.join(&leaf), &format!("{}\n", first.0));
+    let commit = git.commit(&wt, "report").unwrap().expect("a commit");
+    assert_eq!(git.resolve(&branch).unwrap(), commit);
+}
+
+/// A program named as `core.fsmonitor` in the one configuration a sandbox could write for its
+/// worktree, its `config.worktree`, which git reads when the repository enables
+/// `extensions.worktreeConfig`. Plain git outside the sandbox runs it; x100's git never does.
+#[test]
+fn a_planted_fsmonitor_runs_nothing_outside_the_sandbox() {
+    let (dir, git) = project_with_history();
+    sh(
+        git.project_dir(),
+        &["config", "extensions.worktreeConfig", "true"],
+    );
+    let agent = AgentId::from_u128(7);
+    let branch = format!("x100/{agent}");
+    let wt = git.create_worktree(agent, &branch, "main").unwrap();
+    git.private_for(&wt, &branch).unwrap();
+    let marker = dir.path().join("ran");
+    let program = dir.path().join("monitor.sh");
+    write(
+        &program,
+        &format!("#!/bin/sh\ntouch {}\necho\n", marker.display()),
+    );
+    chmod(&program, 0o755);
+    let admin = sh(&wt, &["rev-parse", "--path-format=absolute", "--git-dir"]);
+    write(
+        &Path::new(admin.trim()).join("config.worktree"),
+        &format!("[core]\n\tfsmonitor = {}\n", program.display()),
+    );
+    write(&wt.join("feature.txt"), "x\n");
+    git.checkpoint(&wt, &agent.to_string()).unwrap();
+    git.diff_since(&wt, &git.resolve("main").unwrap()).unwrap();
+    assert!(git.commit(&wt, "report").is_err(), "refused");
+    assert!(!marker.exists(), "x100's git ran the planted program");
+    // The same planted line is a real threat: git run plainly in the worktree runs it.
+    sh(&wt, &["status", "--porcelain"]);
+    assert!(marker.exists(), "plain git would have run it");
 }
 
 #[test]

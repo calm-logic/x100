@@ -1954,10 +1954,11 @@ make:
 - a private directory holding only the branch's own ref, read-write, in place of the directory that holds it
   (`refs/heads/x100`), and its reflog likewise. No other agent's branch is there to see or move, and main, tags
   and `refs/x100/settled` are under the read-only git directory;
-- the worktree's administrative directory read-write, for its index and `HEAD`, but the links that say which
-  repository the worktree belongs to (the worktree's `.git` file, the directory's `commondir` and `gitdir`)
-  read-only, since the daemon's own git reads them outside the sandbox and would otherwise read a configuration
-  an agent wrote.
+- the worktree's administrative directory read-write, for what git writes there (its index, `HEAD`, `ORIG_HEAD`,
+  `logs/`, a rebase's state), but the links that say which repository the worktree belongs to (the worktree's
+  `.git` file, the directory's `commondir` and `gitdir`) and its per-worktree configuration (`config.worktree`,
+  made empty) read-only, since the daemon's own git reads them outside the sandbox and would otherwise run with a
+  configuration an agent wrote.
 
 The daemon's git takes what the sandboxes wrote before it reads or moves a branch (`Git::sync_in`): for each
 private store whose ref moved, the objects its new tip names that the repository lacks go through `pack-objects`
@@ -1967,12 +1968,28 @@ object whose content is not its name among them, leaves the branch where it was 
 error output. A branch the daemon moves itself, by a merge into the worktree, is written back to the private ref
 (`Git::sync_out`) unless the sandbox moved it meanwhile. Before it commits a worktree it takes the objects the
 worktree's index names that only the private store has, and it refuses to commit, merge or land in a worktree
-whose `HEAD` no longer names its own branch, which would otherwise move main. A preview's sandbox, over the
+whose `HEAD` no longer names its own branch, which would otherwise move main, or whose `config.worktree` is not
+empty. Every git x100 runs has `core.fsmonitor` and `core.hooksPath` off on its command line, which no
+configuration overrides: a `core.fsmonitor` planted in a worktree's configuration ran its program outside the
+sandbox under x100's own git on the base commit (`a_planted_fsmonitor_runs_nothing_outside_the_sandbox`). A
+filter, diff or merge driver a worktree's `.gitattributes` names is defined only in configuration (the
+repository's, read-only inside, and the builder's own global and system files, which no sandbox shows), so an
+agent can pick among the builder's own drivers, such as git-lfs, and not name a program of its own.
+
+A tip that does not follow the branch, because the agent rewound or rewrote its own branch inside, is not taken,
+and not dropped unsaid: the next commit of the worktree, at the agent's report, is refused with words the agent
+gets back, naming the branch's tip and how to put the work on top of it (`git reset --soft <tip>` and a new
+commit). The daemon's error output says it once per tip.
+
+The cost, measured on this repository (45 branches, 665 commits) in an agent's sandbox on a loaded machine, 20
+worktrees each with a private store: a checkpoint takes about 24 ms against 11 ms with no store, 43 ms when the
+store has a new commit to take in, and a `resolve` 2.5 ms against 1 ms. The taking walks only what the
+repository's refs do not reach. If it shows on a large repository, the next step is to take the work in only
+where a branch is read for a report, a merge or a diff, rather than before every read. A preview's sandbox, over the
 builder's checkout, shows its `.git` read-only with the same `config` copy and no hooks, and none of `.x100/`.
 
 What this leaves: every committed object of the project is readable from every sandbox, other agents' committed
-work included, and so is `packed-refs`. An agent that rewinds or rewrites its own branch inside is not followed;
-its branch keeps the commits the daemon has. Without a sandbox (`run_without_sandbox`) a driver writes the
+work included, and so is `packed-refs`. Without a sandbox (`run_without_sandbox`) a driver writes the
 repository itself, and its worktree's private store, if a sandbox left one, is taken and removed.
 `x100-sandbox --test contract git_inside_cannot_touch_the_repository` checks the wall on bubblewrap, and
 `x100-store --test git` the taking. Not verified on macOS or on the container backend.

@@ -80,7 +80,7 @@ impl Git {
     /// meaningful. The branch, the real index and the working files are not touched. Ignored files
     /// are left out, as git leaves them out.
     pub fn checkpoint(&self, worktree: &Path, name: &str) -> Result<CommitId> {
-        self.synced(|| {
+        self.synced(|_| {
             self.take_index(worktree)?;
             self.checkpoint_now(worktree, name)
         })
@@ -104,7 +104,7 @@ impl Git {
     /// left alone. The branch does not move; the index is reset to the branch's commit, because a
     /// checkpoint does not record what was staged.
     pub fn restore(&self, worktree: &Path, checkpoint: &CommitId) -> Result<()> {
-        self.synced(|| self.restore_now(worktree, checkpoint))
+        self.synced(|_| self.restore_now(worktree, checkpoint))
     }
 
     fn restore_now(&self, worktree: &Path, checkpoint: &CommitId) -> Result<()> {
@@ -130,7 +130,7 @@ impl Git {
 
     /// What `worktree` has changed since `checkpoint`.
     pub fn diff_since(&self, worktree: &Path, checkpoint: &CommitId) -> Result<Diff> {
-        self.synced(|| {
+        self.synced(|_| {
             self.take_index(worktree)?;
             self.diff_since_now(worktree, checkpoint)
         })

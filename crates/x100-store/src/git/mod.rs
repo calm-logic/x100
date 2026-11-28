@@ -242,6 +242,10 @@ where
             "core.hooksPath=/dev/null",
             "-c",
             "commit.gpgsign=false",
+            // A sandbox writes the worktrees these runs are in; nothing there may name a program
+            // for them to run (see `Git::head_is_own` in `private.rs`).
+            "-c",
+            "core.fsmonitor=false",
         ])
         .args(args)
         .env("GIT_TERMINAL_PROMPT", "0")

@@ -125,7 +125,8 @@ impl Git {
     /// new commit, or `None` when there was nothing to commit. Ignored files are left out, as git
     /// leaves them out.
     pub fn commit(&self, worktree: &Path, message: &str) -> Result<Option<CommitId>> {
-        self.synced(|| {
+        self.synced(|seen| {
+            self.refused(worktree, seen)?;
             self.head_is_own(worktree)?;
             self.take_index(worktree)?;
             self.commit_now(worktree, message)
@@ -151,7 +152,7 @@ impl Git {
 
     /// Points the ref `name` at `commit`, making it if it is missing.
     pub fn set_ref(&self, name: &str, commit: &CommitId) -> Result<()> {
-        self.synced(|| self.set_ref_now(name, commit))
+        self.synced(|_| self.set_ref_now(name, commit))
     }
 
     fn set_ref_now(&self, name: &str, commit: &CommitId) -> Result<()> {
@@ -162,7 +163,7 @@ impl Git {
 
     /// Deletes the ref `name` if it exists.
     pub fn delete_ref(&self, name: &str) -> Result<()> {
-        self.synced(|| self.delete_ref_now(name))
+        self.synced(|_| self.delete_ref_now(name))
     }
 
     fn delete_ref_now(&self, name: &str) -> Result<()> {
@@ -173,7 +174,7 @@ impl Git {
     /// Merges branch `from` into whatever branch `into` (a worktree, or the project directory) has
     /// checked out. A merge needs a checked-out target, and x100 keeps every branch in one.
     pub fn merge(&self, into: &Path, from: &str) -> Result<MergeOutcome> {
-        self.synced(|| {
+        self.synced(|_| {
             self.head_is_own(into)?;
             self.merge_now(into, from)
         })
