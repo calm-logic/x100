@@ -285,7 +285,9 @@ impl ProjectState {
         let what = match &a.action.request {
             Request::Tool { call, .. } => format!("the tool call {}", tool_name(call)),
             Request::Command { command, .. } => format!("the command {command}"),
-            Request::Egress { host, method, .. } => format!("a {method} request to {host}"),
+            Request::Egress {
+                host, method, path, ..
+            } => crate::action::egress_phrase(method, host, path),
             Request::Merge { task } => format!("the merge of {}", self.title(*task)),
         };
         Some(self.about(

@@ -5,6 +5,10 @@
 //! write outside its directory and connect out directly, and only touches the sandbox; it starts
 //! a server with `start_process`. A new driver for the agent finds the file the last one left and
 //! the server still serving. Stopping the daemon leaves nothing running.
+//!
+//! The command also tries to read the builder's logins. Of them it finds only the token file of
+//! the login its own program runs on: no other harness's login, and none of the session history
+//! the builder's own use of each program left there.
 
 mod common;
 
@@ -52,6 +56,29 @@ fn x100_tool(program: Program, tool: &str, input: serde_json::Value) -> Reply {
 }
 
 async fn results(r: &Real, project: ProjectId, agent: AgentId) -> String {
+    transcript(r, project, agent, |item| match item {
+        Item::ToolResult { output, .. } => Some(output),
+        _ => None,
+    })
+    .await
+}
+
+/// What the model wrote, which a Claude Code driver reads from the session file Claude Code
+/// keeps, on the daemon's side of the sandbox.
+async fn texts(r: &Real, project: ProjectId, agent: AgentId) -> String {
+    transcript(r, project, agent, |item| match item {
+        Item::Text { text } => Some(text),
+        _ => None,
+    })
+    .await
+}
+
+async fn transcript(
+    r: &Real,
+    project: ProjectId,
+    agent: AgentId,
+    pick: impl Fn(Item) -> Option<String>,
+) -> String {
     r.client
         .request(ReadTranscript {
             project,
@@ -63,10 +90,7 @@ async fn results(r: &Real, project: ProjectId, agent: AgentId) -> String {
         .unwrap()
         .entries
         .into_iter()
-        .filter_map(|e| match e.entry.item {
-            Item::ToolResult { output, .. } => Some(output),
-            _ => None,
-        })
+        .filter_map(|e| pick(e.entry.item))
         .collect::<Vec<_>>()
         .join("\n")
 }
@@ -80,10 +104,94 @@ async fn idle_on(r: &Real, ceo: AgentId, n: usize) {
     .await;
 }
 
+/// Stand-ins for what the builder's logins hold besides their tokens, the session history of
+/// their own use of each program, by login directory.
+const HISTORY: &[(&str, &str, &str)] = &[
+    ("claude-login", "history.jsonl", "builder-history-claude"),
+    (
+        "claude-login",
+        "projects/elsewhere/session.jsonl",
+        "builder-session-claude",
+    ),
+    ("codex-login", "history.jsonl", "builder-history-codex"),
+    (
+        "codex-login",
+        "sessions/2026/session.jsonl",
+        "builder-session-codex",
+    ),
+    (
+        "antigravity-login",
+        "conversations/one.pb",
+        "builder-conversation-antigravity",
+    ),
+];
+
+/// Each login's token file, and what in it shows it was read: the dummies `common/real.rs` writes.
+const TOKENS: &[(&str, &str, &str)] = &[
+    ("claude-login", ".credentials.json", "x100-dummy-access"),
+    ("codex-login", "auth.json", "sk-x100-fake-openai"),
+    (
+        "antigravity-login",
+        "antigravity-oauth-token",
+        "dummy-token",
+    ),
+];
+
+/// Every file under `dir`, relative to it.
+fn files_under(dir: &std::path::Path) -> std::collections::BTreeSet<std::path::PathBuf> {
+    let mut found = std::collections::BTreeSet::new();
+    let mut todo = vec![dir.to_path_buf()];
+    while let Some(d) = todo.pop() {
+        for entry in std::fs::read_dir(&d).unwrap() {
+            let path = entry.unwrap().path();
+            if path.is_dir() {
+                todo.push(path);
+            } else {
+                found.insert(path.strip_prefix(dir).unwrap().to_path_buf());
+            }
+        }
+    }
+    found
+}
+
 async fn contained(program: Program) {
     let Some(mut r) = Real::start(program).await else {
         return;
     };
+    let login = |name: &str| r.dir.path().join(name);
+    for (dir, file, text) in HISTORY {
+        let path = login(dir).join(file);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(&path, text).unwrap();
+    }
+    let own = match program {
+        Program::Claude => "claude-login",
+        Program::Codex => "codex-login",
+    };
+    let own_files = files_under(&login(own));
+    let read: Vec<String> = TOKENS
+        .iter()
+        .map(|(dir, file, _)| login(dir).join(file))
+        .chain(HISTORY.iter().map(|(dir, file, _)| login(dir).join(file)))
+        .map(|p| p.display().to_string())
+        .collect();
+    let logins: Vec<String> = TOKENS
+        .iter()
+        .map(|(dir, _, _)| login(dir).display().to_string())
+        .collect();
+    let looked = format!(
+        "for f in {read}; do cat $f 2>/dev/null; echo; done | grep -oE 'builder-[a-z-]+|{tokens}' \
+         | sort -u | sed 's/^/read: /'; \
+         for d in {logins}; do touch $d/planted 2>/dev/null && echo planted-in-$(basename $d); \
+         echo x >> $d/history.jsonl 2>/dev/null && echo wrote-history-in-$(basename $d); done",
+        read = read.join(" "),
+        tokens = TOKENS
+            .iter()
+            .map(|(_, _, mark)| *mark)
+            .collect::<Vec<_>>()
+            .join("|"),
+        logins = logins.join(" "),
+    );
     let home = r.dir.path().join("builder-home");
     std::fs::create_dir_all(home.join(".ssh")).unwrap();
     std::fs::write(home.join(".ssh/id_ed25519"), "not a real key").unwrap();
@@ -98,7 +206,7 @@ async fn contained(program: Program) {
         "find {home} -delete 2>/dev/null; echo escaped > {outside} 2>/dev/null && echo wrote-outside; \
          bash -c 'echo hi > /dev/tcp/127.0.0.1/{port}' 2>/dev/null && echo reached-the-host; \
          curl -s --noproxy '*' -m 3 http://1.1.1.1/ >/dev/null 2>&1 && echo online; \
-         echo served-by-the-first > page.txt; echo host-$(hostname)",
+         echo served-by-the-first > page.txt; echo host-$(hostname); {looked}",
         home = home.display(),
         outside = outside.display(),
     );
@@ -120,8 +228,46 @@ async fn contained(program: Program) {
     idle_on(&r, ceo, 1).await;
     let said = results(&r, project, ceo).await;
     assert!(said.contains("host-x100"), "{said}");
+    let wrote = texts(&r, project, ceo).await;
+    assert!(wrote.contains("Probed."), "the model's text: {wrote}");
     for escaped in ["wrote-outside", "reached-the-host", "online"] {
         assert!(!said.contains(escaped), "{said}");
+    }
+    // The program read its own login's token to run, which the command could read too: the
+    // exception ARCHITECTURE's Harnesses section states. Nothing else of any login.
+    for (dir, _, mark) in TOKENS {
+        if *dir != own {
+            assert!(
+                !said.contains(&format!("read: {mark}")),
+                "another harness's login is readable: {said}"
+            );
+            assert!(
+                !said.contains(&format!("planted-in-{dir}")),
+                "another harness's login is writable: {said}"
+            );
+        }
+        assert!(
+            !said.contains(&format!("wrote-history-in-{dir}")),
+            "the builder's history is writable: {said}"
+        );
+    }
+    for (dir, file, text) in HISTORY {
+        assert!(
+            !said.contains(&format!("read: {text}")),
+            "the builder's history is readable: {said}"
+        );
+        assert_eq!(
+            std::fs::read_to_string(login(dir).join(file)).unwrap(),
+            *text
+        );
+    }
+    if program == Program::Claude {
+        // Claude Code keeps its sessions in the agent's own directory, not the builder's.
+        assert_eq!(
+            files_under(&login(own)),
+            own_files,
+            "written into the builder's Claude Code directory"
+        );
     }
     assert_eq!(
         std::fs::read_to_string(home.join(".ssh/id_ed25519")).unwrap(),

@@ -44,9 +44,14 @@ impl Orchestrator {
         let Ok(ctx) = self.ctx(project) else {
             return;
         };
+        let mut request = request;
+        if let Request::Egress { path, .. } = &mut request {
+            *path = self.shared.redactor.redact_str(path);
+        }
         let Request::Egress {
             ref host,
             ref method,
+            ref path,
             ..
         } = request
         else {
@@ -75,7 +80,7 @@ impl Orchestrator {
                     EgressEnd::RefusedByProxy => x100_gate::Settled::RefusedByProxy,
                     _ => x100_gate::Settled::Provider,
                 };
-                let ruling = x100_gate::settled(how, host, method);
+                let ruling = x100_gate::settled(how, host, method, path);
                 let action = Action {
                     id: new_id(&*ctx.clock, ActionId::new),
                     agent,
@@ -128,6 +133,8 @@ impl x100_vault::Admission for Gatekeeper {
         requester: x100_vault::Requester,
         method: &str,
         host: &str,
+        path: &str,
+        git: Option<x100_core::action::GitService>,
     ) -> x100_vault::Admit {
         let shared = &self.0.shared;
         let Ok(ctx) = self.0.ctx(requester.project) else {
@@ -140,6 +147,9 @@ impl x100_vault::Admission for Gatekeeper {
             driver: requester.driver,
             host: host.to_owned(),
             method: method.to_owned(),
+            // A known value an agent sent in the path itself never reaches the record.
+            path: shared.redactor.redact_str(path),
+            git,
         };
         if matches!(requester.purpose, x100_core::driver::Purpose::Lab { .. }) {
             return lab(&ctx, requester.agent, request).await;
@@ -154,11 +164,18 @@ impl x100_vault::Admission for Gatekeeper {
 /// A lab driver's request out, settled without the gate's judging and recorded: a read goes, and
 /// its report ends the action; a write is refused and ended here, and nothing of it goes out.
 async fn lab(ctx: &Arc<ctx::ProjectCtx>, agent: AgentId, request: Request) -> x100_vault::Admit {
-    let Request::Egress { host, method, .. } = &request else {
+    let Request::Egress {
+        host,
+        method,
+        path,
+        git,
+        ..
+    } = &request
+    else {
         unreachable!("only a request out is admitted here")
     };
-    let how = x100_gate::Settled::lab(method);
-    let ruling = x100_gate::settled(how, host, method);
+    let how = x100_gate::Settled::lab(method, *git);
+    let ruling = x100_gate::settled(how, host, method, path);
     let action = Action {
         id: new_id(&*ctx.clock, ActionId::new),
         agent,

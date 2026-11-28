@@ -11,7 +11,7 @@ use x100_core::ledger::CostBasis;
 use x100_core::money::{Money, Price, Usage};
 
 use super::{VERSIONS, effort_name};
-use crate::failure::classify_codex;
+use crate::failure::{classify_codex, login_not_saved};
 use crate::handle::InputError;
 use crate::harness::{DriverSpec, Permissions};
 use crate::limits::{self, window_of_minutes};
@@ -378,6 +378,13 @@ impl CodexRpc {
                     .as_str()
                     .unwrap_or("the turn failed")
                     .to_owned();
+                if let Some(said) = login_not_saved("Codex", "codex login", &detail) {
+                    fx.emit(DriverOutput::Failed(Failure::Error {
+                        detail: said,
+                        provider: Some(ProviderFailure::KeyRefused),
+                    }));
+                    return;
+                }
                 let provider = match classify_codex(&error["codexErrorInfo"], &detail) {
                     Some(ProviderFailure::UsageLimit {
                         said,

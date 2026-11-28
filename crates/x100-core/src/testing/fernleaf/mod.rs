@@ -397,6 +397,8 @@ pub fn fernleaf() -> Fernleaf {
             driver: dm,
             host: "api.mailer.example".into(),
             method: "POST".into(),
+            path: String::new(),
+            git: None,
         };
         email = b.propose(marketing, request);
         let call = b.id(OneOffCallId::new);

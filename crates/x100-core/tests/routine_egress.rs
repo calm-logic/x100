@@ -76,6 +76,8 @@ impl Log {
             driver: DRIVER,
             host: "registry.npmjs.org".into(),
             method: "GET".into(),
+            path: String::new(),
+            git: None,
             kind: ActionKind::Other,
             why: WHY.into(),
             ended: Ended::of(error.map(str::to_owned)),
@@ -98,6 +100,8 @@ fn registry_read() -> Request {
         driver: DRIVER,
         host: "registry.npmjs.org".into(),
         method: "GET".into(),
+        path: String::new(),
+        git: None,
     }
 }
 

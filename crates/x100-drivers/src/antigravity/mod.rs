@@ -4,7 +4,8 @@
 //! - [`Antigravity`] runs on a Gemini API key (`GEMINI_API_KEY`) sent through the vault proxy to
 //!   `generativelanguage.googleapis.com`.
 //! - [`AntigravityLogin`] runs on the builder's local Google login (`~/.gemini/antigravity-cli`),
-//!   symlinking its OAuth token file into each driver's isolated `HOME` without ever reading it.
+//!   symlinking its OAuth token file into each driver's isolated `HOME` without ever reading it. A
+//!   sandbox shows that file alone ([`Harness::login_files`]).
 //!
 //! Each driver gets its own `HOME` under its state directory, so personal customizations under the
 //! builder's `~/.gemini` never leak in, and telemetry and built-in customizations are disabled.
@@ -413,9 +414,15 @@ impl Harness for AntigravityLogin {
         hosts
     }
 
+    /// Only the token file, bound alone: a program that renames over it on a refresh gets
+    /// `EBUSY`, and the driver says so (see `failure::login_not_saved`).
+    fn login_files(&self) -> &'static [&'static str] {
+        &[OAUTH_TOKEN_FILE]
+    }
+
     async fn start(&self, spec: DriverSpec) -> Result<DriverHandle, StartError> {
         check_offered(self.kind(), &self.config.models, &spec, self.supports())?;
-        let login = spec.login.clone().ok_or(StartError::NoLogin)?;
+        let login = spec.login.clone().ok_or(StartError::NoLogin)?.inside;
         let price = self
             .config
             .models
@@ -456,5 +463,20 @@ impl Harness for AntigravityLogin {
             Box::new(protocol),
         )
         .await
+    }
+}
+
+#[cfg(test)]
+mod quiet_tests {
+    /// Every Antigravity driver starts `agy` with its telemetry off, its one switch for it.
+    #[test]
+    fn every_antigravity_driver_starts_with_its_telemetry_off() {
+        for permissions in [
+            crate::harness::Permissions::AllowAll,
+            crate::harness::Permissions::AskDaemon,
+        ] {
+            let args = super::build_args(permissions, None);
+            assert!(args.iter().any(|a| a == "--disable-telemetry"), "{args:?}");
+        }
     }
 }

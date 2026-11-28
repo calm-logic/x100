@@ -44,6 +44,11 @@ impl Git {
 
     /// Removes an agent's worktree, with whatever is uncommitted in it. The branch stays.
     pub fn remove_worktree(&self, agent: AgentId) -> Result<()> {
+        self.forget_private(&self.worktree_path(agent));
+        self.remove_worktree_now(agent)
+    }
+
+    fn remove_worktree_now(&self, agent: AgentId) -> Result<()> {
         let path = self.worktree_path(agent);
         let p = path.to_string_lossy();
         run(&self.project, ["worktree", "remove", "--force", &p], &[]).map(drop)
@@ -70,6 +75,11 @@ impl Git {
 
     /// Removes a task's worktree, with whatever is uncommitted in it. The branch stays.
     pub fn remove_task_worktree(&self, task: TaskId) -> Result<()> {
+        self.forget_private(&self.task_worktree_path(task));
+        self.remove_task_worktree_now(task)
+    }
+
+    fn remove_task_worktree_now(&self, task: TaskId) -> Result<()> {
         let path = self.task_worktree_path(task);
         let p = path.to_string_lossy();
         run(&self.project, ["worktree", "remove", "--force", &p], &[]).map(drop)
@@ -115,6 +125,15 @@ impl Git {
     /// new commit, or `None` when there was nothing to commit. Ignored files are left out, as git
     /// leaves them out.
     pub fn commit(&self, worktree: &Path, message: &str) -> Result<Option<CommitId>> {
+        self.synced(|seen| {
+            self.refused(worktree, seen)?;
+            self.head_is_own(worktree)?;
+            self.take_index(worktree)?;
+            self.commit_now(worktree, message)
+        })
+    }
+
+    fn commit_now(&self, worktree: &Path, message: &str) -> Result<Option<CommitId>> {
         run(worktree, ["add", "-A"], &[])?;
         let staged = run_raw(worktree, ["diff", "--cached", "--quiet"], &[])?;
         match staged.status.code() {
@@ -133,6 +152,10 @@ impl Git {
 
     /// Points the ref `name` at `commit`, making it if it is missing.
     pub fn set_ref(&self, name: &str, commit: &CommitId) -> Result<()> {
+        self.synced(|_| self.set_ref_now(name, commit))
+    }
+
+    fn set_ref_now(&self, name: &str, commit: &CommitId) -> Result<()> {
         name_ok(name)?;
         name_ok(&commit.0)?;
         run(&self.project, ["update-ref", name, &commit.0], &[]).map(drop)
@@ -140,6 +163,10 @@ impl Git {
 
     /// Deletes the ref `name` if it exists.
     pub fn delete_ref(&self, name: &str) -> Result<()> {
+        self.synced(|_| self.delete_ref_now(name))
+    }
+
+    fn delete_ref_now(&self, name: &str) -> Result<()> {
         name_ok(name)?;
         run(&self.project, ["update-ref", "-d", name], &[]).map(drop)
     }
@@ -147,6 +174,13 @@ impl Git {
     /// Merges branch `from` into whatever branch `into` (a worktree, or the project directory) has
     /// checked out. A merge needs a checked-out target, and x100 keeps every branch in one.
     pub fn merge(&self, into: &Path, from: &str) -> Result<MergeOutcome> {
+        self.synced(|_| {
+            self.head_is_own(into)?;
+            self.merge_now(into, from)
+        })
+    }
+
+    fn merge_now(&self, into: &Path, from: &str) -> Result<MergeOutcome> {
         name_ok(from)?;
         let before = out(into, ["rev-parse", "HEAD"], &[])?;
         let message = format!("x100: merge {from}");
