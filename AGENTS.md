@@ -41,6 +41,14 @@ cargo fmt --check
 Tests run on a scripted fake harness and a fake clock, so they cost nothing and repeat exactly. Tests that call
 a real model provider are marked `#[ignore]`: they spend money, so run them only when asked.
 
+A test that needs what the machine lacks (a sandbox, a browser, a session bus, an installed program) fails and
+names it. It never passes having done nothing. A run that knows its machine lacks something lists it in
+`X100_SKIP`, such as `X100_SKIP=browser,claude`: the tests that need only what the list names then print
+`SKIPPED` and return. A test passed over this way has not been checked. Name each one when you report a run, and
+never count it as passed. The rule is in `crates/x100-sandbox/tests/common/available.rs`, which tests include
+by path. A new test that needs something reaches the rule through it: `available::missing`, `installed`,
+`skip_without_sandbox` or `opted_in`.
+
 ## Rules
 
 - Nothing is kept for compatibility. When a design changes, change the code and the document together and
