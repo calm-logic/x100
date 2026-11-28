@@ -63,6 +63,9 @@ pub(super) fn delegate(
             manager,
             max_concurrency,
         } => {
+            if !at.project.is_initialized() {
+                return Err(super::setup::uninitialized(at));
+            }
             if role.trim().is_empty() {
                 return Err("a new worker needs a role".into());
             }

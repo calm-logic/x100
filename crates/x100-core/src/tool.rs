@@ -242,6 +242,10 @@ pub enum ToolCall {
         intent: String,
         brief: Option<String>,
     },
+    /// The CEO only. Initializes the project once it is ready: it has a name and an intent and, for
+    /// an imported folder, its BRD, PRD and ADD are written. Until then no lead or worker can join
+    /// the team.
+    InitializeProject {},
     /// The CEO only. The integrations the builder connected, what the project is linked to, and
     /// the Homebox projects it could be linked to.
     ListIntegrations {},

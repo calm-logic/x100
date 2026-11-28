@@ -7,6 +7,7 @@ mod common;
 use common::*;
 use x100_app::settings::{Control, SettingsView};
 use x100_app::tabs::Tab;
+use x100_app::words::Initialization;
 use x100_proto::{BUILD, VERSION};
 
 #[test]
@@ -48,6 +49,14 @@ fn settings_show_the_project_and_the_builder_renames_it() {
     let code = run.daemon.projects_root().join("fernleaf");
     assert_eq!(shown.name.as_deref(), Some("Fernleaf"));
     assert_eq!(shown.code_dir, Some(code.display().to_string()));
+    // A new project is initialized by the chief's first `set_up_project`, and the row says so in
+    // the words the terminal and MCP use.
+    assert_eq!(shown.initialized, Initialization::Initialized);
+    assert_eq!(shown.initialized.value(), "Initialized");
+    assert!(
+        bounds(&mut vcx, "initialization").is_some(),
+        "the Initialization row is drawn"
+    );
 
     // The foot of the page, under everything else, names the version and the build.
     assert_eq!(

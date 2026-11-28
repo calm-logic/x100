@@ -37,7 +37,7 @@ use x100_core::tool::ToolCall;
 use crate::branches::Target;
 use crate::ctx::Events;
 
-pub(crate) use catalogue::{END_THE_TURN, ON_MAIN, SET_UP, SET_UP_IMPORTED, Tool};
+pub(crate) use catalogue::{END_THE_TURN, ON_MAIN, SET_UP, SET_UP_IMPORTED, SET_UP_READY, Tool};
 pub(crate) use evidence::RecordJob;
 pub(crate) use memory::{MemoryPlan, QUERY_WORDS};
 pub(crate) use process::ProcessPlan;
@@ -371,6 +371,7 @@ pub(crate) fn plan(state: &ProjectState, ctx: &Ctx, call: &ToolCall) -> Result<P
             intent,
             brief,
         } => setup::set_up(&at, name, intent, brief.as_deref()),
+        ToolCall::InitializeProject {} => setup::initialize(&at),
         ToolCall::StartProcess {
             name,
             command,
@@ -888,6 +889,16 @@ pub(crate) fn reply(call: &ToolCall, events: &[ProjectEvent]) -> String {
             .unwrap_or_else(|| json!({})),
         ToolCall::StartProcess { name, .. } => json!({ "process": name, "running": true }),
         ToolCall::StopProcess { name } => json!({ "process": name, "running": false }),
+        ToolCall::InitializeProject {} => {
+            if events
+                .iter()
+                .any(|e| matches!(e, ProjectEvent::ProjectInitialized))
+            {
+                json!({ "initialized": true })
+            } else {
+                json!({ "initialized": true, "message": "The project is already initialized." })
+            }
+        }
         ToolCall::SetUpProject { .. } => {
             let mut out = json!({ "name": events.iter().find_map(|e| match e {
                 ProjectEvent::SetUp(i) | ProjectEvent::Renamed(i) => Some(&i.name),

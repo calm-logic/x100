@@ -34,6 +34,9 @@ fn one(at: &At, event: ProjectEvent) -> Plan {
 }
 
 pub(super) fn form(at: &At, leads: &[LeadSpec]) -> Result<Plan, Refusal> {
+    if !at.project.is_initialized() {
+        return Err(super::setup::uninitialized(at));
+    }
     let team = &at.project.team;
     if team
         .members()
@@ -350,6 +353,9 @@ pub(super) fn create_worker(
     max_concurrency: Option<u32>,
     driver: Option<&DriverPin>,
 ) -> Result<Plan, Refusal> {
+    if !at.project.is_initialized() {
+        return Err(super::setup::uninitialized(at));
+    }
     let role = role.trim();
     if role.is_empty() {
         return Err("a new worker needs a role".into());

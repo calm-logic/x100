@@ -283,6 +283,7 @@ async fn the_builder_runs_a_project_over_mcp() {
         listed.contains(&project) && listed.contains(&dir),
         "{listed}"
     );
+    assert!(listed.contains(" · not set up · "), "{listed}");
 
     // 2. The first message, and 3. the chief's answer, waited for.
     let sent = call(&mcp, "send", json!({ "message": "Build the MCP demo" })).await;
@@ -301,6 +302,20 @@ async fn the_builder_runs_a_project_over_mcp() {
         "{question}"
     );
     assert!(question.contains("settle with `send`"), "{question}");
+
+    // The folder held a README, so it is an import: named, it waits for its specs and for
+    // `initialize_project` before a team, and both lists say so.
+    let listed = call(&mcp, "projects", json!({})).await;
+    assert!(listed.contains(" · not initialized · "), "{listed}");
+    let settings = call(&mcp, "settings", json!({ "project": project })).await;
+    assert!(
+        settings.contains("Demo (not initialized) · folder"),
+        "{settings}"
+    );
+    assert!(
+        settings.contains("The team waits for the chief to initialize the project"),
+        "{settings}"
+    );
 
     // 4. The chat, the tasks, a task's thread and the specs.
     let chat = call(&mcp, "chat", json!({ "project": project })).await;
@@ -438,6 +453,13 @@ async fn a_merge_is_read_commented_on_sent_back_and_approved_over_mcp() {
     .await;
     assert!(created.contains("Sent the first message"), "{created}");
     wait_for(&mcp, "inbox", "then say Go ahead").await;
+    // A new project, with no folder, is initialized by the chief's first `set_up_project`.
+    let listed = call(&mcp, "projects", json!({})).await;
+    assert!(listed.contains(" · initialized · "), "{listed}");
+    let project = id_in(&listed, "initialized", "prj_");
+    let settings = call(&mcp, "settings", json!({ "project": project })).await;
+    assert!(settings.contains(" (initialized) · folder"), "{settings}");
+    assert!(!settings.contains("The team waits"), "{settings}");
     call(
         &mcp,
         "change_setting",

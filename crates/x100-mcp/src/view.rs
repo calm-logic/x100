@@ -121,9 +121,12 @@ pub fn projects(s: &Snapshot) -> String {
             "idle"
         };
         let needs = waiting.iter().filter(|i| i.project == Some(*id)).count();
+        let initialized = p
+            .project()
+            .map_or("not set up", |x| words::Initialization::of(x).word());
         let _ = writeln!(
             out,
-            "{id}  {}  · folder {folder} · {} · {state} · {needs} waiting for you",
+            "{id}  {}  · folder {folder} · {initialized} · {} · {state} · {needs} waiting for you",
             words::project_name(Some(p)),
             words::agents(p.agent_count()),
         );
@@ -749,18 +752,19 @@ pub fn log_lines(
 pub fn settings(p: &ProjectState, d: &DaemonState) -> Option<String> {
     let project = p.project()?;
     let s = &project.settings;
+    let initialization = words::Initialization::of(project);
     let mut out = format!(
         "{} ({}) · folder {}\n",
         words::project_name(Some(p)),
-        project
-            .identity
-            .as_ref()
-            .map_or("not set up yet", |_| "set up"),
+        initialization.word(),
         project
             .code_dir
             .as_ref()
             .map_or_else(|| "none yet".into(), |d| d.display().to_string()),
     );
+    if initialization != words::Initialization::Initialized {
+        let _ = writeln!(out, "{}", initialization.meaning());
+    }
     let _ = writeln!(
         out,
         "Ask me about: {}  change {{\"ask_me_about\": {}}}",

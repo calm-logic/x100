@@ -160,6 +160,12 @@ pub fn page(c: &Ctx, ig: &crate::integrations::Integrations) -> Page {
         DIM,
     );
     page.blank().heading("This project");
+    let initialization = words::Initialization::of(project);
+    page.line(spans(vec![
+        span(cell("  Initialization", 28), Default::default()),
+        span(initialization.value(), BOLD),
+        span(format!("  {}", initialization.meaning()), DIM),
+    ]));
     page.row(
         spans(vec![
             span(cell("  Ask me about", 28), Default::default()),
