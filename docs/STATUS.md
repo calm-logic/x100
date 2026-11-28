@@ -15,7 +15,9 @@ for the session that orchestrates it. The full running log, run by run, is in `g
   reads as before. The app's Settings, the terminal's Settings, the MCP `projects` and `settings` show the state in
   the words of `x100_client::words::Initialization`. The scripted chiefs of the daemon's rigs follow the product:
   the dogfood test's chief, on a folder with x100's files, writes a BRD, PRD and ADD and calls
-  `initialize_project` before its team.
+  `initialize_project` before its team. The stored-log fixtures are from this build (`fe560b89`), with
+  `InitializationRequired` after each `Created` and `Opened.held`; the earlier `expose` and `dogfood` fixtures stay,
+  since those two tests cannot run where this change was made (no network, no nested sandbox).
   Not yet built: the import skill's last step, which runs `initialize_project` (its own task). The design is in
   `docs/ARCHITECTURE.md`, under "Delegation, the inbox and waiting" (the paragraph on `set_up_project`); the wording
   is in `docs/PRODUCT.md`, under Team.
