@@ -57,41 +57,6 @@ fn review(page: &mut Page, s: &x100_core::project::Settings) {
             ]),
             Target::Setting(Setting::CheckGates),
         );
-        use x100_client::review::{
-            GRANT_BROWSER, GRANT_NESTED_SANDBOX, GRANT_NETWORK, GRANT_SESSION_BUS, NO_CONTAINERS,
-        };
-        let on = |b: bool| if b { "on" } else { "off" }.to_owned();
-        let browser = c
-            .browser
-            .as_ref()
-            .map_or_else(|| "none".to_owned(), |b| b.display().to_string());
-        for (grant, value, target) in [
-            (GRANT_NETWORK, on(c.network), Setting::CheckNetwork),
-            (
-                GRANT_NESTED_SANDBOX,
-                on(c.nested_sandbox),
-                Setting::CheckNestedSandbox,
-            ),
-            (GRANT_BROWSER, browser, Setting::CheckBrowser),
-            (
-                GRANT_SESSION_BUS,
-                on(c.session_bus),
-                Setting::CheckSessionBus,
-            ),
-        ] {
-            page.row(
-                spans(vec![
-                    span(
-                        cell(&format!("  Check: {}", grant.label), 28),
-                        Default::default(),
-                    ),
-                    span(value, BOLD),
-                ]),
-                Target::Setting(target),
-            );
-            page.styled(format!("    {}", grant.help), DIM);
-        }
-        page.styled(format!("  {NO_CONTAINERS}"), DIM);
         page.row(
             spans(vec![span("  Clear the check", Default::default())]),
             Target::Setting(Setting::ClearCheck),

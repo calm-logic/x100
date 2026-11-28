@@ -520,10 +520,7 @@ fn build_from_the_brief(rt: &tokio::runtime::Runtime, models: Models) {
     let log_view = open_tab::<LogView>(&mut vcx, window, project, Tab::Log);
     log_has(&mut vcx, &log_view, &["Chose ", "Reported on "]);
     match browser_check(&project_dir, scratch.path()) {
-        Ok(said) => {
-            common::available::uses("browser");
-            eprintln!("In headless Chromium: {said}")
-        }
+        Ok(said) => eprintln!("In headless Chromium: {said}"),
         Err(e2e::Browser::Missing(why)) => {
             common::available::missing("browser", &format!("not checked in a browser: {why}"))
         }

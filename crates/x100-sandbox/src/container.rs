@@ -181,10 +181,6 @@ impl Container {
 
 #[async_trait]
 impl Backend for Container {
-    fn nests(&self) -> bool {
-        false
-    }
-
     async fn create(&self, spec: SandboxSpec) -> Result<Sandbox, Error> {
         let layout = Layout::make(&spec)?;
         let env_dir = spec.dir.join("env");

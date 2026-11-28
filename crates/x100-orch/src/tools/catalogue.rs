@@ -350,22 +350,6 @@ impl Tool {
                 self.name()
             ));
         }
-        // The agents' one tool for project settings names each it takes. Serde would pass over
-        // any other quietly, so an agent that tried to set the check, or what it is granted,
-        // would read as if it had: it is told instead that they are the builder's.
-        if self == Tool::UpdateProjectSettings
-            && let Some(other) = arguments.as_object().and_then(|a| {
-                let schema = super::schema::schema(self);
-                a.keys()
-                    .find(|k| schema["properties"].get(k.as_str()).is_none())
-                    .cloned()
-            })
-        {
-            return Err(format!(
-                "`{other}` is not a setting agents change: the check command and what it is \
-                 granted, merge review, the sandbox and every guardrail are the builder's"
-            ));
-        }
         let call = ToolCall::from_model(json!({ self.name(): arguments }))
             .map_err(|e| format!("the arguments do not fit `{}`: {e}", self.name()))?;
         debug_assert_eq!(Tool::of(&call), self);

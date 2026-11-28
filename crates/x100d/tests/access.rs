@@ -1013,9 +1013,6 @@ async fn the_check_command_reads_what_is_granted_and_shown_until_a_grant_is_take
         dir: "".into(),
         limit: std::time::Duration::from_secs(60),
         network: false,
-        nested_sandbox: false,
-        browser: None,
-        session_bus: false,
         gates: CheckGates::Every,
     };
     run.client

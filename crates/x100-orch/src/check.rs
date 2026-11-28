@@ -24,9 +24,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use x100_core::event::ProjectEvent;
-use x100_core::review::{
-    CheckCommand, CheckOutcome, CheckRun, OUTPUT_BYTES, OUTPUT_LINES, host_tests, tail,
-};
+use x100_core::review::{CheckOutcome, CheckRun, OUTPUT_BYTES, OUTPUT_LINES, tail};
 
 use crate::Shared;
 use crate::ctx::ProjectCtx;
@@ -258,11 +256,6 @@ async fn run(
     let whole = std::fs::read(&log).ok();
     let _ = std::fs::remove_dir_all(&work);
     let (outcome, output) = ran?;
-    // The whole of what it printed, since a test's lines come before the tail that is kept.
-    let (ran_host_only, skipped) = host_tests(
-        &String::from_utf8_lossy(whole.as_deref().unwrap_or(output.as_bytes())),
-        &job.command.granted(),
-    );
     let took = ctx
         .clock
         .now()
@@ -278,44 +271,8 @@ async fn run(
         took: Duration::from_millis(took),
         reused: None,
         log: None,
-        ran_host_only,
-        skipped,
     };
     Some((run, whole))
-}
-
-/// What `/bin/sh -c` runs: the builder's command, its standard error joined to its output, where
-/// a test runner's failures often go, and with a session bus of its own around it when the
-/// builder granted one. The bus is the check's, in its `/tmp`, and ends with it.
-pub(crate) fn script(check: &CheckCommand) -> String {
-    if !check.session_bus {
-        return format!("exec 2>&1\n{}", check.command);
-    }
-    format!(
-        "exec 2>&1
-x100_bus=$(mktemp -d /tmp/x100-bus.XXXXXX) || exit 126
-dbus-daemon --session --nofork --nopidfile --address=\"unix:path=$x100_bus/socket\" \
-  >/dev/null 2>&1 &
-x100_bus_pid=$!
-export DBUS_SESSION_BUS_ADDRESS=\"unix:path=$x100_bus/socket\"
-x100_tries=0
-while [ ! -S \"$x100_bus/socket\" ]; do
-  if [ $x100_tries -ge 100 ] || ! kill -0 $x100_bus_pid 2>/dev/null; then
-    echo 'x100: the session bus granted to the check did not start (dbus-daemon --session)'
-    exit 126
-  fi
-  sleep 0.1
-  x100_tries=$((x100_tries + 1))
-done
-(
-{}
-)
-x100_status=$?
-kill $x100_bus_pid 2>/dev/null
-exit $x100_status
-",
-        check.command
-    )
 }
 
 /// How often a running check looks whether it still counts.
@@ -365,26 +322,6 @@ async fn contained(
         return could_not(format!("could not make {}: {e}", tmp.display()));
     }
     let setup = ctx.sandbox_setup();
-    let mut shown = ctx.sandbox_mounts();
-    // The browser by its own path, so a link to it elsewhere need not be shown, and its directory
-    // read-only, since Chrome loads what it ships beside it.
-    let browser = match &job.command.browser {
-        None => None,
-        Some(named) => match named.canonicalize() {
-            Ok(real) => {
-                if let Some(dir) = real.parent() {
-                    shown.push(x100_sandbox::Mount::read_only(dir));
-                }
-                Some(real)
-            }
-            Err(e) => {
-                return could_not(format!(
-                    "the browser granted to the check, {}, cannot be found: {e}",
-                    named.display()
-                ));
-            }
-        },
-    };
     let made = shared
         .sandboxes
         .eval_box(
@@ -394,31 +331,20 @@ async fn contained(
             &dir,
             None,
             job.command.network,
-            job.command.nested_sandbox,
-            &shown,
+            &ctx.sandbox_mounts(),
         )
         .await;
     let check_box = match made {
         Ok(b) => b,
         Err(why) => return could_not(why),
     };
-    let command = script(&job.command);
+    // Standard error joins standard output, where a test runner's failures often go.
+    let command = format!("exec 2>&1\n{}", job.command.command);
     let owner = format!("check {} task {}", ctx.id, job.task);
     let vars: Vec<(String, std::ffi::OsString)> = setup
         .vars()
         .map(|(k, v)| (k, v.into()))
-        .chain([
-            ("X100_CHECKOUT".to_owned(), files.as_os_str().to_owned()),
-            // The tests' skip rule passes over what the check was not granted, and says so.
-            ("X100_SKIP".to_owned(), job.command.skips().into()),
-        ])
-        .chain(browser.iter().flat_map(|b| {
-            // The bench's finder and the recorder's (chromiumoxide's) each read their own.
-            [
-                ("X100_BENCH_BROWSER".to_owned(), b.as_os_str().to_owned()),
-                ("CHROME".to_owned(), b.as_os_str().to_owned()),
-            ]
-        }))
+        .chain([("X100_CHECKOUT".to_owned(), files.as_os_str().to_owned())])
         .collect();
     let env: Vec<(&str, &std::ffi::OsStr)> = vars
         .iter()

@@ -83,12 +83,6 @@ pub enum Setting {
     Check,
     /// Which merges the check gates: every merge, or the merge into main alone.
     CheckGates,
-    /// What the check is granted beyond an agent's sandbox: each switch turns one on or off, and
-    /// the browser asks for its path.
-    CheckNetwork,
-    CheckNestedSandbox,
-    CheckBrowser,
-    CheckSessionBus,
     ClearCheck,
     /// What the project's sandboxes show read-only, then their variables, then the build room.
     Sandbox,

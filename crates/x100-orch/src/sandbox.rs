@@ -332,7 +332,6 @@ impl Sandboxes {
             paths,
             endpoints: tools.into_iter().collect(),
             network: false,
-            nested: true,
         };
         let sandbox = backend
             .create(spec)
@@ -573,7 +572,6 @@ impl Sandboxes {
             paths,
             endpoints: tools.into_iter().collect(),
             network: false,
-            nested: true,
         };
         let sandbox = backend
             .create(spec)
@@ -619,7 +617,6 @@ impl Sandboxes {
         run_in: &Path,
         hidden: Option<&Path>,
         network: bool,
-        nested: bool,
         shown: &[Mount],
     ) -> Result<EvalBox, String> {
         if settings.run_without_sandbox {
@@ -638,13 +635,6 @@ impl Sandboxes {
         let backend = self.containment.backend.as_ref().map_err(|why| {
             format!("no sandbox can be made on this machine ({why}), so it does not run")
         })?;
-        if nested && !backend.nests() {
-            return Err(
-                "a sandbox inside it needs the bubblewrap backend: Docker's and Podman's \
-                 default seccomp profiles refuse the user namespaces one is made of"
-                    .into(),
-            );
-        }
         let name = format!("{}-{id}", self.containment.tag);
         let programs = self.programs_with(settings);
         let mut paths: Vec<Mount> = hidden.into_iter().map(Mount::read_only).collect();
@@ -663,7 +653,6 @@ impl Sandboxes {
             paths,
             endpoints: Vec::new(),
             network,
-            nested,
         };
         let sandbox = backend
             .create(spec)
@@ -804,7 +793,6 @@ impl Sandboxes {
             paths,
             endpoints: Vec::new(),
             network: false,
-            nested: true,
         };
         let sandbox = backend
             .create(spec)

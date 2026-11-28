@@ -82,7 +82,6 @@ fn a_recorded_page_shows_in_files_as_evidence_of_its_task() {
         );
         return;
     }
-    common::available::uses("browser");
     let mut run = Run::scripted(SCRIPT);
     let client = run.client();
     let dir = run.daemon.dir.path().join("todo");

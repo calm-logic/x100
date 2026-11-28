@@ -469,9 +469,6 @@ async fn jev_auto_retries_flaky_merge_check_once_and_lands() {
                 dir: Default::default(),
                 limit: Duration::from_secs(30),
                 network: false,
-                nested_sandbox: false,
-                browser: None,
-                session_bus: false,
                 gates: CheckGates::Main,
             })),
         })

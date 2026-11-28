@@ -211,9 +211,6 @@ async fn command(run: &Run<'_>, checkout: &Path) -> (EvalOutcome, Vec<String>) {
             &dir,
             Some(run.hidden),
             run.objective.network,
-            // The eval is the builder's own, run as it always was: a sandbox inside it is not
-            // refused.
-            true,
             &run.mounts,
         )
         .await;

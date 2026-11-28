@@ -7,11 +7,8 @@
 //! its machine lacks something says so in `X100_SKIP`, a comma-separated list of the names
 //! [`missing`] is given, such as `X100_SKIP=sandbox,browser,claude`; a test that needs only what
 //! the list names then returns at once and prints `SKIPPED <test>: needs <need>`, so the run asked
-//! for every skip it gets and its log counts them. A test that finds what it needs prints
-//! `USES <test>: <need>` instead, so a run with `--show-output` says which tests used what: the
-//! project's check reads both kinds of line to tell the builder which tests ran only because they
-//! granted what agents' sandboxes lack. Tests that spend money are `#[ignore]`d and opt in by a
-//! variable of their own instead.
+//! for every skip it gets and its log counts them. Tests that spend money are `#[ignore]`d and
+//! opt in by a variable of their own instead.
 
 #![allow(dead_code)]
 
@@ -26,42 +23,16 @@ pub fn missing(need: &str, why: &str) {
         "this test needs {need}, which this machine lacks: {why}. A run that cannot have it \
          names it in X100_SKIP (X100_SKIP={need}) to skip the tests that need it"
     );
-    eprintln!(
-        "SKIPPED {}: needs {need}, which X100_SKIP names: {why}",
-        test()
-    );
-}
-
-/// A test that found `need` on this machine says so, the counterpart of `SKIPPED`.
-pub fn uses(need: &str) {
-    eprintln!("USES {}: {need}", test());
-}
-
-/// The test's name as libtest prints it in `test <name> ... ok`: the harness names each test's
-/// thread after it. A test with no harness of its own runs on `main`, and is named by its binary,
-/// as cargo builds it with a hash after a dash.
-fn test() -> String {
+    // The test harness names each test's thread after the test, so a log can be counted for skips.
     let thread = std::thread::current();
-    match thread.name() {
-        Some(name) if name != "main" => name.to_owned(),
-        _ => std::env::current_exe()
-            .ok()
-            .and_then(|p| p.file_stem().map(|s| s.to_string_lossy().into_owned()))
-            .map(|stem| match stem.rsplit_once('-') {
-                Some((name, hash)) if hash.chars().all(|c| c.is_ascii_hexdigit()) => {
-                    name.to_owned()
-                }
-                _ => stem,
-            })
-            .unwrap_or_else(|| "this test".to_owned()),
-    }
+    let test = thread.name().unwrap_or("this test");
+    eprintln!("SKIPPED {test}: needs {need}, which X100_SKIP names: {why}");
 }
 
 /// Whether a backend's tests should be passed over on this machine: never unless `X100_SKIP`
 /// names the backend, and otherwise a failure.
 pub fn unusable(backend: &str, works: bool) -> bool {
     if works {
-        uses(backend);
         return false;
     }
     missing(backend, &format!("{backend} does not work on this machine"));
@@ -110,7 +81,6 @@ pub fn sandbox_works() -> bool {
 /// at once because `X100_SKIP` names `sandbox`; without a sandbox it otherwise fails.
 pub fn skip_without_sandbox() -> bool {
     if sandbox_works() {
-        uses("sandbox");
         return false;
     }
     missing("sandbox", "no sandbox can be made on this machine");
@@ -125,12 +95,11 @@ pub fn installed(program: &str) -> Option<std::path::PathBuf> {
             .map(|dir| dir.join(program))
             .find(|candidate| candidate.is_file())
     });
-    match &found {
-        Some(_) => uses(program),
-        None => missing(
+    if found.is_none() {
+        missing(
             program,
             &format!("{program} is not installed on this machine"),
-        ),
+        );
     }
     found
 }

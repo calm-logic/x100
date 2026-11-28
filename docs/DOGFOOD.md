@@ -55,10 +55,6 @@ Then, in the project's Settings, before the first message:
 | Check command | see below | |
 | Check time limit | 90m | A build, clippy and the test suite from nothing took 17 to 27 minutes in a sandbox with nothing else building (STATUS, R12), and longer beside other work. |
 | The check runs before | Into main only | Your decision of 2026-11-18. |
-| Check nested sandbox | on | The sandbox and daemon tests make sandboxes of their own; without it they are skipped and Review names them. |
-| Check browser | your Chrome, or Chromium from Playwright | Off unless you name one. Install Chromium once with `npx playwright install chromium` and give the `chrome` it prints the path of; a snap's browser cannot start in a sandbox. |
-| Check session bus | on | For `desktop_off`, which needs a bus of its own. |
-| Check network | your choice | The tests agents wrote then reach any host from this machine, without the proxy, so those requests are not in the Log. Off, the network tests named below stay skipped. |
 | Ask me about | High risk only | |
 | Harnesses | Claude Code, with every model it offers | The classifier gives the chief Opus for hard work; leads and workers get the cheapest offered model that meets their effort. A project allows harnesses, not single models, so Fable cannot be left off on its own. |
 | Budget | $40, and $15 for each lead | Twice the estimate below. |
@@ -78,7 +74,7 @@ so nothing is lost either way; the short form stays because it is what a reviewe
 ```sh
 export CARGO_TARGET_DIR="$HOME/target"
 cargo build --workspace && cargo clippy --workspace --all-targets -- -D warnings && cargo fmt --check &&
-cargo test --workspace --no-fail-fast -- --test-threads=8 --show-output \
+cargo test --workspace --no-fail-fast -- --test-threads=8 \
   --skip a_recorded_page_shows_in_files_as_evidence_of_its_task \
   --skip a_page_in_a_working_directory_is_served_for_the_recording_alone \
   --skip a_page_the_test_serves_is_recorded_playing_its_steps_and_reaches_nothing_else \
@@ -109,12 +105,6 @@ grep -E '^(test result: FAILED|failures:|    [a-z_:]+$|error)' "$HOME/test.log"
 grep '^test result:' "$HOME/test.log" | awk '{p+=$4; f+=$6; i+=$8} END {print "tests: passed", p, "failed", f, "ignored", i}'
 exit $e
 ```
-
-`--show-output` keeps each test's `USES` and `SKIPPED` lines in the log, which the daemon reads to say in Review
-which tests that agents' sandboxes skip ran, with what you granted, and which were still skipped. The daemon sets
-the check's `X100_SKIP` to what you did not grant, always with `containers`, so the tests that need those print
-`SKIPPED` rather than fail. The `--skip` lines above are the tests that fail rather than skip without the network
-or a browser; with those granted, the matching lines can go.
 
 The check runs on a fresh copy of the commit with no build directory, so it builds everything each time. Everything
 it prints is kept in the check's file, the test log first; the summary at its end is what the thread keeps.

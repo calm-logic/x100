@@ -526,7 +526,6 @@ pub fn task(p: &ProjectState, task: TaskId) -> Option<String> {
         }
         for c in &r.checks {
             let _ = writeln!(out, "  check: {}", c.words);
-            let _ = writeln!(out, "    {}", c.host);
         }
     }
     let evidence: Vec<String> = p
@@ -795,37 +794,6 @@ pub fn settings(p: &ProjectState, d: &DaemonState) -> Option<String> {
         "Check command: change {{\"check\": {}}}",
         json(&s.review.check)
     );
-    if let Some(c) = &s.review.check {
-        use x100_client::review::{
-            GRANT_BROWSER, GRANT_NESTED_SANDBOX, GRANT_NETWORK, GRANT_SESSION_BUS, NO_CONTAINERS,
-        };
-        let on = |b: bool| if b { "on" } else { "off" };
-        let browser = c
-            .browser
-            .as_ref()
-            .map_or_else(|| "none".to_owned(), |b| b.display().to_string());
-        for (grant, field, value) in [
-            (GRANT_NETWORK, "network", on(c.network).to_owned()),
-            (
-                GRANT_NESTED_SANDBOX,
-                "nested_sandbox",
-                on(c.nested_sandbox).to_owned(),
-            ),
-            (GRANT_BROWSER, "browser", browser),
-            (
-                GRANT_SESSION_BUS,
-                "session_bus",
-                on(c.session_bus).to_owned(),
-            ),
-        ] {
-            let _ = writeln!(
-                out,
-                "  {} (`{field}`): {value}. {}",
-                grant.label, grant.help
-            );
-        }
-        let _ = writeln!(out, "  {NO_CONTAINERS}");
-    }
     let _ = writeln!(out, "Sandbox: change {{\"sandbox\": {}}}", json(&s.sandbox));
     let _ = writeln!(out, "Reflection: {}", json(&s.reflection));
     let _ = writeln!(

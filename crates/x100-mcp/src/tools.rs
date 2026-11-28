@@ -153,10 +153,7 @@ pub const TOOLS: &[Spec] = &[
                 {\"lab_share\": 10}, {\"allow\": {\"harness\": \"hns_...\", \"allowed\": true}}, \
                 {\"merge_review\": \"main\"} (none, main, all, or null to follow Ask me about), \
                 {\"check\": {\"command\": \"cargo test\", \"dir\": \"\", \"limit\": {\"secs\": 5400, \
-                \"nanos\": 0}, \"network\": false, \"nested_sandbox\": false, \"browser\": \
-                \"/opt/google/chrome/chrome\", \"session_bus\": false, \"gates\": \"main\"}} or \
-                null (each grant lets the code agents wrote reach more, as `settings` says), \
-                {\"sandbox\": \
+                \"nanos\": 0}, \"network\": false, \"gates\": \"main\"}} or null, {\"sandbox\": \
                 {...}} (the whole setup, as `settings` shows it), {\"remote_repo\": false}, \
                 {\"trial_before_commit\": false}, {\"reshape_team\": false}.",
         params: &[

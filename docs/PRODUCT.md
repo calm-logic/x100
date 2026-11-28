@@ -523,18 +523,6 @@ Each item is tagged:
 - **v1 (owner, 2026-11-17)** Review before merge: which merges wait for the builder (none, the chief's report on
   the builder's task, or all), and a check command that must pass before a merge, with its directory, its time
   limit and whether it has the network. Only the builder sets either.
-  - **proposed (2026-11-28, PRD-76)** The tests that need the host run in the check without the builder, with
-    their permission: Settings, Review, Check has a switch for each capability an agent's sandbox lacks, off
-    until the builder turns it on, each saying what it lets the agents' code reach. Network: "The tests agents
-    wrote can reach any host from this machine, without the proxy, so these requests are not in the Log." Nested
-    sandbox: the tests can make a sandbox inside the check's. Browser: a path to Google Chrome, or Chromium from
-    Playwright, which `npx playwright install chromium` installs once; a snap's browser cannot start in a
-    sandbox. Session bus: a bus of the check's own, not the desktop's. No switch gives containers. The check
-    stays in a sandbox of its own whatever is granted, and never sees the builder's home, logins or credentials.
-    Review says under each run which of those tests ran and how they went, and what was still not checked:
-    "Checked with network, nested sandbox and browser: 41 tests that agents' sandboxes skip ran, 41 passed. Not
-    checked here: 16 that need containers." Containers are named every time. The terminal and the builder's MCP
-    server show the same switches and the same line. No agent can set or change a grant.
   - **proposed (R7, for the owner to confirm)** Until the builder chooses, which merges wait follows Ask me about
     as it did before: the merge into main at Medium and up, every merge at Every decision. Once chosen, the choice
     alone decides. The check runs on the files the merge would make, in a sandbox of its own with no credentials,

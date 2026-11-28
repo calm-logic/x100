@@ -123,7 +123,6 @@ pub async fn run(
             // The proxy's route is the only way out, as for an x100 driver.
             endpoints: vec![way.endpoint],
             network: false,
-            nested: true,
         })
         .await
         .map_err(|e| format!("the solo agent's sandbox could not be made: {e}"))?;
@@ -351,7 +350,6 @@ async fn eval(
             paths: vec![Mount::read_only(hidden)],
             endpoints: Vec::new(),
             network: false,
-            nested: true,
         })
         .await
         .map_err(|e| format!("the eval's sandbox could not be made: {e}"))?;

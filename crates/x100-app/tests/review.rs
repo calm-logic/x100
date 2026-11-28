@@ -68,9 +68,6 @@ fn held() -> (Run, Client, ProjectId, TaskId) {
             dir: "".into(),
             limit: Duration::from_secs(60),
             network: false,
-            nested_sandbox: false,
-            browser: None,
-            session_bus: false,
             gates: CheckGates::Every,
         };
         client

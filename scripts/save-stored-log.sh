@@ -56,7 +56,6 @@ approved       reshape       with_the_setting_off_the_same_change_waits_for_appr
 review         review        a_held_merge_shows_its_diff_and_a_line_comment_comes_back_up_the_tree
 check          review        a_failing_check_stops_the_merge_and_the_chief_is_told_why
 check-every    review        a_failing_check_on_a_workers_merge_tells_the_worker_why
-host-check     review        a_check_granted_a_nested_sandbox_says_which_host_tests_ran_and_gates_the_merge
 review-again   review        an_approved_merge_made_again_on_a_moved_main_with_another_change_waits_for_review_again
 dogfood        dogfood       a_repository_opens_as_a_project_and_a_worker_builds_tests_and_lands_a_change
 access-at      access        a_file_and_a_folder_named_with_at_are_every_agents_of_the_project_and_no_one_elses

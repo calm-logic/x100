@@ -1258,51 +1258,9 @@ the network, off unless the builder turns it on, and which merges it gates (`gat
 runs on the commit a merge would land and passes when it exits 0. It runs as the objective's eval does
 ([Objective and rounds](#objective-and-rounds)): the commit's files copied out with `git archive` under the
 project's store (`checks/<task>`), a sandbox of its own made by the backend drivers use, the programs agents
-have, no credential, no proxy, no network unless allowed, `HOME`, `/tmp`, `PATH`, `USER`, `LANG`, `LC_ALL`,
-`X100_CHECKOUT` and `X100_SKIP` only, and what the builder granted (below). Standard error joins standard output.
-It runs outside the project's lock, and its result is appended only while the merge still waits for it, under
-the command and gates still in force.
-
-- **What the builder grants it (PRD-76).** Some tests need what an agent's sandbox lacks: the machine's network, a
-  sandbox inside the sandbox, a browser that starts there, a session bus. They do not need to run uncontained, so
-  the builder grants the check those capabilities and the check stays in its sandbox. Each is a field of
-  `CheckCommand` beside `network`, set with the command through `SettingChanged(Check)`, which the fold refuses
-  from anyone but the builder (`Corrupt::BuildersOnly`), whatever tool an agent tried; `update_project_settings`,
-  the agents' one tool for settings, refuses any field it does not have and says the check is the builder's.
-  Off unless the builder turns it on:
-  - `network`: the machine's own network, with no proxy and no credential. The tests agents wrote reach any host
-    from this machine, and since the proxy is not in the way, those requests are not in the Log and not gated.
-  - `nested_sandbox`: a command may make user namespaces, so a test can make a sandbox inside the check's. Without
-    it, each command's `bwrap` starts in a user namespace of the command's own whose `max_user_namespaces` allows
-    only the two that `bwrap` makes, and the kernel counts every level below against it, so no namespace can be
-    made under the command (`SandboxSpec::nested`). Agents' sandboxes have it. A container never can: Docker's
-    and Podman's default seccomp profiles refuse user namespaces, so on the container backend a check granted
-    one does not run, and says why.
-  - `browser`: a browser's path. Its directory is shown read-only, and `X100_BENCH_BROWSER` and `CHROME` (which
-    the bench's finder and chromiumoxide's read) name it. It must start in a sandbox: Google Chrome, or Chromium
-    from Playwright (`npx playwright install chromium`, which the builder runs once); a snap's cannot.
-  - `session_bus`: the check starts a `dbus-daemon --session` of its own in its `/tmp`, with
-    `DBUS_SESSION_BUS_ADDRESS` naming it, and ends it with the command. It is not the desktop's bus.
-
-  Never visible, granted or not: the builder's home or checkout, any `CREDENTIAL_PATHS` entry, a harness login, the
-  vault, the proxy's tokens and a container runtime's socket, which is root on the machine. So no check is given
-  containers. The daemon sets the check's `X100_SKIP` to each capability it was not granted, in the names the
-  tests' skip rule uses (`browser`, `session-bus`, `sandbox` and `bubblewrap`), always with `containers`
-  (`CheckCommand::skips`). Each grant is part of `CheckSpec`, so a pass with one is not taken over by a run
-  without it, nor the other way. Settings, Review, Check shows each as a switch in the app, the terminal and the
-  builder's MCP server, in `x100_client::review`'s words (`GRANT_NETWORK` and the rest). Running the agents' code
-  uncontained as the builder is not offered: it would hand that code the builder's home and credentials (BRD-8).
-- **How the tests it ran reach the reviewer.** The tests' skip rule
-  (`crates/x100-sandbox/tests/common/available.rs`) prints `USES <test>: <need>` whenever a test finds what it
-  asks for, the counterpart of `SKIPPED <test>: needs <need>`, and the browser finders do the same. A check that
-  runs its tests with `-- --show-output` keeps both in its output with libtest's `test <name> ... ok` and
-  `... FAILED`. `review::host_tests` reads the whole output, binary by binary as cargo starts each, into
-  `CheckRun::ran_host_only` (each test whose `USES` names a capability the check was granted, with its outcome; a
-  binary with no harness of its own is passed or failed by cargo's own line) and `CheckRun::skipped` (each test
-  that printed `SKIPPED`, with what it needed). The app's Review, the terminal's review and the builder's MCP
-  server say it in one line, `x100_client::review::host_words`: "Checked with nested sandbox and browser: 41
-  tests that agents' sandboxes skip ran, 41 passed. Not checked here: 16 that need containers." Containers are
-  named every time, so a pass is never read as covering them. A failing check sends the merge back as before.
+have, no credential, no proxy, no network unless allowed, `HOME`, `/tmp`, `PATH`, `USER`, `LANG`, `LC_ALL` and
+`X100_CHECKOUT` only. Standard error joins standard output. It runs outside the project's lock, and its result
+is appended only while the merge still waits for it, under the command and gates still in force.
 
 - **Which merges it gates.** `CheckGates`, set with the command. **decided (owner, 2026-11-18)**: **into main
   only** unless the builder chooses **every merge**, in the owner's words "lets go with main only", after they were
@@ -1923,17 +1881,6 @@ host, and refuses the host machine's loopback. (2026-11-18) A driver's addresses
 maps, such as Claude Code's hook server, stop listening inside when the driver ends, and a process's route when
 the process does: the host may give the same port to the next route, whose mapping must find it free inside. The
 tool address stays for the sandbox's life.
-
-**proposed (2026-11-28, PRD-76)** A sandbox inside the sandbox is the spec's to allow (`SandboxSpec::nested`).
-Agents' sandboxes, a lab's, a preview's and the objective's eval allow it, as before. The project's check allows
-it only when the builder grants `nested_sandbox` ([Review before merge](#review-before-merge)). Without it,
-bubblewrap starts each command's `bwrap` under `unshare --user --map-root-user` in a user namespace of the
-command's own, whose `max_user_namespaces` is set to the two that `bwrap` makes (one to be root in, one that maps
-the builder back for `--uid`). The kernel counts every namespace below against each level's limit, so the
-command makes none (`ENOSPC`). The limit is not the anchor's: the kernel frees an ended command's namespaces only
-later, and they would count against the next command. A container never nests (`Backend::nests`), since its
-runtime's default seccomp profile refuses user namespaces. `x100-sandbox`'s contract test
-`a_sandbox_inside_is_there_only_when_asked_for` checks both, twice in a row.
 
 **decided (owner, 2026-11-14)** An agent can make a server it runs reachable by the builder on the builder's
 machine. The tunnel then carries connections the other way too, for declared ports only, and only on the host's
