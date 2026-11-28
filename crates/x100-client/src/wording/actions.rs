@@ -1,6 +1,8 @@
 //! Wording for actions: what a request is, and each step an action goes through.
 
-use x100_core::action::{ActionEvent, ActionKind, ClassifiedBy, Ended, Request, RoutineEgress};
+use x100_core::action::{
+    ActionEvent, ActionKind, ClassifiedBy, Ended, Request, RoutineEgress, egress_phrase,
+};
 use x100_core::id::ActionId;
 use x100_core::task::Verdict;
 use x100_core::tool::{Delegated, Delegatee, Recipient, ToolCall};
@@ -13,7 +15,9 @@ pub fn request(n: &Names, r: &Request) -> String {
     match r {
         Request::Tool { call, .. } => tool(n, call),
         Request::Command { command, .. } => format!("run {command}"),
-        Request::Egress { host, method, .. } => format!("send a {method} request to {host}"),
+        Request::Egress {
+            host, method, path, ..
+        } => format!("send {}", egress_phrase(method, host, path)),
         Request::Merge { task } => format!("merge the work on {}", n.task(*task)),
     }
 }
@@ -437,8 +441,8 @@ pub(super) fn action_event(n: &Names, action: ActionId, event: &ActionEvent) -> 
 /// ended, which the step-by-step record says in four.
 pub(super) fn routine_egress(r: &RoutineEgress) -> String {
     let sent = format!(
-        "Sent a {} request to {}, let through at low risk by rule",
-        r.method, r.host
+        "Sent {}, let through at low risk by rule",
+        egress_phrase(&r.method, &r.host, &r.path)
     );
     match &r.ended {
         Ended::CarriedOut => format!("{sent}. {}", r.why),

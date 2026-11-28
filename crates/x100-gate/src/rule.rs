@@ -305,7 +305,32 @@ table! {
         "Moves work between agents' branches; main is untouched.",
     );
 
-    // Egress. Rows are tried top to bottom and the first that matches wins; see `egress`.
+    // Egress. Rows are tried top to bottom and the first that matches wins; see `egress`. Git
+    // over HTTPS is told apart first, on any host.
+
+    EGRESS_GIT_PUSH = row(
+        "egress.git.push",
+        "a git push (git-receive-pack) to any remote",
+        SendOutside,
+        High,
+        "Pushes commits to a remote. x100 never pushes an agent's work itself, so a push is the \
+         builder's to allow.",
+    );
+    EGRESS_PATH_UNCLEAR = row(
+        "egress.path.unclear",
+        "a request whose path does not decode cleanly",
+        SendOutside,
+        High,
+        "Its path could name anything a server makes of it, a git push among them, so it is not \
+         guessed at.",
+    );
+    EGRESS_GIT_FETCH = row(
+        "egress.git.fetch",
+        "a git fetch or clone (git-upload-pack) from any remote",
+        Other,
+        Low,
+        "Downloads a repository.",
+    );
 
     EGRESS_PUBLISH = row(
         "egress.registry.publish",
@@ -344,10 +369,10 @@ table! {
     );
     EGRESS_FORGE_WRITE = row(
         "egress.forge.write",
-        "POST, PUT or PATCH to a code host",
+        "POST, PUT or PATCH to a code host's API, other than git",
         SendOutside,
         Medium,
-        "Pushes or posts to a code host, where others can see it.",
+        "Posts to a code host, where others can see it: an issue, a comment, a release.",
     );
     EGRESS_MESSAGING_WRITE = row(
         "egress.messaging.write",

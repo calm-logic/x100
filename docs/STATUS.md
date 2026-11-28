@@ -19,7 +19,8 @@ for the session that orchestrates it. The full running log, run by run, is in `g
   minutes, and the guide asks for the `exec` pragma. A comment from an agent's supervisor or the builder rides
   on its next tool result as a steer. A supervisor's `comment` with `stop`, or the builder's new
   `agents.interrupt_turn`, ends the running turn (`DriverEvent::TurnInterrupted`); the comment, marked `stop` on
-  its record, starts the next. `wait` now also takes the task an agent handed on with `delegate` `held`. The fake
+  its record, starts the next. Each item given inside a turn is logged with how it came (`ItemsGiven.via`,
+  `wait` or `steer`), its kind in the item's `Delivered` as for a turn's first items. `wait` now also takes the task an agent handed on with `delegate` `held`. The fake
   harness holds only for a script with `supports = { holds_calls = true }`, and plays what a held `wait`
   answered with as the next input of the same turn; with turns one at a time (`serial`, the fake clock) nothing
   is held. `x100d --wait-hold-secs` shortens the hold for fake harnesses only. Checked by
@@ -29,6 +30,82 @@ for the session that orchestrates it. The full running log, run by run, is in `g
   `*_in_a_terminal_keeps_a_tool_call_open_as_long_as_x100_holds_one`. Not built: Stop turn controls in the app,
   the terminal and the builder's MCP server, which have the protocol method to call. Not measured yet: turns per
   hour on this project's own log after the change, which needs the daemon to run this build.
+- **No sandbox can reach the daemon's socket (2026-11-28, built, not yet reviewed).** The builder's own tools were
+  kept from agents by the tool catalogue alone, and no test pinned that no sandbox shows the daemon's socket.
+  `x100d --test daemon_socket` runs one probe from inside an agent's, a preview's, a check's and a lab driver's
+  sandbox, through a real daemon. The socket is not at its path, connecting there fails, no socket anywhere the
+  sandbox shows has its device and inode, and nothing of the data directory is shown but the sandbox's own `sb`
+  directory, a lab run's own checkout and the proxy's certificate. The same probe on the host finds the live
+  socket and connects. With the data directory added to any one kind's programs, that kind's probe connects to
+  the daemon (`CONNECT 0`) and the test fails. Checked on Linux (WSL2) with bubblewrap,
+  `X100_SKIP=containers,browser,agy`: 2 passed. Not verified on macOS or on the container backend.
+- **Egress lines name method and path; a git push is high risk (2026-11-28, built, not yet reviewed, PRD-75).**
+  A request out is now kept and shown with its path, never its query, fragment or user information
+  (`egress_path`), and git's smart HTTP is told from its path and the discovery's `service`: a fetch is
+  `egress.git.fetch` (Low, any host) and a push `egress.git.push` (High, any host), so at "High risk only" a push
+  waits and a fetch goes. A code host's API writes keep `egress.forge.write` (Medium). `x100d --test gate
+  a_git_fetch_goes_through_a_push_is_held_and_each_line_names_its_path` failed on main (`ad9e6bed`: the push
+  discovery and the push both went, 200, and each line read only "POST github.com") and passes here; so do the
+  new `x100-gate --test table`, `x100-vault --test proxy` and `x100-core` tests. `Request::Egress` and
+  `RoutineEgress` have two new optional fields (`path`, `git`), which an older log does without; the stored-log
+  fixtures were not saved again from this build, since this agent's sandbox cannot commit. Every harness now
+  starts with its own telemetry switches on (HARNESSES, "What a harness sends besides the work"). A second round
+  closes two ways past the push rule: the service is told from the percent-decoded, normalised path (an encoded
+  `git%2Dreceive-pack`, a trailing `/` and `;params` were Medium and let through on the first build, `3f29b344`)
+  and from git's push `Content-Type` and `Accept`; a path that does not decode is `egress.path.unclear`, High.
+  Webhook and bot secrets and token-like segments are cut from the path, and the redactor runs over it. A third
+  round matches git's service names whatever their case (`/o/r.git/GIT-RECEIVE-PACK` was a forge write on
+  `5dd68d9b`) and reads every `Content-Type` and `Accept` value whole (a push type sent as a second
+  `Content-Type`, or with a byte that is not visible ASCII, reached the gate as no git at all there).
+- **A sandbox writes nothing of the repository but its own branch (2026-11-28, built, not yet reviewed).** A
+  sandbox showed the project's `objects`, the whole `refs/heads/x100` directory and its reflogs read-write, so an
+  agent could delete or rewrite any object and move any other agent's branch; `config`, with remote addresses,
+  and the hooks were readable; and the worktree's `.git` link and its administrative `commondir` and `HEAD` were
+  writable, which the daemon's own git reads outside the sandbox. Now each worktree's branch has a private store
+  under `.x100/git/`: new objects and the branch's ref go there, the repository's objects are a read-only
+  alternate, `config` is a sanitized copy, hooks are hidden and the links are read-only. The daemon takes the
+  work in (`Git::sync_in`, objects re-indexed so a misnamed one cannot enter, fast-forward only) before every read
+  or move of a branch and writes its own moves back, and refuses to commit in a worktree whose `HEAD` names
+  another branch or which has a `config.worktree`; a rewound or rewritten branch is refused at the agent's
+  report with words saying how to put the work back on top. Every git x100 runs has `core.fsmonitor` off: on the
+  base commit a `core.fsmonitor` planted in a worktree's `config.worktree` ran its program under x100's own git,
+  outside the sandbox (`x100-store --test git a_planted_fsmonitor_runs_nothing_outside_the_sandbox` failed
+  there, "x100's git ran the planted program"). A checkpoint with 20 private stores costs about 24 ms against
+  11 ms. Since the builder's own git packed this repository's refs at 13:27 on 2026-11-28, which detached
+  the read-write ref mount in every sandbox made before (agents' commits inside failed with "Read-only file
+  system", and the daemon committed for them at report), a sandbox's git takes a git directory x100 owns for the
+  repository's common one, with nothing mounted under the repository's `.git` but its objects, read-only:
+  `x100-sandbox --test contract bubblewrap::a_ref_pack_on_the_host_leaves_commits_inside_working` fails on main
+  (`ad9e6bed`) and on the first build of this change (`1c663648`) and passes here. x100's own git never packs
+  (`gc.auto=0`, `maintenance.auto=false`). Nothing the daemon makes, binds or reads under a path an agent
+  writes is followed through a link (the login's place, the drivers' directories and process logs in the home,
+  the preview's log, the Claude Code session file, the store's refs, `config.worktree`, the Codex socket). A preview shows the checkout's `.git` read-only and none of `.x100/`. Design in ARCHITECTURE,
+  "What a sandbox shows of the repository". Checked on Linux (WSL2), bubblewrap, in this agent's sandbox:
+  `x100-sandbox --test contract bubblewrap::git_inside_cannot_touch_the_repository` failed on the base commit
+  (`cc94ecce`: it removed and overwrote an object, read the remote's token, saw the hook, rewrote the link) and
+  passes here; `x100-store --test git` has five new tests of the taking; `x100d --test sandbox` now has a worker
+  commit inside its sandbox and that commit reach main. The container versions of the contract tests did not
+  run (`X100_SKIP=containers`: no container runtime works here). Not verified on macOS. Under the new layout
+  `git_inside_cannot_touch_the_repository` asked its config, hook and remote questions of the repository's own
+  `.git`, which the sandbox no longer shows, so those lines could not print; it now asks the same of the git
+  directory the sandbox's git uses (no remote token in its config; its config, hooks, `packed-refs` and
+  `refs/x100` not writable), and with that directory and `refs/x100` mounted read-write it fails.
+- **A sandbox shows the least of a login (2026-11-28, built, not yet reviewed).** Every agent's and lab's sandbox
+  showed every terminal harness's login directory read-write (`~/.claude`, `~/.codex`,
+  `~/.gemini/antigravity-cli`, with their session history), seen from inside the chief's sandbox on 2026-11-27.
+  Now a sandbox shows only the login of the harness its driver runs on, and of it only its token file, bound into
+  a directory of the agent's own where the program's sessions and history go. A sandbox made for one login is
+  made again for another. Codex and Antigravity drivers fail at their first token refresh, saying to sign in
+  again outside x100. The design and what it leaves (the token is still readable by the agent's commands; the
+  agents on a login share one directory for Claude Code's refresh lock) are in ARCHITECTURE, "What a sandbox
+  shows of a login". Previews never showed a login. Checked on Linux (WSL2), in this agent's sandbox:
+  `x100-orch` `login_tests` (three, mount level, run everywhere); `x100d --test sandbox_real` with the real
+  `claude` 2.1.332 and `codex` 0.171 on dummy logins, which failed on the base commit (`cc94ecce`) for both
+  programs and passes here, where they are installed (CI's `X100_SKIP` names them); `x100-sandbox --test
+  contract bubblewrap::login_link_is_writable`. The container version did not run. A real `claude -p` on the
+  builder's login with only the bound token in a fresh home answered and wrote nothing into `~/.claude`. Not
+  verified on macOS or on the container backend, and no token refresh was observed: that a Claude Code
+  refresh reaches the builder's file is read from its code.
 - **Daemon settings are read and changed over the builder's MCP server (2026-11-28, built, not yet reviewed).**
   This touches what the builder alone may change. `daemon_settings` lists all 22 settings `daemon.set_setting`
   takes, group by group, each with its value, its default, what it does and the `change_daemon_setting` call that
@@ -2997,9 +3074,10 @@ The marketing site at `https://x100.dev` is deployed by hand through Homebox, no
 
 ## Known limits
 
-- **Sandbox (M10, M11):** every login directory is visible to every driver. A driver can read every committed
-  object of its project and write sibling branch refs, so a chief or a lead could put its own work on a
-  worker's branch and get it past the delegation rule. The proxy refuses literal loopback but not a name that
+- **Sandbox (M10, M11):** a driver can read the token of the login it runs on, and in a Codex or Antigravity
+  login directory it sees entries made after its sandbox and can make new ones (see ARCHITECTURE, "What a
+  sandbox shows of a login"). A driver can read every committed object of its project, and with
+  `run_without_sandbox` on it can write any branch. The proxy refuses literal loopback but not a name that
   resolves to it, so a driver could reach a local Homebox port (where it holds no key). Process logs inside a
   sandbox and bytes given to `add_file` are not redacted. A process that exits by itself is not recorded as exited.
 - **Gate (M12):** at "Every decision" every tool call is held, `wait` and `report` included.

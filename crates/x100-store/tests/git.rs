@@ -632,3 +632,296 @@ fn a_merge_made_again_carries_the_same_change_only_when_its_patch_is_the_same() 
     sh(main, &["reset", "-q", "--hard", &start]);
     assert_eq!(made("configured").unwrap().0, approved);
 }
+
+/// Git run as a sandbox runs it on `wt`: new objects into the private store, the repository's
+/// own objects as its alternate.
+fn inside(git: &Git, wt: &Path, p: &x100_store::git::Private, args: &[&str]) -> String {
+    let o = Command::new("git")
+        .arg("-C")
+        .arg(wt)
+        .args(["-c", "user.name=agent", "-c", "user.email=a@x100"])
+        .args(args)
+        .env("GIT_OBJECT_DIRECTORY", &p.objects)
+        .env(
+            "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+            git.project_dir().join(".git/objects"),
+        )
+        .output()
+        .unwrap();
+    assert!(
+        o.status.success(),
+        "git {args:?}: {}",
+        String::from_utf8_lossy(&o.stderr)
+    );
+    String::from_utf8_lossy(&o.stdout).trim().to_owned()
+}
+
+/// The branch's own ref in its private store, where its sandbox writes it.
+fn own_ref(p: &x100_store::git::Private) -> std::path::PathBuf {
+    p.refs.join("heads").join(&p.branch)
+}
+
+/// A commit made in a sandbox: its objects in the private store and the private ref moved to
+/// it, the repository untouched.
+fn commit_inside(git: &Git, wt: &Path, p: &x100_store::git::Private, file: &str) -> String {
+    write(&wt.join(file), &format!("{file} from the agent\n"));
+    let blob = inside(git, wt, p, &["hash-object", "-w", file]);
+    inside(
+        git,
+        wt,
+        p,
+        &[
+            "update-index",
+            "--add",
+            "--cacheinfo",
+            &format!("100644,{blob},{file}"),
+        ],
+    );
+    let tree = inside(git, wt, p, &["write-tree"]);
+    let head = sh(wt, &["rev-parse", "HEAD"]);
+    let commit = inside(
+        git,
+        wt,
+        p,
+        &["commit-tree", &tree, "-p", head.trim(), "-m", "agent"],
+    );
+    write(&own_ref(p), &format!("{commit}\n"));
+    commit
+}
+
+fn has(git: &Git, object: &str) -> bool {
+    Command::new("git")
+        .arg("-C")
+        .arg(git.project_dir())
+        .args(["cat-file", "-e", object])
+        .status()
+        .unwrap()
+        .success()
+}
+
+#[test]
+fn a_sandboxs_commit_is_taken_into_its_own_branch_and_the_daemons_moves_reach_it() {
+    let (_dir, git) = project_with_history();
+    let agent = AgentId::from_u128(7);
+    let branch = format!("x100/{agent}");
+    let wt = git.create_worktree(agent, &branch, "main").unwrap();
+    let p = git.private_for(&wt, &branch).unwrap();
+    assert_eq!(
+        fs::read_to_string(own_ref(&p)).unwrap().trim(),
+        git.resolve("main").unwrap().0,
+        "the private ref starts where the branch is"
+    );
+    let config = fs::read_to_string(p.common.join("config")).unwrap();
+    assert!(config.contains("repositoryformatversion"), "{config}");
+    let commit = commit_inside(&git, &wt, &p, "feature.txt");
+    assert!(!has(&git, &commit), "the repository does not have it yet");
+    // Any read of the branch takes it first.
+    assert_eq!(git.resolve(&branch).unwrap().0, commit);
+    assert!(has(&git, &commit));
+    sh(git.project_dir(), &["rev-list", "--objects", &commit]);
+    // A move the daemon makes reaches the sandbox's private ref.
+    write(&git.project_dir().join("later.txt"), "later\n");
+    sh(git.project_dir(), &["add", "-A"]);
+    sh(git.project_dir(), &["commit", "-qm", "later"]);
+    let merged = git.merge(&wt, "main").unwrap();
+    let MergeOutcome::Merged { commit: tip } = merged else {
+        panic!("{merged:?}");
+    };
+    assert_eq!(fs::read_to_string(own_ref(&p)).unwrap().trim(), tip.0);
+    // Removing the worktree takes what is left and removes the store.
+    git.remove_worktree(agent).unwrap();
+    assert!(!p.refs.exists());
+}
+
+#[test]
+fn an_object_whose_content_is_not_its_name_is_never_taken() {
+    let (_dir, git) = project_with_history();
+    let agent = AgentId::from_u128(7);
+    let branch = format!("x100/{agent}");
+    let wt = git.create_worktree(agent, &branch, "main").unwrap();
+    let p = git.private_for(&wt, &branch).unwrap();
+    let before = git.resolve(&branch).unwrap();
+    let commit = commit_inside(&git, &wt, &p, "feature.txt");
+    // The blob the commit names, replaced in the private store by another object's bytes.
+    let blob = inside(&git, &wt, &p, &["rev-parse", "HEAD:README.md"]);
+    let named = inside(
+        &git,
+        &wt,
+        &p,
+        &["rev-parse", &format!("{commit}:feature.txt")],
+    );
+    let other = inside(&git, &wt, &p, &["hash-object", "-w", "--stdin"]);
+    let path = |id: &str| p.objects.join(&id[..2]).join(&id[2..]);
+    let _ = blob;
+    fs::remove_file(path(&named)).unwrap();
+    fs::copy(path(&other), path(&named)).unwrap();
+    git.sync_in();
+    assert_eq!(
+        git.resolve(&branch).unwrap(),
+        before,
+        "the branch did not move"
+    );
+    assert!(!has(&git, &named), "the misnamed object did not enter");
+}
+
+#[test]
+fn a_rewritten_history_is_not_taken() {
+    let (_dir, git) = project_with_history();
+    let agent = AgentId::from_u128(7);
+    let branch = format!("x100/{agent}");
+    let wt = git.create_worktree(agent, &branch, "main").unwrap();
+    let p = git.private_for(&wt, &branch).unwrap();
+    commit_inside(&git, &wt, &p, "first.txt");
+    let first = git.resolve(&branch).unwrap();
+    // A commit beside the branch's tip rather than after it.
+    let tree = inside(&git, &wt, &p, &["write-tree"]);
+    let parent = git.resolve("main").unwrap().0;
+    let beside = inside(
+        &git,
+        &wt,
+        &p,
+        &["commit-tree", &tree, "-p", parent.trim(), "-m", "beside"],
+    );
+    write(&own_ref(&p), &format!("{beside}\n"));
+    assert_eq!(git.resolve(&branch).unwrap(), first);
+    // The agent is told at its next report, in words that say what to do.
+    write(&wt.join("more.txt"), "more\n");
+    let refused = git.commit(&wt, "report").unwrap_err().to_string();
+    assert!(refused.contains("were not taken"), "{refused}");
+    assert!(
+        refused.contains(&format!("git reset --soft {}", first.0)),
+        "{refused}"
+    );
+    assert_eq!(
+        git.resolve(&branch).unwrap(),
+        first,
+        "nothing was committed"
+    );
+    // A branch rewound inside is refused the same way.
+    write(&own_ref(&p), &format!("{parent}\n"));
+    let refused = git.commit(&wt, "report").unwrap_err().to_string();
+    assert!(refused.contains("is behind"), "{refused}");
+    // Put back on top, the work is taken.
+    write(&own_ref(&p), &format!("{}\n", first.0));
+    let commit = git.commit(&wt, "report").unwrap().expect("a commit");
+    assert_eq!(git.resolve(&branch).unwrap(), commit);
+}
+
+/// A program named as `core.fsmonitor` in the one configuration a sandbox could write for its
+/// worktree, its `config.worktree`, which git reads when the repository enables
+/// `extensions.worktreeConfig`. Plain git outside the sandbox runs it; x100's git never does.
+#[test]
+fn a_planted_fsmonitor_runs_nothing_outside_the_sandbox() {
+    let (dir, git) = project_with_history();
+    sh(
+        git.project_dir(),
+        &["config", "extensions.worktreeConfig", "true"],
+    );
+    let agent = AgentId::from_u128(7);
+    let branch = format!("x100/{agent}");
+    let wt = git.create_worktree(agent, &branch, "main").unwrap();
+    git.private_for(&wt, &branch).unwrap();
+    let marker = dir.path().join("ran");
+    let program = dir.path().join("monitor.sh");
+    write(
+        &program,
+        &format!("#!/bin/sh\ntouch {}\necho\n", marker.display()),
+    );
+    chmod(&program, 0o755);
+    let admin = sh(&wt, &["rev-parse", "--path-format=absolute", "--git-dir"]);
+    write(
+        &Path::new(admin.trim()).join("config.worktree"),
+        &format!("[core]\n\tfsmonitor = {}\n", program.display()),
+    );
+    write(&wt.join("feature.txt"), "x\n");
+    git.checkpoint(&wt, &agent.to_string()).unwrap();
+    git.diff_since(&wt, &git.resolve("main").unwrap()).unwrap();
+    assert!(git.commit(&wt, "report").is_err(), "refused");
+    assert!(!marker.exists(), "x100's git ran the planted program");
+    // The same planted line is a real threat: git run plainly in the worktree runs it.
+    sh(&wt, &["status", "--porcelain"]);
+    assert!(marker.exists(), "plain git would have run it");
+}
+
+#[test]
+fn the_daemon_never_commits_a_worktree_whose_head_names_another_branch() {
+    let (_dir, git) = project_with_history();
+    let agent = AgentId::from_u128(7);
+    let branch = format!("x100/{agent}");
+    let wt = git.create_worktree(agent, &branch, "main").unwrap();
+    git.private_for(&wt, &branch).unwrap();
+    let main = git.resolve("main").unwrap();
+    let admin = sh(&wt, &["rev-parse", "--path-format=absolute", "--git-dir"]);
+    write(
+        &Path::new(admin.trim()).join("HEAD"),
+        "ref: refs/heads/main\n",
+    );
+    write(&wt.join("feature.txt"), "x\n");
+    assert!(git.commit(&wt, "report").is_err());
+    assert_eq!(git.resolve("main").unwrap(), main, "main did not move");
+}
+
+#[test]
+fn what_a_sandbox_staged_and_did_not_commit_is_committed_whole() {
+    let (_dir, git) = project_with_history();
+    let agent = AgentId::from_u128(7);
+    let branch = format!("x100/{agent}");
+    let wt = git.create_worktree(agent, &branch, "main").unwrap();
+    let p = git.private_for(&wt, &branch).unwrap();
+    write(&wt.join("staged.txt"), "staged in the sandbox\n");
+    inside(&git, &wt, &p, &["add", "staged.txt"]);
+    let commit = git.commit(&wt, "report").unwrap().expect("a commit");
+    sh(git.project_dir(), &["rev-list", "--objects", &commit.0]);
+}
+
+/// What a sandbox writes in its store is never followed through a link: a ref made a link to a
+/// file of the builder's is neither read nor written through, and the file is left as it was.
+#[test]
+fn a_link_planted_in_the_store_is_neither_read_nor_written_through() {
+    let (dir, git) = project_with_history();
+    let agent = AgentId::from_u128(7);
+    let branch = format!("x100/{agent}");
+    let wt = git.create_worktree(agent, &branch, "main").unwrap();
+    let p = git.private_for(&wt, &branch).unwrap();
+    let builders = dir.path().join("builders-file");
+    let main = git.resolve("main").unwrap();
+    write(&builders, &format!("{}\n", main.0));
+    fs::remove_file(own_ref(&p)).unwrap();
+    symlink(&builders, own_ref(&p)).unwrap();
+    // The daemon's merge into the worktree writes the branch back to the store.
+    write(&git.project_dir().join("later.txt"), "later\n");
+    sh(git.project_dir(), &["add", "-A"]);
+    sh(git.project_dir(), &["commit", "-qm", "later"]);
+    git.merge(&wt, "main").unwrap();
+    git.private_for(&wt, &branch).unwrap();
+    assert_eq!(
+        fs::read_to_string(&builders).unwrap(),
+        format!("{}\n", main.0),
+        "the builder's file is as it was"
+    );
+    assert!(
+        fs::symlink_metadata(own_ref(&p))
+            .unwrap()
+            .file_type()
+            .is_file(),
+        "the link was replaced by a ref of the store's own"
+    );
+}
+
+/// A worktree's `config.worktree` that is a link, as one planted under an earlier build would
+/// be, makes x100 refuse to commit there.
+#[test]
+fn a_linked_config_worktree_is_refused() {
+    let (dir, git) = project_with_history();
+    let agent = AgentId::from_u128(7);
+    let branch = format!("x100/{agent}");
+    let wt = git.create_worktree(agent, &branch, "main").unwrap();
+    git.private_for(&wt, &branch).unwrap();
+    let admin = sh(&wt, &["rev-parse", "--path-format=absolute", "--git-dir"]);
+    let elsewhere = dir.path().join("elsewhere.config");
+    write(&elsewhere, "");
+    symlink(&elsewhere, Path::new(admin.trim()).join("config.worktree")).unwrap();
+    write(&wt.join("feature.txt"), "x\n");
+    let refused = git.commit(&wt, "report").unwrap_err().to_string();
+    assert!(refused.contains("not a file of its own"), "{refused}");
+}

@@ -71,6 +71,13 @@ const SET_BY_X100: &[&str] = &[
     "CODEX_CA_CERTIFICATE",
     "CODEX_HOME",
     "CLAUDE_CONFIG_DIR",
+    // A harness's own switches for what it sends besides the work, which x100 turns on.
+    "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC",
+    "DISABLE_TELEMETRY",
+    "DO_NOT_TRACK",
+    "DISABLE_ERROR_REPORTING",
+    "CLAUDE_CODE_DISABLE_FEEDBACK_SURVEY",
+    "DISABLE_AUTOUPDATER",
 ];
 
 /// Words in a variable's name that say it holds a secret. Agents never hold credentials, so a

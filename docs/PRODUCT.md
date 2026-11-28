@@ -270,12 +270,13 @@ Each item is tagged:
 - **v1** An agent can wait for a worker's report, a reply, the builder's answer, a decision on a held action,
   or a set time. A waiting agent spends nothing, and anything new for it wakes it.
 - **v1 (builder, 2026-11-28)** On Claude Code and Codex an agent keeps its session while it waits: what reaches
-  it answers its `wait` inside the same turn, with no new turn, start pack or branch update. A wait that has
-  heard nothing for four minutes says so and is called again; after half an hour of nothing the turn ends and
-  the next item starts a new one as before. A comment from the agent's supervisor or the builder reaches it on
-  its next tool result while it works, as a steer. The supervisor's comment with `stop`, or the builder's Stop
-  turn (`agents.interrupt_turn`), ends the running turn, and the comment starts the next. An agent that handed
-  its task on can wait in it for the report.
+  it answers its `wait` inside the same turn, with no new turn, start pack or branch update. A comment from the
+  agent's supervisor or the builder reaches it on its next tool result while it works, as a steer. A stop ends
+  the running turn. **proposed** A wait that has heard nothing for four minutes says so and is called again;
+  after half an hour of nothing the turn ends and the next item starts a new one as before. The stop is the
+  supervisor's comment with `stop`, which only the supervisor may set, or the builder's Stop turn
+  (`agents.interrupt_turn`), and the comment starts the next turn. An agent that handed its task on can wait in
+  it for the report.
 - **v1** Agents schedule jobs: wake themselves or an agent below them at a time or on a repeat, or delegate a
   task on a repeat ("run the smoke tests every morning"). The builder asks the chief for one.
 - **v1** Jobs scheduled and fired show in the Log. The builder asks the chief to cancel one. The cancel button
@@ -427,6 +428,9 @@ Each item is tagged:
 - **v1** Every action by every agent, newest first: who, when, what. Includes driver choices and handoffs, jobs
   scheduled and fired, workers started, files added or removed, deploys, settings the builder changed, and the
   rating of the builder's first message with the chief's model and effort it chose.
+- **v1** Each line about a network request names its method, its path and its host, such as "POST
+  /o/r.git/git-upload-pack to github.com". Nothing of the request's query is shown or kept, so a token in a
+  link never reaches the record.
 - **v1** Repeated routine network requests by one agent to the same host, such as package downloads, show as
   one line with a count. Anything held, approved, denied or failed always shows on its own lines. The record
   keeps every event.
@@ -690,6 +694,9 @@ say whether its teams climb better than a lone agent or a team that never change
 ### Stay in the loop, or out of it
 
 - **v1** Classifiers label every action an agent is about to take with a kind and a risk level.
+- **v1** A git fetch or clone over HTTPS is a read at low risk from any remote. A git push to any remote is high
+  risk, so at "High risk only" it waits for the builder: x100 never pushes an agent's work itself. A code host's
+  other writes, such as opening an issue, are medium risk, and a delete there is high.
 - **v1** The "Ask me about" setting decides which actions wait for the builder. The rest go through.
 - **v1** A waiting action shows what it is, why it was flagged, and Approve and Deny.
 - **v1** One list, across every project, shows everything that waits for the builder (the owner's decision of

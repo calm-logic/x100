@@ -195,7 +195,13 @@ pub(crate) fn config_toml(provider: &Provider, spec: &DriverSpec) -> String {
     // Codex's own sub-agents. Since 0.171 the `multi_agent` feature is deprecated and no longer
     // takes their tools away; this does.
     toml.push_str("\n[agents]\nenabled = false\n");
+    // What Codex sends besides the work: its analytics, its feedback uploads and its
+    // OpenTelemetry export, all off (0.171 takes `none` for each exporter).
     toml.push_str("\n[analytics]\nenabled = false\n");
+    toml.push_str("\n[feedback]\nenabled = false\n");
+    toml.push_str(
+        "\n[otel]\nexporter = \"none\"\ntrace_exporter = \"none\"\nmetrics_exporter = \"none\"\n",
+    );
     if let Provider::Keyed {
         base_url,
         key_env,
@@ -351,5 +357,36 @@ impl Harness for Codex {
             Box::new(protocol),
         )
         .await
+    }
+}
+
+#[cfg(test)]
+mod quiet_tests {
+    /// Every Codex driver, on a login or a key, writes a configuration with Codex's analytics,
+    /// feedback uploads and OpenTelemetry export off and its update check skipped.
+    #[test]
+    fn every_codex_driver_starts_with_its_telemetry_off() {
+        let spec = crate::harness::test_spec();
+        for provider in [
+            super::Provider::Login {
+                base_url: None,
+                retries: 1,
+            },
+            super::Provider::Keyed {
+                base_url: "https://api.openai.com/v1",
+                key_env: "OPENAI_API_KEY",
+                retries: 1,
+            },
+        ] {
+            let toml = super::config_toml(&provider, &spec);
+            for line in [
+                "check_for_update_on_startup = false",
+                "[analytics]\nenabled = false",
+                "[feedback]\nenabled = false",
+                "[otel]\nexporter = \"none\"\ntrace_exporter = \"none\"\nmetrics_exporter = \"none\"",
+            ] {
+                assert!(toml.contains(line), "{line} in\n{toml}");
+            }
+        }
     }
 }

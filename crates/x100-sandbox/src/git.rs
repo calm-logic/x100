@@ -1,26 +1,63 @@
-//! What of the project's git directory a sandbox needs for git to work on a linked worktree.
+//! What of the project's git directory a sandbox needs for git to work on a linked worktree, and
+//! what it must not write.
 
 use std::path::{Path, PathBuf};
 
-use crate::{Error, Mount, io};
+use crate::{Access, Error, Mount, io};
 
-/// The paths that let git inside the sandbox read and commit on `worktree`'s branch.
+/// What of the project's repository a sandbox writes instead of the repository itself: made by
+/// the daemon's git (`x100_store::git::Git::private_for`), which takes what is written there into
+/// the repository before it reads or moves the branch.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GitPrivate {
+    /// The git directory the sandbox's git takes for the repository's common one, read-only.
+    pub common: PathBuf,
+    /// Its new objects, read-write.
+    pub objects: PathBuf,
+    /// Their `info`, read-only, whose `alternates` names `shared`.
+    pub info: PathBuf,
+    /// Where the repository's own objects are shown, read-only.
+    pub shared: PathBuf,
+    /// Its refs, the branch's own among them, read-write.
+    pub refs: PathBuf,
+    /// Their logs, read-write.
+    pub logs: PathBuf,
+    /// A file naming `common`, shown in place of the worktree's `commondir`.
+    pub commondir: PathBuf,
+}
+
+/// The paths that let git inside the sandbox read the project and commit on `worktree`'s branch,
+/// and nothing more.
 ///
 /// A linked worktree keeps its index and `HEAD` in an administrative directory of the project's
-/// git directory, and its objects and refs in the project's git directory itself. So: the git
-/// directory read-only (its config and hooks above all, which the daemon's own git runs would
-/// otherwise read); the objects, the worktree's administrative directory, and the directory that
-/// holds the branch's ref and its log read-write.
+/// git directory, which names the repository's common directory in its `commondir`. Inside, that
+/// `commondir` names `private.common` instead: a git directory x100 owns, so nothing of the
+/// repository's own git directory is shown or written but its objects, read-only, as the only
+/// alternate of the private ones. No mount point is under a path the builder's own git removes
+/// or renames over, as `pack-refs` does to an empty `refs/heads/x100` and `git config` to `config`,
+/// which would detach the mount in every sandbox. The administrative directory is read-write, for
+/// what git writes there (the index, `HEAD`, `ORIG_HEAD`, `logs/`, a rebase's state), with the
+/// files the daemon's own git reads to find the repository (the worktree's `.git`, the directory's
+/// `gitdir`) and its per-worktree configuration (`config.worktree`, made empty) read-only. Each of
+/// those must be a file of its own, never a link, which a bind would follow.
 ///
-/// Known limits: every committed object of the project is readable, other agents' committed
-/// work included, and so is every branch beside this one in its ref directory (all agents'
-/// branches while they are named `x100/<agent>`), which is writable. A worktree that is a whole
-/// repository of its own needs nothing.
-pub fn git_paths(worktree: &Path) -> Result<Vec<Mount>, Error> {
+/// Known limits: every committed object of the project is readable. A worktree that is a whole
+/// repository of its own is the agent's own and needs nothing.
+pub fn git_paths(worktree: &Path, private: &GitPrivate) -> Result<Vec<Mount>, Error> {
     let marker = worktree.join(".git");
     if marker.is_dir() {
         return Ok(Vec::new());
     }
+    let own_file = |p: &Path| -> Result<(), Error> {
+        match std::fs::symlink_metadata(p) {
+            Ok(m) if m.file_type().is_file() => Ok(()),
+            _ => Err(Error::Spec(format!(
+                "{} is not a file of its own, so no sandbox is made over it",
+                p.display()
+            ))),
+        }
+    };
+    own_file(&marker)?;
     let read = |p: &Path| {
         std::fs::read_to_string(p)
             .map(|s| s.trim().to_owned())
@@ -35,28 +72,66 @@ pub fn git_paths(worktree: &Path) -> Result<Vec<Mount>, Error> {
         Ok(rel) => absolute(&admin, &rel),
         Err(_) => admin.clone(),
     };
-    let head = read(&admin.join("HEAD"))?;
-    let branch_dir = head
-        .strip_prefix("ref: ")
-        .and_then(|r| Path::new(r).parent().map(Path::to_path_buf))
-        .ok_or_else(|| Error::Spec(format!("{} is not on a branch", worktree.display())))?;
-    let refs = common.join(&branch_dir);
-    let logs = common.join("logs").join(&branch_dir);
-    // Git makes the log's directory on first use, which it could not do under the read-only
-    // git directory.
-    for d in [&refs, &logs] {
-        std::fs::create_dir_all(d).map_err(io(format!("making {}", d.display())))?;
+    if admin == common {
+        return Err(Error::Spec(format!(
+            "{} is not a linked worktree",
+            worktree.display()
+        )));
     }
-    let mut paths = vec![
-        Mount::read_only(&common),
-        Mount::read_write(common.join("objects")),
-        Mount::read_write(refs),
-        Mount::read_write(logs),
-    ];
-    if admin != common {
-        paths.push(Mount::read_write(&admin));
+    for file in ["commondir", "gitdir"] {
+        own_file(&admin.join(file))?;
     }
-    Ok(paths)
+    // Git reads a per-worktree configuration here when the repository enables
+    // `extensions.worktreeConfig`; an empty one, read-only, leaves nothing to plant. What is
+    // there instead, a link above all, is replaced, never written through.
+    let config = admin.join("config.worktree");
+    let empty_file =
+        std::fs::symlink_metadata(&config).is_ok_and(|m| m.file_type().is_file() && m.len() == 0);
+    if !empty_file {
+        match std::fs::symlink_metadata(&config) {
+            Ok(m) if m.file_type().is_dir() => std::fs::remove_dir_all(&config),
+            Ok(_) => std::fs::remove_file(&config),
+            Err(_) => Ok(()),
+        }
+        .map_err(io(format!("removing {}", config.display())))?;
+        std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&config)
+            .map_err(io(format!("making {}", config.display())))?;
+    }
+    Ok(vec![
+        Mount::read_only(&private.common),
+        Mount::read_write(&private.objects),
+        Mount::read_only(&private.info),
+        Mount::read_write(&private.refs),
+        // x100's own refs, the settled ones a chief resets to among them, are the daemon's.
+        Mount::read_only(private.refs.join("x100")),
+        Mount::read_write(&private.logs),
+        Mount::bound(common.join("objects"), &private.shared, Access::ReadOnly),
+        Mount::read_write(&admin),
+        Mount::bound(
+            &private.commondir,
+            admin.join("commondir"),
+            Access::ReadOnly,
+        ),
+        Mount::read_only(admin.join("gitdir")),
+        Mount::read_only(config),
+        Mount::read_only(&marker),
+    ])
+}
+
+/// What of a whole repository's own `.git` a sandbox over its checkout shows, as a preview's
+/// does: nothing, so nothing run there can change the repository, plant a hook the builder's own
+/// git would run, or read a remote's address. The `.git` directory itself is the mount point,
+/// which the builder's git never removes.
+pub fn repo_paths(checkout: &Path) -> Vec<Mount> {
+    let git = checkout.join(".git");
+    if git.symlink_metadata().is_ok_and(|m| m.is_dir()) {
+        vec![Mount::hidden(git)]
+    } else {
+        Vec::new()
+    }
 }
 
 /// Resolved, so that `commondir`'s `../..` does not make a parent sort after its children.

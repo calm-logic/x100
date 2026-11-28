@@ -77,7 +77,7 @@ async fn setup() -> Option<Setup> {
 impl Setup {
     fn spec(&self, n: u128) -> DriverSpec {
         let mut spec = spec(n, &self.work, MODEL, Effort::Low);
-        spec.login = Some(self.login.clone());
+        spec.login = Some(x100_drivers::LoginPlace::same(&self.login));
         spec.env = vec![
             ("HTTPS_PROXY".into(), self.provider.url()),
             ("HTTP_PROXY".into(), self.provider.url()),
