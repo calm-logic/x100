@@ -43,10 +43,10 @@ A tool that takes `project` may leave it out when there is only one project, or 
 
 | Tool | What it does |
 |---|---|
-| `projects` | Lists every project with its folder, agents, state and how much waits. |
+| `projects` | Lists every project with its folder, whether it is initialized, agents, state and how much waits. |
 | `new_project` | Starts a project, on an existing folder with `dir`, with an optional first message. |
 | `delete_project` | Deletes a project and x100's data for it. Remote cleanup is off unless asked for. |
-| `settings` | Reads a project's settings, each with the change that sets it, and the harness accounts with their models. |
+| `settings` | Reads a project's settings, whether it is set up and initialized, each setting with the change that sets it, and the harness accounts with their models. |
 | `change_setting` | Changes one setting, in the protocol's `SettingChange` form. |
 | `send` | Sends a message to the chief, with attachments, a model and an effort if wanted. |
 | `chat` | Reads the chat after a point, with open questions marked, and the chief's state. |

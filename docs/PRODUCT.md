@@ -210,6 +210,11 @@ Each item is tagged:
 
 ### Team
 
+- **v1** A project is initialized before its team is formed. A brand-new project is initialized by its first
+  `set_up_project`; an imported folder by `initialize_project`, once the chief has written its BRD, PRD and ADD. Until
+  then no lead or worker joins the team: `form_team`, `create_worker` and `delegate` to a new worker are refused, and
+  the refusal names what is missing. The Settings tab, the app's Settings, the project list and the settings the
+  builder's MCP server shows each say whether the project is initialized.
 - **v1** Unified agent detail view focused on one agent at a time, starting on the chief. The focused agent's face
   and status sit centered in the middle, with its direct subagents listed as rows below: name, current task,
   progress, current driver (harness, model and effort), and effort range. When focused on a sub-worker, clickable

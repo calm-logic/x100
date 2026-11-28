@@ -121,9 +121,14 @@ pub fn projects(s: &Snapshot) -> String {
             "idle"
         };
         let needs = waiting.iter().filter(|i| i.project == Some(*id)).count();
+        let initialized = match p.project() {
+            Some(x) if !x.is_set_up() => "not set up",
+            Some(x) if x.is_initialized() => "initialized",
+            _ => "not initialized",
+        };
         let _ = writeln!(
             out,
-            "{id}  {}  · folder {folder} · {} · {state} · {needs} waiting for you",
+            "{id}  {}  · folder {folder} · {initialized} · {} · {state} · {needs} waiting for you",
             words::project_name(Some(p)),
             words::agents(p.agent_count()),
         );
@@ -752,10 +757,13 @@ pub fn settings(p: &ProjectState, d: &DaemonState) -> Option<String> {
     let mut out = format!(
         "{} ({}) · folder {}\n",
         words::project_name(Some(p)),
-        project
-            .identity
-            .as_ref()
-            .map_or("not set up yet", |_| "set up"),
+        match (&project.identity, project.is_initialized()) {
+            (None, _) => "not set up yet",
+            (Some(_), true) => "set up, initialized",
+            (Some(_), false) => {
+                "set up, not initialized: the team waits for `initialize_project`"
+            }
+        },
         project
             .code_dir
             .as_ref()

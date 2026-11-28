@@ -60,6 +60,12 @@ pub(super) fn set_up(
         }
     };
     let mut events = vec![(me, ProjectEvent::SetUp(identity.clone()))];
+    // A new project needs nothing else to be initialized, so the first call that sets it up
+    // initializes it: the chief cannot forget. An imported folder waits for its specifications,
+    // and a project stored before initialization existed has none to do.
+    if at.project.code_dir.is_none() && at.project.initialization_required {
+        events.push((me, ProjectEvent::ProjectInitialized));
+    }
     if let Some(brief) = brief {
         let ceo = at.id();
         let named = builders_words(at).unwrap_or_else(|| identity.name.clone());
@@ -91,6 +97,43 @@ pub(super) fn set_up(
         code_dir,
         ..Plan::default()
     })
+}
+
+/// `initialize_project`: the chief initializes the project once its name and intent are set and,
+/// for an imported folder, its BRD, PRD and ADD are written. Until then no lead or worker joins.
+pub(super) fn initialize(at: &At) -> Result<Plan, Refusal> {
+    if !at.is_ceo() {
+        return Err("only the chief initializes the project".into());
+    }
+    // Initializing again records nothing: the answer says it is done.
+    if at.project.is_initialized() {
+        return Ok(Plan::default());
+    }
+    let missing = at.state.initialization_missing();
+    if !missing.is_empty() {
+        return Err(format!(
+            "the project cannot be initialized yet: {}. Write what is missing, then call \
+             `initialize_project` again",
+            missing.join("; ")
+        ));
+    }
+    Ok(Plan {
+        events: vec![(Actor::Agent(at.id()), ProjectEvent::ProjectInitialized)],
+        ..Plan::default()
+    })
+}
+
+/// The refusal for a team change before the project is initialized, naming what is missing.
+pub(super) fn uninitialized(at: &At) -> Refusal {
+    let missing = at.state.initialization_missing();
+    if missing.is_empty() {
+        "Initialize the project first: call `initialize_project`, the team waits for it".into()
+    } else {
+        format!(
+            "Initialize the project first: {}. Then call `initialize_project`",
+            missing.join("; ")
+        )
+    }
 }
 
 /// The task's title, from the builder's messages rather than the CEO's brief, which is the CEO's

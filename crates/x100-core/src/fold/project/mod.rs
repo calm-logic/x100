@@ -86,6 +86,17 @@ pub struct Project {
     pub ceo: AgentId,
     pub created: Timestamp,
     pub settings: Settings,
+    /// Whether a team needs the project initialized first. Set by a log's `InitializationRequired`,
+    /// which a build writes right after `Created`; a log without it predates initialization.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub initialization_required: bool,
+    /// When the project was initialized, by `initialize_project`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub initialized: Option<Timestamp>,
+    /// Whether the project was opened on an existing folder, whose specifications must be written
+    /// before it is initialized.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub imported: bool,
     /// The address of the development build, from `set_preview`.
     pub preview: Option<String>,
     /// How to start the project's preview server when none is running. Derived from exposed
@@ -114,6 +125,12 @@ impl Project {
 
     pub fn is_set_up(&self) -> bool {
         self.identity.is_some()
+    }
+
+    /// Whether a lead or a worker may join the team. A project whose log predates initialization
+    /// counts as initialized: its team stands as it is.
+    pub fn is_initialized(&self) -> bool {
+        self.initialized.is_some() || !self.initialization_required
     }
 }
 
@@ -341,9 +358,18 @@ impl ProjectState {
             P::CodeDirSet { dir } => self.code_dir_set(dir, ch),
             // A record for the builder: what the folder held and what x100 added, which the
             // project's state does not need.
-            P::Opened(_) => Ok(()),
+            P::Opened(_) => {
+                self.project_mut()?.imported = true;
+                Ok(())
+            }
             P::SetUp(identity) => self.identify(identity, false, ch),
             P::Renamed(identity) => self.identify(identity, true, ch),
+            P::InitializationRequired => {
+                self.project_mut()?.initialization_required = true;
+                ch.part(ProjectPart::Settings).part(ProjectPart::Sidebar);
+                Ok(())
+            }
+            P::ProjectInitialized => self.initialize(s.at, ch),
             P::SettingChanged(
                 SettingChange::ReshapeTeam(_)
                 | SettingChange::MergeReview(_)
@@ -498,6 +524,9 @@ impl ProjectState {
             settings: settings.clone(),
             preview: None,
             preview_command: None,
+            initialization_required: false,
+            initialized: None,
+            imported: false,
             team: Team::new(ceo, effort),
             homebox: None,
             repository: None,
@@ -550,6 +579,55 @@ impl ProjectState {
             ch.part(part);
         }
         Ok(())
+    }
+
+    /// What stands between the project and its initialization, one phrase each, in the order the
+    /// chief would write them: its name and intent, then the specifications of an imported folder.
+    /// Empty when `initialize_project` may run.
+    pub fn initialization_missing(&self) -> Vec<String> {
+        let mut missing = Vec::new();
+        let Some(project) = &self.project else {
+            return vec!["the project does not exist".into()];
+        };
+        if !project.is_set_up() {
+            missing
+                .push("the project has no name and intent yet: `set_up_project` names it".into());
+        }
+        if project.imported {
+            for (kind, name) in [
+                (SpecKind::Brd, "BRD"),
+                (SpecKind::Prd, "PRD"),
+                (SpecKind::Add, "ADD"),
+            ] {
+                if !self.specs.contains_key(&kind) {
+                    missing.push(format!("the {name} has no specifications yet"));
+                }
+            }
+        }
+        missing
+    }
+
+    /// Records the initialization, once what it needs is written.
+    fn initialize(&mut self, at: Timestamp, ch: &mut Ch) -> Result<(), Fail> {
+        if self.project_mut()?.is_initialized() {
+            return Err((None, Corrupt::AlreadyInitialized));
+        }
+        let missing = self.initialization_missing();
+        if !missing.is_empty() {
+            return Err((None, Corrupt::NotReadyToInitialize(missing.join("; "))));
+        }
+        self.project_mut()?.initialized = Some(at);
+        ch.part(ProjectPart::Settings).part(ProjectPart::Sidebar);
+        Ok(())
+    }
+
+    /// A lead or a worker joins the team only once the project is initialized.
+    pub(super) fn require_initialized(&self) -> Result<(), Fail> {
+        if self.project.as_ref().is_some_and(Project::is_initialized) {
+            Ok(())
+        } else {
+            Err((None, Corrupt::NotInitialized))
+        }
     }
 
     fn setting(&mut self, change: &SettingChange, ch: &mut Ch) -> Result<(), Fail> {

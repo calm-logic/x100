@@ -365,6 +365,14 @@ fn head_split(
                 "PROJECT: not set up yet. It has no name, no intent and no code."
             ),
         };
+        if project.identity.is_some() && !project.is_initialized() {
+            let _ = writeln!(
+                sys,
+                "PROJECT NOT INITIALIZED: no lead or worker can join the team yet. It waits for \
+                 the chief's `initialize_project`, once: {}.",
+                state.initialization_missing().join("; ")
+            );
+        }
         let team = &project.team;
         let (position, place) = match team.position(agent) {
             Some(Position::Ceo { .. }) => (

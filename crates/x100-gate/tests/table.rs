@@ -312,6 +312,7 @@ fn every_tool(f: &x100_core::testing::Fernleaf) -> Vec<(ToolCall, &'static str)>
             },
             "tool.routine",
         ),
+        (ToolCall::InitializeProject {}, "tool.routine"),
         (ToolCall::ListIntegrations {}, "tool.list_integrations"),
         (
             ToolCall::LinkProject {
@@ -498,6 +499,7 @@ fn variant_index(call: &ToolCall) -> usize {
         ToolCall::ProposeChange(Proposal::Team { .. }) => 29,
         ToolCall::ProposeChange(Proposal::Correction { .. }) => 30,
         ToolCall::SetUpProject { .. } => 22,
+        ToolCall::InitializeProject {} => 55,
         ToolCall::ListIntegrations {} => 23,
         ToolCall::LinkProject { .. } => 24,
         ToolCall::Deploy { .. } => 25,
@@ -538,7 +540,7 @@ fn every_tool_variant_has_a_rule() {
     seen.sort_unstable();
     assert_eq!(
         seen,
-        (0..55).collect::<Vec<_>>(),
+        (0..56).collect::<Vec<_>>(),
         "a case per variant and kind of proposal"
     );
     for (call, expected) in calls {

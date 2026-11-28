@@ -391,6 +391,7 @@ fn samples(tool: Tool) -> Vec<ToolCall> {
         Tool::SetPreview => vec![ToolCall::SetPreview {
             url: "http://127.0.0.1:5173".into(),
         }],
+        Tool::InitializeProject => vec![ToolCall::InitializeProject {}],
         Tool::SetUpProject => vec![
             ToolCall::SetUpProject {
                 name: "Todo app".into(),

@@ -163,6 +163,12 @@ pub enum Corrupt {
     NotSetUp,
     #[error("the project was already set up")]
     AlreadySetUp,
+    #[error("the project is not initialized yet: its team waits for `initialize_project`")]
+    NotInitialized,
+    #[error("the project was initialized already")]
+    AlreadyInitialized,
+    #[error("the project cannot be initialized yet: {0}")]
+    NotReadyToInitialize(String),
     #[error("the project's code directory is set already, and it never moves")]
     CodeDirAlreadySet,
     #[error(transparent)]

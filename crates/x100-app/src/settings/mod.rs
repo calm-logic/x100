@@ -74,12 +74,53 @@ pub struct HarnessChoice {
     pub removable: bool,
 }
 
+/// Whether a project is initialized, for the Settings tab. The team can be formed only once it is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Initialized {
+    NotSetUp,
+    Waiting,
+    Yes,
+}
+
+impl Initialized {
+    fn of(project: &x100_core::fold::Project) -> Self {
+        if !project.is_set_up() {
+            Self::NotSetUp
+        } else if project.is_initialized() {
+            Self::Yes
+        } else {
+            Self::Waiting
+        }
+    }
+
+    fn value(self) -> &'static str {
+        match self {
+            Self::NotSetUp => "Not set up",
+            Self::Waiting => "Not yet",
+            Self::Yes => "Yes",
+        }
+    }
+
+    fn help(self) -> &'static str {
+        match self {
+            Self::NotSetUp => "The chief sets the project up first, then initializes it.",
+            Self::Waiting => {
+                "The team waits for the chief to initialize the project: once the project is \
+                 ready, it calls initialize_project."
+            }
+            Self::Yes => "The project is initialized, so the chief can form its team.",
+        }
+    }
+}
+
 /// What the tab shows, read from the folded state.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SettingsModel {
     /// `None` until the CEO sets the project up.
     pub name: Option<String>,
     pub code_dir: Option<String>,
+    /// Whether the team may be formed: the chief initializes the project once it is ready.
+    pub initialized: Initialized,
     pub archived: bool,
     pub remote_infra: Option<String>,
     pub remote_repo: Option<String>,
@@ -165,6 +206,7 @@ impl SettingsModel {
         Some(SettingsModel {
             name: project.name().map(str::to_owned),
             code_dir: project.code_dir.as_ref().map(|d| d.display().to_string()),
+            initialized: Initialized::of(project),
             archived: false,
             remote_infra,
             remote_repo,
@@ -393,6 +435,7 @@ impl SettingsView {
                 .replace(now.clone().unwrap_or_else(|| SettingsModel {
                     name: None,
                     code_dir: None,
+                    initialized: Initialized::NotSetUp,
                     archived: false,
                     remote_infra: None,
                     remote_repo: None,
@@ -1053,9 +1096,16 @@ impl Render for SettingsView {
             total,
         );
 
+        let initialized = ui::row(
+            "help-initialized",
+            "Initialized",
+            Some(SharedString::from(m.initialized.help())),
+            ui::value_text(m.initialized.value(), theme::muted()),
+        );
         let mut project_rows = vec![
             name.into_any_element(),
             code.into_any_element(),
+            initialized.into_any_element(),
             ask.into_any_element(),
             budget.into_any_element(),
         ];
