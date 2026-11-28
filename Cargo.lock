@@ -9069,6 +9069,7 @@ dependencies = [
 name = "x100-mcp"
 version = "0.1.0-dev"
 dependencies = [
+ "getrandom 0.4.3",
  "rmcp",
  "serde",
  "serde_json",
@@ -9077,6 +9078,7 @@ dependencies = [
  "x100-client",
  "x100-core",
  "x100-proto",
+ "x100-store",
 ]
 
 [[package]]

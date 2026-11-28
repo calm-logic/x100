@@ -689,16 +689,15 @@ fn opens_with_verb(verb: &str, target: &str) -> bool {
     // A verb of several words ("Set up project") is matched whole, against as many words.
     let verb = verb.to_lowercase();
     let lower = target.to_lowercase();
+    // Only a space ends the verb: "run.sh" and "read_me.rs" are names, not the verb.
     let whole = lower
         .strip_prefix(&verb)
-        .is_some_and(|rest| rest.chars().next().is_none_or(|c| !c.is_alphanumeric()));
+        .is_some_and(|rest| rest.chars().next().is_none_or(char::is_whitespace));
     whole || word_form(&verb, first_word(&lower))
 }
 
 fn first_word(text: &str) -> &str {
-    text.split(|c: char| !c.is_alphanumeric())
-        .next()
-        .unwrap_or("")
+    text.split(char::is_whitespace).next().unwrap_or("")
 }
 
 fn word_form(verb: &str, word: &str) -> bool {
@@ -743,6 +742,9 @@ mod tests {
         assert_eq!(step("Run", "Runtime checks"), "Run Runtime checks");
         assert_eq!(step("Read", "README.md"), "Read README.md");
         assert_eq!(step("Edit", "editor.rs"), "Edit editor.rs");
+        assert_eq!(step("Run", "run.sh --fast"), "Run run.sh --fast");
+        assert_eq!(step("Read", "read_me.rs"), "Read read_me.rs");
+        assert_eq!(step("Run", "running.log"), "Run running.log");
         // Every other step keeps its verb.
         assert_eq!(step("Run", "Check main branch"), "Run Check main branch");
         assert_eq!(step("Read", "src/main.rs"), "Read src/main.rs");

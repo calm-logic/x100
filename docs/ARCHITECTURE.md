@@ -3148,8 +3148,16 @@ watches the same project in the app. It is a stdio MCP server named `x100`, on t
   for the builder, or a quiet team), up to a timeout of 60 seconds by default, and reports what changed with the
   number to wait after next. A caller follows the work without polling.
 - Answers are plain text with ids, made for a model to read. A refusal is a tool result with its reason, not a
-  protocol error. Credentials are never taken or shown; harness accounts, integrations and the daemon's own
-  settings stay in the app. A binary file read is saved under the system's temporary folder and its path given.
+  protocol error. Credentials are never taken or shown; harness accounts, integrations and connecting a
+  decision model stay in the app. A binary file read is saved under the system's temporary folder and its path
+  given.
+- **proposed (2026-11-28, PRD-80)** `daemon_settings` and `change_daemon_setting` read and change the daemon's
+  own settings with `x100_client::daemon_settings`, as the app's and the terminal's daemon pages do, through
+  `daemon.set_setting` and `decision_model.set_enabled`. A field whose `ask_before_on` is `Some` is turned on only
+  by a call that gives back a code the server made at random when it refused an earlier one (`confirm.rs`: one
+  setting and value, once, five minutes, in memory). Agents have neither: their tools are `x100-orch`'s catalogue,
+  which `no_agent_tool_reads_or_changes_the_daemons_settings` holds apart from these, and the daemon's socket is in
+  no sandbox.
 - Tested by `crates/x100-mcp/tests/builder.rs` against a real `x100d` on the fake harness, with an MCP client on
   the server's stdio.
 
