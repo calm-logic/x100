@@ -2349,7 +2349,18 @@ discovery) is `egress.git.fetch`, a read at low risk on any host, and a push (`g
 pushes an agent's work, so at "High risk only" a push waits for the builder and a fetch goes. The service is read
 from the discovery's query (`x100_core::action::git_service`) and kept as the action's `git`, the query itself
 nowhere. A code host's other writes keep their rows (`egress.forge.write`, Medium; `egress.forge.delete`, High),
-which now name their path. An Approve lets the same method, host and path through once. Repeated routine requests
+which now name their path. The service is told as a server would read the path: percent-decoded, empty segments
+dropped (so `//` and a trailing `/` count for nothing), each segment's `;params` cut. A path that does not decode,
+a broken escape or bytes that are not UTF-8, is not guessed at: it is `egress.path.unclear`, High. git's own headers
+count too, read and kept nowhere: a request whose `Content-Type` is `application/x-git-receive-pack-request`, or
+whose `Accept` asks for git's push advertisement, is a push whatever its path, and where path and headers disagree
+the higher risk wins. git's fetch headers alone never make a request a fetch, which would rule it lower than its
+host and method do. The path the log keeps is the path as sent, with what looks like a secret cut to `<cut>`
+(`cut_secrets`): a webhook's last segment (Slack's `/services/T…/B…/<secret>`, Discord's
+`/api/webhooks/<id>/<token>`), a Telegram bot's token (`/bot<id>:<token>/`), and any segment of 24 characters or
+more with letters and digits and over 3.5 bits a character, which cuts a commit's name too. The daemon's
+redactor, which knows the vault's values, runs over the path as well; a vault credential is still a reference
+when the path is read. An Approve lets the same method, host and path through once. Repeated routine requests
 still fold into one line per method and host (`egress_run`), without their paths.
 
 **As built.** The one event is `RoutineEgress`: the agent, its driver, the method, host and path, the rule's kind and

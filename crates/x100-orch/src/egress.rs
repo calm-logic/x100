@@ -44,6 +44,10 @@ impl Orchestrator {
         let Ok(ctx) = self.ctx(project) else {
             return;
         };
+        let mut request = request;
+        if let Request::Egress { path, .. } = &mut request {
+            *path = self.shared.redactor.redact_str(path);
+        }
         let Request::Egress {
             ref host,
             ref method,
@@ -143,7 +147,8 @@ impl x100_vault::Admission for Gatekeeper {
             driver: requester.driver,
             host: host.to_owned(),
             method: method.to_owned(),
-            path: path.to_owned(),
+            // A known value an agent sent in the path itself never reaches the record.
+            path: shared.redactor.redact_str(path),
             git,
         };
         if matches!(requester.purpose, x100_core::driver::Purpose::Lab { .. }) {

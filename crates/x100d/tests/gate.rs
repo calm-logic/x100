@@ -93,7 +93,7 @@ steps = [
 when = { input_contains = "GIT" }
 repeat = true
 steps = [
-  { run = "g=http://github.com:{{input:Port}}/o/r.git; c='curl -s -o /dev/null -w %{http_code}\\n'; $c \"$g/info/refs?service=git-upload-pack\" >> git.txt; $c -X POST $g/git-upload-pack >> git.txt; $c \"$g/info/refs?service=git-receive-pack&access_token=s3cret-in-query\" >> git.txt; $c -X POST $g/git-receive-pack >> git.txt; $c -X POST http://github.com:{{input:Port}}/repos/o/r/issues >> git.txt" },
+  { run = "g=http://github.com:{{input:Port}}/o/r.git; c='curl -s -o /dev/null -w %{http_code}\\n'; $c \"$g/info/refs?service=git-upload-pack\" >> git.txt; $c -X POST $g/git-upload-pack >> git.txt; $c \"$g/info/refs?service=git-receive-pack&access_token=s3cret-in-query\" >> git.txt; $c -X POST $g/git-receive-pack >> git.txt; $c -X POST http://github.com:{{input:Port}}/repos/o/r/issues >> git.txt; $c -X POST http://github.com:{{input:Port}}/api/webhooks/123/w3bhook-s3cret-token >> git.txt; $c -X POST -H 'Content-Type: application/x-git-receive-pack-request' http://github.com:{{input:Port}}/repos/o/r/issues/1 >> git.txt" },
 ]
 
 [[turn]]
@@ -616,11 +616,11 @@ async fn a_git_fetch_goes_through_a_push_is_held_and_each_line_names_its_path() 
     let p = project(&client, &env, "git", AskMeAbout::HighRiskOnly).await;
     say(&client, &p, &format!("GIT\nPort: {port}")).await;
     assert_eq!(
-        lines(&p.work, "git.txt", 5).await,
-        ["200", "200", "403", "403", "200"],
-        "the fetch and the API write went, the push was held"
+        lines(&p.work, "git.txt", 7).await,
+        ["200", "200", "403", "403", "200", "200", "403"],
+        "the fetch and the API writes went, the pushes were held"
     );
-    assert_eq!(sent(&seen, GIT_HOST), 3);
+    assert_eq!(sent(&seen, GIT_HOST), 4);
     let s = state(&client, &p).await;
     let by_path = |path: &str, method: &str| {
         egress_to(&s, GIT_HOST)
@@ -689,6 +689,25 @@ async fn a_git_fetch_goes_through_a_push_is_held_and_each_line_names_its_path() 
         "the token is in the log"
     );
     assert!(!events.contains("service="), "a query is in the log");
+    // A webhook's secret in the path is cut; a POST to an API path with git's push content type
+    // is held as a push.
+    assert!(
+        !events.contains("w3bhook-s3cret-token"),
+        "the webhook's secret is in the log"
+    );
+    let hook = by_path("/api/webhooks/123/<cut>", "POST");
+    assert_eq!(hook.state, ActionState::CarriedOut);
+    let typed = by_path("/repos/o/r/issues/1", "POST");
+    assert_eq!(typed.state, ActionState::Held);
+    assert!(
+        rated(&typed).why.contains("[egress.git.push: "),
+        "{}",
+        rated(&typed).why
+    );
+    assert!(
+        !events.contains("x-git-receive-pack-request"),
+        "a header value is in the log"
+    );
     daemon.terminate();
 }
 

@@ -1033,6 +1033,58 @@ fn a_git_fetch_is_a_read_and_a_push_to_any_remote_is_held() {
     }
 }
 
+/// A push however its path is spelled for a server that normalises it, or sent to any path with
+/// git's push content type, is held at High; a path that does not decode is held too; a code
+/// host's plain API POST is still Medium, and git's fetch content type alone does not lower it.
+#[test]
+fn a_push_however_spelled_is_held_at_high() {
+    let (state, f) = fern(AskMeAbout::HighRiskOnly);
+    let push = Some("application/x-git-receive-pack-request");
+    let fetch = Some("application/x-git-upload-pack-request");
+    let cases = [
+        ("/o/r.git/git%2Dreceive-pack", None, "egress.git.push", true),
+        ("/o/r.git/git-receive-pack/", None, "egress.git.push", true),
+        ("/o/r.git//git-receive-pack", None, "egress.git.push", true),
+        (
+            "/o/r.git/git-receive-pack;v=2",
+            None,
+            "egress.git.push",
+            true,
+        ),
+        ("/repos/o/r/issues", push, "egress.git.push", true),
+        ("/o/r.git/git-upload-pack", push, "egress.git.push", true),
+        (
+            "/o/r.git/git%ZZreceive-pack",
+            None,
+            "egress.path.unclear",
+            true,
+        ),
+        ("/repos/o/r/issues", None, "egress.forge.write", false),
+        ("/repos/o/r/issues", fetch, "egress.forge.write", false),
+        ("/o/r.git/git-upload-pack", fetch, "egress.git.fetch", false),
+    ];
+    for (target, content_type, rule_id, held) in cases {
+        let a = egress_with(f.backend, "github.com", "POST", target, content_type);
+        let r = ruling(&state, &a);
+        assert_eq!(
+            rule_of(&r).as_deref(),
+            Some(rule_id),
+            "{target} {content_type:?}"
+        );
+        assert_eq!(r.is_held(), held, "{target} {content_type:?}");
+        if held {
+            assert_eq!(r.classification().risk, Risk::High, "{target}");
+        }
+        // The line shows the path as sent, and nothing of the headers.
+        let why = &r.classification().why;
+        assert!(
+            why.contains(&format!("POST {target} to github.com")),
+            "{why}"
+        );
+        assert!(!why.contains("application/"), "{why}");
+    }
+}
+
 /// What x100 settled itself, the driver's own provider and a host the proxy refuses, is recorded
 /// as allowed at every level, under a row of the table, and never asks the classifier.
 #[test]

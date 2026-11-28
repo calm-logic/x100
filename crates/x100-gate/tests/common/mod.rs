@@ -114,6 +114,21 @@ pub fn command(agent: AgentId, command: &str) -> Action {
 /// A request out as the proxy asks it: `target` is the request's path and query, of which the
 /// action keeps the path and what git it is.
 pub fn egress_at(agent: AgentId, host: &str, method: &str, target: &str) -> Action {
+    egress_with(agent, host, method, target, None)
+}
+
+/// [`egress_at`], with the request's `Content-Type`.
+pub fn egress_with(
+    agent: AgentId,
+    host: &str,
+    method: &str,
+    target: &str,
+    content_type: Option<&str>,
+) -> Action {
+    let headers = x100_core::action::GitHeaders {
+        content_type,
+        accept: None,
+    };
     action(
         agent,
         Request::Egress {
@@ -121,7 +136,7 @@ pub fn egress_at(agent: AgentId, host: &str, method: &str, target: &str) -> Acti
             host: host.into(),
             method: method.into(),
             path: x100_core::action::egress_path(target),
-            git: x100_core::action::git_service(target),
+            git: x100_core::action::git_service(target, headers),
         },
     )
 }

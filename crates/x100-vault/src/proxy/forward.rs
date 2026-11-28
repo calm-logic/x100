@@ -18,7 +18,7 @@ use hyper_util::rt::TokioIo;
 use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::watch;
 use tokio_rustls::{TlsAcceptor, TlsConnector};
-use x100_core::action::{egress_path, git_service};
+use x100_core::action::{GitHeaders, egress_path, git_service};
 use x100_core::credential::{UseOutcome, Via};
 use x100_core::id::CredentialRef;
 
@@ -244,7 +244,12 @@ async fn forward(
     // Read before any reference in the target is swapped for its value, and kept without its
     // query, which may carry a token.
     let raw = req.uri().to_string();
-    let (path, git) = (egress_path(&raw), git_service(&raw));
+    let header = |name: header::HeaderName| req.headers().get(name).and_then(|v| v.to_str().ok());
+    let headers = GitHeaders {
+        content_type: header(header::CONTENT_TYPE),
+        accept: header(header::ACCEPT),
+    };
+    let (path, git) = (egress_path(&raw), git_service(&raw, headers));
     let report = Report::new(ctx, req.method().as_str(), &target.host, target.port).at(&path, git);
     if ctx.shared.is_refused(&target.host) {
         report.finish(EgressOutcome::HostRefused);

@@ -316,6 +316,14 @@ table! {
         "Pushes commits to a remote. x100 never pushes an agent's work itself, so a push is the \
          builder's to allow.",
     );
+    EGRESS_PATH_UNCLEAR = row(
+        "egress.path.unclear",
+        "a request whose path does not decode cleanly",
+        SendOutside,
+        High,
+        "Its path could name anything a server makes of it, a git push among them, so it is not \
+         guessed at.",
+    );
     EGRESS_GIT_FETCH = row(
         "egress.git.fetch",
         "a git fetch or clone (git-upload-pack) from any remote",

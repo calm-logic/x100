@@ -15,7 +15,11 @@ for the session that orchestrates it. The full running log, run by run, is in `g
   new `x100-gate --test table`, `x100-vault --test proxy` and `x100-core` tests. `Request::Egress` and
   `RoutineEgress` have two new optional fields (`path`, `git`), which an older log does without; the stored-log
   fixtures were not saved again from this build, since this agent's sandbox cannot commit. Every harness now
-  starts with its own telemetry switches on (HARNESSES, "What a harness sends besides the work").
+  starts with its own telemetry switches on (HARNESSES, "What a harness sends besides the work"). A second round
+  closes two ways past the push rule: the service is told from the percent-decoded, normalised path (an encoded
+  `git%2Dreceive-pack`, a trailing `/` and `;params` were Medium and let through on the first build, `3f29b344`)
+  and from git's push `Content-Type` and `Accept`; a path that does not decode is `egress.path.unclear`, High.
+  Webhook and bot secrets and token-like segments are cut from the path, and the redactor runs over it.
 - **A sandbox writes nothing of the repository but its own branch (2026-11-28, built, not yet reviewed).** A
   sandbox showed the project's `objects`, the whole `refs/heads/x100` directory and its reflogs read-write, so an
   agent could delete or rewrite any object and move any other agent's branch; `config`, with remote addresses,

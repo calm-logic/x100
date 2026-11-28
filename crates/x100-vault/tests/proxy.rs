@@ -671,3 +671,53 @@ async fn the_gate_is_asked_with_the_path_and_git_service_and_no_query() {
     let all = format!("{report:?} {:?}", report.request());
     assert!(!all.contains("s3cret"), "{all}");
 }
+
+/// Through the proxy, a push however its path is spelled, or sent to another path with git's push
+/// content type, reaches the gate as a push; the path the gate gets is the path as sent, and no
+/// header value is in the report.
+#[tokio::test]
+async fn a_push_however_spelled_reaches_the_gate_as_a_push() {
+    use x100_core::action::GitService;
+    let mut s = setup();
+    let server = TestServer::https(Some(s.ca.server_config(&[ALLOWED])), |_req| async {
+        respond(200, "ok")
+    })
+    .await;
+    let route = s
+        .proxy
+        .open_route(requester(Purpose::Work), &[], &[])
+        .await
+        .unwrap();
+    let push = "application/x-git-receive-pack-request";
+    let cases = [
+        ("/o/r.git/git%2Dreceive-pack", None, Some(GitService::Push)),
+        ("/o/r.git/git-receive-pack/", None, Some(GitService::Push)),
+        ("/repos/o/r/issues", Some(push), Some(GitService::Push)),
+        ("/repos/o/r/issues", None, None),
+    ];
+    for (target, content_type, git) in cases {
+        let mut request = Request::post(target).header("host", ALLOWED);
+        if let Some(c) = content_type {
+            request = request.header("content-type", c);
+        }
+        let seen = https_via(
+            &route,
+            &s.authority,
+            ALLOWED,
+            server.port,
+            request.body(empty()).unwrap(),
+        )
+        .await;
+        assert_eq!(seen.status, 200, "{target}");
+        let report = s.report().await;
+        assert_eq!(
+            (report.path.as_str(), report.git),
+            (target, git),
+            "{target}"
+        );
+        assert!(
+            !format!("{report:?}").contains("application/"),
+            "{report:?}"
+        );
+    }
+}

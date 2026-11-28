@@ -33,7 +33,7 @@ impl Settled {
     /// How a lab driver's request is settled: a read, a git fetch among them, goes; a write does
     /// not.
     pub fn lab(method: &str, git: Option<GitService>) -> Settled {
-        if is_read(method) && git != Some(GitService::Push) || git == Some(GitService::Fetch) {
+        if is_read(method) && git.is_none() || git == Some(GitService::Fetch) {
             Settled::LabRead
         } else {
             Settled::LabWrite
@@ -227,6 +227,9 @@ pub fn read(
         }
         Some(GitService::Fetch) => {
             return Reading::Matched(Matched::because(&rule::EGRESS_GIT_FETCH, detail));
+        }
+        Some(GitService::Unclear) => {
+            return Reading::Matched(Matched::because(&rule::EGRESS_PATH_UNCLEAR, detail));
         }
         None => {}
     }
