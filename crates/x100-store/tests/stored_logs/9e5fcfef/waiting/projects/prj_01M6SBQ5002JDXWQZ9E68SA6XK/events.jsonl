@@ -1,0 +1,78 @@
+{"seq":1,"at":1794000000000,"by":"builder","event":{"created":{"ceo":"agt_01M6SBQ500PSDKEFS62HJN75WP","charter":"Own this project, from what the builder asks for to a result the builder accepts.","effort":{"min":"medium","max":"high"},"settings":{"ask_me_about":"high_risk_only","budget":100000000,"lab_share":10,"trial_before_commit":false,"allowed":["hns_01M6SBQ500MVQ1SZ8EBSD48TZ2","hns_01M6SBQ500PE3062VWNMDP3P6V"],"reflection":{"at_round_end":true,"when_stalled":true,"after_accepted":true,"every":"off","reshape_team":false},"review":{"merges":null,"check":null},"sandbox":{"show":[],"env":{},"build_room":null},"remote_repo":false}}}}
+{"seq":2,"at":1794000000000,"by":"builder","event":{"code_dir_set":{"dir":"/work/test/beta"}}}
+{"seq":3,"at":1794000000000,"by":"builder","event":{"opened":{"branch":"main","head":"c9027f39d83d451511cf46911ae4fa4be34c967b","branches":1,"remotes":[],"added":["repository","excluded",{"first_commit":"c9027f39d83d451511cf46911ae4fa4be34c967b"}]}}}
+{"seq":4,"at":1794000000000,"by":"builder","event":{"setting_changed":{"ask_me_about":"medium_and_up"}}}
+{"seq":5,"at":1794000000000,"by":"builder","event":{"message_sent":{"id":"msg_01M6SBQ5007EXK2B2RFQ0VG1GA","route":"builder_to_ceo","body":"SCENARIO BETA","attachments":[],"in_reply_to":null}}}
+{"seq":6,"at":1794000000000,"by":"daemon","event":{"agent":{"agent":"agt_01M6SBQ500PSDKEFS62HJN75WP","event":{"delivered":{"item":"inb_01M6SBQ500CXT0M9MA44V7W2XK","what":{"message":{"message":"msg_01M6SBQ5007EXK2B2RFQ0VG1GA"}}}}}}}
+{"seq":7,"at":1794000000000,"by":"daemon","event":{"chief_rated":{"message":"msg_01M6SBQ5007EXK2B2RFQ0VG1GA","rated":"not_connected","tier":"mid","effort":null}}}
+{"seq":8,"at":1794000000000,"by":"daemon","event":{"driver_started":{"id":"drv_01M6SBQ500WB7B7Z0PCR8KAP1G","agent":"agt_01M6SBQ500PSDKEFS62HJN75WP","harness":"hns_01M6SBQ500MVQ1SZ8EBSD48TZ2","model":"fake-a","effort":"medium","machine":"mch_01M6SBQ500E0B0DHRBTF8GTKJ3","purpose":"work","view":"headless","why":"wake"}}}
+{"seq":9,"at":1794000000000,"by":"daemon","event":{"skill_committed":{"skill":{"scope":"shared","name":"executive-summary"},"version":1,"commit":"bc4b9c039e0a8994713cbc1d435cffcda77c801a","trial":null}}}
+{"seq":10,"at":1794000000000,"by":"daemon","event":{"driver":{"driver":"drv_01M6SBQ500WB7B7Z0PCR8KAP1G","event":{"turn_started":{"given":["inb_01M6SBQ500CXT0M9MA44V7W2XK"]}}}}}
+{"seq":11,"at":1794000000000,"by":{"agent":"agt_01M6SBQ500PSDKEFS62HJN75WP"},"event":{"action_proposed":{"id":"act_01M6SBQ500SXJNME2R1S4Z0YWE","agent":"agt_01M6SBQ500PSDKEFS62HJN75WP","request":{"tool":{"driver":"drv_01M6SBQ500WB7B7Z0PCR8KAP1G","call":{"set_up_project":{"name":"Beta","intent":"Merges and writes.","brief":"BETA: the work."}}}}}}}
+{"seq":12,"at":1794000000000,"by":"daemon","event":{"action":{"action":"act_01M6SBQ500SXJNME2R1S4Z0YWE","event":{"classified":{"kind":"other","risk":"low","by":"rules","why":"Changes the project's own records and nothing outside it. [tool.routine]"}}}}}
+{"seq":13,"at":1794000000000,"by":"daemon","event":{"action":{"action":"act_01M6SBQ500SXJNME2R1S4Z0YWE","event":"allowed"}}}
+{"seq":14,"at":1794000000000,"by":{"agent":"agt_01M6SBQ500PSDKEFS62HJN75WP"},"event":{"set_up":{"name":"Beta","intent":"Merges and writes."}}}
+{"seq":15,"at":1794000000000,"by":{"agent":"agt_01M6SBQ500PSDKEFS62HJN75WP"},"event":{"task_opened":{"task":{"id":"tsk_01M6SBQ5007W86W3VM83HFHR1M","title":"SCENARIO BETA","ask":"BETA: the work.","part":null,"raised_by":"builder","attachments":[],"parent":null,"serves":{"spec":"brd","section":null}},"opening":{"delegated":{"delegator":"builder","assignee":"agt_01M6SBQ500PSDKEFS62HJN75WP","effort":"high"}}}}}
+{"seq":16,"at":1794000000000,"by":"daemon","event":{"agent":{"agent":"agt_01M6SBQ500PSDKEFS62HJN75WP","event":{"delivered":{"item":"inb_01M6SBQ500P80K00GBF5PCXJX8","what":{"task":{"task":"tsk_01M6SBQ5007W86W3VM83HFHR1M"}}}}}}}
+{"seq":17,"at":1794000000000,"by":"daemon","event":{"action":{"action":"act_01M6SBQ500SXJNME2R1S4Z0YWE","event":"carried_out"}}}
+{"seq":18,"at":1794000000000,"by":"daemon","event":{"checkpointed":{"agent":"agt_01M6SBQ500PSDKEFS62HJN75WP","commit":"a790648d4f7e9336e04af47788ef487c67b8ac64"}}}
+{"seq":19,"at":1794000000000,"by":"daemon","event":{"driver":{"driver":"drv_01M6SBQ500WB7B7Z0PCR8KAP1G","event":"turn_ended"}}}
+{"seq":20,"at":1794000000000,"by":"daemon","event":{"job_scheduled":{"id":"job_01M6SBQ50006P1R4H2YWEWW2FR","when":{"once":{"at":1794000300000}},"does":{"routine":{"end_warm_period":{"driver":"drv_01M6SBQ500WB7B7Z0PCR8KAP1G"}}}}}}
+{"seq":21,"at":1794000000000,"by":"daemon","event":{"driver":{"driver":"drv_01M6SBQ500WB7B7Z0PCR8KAP1G","event":{"retired":{"unfit":"effort_changed"}}}}}
+{"seq":22,"at":1794000000000,"by":"daemon","event":{"job":{"job":"job_01M6SBQ50006P1R4H2YWEWW2FR","event":{"cancelled":{"by":"daemon"}}}}}
+{"seq":23,"at":1794000000000,"by":"daemon","event":{"driver_started":{"id":"drv_01M6SBQ500R92GV35HDKZV4PZB","agent":"agt_01M6SBQ500PSDKEFS62HJN75WP","harness":"hns_01M6SBQ500MVQ1SZ8EBSD48TZ2","model":"fake-a","effort":"high","machine":"mch_01M6SBQ500E0B0DHRBTF8GTKJ3","purpose":"work","view":"headless","why":{"new_task":{"task":"tsk_01M6SBQ5007W86W3VM83HFHR1M"}}}}}
+{"seq":24,"at":1794000000000,"by":"daemon","event":{"branch_refreshed":{"agent":"agt_01M6SBQ500PSDKEFS62HJN75WP","from":"builder","commit":"c9027f39d83d451511cf46911ae4fa4be34c967b"}}}
+{"seq":25,"at":1794000000000,"by":"daemon","event":{"driver":{"driver":"drv_01M6SBQ500R92GV35HDKZV4PZB","event":{"turn_started":{"given":["inb_01M6SBQ500P80K00GBF5PCXJX8"]}}}}}
+{"seq":26,"at":1794000000000,"by":{"agent":"agt_01M6SBQ500PSDKEFS62HJN75WP"},"event":{"action_proposed":{"id":"act_01M6SBQ500GMPS7YR385CN3VPJ","agent":"agt_01M6SBQ500PSDKEFS62HJN75WP","request":{"tool":{"driver":"drv_01M6SBQ500R92GV35HDKZV4PZB","call":{"report":{"task":"tsk_01M6SBQ5007W86W3VM83HFHR1M","outcome":"completed","summary":"Beta is done.","no_evidence":null}}}}}}}
+{"seq":27,"at":1794000000000,"by":"daemon","event":{"action":{"action":"act_01M6SBQ500GMPS7YR385CN3VPJ","event":{"classified":{"kind":"other","risk":"low","by":"rules","why":"Changes the project's own records and nothing outside it. [tool.routine]"}}}}}
+{"seq":28,"at":1794000000000,"by":"daemon","event":{"action":{"action":"act_01M6SBQ500GMPS7YR385CN3VPJ","event":"allowed"}}}
+{"seq":29,"at":1794000000000,"by":{"agent":"agt_01M6SBQ500PSDKEFS62HJN75WP"},"event":{"task":{"task":"tsk_01M6SBQ5007W86W3VM83HFHR1M","event":{"reported":{"outcome":"completed","summary":"Beta is done.","shown":"nothing"}}}}}
+{"seq":30,"at":1794000000000,"by":"daemon","event":{"task":{"task":"tsk_01M6SBQ5007W86W3VM83HFHR1M","event":{"reviewed":"accept"}}}}
+{"seq":31,"at":1794000000000,"by":"daemon","event":{"action_proposed":{"id":"act_01M6SBQ5006DW5QZ62T9CQS9B9","agent":"agt_01M6SBQ500PSDKEFS62HJN75WP","request":{"merge":{"task":"tsk_01M6SBQ5007W86W3VM83HFHR1M"}}}}}
+{"seq":32,"at":1794000000000,"by":"daemon","event":{"action":{"action":"act_01M6SBQ5006DW5QZ62T9CQS9B9","event":{"classified":{"kind":"merge","risk":"medium","by":"rules","why":"Puts work into the main branch, which is the product. [merge.main] The project's setting has a merge into main wait for your review."}}}}}
+{"seq":33,"at":1794000000000,"by":"daemon","event":{"action":{"action":"act_01M6SBQ5006DW5QZ62T9CQS9B9","event":"held"}}}
+{"seq":34,"at":1794000000000,"by":"daemon","event":{"action":{"action":"act_01M6SBQ500GMPS7YR385CN3VPJ","event":"carried_out"}}}
+{"seq":35,"at":1794000000000,"by":"daemon","event":{"checkpointed":{"agent":"agt_01M6SBQ500PSDKEFS62HJN75WP","commit":"a790648d4f7e9336e04af47788ef487c67b8ac64"}}}
+{"seq":36,"at":1794000000000,"by":"daemon","event":{"driver":{"driver":"drv_01M6SBQ500R92GV35HDKZV4PZB","event":"turn_ended"}}}
+{"seq":37,"at":1794000000000,"by":"daemon","event":{"agent":{"agent":"agt_01M6SBQ500PSDKEFS62HJN75WP","event":"went_idle"}}}
+{"seq":38,"at":1794000000000,"by":"daemon","event":{"job_scheduled":{"id":"job_01M6SBQ500Y8C21X5NNMF9PM0Z","when":{"once":{"at":1794000300000}},"does":{"routine":{"end_warm_period":{"driver":"drv_01M6SBQ500R92GV35HDKZV4PZB"}}}}}}
+{"seq":39,"at":1794000000000,"by":"builder","event":{"action":{"action":"act_01M6SBQ5006DW5QZ62T9CQS9B9","event":"approved"}}}
+{"seq":40,"at":1794000000000,"by":"daemon","event":{"task":{"task":"tsk_01M6SBQ5007W86W3VM83HFHR1M","event":{"merged":{"commit":"c9027f39d83d451511cf46911ae4fa4be34c967b"}}}}}
+{"seq":41,"at":1794000000000,"by":"daemon","event":{"action":{"action":"act_01M6SBQ5006DW5QZ62T9CQS9B9","event":"carried_out"}}}
+{"seq":42,"at":1794000000000,"by":"daemon","event":{"agent":{"agent":"agt_01M6SBQ500PSDKEFS62HJN75WP","event":{"delivered":{"item":"inb_01M6SBQ50030N12518BB9V8VZ9","what":{"decision":{"action":"act_01M6SBQ5006DW5QZ62T9CQS9B9","decision":"approved","result":"There was nothing to merge."}}}}}}}
+{"seq":43,"at":1794000000000,"by":"daemon","event":{"job":{"job":"job_01M6SBQ500Y8C21X5NNMF9PM0Z","event":{"cancelled":{"by":"daemon"}}}}}
+{"seq":44,"at":1794000000000,"by":"daemon","event":{"driver":{"driver":"drv_01M6SBQ500R92GV35HDKZV4PZB","event":{"turn_started":{"given":["inb_01M6SBQ50030N12518BB9V8VZ9"]}}}}}
+{"seq":45,"at":1794000000000,"by":"daemon","event":{"checkpointed":{"agent":"agt_01M6SBQ500PSDKEFS62HJN75WP","commit":"a790648d4f7e9336e04af47788ef487c67b8ac64"}}}
+{"seq":46,"at":1794000000000,"by":"daemon","event":{"driver":{"driver":"drv_01M6SBQ500R92GV35HDKZV4PZB","event":"turn_ended"}}}
+{"seq":47,"at":1794000000000,"by":"daemon","event":{"agent":{"agent":"agt_01M6SBQ500PSDKEFS62HJN75WP","event":"went_idle"}}}
+{"seq":48,"at":1794000000000,"by":"daemon","event":{"job_scheduled":{"id":"job_01M6SBQ500Z9FBWYN17NYJQSB8","when":{"once":{"at":1794000300000}},"does":{"routine":{"end_warm_period":{"driver":"drv_01M6SBQ500R92GV35HDKZV4PZB"}}}}}}
+{"seq":49,"at":1794000000000,"by":"builder","event":{"setting_changed":{"ask_me_about":"every_decision"}}}
+{"seq":50,"at":1794000000000,"by":"builder","event":{"message_sent":{"id":"msg_01M6SBQ500ZD1QK8YGYZC6S9Y2","route":"builder_to_ceo","body":"WRITE","attachments":[],"in_reply_to":null}}}
+{"seq":51,"at":1794000000000,"by":"daemon","event":{"agent":{"agent":"agt_01M6SBQ500PSDKEFS62HJN75WP","event":{"delivered":{"item":"inb_01M6SBQ500TYG97TYHETARD1K7","what":{"message":{"message":"msg_01M6SBQ500ZD1QK8YGYZC6S9Y2"}}}}}}}
+{"seq":52,"at":1794000000000,"by":"daemon","event":{"job":{"job":"job_01M6SBQ500Z9FBWYN17NYJQSB8","event":{"cancelled":{"by":"daemon"}}}}}
+{"seq":53,"at":1794000000000,"by":"daemon","event":{"driver":{"driver":"drv_01M6SBQ500R92GV35HDKZV4PZB","event":{"turn_started":{"given":["inb_01M6SBQ500TYG97TYHETARD1K7"]}}}}}
+{"seq":54,"at":1794000000000,"by":{"agent":"agt_01M6SBQ500PSDKEFS62HJN75WP"},"event":{"action_proposed":{"id":"act_01M6SBQ5000K6RWW605C4EQ5QM","agent":"agt_01M6SBQ500PSDKEFS62HJN75WP","request":{"tool":{"driver":"drv_01M6SBQ500R92GV35HDKZV4PZB","call":{"write_spec":{"spec":"brd","status":"draft","body":"# BRD\nHeld."}}}}}}}
+{"seq":55,"at":1794000000000,"by":"daemon","event":{"action":{"action":"act_01M6SBQ5000K6RWW605C4EQ5QM","event":{"classified":{"kind":"other","risk":"low","by":"rules","why":"Changes the project's own records and nothing outside it. [tool.routine]"}}}}}
+{"seq":56,"at":1794000000000,"by":"daemon","event":{"action":{"action":"act_01M6SBQ5000K6RWW605C4EQ5QM","event":"held"}}}
+{"seq":57,"at":1794000000000,"by":{"agent":"agt_01M6SBQ500PSDKEFS62HJN75WP"},"event":{"action_proposed":{"id":"act_01M6SBQ500933MJ792AJ2JNTQZ","agent":"agt_01M6SBQ500PSDKEFS62HJN75WP","request":{"tool":{"driver":"drv_01M6SBQ500R92GV35HDKZV4PZB","call":{"message":{"to":"builder","body":"Wrote it.","attachments":[],"in_reply_to":null}}}}}}}
+{"seq":58,"at":1794000000000,"by":"daemon","event":{"action":{"action":"act_01M6SBQ500933MJ792AJ2JNTQZ","event":{"classified":{"kind":"other","risk":"low","by":"rules","why":"Changes the project's own records and nothing outside it. [tool.routine]"}}}}}
+{"seq":59,"at":1794000000000,"by":"daemon","event":{"action":{"action":"act_01M6SBQ500933MJ792AJ2JNTQZ","event":"held"}}}
+{"seq":60,"at":1794000000000,"by":"builder","event":{"action":{"action":"act_01M6SBQ5000K6RWW605C4EQ5QM","event":"approved"}}}
+{"seq":61,"at":1794000000000,"by":{"agent":"agt_01M6SBQ500PSDKEFS62HJN75WP"},"event":{"spec_written":{"kind":"brd","author":"agt_01M6SBQ500PSDKEFS62HJN75WP","revision":1,"status":"draft","body":"# BRD\nHeld."}}}
+{"seq":62,"at":1794000000000,"by":"daemon","event":{"action":{"action":"act_01M6SBQ5000K6RWW605C4EQ5QM","event":"carried_out"}}}
+{"seq":63,"at":1794000000000,"by":"daemon","event":{"agent":{"agent":"agt_01M6SBQ500PSDKEFS62HJN75WP","event":{"delivered":{"item":"inb_01M6SBQ500GH0PEZRV1G2E839Q","what":{"decision":{"action":"act_01M6SBQ5000K6RWW605C4EQ5QM","decision":"approved","result":"{\"revision\":1}"}}}}}}}
+{"seq":64,"at":1794000000000,"by":"builder","event":"paused"}
+{"seq":65,"at":1794000000000,"by":"builder","event":"resumed"}
+{"seq":66,"at":1794000000000,"by":"daemon","event":{"checkpointed":{"agent":"agt_01M6SBQ500PSDKEFS62HJN75WP","commit":"a790648d4f7e9336e04af47788ef487c67b8ac64"}}}
+{"seq":67,"at":1794000000000,"by":"daemon","event":{"driver":{"driver":"drv_01M6SBQ500R92GV35HDKZV4PZB","event":"turn_ended"}}}
+{"seq":68,"at":1794000000000,"by":"daemon","event":{"message_sent":{"id":"msg_01M6SBQ500GZRC8FD19M311GE7","route":"daemon_to_builder","body":"The chief ended its turns without answering \"WRITE\". Ask again, or see the Log for what it did.","attachments":[],"in_reply_to":null}}}
+{"seq":69,"at":1794000000000,"by":"daemon","event":{"job_scheduled":{"id":"job_01M6SBQ500KB8RKMWSK2Z87BAG","when":{"once":{"at":1794000300000}},"does":{"routine":{"end_warm_period":{"driver":"drv_01M6SBQ500R92GV35HDKZV4PZB"}}}}}}
+{"seq":70,"at":1794000000000,"by":"daemon","event":{"job":{"job":"job_01M6SBQ500KB8RKMWSK2Z87BAG","event":{"cancelled":{"by":"daemon"}}}}}
+{"seq":71,"at":1794000000000,"by":"daemon","event":{"driver":{"driver":"drv_01M6SBQ500R92GV35HDKZV4PZB","event":{"turn_started":{"given":["inb_01M6SBQ500GH0PEZRV1G2E839Q"]}}}}}
+{"seq":72,"at":1794000000000,"by":"daemon","event":{"checkpointed":{"agent":"agt_01M6SBQ500PSDKEFS62HJN75WP","commit":"a790648d4f7e9336e04af47788ef487c67b8ac64"}}}
+{"seq":73,"at":1794000000000,"by":"daemon","event":{"driver":{"driver":"drv_01M6SBQ500R92GV35HDKZV4PZB","event":"turn_ended"}}}
+{"seq":74,"at":1794000000000,"by":"daemon","event":{"agent":{"agent":"agt_01M6SBQ500PSDKEFS62HJN75WP","event":"went_idle"}}}
+{"seq":75,"at":1794000000000,"by":"daemon","event":{"job_scheduled":{"id":"job_01M6SBQ500WPQA6ZPYMXMH126H","when":{"once":{"at":1794000300000}},"does":{"routine":{"end_warm_period":{"driver":"drv_01M6SBQ500R92GV35HDKZV4PZB"}}}}}}
+{"seq":76,"at":1794000000000,"by":"daemon","event":{"driver":{"driver":"drv_01M6SBQ500R92GV35HDKZV4PZB","event":{"stopped":"daemon_restarted"}}}}
+{"seq":77,"at":1794000000000,"by":"daemon","event":{"job":{"job":"job_01M6SBQ500WPQA6ZPYMXMH126H","event":{"cancelled":{"by":"daemon"}}}}}
+{"seq":78,"at":1794000000000,"by":"daemon","event":{"checkpointed":{"agent":"agt_01M6SBQ500PSDKEFS62HJN75WP","commit":"a790648d4f7e9336e04af47788ef487c67b8ac64"}}}
