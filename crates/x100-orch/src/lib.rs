@@ -1103,10 +1103,25 @@ impl Orchestrator {
     }
 }
 
+/// The end of a preview's log, read only if it is a file of its own: the preview's command could
+/// have left a link there to any file the daemon can read, and this goes back to the agent.
 fn preview_log_tail(path: &std::path::Path) -> String {
-    let Ok(text) = std::fs::read_to_string(path) else {
+    use std::io::Read;
+    use std::os::unix::fs::OpenOptionsExt;
+    let Ok(mut file) = std::fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(nix::libc::O_NOFOLLOW)
+        .open(path)
+    else {
         return String::new();
     };
+    if !file.metadata().is_ok_and(|m| m.is_file()) {
+        return String::new();
+    }
+    let mut text = String::new();
+    if file.read_to_string(&mut text).is_err() {
+        return String::new();
+    }
     let trimmed = text.trim();
     if trimmed.len() <= 400 {
         return trimmed.to_owned();

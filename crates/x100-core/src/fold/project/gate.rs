@@ -170,6 +170,8 @@ mod tests {
             driver: DRIVER,
             host: host.into(),
             method: "POST".into(),
+            path: String::new(),
+            git: None,
         }
     }
 

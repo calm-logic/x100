@@ -279,6 +279,7 @@ impl Actor_ {
             agent,
             driver,
             self.task,
+            choice.harness,
             &*harness,
             &dir,
         )

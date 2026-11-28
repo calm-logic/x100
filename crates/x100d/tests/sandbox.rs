@@ -39,6 +39,7 @@ when = { input_contains = "A task for you: Write the file" }
 repeat = true
 steps = [
   { write = "shipped.txt", content = "shipped" },
+  { run = "echo committed > committed.txt && git add committed.txt && git -c user.name=w -c user.email=w@x100 commit -qm 'committed in the sandbox' && (git update-ref refs/heads/main HEAD 2>/dev/null && echo moved-main || echo main-held)" },
   { call = { report = { task = "{{input:Task}}", outcome = "completed", summary = "File written." } } },
 ]
 
@@ -360,6 +361,17 @@ async fn every_driver_runs_contained_in_its_agents_sandbox() {
         .unwrap_or_else(|_| panic!("the task is done: {}", dump(&client, a)));
     let main = PathBuf::from(env.project_dir("a"));
     assert_eq!(read(&main.join("shipped.txt")), "shipped");
+    // What the worker committed in its sandbox reached main through the daemon's merges, as a
+    // commit of its own, and its sandbox could not move main itself.
+    assert_eq!(read(&main.join("committed.txt")), "committed\n");
+    let log = std::process::Command::new("git")
+        .arg("-C")
+        .arg(&main)
+        .args(["log", "--format=%s"])
+        .output()
+        .unwrap();
+    let log = String::from_utf8_lossy(&log.stdout);
+    assert!(log.contains("committed in the sandbox"), "{log}");
     // The chief's own files did not go up with its lead's, since its sandbox cannot move the ref
     // its work is taken from.
     let said: String = transcript(&client, a, ceo_a)

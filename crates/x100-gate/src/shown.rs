@@ -107,13 +107,12 @@ fn what(state: &ProjectState, request: &Request) -> String {
         Request::Command { command, .. } => {
             format!("Run the command `{}`", shorten(command, 300))
         }
-        Request::Egress { host, method, .. } => {
-            format!(
-                "Send a {} request to {}",
-                method.to_uppercase(),
-                shorten(host, 200)
-            )
-        }
+        Request::Egress {
+            host, method, path, ..
+        } => format!(
+            "Send {}",
+            x100_core::action::egress_phrase(method, &shorten(host, 200), &shorten(path, 200))
+        ),
         Request::Merge { task } => {
             let t = title(state, *task);
             match state.task(*task).and_then(|t| t.state.assignment()) {

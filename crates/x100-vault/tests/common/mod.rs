@@ -314,6 +314,8 @@ pub struct Setup {
 #[derive(Default)]
 pub struct AdmitAll {
     pub asked: Mutex<Vec<(String, String)>>,
+    /// The path and git service of each request asked about, in the same order.
+    pub targets: Mutex<Vec<(String, Option<x100_core::action::GitService>)>>,
     pub refuse: Mutex<Vec<String>>,
 }
 
@@ -321,7 +323,15 @@ pub const REFUSED_WHY: &str = "held for the builder";
 
 #[async_trait::async_trait]
 impl Admission for AdmitAll {
-    async fn admit(&self, _: Requester, method: &str, host: &str) -> Admit {
+    async fn admit(
+        &self,
+        _: Requester,
+        method: &str,
+        host: &str,
+        path: &str,
+        git: Option<x100_core::action::GitService>,
+    ) -> Admit {
+        self.targets.lock().unwrap().push((path.to_owned(), git));
         let mut asked = self.asked.lock().unwrap();
         asked.push((method.to_owned(), host.to_owned()));
         let action = ActionId::from_u128(asked.len() as u128);

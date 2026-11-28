@@ -158,6 +158,8 @@ mod tests {
                     driver,
                     host: host.into(),
                     method: method.into(),
+                    path: String::new(),
+                    git: None,
                     kind: ActionKind::Other,
                     why: why.into(),
                     ended: Ended::CarriedOut,
@@ -168,6 +170,8 @@ mod tests {
                     driver,
                     host: host.into(),
                     method: method.into(),
+                    path: String::new(),
+                    git: None,
                 };
                 let rated = Classification {
                     kind: ActionKind::Other,

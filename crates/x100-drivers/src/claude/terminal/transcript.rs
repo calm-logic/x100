@@ -3,6 +3,7 @@
 //! Tool calls and their results come from hooks instead, which fire as they happen.
 
 use std::io::{Read, Seek, SeekFrom};
+use std::os::unix::fs::OpenOptionsExt;
 use std::path::PathBuf;
 
 use serde_json::Value;
@@ -10,6 +11,8 @@ use x100_core::money::Usage;
 
 pub(super) struct Transcript {
     path: PathBuf,
+    /// The directory the file must be in, links resolved, when it is under one the agent writes.
+    within: Option<PathBuf>,
     offset: u64,
     /// The end of a line Claude Code had not finished writing when the file was last read.
     partial: Vec<u8>,
@@ -27,16 +30,38 @@ impl Transcript {
     pub fn new(path: PathBuf) -> Self {
         Self {
             path,
+            within: None,
             offset: 0,
             partial: Vec::new(),
             requests: Vec::new(),
         }
     }
 
+    /// The file at `path`, read only while it is under `root` with every link resolved.
+    pub fn within(path: PathBuf, root: &std::path::Path) -> Self {
+        let mut t = Self::new(path);
+        t.within = Some(root.canonicalize().unwrap_or_else(|_| root.to_path_buf()));
+        t
+    }
+
     /// Reads the rows written since the last read.
     pub fn read(&mut self) -> Rows {
         let mut rows = Rows::default();
-        let Ok(mut file) = std::fs::File::open(&self.path) else {
+        if let Some(root) = &self.within
+            && !self
+                .path
+                .canonicalize()
+                .is_ok_and(|real| real.starts_with(root))
+        {
+            return rows;
+        }
+        // Claude Code names the file, and in a sandbox the agent writes the directory it is in:
+        // a link there is not followed, since it could name any file the daemon can read.
+        let Ok(mut file) = std::fs::OpenOptions::new()
+            .read(true)
+            .custom_flags(nix::libc::O_NOFOLLOW)
+            .open(&self.path)
+        else {
             return rows;
         };
         if file.seek(SeekFrom::Start(self.offset)).is_err() {

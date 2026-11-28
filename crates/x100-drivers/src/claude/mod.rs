@@ -44,6 +44,20 @@ pub const TOOLS_SERVER: &str = "x100";
 
 /// Anthropic's API, where a key goes unless a base URL names another host.
 const API_HOST: &str = "api.anthropic.com";
+
+/// Claude Code's own switches for what it sends besides the work: every driver, in a terminal or
+/// headless, starts with all of them on. Claude Code 2.1.332 checks the first three for its
+/// telemetry and feature flags (`essential-traffic` and `no-telemetry` in its code), the next for
+/// error reports, and the last for its feedback survey; the updater is off as well. The proxy
+/// still holds any host no rule covers, so whatever sends anyway is seen, not let through.
+pub(crate) const QUIET: &[(&str, &str)] = &[
+    ("CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC", "1"),
+    ("DISABLE_TELEMETRY", "1"),
+    ("DO_NOT_TRACK", "1"),
+    ("DISABLE_ERROR_REPORTING", "1"),
+    ("CLAUDE_CODE_DISABLE_FEEDBACK_SURVEY", "1"),
+    ("DISABLE_AUTOUPDATER", "1"),
+];
 /// The variable Claude Code reads an API key from.
 const KEY_ENV: &str = "ANTHROPIC_API_KEY";
 
@@ -160,6 +174,34 @@ pub struct ClaudeCode {
 impl ClaudeCode {
     pub fn new(config: ClaudeCodeConfig, clock: Arc<dyn Clock>) -> Self {
         Self { config, clock }
+    }
+
+    /// The driver's environment before the project's own variables, which come last.
+    fn environment(&self, config_dir: &Path) -> Vec<(String, String)> {
+        let mut env: Vec<(String, String)> = self
+            .config
+            .inherit_env
+            .iter()
+            .filter_map(|k| std::env::var(k).ok().map(|v| (k.clone(), v)))
+            .collect();
+        let set = [
+            ("CLAUDE_CONFIG_DIR", config_dir.display().to_string()),
+            ("DISABLE_AUTO_COMPACT", "1".into()),
+            (
+                "CLAUDE_CODE_MAX_RETRIES",
+                self.config.max_retries.to_string(),
+            ),
+        ];
+        env.extend(set.into_iter().map(|(k, v)| (k.to_owned(), v)));
+        env.extend(
+            QUIET
+                .iter()
+                .map(|(k, v)| ((*k).to_owned(), (*v).to_owned())),
+        );
+        if let Some(url) = &self.config.base_url {
+            env.push(("ANTHROPIC_BASE_URL".into(), url.clone()));
+        }
+        env
     }
 }
 
@@ -281,28 +323,7 @@ impl Harness for ClaudeCode {
             }
         }
 
-        let mut env: Vec<(String, String)> = self
-            .config
-            .inherit_env
-            .iter()
-            .filter_map(|k| std::env::var(k).ok().map(|v| (k.clone(), v)))
-            .collect();
-        let set = [
-            ("CLAUDE_CONFIG_DIR", config_dir.display().to_string()),
-            ("DISABLE_AUTOUPDATER", "1".into()),
-            ("DISABLE_AUTO_COMPACT", "1".into()),
-            ("CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC", "1".into()),
-            ("DISABLE_TELEMETRY", "1".into()),
-            ("DISABLE_ERROR_REPORTING", "1".into()),
-            (
-                "CLAUDE_CODE_MAX_RETRIES",
-                self.config.max_retries.to_string(),
-            ),
-        ];
-        env.extend(set.into_iter().map(|(k, v)| (k.to_owned(), v)));
-        if let Some(url) = &self.config.base_url {
-            env.push(("ANTHROPIC_BASE_URL".into(), url.clone()));
-        }
+        let mut env = self.environment(&config_dir);
         env.extend(spec.env.iter().cloned());
 
         let line = spec.wrap.driver(CommandLine {
@@ -332,5 +353,39 @@ impl Harness for ClaudeCode {
             Box::new(protocol),
         )
         .await
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::Path;
+    use std::sync::Arc;
+
+    use x100_core::time::{FakeClock, Timestamp};
+
+    /// Every Claude Code driver, headless or in a terminal, starts with all of Claude Code's own
+    /// switches for its telemetry, error reports, feature flags, survey and updater on.
+    #[test]
+    fn every_claude_code_driver_starts_with_its_telemetry_off() {
+        let clock = Arc::new(FakeClock::new(Timestamp::from_millis(0)));
+        let headless = super::ClaudeCode::new(super::ClaudeCodeConfig::new(), clock.clone())
+            .environment(Path::new("/config"));
+        let terminal = super::ClaudeTerminal::new(super::ClaudeTerminalConfig::new(), clock)
+            .environment_for_test(Path::new("/home"));
+        for env in [headless, terminal] {
+            for (k, v) in super::QUIET {
+                let last = env.iter().rev().find(|(name, _)| name == k);
+                assert_eq!(last.map(|(_, v)| v.as_str()), Some(*v), "{k}");
+            }
+        }
+        let names: Vec<&str> = super::QUIET.iter().map(|(k, _)| *k).collect();
+        for k in [
+            "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC",
+            "DISABLE_TELEMETRY",
+            "DO_NOT_TRACK",
+            "DISABLE_ERROR_REPORTING",
+        ] {
+            assert!(names.contains(&k), "{k}");
+        }
     }
 }
