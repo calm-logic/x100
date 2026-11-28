@@ -62,9 +62,9 @@ pub(super) fn set_up(
     let mut events = vec![(me, ProjectEvent::SetUp(identity.clone()))];
     // A new project, on an empty folder or none, needs nothing else to be initialized, so the
     // first call that sets it up initializes it: the chief cannot forget. An imported folder
-    // waits for its specifications, and a project stored before initialization existed has none
-    // to do.
-    if !at.project.imported && at.project.initialization_required {
+    // waits for its specifications. A rename initializes nothing: a project stored before
+    // initialization existed waits for its chief's `initialize_project`.
+    if !at.project.imported && !at.project.is_set_up() && !at.project.is_initialized() {
         events.push((me, ProjectEvent::ProjectInitialized));
     }
     if let Some(brief) = brief {

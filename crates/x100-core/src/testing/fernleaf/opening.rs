@@ -132,6 +132,8 @@ pub(super) fn opening(b: &mut LogBuilder) -> Opening {
                     intent: "A waitlist page for Fernleaf, a plant shop.".into(),
                 }),
             );
+            // A new project, so setting it up initializes it.
+            b.push(by, ProjectEvent::ProjectInitialized);
             b.push(
                 by,
                 ProjectEvent::TaskOpened {

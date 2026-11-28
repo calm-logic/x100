@@ -132,7 +132,10 @@ fn fold(state: &ProjectState, plan: Plan) -> ProjectState {
     for (by, event) in plan.events {
         let seq = Seq(state.seq().unwrap().0 + 1);
         let at = Timestamp::from_millis(2_000);
-        state.apply(&Envelope { seq, at, by, event }).unwrap();
+        let e = Envelope { seq, at, by, event };
+        // As the store appends: admitted first, then applied.
+        state.admit(&e).unwrap();
+        state.apply(&e).unwrap();
     }
     state
 }
@@ -339,22 +342,11 @@ fn a_slug_is_lower_case_words_joined_by_dashes() {
     assert_eq!(slug("???"), "project");
 }
 
-/// A new project as a build that needs initialization creates it: its marker follows the creation.
-fn gated_new_project() -> ProjectState {
-    fold(
-        &new_project(),
-        Plan {
-            events: vec![(Actor::Builder, ProjectEvent::InitializationRequired)],
-            ..Plan::default()
-        },
-    )
-}
-
 /// An imported folder, one that held files, before its name and specs: the code directory and
 /// the import's record.
 fn gated_import() -> ProjectState {
     fold(
-        &gated_new_project(),
+        &new_project(),
         Plan {
             events: vec![
                 (
@@ -407,7 +399,7 @@ fn form_team() -> ToolCall {
 
 #[test]
 fn a_new_projects_first_call_initializes_it_so_its_team_can_form() {
-    let state = gated_new_project();
+    let state = new_project();
     let refused = call(&state, CEO, Some("/x"), &form_team()).unwrap_err();
     assert!(
         refused.starts_with("Initialize the project first: the project has no name and intent yet"),
@@ -489,4 +481,50 @@ fn an_import_is_initialized_once_its_brd_prd_and_add_are_written() {
         twice.events.is_empty(),
         "a second initialization records no event"
     );
+}
+
+/// A project an earlier build set up before initialization existed: named, no team yet and no
+/// `ProjectInitialized`. Replayed, as opening its stored log does, with no admission.
+fn set_up_before_initialization() -> ProjectState {
+    let mut state = new_project();
+    let seq = Seq(state.seq().unwrap().0 + 1);
+    state
+        .apply(&Envelope {
+            seq,
+            at: Timestamp::from_millis(1_500),
+            by: Actor::Agent(CEO),
+            event: ProjectEvent::SetUp(x100_core::project::Identity {
+                name: "Todo app".into(),
+                intent: "A todo list.".into(),
+            }),
+        })
+        .unwrap();
+    state
+}
+
+#[test]
+fn a_project_set_up_before_initialization_forms_its_team_only_after_initialize_project() {
+    let state = set_up_before_initialization();
+    assert!(!state.project().unwrap().is_initialized());
+    assert_eq!(
+        call(&state, CEO, Some("/x"), &form_team()).unwrap_err(),
+        "Initialize the project first: call `initialize_project`, the team waits for it"
+    );
+
+    // A rename is not the first set-up, so it initializes nothing.
+    let rename = call(&state, CEO, Some("/x"), &set_up("Todo list", None)).unwrap();
+    assert!(
+        !rename
+            .events
+            .iter()
+            .any(|(_, e)| matches!(e, ProjectEvent::ProjectInitialized)),
+        "a rename does not initialize"
+    );
+
+    let initialized = fold(
+        &state,
+        call(&state, CEO, Some("/x"), &ToolCall::InitializeProject {}).unwrap(),
+    );
+    assert!(initialized.project().unwrap().is_initialized());
+    call(&initialized, CEO, Some("/x"), &form_team()).unwrap();
 }

@@ -145,6 +145,7 @@ impl Scene {
                 by,
                 event,
             };
+            state.admit(&e).expect("the call's events are admitted");
             state.apply(&e).expect("the call's events fold");
         }
         state
@@ -1531,4 +1532,109 @@ fn first_class_spec_docs_specs_codebases_environments_evidence_and_vault_scopes(
     assert!(s.refused(s.f.tech, &del_doc).contains("only the chief"));
     s.state = s.folds(s.f.ceo, &del_doc);
     assert!(s.state.spec_doc(doc_id).is_none());
+}
+
+/// Fernleaf as a build before initialization stored it: the same run and team, with no
+/// `ProjectInitialized`. That build wrote nothing where it stands, so a checkpoint takes its place
+/// and every later event keeps its number. Replayed, as opening the stored log does.
+fn scene_before_initialization() -> Scene {
+    let mut s = scene();
+    let ceo = s.f.ceo;
+    for e in &mut s.f.log {
+        if matches!(e.event, x100_core::event::ProjectEvent::ProjectInitialized) {
+            e.event = x100_core::event::ProjectEvent::Checkpointed {
+                agent: ceo,
+                commit: x100_core::git::CommitId("0".repeat(40)),
+            };
+        }
+    }
+    s.state = ProjectState::fold(&s.f.log).expect("a stored log folds");
+    s
+}
+
+#[test]
+fn a_project_from_before_initialization_keeps_its_team_at_work_and_grows_it_once_initialized() {
+    let s = scene_before_initialization();
+    let project = s.state.project().unwrap();
+    assert!(!project.is_initialized(), "it reads as not initialized");
+    assert!(
+        project.team.members().any(|(m, _)| m == s.f.backend),
+        "its team stands as it was"
+    );
+
+    // No new team, lead or worker until the chief initializes it, and the refusal says so.
+    let wanted = "Initialize the project first: call `initialize_project`, the team waits for it";
+    let form = ToolCall::FormTeam {
+        leads: vec![LeadSpec {
+            role: "Design".into(),
+            charter: "Draws it.".into(),
+            effort: EffortRange::FULL,
+            budget: Money::from_dollars(1),
+            driver: None,
+        }],
+    };
+    assert_eq!(s.refused(s.f.ceo, &form), wanted);
+    let create = ToolCall::CreateWorker {
+        role: "Copy".into(),
+        charter: "Writes the words.".into(),
+        manager: false,
+        effort: None,
+        budget: None,
+        max_concurrency: None,
+        driver: None,
+    };
+    assert_eq!(s.refused(s.f.tech, &create), wanted);
+    let to_new = delegate(
+        Delegatee::NewWorker {
+            role: "Copy".into(),
+            charter: "Writes the words.".into(),
+            effort: None,
+            driver: None,
+            manager: false,
+            max_concurrency: None,
+        },
+        Effort::Medium,
+    );
+    assert_eq!(s.refused(s.f.tech, &to_new), wanted);
+    let add_lead = ToolCall::ProposeChange(x100_core::tool::Proposal::Team {
+        changes: vec![x100_core::team::TeamChange::AddLead(LeadSpec {
+            role: "Design".into(),
+            charter: "Draws it.".into(),
+            effort: EffortRange::FULL,
+            budget: Money::from_dollars(1),
+            driver: None,
+        })],
+        telemetry: "Two pages wait on a designer.".into(),
+        team_toml: String::new(),
+        signals: vec![signal()],
+    });
+    assert_eq!(s.refused(s.f.ceo, &add_lead), wanted);
+
+    // Its existing agents keep working: a lead delegates to a worker it has, which reports.
+    let existing = s.f.backend;
+    s.folds(
+        s.f.tech,
+        &delegate(Delegatee::Child(existing), Effort::Medium),
+    );
+    let report = ToolCall::Report {
+        task: s.f.api,
+        outcome: AgentOutcome::Completed,
+        summary: "Done.".into(),
+        no_evidence: None,
+        evidence: vec![],
+    };
+    let after = s.folds(s.f.backend, &report);
+    assert!(matches!(
+        after.task(s.f.api).unwrap().state,
+        TaskState::InReview(..)
+    ));
+
+    // Once the chief initializes it, the team grows again.
+    let initialized = Scene {
+        state: s.folds(s.f.ceo, &ToolCall::InitializeProject {}),
+        ..scene_before_initialization()
+    };
+    assert!(initialized.state.project().unwrap().is_initialized());
+    initialized.folds(s.f.tech, &create);
+    initialized.folds(s.f.ceo, &add_lead);
 }

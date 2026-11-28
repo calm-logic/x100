@@ -52,7 +52,7 @@ use crate::objective::RoundNo;
 use crate::party::Actor;
 use crate::project::{Identity, SettingChange, Settings};
 use crate::spec::SpecKind;
-use crate::team::{Team, TeamOp};
+use crate::team::{Team, TeamOp, TeamStep};
 use crate::time::Timestamp;
 
 /// The parts of a project's interface an event can change: the main panel's tabs, and the chat,
@@ -86,10 +86,6 @@ pub struct Project {
     pub ceo: AgentId,
     pub created: Timestamp,
     pub settings: Settings,
-    /// Whether a team needs the project initialized first. Set by a log's `InitializationRequired`,
-    /// which a build writes right after `Created`; a log without it predates initialization.
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub initialization_required: bool,
     /// When the project was initialized, by `initialize_project`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub initialized: Option<Timestamp>,
@@ -127,10 +123,10 @@ impl Project {
         self.identity.is_some()
     }
 
-    /// Whether a lead or a worker may join the team. A project whose log predates initialization
-    /// counts as initialized: its team stands as it is.
+    /// Whether a lead or a worker may join the team. A log from before initialization existed
+    /// reads as not initialized, though the team it folds to stands as it is.
     pub fn is_initialized(&self) -> bool {
-        self.initialized.is_some() || !self.initialization_required
+        self.initialized.is_some()
     }
 }
 
@@ -308,8 +304,49 @@ impl ProjectState {
         Ok(state)
     }
 
+    /// Whether `e` may be appended next: the rules a new event is held to that a stored log is
+    /// not. A log written before a rule existed may break it, and still folds, so the rule is
+    /// checked here, before the event is written, and never by [`Self::apply`] on replay.
+    ///
+    /// Initialization is such a rule. A lead or a worker joins the team only once the project is
+    /// initialized, and the project is initialized once, when what it needs is written. A log from
+    /// before initialization holds a team and no `ProjectInitialized`: it folds with its team,
+    /// reads as not initialized, and takes no new agent until its chief initializes it.
+    pub fn admit(&self, e: &Envelope<ProjectEvent>) -> Result<(), FoldError> {
+        let refuse = |cause| {
+            Err(FoldError {
+                seq: e.seq,
+                record: None,
+                cause,
+            })
+        };
+        // Before `Created` there is nothing to judge; `apply` refuses whatever is not it.
+        let Some(project) = &self.project else {
+            return Ok(());
+        };
+        let joins = match &e.event {
+            ProjectEvent::AgentAdded(_) => true,
+            ProjectEvent::TeamChanged(c) => c.steps.iter().any(|s| matches!(s, TeamStep::Join(_))),
+            ProjectEvent::ProjectInitialized => {
+                if project.is_initialized() {
+                    return refuse(Corrupt::AlreadyInitialized);
+                }
+                let missing = self.initialization_missing();
+                if !missing.is_empty() {
+                    return refuse(Corrupt::NotReadyToInitialize(missing.join("; ")));
+                }
+                false
+            }
+            _ => false,
+        };
+        if joins && !project.is_initialized() {
+            return refuse(Corrupt::NotInitialized);
+        }
+        Ok(())
+    }
+
     /// Applies the next event of the log and says what it changed. Events must come in order,
-    /// each once.
+    /// each once. A new event is first [admitted](Self::admit); a stored one is only applied.
     pub fn apply(&mut self, e: &Envelope<ProjectEvent>) -> Result<Changes<ProjectPart>, FoldError> {
         let expected = expected_after(self.seq);
         if e.seq != expected {
@@ -364,11 +401,6 @@ impl ProjectState {
             }
             P::SetUp(identity) => self.identify(identity, false, ch),
             P::Renamed(identity) => self.identify(identity, true, ch),
-            P::InitializationRequired => {
-                self.project_mut()?.initialization_required = true;
-                ch.part(ProjectPart::Settings).part(ProjectPart::Sidebar);
-                Ok(())
-            }
             P::ProjectInitialized => self.initialize(s.at, ch),
             P::SettingChanged(
                 SettingChange::ReshapeTeam(_)
@@ -524,7 +556,6 @@ impl ProjectState {
             settings: settings.clone(),
             preview: None,
             preview_command: None,
-            initialization_required: false,
             initialized: None,
             imported: false,
             team: Team::new(ceo, effort),
@@ -610,27 +641,11 @@ impl ProjectState {
         missing
     }
 
-    /// Records the initialization, once what it needs is written.
+    /// Records the initialization. Whether it was ready is [`Self::admit`]'s to judge.
     fn initialize(&mut self, at: Timestamp, ch: &mut Ch) -> Result<(), Fail> {
-        if self.project_mut()?.is_initialized() {
-            return Err((None, Corrupt::AlreadyInitialized));
-        }
-        let missing = self.initialization_missing();
-        if !missing.is_empty() {
-            return Err((None, Corrupt::NotReadyToInitialize(missing.join("; "))));
-        }
-        self.project_mut()?.initialized = Some(at);
+        self.project_mut()?.initialized.get_or_insert(at);
         ch.part(ProjectPart::Settings).part(ProjectPart::Sidebar);
         Ok(())
-    }
-
-    /// A lead or a worker joins the team only once the project is initialized.
-    pub(super) fn require_initialized(&self) -> Result<(), Fail> {
-        if self.project.as_ref().is_some_and(Project::is_initialized) {
-            Ok(())
-        } else {
-            Err((None, Corrupt::NotInitialized))
-        }
     }
 
     fn setting(&mut self, change: &SettingChange, ch: &mut Ch) -> Result<(), Fail> {

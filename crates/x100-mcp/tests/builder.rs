@@ -313,7 +313,8 @@ async fn the_builder_runs_a_project_over_mcp() {
         "{settings}"
     );
     assert!(
-        settings.contains("The team waits for the chief to initialize the project"),
+        settings
+            .contains("No lead or worker joins the team until the chief initializes the project"),
         "{settings}"
     );
 

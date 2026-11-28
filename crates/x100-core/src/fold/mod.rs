@@ -13,6 +13,11 @@
 //! a machine rejects it, it names a record that does not exist, or it breaks a rule of the team or
 //! the budgets. `apply` then returns a [`FoldError`] naming the event and the record, and never
 //! skips it. A state that returned an error is part-way through that event and must be discarded.
+//!
+//! A rule that binds only new events, which a log written before the rule may break, is a rule of
+//! admission instead: [`ProjectState::admit`] judges an event against the state before it, and the
+//! store calls it before `apply` on every append but never on replay. Initialization is one: a log
+//! from before it holds a team and no `ProjectInitialized`, and still folds.
 
 mod daemon;
 mod project;
