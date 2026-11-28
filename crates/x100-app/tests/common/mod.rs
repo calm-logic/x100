@@ -123,7 +123,7 @@ impl Daemon {
     }
 
     /// SIGKILL leaves driver processes behind; SIGTERM lets the daemon stop them.
-    fn stop(&mut self) {
+    pub fn stop(&mut self) {
         if let Some(mut child) = self.child.take() {
             let _ = Command::new("kill")
                 .args(["-TERM", &child.id().to_string()])

@@ -212,6 +212,16 @@ pub struct Client {
 impl Client {
     /// Connects, and returns once the first snapshot is held.
     pub async fn connect(options: Options) -> Result<Client, ClientError> {
+        let (client, ready) = Client::start(options);
+        ready.await.map_err(|_| ClientError::Closed)??;
+        Ok(client)
+    }
+
+    /// Starts connecting and returns at once, for an interface that shows itself before the
+    /// daemon answers. The state is empty until `ready` says the first snapshot is held, which is
+    /// announced as [`Change::Reset`]. If `ready` gives an error, the client has stopped trying.
+    /// Must be called within a Tokio runtime.
+    pub fn start(options: Options) -> (Client, oneshot::Receiver<Result<(), ClientError>>) {
         let (changes, _) = broadcast::channel(4096);
         let shared = Arc::new(Shared {
             state: RwLock::new(Snapshot::default()),
@@ -222,10 +232,10 @@ impl Client {
         let (cmds, rx) = mpsc::unbounded_channel();
         let (ready_tx, ready) = oneshot::channel();
         tokio::spawn(manager::run(options, Arc::clone(&shared), rx, ready_tx));
-        ready.await.map_err(|_| ClientError::Closed)??;
-        Ok(Client {
+        let client = Client {
             inner: Arc::new(Inner { shared, cmds }),
-        })
+        };
+        (client, ready)
     }
 
     /// Sends a request and waits for its typed result.

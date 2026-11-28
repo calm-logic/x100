@@ -51,7 +51,11 @@ fn options(args: Args) -> Result<Options, String> {
 }
 
 fn main() -> ExitCode {
+    x100_app::platform::began();
     env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("warn")).init();
+    x100_app::platform::startup("main began");
+    // Reading the desktop's setting may start a process; it runs while GPUI starts.
+    let motion = std::thread::spawn(x100_app::platform::reduces_motion);
     let options = match args()
         .and_then(options)
         .and_then(|o| x100_app::platform::display_named().map(|()| o))
@@ -71,25 +75,36 @@ fn main() -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
-    // The window opens at once on the liquid circle while the client connects, which can take a
-    // while when the daemon has to be started.
-    let (connected, connect) = tokio::sync::oneshot::channel();
-    runtime.spawn(async move {
-        let _ = connected.send(Client::connect(options).await);
-    });
+    // The client starts connecting now, which can take seconds when the daemon has to be started,
+    // and the window does not wait for it.
+    let (client, ready) = {
+        let _inside = runtime.enter();
+        Client::start(options)
+    };
+    x100_app::platform::startup("the client started connecting");
     let failed = std::rc::Rc::new(std::cell::Cell::new(false));
     let failure = failed.clone();
     let ran = x100_app::platform::run(move |cx: &mut App| {
+        x100_app::platform::startup("the platform started");
+        let reduce_motion = motion.join().unwrap_or(false);
+        x100_app::platform::startup("the desktop's motion setting read");
+        cx.set_reduce_motion(reduce_motion);
         x100_app::init(cx);
-        cx.set_reduce_motion(x100_app::platform::reduces_motion());
-        if let Err(e) = x100_app::open_window(cx, connect, failure.clone()) {
+        x100_app::platform::startup("fonts and keys set up");
+        if let Err(e) = x100_app::start(cx, client, ready, failure.clone(), reduce_motion) {
             eprintln!("x100-app: could not open a window: {e:#}");
             failure.set(true);
             cx.quit();
             return;
         }
         x100_app::platform::started();
-        cx.on_window_closed(|cx, _| cx.quit()).detach();
+        // The opening's window closes on its own once the main window is up.
+        cx.on_window_closed(|cx, _| {
+            if cx.windows().is_empty() {
+                cx.quit();
+            }
+        })
+        .detach();
         cx.activate(true);
     });
     runtime.shutdown_background();

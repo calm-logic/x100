@@ -1,0 +1,60 @@
+//! The window does not wait for the daemon: it opens on the app, sidebar and all, saying it is
+//! connecting, while nothing answers, and the projects fill in when the daemon does.
+
+mod common;
+
+use std::cell::Cell;
+use std::rc::Rc;
+use std::sync::Arc;
+
+use common::*;
+use x100_client::{Client, Options};
+
+#[test]
+fn the_app_shows_before_the_daemon_answers_and_fills_in_when_it_does() {
+    let mut run = Run::start();
+    let client = run.client();
+    let project = run.fernleaf_project(&client);
+    drop(client);
+    run.daemon.stop();
+
+    let mut options = Options::new(run.daemon.socket(), "x100-app");
+    options.startup_timeout = WAIT;
+    let (client, ready) = {
+        let _inside = run.rt.enter();
+        Client::start(options)
+    };
+    let failed = Rc::new(Cell::new(false));
+    let window = run
+        .cx
+        .update(|cx| x100_app::open_main(cx, client, ready, Arc::new(|_, _| {}), failed.clone()))
+        .expect("a window");
+    let mut vcx = gpui::VisualTestContext::from_window(window.into(), &run.cx);
+    pump(&mut vcx);
+
+    let says = |vcx: &mut gpui::VisualTestContext| {
+        vcx.read(|cx| window.read(cx).unwrap().says(cx))
+            .map(|s| s.to_string())
+    };
+    assert_eq!(says(&mut vcx).as_deref(), Some("Connecting to the daemon…"));
+    assert!(
+        bounds(&mut vcx, "sidebar-panel").is_some(),
+        "the sidebar is drawn"
+    );
+    assert!(
+        bounds(&mut vcx, "instead-of-projects").is_some(),
+        "the main area says it is connecting"
+    );
+    let selected = |vcx: &mut gpui::VisualTestContext| {
+        vcx.read(|cx| window.read(cx).unwrap().session().read(cx).selected())
+    };
+    assert_eq!(selected(&mut vcx), None);
+
+    run.daemon.restart(START);
+    pump_until(&mut vcx, "the daemon's projects fill in", |vcx| {
+        says(vcx).is_none()
+    });
+    assert_eq!(selected(&mut vcx), Some(project), "it opens on the project");
+    assert!(bounds(&mut vcx, "instead-of-projects").is_none());
+    assert!(!failed.get());
+}

@@ -55,6 +55,29 @@ for the session that orchestrates it. The full running log, run by run, is in `g
   Verified on Linux (WSL2; not verified on macOS): `cargo build --workspace --all-targets`, `cargo clippy
   --workspace --all-targets -- -D warnings`, `cargo fmt --check` and `cargo test -p x100-store --test stored_logs`
   (8/8) pass, and the 35 daemon scenarios the fixtures come from passed; the whole workspace's tests were not run.
+- **The app opens on the liquid ball before any window edge, and never waits for the daemon (2026-11-27).**
+  The ball now has a window of its own: a see-through `WindowKind::PopUp` with no frame. On X11 that is a window
+  the window manager leaves alone; on Windows the desktop window manager is told, through the `winsafe` crate
+  with no unsafe code, to draw no frame, border or shadow round it. The ball is drawn with `glass.js`'s shading
+  (reflection, refraction through folds, the studio's key light and bands) on every core, swells for 0.18s and
+  spreads for 0.46s. The main window then opens under it with its frame, and the cover fades over 0.14s once that
+  window has the focus. `Client::start` returns at once, the window shows "Connecting to the daemon…" until the
+  first snapshot, and a failed first connection is said where the projects would be instead of quitting. The old
+  ball, captured under WSLg, was a dark grey disc with thin light lines, which the owner saw as black; it was not
+  captured on Windows, where its window opened behind the windows in front. Checked on Linux (WSL2): `cargo build --workspace`, `cargo clippy --workspace
+  --all-targets -- -D warnings` and `cargo fmt --check` pass, and `cargo test -p x100-app` gave 116 passed, 0
+  failed and 1 ignored, including the new `opening` test (the window opens on the sidebar and "Connecting" with no
+  daemon, then opens on the project when one starts) and four new tests of the opening's timeline and pixels.
+  Clippy on the app passes natively on Windows. Captured on Windows 11 (build 26200, 2560x1440 at 100%) from the
+  build installed at 22:05: no frame, border or shadow shows round the ball, the glass shows its folds, the app
+  drew 51 frames with the longest gap 32ms, the ball's first frame came 374ms after `main` began and the main
+  window was shown at 1,065ms. Under WSLg the ball's window has no frame and the app draws at 60 frames a second
+  apart from a gap of about 50ms as the window first shows; the ball's first frame comes about 470ms after `main`,
+  which is GPUI making its first window there. The build installed at 22:30, which removes the rim drawn over the
+  spreading edge, eases the spreading in and out, and lays the cover over the main window's inside, was not
+  captured on Windows: the Windows session locked at 22:21. WSLg draws its own frame round the main window
+  whatever GPUI asks, because its window manager (Weston WM) does not offer `_GTK_FRAME_EXTENTS`, so GPUI falls
+  back to the frame the window manager draws. Not verified on macOS.
 - **Project archive/delete, atomic comment+evidence, Settings/Team/Tasks/Specs UI updates, Chief model stickiness & permanence, and stitched work log (2026-11-27).**
   - Project lifecycle: added `ProjectArchived`, `ProjectUnarchived`, and `ProjectDeleted` daemon events and
     `projects.archive` / `projects.delete` RPCs. Archived projects hide into a collapsible Archived section in the

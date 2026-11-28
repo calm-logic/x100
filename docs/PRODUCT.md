@@ -179,8 +179,11 @@ Each item is tagged:
   in the chief's message is shown as the task's title or the agent's role, in colour, and clicking it opens it.
 - **v1** The box the builder writes in is made taller by the button at its top right, which maximizes it and
   brings it back, or by dragging its top edge.
-- **v1** The app opens on a liquid glass circle, held for at least 0.25s and for as long as it takes to reach the
-  daemon, which then spreads out to the window's edges and becomes the app.
+- **v1** The app opens on a liquid glass ball, lit and folded like the website's, on a window of its own with no
+  frame, border or shadow. It swells in and at once spreads to the window's size; the window's frame and the app
+  then appear under it as it fades. None of it waits for the daemon: the app shows straight away, says it is
+  connecting until the daemon answers, and its projects fill in when it does. A connection that fails is said in
+  the app, where the projects would be.
 - **v1** The chief can ask the builder a question and wait for the answer without stopping other work.
 - **v1 (owner, 2026-11-20, R16)** The builder gives the agents a file or folder of theirs outside the project by
   naming it with `@` in a message: `@~/photos/cat.png`, `@/home/projects/foo`. It is granted as the message

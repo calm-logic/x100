@@ -19,7 +19,7 @@ use x100_core::id::ProjectId;
 use crate::chat::{self, ChatView, StartView};
 use crate::needs::NeedsView;
 use crate::select;
-use crate::session::{Aside, Session, SessionEvent};
+use crate::session::{Aside, Link, Session, SessionEvent};
 use crate::settings::DaemonSettingsView;
 use crate::sidebar::Sidebar;
 use crate::tabs::MainPanel;
@@ -71,37 +71,10 @@ pub struct Shell {
     resizing_chat: Rc<Cell<bool>>,
     body_bounds: Rc<RefCell<Bounds<Pixels>>>,
     title: String,
-    /// The liquid circle that grows into this window when it opens, until it has finished.
-    loading: Option<Loading>,
     _subscription: Subscription,
 }
 
-struct Loading {
-    state: Rc<RefCell<crate::loading::LoadingState>>,
-    renderer: Rc<RefCell<crate::loading::LiquidRenderer>>,
-}
-
 impl Shell {
-    /// A shell that takes over the liquid circle a [`crate::loading::BootView`] began showing at
-    /// `started`, and grows it into the window.
-    pub fn new_from_loading(
-        session: Entity<Session>,
-        started: std::time::Instant,
-        cx: &mut Context<Self>,
-    ) -> Self {
-        let mut shell = Self::new(session, cx);
-        let state = crate::loading::LoadingState::from_loaded_at(
-            started,
-            std::time::Instant::now(),
-            cx.reduce_motion(),
-        );
-        shell.loading = state.is_active().then(|| Loading {
-            state: Rc::new(RefCell::new(state)),
-            renderer: Rc::default(),
-        });
-        shell
-    }
-
     pub fn new(session: Entity<Session>, cx: &mut Context<Self>) -> Self {
         let sidebar = cx.new(|cx| Sidebar::new(session.clone(), cx));
         let subscription = cx.subscribe(&session, |this, _, event, cx| match event {
@@ -144,7 +117,6 @@ impl Shell {
             resizing_chat: Rc::new(Cell::new(false)),
             body_bounds: Rc::new(RefCell::new(Bounds::default())),
             title: String::new(),
-            loading: None,
             _subscription: subscription,
         }
     }
@@ -325,10 +297,11 @@ impl Render for Shell {
         let aside = session.aside();
         let settings_open = session.settings_open();
         let selected = session.selected();
-        let down = (!session.connected()).then(|| match session.client().mismatch() {
+        let down = (*session.link() == Link::Down).then(|| match session.client().mismatch() {
             Some(m) => crate::other_build::says(&m),
             None => "Reconnecting to the daemon…".into(),
         });
+        let instead = self.says(cx);
         self.started = self.selected_started(cx);
         let title = self.title_of(cx);
         // Told to the platform only when it changes: this runs on every frame.
@@ -393,6 +366,18 @@ impl Render for Shell {
         let is_resizing = resizing_chat.get();
         let shell_entity = cx.entity();
         let body = match views {
+            _ if let Some(text) = instead => body.child(
+                div()
+                    .debug_selector(|| "instead-of-projects".into())
+                    .size_full()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .p(px(32.))
+                    .text_size(px(theme::ROW_TEXT))
+                    .text_color(theme::muted())
+                    .child(div().max_w(px(560.)).child(select::text(text))),
+            ),
             _ if aside == Some(Aside::Needs) => {
                 let session = self.session.clone();
                 let needs = self
@@ -619,24 +604,19 @@ impl Render for Shell {
                                 ),
                         ),
                 )
-                .when_some(modal, |d, modal| d.child(modal))
-                .when_some(self.loading_overlay(cx), |d, overlay| d.child(overlay)),
+                .when_some(modal, |d, modal| d.child(modal)),
         )
     }
 }
 
 impl Shell {
-    fn loading_overlay(&mut self, cx: &mut Context<Self>) -> Option<impl IntoElement + use<>> {
-        let loading = self.loading.as_ref()?;
-        if !loading.state.borrow().is_active() {
-            self.loading = None;
-            return None;
+    /// What the main area says in place of the projects, while there are none to show yet: the
+    /// daemon has not answered, or the first connection failed.
+    pub fn says(&self, cx: &gpui::App) -> Option<gpui::SharedString> {
+        match self.session.read(cx).link() {
+            Link::Connecting => Some("Connecting to the daemon…".into()),
+            Link::Failed(why) => Some(why.clone()),
+            Link::Up | Link::Down => None,
         }
-        let entity = cx.entity();
-        Some(crate::loading::overlay(
-            loading.state.clone(),
-            loading.renderer.clone(),
-            move |_, cx| entity.update(cx, |_, cx| cx.notify()),
-        ))
     }
 }

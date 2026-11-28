@@ -3060,9 +3060,14 @@ Neither interface holds logic of its own beyond drawing and input.
   `Client::follow_transcript` (`chat::activity::ActivityFeed`) to stream live thoughts and tool calls directly
   into the chat with an elapsed working timer and click-to-expand details. `markdown::Markdown::parse_naming`
   puts each `tsk_` and `agt_` id a message names by the task's title or the agent's role, as a link that
-  `ChatView` opens on its project's `MainPanel`. The window opens on `loading::BootView` while
-  `Client::connect` runs on Tokio; the shell it hands over to grows the same liquid circle into the window
-  (`loading::LoadingState`, drawn on the CPU into a `RenderImage`). The UI font is Inter, bundled in
+  `ChatView` opens on its project's `MainPanel`. The binary starts the client with
+  `Client::start`, which returns at once, and opens the opening first: `loading::Splash` on a see-through
+  `WindowKind::PopUp` with no frame (on X11 a window the window manager leaves alone; on Windows the desktop
+  window manager is also told, through `winsafe`, to draw no frame, border or shadow round it). Its ball follows
+  `site/x100/glass.js`'s shading and is drawn on the CPU, on every core, into a `RenderImage`; `loading::Timeline`
+  says where it is. When it covers the window, the main window opens under it on `Session::connecting`, whose
+  `session::Link` is `Connecting` until the first snapshot, then `Up`, `Down` or `Failed`, and the cover fades once
+  that window has the focus. The UI font is Inter, bundled in
   `assets/fonts` (SIL OFL 1.1) and registered by `x100_app::init`. `harnesses.connect` and
   `harnesses.disconnect` persist multi-account provider entries in
   `DaemonSettings.accounts` (`HarnessAccount` with `HarnessAuth::Login` or `HarnessAuth::ApiKey`), giving each

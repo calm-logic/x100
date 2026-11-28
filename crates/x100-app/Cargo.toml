@@ -48,6 +48,11 @@ log = "0.4"
 notify-rust = "4.19"
 env_logger = "0.11"
 
+# The opening's window: Windows draws a frame, a border and a shadow round every window GPUI makes,
+# and turning them off is a call to the desktop window manager, which this crate makes safely.
+[target.'cfg(windows)'.dependencies]
+winsafe = { version = "0.0.29", features = ["user", "dwm"] }
+
 [dev-dependencies]
 # The Homebox stand-in the daemon's tests use, included by the app's: a loopback HTTP server.
 tokio = { version = "1", features = ["net", "io-util", "rt-multi-thread"] }

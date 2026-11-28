@@ -2,9 +2,162 @@
 //! no display to reach. Which file dialog the desktop has.
 
 use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Instant;
 
-use gpui::{App, Global, PathPromptOptions, Task};
+use gpui::{
+    App, Bounds, Global, PathPromptOptions, Pixels, Task, Window, WindowBackgroundAppearance,
+    WindowBounds, WindowKind, WindowOptions,
+};
+
+/// When `main` began, the start of every time [`startup`] logs.
+static BEGAN: OnceLock<Instant> = OnceLock::new();
+
+/// Marks the start of the process. Called first thing in `main`.
+pub fn began() {
+    BEGAN.get_or_init(Instant::now);
+}
+
+/// Logs how long after the start of the process a step of starting up came, at `info` under the
+/// target `x100::startup`.
+pub fn startup(step: &str) {
+    if let Some(began) = BEGAN.get() {
+        let ms = began.elapsed().as_secs_f64() * 1000.0;
+        log::info!(target: "x100::startup", "{step} at {ms:.1} ms");
+    }
+}
+
+/// The opening's window: no frame, no title bar, nothing drawn but what the app draws, see-through
+/// elsewhere, and above the windows round it. GPUI's pop-up is this on X11, where it is a window
+/// the window manager leaves alone. On Windows it is not shown until [`show_frameless`] has taken
+/// off the frame Windows gives it.
+pub fn splash_options(bounds: Bounds<Pixels>) -> WindowOptions {
+    WindowOptions {
+        window_bounds: Some(WindowBounds::Windowed(bounds)),
+        titlebar: None,
+        kind: WindowKind::PopUp,
+        focus: false,
+        show: !cfg!(windows),
+        is_movable: false,
+        is_resizable: false,
+        is_minimizable: false,
+        window_background: WindowBackgroundAppearance::Transparent,
+        app_id: Some("x100".into()),
+        // It never has the focus, and GPUI would otherwise draw it at 30 frames a second.
+        inactive_frame_interval: None,
+        low_power_frame_interval: None,
+        ..Default::default()
+    }
+}
+
+/// Shows a window opened with [`splash_options`], with no frame, border or shadow.
+pub fn show_frameless(window: &mut Window) {
+    #[cfg(windows)]
+    {
+        use winsafe::DwmAttr;
+        use winsafe::co::{DWMNCRENDERINGPOLICY, DWMWCP};
+        if let Some(hwnd) = hwnd(window) {
+            // GPUI's window is an overlapped one, which Windows frames. With the desktop window
+            // manager drawing no frame, nothing is drawn round it: GPUI's windows have no surface
+            // for Windows' own drawing of a frame to land on.
+            for attribute in [
+                DwmAttr::NcRenderingPolicy(DWMNCRENDERINGPOLICY::DISABLED),
+                DwmAttr::TransitionsForceDisabled(true),
+                DwmAttr::WindowCornerPreference(DWMWCP::DONOTROUND),
+            ] {
+                if let Err(e) = hwnd.DwmSetWindowAttribute(attribute) {
+                    log::warn!("could not take the frame off the opening's window: {e}");
+                }
+            }
+        }
+        window.activate_window();
+    }
+    #[cfg(not(windows))]
+    let _ = window;
+}
+
+/// Turns Windows' animation of a window appearing, and of minimising and restoring it, off or
+/// back on: the app's window appears at once under the opening's, which it must match.
+pub fn window_transitions(window: &Window, on: bool) {
+    #[cfg(windows)]
+    if let Some(hwnd) = hwnd(window)
+        && let Err(e) = hwnd.DwmSetWindowAttribute(winsafe::DwmAttr::TransitionsForceDisabled(!on))
+    {
+        log::warn!("could not set the window's transitions: {e}");
+    }
+    #[cfg(not(windows))]
+    let _ = (window, on);
+}
+
+/// Where a window's inside is on the screen, in the desktop's pixels: left, top, right, bottom.
+pub type ScreenRect = (i32, i32, i32, i32);
+
+/// Where `window`'s inside is on the screen, where the platform says.
+pub fn inside_on_screen(window: &Window) -> Option<ScreenRect> {
+    #[cfg(windows)]
+    {
+        let hwnd = hwnd(window)?;
+        let rc = hwnd.ClientToScreenRc(hwnd.GetClientRect().ok()?).ok()?;
+        Some((rc.left, rc.top, rc.right, rc.bottom))
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = window;
+        None
+    }
+}
+
+/// Moves and sizes `window` so that its inside is `to`. The opening's cover is laid exactly over
+/// the app window's inside this way: where GPUI puts a window depends on its frame, which the two
+/// windows do not share.
+pub fn fit_inside(window: &Window, to: ScreenRect) {
+    #[cfg(windows)]
+    if let Some(hwnd) = hwnd(window) {
+        let (Ok(outer), Ok(inner)) = (
+            hwnd.GetWindowRect(),
+            hwnd.GetClientRect()
+                .and_then(|rc| hwnd.ClientToScreenRc(rc)),
+        ) else {
+            return;
+        };
+        let (left, top, right, bottom) = to;
+        let at = winsafe::POINT {
+            x: left - (inner.left - outer.left),
+            y: top - (inner.top - outer.top),
+        };
+        let size = winsafe::SIZE {
+            cx: (right - left) + (outer.right - outer.left) - (inner.right - inner.left),
+            cy: (bottom - top) + (outer.bottom - outer.top) - (inner.bottom - inner.top),
+        };
+        let flags = winsafe::co::SWP::NOZORDER | winsafe::co::SWP::NOACTIVATE;
+        if let Err(e) = hwnd.SetWindowPos(winsafe::HwndPlace::None, at, size, flags) {
+            log::warn!("could not lay the opening over the window: {e}");
+        }
+    }
+    #[cfg(not(windows))]
+    let _ = (window, to);
+}
+
+/// The window's handle, found among this thread's windows by the number GPUI gives for it, which
+/// needs no unsafe code.
+#[cfg(windows)]
+fn hwnd(window: &Window) -> Option<winsafe::HWND> {
+    use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+    let RawWindowHandle::Win32(raw) = HasWindowHandle::window_handle(window).ok()?.as_raw() else {
+        return None;
+    };
+    let mut found = None;
+    let _ = winsafe::EnumThreadWindows(winsafe::GetCurrentThreadId(), |hwnd: winsafe::HWND| {
+        if hwnd.ptr() as isize == raw.hwnd.get() {
+            found = Some(hwnd);
+            false
+        } else {
+            true
+        }
+    });
+    found
+}
 
 pub fn under_wsl() -> bool {
     std::env::var_os("WSL_DISTRO_NAME").is_some()

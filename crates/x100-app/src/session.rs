@@ -5,10 +5,11 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use gpui::{Context, EventEmitter, Image, ImageFormat, RenderImage, Task};
+use gpui::{Context, EventEmitter, Image, ImageFormat, RenderImage, SharedString, Task};
 use tokio::sync::broadcast::error::RecvError;
+use tokio::sync::oneshot;
 use x100_client::waiting::{self, Across, Item, Watch};
-use x100_client::{Change, Client};
+use x100_client::{Change, Client, ClientError};
 use x100_core::fold::{DaemonState, ProjectPart, ProjectState};
 use x100_core::id::{FileId, ProjectId};
 
@@ -68,6 +69,18 @@ enum Preview {
     Failed,
 }
 
+/// Where the connection to the daemon stands, as the window shows it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Link {
+    /// The window opened before the daemon answered, and its state is not held yet.
+    Connecting,
+    Up,
+    /// The connection was lost; the client connects again by itself.
+    Down,
+    /// The first connection failed and the client has stopped trying: why, as a sentence.
+    Failed(SharedString),
+}
+
 /// A place across every project, shown in the main area instead of the selected project.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Aside {
@@ -80,7 +93,7 @@ pub struct Session {
     /// `None` while the builder is starting a new project: the window shows the CEO and the box
     /// for the first message, and the project is created when that is sent.
     selected: Option<ProjectId>,
-    connected: bool,
+    link: Link,
     previews: HashMap<FileId, Preview>,
     /// Every file's name as long as the window has been open, so the Log can say which file was
     /// removed after the state has forgotten it.
@@ -106,6 +119,44 @@ impl EventEmitter<SessionEvent> for Session {}
 
 impl Session {
     pub fn with_notifier(client: Client, notifier: Notifier, cx: &mut Context<Self>) -> Self {
+        let mut session = Self::new(client, Link::Up, notifier, cx);
+        session.learn_file_names();
+        session.select_first();
+        session.update_needs();
+        session
+    }
+
+    /// A session on a client still connecting. The window shows it at once; its projects fill in
+    /// when the first snapshot arrives. If the connection fails, `failed` is set and the window
+    /// says why.
+    pub fn connecting(
+        client: Client,
+        ready: oneshot::Receiver<Result<(), ClientError>>,
+        notifier: Notifier,
+        failed: std::rc::Rc<std::cell::Cell<bool>>,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        cx.spawn(async move |this, cx| {
+            let why = match ready.await {
+                Ok(Ok(())) => return,
+                Ok(Err(ClientError::Mismatch(m))) => crate::other_build::says(&m),
+                Ok(Err(e)) => format!("Could not reach the daemon: {e}."),
+                Err(_) => "The connection to the daemon stopped before it answered.".into(),
+            };
+            eprintln!("x100-app: {why}");
+            failed.set(true);
+            let _ = this.update(cx, |s, cx| {
+                s.link = Link::Failed(why.into());
+                cx.emit(SessionEvent::Changed(Change::Connection {
+                    connected: false,
+                }));
+            });
+        })
+        .detach();
+        Self::new(client, Link::Connecting, notifier, cx)
+    }
+
+    fn new(client: Client, link: Link, notifier: Notifier, cx: &mut Context<Self>) -> Self {
         // Subscribed before anything is read, so no change falls between a read and the pump.
         let mut changes = client.changes();
         let pump = cx.spawn(async move |this, cx| {
@@ -121,10 +172,10 @@ impl Session {
                 }
             }
         });
-        let mut session = Self {
+        Self {
             client,
             selected: None,
-            connected: true,
+            link,
             previews: HashMap::new(),
             file_names: HashMap::new(),
             across: Across::default(),
@@ -137,19 +188,15 @@ impl Session {
             notifier,
             sent: Vec::new(),
             _pump: pump,
-        };
-        session.learn_file_names();
-        session.select_first();
-        session.update_needs();
-        session
+        }
     }
 
     pub fn client(&self) -> &Client {
         &self.client
     }
 
-    pub fn connected(&self) -> bool {
-        self.connected
+    pub fn link(&self) -> &Link {
+        &self.link
     }
 
     pub fn selected(&self) -> Option<ProjectId> {
@@ -189,8 +236,16 @@ impl Session {
     }
 
     fn apply(&mut self, change: Change, cx: &mut Context<Self>) {
-        if let Change::Connection { connected } = change {
-            self.connected = connected;
+        // The first snapshot of a window that opened before the daemon answered: it opens on the
+        // first project then, as one opened on a connected client does at once.
+        let first_snapshot = change == Change::Reset && self.link == Link::Connecting;
+        match (&change, &self.link) {
+            (_, Link::Failed(_)) => {}
+            (Change::Reset, _) => self.link = Link::Up,
+            (Change::Connection { connected }, _) => {
+                self.link = if *connected { Link::Up } else { Link::Down };
+            }
+            _ => {}
         }
         let files_changed = match &change {
             Change::Reset => true,
@@ -201,7 +256,10 @@ impl Session {
             self.learn_file_names();
         }
         let mut selection_changed = false;
-        if matches!(change, Change::Daemon(_) | Change::Reset)
+        if first_snapshot {
+            self.select_first();
+            selection_changed = self.selected.is_some();
+        } else if matches!(change, Change::Daemon(_) | Change::Reset)
             && let Some(selected) = self.selected
         {
             let still_exists = self
@@ -226,6 +284,11 @@ impl Session {
     /// project the builder is looking at, in a window that has the focus; and nothing is sent
     /// with notifications turned off.
     fn update_needs(&mut self) -> bool {
+        // Nothing is held yet, so the first look comes with the first snapshot and finds
+        // nothing new in it.
+        if self.link == Link::Connecting {
+            return false;
+        }
         let items = self
             .client
             .with_state(|s| self.across.update(&s.projects, &s.daemon));

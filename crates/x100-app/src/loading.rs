@@ -1,384 +1,313 @@
-//! App startup loading animation: a liquid-like glass circle centered on the dark canvas,
-//! displayed while the app connects to the daemon and for at least [`MIN_HOLD`] (0.25s), which
-//! then expands outward to form the UI frame as the live interface reveals inside it.
+//! The app's opening: a liquid glass ball on a window of its own, with no frame and nothing drawn
+//! round it, that swells in and at once spreads out to the window's size. When it covers the
+//! window, the app's window opens under it and the ball's window fades away, so the frame and the
+//! interface appear in one step. Nothing in it waits for the daemon.
 //!
-//! The liquid optics (spherical bevel, studio light bands, Fresnel reflection, internal swirling
-//! caustics, and hollowing rounded-box morph SDF) follow the website's `site/x100/glass.js`,
-//! rendered into a compact BGRA `RenderImage` and paired with crisp GPUI rims. Once the expansion
-//! finishes, the cached texture is released from the window's atlas and the overlay disappears so
-//! there is zero ongoing cost.
+//! The glass follows the website's `site/x100/glass.js`: a sphere lit by the same studio
+//! environment, its Fresnel reflection mixed with the light refracted through folds inside it.
+//! While spreading it is the website's ring piece, a rounded box extruded as a tube. Each frame is
+//! drawn on the CPU into a `RenderImage`, on every core, because GPUI takes no shaders of its own.
 
-use std::cell::{Cell, RefCell};
+use std::cell::RefCell;
 use std::rc::Rc;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use gpui::{
-    Bounds, Context, Corners, DispatchPhase, Entity, Hsla, MouseDownEvent, RenderImage, Task,
-    Window, canvas, div, hsla, point, prelude::*, px, quad, size,
+    App, Bounds, Context, Corners, Hsla, RenderImage, Window, canvas, hsla, point, prelude::*, px,
+    quad, size,
 };
-use x100_client::{Client, ClientError};
 
 use crate::glass::bezier;
-use crate::other_build::{self, OtherBuild};
-use crate::session::{Notifier, Session};
-use crate::shell::Shell;
 use crate::theme;
 
-/// Minimum time the liquid circle stays on screen before expanding to form the UI.
-pub const MIN_HOLD: Duration = Duration::from_millis(250);
+/// How long the ball takes to swell in. It starts to spread the moment it has.
+pub const BALL: Duration = Duration::from_millis(180);
 
-/// Duration of the liquid circle expanding outward into the UI window.
-pub const EXPAND_LENGTH: Duration = Duration::from_millis(700);
+/// How long the ball takes to spread to the window's size.
+pub const EXPAND: Duration = Duration::from_millis(460);
 
-/// Duration of the initial swell-in when the circle first appears.
-const BORN_SECS: f32 = 0.18;
+/// How long the covering shape takes to fade, once the app's window under it has drawn.
+pub const FADE: Duration = Duration::from_millis(140);
 
-/// Which phase the startup loading animation is in.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum LoadingPhase {
-    /// Finished, skipped, or disabled by reduced motion.
-    Done,
-    /// Loaded already, waiting for the first painted frame to start the hold clock.
-    Due,
-    /// Showing the liquid circle while loading or waiting for [`MIN_HOLD`] to elapse.
-    Holding { started: Instant, loaded: bool },
-    /// Load is complete and [`MIN_HOLD`] has elapsed; expanding the liquid circle into the UI.
-    Expanding {
-        started: Instant,
-        expand_started: Instant,
+/// The longest the covering shape waits for the app's window to draw before it fades anyway.
+pub const COVER_WAIT: Duration = Duration::from_millis(700);
+
+/// The corner radius of the shape at full size, the radius of a window's corner on Windows 11.
+pub const CORNER: f32 = 8.0;
+
+/// The sphere's radius in the website's world units, which its folds and lights are scaled to.
+const CORE_R: f32 = 0.42;
+
+/// Where the opening is at a moment.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Stage {
+    /// The ball swelling in. `born` runs from 0 to 1.
+    Ball {
+        elapsed: f32,
+        born: f32,
     },
+    /// The ball spreading out. `morph` runs from 0 to 1.
+    Spreading {
+        elapsed: f32,
+        morph: f32,
+    },
+    /// The window's whole shape, plain, while the app's window opens under it.
+    Covering,
+    /// The covering shape fading away over the app's window. `opacity` runs from 1 to 0.
+    Fading {
+        opacity: f32,
+    },
+    Done,
 }
 
-/// Snapshot of parameters for painting a single frame of the liquid animation.
+/// When each stage of the opening starts. Pure, so tests can step it with a clock of their own.
+#[derive(Debug, Clone, Copy)]
+pub struct Timeline {
+    started: Instant,
+    /// When the app's window under the cover had drawn.
+    revealed: Option<Instant>,
+}
+
+impl Timeline {
+    pub fn new(started: Instant) -> Self {
+        Self {
+            started,
+            revealed: None,
+        }
+    }
+
+    /// When the shape covers the window and the app's window should open under it.
+    pub fn covered_at(&self) -> Instant {
+        self.started + BALL + EXPAND
+    }
+
+    /// The app's window has drawn its first frame at `now`.
+    pub fn reveal(&mut self, now: Instant) {
+        self.revealed.get_or_insert(now);
+    }
+
+    pub fn at(&self, now: Instant) -> Stage {
+        let since = now.saturating_duration_since(self.started);
+        let elapsed = since.as_secs_f32();
+        if since < BALL {
+            return Stage::Ball {
+                elapsed,
+                born: since.as_secs_f32() / BALL.as_secs_f32(),
+            };
+        }
+        if since < BALL + EXPAND {
+            let morph = (since - BALL).as_secs_f32() / EXPAND.as_secs_f32();
+            return Stage::Spreading { elapsed, morph };
+        }
+        let covered = self.covered_at();
+        let fade_from = match self.revealed {
+            Some(revealed) => revealed.max(covered),
+            None => covered + COVER_WAIT,
+        };
+        if now < fade_from {
+            return Stage::Covering;
+        }
+        let fading = now.saturating_duration_since(fade_from);
+        if fading < FADE {
+            Stage::Fading {
+                opacity: 1.0 - fading.as_secs_f32() / FADE.as_secs_f32(),
+            }
+        } else {
+            Stage::Done
+        }
+    }
+}
+
+/// The parameters of one frame of liquid.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct LiquidFrame {
-    /// Total seconds since the liquid circle first appeared (continuous across phases).
+    /// Seconds since the ball appeared, which moves its folds.
     pub elapsed: f32,
-    /// Birth swell progress in `0..=1`.
+    /// How far the ball has swelled in, from 0 to 1.
     pub born: f32,
-    /// Expansion morph progress: `0.0` while holding, `0.0..=1.0` while expanding.
+    /// How far it has spread, from 0 to 1.
     pub morph: f32,
 }
 
-/// Pure state machine tracking the loading circle hold and expansion timing.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct LoadingState {
-    phase: LoadingPhase,
-    reduce_motion: bool,
+/// Tells the opening that the app's window under it has drawn, so it can fade.
+pub type Revealed = Box<dyn FnOnce(&mut App)>;
+
+/// Opens the app's window under the opening, given what to call once it has drawn.
+type OpenApp = Box<dyn FnOnce(Revealed, &mut App)>;
+
+/// The window of the opening: the ball, spreading to cover it, then fading off the app's window.
+pub struct Splash {
+    /// Started by the first frame drawn: making the window can take longer than the ball lasts.
+    timeline: Option<Timeline>,
+    liquid: Rc<RefCell<LiquidRenderer>>,
+    /// Opens the app's window, once the shape covers this one. It is given a callback to call
+    /// when the app's window has drawn.
+    on_covered: Option<OpenApp>,
+    /// When it last drew, how many frames it has drawn and the longest wait between two, for the
+    /// startup log.
+    frames: Option<(Instant, u32, Duration)>,
 }
 
-impl LoadingState {
-    /// Creates a loading state for a window opened with an already-connected client (`loaded = true`)
-    /// or one still connecting (`loaded = false`).
-    pub fn new(loaded: bool, reduce_motion: bool) -> Self {
-        let phase = if reduce_motion && loaded {
-            LoadingPhase::Done
-        } else if loaded {
-            LoadingPhase::Due
-        } else {
-            LoadingPhase::Holding {
-                started: Instant::now(),
-                loaded: false,
-            }
-        };
+impl Splash {
+    pub fn new(on_covered: impl FnOnce(Revealed, &mut App) + 'static) -> Self {
         Self {
-            phase,
-            reduce_motion,
+            timeline: None,
+            liquid: Rc::default(),
+            on_covered: Some(Box::new(on_covered)),
+            frames: None,
         }
     }
+}
 
-    /// Creates a loading state handing off seamlessly from a [`BootView`] that started showing the
-    /// liquid circle at `started`.
-    pub fn from_loaded_at(started: Instant, now: Instant, reduce_motion: bool) -> Self {
-        let phase = if reduce_motion {
-            LoadingPhase::Done
-        } else if now.saturating_duration_since(started) >= MIN_HOLD {
-            LoadingPhase::Expanding {
-                started,
-                expand_started: now,
-            }
-        } else {
-            LoadingPhase::Holding {
-                started,
-                loaded: true,
-            }
-        };
-        Self {
-            phase,
-            reduce_motion,
-        }
-    }
-
-    pub fn phase(&self) -> LoadingPhase {
-        self.phase
-    }
-
-    pub fn is_active(&self) -> bool {
-        self.phase != LoadingPhase::Done
-    }
-
-    pub fn is_loaded(&self) -> bool {
-        !matches!(self.phase, LoadingPhase::Holding { loaded: false, .. })
-    }
-
-    /// Marks the app as loaded at `now`. If [`MIN_HOLD`] has already elapsed, expansion begins
-    /// immediately; otherwise the circle keeps holding until [`MIN_HOLD`] completes.
-    pub fn mark_loaded(&mut self, now: Instant) {
-        if let LoadingPhase::Holding {
-            started,
-            loaded: false,
-        } = self.phase
+impl Render for Splash {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let now = Instant::now();
+        let stage = self
+            .timeline
+            .get_or_insert_with(|| {
+                crate::platform::startup("the ball's first frame");
+                Timeline::new(now)
+            })
+            .at(now);
+        if matches!(stage, Stage::Covering | Stage::Fading { .. } | Stage::Done)
+            && let Some(open) = self.on_covered.take()
         {
-            if self.reduce_motion {
-                self.phase = LoadingPhase::Done;
-            } else if now.saturating_duration_since(started) >= MIN_HOLD {
-                self.phase = LoadingPhase::Expanding {
-                    started,
-                    expand_started: now,
-                };
-            } else {
-                self.phase = LoadingPhase::Holding {
-                    started,
-                    loaded: true,
-                };
-            }
-        }
-    }
-
-    /// Skips the remainder of the animation once loading is complete so user input is never blocked.
-    pub fn skip(&mut self) -> bool {
-        if self.is_active() && self.is_loaded() {
-            self.phase = LoadingPhase::Done;
-            true
-        } else {
-            false
-        }
-    }
-
-    /// Advances the state machine to `now` and returns the frame parameters to draw, or `None` once
-    /// finished.
-    pub fn advance(&mut self, now: Instant) -> Option<LiquidFrame> {
-        match self.phase {
-            LoadingPhase::Done => None,
-            LoadingPhase::Due => {
-                if self.reduce_motion {
-                    self.phase = LoadingPhase::Done;
-                    return None;
-                }
-                self.phase = LoadingPhase::Holding {
-                    started: now,
-                    loaded: true,
-                };
-                Some(LiquidFrame {
-                    elapsed: 0.0,
-                    born: 0.0,
-                    morph: 0.0,
-                })
-            }
-            LoadingPhase::Holding { started, loaded } => {
-                let held = now.saturating_duration_since(started);
-                if loaded && held >= MIN_HOLD {
-                    if self.reduce_motion {
-                        self.phase = LoadingPhase::Done;
-                        return None;
+            let splash = cx.entity().downgrade();
+            let revealed: Revealed = Box::new(move |cx: &mut App| {
+                let _ = splash.update(cx, |s, cx| {
+                    if let Some(timeline) = &mut s.timeline {
+                        timeline.reveal(Instant::now());
                     }
-                    let expand_started = started + MIN_HOLD;
-                    self.phase = LoadingPhase::Expanding {
-                        started,
-                        expand_started,
-                    };
-                    return self.advance(now);
-                }
-                let elapsed = held.as_secs_f32();
-                Some(LiquidFrame {
-                    elapsed,
-                    born: (elapsed / BORN_SECS).clamp(0.0, 1.0),
-                    morph: 0.0,
-                })
-            }
-            LoadingPhase::Expanding {
-                started,
-                expand_started,
-            } => {
-                let since_expand = now.saturating_duration_since(expand_started);
-                if since_expand >= EXPAND_LENGTH {
-                    self.phase = LoadingPhase::Done;
-                    return None;
-                }
-                let elapsed = now.saturating_duration_since(started).as_secs_f32();
-                let morph =
-                    (since_expand.as_secs_f32() / EXPAND_LENGTH.as_secs_f32()).clamp(0., 1.);
-                Some(LiquidFrame {
-                    elapsed,
-                    born: 1.0,
-                    morph,
-                })
-            }
+                    cx.notify();
+                });
+            });
+            // A window cannot be opened while this one draws.
+            cx.defer(move |cx| open(revealed, cx));
         }
-    }
-
-    /// How long until the next automatic phase change (or `None` when waiting on load or done).
-    pub fn next_transition(&self, now: Instant) -> Option<Duration> {
-        match self.phase {
-            LoadingPhase::Done | LoadingPhase::Holding { loaded: false, .. } => None,
-            LoadingPhase::Due => Some(MIN_HOLD),
-            LoadingPhase::Holding {
-                started,
-                loaded: true,
-            } => Some(MIN_HOLD.saturating_sub(now.saturating_duration_since(started))),
-            LoadingPhase::Expanding { expand_started, .. } => {
-                Some(EXPAND_LENGTH.saturating_sub(now.saturating_duration_since(expand_started)))
-            }
+        let (last, count, longest) = self.frames.get_or_insert((now, 0, Duration::ZERO));
+        *longest = (*longest).max(now - *last);
+        log::debug!(target: "x100::startup", "frame after {:?}: {stage:?}", now - *last);
+        *last = now;
+        *count += 1;
+        if stage == Stage::Done {
+            crate::platform::startup(&format!(
+                "the ball's window closed after {count} frames, the longest between two {longest:?}"
+            ));
+            let liquid = Rc::clone(&self.liquid);
+            window.defer(cx, move |window, _| {
+                liquid.borrow_mut().release(window);
+                window.remove_window();
+            });
+        } else {
+            window.request_animation_frame();
         }
+        let liquid = Rc::clone(&self.liquid);
+        canvas(
+            |_, _, _| (),
+            move |_, (), window, _| liquid.borrow_mut().paint(window, stage),
+        )
+        .size_full()
     }
 }
 
-/// Holds the most recently uploaded `RenderImage` so replaced frames are dropped from GPUI's atlas.
+/// Holds the frame last uploaded, so a replaced frame leaves GPUI's atlas.
 #[derive(Default)]
 pub struct LiquidRenderer {
     image: Option<Arc<RenderImage>>,
 }
 
 impl LiquidRenderer {
-    /// Releases any cached texture from the window's image atlas.
+    /// Releases the cached frame from the window's atlas.
     pub fn release(&mut self, window: &mut Window) {
         if let Some(old) = self.image.take()
             && let Err(e) = window.drop_image(old)
         {
-            log::warn!("could not release loading animation texture: {e}");
+            log::warn!("could not release the opening's frame: {e}");
         }
     }
 
-    /// Paints one frame of the liquid circle or expanding UI morph over the whole window.
-    pub fn paint(&mut self, window: &mut Window, frame: LiquidFrame) {
+    pub fn paint(&mut self, window: &mut Window, stage: Stage) {
         let view = window.viewport_size();
+        let frame = match stage {
+            Stage::Ball { elapsed, born } => LiquidFrame {
+                elapsed,
+                born,
+                morph: 0.0,
+            },
+            Stage::Spreading { elapsed, morph } => LiquidFrame {
+                elapsed,
+                born: 1.0,
+                morph,
+            },
+            Stage::Covering | Stage::Fading { .. } | Stage::Done => {
+                self.release(window);
+                let opacity = match stage {
+                    Stage::Fading { opacity } => opacity,
+                    Stage::Done => 0.0,
+                    _ => 1.0,
+                };
+                let bg = Hsla::from(theme::bg());
+                window.paint_quad(quad(
+                    Bounds::new(point(px(0.), px(0.)), view),
+                    Corners::all(px(CORNER)),
+                    hsla(bg.h, bg.s, bg.l, opacity),
+                    px(0.),
+                    theme::transparent(),
+                    Default::default(),
+                ));
+                return;
+            }
+        };
         let (vw, vh) = (
             f32::from(view.width).max(1.0),
             f32::from(view.height).max(1.0),
         );
-        let whole = Bounds::new(point(px(0.), px(0.)), view);
-
-        // Dark background veil: opaque while holding the liquid circle, dissolving as the hollow
-        // opens to reveal the loaded UI underneath.
-        let veil = if frame.morph <= 0.0 {
-            1.0
-        } else {
-            1.0 - smoothstep(0.24, 0.82, frame.morph)
-        };
-        if veil > 0.004 {
-            let bg = Hsla::from(theme::bg());
-            window.paint_quad(gpui::fill(whole, hsla(bg.h, bg.s, bg.l, veil)));
-        }
-
+        let scale = window.scale_factor();
         let orb_r = orb_radius(vw, vh);
-        let (dst, pw, ph, origin_x, origin_y, span_w, span_h) = if frame.morph <= 0.0 {
-            // While holding, render a crisp tight square centered on the orb.
-            let pad = (orb_r * 2.15).ceil();
-            let side = (pad * 2.0).min(vw.min(vh));
-            let ox = (vw - side) * 0.5;
-            let oy = (vh - side) * 0.5;
-            let tex = 256u32;
-            (
-                Bounds::new(point(px(ox), px(oy)), size(px(side), px(side))),
-                tex,
-                tex,
-                ox,
-                oy,
-                side,
-                side,
-            )
-        } else {
-            // While expanding, cover the full viewport with an aspect-matched compact texture so
-            // GPU bilinear filtering gives silky liquid caustics at low CPU cost.
-            let max_dim = 320.0f32;
-            let (pw, ph) = if vw >= vh {
-                let w = max_dim as u32;
-                let h = ((max_dim * vh / vw).round() as u32).clamp(64, max_dim as u32);
-                (w, h)
-            } else {
-                let h = max_dim as u32;
-                let w = ((max_dim * vw / vh).round() as u32).clamp(64, max_dim as u32);
-                (w, h)
-            };
-            (whole, pw, ph, 0.0, 0.0, vw, vh)
-        };
-
-        let bytes = render_liquid_pixels(
-            pw, ph, vw, vh, origin_x, origin_y, span_w, span_h, orb_r, frame,
+        // The texture covers the shape and its glow, at the display's own pixels while it is
+        // small, and at most `MOST` texels across once it is large, which the GPU's filtering
+        // smooths. One rule for every frame, so nothing changes sharpness from one to the next.
+        const MOST: f32 = 448.0;
+        let s = shape(frame, vw, vh, orb_r);
+        let pad = orb_r * 0.3;
+        let (hw, hh) = (
+            (s.ex + s.ro + pad).min(vw * 0.5),
+            (s.ey + s.ro + pad).min(vh * 0.5),
         );
-        let rgba = image::RgbaImage::from_raw(pw, ph, bytes)
-            .expect("liquid frame paints four bytes per pixel");
+        let at = point(px(vw * 0.5 - hw), px(vh * 0.5 - hh));
+        let span = (hw * 2.0, hh * 2.0);
+        let density = scale.min(MOST / span.0.max(span.1));
+        let target = Target {
+            pw: ((span.0 * density).round() as u32).max(16),
+            ph: ((span.1 * density).round() as u32).max(16),
+            origin: (f32::from(at.x), f32::from(at.y)),
+            span,
+        };
+        let dst = Bounds::new(at, size(px(span.0), px(span.1)));
+
+        let bytes = render_liquid_pixels(target, (vw, vh), orb_r, frame);
+        let rgba = image::RgbaImage::from_raw(target.pw, target.ph, bytes)
+            .expect("a frame has four bytes a pixel");
         let image = Arc::new(RenderImage::new([image::Frame::new(rgba)]));
         if let Some(old) = self.image.replace(Arc::clone(&image))
             && let Err(e) = window.drop_image(old)
         {
-            log::warn!("could not release previous loading frame: {e}");
+            log::warn!("could not release the opening's previous frame: {e}");
         }
         if let Err(e) = window.paint_image(dst, dst, Corners::all(px(0.)), image, 0, false) {
-            log::warn!("could not paint loading frame: {e}");
-        }
-
-        // Crisp HiDPI outer rim accent during expansion so the morphing edge stays sharp on any DPI.
-        if frame.morph > 0.02 {
-            let k = bezier(0.22, 1.0, 0.36, 1.0, frame.morph);
-            let fade =
-                (1.0 - smoothstep(0.68, 1.0, frame.morph)) * smoothstep(0.02, 0.16, frame.morph);
-            if fade > 0.01 {
-                let hw = lerp(orb_r, vw * 0.5 - 1.0, k);
-                let hh = lerp(orb_r, vh * 0.5 - 1.0, k);
-                let rim = Bounds::new(
-                    point(px(vw * 0.5 - hw), px(vh * 0.5 - hh)),
-                    size(px(hw * 2.0), px(hh * 2.0)),
-                );
-                let short = hw.min(hh);
-                let corner = lerp(short, 10.0_f32.min(short), k * k);
-                window.paint_quad(quad(
-                    rim,
-                    Corners::all(px(corner)),
-                    theme::transparent(),
-                    px(1.5),
-                    hsla(0., 0., 1., 0.55 * fade),
-                    Default::default(),
-                ));
-            }
+            log::warn!("could not paint the opening's frame: {e}");
         }
     }
 }
 
-/// Overlay element laid over `Shell` while the loading circle holds or expands into the UI.
-/// Clicking anywhere once loaded skips the remainder of the expansion without blocking the click.
-pub fn overlay(
-    state: Rc<RefCell<LoadingState>>,
-    renderer: Rc<RefCell<LiquidRenderer>>,
-    on_skip: impl Fn(&mut Window, &mut gpui::App) + 'static,
-) -> impl IntoElement {
-    let on_skip = Rc::new(on_skip);
-    let frames = canvas(
-        |_, _, _| (),
-        move |_, (), window, _| {
-            let now = Instant::now();
-            let frame = state.borrow_mut().advance(now);
-            let Some(frame) = frame else {
-                renderer.borrow_mut().release(window);
-                return;
-            };
-            renderer.borrow_mut().paint(window, frame);
-            window.request_animation_frame();
-
-            // Capture any click once loaded so the user's click skips the overlay and still lands
-            // on the UI control underneath.
-            let state_click = Rc::clone(&state);
-            let skip_cb = Rc::clone(&on_skip);
-            window.on_mouse_event(move |_: &MouseDownEvent, phase, window, cx| {
-                if phase == DispatchPhase::Capture && state_click.borrow_mut().skip() {
-                    skip_cb(window, cx);
-                }
-            });
-        },
-    )
-    .size_full();
-    div().absolute().inset_0().child(gpui::deferred(frames))
+/// The texture a frame is drawn into: its size in texels, and the window area it covers.
+#[derive(Debug, Clone, Copy)]
+pub struct Target {
+    pub pw: u32,
+    pub ph: u32,
+    pub origin: (f32, f32),
+    pub span: (f32, f32),
 }
 
 fn orb_radius(vw: f32, vh: f32) -> f32 {
@@ -394,324 +323,288 @@ fn smoothstep(a: f32, b: f32, x: f32) -> f32 {
     u * u * (3.0 - 2.0 * u)
 }
 
-/// 2D signed distance to a rounded box centered at the origin with half-extents `(ex, ey)` and
-/// corner radius `r`.
+type V3 = [f32; 3];
+
+fn dot(a: V3, b: V3) -> f32 {
+    a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+}
+
+fn norm(v: V3) -> V3 {
+    let l = dot(v, v).sqrt().max(1e-5);
+    [v[0] / l, v[1] / l, v[2] / l]
+}
+
+fn add(a: V3, b: V3) -> V3 {
+    [a[0] + b[0], a[1] + b[1], a[2] + b[2]]
+}
+
+fn mul(a: V3, k: f32) -> V3 {
+    [a[0] * k, a[1] * k, a[2] * k]
+}
+
+fn sin3(v: V3) -> V3 {
+    [v[0].sin(), v[1].sin(), v[2].sin()]
+}
+
+fn reflect(i: V3, n: V3) -> V3 {
+    add(i, mul(n, -2.0 * dot(n, i)))
+}
+
+/// GLSL's `refract`: `None` where the light is wholly reflected.
+fn refract(i: V3, n: V3, eta: f32) -> Option<V3> {
+    let ni = dot(n, i);
+    let k = 1.0 - eta * eta * (1.0 - ni * ni);
+    (k >= 0.0).then(|| add(mul(i, eta), mul(n, -(eta * ni + k.sqrt()))))
+}
+
+/// A light band of the studio round the glass, as `glass.js` has it.
+fn band(d: V3, axis: V3, w: f32) -> f32 {
+    smoothstep(w, w * 0.35, dot(d, norm(axis)).abs())
+}
+
+/// The studio's light in direction `d`: a key light, three bands and a fill from above.
+fn env(d: V3) -> f32 {
+    let key = smoothstep(0.86, 0.95, dot(d, norm([0.42, 0.72, 0.55]))) * 3.6;
+    let a = band(d, [0.8, -0.25, 0.55], 0.07) * smoothstep(-0.3, 0.5, d[1]) * 1.3;
+    let b = band(d, [-0.35, 0.9, 0.25], 0.035) * smoothstep(-0.6, 0.3, d[0]) * 0.8;
+    let c = band(d, [0.2, 0.45, -0.87], 0.05) * smoothstep(0.2, -0.6, d[1]) * 0.9;
+    let fill = 0.03 + 0.2 * (d[1] * 0.5 + 0.5).max(0.0).powi(3);
+    key + a + b + c + fill
+}
+
+/// The bright folds inside the glass at `x`, moving with time `t`.
+fn folds(x: V3, t: f32) -> f32 {
+    let mut w = mul(x, 2.1);
+    w = add(
+        w,
+        mul(sin3(add(mul([w[1], w[2], w[0]], 1.5), [t * 0.2; 3])), 0.8),
+    );
+    w = add(
+        w,
+        mul(
+            sin3(add(mul([w[2], w[0], w[1]], 2.7), [-t * 0.15; 3])),
+            0.45,
+        ),
+    );
+    let s = (w[0] * 1.8 + 1.6 * (w[1] * 1.4 + w[2] * 0.9).sin())
+        .sin()
+        .abs();
+    (1.0 - s).powi(7) + 0.22 * (1.0 - s).powf(1.6)
+}
+
+/// The glass's brightness, from 0 to 1, where the view ray meets it at `p` with outward normal
+/// `n`, on a surface curved with radius `r` round a centre at `p - n * r`: exactly the sphere,
+/// and the tube near enough. `glass.js`'s fragment shader, for a view straight down the z axis,
+/// with the refracted ray's path inside found from the curvature instead of by marching.
+fn shade(p: V3, n: V3, r: f32, t: f32) -> f32 {
+    let rd = [0.0, 0.0, -1.0];
+    let nv = n[2].max(0.0);
+    let fresnel = 0.035 + 0.965 * (1.0 - nv).powi(4);
+    let refl = env(reflect(rd, n));
+
+    let ri = refract(rd, n, 1.0 / 1.4).unwrap_or(rd);
+    let chord = (-2.0 * r * dot(n, ri)).max(0.0);
+    let exit = add(p, mul(ri, chord));
+    let n2 = mul(add(mul(n, r), mul(ri, chord)), -1.0 / r.max(1e-5));
+    let mut w = add(mul(exit, 2.4), [0.0, 0.0, t * 0.05]);
+    w = add(
+        w,
+        mul(sin3(add(mul([w[1], w[2], w[0]], 1.6), [t * 0.22; 3])), 0.7),
+    );
+    w = add(
+        w,
+        mul(sin3(add(mul([w[2], w[0], w[1]], 2.9), [-t * 0.17; 3])), 0.4),
+    );
+    let n2 = norm(add(n2, mul(sin3(mul(w, 2.2)), 0.8)));
+    // Where the light leaving the glass turns to wholly reflected, the two are blended, or the
+    // turn shows as a jagged seam at this resolution.
+    let leaving = match refract(ri, n2, 1.4) {
+        Some(out) => {
+            let k = 1.0 - 1.96 * (1.0 - dot(n2, ri).powi(2));
+            lerp(env(reflect(ri, n2)), env(out), smoothstep(0.0, 0.2, k))
+        }
+        None => env(reflect(ri, n2)),
+    };
+    let mut acc = 0.0;
+    for k in 0..5 {
+        let at = add(p, mul(ri, chord * (k as f32 + 0.5) / 5.0));
+        acc += folds(at, t) * (1.0 - k as f32 * 0.12);
+    }
+    let refr = leaving * 0.9 * (-chord * 0.25).exp() + acc * 0.42;
+
+    let c = lerp(refr, refl, fresnel) + (1.0 - nv).powi(5) * 0.5;
+    1.0 - (-c * 1.55).exp()
+}
+
+/// The spreading shape in window pixels: a rounded box of half extents `ex`, `ey` and corner
+/// `rc`, hollowed to `hx`, `hy`, `hr`, extruded as a tube of radius `ro`.
+#[derive(Debug, Clone, Copy)]
+struct Shape {
+    ro: f32,
+    ex: f32,
+    ey: f32,
+    rc: f32,
+    hx: f32,
+    hy: f32,
+    hr: f32,
+    open: f32,
+}
+
+fn shape(frame: LiquidFrame, vw: f32, vh: f32, orb_r: f32) -> Shape {
+    // Eased in and out, so the spreading starts from the ball's own stillness and settles on
+    // the window's edge.
+    let k = bezier(0.3, 0.0, 0.15, 1.0, frame.morph.clamp(0.0, 1.0));
+    let born_scale = lerp(0.56, 1.0, bezier(0.34, 1.56, 0.64, 1.0, frame.born));
+    let breathe = 1.0 + 0.022 * (frame.elapsed * 2.5).sin() * (1.0 - frame.morph);
+    let r0 = orb_r * born_scale * breathe;
+    // At full size the tube's outer edge is the window's edge, with the window's corner.
+    let ro1 = 5.5f32;
+    let ro = lerp(r0, ro1, k).max(1.5);
+    let ex = (vw * 0.5 - ro1).max(0.0) * k;
+    let ey = (vh * 0.5 - ro1).max(0.0) * k;
+    let small = ex.min(ey);
+    let rc = lerp(small, (CORNER - ro1).min(small), k * k);
+    let open = smoothstep(0.18, 0.94, k);
+    let hx = (ex - small * (1.0 - open)).max(0.0);
+    let hy = (ey - small * (1.0 - open)).max(0.0);
+    let hr = lerp(small * open, rc, open * open * open).min(hx.min(hy));
+    Shape {
+        ro,
+        ex,
+        ey,
+        rc,
+        hx,
+        hy,
+        hr,
+        open,
+    }
+}
+
+/// 2D signed distance to a rounded box centred on the origin.
 fn sd_rounded_box(qx: f32, qy: f32, ex: f32, ey: f32, r: f32) -> f32 {
     let bx = qx - ex + r;
     let by = qy - ey + r;
     bx.max(0.0).hypot(by.max(0.0)) + bx.max(by).min(0.0) - r
 }
 
-fn dot3(a: [f32; 3], b: [f32; 3]) -> f32 {
-    a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
-}
-
-fn norm3(v: [f32; 3]) -> [f32; 3] {
-    let l = (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt().max(1e-5);
-    [v[0] / l, v[1] / l, v[2] / l]
-}
-
-fn band(d: [f32; 3], ax: [f32; 3], w: f32) -> f32 {
-    smoothstep(w, w * 0.35, dot3(d, ax).abs())
-}
-
-/// Studio environment reflections matching `site/x100/glass.js`'s `env()`.
-fn env_light(d: [f32; 3]) -> f32 {
-    // Key light above and to the top-left (y is up in lighting space).
-    let key = smoothstep(0.84, 0.95, dot3(d, [0.427, 0.733, 0.529])) * 3.4;
-    let a = band(d, [0.799, -0.250, 0.549], 0.085) * smoothstep(-0.3, 0.5, d[1]) * 1.35;
-    let b = band(d, [-0.351, 0.902, 0.251], 0.045) * smoothstep(-0.6, 0.3, d[0]) * 0.85;
-    let c = band(d, [0.200, 0.451, -0.870], 0.06) * smoothstep(0.2, -0.6, d[1]) * 0.9;
-    let fill = 0.04 + 0.22 * (d[1] * 0.5 + 0.5).max(0.0).powi(3);
-    key + a + b + c + fill
-}
-
-/// Renders one BGRA frame of the liquid-glass circle and its expansion morph.
-#[allow(clippy::too_many_arguments)]
+/// Draws one frame of liquid into `target`, as straight RGBA. The window is `view` pixels and
+/// the ball's radius `orb_r`. Inside the shape the window's background shows wherever the glass
+/// does not, so the shape is never see-through; outside it only a faint glow is drawn.
 pub fn render_liquid_pixels(
-    pw: u32,
-    ph: u32,
-    vw: f32,
-    vh: f32,
-    origin_x: f32,
-    origin_y: f32,
-    span_w: f32,
-    span_h: f32,
+    target: Target,
+    view: (f32, f32),
     orb_r: f32,
     frame: LiquidFrame,
 ) -> Vec<u8> {
-    let cx = vw * 0.5;
-    let cy = vh * 0.5;
-    let t = frame.elapsed;
-    let m = frame.morph.clamp(0.0, 1.0);
-    let k = bezier(0.22, 1.0, 0.36, 1.0, m);
-
-    let born_scale = lerp(0.56, 1.0, bezier(0.34, 1.56, 0.64, 1.0, frame.born));
-    let breathe = 1.0 + 0.022 * (t * 2.5).sin() * (1.0 - m);
-    let r0 = orb_r * born_scale * breathe;
-
-    // Expanding liquid piece parameters, mirroring `glass.js`'s `piece()`.
-    let ro1 = 5.5f32;
-    let ro = lerp(r0, ro1, k).max(1.5);
-    let ex1 = (vw * 0.5 - ro1).max(0.0);
-    let ey1 = (vh * 0.5 - ro1).max(0.0);
-    let ex = ex1 * k;
-    let ey = ey1 * k;
-    let small = ex.min(ey);
-    let rc = lerp(small, 12.0_f32.min(small), k * k);
-
-    let open = smoothstep(0.18, 0.94, k);
-    let hx = (ex - small * (1.0 - open)).max(0.0);
-    let hy = (ey - small * (1.0 - open)).max(0.0);
-    let hr = lerp(small * open, rc, open * open * open).min(hx.min(hy));
-
-    let ripple_amp = (std::f32::consts::PI * m).sin().max(0.0).powf(1.3) * 11.0;
-    let hold_wobble_amp = (1.0 - m) * r0 * 0.055;
-    let solid_fade = 1.0 - smoothstep(0.70, 1.0, m);
-    let inv_orb = 1.0 / orb_r.max(1.0);
-
-    let eval_sdf = |x: f32, y: f32| -> (f32, f32) {
-        let dx = x - cx;
-        let dy = y - cy;
-        let qx = dx.abs();
-        let qy = dy.abs();
-        let d_out = sd_rounded_box(qx, qy, ex, ey, rc);
-        let d_in = if open > 0.001 {
-            sd_rounded_box(qx, qy, hx, hy, hr)
-        } else {
-            1e4
-        };
-        let d2 = if open > 0.001 {
-            d_out.max(-d_in)
-        } else {
-            d_out
-        };
-        let wob = if hold_wobble_amp > 0.01 {
-            let ang = dy.atan2(dx);
-            hold_wobble_amp
-                * ((3.0 * ang + t * 2.6).sin() * 0.58
-                    + (5.0 * ang - t * 1.9).cos() * 0.30
-                    + (2.0 * ang - t * 3.1).sin() * 0.22)
-        } else {
-            0.0
-        };
-        let rip = if ripple_amp > 0.01 {
-            let ux = dx * inv_orb;
-            let uy = dy * inv_orb;
-            ripple_amp * (ux * 1.15 + t * 3.1).sin() * (uy * 1.15 - t * 2.5).cos()
-        } else {
-            0.0
-        };
-        (d2 - ro + wob + rip, d_in)
-    };
-
-    let mut out = Vec::with_capacity((pw * ph * 4) as usize);
-    let eps = (span_w / pw as f32).max(1.25);
-
-    for j in 0..ph {
-        let y = origin_y + (j as f32 + 0.5) / ph as f32 * span_h;
-        for i in 0..pw {
-            let x = origin_x + (i as f32 + 0.5) / pw as f32 * span_w;
-            let (d, _d_in) = eval_sdf(x, y);
-
-            if d >= 0.0 {
-                // Soft luminous glass halo around the liquid edge, gone before the texture's own
-                // edge so no square shows round the orb.
-                let border = (x - origin_x)
-                    .min(origin_x + span_w - x)
-                    .min(y - origin_y)
-                    .min(origin_y + span_h - y);
-                let halo = (0.34 * (-d / 14.0).exp() + 0.10 * (-d / 38.0).exp())
-                    * solid_fade
-                    * smoothstep(0.0, span_w.min(span_h) * 0.18, border);
-                let a = (halo.clamp(0.0, 1.0) * 255.0 + 0.5) as u8;
-                out.extend_from_slice(&[255, 255, 255, a]);
-                continue;
-            }
-
-            let inside = -d;
-            // Finite-difference gradient gives the outward 2D normal on the liquid surface.
-            let (dx_pos, _) = eval_sdf(x + eps, y);
-            let (dy_pos, _) = eval_sdf(x, y + eps);
-            let gx = dx_pos - d;
-            let gy = dy_pos - d;
-            let gl = gx.hypot(gy).max(1e-4);
-            let (nx2, ny2) = (gx / gl, gy / gl);
-
-            // Spherical bevel profile across the liquid cross-section.
-            let edge_frac = (1.0 - inside / ro).clamp(0.0, 1.0);
-            let nz = (1.0 - edge_frac * edge_frac).max(0.0).sqrt();
-
-            // Flip Y so lighting matches WebGL's Y-up studio environment.
-            let ux = (x - cx) * inv_orb;
-            let uy = -(y - cy) * inv_orb;
-            let n = norm3([
-                nx2 * edge_frac + 0.07 * (uy * 3.1 + t * 1.4).sin(),
-                -ny2 * edge_frac + 0.07 * (ux * 3.1 - t * 1.2).cos(),
-                nz.max(0.08),
-            ]);
-
-            // View direction is (0, 0, -1), so reflection is (2*n.x*n.z, 2*n.y*n.z, 2*n.z*n.z - 1).
-            let nv = n[2].clamp(0.0, 1.0);
-            let fresnel = 0.045 + 0.955 * (1.0 - nv).powi(4);
-            let refl_dir = norm3([
-                2.0 * n[0] * n[2],
-                2.0 * n[1] * n[2],
-                2.0 * n[2] * n[2] - 1.0,
-            ]);
-            let refl = env_light(refl_dir);
-
-            // Internal swirling caustic bands (from `glass.js` / `water.js`).
-            let wx = ux * 1.75 + 0.35 * (uy * 2.1 + t * 0.75).sin();
-            let wy = uy * 1.75 + 0.35 * (ux * 1.9 - t * 0.65).cos();
-            let b1 = (wx * 1.9 + wy * 2.6 + 1.3 * (wx * 0.9 + t * 0.45).sin()).sin();
-            let b2 = (wx * 1.2 - wy * 3.1 + 1.5 * (wy * 0.8 - t * 0.38).cos()).sin();
-            let caustics = 0.48 * b1.max(0.0).powi(6) + 0.32 * b2.max(0.0).powi(8);
-
-            // Refracted environment approximation through distorted liquid interior.
-            let refr_dir = norm3([
-                -n[0] * 0.65 + 0.25 * (wx * 2.2).sin(),
-                -n[1] * 0.65 + 0.25 * (wy * 2.2).cos(),
-                -0.75,
-            ]);
-            let refr = env_light(refr_dir) * 0.58 + caustics * (0.45 + 0.55 * nv) + 0.07;
-
-            // Thick liquid skin highlight + dark subsurface band + Fresnel rim.
-            let skin = 0.85 * (-inside / 2.2).exp() + 0.36 * (-inside / 13.0).exp()
-                - 0.08 * (-((inside - 10.0) / 5.0).powi(2)).exp();
-            let rim = (1.0 - nv).powi(4) * 0.65;
-
-            let mut c = lerp(refr, refl, fresnel) + skin * 0.55 + rim;
-            c = 1.0 - (-c * 1.55).exp();
-
-            // Across the edge the liquid fades into the white halo outside it, so filtering the
-            // texture up never mixes a dark rim pixel into the glow.
-            let edge_aa = smoothstep(0.0, eps * 1.1, inside);
-            let halo = 0.44 * solid_fade;
-            let alpha = (edge_aa * solid_fade)
-                .max(halo * (1.0 - edge_aa))
-                .clamp(0.0, 1.0);
-            let c = lerp(1.0, c, edge_aa);
-            let g = (c.clamp(0.0, 1.0) * 255.0 + 0.5) as u8;
-            let a = (alpha * 255.0 + 0.5) as u8;
-            out.extend_from_slice(&[g, g, g, a]);
+    let rows = target.ph as usize;
+    let row_bytes = target.pw as usize * 4;
+    let mut out = vec![0u8; rows * row_bytes];
+    let threads = std::thread::available_parallelism()
+        .map_or(4, |n| n.get())
+        .clamp(1, 16);
+    let per = rows.div_ceil(threads).max(1);
+    std::thread::scope(|scope| {
+        for (chunk, bytes) in out.chunks_mut(per * row_bytes).enumerate() {
+            scope.spawn(move || {
+                for (i, row) in bytes.chunks_mut(row_bytes).enumerate() {
+                    paint_row(row, chunk * per + i, target, view, orb_r, frame);
+                }
+            });
         }
-    }
+    });
     out
 }
 
-/// Root window view used by the binary so the window opens immediately displaying the liquid
-/// loading circle while [`Client::connect`] runs in the background, then hands off seamlessly to
-/// [`Shell`] without resetting the animation clock.
-pub struct BootView {
-    state: BootState,
-    started: Instant,
-    liquid: Rc<RefCell<LiquidRenderer>>,
-    _connect: Task<()>,
-}
+fn paint_row(
+    row: &mut [u8],
+    j: usize,
+    target: Target,
+    (vw, vh): (f32, f32),
+    orb_r: f32,
+    frame: LiquidFrame,
+) {
+    let bg = theme::bg();
+    let bg = [bg.r, bg.g, bg.b];
+    let (cx, cy) = (vw * 0.5, vh * 0.5);
+    let unit = orb_r / CORE_R;
+    let t = frame.elapsed;
+    let m = frame.morph.clamp(0.0, 1.0);
+    let s = shape(frame, vw, vh, orb_r);
+    let texel = (target.span.0 / target.pw as f32).max(1.0);
+    // The glass gives way to the plain window as the shape reaches full size.
+    let solid = 1.0 - smoothstep(0.70, 1.0, m);
+    let ripple = (std::f32::consts::PI * m).sin().max(0.0).powf(1.3) * 6.0;
+    let wobble = (1.0 - m) * s.ro * 0.02;
 
-enum BootState {
-    Connecting,
-    Ready(Entity<Shell>),
-    Mismatch(Entity<OtherBuild>),
-}
+    let sdf = |x: f32, y: f32| -> (f32, f32) {
+        let (dx, dy) = (x - cx, y - cy);
+        let (qx, qy) = (dx.abs(), dy.abs());
+        let outer = sd_rounded_box(qx, qy, s.ex, s.ey, s.rc);
+        let hollow = if s.open > 0.001 {
+            sd_rounded_box(qx, qy, s.hx, s.hy, s.hr)
+        } else {
+            1e4
+        };
+        let mut d = outer.max(-hollow) - s.ro;
+        if wobble > 0.01 {
+            let a = dy.atan2(dx);
+            d += wobble
+                * ((3.0 * a + t * 2.6).sin() * 0.58
+                    + (5.0 * a - t * 1.9).cos() * 0.30
+                    + (2.0 * a - t * 3.1).sin() * 0.22);
+        }
+        if ripple > 0.01 {
+            let (ux, uy) = (dx / orb_r, dy / orb_r);
+            d += ripple * (ux * 1.15 + t * 3.1).sin() * (uy * 1.15 - t * 2.5).cos();
+        }
+        (d, hollow - s.ro)
+    };
 
-impl BootView {
-    pub fn new(
-        connect: tokio::sync::oneshot::Receiver<Result<Client, ClientError>>,
-        notifier: Notifier,
-        failed: Rc<Cell<bool>>,
-        cx: &mut Context<Self>,
-    ) -> Self {
-        let started = Instant::now();
-        let task = cx.spawn(async move |this, cx| {
-            let outcome = connect.await;
-            let _ = this.update(cx, |view, cx| match outcome {
-                Ok(Ok(client)) => {
-                    let session = cx.new(|cx| Session::with_notifier(client, notifier, cx));
-                    let shell = cx.new(|cx| Shell::new_from_loading(session, view.started, cx));
-                    view.state = BootState::Ready(shell);
-                    cx.notify();
-                }
-                Ok(Err(ClientError::Mismatch(m))) => {
-                    eprintln!("x100-app: {m}");
-                    failed.set(true);
-                    let message = other_build::says(&m).into();
-                    let other = cx.new(|_| OtherBuild { message });
-                    view.state = BootState::Mismatch(other);
-                    cx.notify();
-                }
-                Ok(Err(e)) => {
-                    eprintln!("x100-app: could not reach the daemon: {e}");
-                    failed.set(true);
-                    cx.quit();
-                }
-                Err(_) => {
-                    eprintln!("x100-app: connection task stopped before answering");
-                    failed.set(true);
-                    cx.quit();
-                }
-            });
+    let y = target.origin.1 + (j as f32 + 0.5) / target.ph as f32 * target.span.1;
+    for (i, px) in row.chunks_mut(4).enumerate() {
+        let x = target.origin.0 + (i as f32 + 0.5) / target.pw as f32 * target.span.0;
+        let (d, d_hollow) = sdf(x, y);
+        let (u, v) = ((x - cx) / unit, -(y - cy) / unit);
+
+        // The glass's own brightness, if this texel is on it.
+        let glass = (d < texel).then(|| {
+            let depth = -d;
+            let (dxp, _) = sdf(x + texel, y);
+            let (dyp, _) = sdf(x, y + texel);
+            let (gx, gy) = (dxp - d, dyp - d);
+            let gl = gx.hypot(gy).max(1e-4);
+            // How far across the tube's round edge this point is: 0 on its flat top, 1 at its
+            // rim. The ball is all edge.
+            let edge = (1.0 - depth / s.ro).clamp(0.0, 1.0);
+            let nz = (1.0 - edge * edge).max(0.0).sqrt();
+            let n = norm([gx / gl * edge, -gy / gl * edge, nz]);
+            shade([u, v, nz * s.ro / unit], n, s.ro / unit, t)
         });
-        Self {
-            state: BootState::Connecting,
-            started,
-            liquid: Rc::new(RefCell::new(LiquidRenderer::default())),
-            _connect: task,
-        }
-    }
-}
 
-impl BootView {
-    /// What the window says in place of the app when the daemon is another build.
-    pub fn other_build(&self, cx: &gpui::App) -> Option<gpui::SharedString> {
-        match &self.state {
-            BootState::Mismatch(other) => Some(other.read(cx).message.clone()),
-            _ => None,
+        // Coverage of the glass across its edge, smoothed over one texel.
+        let cover = smoothstep(texel * 0.5, -texel * 0.5, d);
+        let inside_hollow = smoothstep(texel * 0.5, -texel * 0.5, d_hollow);
+        let filled = cover.max(inside_hollow);
+        let c = glass.unwrap_or(0.0);
+        let mut rgb = [0f32; 3];
+        for k in 0..3 {
+            let liquid = lerp(bg[k], c, solid);
+            rgb[k] = lerp(bg[k], liquid, cover / filled.max(1e-4));
         }
-    }
-}
-
-impl Render for BootView {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        match &self.state {
-            BootState::Ready(shell) => div().size_full().child(shell.clone()).into_any_element(),
-            BootState::Mismatch(other) => div().size_full().child(other.clone()).into_any_element(),
-            BootState::Connecting => {
-                let started = self.started;
-                let liquid = Rc::clone(&self.liquid);
-                let reduce_motion = cx.reduce_motion();
-                let frames = canvas(
-                    |_, _, _| (),
-                    move |_, (), window, _| {
-                        let elapsed = if reduce_motion {
-                            0.0
-                        } else {
-                            started.elapsed().as_secs_f32()
-                        };
-                        let frame = LiquidFrame {
-                            elapsed,
-                            born: if reduce_motion {
-                                1.0
-                            } else {
-                                (elapsed / BORN_SECS).clamp(0.0, 1.0)
-                            },
-                            morph: 0.0,
-                        };
-                        liquid.borrow_mut().paint(window, frame);
-                        if !reduce_motion {
-                            window.request_animation_frame();
-                        }
-                    },
-                )
-                .size_full();
-                div()
-                    .size_full()
-                    .bg(theme::bg())
-                    .child(frames)
-                    .into_any_element()
-            }
+        // A thin bright line at the rim and a faint glow round the shape, on whatever is behind.
+        let outside = (d / unit).max(0.0);
+        let line = (1.0 - smoothstep(0.0, 1.5 * texel, d.max(0.0))) * 0.5 * (1.0 - cover);
+        let glow = (0.05 * (-outside * 9.0).exp() + line) * solid;
+        let alpha = filled + glow * (1.0 - filled);
+        for (out, c) in px.iter_mut().zip(rgb) {
+            let c = if alpha > 0.0 {
+                (c * filled + glow * (1.0 - filled)) / alpha
+            } else {
+                c
+            };
+            *out = (c.clamp(0.0, 1.0) * 255.0 + 0.5) as u8;
         }
+        px[3] = (alpha.clamp(0.0, 1.0) * 255.0 + 0.5) as u8;
     }
 }
 
@@ -719,130 +612,140 @@ impl Render for BootView {
 mod tests {
     use super::*;
 
-    #[test]
-    fn circle_holds_for_at_least_quarter_second_before_expanding() {
-        let t0 = Instant::now();
-        let mut state = LoadingState::new(true, false);
-        assert_eq!(state.phase(), LoadingPhase::Due);
-
-        let f0 = state.advance(t0).expect("starts holding");
-        assert_eq!(f0.morph, 0.0);
-        assert!(matches!(
-            state.phase(),
-            LoadingPhase::Holding { loaded: true, .. }
-        ));
-
-        // Still holding just before 0.25s.
-        let f_before = state
-            .advance(t0 + Duration::from_millis(249))
-            .expect("still holding at 249ms");
-        assert_eq!(f_before.morph, 0.0);
-        assert!(matches!(
-            state.phase(),
-            LoadingPhase::Holding { loaded: true, .. }
-        ));
-
-        // At 0.25s it transitions to Expanding.
-        let f_at = state
-            .advance(t0 + Duration::from_millis(250))
-            .expect("expanding at 250ms");
-        assert!(matches!(state.phase(), LoadingPhase::Expanding { .. }));
-        assert!(f_at.morph >= 0.0 && f_at.morph < 0.05);
-
-        // Halfway through expansion.
-        let f_mid = state
-            .advance(t0 + Duration::from_millis(600))
-            .expect("mid expansion");
-        assert!(f_mid.morph > 0.4 && f_mid.morph < 0.6, "{}", f_mid.morph);
-
-        // Finished after MIN_HOLD + EXPAND_LENGTH.
-        assert!(state.advance(t0 + MIN_HOLD + EXPAND_LENGTH).is_none());
-        assert_eq!(state.phase(), LoadingPhase::Done);
+    fn ms(n: u64) -> Duration {
+        Duration::from_millis(n)
     }
 
     #[test]
-    fn slow_load_keeps_holding_until_loaded_then_expands_immediately() {
+    fn the_ball_spreads_as_soon_as_it_has_swelled_in() {
         let t0 = Instant::now();
-        let mut state = LoadingState {
-            phase: LoadingPhase::Holding {
-                started: t0,
-                loaded: false,
-            },
-            reduce_motion: false,
+        let timeline = Timeline::new(t0);
+        assert!(matches!(timeline.at(t0), Stage::Ball { born, .. } if born == 0.0));
+        assert!(matches!(timeline.at(t0 + BALL - ms(1)), Stage::Ball { born, .. } if born > 0.99));
+        assert!(matches!(timeline.at(t0 + BALL), Stage::Spreading { morph, .. } if morph == 0.0));
+        let Stage::Spreading { morph, .. } = timeline.at(t0 + BALL + EXPAND / 2) else {
+            panic!("spreading halfway");
         };
-        // Even past 0.25s, still holding while not loaded, and cannot be skipped yet.
-        let f = state
-            .advance(t0 + Duration::from_millis(500))
-            .expect("holds past 0.25s while still loading");
-        assert_eq!(f.morph, 0.0);
-        assert!(!state.skip(), "cannot skip before load completes");
-
-        // Load completes at 500ms -> expands immediately since >= 0.25s already elapsed.
-        state.mark_loaded(t0 + Duration::from_millis(500));
-        assert!(matches!(state.phase(), LoadingPhase::Expanding { .. }));
-        let f_mid = state
-            .advance(t0 + Duration::from_millis(850))
-            .expect("expanding");
-        assert!(f_mid.morph > 0.45 && f_mid.morph < 0.55);
-        assert!(state.skip(), "skippable once loaded");
-        assert_eq!(state.phase(), LoadingPhase::Done);
+        assert!((morph - 0.5).abs() < 0.01, "{morph}");
+        assert_eq!(timeline.at(t0 + BALL + EXPAND), Stage::Covering);
+        assert_eq!(timeline.covered_at(), t0 + BALL + EXPAND);
     }
 
     #[test]
-    fn reduced_motion_skips_animation_when_loaded() {
-        let state = LoadingState::new(true, true);
-        assert_eq!(state.phase(), LoadingPhase::Done);
+    fn the_cover_fades_once_the_app_has_drawn_and_never_waits_longer_than_its_limit() {
         let t0 = Instant::now();
-        let handed = LoadingState::from_loaded_at(t0, t0 + Duration::from_millis(50), true);
-        assert_eq!(handed.phase(), LoadingPhase::Done);
+        let covered = t0 + BALL + EXPAND;
+        let mut timeline = Timeline::new(t0);
+        assert_eq!(timeline.at(covered + COVER_WAIT - ms(1)), Stage::Covering);
+        assert!(matches!(
+            timeline.at(covered + COVER_WAIT + FADE / 2),
+            Stage::Fading { opacity } if (opacity - 0.5).abs() < 0.01
+        ));
+        assert_eq!(timeline.at(covered + COVER_WAIT + FADE), Stage::Done);
+
+        timeline.reveal(covered + ms(40));
+        assert_eq!(timeline.at(covered + ms(39)), Stage::Covering);
+        assert!(
+            matches!(timeline.at(covered + ms(40)), Stage::Fading { opacity } if opacity == 1.0)
+        );
+        assert_eq!(timeline.at(covered + ms(40) + FADE), Stage::Done);
+
+        // The app drawing before the shape covers the window does not cut the spreading short.
+        let mut early = Timeline::new(t0);
+        early.reveal(t0 + ms(10));
+        assert!(matches!(early.at(t0 + BALL), Stage::Spreading { .. }));
+        assert!(matches!(early.at(covered), Stage::Fading { opacity } if opacity == 1.0));
+    }
+
+    fn ball(elapsed: f32) -> (Vec<u8>, u32) {
+        let side = 200u32;
+        let target = Target {
+            pw: side,
+            ph: side,
+            origin: (600.0, 350.0),
+            span: (200.0, 200.0),
+        };
+        let frame = LiquidFrame {
+            elapsed,
+            born: 1.0,
+            morph: 0.0,
+        };
+        (
+            render_liquid_pixels(target, (1400.0, 900.0), 76.0, frame),
+            side,
+        )
     }
 
     #[test]
-    fn liquid_renderer_paints_visible_orb_and_hollowing_expansion() {
-        let hold = render_liquid_pixels(
-            64,
-            64,
-            1400.0,
-            900.0,
-            580.0,
-            330.0,
-            240.0,
-            240.0,
-            68.0,
-            LiquidFrame {
-                elapsed: 0.2,
-                born: 1.0,
-                morph: 0.0,
-            },
-        );
-        assert_eq!(hold.len(), 64 * 64 * 4);
-        // Center pixel of the orb is opaque and lit; far corner is near-transparent halo.
-        let center_alpha = hold[((32 * 64 + 32) * 4) + 3];
-        let corner_alpha = hold[3];
-        assert!(center_alpha > 240, "orb center opaque: {center_alpha}");
-        assert!(corner_alpha < 80, "corner faint halo: {corner_alpha}");
-
-        // Late in expansion, the center hollow opens up so the UI underneath shines through.
-        let expanded = render_liquid_pixels(
-            64,
-            40,
-            1400.0,
-            900.0,
-            0.0,
-            0.0,
-            1400.0,
-            900.0,
-            68.0,
-            LiquidFrame {
-                elapsed: 0.85,
-                born: 1.0,
-                morph: 0.78,
-            },
-        );
-        let hollow_center_alpha = expanded[((20 * 64 + 32) * 4) + 3];
+    fn the_ball_is_lit_glass_and_not_a_dark_disc() {
+        let (px, side) = ball(0.4);
+        let at = |x: u32, y: u32| &px[((y * side + x) * 4) as usize..][..4];
+        assert_eq!(at(100, 100)[3], 255, "the ball is opaque");
+        assert!(at(2, 2)[3] < 20, "a corner of its square is see-through");
+        let mut inside = Vec::new();
+        for y in 0..side {
+            for x in 0..side {
+                let (dx, dy) = (x as f32 - 99.5, y as f32 - 99.5);
+                if dx.hypot(dy) < 70.0 {
+                    inside.push(at(x, y)[0] as u32);
+                }
+            }
+        }
+        let mean = inside.iter().sum::<u32>() / inside.len() as u32;
+        let brightest = *inside.iter().max().unwrap();
+        let lit = inside.iter().filter(|&&g| g > 160).count();
+        assert!(brightest > 200, "bright folds in the glass: {brightest}");
+        assert!(mean > 50, "the glass is lit, not black: mean {mean}");
         assert!(
-            hollow_center_alpha < 40,
-            "expanded center opens to reveal UI: {hollow_center_alpha}"
+            lit * 40 > inside.len(),
+            "bright folds and bands cover some of it: {lit} of {}",
+            inside.len()
         );
+        // Its folds move.
+        assert_ne!(ball(0.4).0, ball(0.9).0);
+    }
+
+    #[test]
+    fn the_spreading_shape_is_filled_with_the_window_and_covers_it_at_the_end() {
+        let target = Target {
+            pw: 140,
+            ph: 90,
+            origin: (0.0, 0.0),
+            span: (1400.0, 900.0),
+        };
+        let at = |px: &[u8], x: u32, y: u32| px[((y * 140 + x) * 4) as usize..][..4].to_vec();
+        let bg = theme::bg();
+        let bg = [bg.r, bg.g, bg.b].map(|c| (c * 255.0).round() as u8);
+
+        let mid = render_liquid_pixels(
+            target,
+            (1400.0, 900.0),
+            76.0,
+            LiquidFrame {
+                elapsed: 0.5,
+                born: 1.0,
+                morph: 0.6,
+            },
+        );
+        let centre = at(&mid, 70, 45);
+        assert_eq!(centre[3], 255, "the hollow is the window's background");
+        assert_eq!(&centre[..3], &bg[..]);
+        assert!(at(&mid, 0, 0)[3] < 128, "the corner is not yet covered");
+
+        let end = render_liquid_pixels(
+            target,
+            (1400.0, 900.0),
+            76.0,
+            LiquidFrame {
+                elapsed: 0.64,
+                born: 1.0,
+                morph: 1.0,
+            },
+        );
+        for (x, y) in [(70, 45), (1, 45), (70, 1), (138, 88)] {
+            let p = at(&end, x, y);
+            assert_eq!(p[3], 255, "covered at {x},{y}");
+            assert_eq!(&p[..3], &bg[..], "plain at {x},{y}");
+        }
     }
 }
