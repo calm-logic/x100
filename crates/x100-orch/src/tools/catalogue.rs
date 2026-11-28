@@ -751,3 +751,34 @@ impl Tool {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The daemon's settings are the builder's alone (PRD-80). The builder's MCP server reads and
+    /// changes them with these tools, and `daemon.set_setting` is a method of the builder's
+    /// socket, which no sandbox shows. Agents reach x100 only through this catalogue, whose
+    /// listing and parsing both read it, so a tool added here that read or changed them fails.
+    #[test]
+    fn no_agent_tool_reads_or_changes_the_daemons_settings() {
+        const BUILDERS: [&str; 3] = ["daemon_settings", "change_daemon_setting", "set_setting"];
+        for tool in Tool::ALL {
+            let name = tool.name();
+            assert!(
+                !BUILDERS.contains(&name) && !name.contains("daemon"),
+                "agents are offered `{name}`, which reaches the daemon's own settings"
+            );
+        }
+        for name in BUILDERS {
+            assert_eq!(Tool::named(name), None, "`{name}` is the builder's");
+            let call = json!({ name: { "name": "run_without_sandbox", "value": "on" } });
+            assert!(
+                ToolCall::from_model(call).is_err(),
+                "`{name}` is no call an agent can make"
+            );
+        }
+        let call = json!({ "set_setting": { "setting": { "run_without_sandbox": true } } });
+        assert!(ToolCall::from_model(call).is_err());
+    }
+}

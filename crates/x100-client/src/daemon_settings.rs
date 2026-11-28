@@ -477,6 +477,17 @@ pub struct Row {
     pub on: Option<bool>,
 }
 
+impl Row {
+    /// Whether it is at its default, and the default when it is not.
+    pub fn default_words(&self) -> String {
+        if self.at_default {
+            "the default".to_owned()
+        } else {
+            format!("default {}", self.default)
+        }
+    }
+}
+
 /// Every setting, in the order of [`Field::ALL`].
 pub fn rows(s: &DaemonSettings) -> Vec<Row> {
     let defaults = DaemonSettings::default();
@@ -491,6 +502,87 @@ pub fn rows(s: &DaemonSettings) -> Vec<Row> {
             on: field.is_on(s),
         })
         .collect()
+}
+
+/// The decision models, which `daemon.set_setting` does not take: each is connected with its key,
+/// and once connected is turned on or off with `decision_model.set_enabled`.
+pub mod decision {
+    use x100_core::decision::DecisionProvider;
+    use x100_core::settings::DaemonSettings;
+
+    use crate::words;
+
+    pub const LABEL: &str = "Decision models";
+
+    pub const ABOUT: &str = "A connected decision model that is on classifies the actions no rule \
+         covers and rates each new project's first message. With none on, an unruled read goes \
+         through and an unruled write waits for you.";
+
+    /// Why connecting or removing one is not a change like the others.
+    pub const NEEDS_KEY: &str = "Connecting a decision model, or removing one, takes its key, \
+         which only the desktop app takes.";
+
+    pub const ALL: [DecisionProvider; 3] = [
+        DecisionProvider::Gemini,
+        DecisionProvider::OpenAi,
+        DecisionProvider::Jev,
+    ];
+
+    /// The name a typed change gives it, as the protocol does.
+    pub fn name(p: DecisionProvider) -> &'static str {
+        match p {
+            DecisionProvider::Gemini => "gemini",
+            DecisionProvider::OpenAi => "openai",
+            DecisionProvider::Jev => "jev",
+        }
+    }
+
+    /// Each connected one, and whether it is on.
+    pub fn connected(s: &DaemonSettings) -> Vec<(DecisionProvider, bool)> {
+        s.configured_decision_models()
+            .into_iter()
+            .map(|m| (m.provider, m.enabled))
+            .collect()
+    }
+
+    /// Each connected one as it reads: "Gemini Decision 1, on".
+    pub fn shown(s: &DaemonSettings) -> String {
+        let all = connected(s);
+        if all.is_empty() {
+            return "none connected".to_owned();
+        }
+        all.into_iter()
+            .map(|(p, on)| {
+                format!(
+                    "{}, {}",
+                    words::decision_provider(p),
+                    if on { "on" } else { "off" }
+                )
+            })
+            .collect::<Vec<_>>()
+            .join("; ")
+    }
+
+    /// A typed change: a model's name and on or off, such as `gemini off`.
+    pub fn parse(text: &str) -> Result<(DecisionProvider, bool), String> {
+        let mut parts = text.split_whitespace();
+        let (Some(model), Some(state), None) = (parts.next(), parts.next(), parts.next()) else {
+            return Err(format!(
+                "{} is not a decision model and on or off: write it as gemini off",
+                super::quoted(text)
+            ));
+        };
+        let provider = ALL
+            .into_iter()
+            .find(|p| name(*p).eq_ignore_ascii_case(model))
+            .ok_or_else(|| {
+                format!(
+                    "{} is not a decision model: write gemini, openai or jev",
+                    super::quoted(model)
+                )
+            })?;
+        Ok((provider, super::switch(state)?))
+    }
 }
 
 fn quoted(text: &str) -> String {
@@ -724,6 +816,34 @@ mod tests {
             let why = set(field, bad).expect_err(bad);
             assert!(why.contains(says), "{bad}: {why}");
         }
+    }
+
+    #[test]
+    fn a_decision_model_is_switched_by_its_name() {
+        use x100_core::decision::DecisionProvider;
+        assert_eq!(
+            decision::parse("gemini off"),
+            Ok((DecisionProvider::Gemini, false))
+        );
+        assert_eq!(
+            decision::parse("OpenAI on"),
+            Ok((DecisionProvider::OpenAi, true))
+        );
+        assert!(decision::parse("gemini").is_err());
+        assert!(decision::parse("claude on").is_err());
+        assert!(decision::parse("jev maybe").is_err());
+        for p in decision::ALL {
+            let json = serde_json::to_value(p).unwrap();
+            assert_eq!(
+                json.as_str(),
+                Some(decision::name(p)),
+                "the protocol's name"
+            );
+        }
+        assert_eq!(
+            decision::shown(&DaemonSettings::default()),
+            "none connected"
+        );
     }
 
     #[test]

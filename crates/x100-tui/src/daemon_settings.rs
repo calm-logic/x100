@@ -272,9 +272,13 @@ impl App {
             Where::Daemon(ui) => ui.refused.clone(),
             _ => None,
         };
-        let rows = self
-            .client
-            .with_state(|s| daemon_settings::rows(s.daemon.settings()));
+        let (rows, models) = self.client.with_state(|s| {
+            let settings = s.daemon.settings();
+            (
+                daemon_settings::rows(settings),
+                daemon_settings::decision::shown(settings),
+            )
+        });
         let mut page = Page::new();
         page.paragraph(
             "x100's own settings. They hold for every project at once; a project's own \
@@ -287,11 +291,7 @@ impl App {
             for row in rows.iter().filter(|r| r.field.group() == group) {
                 let field = row.field;
                 let unsafe_on = row.on == Some(true) && field.ask_before_on().is_some();
-                let default = if row.at_default {
-                    "the default".to_owned()
-                } else {
-                    format!("default {}", row.default)
-                };
+                let default = row.default_words();
                 page.row(
                     spans(vec![
                         span(format!("  {}", cell(field.label(), 42)), Style::new()),
@@ -314,6 +314,14 @@ impl App {
                 }
             }
             if group == Group::Decision {
+                use daemon_settings::decision;
+                page.line(spans(vec![
+                    span(format!("  {}", cell(decision::LABEL, 42)), Style::new()),
+                    span(models.clone(), BOLD),
+                ]));
+                for l in crate::page::wrap(decision::ABOUT, width.saturating_sub(4).max(8)) {
+                    page.styled(format!("    {l}"), DIM);
+                }
                 page.styled(
                     "  Connecting a decision model, Homebox or GitHub takes a key or a sign-in: \
                      each is in a project's Settings tab.",
