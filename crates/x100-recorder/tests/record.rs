@@ -3,9 +3,12 @@
 //! steps were played and not only that a GIF came out, and it tries to reach a second server on
 //! another loopback port, which the browser must never reach.
 //!
-//! A machine with no browser passes over these tests and says so. With `X100_REQUIRE_BROWSER` set,
-//! a missing browser is a failure. With `X100_KEEP_RECORDING` set to a path, the first test writes
-//! its GIF there, for a person to look at.
+//! A machine with no browser fails these tests, unless the run names `browser` in `X100_SKIP`
+//! (see `x100-sandbox/tests/common/available.rs`). With `X100_KEEP_RECORDING` set to a path, the
+//! first test writes its GIF there, for a person to look at.
+
+#[path = "../../x100-sandbox/tests/common/available.rs"]
+mod available;
 
 use std::sync::{Arc, Mutex};
 
@@ -40,11 +43,10 @@ fn browser() -> Option<Chromium> {
     match chromium.find() {
         Ok(_) => Some(chromium),
         Err(why) => {
-            assert!(
-                std::env::var_os("X100_REQUIRE_BROWSER").is_none(),
-                "a browser is required here: {why}"
+            available::missing(
+                "browser",
+                &format!("no Chrome or Chromium on this machine: {why}"),
             );
-            eprintln!("SKIPPED: no Chrome or Chromium on this machine: {why}");
             None
         }
     }

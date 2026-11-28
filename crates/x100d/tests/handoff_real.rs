@@ -66,10 +66,7 @@ async fn codex_killed_mid_task_is_taken_over_by_claude_code() {
 }
 
 async fn kill_test(first: Program, second: Program) {
-    if std::env::var("X100_REAL_LOGINS").as_deref() != Ok("1") {
-        eprintln!("SKIPPED: set X100_REAL_LOGINS=1 to run on the builder's own logins");
-        return;
-    }
+    common::available::opted_in("X100_REAL_LOGINS", "runs on the builder's own logins");
     // Not under /tmp, where Codex will not set up its sandbox's helpers.
     let dir = tempfile::tempdir_in(env!("CARGO_TARGET_TMPDIR")).unwrap();
     let data = dir.path().join("data");

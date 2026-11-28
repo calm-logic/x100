@@ -4,8 +4,8 @@
 //! throwaway directory the daemon is pointed at, the daemon's home and data directory are
 //! throwaway too, its environment is built from nothing, its vault's key is a file, and the base
 //! URLs name a made-up host that the daemon's proxy, the drivers' only way out, sends to the fake
-//! provider while it refuses every other host. A test is skipped, saying so, when its program is
-//! not installed.
+//! provider while it refuses every other host. A test fails when its program is not installed,
+//! unless the run names the program in `X100_SKIP`.
 
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
@@ -68,15 +68,6 @@ pub struct Real {
     env: Vec<(String, String)>,
 }
 
-fn installed(program: &str) -> bool {
-    let found = std::env::var_os("PATH")
-        .is_some_and(|path| std::env::split_paths(&path).any(|dir| dir.join(program).is_file()));
-    if !found {
-        eprintln!("SKIPPED: {program} is not installed on this machine");
-    }
-    found
-}
-
 /// Dummy logins as each program writes them, good for hours.
 fn write_logins(claude: &std::path::Path, codex: &std::path::Path, antigravity: &std::path::Path) {
     std::fs::create_dir_all(claude).unwrap();
@@ -115,9 +106,7 @@ impl Real {
             Program::Claude => "claude",
             Program::Codex => "codex",
         };
-        if !installed(name) {
-            return None;
-        }
+        super::available::installed(name)?;
         // These are about drivers contained in a sandbox and what reaches out through the proxy.
         if super::available::skip_without_sandbox() {
             return None;

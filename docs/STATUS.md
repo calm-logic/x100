@@ -23,10 +23,52 @@ for the session that orchestrates it. The full running log, run by run, is in `g
   `initialize_project` before its team. The stored-log fixtures are from this build (`9fca49a1`), and the
   `fe560b89` ones, which held the marker, are gone. The `9e5fcfef` `expose` and `dogfood` fixtures stay, since those
   two tests cannot run where this change was made (no network, no nested sandbox); they are logs from before the
-  rule, with a team and no `ProjectInitialized`, and still fold.
+  rule, with a team and no `ProjectInitialized`, and still fold. Nothing is kept for a log a build wrote with the
+  marker: it no longer reads (an unknown event), as AGENTS.md's rule on stored data allows before the first release.
+  `Opened.held` keeps its `#[serde(default)]`, so an `Opened` stored before it reads as a folder that held nothing;
+  that is outside this change.
   Not yet built: the import skill's last step, which runs `initialize_project` (its own task). The design is in
   `docs/ARCHITECTURE.md`, under "Domain model" (rules of admission) and "Delegation, the inbox and waiting" (the
   paragraph on `set_up_project`); the wording is in `docs/PRODUCT.md`, under Team.
+- **The benchmark's scripted chief initializes its project (2026-11-28).** Initialization broke four x100-bench
+  tests on main at `cc94ecce`: climb's `the_three_arms_run_to_their_budget_and_the_report_draws_each_curve` and
+  endings' three killed-runner and killed-daemon tests, which the builder saw fail outside any sandbox. A bench run
+  opens its project on a copy of the task's starting state, which holds files, so the project is an import, and
+  the fake chief in `bench/tasks/product-build/fake/team.toml` formed its team without the BRD, PRD and ADD that
+  an import needs, so `form_team` was refused and the arm went idle with money left. The script now writes one
+  specification in each and calls `initialize_project` before `form_team`. That fix was not run where it was
+  made: every x100-bench test that plays a task needs a browser, which the agents' sandboxes on this machine do
+  not have, and until this change such a test printed "SKIPPED" and passed. So the whole-workspace runs made in
+  agents' sandboxes counted the seven climb and endings tests as passed, and the regression reached main. The
+  builder's other failure on `cc94ecce`, x100d review's
+  `a_wait_on_a_merge_whose_check_passed_before_the_call_is_over_at_once`, was a timeout under load at its
+  `wait_for(WAIT * 4, …)`: it passed alone and 5 of 5 with its whole target on the builder's machine, and 3 of 3
+  in an agent's sandbox, and it is with the flaky tests.
+- **A test that cannot run here fails, unless the run asks to skip it (2026-11-28).** At the builder's request, a
+  test that needs what the machine lacks (a sandbox, a browser, a session bus, an installed program) fails and
+  names what is missing, by one rule, `missing` in `crates/x100-sandbox/tests/common/available.rs`, which the
+  tests of x100-sandbox, x100d, x100-app, x100-tui, x100-mcp, x100-bench, x100-recorder, x100-drivers, x100-orch
+  and x100-vault include by path. A run that knows its machine lacks something lists it in `X100_SKIP` (for
+  example `X100_SKIP=browser,claude`), and the tests that need only that print "SKIPPED, as X100_SKIP asks" and
+  return. `X100_REQUIRE_SANDBOX`, `X100_REQUIRE_BROWSER` and `X100_REQUIRE_SESSION_BUS` are gone, since failing
+  is now the default. CI's Linux job names `claude,codex,agy`, and its macOS job also names
+  `sandbox,bubblewrap,containers`. Nobody has run the workflow with this change. The `#[ignore]`d tests that
+  spend money or use the builder's logins (`X100_REAL_LOGINS`, `X100_REAL_PROVIDERS`, `X100_REAL_DECISIONS`) and
+  the `print_reference` tool fail when run with `--ignored` but without their opt-in, rather than passing having
+  done nothing. Left as it was: `desktop_off` off Linux, where there is no session bus to test, prints "SKIPPED"
+  and passes. The by-hand dogfood check (`docs/DOGFOOD.md`, `CANNOT_RUN_NESTED`) names the benchmark's
+  browser tests with `--skip`, beside the recorder's and the evidence test, so they run on the host and in CI.
+  A skip prints `SKIPPED <test>: needs <name>, which X100_SKIP names: <why>`; a passing test's output reaches the
+  log only with `-- --show-output` or `--nocapture`, so a run that skips counts its skips that way.
+  Checked in an agent's sandbox (Linux, WSL2, lean profile without debuginfo), with no `X100_SKIP`: build,
+  clippy and fmt clean; 1,261 passed, 51 failed, 16 ignored. 34 failures are this rule naming what the sandbox
+  lacks: 18 need a browser (the benchmark's 14: climb 1, endings 6, fair 2, reach 2, suite 3; the recorder's 3;
+  the app's evidence test) and 16 need a container runtime (the sandbox crate's `container::` tests). 9 fail as on the base in these sandboxes, for no network or Docker's socket. 7 run the
+  real `claude` or `codex`, which are on this sandbox's path but cannot be mounted into a sandbox nested in it
+  ("bwrap: Can't bind mount /oldroot/home/ant/.local…"); they skipped quietly before wherever neither was
+  installed. 1, the merge-order test in x100-orch's `merge_review`, passed 3 of 3 alone. With
+  `X100_SKIP=browser`, climb and endings print one `SKIPPED` line each and pass. Not run: CI with this change, and
+  macOS.
 - **Built:** every milestone that runs on the fake harness, M0 to M16 with S1, M3T, M12D and M12I. See [Accepted
   milestones](#accepted-milestones).
 - **Proven on real models:** the end-to-end run passed on 2026-11-13, on Codex. A builder's brief became a todo
@@ -3043,8 +3085,9 @@ The marketing site at `https://x100.dev` is deployed by hand through Homebox, no
     a browser, and the only one on this machine is a snap, which cannot start in a user namespace; the container
     backend's tests need Docker's socket, which no sandbox may see since it is root on the machine; and the
     sandbox tests that reach the machine's own network find none, since the sandbox has loopback alone. With
-    `X100_REQUIRE_*` set they fail, without it they pass quietly as skipped. Recommended: the check names them with
-    `--skip`, as `docs/DOGFOOD.md` does, and they stay with the orchestrator's run on the host and with CI.
+    `X100_REQUIRE_*` set they failed, and without it they passed quietly as skipped, until 2026-11-28, when failing
+    became the default (see the entry at the top). The check names them with `--skip`, as `docs/DOGFOOD.md` does,
+    and they stay with the orchestrator's run on the host and with CI.
   - A Unix socket's path is at most 107 bytes, and an agent's worktree is 47 characters deeper than the
     repository. The daemon tests put sockets under `target/tmp`, so a repository at a path longer than 22
     characters fails them in a worktree. Recommended, and in `docs/DOGFOOD.md`: a clone at a short path.
@@ -3284,8 +3327,9 @@ One line each, kept because each changed something.
   `two_clients_see_the_same_events`, a race in the test between two followers. It was recorded then as being fixed
   with M6a. No later entry records that fix by name; M6b records fixing "a race CI found on macOS" without naming
   the test.
-- **Machines that cannot make a sandbox** (macOS CI): containment tests print SKIPPED and the rest run with
-  `run_without_sandbox` on, by one rule in `x100-sandbox/tests/common/available.rs`. Simulated by hiding `bwrap`
+- **Machines that cannot make a sandbox** (macOS CI): containment tests fail unless `X100_SKIP` names `sandbox`
+  (then they print SKIPPED), and the rest run with `run_without_sandbox` on, by one rule in
+  `x100-sandbox/tests/common/available.rs`. Simulated by hiding `bwrap`
   from the path: every daemon and app test passed. Three Docker tests of the sandbox crate failed only in that
   simulation ("Permission denied" removing the sandbox directory), cause not found.
   `real_e2e::the_same_run_goes_through_on_the_fake_provider` hangs uncontained, so it skips there; the hang is not

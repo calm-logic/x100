@@ -4,12 +4,14 @@
 //! environment and a throwaway configuration directory, and its proxy is the fake provider,
 //! which refuses and records any attempt to reach another host. Each test asserts none happened.
 //!
-//! A test is skipped, saying so, when its program is not installed.
+//! A test fails when its program is not installed, unless the run names the program in
+//! `X100_SKIP`.
 
+#[path = "../../x100-sandbox/tests/common/available.rs"]
+mod available;
 mod common;
 
 use std::collections::HashMap;
-use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -53,17 +55,6 @@ struct Run {
     provider: FakeProvider,
     /// Allowed only once the model's replies are queued, so the CEO waits for a driver until then.
     model: HarnessModel,
-}
-
-/// A harness program on PATH, or `None` with a note so a skipped test is visible.
-fn installed(program: &str) -> Option<PathBuf> {
-    let found = std::env::split_paths(&std::env::var_os("PATH")?)
-        .map(|dir| dir.join(program))
-        .find(|p| p.is_file());
-    if found.is_none() {
-        eprintln!("SKIPPED: {program} is not installed on this machine");
-    }
-    found
 }
 
 /// Gives each driver the variables a test harness needs: a home of its own, the dummy key, and
@@ -350,7 +341,7 @@ impl Run {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn claude_code_writes_the_brd_and_reports_through_mcp() {
-    let Some(program) = installed("claude") else {
+    let Some(program) = available::installed("claude") else {
         return;
     };
     let run = Run::start(
@@ -389,7 +380,7 @@ async fn claude_code_writes_the_brd_and_reports_through_mcp() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn codex_writes_the_brd_and_reports_through_mcp_from_its_exec_tool() {
-    let Some(program) = installed("codex") else {
+    let Some(program) = available::installed("codex") else {
         return;
     };
     let run = Run::start(
