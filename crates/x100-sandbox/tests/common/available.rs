@@ -6,8 +6,9 @@
 //! A test that cannot run here never passes: it fails, naming what is missing. A run that knows
 //! its machine lacks something says so in `X100_SKIP`, a comma-separated list of the names
 //! [`missing`] is given, such as `X100_SKIP=sandbox,browser,claude`; a test that needs only what
-//! the list names then returns at once and prints `SKIPPED`, so the run asked for every skip it
-//! gets. Tests that spend money are `#[ignore]`d and opt in by a variable of their own instead.
+//! the list names then returns at once and prints `SKIPPED <test>: needs <need>`, so the run asked
+//! for every skip it gets and its log counts them. Tests that spend money are `#[ignore]`d and
+//! opt in by a variable of their own instead.
 
 #![allow(dead_code)]
 
@@ -22,7 +23,10 @@ pub fn missing(need: &str, why: &str) {
         "this test needs {need}, which this machine lacks: {why}. A run that cannot have it \
          names it in X100_SKIP (X100_SKIP={need}) to skip the tests that need it"
     );
-    eprintln!("SKIPPED, as X100_SKIP asks: {why}");
+    // The test harness names each test's thread after the test, so a log can be counted for skips.
+    let thread = std::thread::current();
+    let test = thread.name().unwrap_or("this test");
+    eprintln!("SKIPPED {test}: needs {need}, which X100_SKIP names: {why}");
 }
 
 /// Whether a backend's tests should be passed over on this machine: never unless `X100_SKIP`
