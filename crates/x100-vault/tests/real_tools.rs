@@ -8,7 +8,12 @@
 //! These settle what HARNESSES.md left open: whether each harness's own authority setting
 //! (`NODE_EXTRA_CA_CERTS`, `CODEX_CA_CERTIFICATE`) makes it trust the proxy, and whether each
 //! sends the route's token as `Proxy-Authorization`.
+//!
+//! A test fails when its program is not installed, unless the run names the program in
+//! `X100_SKIP`.
 
+#[path = "../../x100-sandbox/tests/common/available.rs"]
+mod available;
 mod common;
 
 use std::path::PathBuf;
@@ -51,20 +56,9 @@ const ELSEWHERE: &[&str] = &[
     "raw.githubusercontent.com",
 ];
 
-fn installed(program: &str) -> Option<PathBuf> {
-    let path = std::env::var_os("PATH")?;
-    let found = std::env::split_paths(&path)
-        .map(|dir| dir.join(program))
-        .find(|candidate| candidate.is_file());
-    if found.is_none() {
-        eprintln!("SKIPPED: {program} is not installed on this machine");
-    }
-    found
-}
-
 #[tokio::test]
 async fn curl_goes_through_the_proxy_trusting_only_its_authority() {
-    let Some(curl) = installed("curl") else {
+    let Some(curl) = available::installed("curl") else {
         return;
     };
     let mut s = setup();
@@ -300,7 +294,7 @@ async fn one_turn(handle: &mut x100_drivers::DriverHandle) -> Vec<DriverOutput> 
 
 #[tokio::test]
 async fn claude_code_with_a_reference_for_its_key_reaches_the_provider_with_the_value() {
-    let Some(program) = installed("claude") else {
+    let Some(program) = available::installed("claude") else {
         return;
     };
     let mut run = prepare().await;
@@ -358,7 +352,7 @@ async fn claude_code_with_a_reference_for_its_key_reaches_the_provider_with_the_
 
 #[tokio::test]
 async fn codex_with_a_reference_for_its_key_reaches_the_provider_with_the_value() {
-    let Some(program) = installed("codex") else {
+    let Some(program) = available::installed("codex") else {
         return;
     };
     let mut run = prepare().await;

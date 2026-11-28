@@ -27,16 +27,14 @@ const EDIT: &str = "Create a file named hello.txt in the current directory conta
 const RECALL: &str =
     "What is the name of the file you just created? Reply with the file name only.";
 
-/// The login's directory under the builder's home, if the run was asked for.
-fn opted_in(dir: &str) -> Option<PathBuf> {
-    if std::env::var("X100_REAL_LOGINS").as_deref() != Ok("1") {
-        eprintln!("SKIPPED: set X100_REAL_LOGINS=1 to run on the builder's own login");
-        return None;
-    }
+/// The login's directory under the builder's home. Without the opt-in the test fails before any
+/// call rather than passing having done nothing.
+fn opted_in(dir: &str) -> PathBuf {
+    available::opted_in("X100_REAL_LOGINS", "runs on the builder's own login");
     let home = PathBuf::from(std::env::var_os("HOME").expect("HOME is set"));
     let login = home.join(dir);
     assert!(login.is_dir(), "no login directory at {}", login.display());
-    Some(login)
+    login
 }
 
 /// What the login said about its usage windows, read from the driver's own directory under
@@ -107,9 +105,7 @@ async fn edit_and_recall(
 #[tokio::test]
 #[ignore = "runs on the builder's own Claude login; see the module docs"]
 async fn claude_in_a_terminal_on_the_builders_login() {
-    let Some(login) = opted_in(".claude") else {
-        return;
-    };
+    let login = opted_in(".claude");
     let program = installed("claude").expect("claude must be installed for this test");
     let state = tempfile::tempdir().unwrap();
     let mut config = ClaudeTerminalConfig::new();
@@ -137,9 +133,7 @@ async fn claude_in_a_terminal_on_the_builders_login() {
 #[tokio::test]
 #[ignore = "runs on the builder's own Codex login; see the module docs"]
 async fn codex_in_a_terminal_on_the_builders_login() {
-    let Some(login) = opted_in(".codex") else {
-        return;
-    };
+    let login = opted_in(".codex");
     let program = installed("codex").expect("codex must be installed for this test");
     let state = tempfile::tempdir().unwrap();
     let mut config = CodexTerminalConfig::new();

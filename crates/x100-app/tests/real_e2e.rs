@@ -330,18 +330,14 @@ struct Seen {
 #[test]
 #[ignore = "runs a real project on the builder's own logins; see the module docs"]
 fn a_todo_app_is_built_from_the_brief_on_the_builders_logins() {
-    if std::env::var("X100_REAL_LOGINS").as_deref() != Ok("1") {
-        eprintln!("SKIPPED: set X100_REAL_LOGINS=1 to run on the builder's own logins");
-        return;
-    }
+    common::available::opted_in("X100_REAL_LOGINS", "runs on the builder's own logins");
     let rt = tokio::runtime::Runtime::new().unwrap();
     build_from_the_brief(&rt, Models::Real);
 }
 
 #[test]
 fn the_same_run_goes_through_on_the_fake_provider() {
-    if !e2e::installed("claude") {
-        eprintln!("SKIPPED: claude is not installed on this machine");
+    if common::available::installed("claude").is_none() {
         return;
     }
     // The fake provider is reached through the sandbox's proxy, which is the point of the run.
@@ -525,7 +521,9 @@ fn build_from_the_brief(rt: &tokio::runtime::Runtime, models: Models) {
     log_has(&mut vcx, &log_view, &["Chose ", "Reported on "]);
     match browser_check(&project_dir, scratch.path()) {
         Ok(said) => eprintln!("In headless Chromium: {said}"),
-        Err(e2e::Browser::Missing(why)) => eprintln!("Not checked in a browser: {why}"),
+        Err(e2e::Browser::Missing(why)) => {
+            common::available::missing("browser", &format!("not checked in a browser: {why}"))
+        }
         Err(e2e::Browser::Failed(why)) => panic!("in headless Chromium: {why}"),
     }
 

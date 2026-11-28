@@ -749,7 +749,8 @@ async fn a_detached_checkout_is_refused_and_left_as_it_was() {
 }
 
 /// The tests of this workspace that fail inside a sandbox and pass on the host (`docs/STATUS.md`,
-/// R12): those that need a browser, which here is a snap that cannot start in a user namespace,
+/// R12): those that need a browser, which here is a snap that cannot start in a user namespace
+/// (the recorder's, the app's evidence test and the benchmark's runs and suite),
 /// Docker's socket, which no sandbox may see, or the machine's own network, which a sandbox does
 /// not have, so a sandbox inside one that asks for the network finds loopback alone.
 /// `docs/DOGFOOD.md` gives the same list to the check.
@@ -765,6 +766,21 @@ const CANNOT_RUN_NESTED: &[&str] = &[
     "at_every_decision_nothing_listens_until_the_builder_approves",
     "an_eval_given_the_network_reaches_it_and_is_otherwise_contained_as_before",
     "bubblewrap::the_network_is_there_only_when_asked_for",
+    // The benchmark's runs and its suite, which play the task in a browser.
+    "the_three_arms_run_to_their_budget_and_the_report_draws_each_curve",
+    "a_question_is_answered_by_the_script_and_without_an_answer_the_run_is_blocked",
+    "a_run_in_which_nothing_happens_with_money_left_ends_idle",
+    "a_run_past_its_wall_clock_limit_ends_there",
+    "a_run_whose_daemon_was_killed_under_it_fails_and_starts_again",
+    "a_run_whose_runner_and_daemon_were_killed_starts_again",
+    "a_run_whose_runner_was_killed_is_told_from_a_finished_one_and_starts_again",
+    "the_solo_agent_holds_no_key_and_reaches_nothing_off_the_allow_list",
+    "a_pilot_refuses_the_public_suite_and_plays_a_private_one",
+    "an_agent_of_an_x100_arm_finds_nothing_of_the_suite",
+    "the_solo_agent_finds_nothing_of_the_suite",
+    "a_step_waits_for_the_page_to_finish_the_last_before_it_acts",
+    "evals_at_once_share_nothing_and_each_scores_exactly",
+    "the_suite_scores_the_starting_state_and_each_reference_part_exactly",
 ];
 
 /// The same on a clone of this repository: `X100_DOGFOOD_CLONE` names the clone, whose `origin`
@@ -791,8 +807,7 @@ async fn x100s_own_repository_by_hand() {
         .map(|t| format!(" --skip {t}"))
         .collect();
     let tests = format!(
-        "X100_REQUIRE_SANDBOX=1 X100_REQUIRE_SESSION_BUS=1 CARGO_BUILD_JOBS=8 cargo test \
-         --workspace --no-fail-fast -- --test-threads=8{skips}"
+        "CARGO_BUILD_JOBS=8 cargo test --workspace --no-fail-fast -- --test-threads=8{skips}"
     );
     // The scratch clone's path is too long for the daemon tests' sockets under its worktree, so
     // the worker's tests build in its sandbox's `/tmp`, which they do not expect: three of them

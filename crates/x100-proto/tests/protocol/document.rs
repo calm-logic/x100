@@ -230,9 +230,7 @@ fn the_worked_example_is_a_valid_conversation() {
 #[test]
 #[ignore = "writes a file"]
 fn print_reference() {
-    let Ok(out) = std::env::var("X100_REFERENCE") else {
-        return;
-    };
+    let out = std::env::var("X100_REFERENCE").expect("X100_REFERENCE names the file to write");
     let samples = samples();
     let pretty = |v: &Value| serde_json::to_string_pretty(v).unwrap();
     let mut o = String::new();
