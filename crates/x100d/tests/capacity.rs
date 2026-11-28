@@ -17,7 +17,7 @@ use x100_core::capacity::Account;
 use x100_core::driver::{DriverWait, Incompatible};
 use x100_core::event::{Envelope, ProjectEvent};
 use x100_core::fold::ProjectState;
-use x100_core::harness::{HarnessKind, HarnessModel, ModelName};
+use x100_core::harness::HarnessKind;
 use x100_core::id::{HarnessId, ProjectId};
 use x100_core::money::{Money, Percent};
 use x100_core::project::Settings;
@@ -89,13 +89,9 @@ impl Run {
             review: Default::default(),
             sandbox: Default::default(),
             trial_before_commit: false,
+            remote_repo: false,
             reflection: Default::default(),
-            allowed: [HarnessModel {
-                harness,
-                model: ModelName("fake-sub".into()),
-            }]
-            .into_iter()
-            .collect(),
+            allowed: [harness].into(),
         };
         let project = client
             .request(CreateProject {
@@ -212,6 +208,8 @@ async fn a_nearly_spent_window_queues_new_workers_until_its_reset_then_starts_th
             body: "Start: go".into(),
             attachments: vec![],
             in_reply_to: None,
+            model: None,
+            effort: None,
         })
         .await
         .unwrap();
@@ -504,13 +502,9 @@ async fn twenty_agents_run_a_scripted_project_to_the_end_within_the_caps() {
         review: Default::default(),
         sandbox: Default::default(),
         trial_before_commit: false,
+        remote_repo: false,
         reflection: Default::default(),
-        allowed: [HarnessModel {
-            harness,
-            model: ModelName("fake-twenty".into()),
-        }]
-        .into_iter()
-        .collect(),
+        allowed: [harness].into(),
     };
     let project = client
         .request(CreateProject {
@@ -526,6 +520,8 @@ async fn twenty_agents_run_a_scripted_project_to_the_end_within_the_caps() {
             body: "Start: go".into(),
             attachments: vec![],
             in_reply_to: None,
+            model: None,
+            effort: None,
         })
         .await
         .unwrap();
@@ -666,6 +662,8 @@ async fn a_limit_through_the_daemon_spends_the_login_until_the_time_in_the_zone_
             body: "Start: go".into(),
             attachments: vec![],
             in_reply_to: None,
+            model: None,
+            effort: None,
         })
         .await
         .unwrap();
@@ -747,13 +745,9 @@ async fn a_reset_that_fell_due_while_the_daemon_was_stopped_fires_when_it_starts
         review: Default::default(),
         sandbox: Default::default(),
         trial_before_commit: false,
+        remote_repo: false,
         reflection: Default::default(),
-        allowed: [HarnessModel {
-            harness,
-            model: ModelName("fake-sub".into()),
-        }]
-        .into_iter()
-        .collect(),
+        allowed: [harness].into(),
     };
     let project = client
         .request(CreateProject {
@@ -770,6 +764,8 @@ async fn a_reset_that_fell_due_while_the_daemon_was_stopped_fires_when_it_starts
             body: "Start: go".into(),
             attachments: vec![],
             in_reply_to: None,
+            model: None,
+            effort: None,
         })
         .await
         .unwrap();

@@ -25,8 +25,12 @@ fn worker(p: &mut Project, id: u128, parent: AgentId) -> AgentId {
             position: Position::Worker {
                 parent,
                 effort: None,
+                manager: false,
+                budget: None,
             },
             appearance: Default::default(),
+            driver: None,
+            max_concurrency: 1,
         }),
     );
     id
@@ -43,12 +47,13 @@ fn driver(agent: AgentId, purpose: Purpose) -> Driver {
         purpose,
         view: View::Headless,
         why: StartReason::Wake,
+        task: None,
     }
 }
 
 fn project() -> Project {
     Project::new(
-        &[small()],
+        &[CHEAP],
         EffortRange::FULL,
         Money::from_dollars(10),
         Money::from_dollars(50),

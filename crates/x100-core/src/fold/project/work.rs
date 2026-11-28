@@ -107,13 +107,20 @@ impl ProjectState {
         ch: &mut Ch,
     ) -> Result<(), Fail> {
         self.agent_mut(spec.author)?;
+        let threads = self
+            .specs
+            .get(&spec.kind)
+            .map(|r| r.threads.clone())
+            .unwrap_or_default();
         self.specs.insert(
             spec.kind,
             SpecRecord {
                 spec: spec.clone(),
                 at: s.at,
+                threads,
             },
         );
+        self.sync_legacy_spec(s, spec);
         ch.part(ProjectPart::Specs).record(Record::Spec(spec.kind));
         Ok(())
     }
@@ -132,6 +139,7 @@ impl ProjectState {
         );
         if let Some(e) = &f.evidence {
             self.evidence_recorded(s, e.task, f, ch);
+            self.sync_legacy_file_evidence(s, f);
         }
         file_changed(f.id, f.attached_to.is_some(), ch);
         Ok(())
@@ -144,6 +152,8 @@ impl ProjectState {
             .ok_or(unknown(Record::File(*file)))?;
         if let Some(e) = &removed.file.evidence {
             self.evidence_removed(e.task, *file, ch);
+            self.evidences
+                .remove(&crate::id::EvidenceId::from_file(*file));
         }
         self.file_thread_removed(&removed.thread, ch);
         file_changed(*file, removed.file.attached_to.is_some(), ch);
@@ -335,6 +345,9 @@ impl ProjectState {
                 candidate: None,
                 merges: Vec::new(),
                 approved: None,
+                spec_links_override: None,
+                discarded: None,
+                spec_ids_override: None,
             },
         );
         ch.part(ProjectPart::Tasks).record(record);
@@ -356,15 +369,16 @@ impl ProjectState {
         }
         let before = in_progress(&rec.state);
         let after = in_progress(&next);
-        if before != after
-            && let Some(assignee) = before.or(after)
-        {
-            let open = &mut self.agent_mut(assignee)?.open_tasks;
-            open.retain(|t| *t != id);
-            if after.is_some() {
-                open.push(id);
+        // A task handed on, or back, moves from one agent's open tasks to another's.
+        if before != after {
+            if let Some(was) = before {
+                self.agent_mut(was)?.open_tasks.retain(|t| *t != id);
+                ch.part(ProjectPart::Team).record(Record::Agent(was));
             }
-            ch.part(ProjectPart::Team).record(Record::Agent(assignee));
+            if let Some(now) = after {
+                self.agent_mut(now)?.open_tasks.push(id);
+                ch.part(ProjectPart::Team).record(Record::Agent(now));
+            }
         }
         let reflection = self
             .reflection_of(id)
@@ -382,6 +396,8 @@ impl ProjectState {
         match event {
             TaskEvent::ProgressNoted(p) => rec.progress = Some(p.clone()),
             TaskEvent::PrioritySet(p) => rec.priority = *p,
+            TaskEvent::SpecLinksSet(links) => rec.spec_links_override = Some(links.clone()),
+            TaskEvent::SpecIdsSet(ids) => rec.spec_ids_override = Some(ids.clone()),
             TaskEvent::Delegated(a) => {
                 rec.stated.get_or_insert(a.effort);
             }
@@ -418,6 +434,12 @@ impl ProjectState {
             TaskEvent::Reviewed(Verdict::SendBack { note, .. }) => {
                 rec.sent_back = Some(note.clone());
                 rec.returns += 1;
+            }
+            // A handed task's discard closes only the hand-over: the task goes on.
+            TaskEvent::Reviewed(Verdict::Discard { reason })
+                if matches!(next, TaskState::Done(..)) =>
+            {
+                rec.discarded = Some(reason.clone());
             }
             TaskEvent::MergeFailed { conflict } => {
                 rec.conflict = Some(conflict.clone());

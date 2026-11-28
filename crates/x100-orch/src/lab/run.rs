@@ -94,6 +94,8 @@ fn choose(
                     warm: None,
                     avoid: Default::default(),
                     in_flight: false,
+                    model: None,
+                    effort: None,
                 };
                 x100_router::choose(&world, &need).map(|decision| match decision {
                     x100_router::Decision::Start { choice, .. } => {
@@ -210,6 +212,7 @@ impl Run {
             purpose: setup.purpose,
             view: harness.view(),
             why: StartReason::Wake,
+            task: None,
         };
         append(ctx, vec![ProjectEvent::DriverStarted(record.clone())])
             .await
@@ -289,6 +292,7 @@ impl Run {
             setup.pack,
             &lab.placed,
             endpoint,
+            spec::SessionOpts::default(),
         );
         let run = match harness.start(spec).await {
             Ok(handle) => Run {

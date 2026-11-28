@@ -4,19 +4,13 @@ Enter changes the selected setting. c adds a credential, v replaces its value, x
 
 THIS PROJECT
   Ask me about              High risk only
-  Project budget            $50.00
+  Project budget            $100.00
   Lab share of the budget   10%
   Trial before commit       Off
 
 HARNESSES AND MODELS X100 MAY USE
   [x] fake-fernleaf · fake-long
   [x] fake-fernleaf · fake-brief
-
-EFFORT RANGE PER LEAD
-  Marketing     Low to Medium      budget $5.00
-  Product       Low to High        budget $8.00
-  Tech          Medium to Max      budget $15.00
-  r sets the selected lead's range.
 
 CREDENTIALS (VALUES ARE NEVER SHOWN)
   None.

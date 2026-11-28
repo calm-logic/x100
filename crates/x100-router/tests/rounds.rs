@@ -21,7 +21,7 @@ use x100_router::{Decision, Need, choose};
 
 fn project() -> Project {
     let mut p = Project::new(
-        &[small(), mid(), large()],
+        &[CHEAP, DEAR],
         EffortRange::FULL,
         Money::from_dollars(10),
         Money::from_dollars(50),
@@ -86,6 +86,8 @@ fn decide(p: &Project, warm: Option<x100_router::Warm>) -> Result<Decision, Vec<
             warm,
             avoid: Default::default(),
             in_flight: false,
+            model: None,
+            effort: None,
         },
     )
 }

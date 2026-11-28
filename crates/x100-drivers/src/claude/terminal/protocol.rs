@@ -71,6 +71,7 @@ pub(crate) struct Setup {
     pub version: String,
     pub warnings: Vec<String>,
     pub session: String,
+    pub initial_context: String,
     pub price: Price,
     pub window: u64,
     /// Where the status line command records Claude Code's status.
@@ -79,6 +80,7 @@ pub(crate) struct Setup {
 
 pub(crate) struct ClaudeTerminal {
     setup: Setup,
+    pending_initial: Option<String>,
     screen: Screen,
     idle: bool,
     ready: bool,
@@ -94,8 +96,11 @@ pub(crate) struct ClaudeTerminal {
 
 impl ClaudeTerminal {
     pub(crate) fn new(setup: Setup, screen: Screen) -> Self {
+        let pending_initial =
+            (!setup.initial_context.is_empty()).then(|| setup.initial_context.clone());
         Self {
             setup,
+            pending_initial,
             screen,
             idle: false,
             ready: false,
@@ -444,6 +449,10 @@ impl Protocol for ClaudeTerminal {
                 self.phase = Some(Phase::Turn);
                 self.turn += 1;
                 self.idle = false;
+                let text = match self.pending_initial.take() {
+                    Some(init) => format!("{init}\n\n---\n\n{text}"),
+                    None => text,
+                };
                 // An escape inside the text could end the paste early and be read as keys.
                 let text = text.replace('\x1b', "");
                 let mut paste = b"\x1b[200~".to_vec();
@@ -501,6 +510,7 @@ mod tests {
             version: "2.1.322".into(),
             warnings: Vec::new(),
             session: "s".into(),
+            initial_context: String::new(),
             price,
             window: 1_000_000,
             status: status.clone(),
@@ -559,6 +569,7 @@ mod tests {
             version: "2.1.322".into(),
             warnings: Vec::new(),
             session: "s".into(),
+            initial_context: String::new(),
             price,
             window: 1_000_000,
             status: dir.path().join("status.json"),

@@ -10,25 +10,35 @@ use gpui::{
     SharedString, Subscription, Window, div, img, list, prelude::*, px,
 };
 use x100_client::Change;
-use x100_client::roadmap::{Entry, Thread, What, Who};
+use x100_client::roadmap::{AttachedEvidence, Entry, Thread, What, Who};
 use x100_core::appearance::Appearance;
 use x100_core::comment::Target;
 use x100_core::fold::{ProjectPart, Record};
-use x100_core::id::{AgentId, FileId, ProjectId};
+use x100_core::id::{AgentId, FileId, ProjectId, TaskId};
+use x100_core::spec::SpecKind;
 
 use crate::input::{InputEvent, TextInput};
 use crate::markdown::Markdown;
 use crate::notice::{self, Outcome};
+use crate::select;
 use crate::session::{Session, SessionEvent};
-use crate::{face, glass, theme, widgets};
+use crate::{face, glass, tasks, theme, widgets};
 
 /// What the panel asks of the view it sits in.
 pub enum ThreadEvent {
     Close,
     /// A recording's comments were asked for: its file's thread.
     Open(Target),
+    /// A spec link pill in a task thread was clicked: transition to the Specs tab.
+    OpenSpec {
+        spec: SpecKind,
+        section: Option<String>,
+        item: Option<String>,
+    },
+    /// An active task pill in a spec thread was clicked: transition to the Tasks tab.
+    OpenTask(TaskId),
     /// The task's merge waits for the builder: its review was asked for.
-    Review(x100_core::id::TaskId),
+    Review(TaskId),
 }
 
 pub struct ThreadView {
@@ -61,17 +71,21 @@ impl ThreadView {
                 SessionEvent::Changed(Change::Project { project, changes })
                     if *project == this.project =>
                 {
-                    let ours = changes.records.iter().any(|r| match (r, this.on) {
-                        (Record::Task(t), Target::Task(on)) => *t == on,
-                        (Record::File(f), Target::File(on)) => *f == on,
+                    let ours = changes.records.iter().any(|r| match (r, &this.on) {
+                        (Record::Task(t), Target::Task(on)) => t == on,
+                        (Record::File(f), Target::File(on)) => f == on,
+                        (Record::Spec(s), Target::SpecItem { spec, .. }) => s == spec,
                         _ => false,
                     });
-                    // A task's thread names files, agents and other comments it does not hold.
+                    // A task's thread names files, agents, specs and other comments it does not hold.
                     if ours
                         || changes.parts.iter().any(|p| {
                             matches!(
                                 p,
-                                ProjectPart::Files | ProjectPart::Team | ProjectPart::Looks
+                                ProjectPart::Files
+                                    | ProjectPart::Team
+                                    | ProjectPart::Looks
+                                    | ProjectPart::Specs
                             )
                         })
                     {
@@ -82,7 +96,11 @@ impl ThreadView {
                 SessionEvent::Preview => cx.notify(),
                 _ => {}
             }),
-            cx.subscribe(&input, |this, _, InputEvent::Submit, cx| this.send(cx)),
+            cx.subscribe(&input, |this, _, event, cx| {
+                if *event == InputEvent::Submit {
+                    this.send(cx);
+                }
+            }),
         ];
         let mut view = Self {
             session,
@@ -102,7 +120,7 @@ impl ThreadView {
     }
 
     pub fn on(&self) -> Target {
-        self.on
+        self.on.clone()
     }
 
     pub fn shown(&self) -> Option<&Thread> {
@@ -122,13 +140,13 @@ impl ThreadView {
     }
 
     fn refresh(&mut self, cx: &mut Context<Self>) {
-        let on = self.on;
+        let on = self.on.clone();
         let (now, looks) = self
             .session
             .read(cx)
             .project(self.project, |p, _| {
                 let looks = p.agents().map(|a| (a.id, a.appearance)).collect();
-                (Thread::read(p, on), looks)
+                (Thread::read(p, on.clone()), looks)
             })
             .unwrap_or_default();
         self.looks = looks;
@@ -155,7 +173,7 @@ impl ThreadView {
             return;
         }
         let client = self.session.read(cx).client().clone();
-        let (project, on) = (self.project, self.on);
+        let (project, on) = (self.project, self.on.clone());
         self.sending = Some(Outcome::Working);
         cx.notify();
         notice::run(
@@ -193,10 +211,19 @@ impl ThreadView {
                 body,
                 answers,
                 line,
+                evidence,
             } => {
-                let text = self.markdown(i, body);
+                let text = if body.is_empty() {
+                    None
+                } else {
+                    Some(self.markdown(i, body))
+                };
+                let ev_cards: Vec<gpui::AnyElement> = evidence
+                    .iter()
+                    .map(|ev| render_evidence(&self.session, self.project, ev, cx))
+                    .collect();
                 let quote = line.as_ref().map(|l| format!("On {l}")).or(answers.clone());
-                comment(&e, quote.as_deref(), text, &self.looks)
+                comment(&e, quote.as_deref(), text, ev_cards, &self.looks)
             }
             What::Check {
                 passed,
@@ -205,8 +232,15 @@ impl ThreadView {
             } => {
                 let tail: Vec<&str> = output.lines().rev().take(12).collect();
                 card(&e, "ran the check")
-                    .when(!*passed, |d| d.border_color(theme::error()))
-                    .child(div().text_color(theme::text()).child(words.clone()))
+                    .child(
+                        div()
+                            .text_color(if *passed {
+                                theme::text()
+                            } else {
+                                theme::error()
+                            })
+                            .child(select::text(words.clone())),
+                    )
                     .when(!tail.is_empty(), |d| {
                         d.child(
                             div()
@@ -220,7 +254,7 @@ impl ThreadView {
                                 .children(
                                     tail.into_iter()
                                         .rev()
-                                        .map(|l| div().child(l.to_owned()))
+                                        .map(|l| div().child(select::text(l.to_owned())))
                                         .collect::<Vec<_>>(),
                                 ),
                         )
@@ -228,7 +262,11 @@ impl ThreadView {
                     .into_any_element()
             }
             What::Remade { words } => card(&e, "made the approved merge again")
-                .child(div().text_color(theme::text()).child(words.clone()))
+                .child(
+                    div()
+                        .text_color(theme::text())
+                        .child(select::text(words.clone())),
+                )
                 .into_any_element(),
             What::Report {
                 failed,
@@ -242,17 +280,16 @@ impl ThreadView {
                     "reported it done"
                 };
                 card(&e, head)
-                    .when(*failed, |d| d.border_color(theme::error()))
                     .child(text)
                     .when(*recordings > 0, |d| {
                         d.child(
                             div()
                                 .text_size(px(theme::TINY))
                                 .text_color(theme::dim())
-                                .child(match recordings {
+                                .child(select::text(match recordings {
                                     1 => "With 1 recording".to_owned(),
                                     n => format!("With {n} recordings"),
-                                }),
+                                })),
                         )
                     })
                     .into_any_element()
@@ -262,9 +299,9 @@ impl ThreadView {
                 name,
                 media_type,
                 how,
-                comments,
+                ..
             } => {
-                let (file, comments) = (*file, *comments);
+                let file = *file;
                 let shot = crate::files::recording(
                     &self.session,
                     self.project,
@@ -279,24 +316,7 @@ impl ThreadView {
                         div()
                             .text_size(px(theme::TINY))
                             .text_color(theme::muted())
-                            .child(format!("{name} \u{b7} {how}")),
-                    )
-                    .child(
-                        div()
-                            .id(("recording-comments", i))
-                            .debug_selector(move || format!("recording-comments-{file}"))
-                            .text_size(px(theme::TINY))
-                            .text_color(theme::link())
-                            .cursor_pointer()
-                            .hover(|s| s.text_color(theme::text()))
-                            .on_click(cx.listener(move |_, _, _, cx| {
-                                cx.emit(ThreadEvent::Open(Target::File(file)))
-                            }))
-                            .child(match comments {
-                                0 => "Comment on the recording".to_owned(),
-                                1 => "1 comment on the recording".to_owned(),
-                                n => format!("{n} comments on the recording"),
-                            }),
+                            .child(select::text(format!("{name} \u{b7} {how}"))),
                     )
                     .into_any_element()
             }
@@ -320,8 +340,7 @@ fn card(e: &Entry, did: &str) -> gpui::Div {
         .px(px(11.))
         .py(px(9.))
         .rounded(px(10.))
-        .border_1()
-        .border_color(theme::line())
+        .bg(theme::raised())
         .text_size(px(theme::TEXT))
         .text_color(theme::body())
         .child(byline(e, did))
@@ -336,10 +355,101 @@ fn byline(e: &Entry, did: &str) -> gpui::Div {
             div()
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_color(theme::text())
-                .child(e.who.name().to_owned()),
+                .child(select::text(e.who.name().to_owned())),
         )
-        .child(div().text_color(theme::muted()).child(did.to_owned()))
-        .child(div().text_color(theme::dim()).child(e.at.clone()))
+        .child(
+            div()
+                .text_color(theme::muted())
+                .child(select::text(did.to_owned())),
+        )
+        .child(
+            div()
+                .text_color(theme::dim())
+                .child(select::text(e.at.clone())),
+        )
+}
+
+/// Renders one evidence item attached directly to a comment (including inline GIF/image previews).
+fn render_evidence(
+    session: &Entity<Session>,
+    project: ProjectId,
+    ev: &AttachedEvidence,
+    cx: &mut Context<ThreadView>,
+) -> gpui::AnyElement {
+    let media = ev.file.as_ref().and_then(|f| {
+        if f.media_type == "image/gif" {
+            Some(crate::files::recording(
+                session,
+                project,
+                f.id,
+                &f.media_type,
+                px(180.),
+                cx,
+            ))
+        } else {
+            session
+                .update(cx, |s, cx| s.image(project, f.id, &f.media_type, cx))
+                .map(|image| {
+                    div()
+                        .h(px(160.))
+                        .w_full()
+                        .rounded(px(6.))
+                        .overflow_hidden()
+                        .child(img(image).size_full().object_fit(ObjectFit::Contain))
+                        .into_any_element()
+                })
+        }
+    });
+    div()
+        .debug_selector(|| "comment-evidence".into())
+        .flex()
+        .flex_col()
+        .gap(px(4.))
+        .p(px(8.))
+        .rounded(px(8.))
+        .bg(theme::bg())
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .gap(px(6.))
+                .text_size(px(theme::TINY))
+                .child(widgets::pill(ev.kind.clone()))
+                .child(
+                    div()
+                        .text_color(theme::dim())
+                        .child(select::text(ev.environment.clone())),
+                ),
+        )
+        .child(
+            div()
+                .text_size(px(theme::SMALL))
+                .text_color(theme::text())
+                .child(select::text(ev.summary.clone())),
+        )
+        .when_some(ev.detail.clone(), |d, detail| {
+            d.child(
+                div()
+                    .px(px(6.))
+                    .py(px(3.))
+                    .rounded(px(5.))
+                    .bg(gpui::rgb(0x111113))
+                    .font_family(theme::MONO)
+                    .text_size(px(theme::TINY))
+                    .text_color(theme::muted())
+                    .child(select::text(detail)),
+            )
+        })
+        .children(media)
+        .when_some(ev.file.as_ref(), |d, f| {
+            d.child(
+                div()
+                    .text_size(px(theme::TINY))
+                    .text_color(theme::dim())
+                    .child(select::text(format!("{} \u{b7} {}", f.name, f.media_type))),
+            )
+        })
+        .into_any_element()
 }
 
 /// The builder's comments sit on the right, as their messages do in the chat; an agent's on the
@@ -347,33 +457,33 @@ fn byline(e: &Entry, did: &str) -> gpui::Div {
 fn comment(
     e: &Entry,
     answers: Option<&str>,
-    text: gpui::AnyElement,
+    text: Option<gpui::AnyElement>,
+    evidence: Vec<gpui::AnyElement>,
     looks: &HashMap<AgentId, Appearance>,
 ) -> gpui::AnyElement {
     let quote = answers.map(|a| {
         div()
             .pl(px(8.))
-            .border_l_2()
-            .border_color(theme::line())
             .text_size(px(theme::TINY))
             .text_color(theme::muted())
             .whitespace_nowrap()
             .overflow_hidden()
             .text_ellipsis()
-            .child(a.to_owned())
+            .child(select::text(a.to_owned()))
     });
     let bubble = div()
         .max_w(gpui::relative(0.88))
         .flex()
         .flex_col()
-        .gap(px(4.))
+        .gap(px(6.))
         .px(px(11.))
         .py(px(8.))
         .rounded(px(14.))
         .text_size(px(theme::TEXT))
         .text_color(theme::text())
         .children(quote)
-        .child(text);
+        .children(text)
+        .children(evidence);
     match &e.who {
         Who::Builder => div()
             .w_full()
@@ -385,15 +495,13 @@ fn comment(
                 div()
                     .text_size(px(theme::TINY))
                     .text_color(theme::dim())
-                    .child(format!("You \u{b7} {}", e.at)),
+                    .child(select::text(format!("You \u{b7} {}", e.at))),
             )
             .child(
                 bubble
                     .debug_selector(|| "thread-mine".into())
                     .rounded_br(px(4.))
-                    .bg(theme::mine())
-                    .border_1()
-                    .border_color(gpui::rgba(0xffffff1a)),
+                    .bg(theme::mine()),
             )
             .into_any_element(),
         Who::Agent { .. } | Who::Daemon => div()
@@ -418,9 +526,13 @@ fn comment(
                         div()
                             .font_weight(FontWeight::SEMIBOLD)
                             .text_color(theme::text())
-                            .child(e.who.name().to_owned()),
+                            .child(select::text(e.who.name().to_owned())),
                     )
-                    .child(div().text_color(theme::dim()).child(e.at.clone())),
+                    .child(
+                        div()
+                            .text_color(theme::dim())
+                            .child(select::text(e.at.clone())),
+                    ),
             )
             .child(
                 bubble
@@ -443,23 +555,24 @@ impl Render for ThreadView {
                 .child("This is gone from the project.")
                 .into_any_element();
         };
-        let preview = match t.on {
-            Target::File(file) => self
-                .session
-                .read(cx)
-                .project(self.project, |p, _| {
-                    p.file(file).map(|f| f.file.media_type.clone())
-                })
-                .flatten()
-                .map(|media| preview(&self.session, self.project, file, &media, cx)),
-            Target::Task(_) => None,
+        let preview = match &t.on {
+            Target::File(file) => {
+                let file = *file;
+                self.session
+                    .read(cx)
+                    .project(self.project, |p, _| {
+                        p.file(file).map(|f| f.file.media_type.clone())
+                    })
+                    .flatten()
+                    .map(|media| preview(&self.session, self.project, file, &media, cx))
+            }
+            Target::Task(_) | Target::SpecItem { .. } | Target::Spec(_) => None,
         };
         div()
             .size_full()
             .flex()
             .flex_col()
-            .border_l_1()
-            .border_color(theme::line())
+            .bg(theme::bg())
             .child(
                 div()
                     .flex_none()
@@ -468,8 +581,6 @@ impl Render for ThreadView {
                     .gap(px(10.))
                     .px(px(14.))
                     .py(px(10.))
-                    .border_b_1()
-                    .border_color(theme::line())
                     .child(
                         div()
                             .flex_1()
@@ -483,14 +594,96 @@ impl Render for ThreadView {
                                     .text_size(px(theme::ROW_TEXT))
                                     .font_weight(FontWeight::SEMIBOLD)
                                     .text_color(theme::text())
-                                    .child(t.title.clone()),
+                                    .child(select::text(t.title.clone())),
                             )
                             .child(
                                 div()
                                     .text_size(px(theme::TINY))
                                     .text_color(theme::muted())
-                                    .child(t.about.clone()),
-                            ),
+                                    .child(select::text(t.about.clone())),
+                            )
+                            .when(!t.spec_links.is_empty(), |d| {
+                                d.child(div().flex().flex_wrap().gap(px(5.)).pt(px(4.)).children(
+                                    t.spec_links.iter().enumerate().map(|(idx, link)| {
+                                        let label = if link.missing {
+                                            format!("{} (removed from spec)", link.label)
+                                        } else {
+                                            link.label.clone()
+                                        };
+                                        let spec = link.spec;
+                                        let section = link.section.clone();
+                                        let item = link.item.clone();
+                                        widgets::clickable(("task-spec-link", idx))
+                                            .debug_selector(move || format!("task-spec-link-{idx}"))
+                                            .px(px(7.))
+                                            .py(px(2.))
+                                            .rounded(px(6.))
+                                            .bg(theme::raised())
+                                            .text_size(px(theme::TINY))
+                                            .text_color(if link.missing {
+                                                theme::ask()
+                                            } else {
+                                                theme::text()
+                                            })
+                                            .on_click(cx.listener(move |_, _, _, cx| {
+                                                cx.emit(ThreadEvent::OpenSpec {
+                                                    spec,
+                                                    section: section.clone(),
+                                                    item: item.clone(),
+                                                });
+                                            }))
+                                            .child(select::label(label))
+                                    }),
+                                ))
+                            })
+                            .when(!t.active_tasks.is_empty(), |d| {
+                                d.child(
+                                    div()
+                                        .flex()
+                                        .flex_col()
+                                        .gap(px(4.))
+                                        .pt(px(6.))
+                                        .child(
+                                            div()
+                                                .text_size(px(theme::TINY))
+                                                .font_weight(FontWeight::MEDIUM)
+                                                .text_color(theme::dim())
+                                                .child("ACTIVE TASKS"),
+                                        )
+                                        .child(div().flex().flex_wrap().gap(px(5.)).children(
+                                            t.active_tasks.iter().enumerate().map(|(idx, task)| {
+                                                let task_id = task.id;
+                                                let colour = tasks::status_colour(task.status);
+                                                widgets::clickable(("spec-active-task", idx))
+                                                    .debug_selector(move || {
+                                                        format!("spec-active-task-{idx}")
+                                                    })
+                                                    .flex()
+                                                    .items_center()
+                                                    .gap(px(5.))
+                                                    .px(px(7.))
+                                                    .py(px(3.))
+                                                    .rounded(px(6.))
+                                                    .bg(theme::raised())
+                                                    .text_size(px(theme::TINY))
+                                                    .on_click(cx.listener(move |_, _, _, cx| {
+                                                        cx.emit(ThreadEvent::OpenTask(task_id));
+                                                    }))
+                                                    .child(widgets::dot(6., colour))
+                                                    .child(
+                                                        div().text_color(theme::muted()).child(
+                                                            select::label(task.code.clone()),
+                                                        ),
+                                                    )
+                                                    .child(
+                                                        div().text_color(theme::text()).child(
+                                                            select::label(task.title.clone()),
+                                                        ),
+                                                    )
+                                            }),
+                                        )),
+                                )
+                            }),
                     )
                     .child(
                         widgets::round_button("thread-close", "\u{d7}")
@@ -499,9 +692,10 @@ impl Render for ThreadView {
                     ),
             )
             .children(preview)
-            .children(t.merge.clone().and_then(|words| {
-                match t.on {
-                    Target::Task(task) => Some(
+            .children(t.merge.clone().and_then(|words| match &t.on {
+                Target::Task(task) => {
+                    let task = *task;
+                    Some(
                         div()
                             .flex_none()
                             .flex()
@@ -509,8 +703,6 @@ impl Render for ThreadView {
                             .gap(px(10.))
                             .px(px(14.))
                             .py(px(8.))
-                            .border_b_1()
-                            .border_color(theme::line())
                             .child(
                                 div()
                                     .flex_1()
@@ -525,9 +717,9 @@ impl Render for ThreadView {
                                         cx.emit(ThreadEvent::Review(task))
                                     })),
                             ),
-                    ),
-                    Target::File(_) => None,
+                    )
                 }
+                Target::File(_) | Target::SpecItem { .. } | Target::Spec(_) => None,
             }))
             .child(
                 div()
@@ -558,19 +750,6 @@ impl Render for ThreadView {
                     .gap(px(6.))
                     .px(px(14.))
                     .py(px(10.))
-                    .border_t_1()
-                    .border_color(theme::line())
-                    .child(
-                        div()
-                            .debug_selector(|| "thread-reaches".into())
-                            .text_size(px(theme::TINY))
-                            .text_color(if t.finished {
-                                theme::ask()
-                            } else {
-                                theme::dim()
-                            })
-                            .child(t.reaches_words()),
-                    )
                     .child(
                         div()
                             .flex()
@@ -585,8 +764,6 @@ impl Render for ThreadView {
                                     .px(px(10.))
                                     .py(px(7.))
                                     .rounded(px(10.))
-                                    .border_1()
-                                    .border_color(gpui::rgba(0xffffff60))
                                     .bg(gpui::rgb(0x18181a))
                                     .cursor_text()
                                     .on_click(

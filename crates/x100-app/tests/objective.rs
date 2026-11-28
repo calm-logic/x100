@@ -24,7 +24,7 @@ use x100_core::action::AskMeAbout;
 use x100_core::effort::EffortRange;
 use x100_core::event::{Envelope, ProjectEvent, Seq};
 use x100_core::fold::ProjectState;
-use x100_core::harness::{HarnessKind, HarnessModel, ModelName};
+use x100_core::harness::HarnessKind;
 use x100_core::id::{AgentId, OneOffCallId, ProjectId};
 use x100_core::ledger::{Charge, ChargeSource, CostBasis, Payer};
 use x100_core::money::{Money, Percent, Usage};
@@ -72,13 +72,9 @@ fn climb() -> Open {
             review: Default::default(),
             sandbox: Default::default(),
             trial_before_commit: false,
+            remote_repo: false,
             reflection: Default::default(),
-            allowed: [HarnessModel {
-                harness,
-                model: ModelName("fake-one".into()),
-            }]
-            .into_iter()
-            .collect(),
+            allowed: [harness].into(),
         };
         let project = client
             .request(CreateProject {
@@ -149,7 +145,23 @@ impl Open {
         pump(&mut self.vcx);
     }
 
-    /// Clicks Set or Clear and waits for the daemon's answer, or the state to follow.
+    /// Presses Enter to commit the active field and waits for the daemon's answer.
+    fn submit(&mut self, part: &Entity<ObjectivePart>) -> Option<Outcome> {
+        let was = self
+            .client
+            .project(self.project)
+            .and_then(|p| p.objective().cloned());
+        self.vcx.simulate_keystrokes("enter");
+        let (client, project) = (self.client.clone(), self.project);
+        pump_until(&mut self.vcx, "the objective change has an answer", |vcx| {
+            let outcome = vcx.read(|cx| part.read(cx).outcome().cloned());
+            let now = client.project(project).and_then(|p| p.objective().cloned());
+            outcome != Some(Outcome::Working) && (outcome.is_some() || now != was)
+        });
+        self.vcx.read(|cx| part.read(cx).outcome().cloned())
+    }
+
+    /// Clicks Clear and waits for the daemon's answer.
     fn send(&mut self, part: &Entity<ObjectivePart>, button: &'static str) -> Option<Outcome> {
         let was = self
             .client
@@ -193,11 +205,16 @@ fn the_objective_is_set_in_settings_and_its_rounds_climb_in_the_budget_tab() {
     let part = o.vcx.read(|cx| settings.read(cx).objective().clone());
     assert!(o.vcx.read(|cx| part.read(cx).shown().set_up));
 
-    // A round's budget above the project's is the daemon's to refuse, and it says so beside Set.
+    assert!(
+        bounds(&mut o.vcx, "objective-set").is_none(),
+        "no Set button; objective saves in real time"
+    );
+
+    // A round's budget above the project's is refused in real time on Enter/blur.
     let command = "echo summary: three tests ran; cat score.txt";
     o.type_into("objective-command", 0, command);
     o.type_into("objective-budget", 0, "500");
-    match o.send(&part, "objective-set") {
+    match o.submit(&part) {
         Some(Outcome::Failed(why)) => {
             assert!(
                 why.contains("more than the project's whole budget"),
@@ -208,13 +225,13 @@ fn the_objective_is_set_in_settings_and_its_rounds_climb_in_the_budget_tab() {
     }
     assert!(o.client.project(o.project).unwrap().objective().is_none());
 
-    o.type_into("objective-budget", 3, "5");
-    o.type_into("objective-eval", 3, "1m");
-    // The network starts off, and the builder turns it on.
+    // Turn network on and adjust eval limit before fixing the budget so the saved objective has all three.
     assert!(!o.vcx.read(|cx| part.read(cx).network()));
     click(&mut o.vcx, "objective-network");
     assert!(o.vcx.read(|cx| part.read(cx).network()));
-    assert_eq!(o.send(&part, "objective-set"), None, "the daemon took it");
+    o.type_into("objective-eval", 3, "1m");
+    o.type_into("objective-budget", 3, "5");
+    assert_eq!(o.submit(&part), None, "the daemon took it");
     let set = o.client.project(o.project).unwrap();
     let record = set.objective().unwrap();
     assert_eq!(record.objective.command, command);
@@ -316,6 +333,7 @@ fn setback() -> ProjectState {
                 review: Default::default(),
                 sandbox: Default::default(),
                 trial_before_commit: false,
+                remote_repo: false,
                 reflection: Default::default(),
                 allowed: Default::default(),
             },

@@ -5,17 +5,17 @@ use x100_core::action::Decision;
 use x100_core::appearance::Appearance;
 use x100_core::comment::Target;
 use x100_core::effort::EffortRange;
+use x100_core::evidence::EvidenceDraft;
 use x100_core::file::FileRef;
 use x100_core::git::CommitId;
 use x100_core::id::{
-    ActionId, AgentId, CommentId, DriverId, FileId, InboxItemId, JobId, MessageId, ProjectId,
-    TaskId,
+    ActionId, AgentId, CommentId, DriverId, EvidenceId, FileId, InboxItemId, JobId, MessageId,
+    ProjectId, TaskId,
 };
 use x100_core::inbox::InboxItem;
 use x100_core::memory::{NoteName, SkillRef, SkillScope, SkillVersion};
 use x100_core::money::Money;
 use x100_core::project::{SettingChange, Settings};
-use x100_core::spec::SpecPart;
 use x100_core::wait::Wait;
 
 use x100_core::bytes::Bytes;
@@ -34,6 +34,9 @@ pub struct ProjectSummary {
     /// An agent is at work.
     pub live: bool,
     pub agents: u32,
+    /// Hidden from the sidebar's active list until unarchived.
+    #[serde(default)]
+    pub archived: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -63,6 +66,24 @@ pub struct RenameProject {
     pub name: String,
 }
 
+/// The builder archives or unarchives a project in the sidebar.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ArchiveProject {
+    pub project: ProjectId,
+    pub archived: bool,
+}
+
+/// The builder permanently deletes a project and its local x100 data. Remote infrastructure and
+/// the remote GitHub repository are left untouched unless explicitly selected.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DeleteProject {
+    pub project: ProjectId,
+    #[serde(default)]
+    pub delete_remote_infra: bool,
+    #[serde(default)]
+    pub delete_remote_repo: bool,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ProjectCreated {
     pub project: ProjectId,
@@ -84,6 +105,25 @@ pub struct SetObjective {
 /// The builder pauses or resumes a project.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PauseProject {
+    pub project: ProjectId,
+}
+
+/// Starts or restarts the project's preview server on its main branch, using its recorded preview
+/// command and port.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StartPreview {
+    pub project: ProjectId,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PreviewStarted {
+    /// The loopback URL where the builder reaches the preview server.
+    pub url: String,
+}
+
+/// Stops the project's running preview server, if one was started by `projects.start_preview`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StopPreview {
     pub project: ProjectId,
 }
 
@@ -128,6 +168,12 @@ pub struct SendChat {
     pub attachments: Vec<FileId>,
     /// Set when answering a question the chief asked.
     pub in_reply_to: Option<MessageId>,
+    /// Optional model override for the chief's next turn (`None` = Auto).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model: Option<x100_core::harness::ModelName>,
+    /// Optional effort level override for the chief's next turn (`None` = Auto).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub effort: Option<x100_core::effort::Effort>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -144,32 +190,12 @@ pub struct ChatSent {
     pub granted: Vec<std::path::PathBuf>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct RaiseTask {
-    pub project: ProjectId,
-    pub title: String,
-    pub ask: String,
-    pub part: Option<String>,
-    pub attachments: Vec<FileId>,
-    /// The task it belongs to.
-    #[serde(default)]
-    pub parent: Option<TaskId>,
-    /// The part of a spec it serves, which a task at the top of the tree must name.
-    #[serde(default)]
-    pub serves: Option<SpecPart>,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-pub struct TaskRaised {
-    pub task: TaskId,
-}
-
-/// A comment in the thread of a task or a file. Read a thread from the project's folded state,
-/// which every client keeps: `ProjectState::thread`.
+/// A comment in the thread of a task (including its evidence), a spec item, or a file. Read a
+/// thread from the project's folded state, which every client keeps: `ProjectState::thread`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PostComment {
     pub project: ProjectId,
-    /// The task's or the file's id.
+    /// The task's id, the spec item target (`spec:<brd|prd|add>:<item>`), or the file's id.
     pub on: Target,
     pub body: String,
     /// The comment in the same thread it answers.
@@ -178,11 +204,17 @@ pub struct PostComment {
     /// The line of the task's merge it is on, as `merges.diff` showed it.
     #[serde(default)]
     pub at: Option<x100_core::comment::LineRef>,
+    /// Evidence items created and linked directly to this comment in one atomic call.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub evidence: Vec<EvidenceDraft>,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CommentPosted {
     pub comment: CommentId,
+    /// Evidence items created alongside this comment, in order.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub evidence: Vec<EvidenceId>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

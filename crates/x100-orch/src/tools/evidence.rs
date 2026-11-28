@@ -130,12 +130,13 @@ pub(super) fn shown(
     outcome: &Outcome,
     pages: &[String],
     no_evidence: Option<&str>,
+    extra_recordings: &[FileId],
 ) -> Result<Shown, Refusal> {
     if *outcome != Outcome::Completed {
         return Ok(Shown::Nothing);
     }
     let branch = branch(at.state, task);
-    let recorded: Vec<FileId> = branch
+    let mut recorded: Vec<FileId> = branch
         .iter()
         .filter_map(|t| at.state.thread(CommentTarget::Task(*t)))
         .flatten()
@@ -144,6 +145,11 @@ pub(super) fn shown(
             _ => None,
         })
         .collect();
+    for f in extra_recordings {
+        if !recorded.contains(f) {
+            recorded.push(*f);
+        }
+    }
     if !recorded.is_empty() {
         return Ok(Shown::Recorded(recorded));
     }

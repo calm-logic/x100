@@ -383,6 +383,7 @@ fn a_credential_value_is_redacted_everywhere_but_the_one_wire_field() {
         name: "k".into(),
         value: Secret::new("sk_live_hunter2"),
         scope: crate::samples::scope(),
+        vault: None,
     });
     assert!(!format!("{call:?}").contains("hunter2"));
     assert_eq!(call.params()["value"], "sk_live_hunter2");

@@ -81,7 +81,7 @@ Two rules hold throughout:
      handoff)       budgets)
         │              │
         └──────┬───────┘
-            drivers ── harnesses: Claude Code · Codex · custom
+            drivers ── harnesses: Claude Code · Codex · Antigravity · custom
                │
    sandboxes (one per agent)
 ```
@@ -99,7 +99,7 @@ daemon. Closing the window does not stop the agents.
 | `x100-store` | The event log and agents' transcripts in SQLite. File storage. Git operations, including worktree checkpoints. |
 | `x100-proto` | The client protocol: requests, responses, event stream. Shared by daemon and clients. |
 | `x100-drivers` | The harness trait, running a driver and noticing when it fails, a scripted fake harness for tests that can crash or stall on cue, and one harness per supported agent program. |
-| `x100-router` | Finding and allocating drivers: effort ranges, allowed harnesses and models, cost table, cool-offs, machine caps, warm drivers, the ledger, budget enforcement. |
+| `x100-router` | Finding and allocating drivers: effort ranges, allowed harnesses, cost table, cool-offs, machine caps, warm drivers, the ledger, budget enforcement. |
 | `x100-jobs` | The real clock, scheduled jobs, and firing them. |
 | `x100-sandbox` | Create, run in, and destroy an isolated workspace for one agent. |
 | `x100-vault` | Encrypted credential store, references, the egress proxy, redaction. |
@@ -145,17 +145,21 @@ long the project runs. The Log tab reads events from the store a page at a time 
 ones. The store appends only events the fold accepts, so an event the fold rejects when a log is read back is
 corruption and is reported, not skipped.
 
-Core entities:
+Core entities (aligned with the 20-entity organisation model; stored-log wire names `agent`/`agt_` and `driver`/`drv_` are preserved for backward-compatible event replay):
 
 | Entity | What it holds |
 |---|---|
-| `Agent` | Kind (chief, lead or worker), parent, role, charter, effort range, and a budget for a lead. |
-| `Driver` | One harness running one model at one effort level on one machine, for one agent. |
-| `Task` | What is asked, its parent in the task tree or the spec part it serves, delegator, assignee, effort needed, status, progress note and share done, report, and its thread. |
-| `Comment` | A note on a task or a file, by the builder or an agent, maybe answering another in the same thread. |
-| `Spec` | BRD, PRD or ADD, with revision and status. |
-| `Action` | What an agent wants to do, with its classification and decision. |
-| `Project`, `Harness`, `Machine`, `Message`, `Job`, `Wait`, `FileRef`, `Ledger`, `Skill`, `Memory` | Described in the sections below. |
+| `Worker` (wire: `Agent`) | Durable org-chart seat: position (`Ceo`, `Lead`, or `Worker { manager, budget }`), parent, role, charter, effort range, `max_concurrency` (default 1; `> 1` enables parallel swarm copies), appearance. No harness, provider or model is pinned to it: the router chooses each driver. Owns memories, skills, inbox, and sandboxes. |
+| `Agent` (wire: `Driver`) | Swappable runtime driving a worker's turn: one harness running one model at one effort level on one environment/machine, optionally pinned to one `TaskId` when running in swarm concurrency (`max_concurrency > 1`). |
+| `Sandbox` | Isolated workspace owned by `(Worker, Option<TaskId>)` running on an `Environment` (`Local` or `Homebox`). |
+| `Environment` | First-class execution/deployment target (`0..*` per project): `Local` or `Homebox` remote, with `purpose` (`Compute`, `Preview`, `Development`, `Staging`, `Production`), optional `url`, and `status`. |
+| `SpecDocument` & `Specification` | Chief-owned free-form specification documents (`0..*` per project) and individual specifications (`0..*` per doc) with `category`, optional `subcategory`, `order`, `code`, `status`, and comment thread (`Target::Spec`). Legacy BRD/PRD/ADD `SpecWritten` events fold into these seamlessly. |
+| `Task` | Work item with parent in task tree, linked `spec_ids` (and legacy `serves`/`also_serves`), touched `codebases`, delegator, assignee, effort, status (`NewIdea`, `InProgress`, `InReview`, `Promoting`, `Done`), progress note, report, and thread. Supports `Verdict::Discard` for closing losing swarm tasks without merging. |
+| `Comment` | Note on a `Task` or `Specification` (`Target::Task`, `Target::Spec`, `Target::SpecItem`; standalone `Target::File` comments are refused for new writes while kept foldable for stored logs), with optional `in_reply_to` and explicit `mentions` / `@Role` parsing. Alerts assignees, supervisor on assignee comment, chief on spec comment, and mentioned workers. |
+| `EvidenceItem` | First-class verification evidence (`BrowserRecording`, `Screenshot`, `CommandLog`, `Metric`, `Artifact`) linked to a `Task` and the `Environment` it was captured on (`captured_on`). |
+| `Codebase`, `Branch`, `CommitRecord` | First-class git repositories (`0..*` per project), per-`(Task, Codebase)` branches (`x100/<task>` with status `Active`/`Merged`/`Discarded`), and commit records linked to `(Codebase, Branch, Task, Worker)`. |
+| `Vault` & `Secret` (`Credential`) | Explicit `VaultScope::Global` and `VaultScope::Project(ProjectId)` vaults; workers see placeholder refs and scope via `list_secrets` and never raw secret values. |
+| `Action`, `Project`, `Harness`, `Machine`, `Message`, `Inbox`, `Job`, `Wait`, `FileRef`, `Ledger`, `Skill`, `Memory` | Described in the sections below. |
 
 ### State machines to make explicit and verify
 
@@ -187,6 +191,11 @@ turn and Warm between turns.
 - Accepting it moves it to Promoting while the assignee's branch is merged, then to Done.
 - In review → In progress when the delegator sends it back, a failed task included.
 - Promoting → In progress when the merge fails.
+- In progress → In progress when its assignee hands it on whole to one of its own agents (`delegate` with
+  `task: { held }`). The new assignment keeps the one it was handed on from. Once the agent that handed it
+  accepts the work and it is merged, or discards it, the task is In progress again under that earlier
+  assignment, so the agent that handed it on reports it to whoever gave it the task. Only that last merge
+  ends the task.
 
 **Job.** Scheduled → Done when a one-off job fires, or back to Scheduled with its next time when a repeating job
 fires. Scheduled → Cancelled.
@@ -217,7 +226,7 @@ carry the reason.
 - At most one driver acts for an agent at any time, and a driver acts for one agent only, for its whole life.
   A lab driver is not counted, since nothing it does reaches the project.
 - Every driver is compatible when it starts: inside its agent's effort range, at or above its task's effort, on
-  a harness and model the builder allows.
+  a harness the builder allows, on a model that harness offers.
 - Nothing delivered to an agent is lost. Every inbox item is handled by a turn that completed.
 - No agent waits forever. Every wait has a deadline, and a wait on something that can no longer happen ends.
 - A cancelled job never fires, and a one-off job fires at most once.
@@ -241,7 +250,7 @@ the interface.
 |---|---|
 | Agent | A member of a project's team: the chief, a lead or a worker. The work belongs to it. |
 | Driver | What does an agent's work: an agent harness on a specific machine or VM, running a specific model at a specific effort level. |
-| Harness | The agent program: Claude Code, Codex, or a custom harness around an LLM. |
+| Harness | The agent program: Claude Code, Codex, Antigravity, or a custom harness around an LLM. |
 | Turn | One round of work. The driver is given input (the start pack, or new inbox items), works with its tools, and ends the turn. |
 
 **proposed** An agent is a record in the daemon: a role, a parent, a charter, an effort range, a budget if it is
@@ -256,9 +265,7 @@ on lives in the daemon, in a form no provider owns, so any compatible driver can
 warm driver keeps the cache, compaction shrinks it, retirement drops it, and a handoff rebuilds it on another
 driver.
 
-**proposed** A driver works for one agent for its whole life and is never moved to another, since its context
-is that agent's. An agent has at most one driver at a time. Work that should run in parallel is delegated to
-workers, each with its own sandbox and drivers.
+**decided (owner, 2026-11-26)** A driver works for one worker for its whole life and is never moved to another, since its context is that worker's. By default (`max_concurrency == 1`), a worker has at most one active driver at a time (`Slot = (AgentId, None)`). A manager can configure a durable worker with `max_concurrency > 1` (for example, `Optimizer` with `max_concurrency: 3`) to run competing or parallel tasks concurrently: each concurrent task gets its own `Slot = (AgentId, Some(TaskId))`, its own driver (`Driver.task = Some(task)`), its own `(Worker, Task)` sandbox, and its own per-task git branch (`x100/<task>`), while sharing the worker's serialized memories and skills. When competing strategies report back, the manager accepts the winner (`Verdict::Accept`, merging its branch) and discards losing strategies (`Verdict::Discard { reason }`, closing them without merging and marking their branches `BranchStatus::Discarded`).
 
 ## Harnesses
 
@@ -283,12 +290,12 @@ does and what it spends, end a turn, and stop when told. The rest is optional, a
 A harness that cannot take a further turn gets a new driver for each turn, and one that cannot compact is
 retired instead.
 
-**proposed** The first harnesses are Claude Code and Codex. Both take further turns, compact on request and
-report context fill. Each driver gets a clean environment and its own config directory, so nothing of the
-builder's own setup is loaded, and the harness's own updating, sandboxing and automatic compaction are turned
-off. `docs/HARNESSES.md` records how each behaves. A custom harness around an LLM is one more implementation of
-the trait. After v1, consider the Agent Client Protocol as a third harness, since it would bring in every agent
-that speaks it.
+**proposed** The supported harnesses are Claude Code, Codex and Antigravity. All three take further turns, compact
+on request, resume sessions and report context fill. Each driver gets a clean environment and its own config or
+home directory, so nothing of the builder's own setup is loaded, and the harness's own updating, sandboxing and
+automatic compaction are turned off. `docs/HARNESSES.md` records how each behaves. A custom harness around an LLM
+is one more implementation of the trait. Antigravity uses the Agent Client Protocol (`agy acp` on stdio) for both
+its Gemini API key harness and its local Google login harness.
 
 **decided (owner, 2026-11-12)** x100 runs the builder's local agents on their own subscriptions, the way Orca,
 herdr and T3 Code do. Such a driver is the harness's own terminal interface, run in a terminal of its own. The
@@ -356,26 +363,41 @@ rating names the chief and no driver, since the chief has none yet.
 The progress note is the driver's own short account of where the task stands: what is done, what is next, what
 was decided. Drivers keep it current with `update_task`, and `wait` cannot be called without one.
 
-**proposed** Every driver starts from a **start pack** the daemon builds from those records:
+**proposed** Every fresh driver starts from a **start pack** the daemon builds from those records, split into
+two parts so the provider's prompt cache stays hot across agents and restarts (R17):
 
-1. The charter, memories and skills, and the rules in the repository's own `AGENTS.md` on main (R12).
-2. The current task, its place in the task tree (the tasks above it and the spec part its branch serves),
-   its progress note and the end of its thread. The chief's pack also lists the latest epics at the top of the
-   tree and how each stands, so it can tell whether the builder's message belongs to work it already has.
-3. Every daemon tool call made in the task, with its result, so nothing is done twice.
-4. As much of the transcript's tail as fits.
-5. The worktree's diff since the task began, and any processes still running in the sandbox.
-6. Open business and unhandled inbox items.
-7. Why this driver is starting: a new task, a wake, a planned handoff and its reason, or a takeover with what
-   failed and what was in flight.
+- **Static system prompt** (sent as the harness's appended system prompt or developer instructions, ordered from
+  most shared to most specific):
+  1. Project-wide static sections: project name and intent, role guide, workspace rules, objective (for the
+     chief), check command before merge, the repository's `AGENTS.md` on main (R12), and the skills catalogue.
+  2. Agent-static sections: role name, agent id, position, effort range, charter, and team roster.
+- **Volatile initial context** (prepended once to the driver's first user turn, never frozen in the system
+  prompt):
+  1. The agent's memory index and a compact summary of the project's written specs (headings and line items).
+  2. The current task, its place in the task tree (the tasks above it and the spec sections or line items its
+     branch serves), its progress note and the end of its thread. The chief also receives its latest epics and
+     recent chat.
+  3. Open business (waits, jobs, delegated tasks, awaited messages, held actions) and unhandled inbox items.
+  4. Why this driver is starting: a new task, a wake, a planned handoff and its reason, or a takeover with what
+     failed and what was in flight.
+  5. Running sandbox processes, the daemon tool calls made in the task with their results, the worktree's diff
+     since the task began, and as much of the transcript's tail as fits.
 
-The pack takes at most a set share of the new model's context window. Older transcript is what gets cut, which
-is why the progress note matters. A fresh task, a wake after a long wait, a planned handoff and a takeover after
+The pack takes at most a set share of the new model's context window, and no section can push it past that.
+The tool calls take at most 10% of it: the latest 20 are shown with their arguments and results clipped to
+300 characters, and earlier ones are counted by tool (a brief lives in its task, so clipping loses nothing
+durable). The diff takes at most 25%: every changed file is listed with its kind and line counts, and hunks are
+shown only for text source files that fit, never for vendored or third-party trees, generated or minified
+files, lockfiles or binaries, which the list marks as skipped. Where hunks are left out the pack names the base
+commit for `git diff <base>` in the working directory. The transcript tail gets what is left, and a final hard
+ceiling cuts the volatile part to what the system prompt leaves of the budget. Older transcript is what gets
+cut, which is why the progress note matters. A fresh task, a wake after a long wait, a planned handoff and a takeover after
 a crash all start a driver the same way. They differ only in what the records hold.
 
-**proposed** A takeover always rebuilds from the start pack, even when the new driver uses the same harness. A
-provider's own resume would be a second path that is rarely exercised, and the start pack has to work across
-providers anyway.
+**proposed** A failure takeover always rebuilds from the start pack, even when the new driver uses the same
+harness, so a broken provider session is never replayed. Healthy warm drivers stopped for capacity
+(`SlotNeeded`) or sandbox mount changes (`SandboxChanged`) may resume their provider session before the prompt
+cache expires (`StartReason::Resumed`), falling back to a fresh start pack if resume fails.
 
 ## Finding a driver
 
@@ -388,7 +410,8 @@ work when all of these hold:
 
 1. Its effort level is at least what the task needs, once that is clamped into the agent's range, and is itself
    inside the range.
-2. The builder allows its harness and model in the project.
+2. The builder allows its harness in the project. A project allows harness accounts, never single models:
+   every model an allowed harness reports it offers may run, so the models follow what each harness reports.
 3. Its harness is not blocked: no driver of it failed for a reason only the builder can fix (see
    [What needs the builder](#what-needs-the-builder-pause-and-stop)).
 4. Its harness and model are not cooling off after a provider failure.
@@ -433,7 +456,7 @@ total: a `form_team`, `set_budget` or builder's change that would pass it is ref
 
 - A worker the chief runs directly, with no lead above it, is charged to the project like the chief.
 - The cost of a turn is what its harness reports (Claude Code), or the tokens it reports at the model's listed
-  price (Codex). The charge records which.
+  price (Codex and Antigravity). The charge records which.
 - A price covers input, cached input, output, cache writes at two lifetimes, and a higher tier for long prompts.
 - Under a subscription login the figure is what the same work would cost at list price, not what the builder
   pays.
@@ -443,16 +466,18 @@ total: a `form_team`, `set_budget` or builder's change that would pass it is ref
 ### The chief's model and effort
 
 **decided (owner, 2026-11-17, asked 2026-11-14)** The first message of a project is rated for difficulty, and
-the chief's model is chosen from those the builder allows: the mid tier (Sonnet's class) at least, the top tier
-(Opus's or Fable's class) only for hard and very hard work. The rating also sets the chief's effort. With no
-decision model connected, the chief gets the mid tier at a default effort.
+the chief's model is chosen from those the harnesses the builder allows offer: the mid tier (Sonnet's class) at
+least, the top tier (Opus's or Fable's class) only for hard and very hard work. The rating also sets the chief's
+effort. With no decision model connected, the chief gets the mid tier at a default effort.
 
 **proposed** How:
 
 - **Tiers.** Each harness's catalogue states a tier for each of its models, small, mid or top, which the adapter
   fills in. Claude Code: Fable and Opus top, Sonnet mid, Haiku small. Codex, by price against Claude's: astra
-  top, 6.1-sol mid, 6.1-terra and luna small. A fake harness's script states it per model, mid if it does not
-  say. A harness with other model names maps onto the same tiers, and the router keeps no table of names.
+  top, 6.1-sol mid, 6.1-terra and luna small. Antigravity: Gemini 4 Neon (and Opus on Google login) top, Gemini 4
+  Hydrogen and Argon (and Sonnet on Google login) mid, Gemini 3.8 Flash small. A fake harness's script states it
+  per model, mid if it does not say. A harness with other model names maps onto the same tiers, and the router
+  keeps no table of names.
 - **The rating.** One choice question to the decision model, "how hard is what the person asks for, for the
   lead agent to plan and see through", on a closed scale with each option described: easy, medium, hard, very
   hard. The input is the builder's first message, cut to 4,000 characters. The table, in
@@ -464,8 +489,12 @@ decision model connected, the chief gets the mid tier at a default effort.
   | Medium | Mid | Medium |
   | Hard | Top | High |
   | Very hard | Top | Max |
-  | Not rated | Mid | The chief's range as it stands: Low to Medium for a new project |
+  | Not rated | Mid | The chief's range as it stands: Medium to High for a new project |
 
+- **Sticky builder model selection.** When the builder picks a specific model or effort in the chat selector
+  (rather than Auto), the latest builder-to-chief message's `(model, effort)` sticks across all subsequent chief
+  turns (including worker reports, comments, waits, handoffs and cold starts) and overrides router/triage
+  downgrades until the builder sends a later message on Auto.
 - **When.** Before the chief's turn on the builder's first message, so its first driver already fits. The fold
   keeps where the rating stands: awaited, due once the builder writes, rated, or passed when the chief had a
   driver after the first message with no rating, which is every log written before R5 whose chief had started.
@@ -483,14 +512,14 @@ decision model connected, the chief gets the mid tier at a default effort.
   ranges of their own, so no other agent inherits it. The tier is a floor on the chief's new drivers: the
   router leaves out every model below it, and "cheapest" picks the lowest tier at or above it. Nothing else's
   driver is chosen by tier, and a warm driver is not ended for its tier.
-- **What the builder allows.** If no allowed model on a harness the daemon can start is at or above the rated
-  tier, the floor drops to the highest tier the builder does allow, so the chief always starts. The Log line for
-  the chief's first driver says so. A tier the builder allows but that cannot run now (cooling off, a spent
+- **What the builder allows.** If no harness the builder allows that the daemon can start offers a model at or
+  above the rated tier, the floor drops to the highest tier one does offer, so the chief always starts. The Log
+  line for the chief's first driver says so. A tier the builder allows but that cannot run now (cooling off, a spent
   window) does not lower the floor: the chief takes a higher tier if one can run, and otherwise waits as any
   agent waits.
 - **The builder's choice wins.** A range the builder set for the chief before the first message is kept, and
-  the rating's tier still holds; a range set later replaces the rating's. One model allowed is the chief's
-  whatever the rating.
+  the rating's tier still holds; a range set later replaces the rating's. An allowed harness offering one
+  model gives the chief that model whatever the rating.
 - **No answer.** No decision model connected, an error, a refusal, or no answer within five seconds gives the
   mid tier and leaves the chief's range as it is. The rating is asked once, with no second try, so the chief's
   first turn waits at most five seconds for it. A provider that answers with an error or a refusal and counts
@@ -637,24 +666,46 @@ Room comes from `machines.room`, which the tab asks for every five seconds while
 - **Retire.** A driver ends once its context is large and filled with many unrelated tasks.
 - **Compact.** A driver can be compacted after each task is finished and the chief has verified it.
 
-**proposed** How that works:
+**proposed** How that works (updated in R17 for continuous sessions and prompt caching):
 
-- A driver whose turn ends goes to Warm instead of ending. A warm driver is kept for its model's prompt cache
-  lifetime, which each harness publishes with the model, since it differs by provider. The end of that time is
-  a job.
-- After the task's delegator accepts it (the chief, for a lead's task), the driver is compacted if its harness can
-  do that. If it cannot, it is retired, and the agent's next driver starts from the start pack, which carries
-  the reports of its recent tasks.
-- A driver is retired when its context passes a set share of the model's window, when it has carried more than
-  a set number of unrelated tasks, or when it has been warm too long. Mid-task, passing the context threshold
-  causes a planned handoff instead, since compaction waits until the task is accepted.
-- Anything the agent must keep is written to its memory or its progress note before a driver is retired, so
-  retiring loses nothing. A warm driver needs no extra turn for this: an idle agent has reported its task, and
-  a waiting one wrote its progress note when it called `wait`.
+- **Warm drivers and observed cache TTL.** A driver whose turn ends goes to Warm instead of ending. Its warm
+  period is the longer of its model's published `cache_lifetime` and the TTL observed from its provider usage
+  (when a driver reports `cache_write_long > 0`, x100 treats its cache lifetime as one hour instead of five
+  minutes). The end of that time is a job. Chief and lead drivers request extended cache TTL where their harness
+  supports it, since their turns are separated by worker waits, while workers keep the short sliding cache.
+- **Session resume and LRU slot eviction.** Provider session continuity is decoupled from a live OS process.
+  When a working agent hits a machine or login concurrency cap (`terminal_drivers_per_login`), the daemon evicts
+  the oldest idle warm driver (`RetireReason::SlotNeeded`) to free its slot. On `SlotNeeded` or
+  `SandboxChanged`, the orchestrator remembers the driver's provider session id (`Ready.session`) until its cache
+  expires; if the agent wakes before expiry on the same harness, model, effort and machine, the next driver
+  resumes that provider session (`claude --resume`, Codex `thread/resume`, or Antigravity `session/resume`,
+  recorded as `StartReason::Resumed { from }`) and falls back to a fresh cold start if resume fails.
+- **Context-gated post-task compaction.** After a task's delegator accepts and merges it, the driver is compacted
+  before its next turn only when its reported context fill is at or above the daemon setting
+  `compact_at_context` (default 50%; setting 0 compacts after every accepted task). Below that threshold the
+  warm driver continues uncompacted so the provider's KV cache stays intact across related tasks. When compaction
+  is needed and the harness cannot compact, the driver is retired (`CannotCompact`) and the next starts from a
+  start pack.
+- **Retirement.** A driver is retired between tasks when its context passes `retire_at_context` (default 70%),
+  when it has carried `retire_after_tasks` (default 10), when it is older than `retire_after_age` (default 4h),
+  or when its warm period ends. Mid-task, passing `retire_at_context` causes a planned handoff instead, since
+  compaction waits until a task is accepted.
+- **Chief session permanence.** While any project task is active (or an objective is running), the chief's warm
+  driver stays open past normal `WarmTooLong`, `TooManyTasks` and `TooOld` thresholds, and LRU slot eviction
+  evicts non-chief drivers before the chief. The chief's system guide instructs it to delegate incoming inbox
+  processing to a dedicated inbox-processing subagent so updates arrive while its session stays live. Once all
+  tasks are idle, the chief's warm period expires normally and closes the session cleanly (`RetireReason::WarmTooLong`).
+- **Nothing is lost on retirement.** Anything the agent must keep is written to its memory or its progress note
+  before a driver is retired. A warm driver needs no extra turn for this: an idle agent has reported its task,
+  and a waiting one wrote its progress note when it called `wait`.
+- **Observability.** `BudgetView` derives project-wide and per-role (Chief, Leads, Workers) prompt cache hit
+  ratios (`cache_read / all_input`), warm-reused turns vs total turns, and cold vs resumed driver starts directly
+  from the event log, shown in the Budget tab of both interfaces and in `x100-bench` reports.
 
 These thresholds are settings with defaults, measured and tuned in M17. They are daemon settings, the same for
-every project, along with the stall timeout, the default wait deadline, the minimum repeat, the start pack's
-share and the limit on turns that neither report nor wait. Changing one is an event in the daemon's log.
+every project, along with `compact_at_context`, the stall timeout, the default wait deadline, the minimum repeat,
+the start pack's share and the limit on turns that neither report nor wait. Changing one is an event in the
+daemon's log.
 
 ## Handoff
 
@@ -667,7 +718,7 @@ reason, except for whether the old driver can help:
 | Kind | When |
 |---|---|
 | Takeover | The old driver cannot help. It failed: its process exited, its stream broke, it reported a provider error it cannot retry, or it was silent for longer than the stall timeout (longer while a command it started is still running). Or the builder replaced it from the agent's view. Or the daemon restarted. |
-| Planned | The old driver is healthy but should not go on. Its context passes the threshold mid-task, its task's effort changes and it no longer fits, or the builder disallows its harness or model or narrows the agent's range below it. |
+| Planned | The old driver is healthy but should not go on. Its context passes the threshold mid-task, its task's effort changes and it no longer fits, or the builder disallows its harness or narrows the agent's range below it. |
 
 **proposed** A handoff runs in this order:
 
@@ -757,17 +808,21 @@ Ubuntu 22.04 ships under WSL, and the Docker backend would need one of its own. 
 would also be gone on a daemon with `run_without_sandbox` on. Git covers every harness and both sandbox
 backends:
 
-- Each chief and lead has a settled ref, `refs/x100/settled/<agent>`, which says where the daemon last left
-  its branch. The daemon sets it when it makes the worktree and moves it only with its own merges into that
-  branch. The sandbox mounts the project's git directory read-only except for the objects, the worktree's
-  own directory and the directory of the agents' branches, so the agent cannot move its settled ref.
-- The daemon never commits a chief's or a lead's worktree. Others take its work from the settled ref, never
-  from its branch: the merge into main or into its delegator's branch, and every worker that starts under it.
-- Whatever its worktree has that the settled ref does not, committed or not, is the agent's own change. While
-  it has any, `report` and an accepting `review` are refused with the files named and the git command that
+- The chief (the only agent held strictly to delegation-only mode by `branches::hands_out`) has a settled ref,
+  `refs/x100/settled/<agent>`, which says where the daemon last left its branch. The daemon sets it when it makes
+  the worktree and moves it only with its own merges into that branch. The sandbox mounts the project's git
+  directory read-only except for the objects, the worktree's own directory and the directory of the agents'
+  branches, so the chief cannot move its settled ref. Non-chief leads may edit files directly and carry no settled
+  ref; any legacy `refs/x100/settled/<agent>` left on a lead from an earlier build is cleared automatically on
+  branch refresh, review/report checks, commit, merge preparation, and landing so daemon refreshes from Chief can
+  never leave a stale settled ref blocking the lead.
+- The daemon never commits the chief's worktree. Others take its work from the settled ref, never from its branch:
+  the merge into main, and every lead or worker that starts under it.
+- Whatever the chief's worktree has that the settled ref does not, committed or not, is the chief's own change.
+  While it has any, `report` and an accepting `review` are refused with the files named and the git command that
   undoes them, and its branch takes no refresh from its delegator.
 
-So nothing a chief or a lead writes itself reaches the project, and it can still read, run and start what
+So nothing the chief writes itself reaches the project, and it can still read, run and start what
 it checks. The rule holds against an agent that writes files or commits them, not one that sets out to
 defeat it. The directory of the agents' branches is writable from every sandbox, so a chief could put a
 commit of its own on a worker's branch and then accept that worker's report. With `run_without_sandbox` on
@@ -777,9 +832,20 @@ prompts.
 The chief's and leads' guides, the descriptions of `delegate`, `review` and `report`, and the start pack's line
 on the working directory say the same, so a model seldom meets a refusal.
 
-**proposed** `delegate` gives a task to one of the agent's children, or starts a new worker to take it. The
-assignee owns the task until it reports. The delegator then calls `review` to accept the report or send the task
-back. Meanwhile the delegator carries on with other work, or waits for the report.
+**proposed** `delegate` gives a task to one of the agent's children, or starts a new worker to take it. Leads
+prefer team permanence: they form a small, durable team of general-purpose workers (such as Backend worker,
+Frontend worker and Evaluator) and reuse them via `child` across turns, follow-ups and fixes for continuity,
+starting a `new_worker` only for a new enduring role, parallel work or a one-off specialist. A lead's volatile
+start-pack context and each turn's input list its existing workers with their current state so warm and fresh
+drivers alike reuse them. When a task the delegator holds is one worker's whole job and has no tasks under it,
+the delegator hands that task on with `task: { held }` instead of opening a single task under it only to give
+it out. The worker reports to the delegator, who reviews it as any other; once accepted and merged, the task is
+back with the delegator, which reports it in turn, so a report still goes up one level at a time. The assignee
+owns the task until it reports. The delegator then calls `review` to
+accept the report or send the task back. There is no cap on internal send-back rounds: when a lead's work is
+incomplete or fails checks, the chief keeps sending it back (raising `effort` if needed) until it is done
+rather than asking the builder to edit code or accept broken work. Meanwhile the delegator carries on with
+other work, or waits for the report.
 
 **proposed** Accepting a task merges the assignee's branch into the delegator's branch. The merge is an action
 the gate can hold. If it conflicts, the task goes back to the assignee with the conflict stated. Since R7 the merge
@@ -792,8 +858,11 @@ from current work.
 and with no name, intent or code directory. Until it is set up, a builder's message opens no task: the chief
 answers and its turn ends. The chief sets the project up with `set_up_project` (a name, a line on what it is for,
 and the brief as it understands it) when it knows enough: at once for a clear brief, later if the builder only
-said hello. The first call records the name and intent, makes the code directory, and opens the builder's task
-with the files the builder attached. A later call only changes the name or intent.
+said hello. On a brand-new project the first call records the name and intent, makes the code directory, and opens
+the builder's task with the files the builder attached. On a project imported from an existing folder (`code_dir`
+already set at creation), `brief` is optional: omitting it records the name and intent without opening a setup
+task when the builder only imported the repository and has not requested immediate work yet. A later call only
+changes the name or intent.
 
 **proposed** The builder's task is titled in the builder's own words, never the chief's. When the project is set
 up, the title comes from the longest of the builder's messages so far, so a greeting or a short answer does not
@@ -856,7 +925,8 @@ period, the driver retires, and when the agent wakes it gets a new driver from i
 
 **proposed** An agent never sits on a task with nothing to wait for. A turn that ends with the task neither
 reported nor waited on is followed by another, which asks the agent to carry on, wait or report. After a set
-number of such turns in a row, the task is reported failed. A turn that opened a wait has waited, even if what
+number of such turns in a row, the task is reported failed, carrying a clipped snippet of the agent's last
+non-empty output so its delegator can see why it stalled (such as a missing host tool or sandbox error). A turn that opened a wait has waited, even if what
 it waited for came before the turn ended and closed the wait (2026-11-18). A wait on a merge that ended before
 the call is opened and closed at once, so its turn has waited (R7, round 4); a wait on anything else that has
 happened already is refused, and a turn whose only wait was refused has not waited (see `docs/STATUS.md`, Known
@@ -865,25 +935,23 @@ limits).
 **proposed** Agents act on the organisation through tools the daemon serves to each driver over MCP. Each tool
 acts on one of the [API resources](#api-resources):
 
-| Acts on | Every agent | The chief as well |
-|---|---|---|
-| `/projects/` | `set_preview` | `set_up_project` |
-| `/tasks/` | `delegate`, `review`, `raise_task`, `update_task`, `report`, `comment` | `start_task` |
-| `/messages/` | `message` | |
-| An agent's waits | `wait` | |
-| `/jobs/` | `schedule`, `cancel_job` | |
-| `/specs/` | `write_spec` | |
-| `/files/` | `add_file`, `record_evidence` (a recording of its task's work, see [Evidence](#evidence)) | |
-| An agent's sandbox | `start_process` (with `port`, reachable from the builder's machine), `stop_process` | |
-| `/memories/` | `remember` | `read_memories` (reflection) |
-| `/skills/` | `load_skill` | |
-| `/agents/` | | `form_team`, `set_effort`, `set_budget` |
-| `/events` | | `read_log` (reflection) |
-| `/trials/` | | `propose_change` (reflection) |
+| Acts on | All workers (incl. non-managers) | Managers (Chief, Leads, `manager: true`) | Chief only |
+|---|---|---|---|
+| `/projects/` | `set_preview` | `update_project_settings` (Tier 1: name, intent, preview) | `set_up_project` |
+| `/tasks/` | `update_task`, `report`, `comment` | `raise_task`, `delegate`, `review` (`Accept`, `SendBack`, `Discard`) | `start_task` |
+| `/messages/` | | | `message` (Chief <-> Builder only; worker DMs disallowed) |
+| Waits & jobs | `wait`, `schedule` (Wake self), `cancel_job` | `schedule` (Wake/Delegate children) | |
+| `/specs/` | `read_spec`, `list_spec_docs`, `read_spec_doc` | | `write_spec`, `write_spec_doc`, `delete_spec_doc`, `upsert_spec`, `delete_spec`, `reorder_specs` |
+| `/codebases/` | `list_codebases` | `add_codebase` | |
+| `/environments/` | `list_environments` | `upsert_environment` | |
+| `/evidence/` & `/files/` | `add_file`, `record_evidence`, `add_evidence` | | |
+| `/vault/` | `list_secrets` (placeholder refs only) | | |
+| Sandbox | `start_process`, `stop_process`, `request_access` | | |
+| `/memories/` & `/skills/` | `remember`, `read_note`, `search_notes`, `search_log`, `load_skill` | | `read_memories`, `read_log`, `propose_change` |
+| `/workers/` | | `create_worker` | `form_team`, `set_effort`, `set_budget` |
+| `/integrations/` | | | `list_integrations`, `link_project`, `deploy` |
 
-`update_task` carries the progress note and, where the agent can say, the share of the task that is done. Only
-the chief can `message` the builder. Waiting for the builder's answer is a wait on the reply. Every such call is an
-event and an `Action`, an entry in `/actions/`, which is where the gate sits.
+`update_task` carries the progress note and, where the worker can say, the share of the task that is done. Direct worker-to-worker `message` calls are refused: only the chief calls `message` (to talk to the builder), and workers coordinate through `comment` on task or specification threads (using `@mentions` when needed). Non-manager workers are refused `create_worker`, `raise_task`, `delegate`, `review`, `update_project_settings`, `add_codebase`, `upsert_environment`, and `schedule(Delegate)`, though their driving coding agent may still use internal subagents inside its sandbox. Every tool call is an event and an `Action`, an entry in `/actions/`, which is where the gate sits.
 
 **proposed** `form_team` names the leads, each with a role, a charter, an effort range and a budget. A lead it
 names is Planned until work reaches it. The first team needs no approval. Any later change to the team (adding a
@@ -900,55 +968,53 @@ above it. Small steps of an agent's own work are progress on its task, and a sho
 no task. Every task has a thread holding its comments and all the evidence agents produce for it, and a
 comment on a task at any level, or on a file, steers the agent that owns it. The how below is **proposed**.
 
-**Events.** `Task` gains `parent` and `serves` (a `SpecPart`: the spec, and a section named by its heading,
-or none for the whole document). Both default to `None`, which is what a task an earlier build stored means:
-tasks were a flat list, so every one is a root naming no spec, and the fold shows them as they were. A comment
-is `ProjectEvent::Commented(Comment)`: an id, its target (a task or a file, written as that record's id), its
-author (the builder or an agent), its text, and the comment it answers in the same thread, if any. The fold
-refuses a task under a task not in the log and a reply to a comment not in its thread; it refuses nothing an
-earlier build wrote. `ProjectJob::Delegate` gains `parent`, the task each firing goes under. The inbox gains
-`Comment` and `Raised`.
+**Events.** `Task` carries `parent`, `serves` (the primary `SpecPart`) and `also_serves` (additional `SpecPart`
+entries, defaulting to empty for logs written by earlier builds). A `SpecPart` names `spec` (BRD, PRD or ADD), an
+optional `section` (a Markdown heading), and an optional `item` (a specific numbered, lettered or bulleted line
+item, matched by its stable code such as `BRD-1` or by its text, defaulting to `None`). `TaskEvent::SpecLinksSet`
+updates a task's spec links after it opens via `update_task`. `parent` and `serves` default to `None`, which is
+what a task an earlier build stored means: tasks were a flat list, so every one is a root naming no spec, and the
+fold shows them as they were. A comment is `ProjectEvent::Commented(Comment)`: an id, its target (a task id
+`tsk_...`, a file id `fil_...`, or a spec item `spec:<brd|prd|add>:<item>`), its author (the builder or an agent),
+its text, and the comment it answers in the same thread, if any. The fold refuses a task under a task not in the
+log and a reply to a comment not in its thread; it refuses nothing an earlier build wrote. `ProjectJob::Delegate`
+gains `parent`, the task each firing goes under. The inbox gains `Comment` and `Raised`.
 
 **The tree.** A parent is set when a task opens and never moves, and is opened before its children, so the
 tree has no cycles. Depth names the level: an epic at the top, a story under it, a task below; only the names
-are fixed. Who may put a task where:
+are fixed. Any task at any level may link to one or more specific spec line items or sections across the BRD,
+PRD and ADD via `spec_links` (or `serves` for one link) on `raise_task`, `delegate` and `update_task`, and agents
+inspect the living project specs with `read_spec`. Only the chief updates specs (`write_spec`); leads propose new
+specs or updates per their function via `message` or `report`. Who may put a task where:
 
 | Opening | Rule, enforced by the daemon |
 |---|---|
-| At the top | The chief alone (and the builder through `tasks.raise`), naming a section of a written spec. The first task, opened by `set_up_project` before any spec, names the BRD whole: the chief writes it first. Reflection's task names none: it is about the team, not the product. Nor does a round's task of the objective, which serves the builder's objective rather than a part of a spec. |
-| `delegate` | The new task goes under a task the delegator holds, or a planned one under it; left out, under the one task it holds. A raised task is delegated only by whoever holds the task above it, and one at the top only by the chief, with `start_task`. |
-| `raise_task` | Under any task, except that a worker may not raise under its own work: its steps are `update_task` progress. Whoever holds the task above it, or the chief, gets `Raised` in its inbox. |
-| `start_task` | The chief takes up a planned task at the top, or a follow-up under finished work, as the builder's. Under live work the holder delegates it instead. |
+| At the top | The chief alone, naming at least one section or line item of a written spec. The builder does not raise tasks directly. The first task, opened by `set_up_project` when a brief is given before any spec, names the BRD whole: the chief writes the project BRD first. Reflection's task names none: it is about the team, not the product. Nor does a round's task of the objective, which serves the builder's objective rather than a part of a spec. |
+| `delegate` | The new task goes under a task the delegator holds, or a planned one under it; left out, under the one task it holds. May attach `spec_links` to tie a story or worker task directly to specific PRD, ADD or BRD line items. A raised task is delegated only by whoever holds the task above it, and one at the top only by the chief, with `start_task`. A task the delegator holds with no tasks under it is handed on whole (`task: { held }`), opening nothing: only by the agent that holds it, only to one of its own agents, and never a task with parts or a reflection. |
+| `raise_task` | Chief and leads only (workers are not offered `raise_task` and calls from workers are refused, directing steps to `update_task` and bugs or follow-ups to their lead). Under any existing task, or at the top for the chief with spec links. May attach `spec_links` (and `serves`) at any level. Whoever holds the task above it, or the chief, gets `Raised` in its inbox. |
+| `start_task` | The chief takes up a planned task at the top, a follow-up under finished work, or a failed builder task left in `InReview`, as the builder's. Under live work the holder delegates it instead. A failed builder task in `InReview` can also be reported directly with `report`, which resumes it into `InProgress` before submitting the new report. |
 | A scheduled delegation | Under the task the scheduler held when it scheduled the job. |
 
 What is left to judgement, guided by the prompts: how big a story or a task is (never a step), whether a
-builder's message joins work under way or is new work, and which section of a spec new work serves. A
-section is matched by its heading's words. A revision that keeps the heading keeps every link to it; one that
-renames or drops it leaves the task naming a part the spec no longer has, which `SpecPart::found_in` tells, and
-the task stays where it is.
+builder's message joins work under way or is new work, and which spec line items a task serves. A section is
+matched by its heading's words, and a line item is matched by its stable code (such as `BRD-1`, `PRD-2`, `ADD-4`)
+or its text (so rewording an item while keeping its code preserves every link). A revision that drops a section
+or line item leaves the task naming a part the spec no longer has, which `SpecPart::found_in` tells, and the
+task stays where it is.
 
-**Threads.** A task's thread holds, in log order, its comments, the recordings made for it (a
-`FileAdded` whose `evidence` names the task) and the reports on it. The file stays the one record of a
-recording: the thread places it. Evidence lives in its own task's thread only; an ancestor counts it in its
-roll-up, and the reports up the tree carry it, since a report's recordings are those of its task's branch. A
-file's thread holds comments only. When the builder removes a file, its recording leaves its task's thread,
-and with it every count above it and the start pack, and the file's own thread goes with the file. The thread
-keeps no mark of the removal: the log holds the removal, and the Log shows it. A report already made still
-names the recordings it had; its reviewer is told how many of them were removed since. A comment on a file
-removed before its owner reads it says so, and asks nothing of it. A link to a section of a spec is kept as
-the task named it, and when a later revision drops or renames that heading, the start pack says the section
-is gone.
+**Threads.** A task's thread holds, in log order, its comments, the recordings made for it (a `FileAdded` whose
+`evidence` names the task) and the reports on it. Evidence shares its thread with its task: posting a comment on
+an evidence file redirects to the task's thread, and clicking evidence in Files opens that task's thread. A
+non-evidence file's thread holds comments only. Each spec item (`Target::SpecItem`) has its own comment thread in
+`SpecRecord.threads`, keyed by stable item code when present (otherwise `"{section} > {clipped}"`), preserved
+across spec revisions. When the builder removes a file, its recording leaves its task's thread, and with it every
+count above it and the start pack, and a non-evidence file's thread goes with the file. The thread keeps no mark
+of the removal: the log holds the removal, and the Log shows it. A report already made still names the recordings
+it had; its reviewer is told how many of them were removed since. A comment on a file removed before its owner
+reads it says so, and asks nothing of it. A link to a section of a spec is kept as the task named it, and when a
+later revision drops or renames that heading, the start pack says the section is gone.
 
-**Routing.** A comment reaches the target's owner in the same append, unless the owner wrote it, and wakes it
-as any inbox item does. A task's owner is its assignee, whatever its state, so the chief owns its epics and a
-lead its stories. A planned task is owned by whoever would hand it out: the holder of the nearest live task
-above it, or the chief. A file's owner is the agent that added it, or for one the builder added, the owner of a
-task it is attached to, or the chief. A retired owner's comments go up the team. The comment's inbox text
-carries the thread before it and asks the agent to act and to answer with `comment` and `in_reply_to`; the
-start pack carries the current task's place in the tree and the end of its thread. A comment on finished work
-reopens nothing: it reaches the owner, which answers, and a change it asks for is new work, raised under the
-finished task, which reaches the chief to take up with `start_task`. The chief and the leads still hand the
-work out.
+**Routing (Rules 1, 5, 6).** New comments are allowed only on tasks (`Target::Task`) and specifications (`Target::Spec`, `Target::SpecItem`); standalone file comments (`Target::File`) are refused (evidence files redirect to their task's thread, while legacy `Target::File` comments remain foldable from stored logs). A comment fans out alerts in the same append (excluding the author, deduplicated) to: (a) the task's assignee when someone else comments, (b) the task's supervisor/delegator when the assignee comments on their own task, (c) the chief on any specification comment, and (d) any live worker explicitly listed in `mentions` or `@mentioned` in the comment body (`@Role` or `@agt_...`). A retired target owner falls back up the hierarchy. Comment alerts never force acknowledgment-only replies, preventing ping-pong loops. A comment on finished work reopens nothing: it reaches the owner, which answers, and a change it asks for is raised as new work under the finished task. The chief remains delegate-only (`branches::hands_out` enforced for Chief only); non-chief managers are encouraged to delegate in prompts without a hard block on editing code.
 
 **Roll-up.** `ProjectState::rollup` gives each task's phase over its branch: Active while anything in it is in
 progress, in review or promoting, Planned while nothing is and something is a new idea, Done once all of it is,
@@ -1008,11 +1074,15 @@ only the entries in view and opens on the newest, as the chat does; the builder'
 the chat's colour for the builder, an agent's on the left under its face. In the terminal interface the thread
 takes the tab's place until Esc. The box under it posts `comments.post` with no reply-to, and says who the
 comment reaches; on finished work it says the comment reopens nothing and that a change it asks for is raised
-as new work under it, which is R6a's rule. A recording in a task's thread says how many comments its file has
-and opens the file's thread in the same panel.
+as new work under it, which is R6a's rule. A recording in a task's thread shares that task's thread directly,
+so comments about the recording live alongside it without opening a second thread.
 
-**Files.** Each card says how many comments its file has, and opens the file's thread beside the cards, with
-the same panel.
+**Files.** Each card says how many comments its thread has, and opens that thread beside the cards (the task's
+shared thread for evidence recordings, or the file's own thread for non-evidence files), with the same panel.
+
+**Specs.** The Specs tab lists each spec's numbered, lettered and bulleted items under the rendered Markdown, with
+comment counts and linked task codes. Clicking an item (or pressing Enter / `c` in the terminal interface) opens
+its thread beside the spec, routing comments to the chief.
 
 **A recording's first frame.** GPUI decodes every frame of a GIF before it draws any: 3.7 s for the 138
 frames of a 960 by 617 recording in a debug build, where its first frame alone takes 90 ms
@@ -1031,9 +1101,9 @@ test's own waits, under 40 rows are laid out, and the thread opens with under 60
 columns a level, the title cut to fit and the status at the right; then its number, level, who raised it, the
 roll-up, its signals, its comments and what needs the builder. Five levels deep at 80 columns the title keeps
 48 columns. Keys: Enter opens the thread, `c` comments, Space folds a branch, ← collapses and → opens it, `f`
-shows or folds away finished work, `n` raises under the task, `S` stops or starts it; in Files Enter opens a
-file's comments and `c` comments; Esc leaves a thread. The footer, the tab's own key line and `x100 help` list
-them.
+shows or folds away finished work, `S` stops or starts it; in Specs Enter opens a spec item's thread and `c`
+comments; in Files Enter opens a file's (or recording's task) thread and `c` comments; Esc leaves a thread. The
+footer, the tab's own key line and `x100 help` list them.
 
 ## Review before merge
 
@@ -1530,9 +1600,9 @@ the floor does not drop, and the chief waits rather than running hard work on th
 back, since its warm driver would not be ended for its tier once the harness is mended. The builder learns of it at
 once: the harness is listed and notified, the chief's wait is the harness's (`DriverWait::Harness`), the Log says
 "No driver fits Chief: <harness> cannot be used until you act on it", and the chat says the chief is waiting and
-names the harness. Mended and tried again, the chief starts on the rated tier. A rated effort that no allowed model
-of the tier offers is a wait only a setting clears, so the chief is listed as stuck with no driver until the
-builder widens its range or allows a model that offers it.
+names the harness. Mended and tried again, the chief starts on the rated tier. A rated effort that no model of the tier
+on an allowed harness offers is a wait only a setting clears, so the chief is listed as stuck with no driver
+until the builder widens its range or allows a harness that offers it.
 
 **The gate.** Pause, resume, stop and start again are methods of the builder's protocol. No tool an agent is given
 reaches them, and the tool catalogue's test holds that no agent tool is named for one.
@@ -2146,6 +2216,26 @@ The call goes in process through the proxy, which swaps the reference in the hea
 retried twice. Gemini's blocked input counts as a refusal. Removing the key disconnects the model.
 `decision_model.connect` and `decision_model.disconnect` are the protocol's methods.
 
+Beyond gate classification (`OneOffPurpose::Classify`) and first-message difficulty rating (`OneOffPurpose::Rate`),
+`x100-gate::triage` and `x100-orch::triage` reuse the same connected decision model and proxy path for four
+orchestrator addins:
+
+- **Per-turn effort routing (`OneOffPurpose::RouteTurn`).** Before starting a cold driver whose effort range spans
+  more than one level (and with no explicit builder override), the orchestrator classifies the
+  incoming turn prompt and passes an advisory effort into `route::decide`, clamped to the agent's range. Warm
+  drivers are not restarted.
+- **Worker comment wake suppression (`OneOffPurpose::TriageComment`).** When a worker posts a comment with no
+  `@mentions`, the orchestrator classifies whether it requires action or is FYI-only. At confidence >= 0.75 for
+  `fyi_only`, the comment is still written to the thread, but `InboxItem::Comment` wakes are skipped. Builder
+  comments and `@mentions` always wake.
+- **Flaky merge-check auto-retry (`OneOffPurpose::TriageFailure`).** When a merge check fails or times out in
+  `check.rs`, the orchestrator classifies the command and tail output. At confidence >= 0.75 for `transient_flake`,
+  the check retries once automatically before recording failure or waking any coding agent.
+- **Parallel batch classification (`ToolCall::ClassifyBatch`, `OneOffPurpose::ClassifyBatch`).** Exposed to all
+  live agents as a read-only tool backed by `x100-gate::decision::DynamicAsking` across all three providers. Runs
+  1 to 64 items against 2 to 32 caller-defined options outside the project writer lock with bounded concurrency (8),
+  charging input tokens to the calling agent's payer.
+
 ## Integrations
 
 An integration is a service the builder connects once and projects then use. It is a daemon setting: the kind,
@@ -2157,18 +2247,29 @@ a link to something in an integration. Connections and links are events and fiel
   after the builder confirms, the daemon runs one fixed command in that container, which mints an edit key named
   `x100` that goes straight to the vault. Otherwise, a host address and a pasted key, checked with
   `GET /api/auth/me`. Plain HTTP is accepted only to loopback. The key's credential is scoped to that host and
-  port and to no project. A project links to a Homebox project by `repo_full_name` and an environment.
-- **GitHub.** "Use local" is the default when `gh` is installed and logged in: the daemon runs `gh` to create a
-  private repository and pushes with gh's credential helper, and never reads or stores the token. The OAuth
-  device flow is built behind `X100_GITHUB_CLIENT_ID` and is not usable until an OAuth app is registered. A
-  deploy through it is not built.
+  port and to no project. A project links to a Homebox project by `repo_full_name` and an environment. Whenever
+  Homebox is upserted, linked, or deployed, the daemon reads the Homebox project's environments and live URLs and
+  upserts matching `EnvironmentKind::Homebox` records into the project's state.
+- **GitHub and remote repository sync.** "Use local" is the default when `gh` is installed and logged in: the
+  daemon runs `gh` to create a private repository, pulls with `git pull --ff-only --no-tags`, and pushes with gh's
+  credential helper, and never reads or stores the token. Each project has a `remote_repo` boolean setting (off by
+  default), toggled by the builder in Settings or by managers and the chief via `update_project_settings` (gated on
+  `tool.remote_repo.enable`, medium risk, SendOutside). Enabling it for the first time creates a private GitHub
+  repository, records `SettingChange::Repository` and `SettingChange::RemoteRepo(true)`, and pushes `main`; turning
+  it off pauses auto-sync while keeping the recorded repository; re-enabling reuses the recorded repository without
+  creating a duplicate. While `remote_repo` is on, the daemon automatically fast-forward pulls `main` when a
+  project attaches and before merges into `main`, and automatically pushes `main` after a merge lands. The OAuth
+  device flow is built behind `X100_GITHUB_CLIENT_ID` and is not usable until an OAuth app is registered. A deploy
+  through it is not built.
 - **Loopback.** The proxy refuses loopback for drivers. `Proxy::open_loopback` adds a port to a set that only
   the daemon's own `Proxy::call` reads, for plain HTTP to a literal loopback address. A driver's route never
   reads it.
-- **The chief's tools.** `list_integrations` and `link_project` are low risk. `deploy` is rated
-  DeployToProduction, high risk, on two rows: `tool.deploy`, and `tool.deploy.publish_first` when the project has
-  no hosted repository yet. In that case the one request creates the private repository, pushes main, adds it to
-  Homebox and links it. Without GitHub connected, a deploy is refused before the gate, with the reason.
+- **The chief's tools.** `list_integrations` and `link_project` are low risk. `upsert_homebox` is medium risk
+  (`tool.upsert_homebox`): it requires `remote_repo` to be enabled, pushes `main`, upserts the project in Homebox,
+  reads back all Homebox environments and URLs, and syncs them into the project's `Environment` entities. `deploy`
+  is rated DeployToProduction, high risk (`tool.deploy`, or `tool.deploy.publish_first`), and likewise requires
+  `remote_repo` to be enabled (refused with `NO_REMOTE_REPO` when off). Without GitHub connected, enabling
+  `remote_repo` or deploying is refused before the gate, with the reason.
 - **Deploy ships main.** `deploy` is refused while the caller's worktree holds work that is not on main, and the
   refusal says to report first. The reply to a report that merged into main says to call `deploy` now.
 - **A deploy runs in the background.** With `auto_deploy` on, the daemon pushes and waits for the deployment of
@@ -2415,8 +2516,8 @@ in `docs/BENCHMARK.md`, and what Track C, learning across tasks, measures.
   with `TaskEvent::Closed`, In review to Done with nothing to merge, since it changes notes and skills, never
   code, and so it never ends a round; a failed report closes it too. One that started by itself shows in the
   Log, not the chat. At most one is open at a time.
-- **A reflection in the tree.** Its task opens at the top naming no spec, which only the daemon does: an agent's
-  `raise_task` and the builder's `tasks.raise` at the top must name a spec, and no tool opens a reflection. No
+- **A reflection in the tree.** Its task opens at the top naming no spec, which only the daemon does: the chief's
+  `raise_task` at the top must name a spec, and no tool opens a reflection. No
   work goes under it, so `delegate` with no `parent` passes over it and one naming it is refused: it merges
   nothing, and work on the product goes under the task it serves. Holding a reflection is not holding the
   builder's work, so a chief that holds only a reflection and leaves the builder's message unanswered is
@@ -2680,7 +2781,12 @@ which decide every shape on the wire and in a snapshot; `x100-proto`'s `build.rs
 endings so a Windows checkout of a commit matches its WSL one. The protocol version is the version of the
 handshake itself, and is raised only when `hello` or `welcome` changes shape. Each side reads only `protocol`
 and `build` from the other's message before anything else, so even a build whose handshake is shaped otherwise is
-told apart. Tests keep both honest without anyone remembering: one checks the baked-in id against the sources,
+told apart. When a client that can start a new daemon connects on startup, it sets `replace_if_idle: true` on
+`hello`. If the running daemon is another build or its executable on disk has been replaced since startup, and
+nothing else is using it (no other connected clients and no active agent turns in flight), it answers with
+`replacing: true` and shuts down cleanly so the client automatically starts the new daemon and reconnects without
+showing an error. If another client is connected or an agent turn is running, the daemon stays up and names why in
+`busy`. Tests keep both honest without anyone remembering: one checks the baked-in id against the sources,
 and one fails when the handshake's shape changes until the version is raised. The client names both builds and
 what to do: stop the daemon and start x100 again, which starts the daemon built with it, or use the x100 built
 with the daemon. The terminal interface prints that and exits 5. The desktop app shows it in a window of its own
@@ -2716,7 +2822,7 @@ written as paths here. The first four belong to the daemon, the rest to one proj
 | `/machines/` | Computers or VMs that run drivers, each with the harnesses on it and its cap on live drivers. v1 has one. |
 | `/harnesses/` | Agent programs x100 runs as drivers, with what each supports and its models at each effort level and price. |
 | `/credentials/` | Credentials by reference: the hosts each may reach, the commands that may receive it, the projects that may use it. Values go in and never come out. |
-| `/projects/` | Projects, with the sidebar's live state and agent count, each project's settings (Ask me about, total budget, allowed harnesses and models), its objective, and the address of its development build. |
+| `/projects/` | Projects, with the sidebar's live state and agent count, each project's settings (Ask me about, total budget, allowed harnesses), its objective, and the address of its development build. |
 | `/rounds/` | A project's rounds of its objective: each round's budget, state, spend, and its score as recorded. With the spend at each score they draw the curve of the best score against money. |
 | `/events` | The subscription: a snapshot, then every later event, from the daemon's log and each project's. The Log tab is a project's part of this stream, rendered. |
 | `/agents/` | The team: role, parent, charter, effort range, a lead's budget, sandbox, state, current task, current driver. |
@@ -2725,7 +2831,7 @@ written as paths here. The first four belong to the daemon, the rest to one proj
 | `/agents/{id}/transcript` | The agent's work across all its drivers, in x100's own format, with each handoff marked. Following it is the live view. |
 | `/drivers/{id}/terminal` | A terminal driver's screen: the bytes its program wrote, recorded and followed live. |
 | `/drivers/` | Every driver, live or ended: agent, harness, model, effort, machine, state, context fill, cost, its start pack, the driver it replaced, and why it ended. Stopping one hands its work on. |
-| `/tasks/` | Raised and delegated work, as a tree tied to the specs: what is asked, its parent or the spec part it serves, delegator, assignee, effort needed, status, progress note, report, and its thread of comments, recordings and reports. |
+| `/tasks/` | Raised and delegated work, as a tree tied to the specs: what is asked, its parent and the spec sections or line items it serves, delegator, assignee, effort needed, status, progress note, report, and its thread of comments, recordings and reports. |
 | `/messages/` | Messages between agents, and between the builder and the chief, which is the chat. |
 | `/jobs/` | Scheduled jobs: owner, when and how often, what it does, next firing, state. |
 | `/actions/` | Everything agents asked to do, with kind, risk and decision. Held ones take Approve or Deny. |
@@ -2800,7 +2906,17 @@ if wanted.
 colour, both closed enums. It is recorded when the agent is created and changed by `AppearanceSet`, through
 `agents.set_appearance`. A new agent's look is rolled from a `Dice` source that sits beside the clock, so tests
 and scripted runs seed it. Every face in the app is drawn by one widget from the agent's look. Primary buttons
-and toggles are one glass widget each. GPUI has no radial gradient, blur or rounded clip, so the glass's inside
+and toggles are one glass widget each. The UI is borderless across panels, cards, inputs, modals and controls;
+only the liquid-glass primary action buttons (`glass::primary`, `glass::primary_icon`) carry a rim. All other
+clickable controls (icon buttons such as the `+` attach button and sidebar settings gear, clickable labels such as
+the model picker and chat thought headers, sidebar items, tab bar items, left-drawer navigation items, and
+secondary actions) use `widgets::clickable` / `widgets::clickable_active`, resting at
+`theme::INTERACTIVE_IDLE_OPACITY` and brightening to full white on hover. The sidebar is resizable by dragging
+between it and the chat panel, shows each project's agent count as a number beside an agent icon, and opens
+Settings for every project from a gear icon in its bottom-left corner. The Team tab keeps only the Agents view
+(no Drivers/History or team/output switchers) and splits an agent's view into a resizable top/bottom layout: the
+agent's team on top and its terminal and reflection on the bottom, collapsed by default to a bottom strip showing
+the agent's most recent thought. GPUI has no radial gradient, blur or rounded clip, so the glass's inside
 (its highlight, drifting light, pointer glow and ripples) is worked out pixel by pixel as the mock's CSS would
 draw it and painted as one image clipped to the pill, again only when what it shows changes; the rim and glows
 are GPUI shadows. The first run opens with a short shape morph into the message box.
@@ -2813,22 +2929,27 @@ do. Until then, and wherever the helper cannot run, the tab is a link that opens
 
 **proposed** How it is built:
 
-- `x100-preview` holds the helper, a binary built only with its `webkit` feature, and the library the app
-  uses to run it. The default workspace build leaves the binary out, so the workspace needs no WebKit to build.
-- The helper owns one WebKitGTK 4.1 view. It reparents its GTK window into the app's X11 window, so the X server
-  moves, clips and hides the page with the app. Spike S2 under WSLg showed clicks and typing reach the page this
-  way, and a window placed over the app instead does not stay with it. Its subagent measured about 260 MiB PSS
-  (160 MiB private) while the helper runs.
+- `x100-preview` holds the helper, a binary built with `--features webkit` on Linux or `--features webview2` on
+  Windows, and the library the app uses to run it. The default workspace build leaves the binary out, so Linux
+  builds need no WebKitGTK development package.
+- On Linux (X11), the helper owns one WebKitGTK 4.1 view and reparents its GTK window into the app's X11 window.
+  On Windows, the helper creates a `WS_CHILD` Win32 window parented to the app's HWND and hosts an Edge WebView2
+  controller inside it, using physical device-pixel coordinates matching GPUI.
 - The two talk in JSON lines: the app sends `load`, `place` (a rectangle in the window's device pixels),
   `hide`, `blur`, `back` and `reload` on the helper's standard input, and the helper sends `page` (address,
   whether it can go back, whether it is loading) and `focused` on its standard output.
-- A click on the page takes keyboard focus, since X sends keys to the pointer's window only inside the focused
-  one. The helper says `focused`, and the app's next mouse-down anywhere sends `blur` to hand it back.
+- A click on the page takes keyboard focus, and the helper says `focused`; the app's next mouse-down anywhere
+  outside sends `blur` to hand focus back to the app's window.
 - The app starts the helper the first time the tab shows a page, places it on every frame the page area is
-  drawn when its rectangle changed, hides it when another tab or another project is drawn instead, and stops it
-  when the address goes or the view does. The helper quits when its input closes, so it never outlives the app.
-- The app finds the helper at `X100_PREVIEW_HELPER`, or as `x100-preview` beside its own executable. It embeds
-  only in an X11 window: on Wayland and macOS the tab is the link.
+  drawn when its rectangle changed, hides it when another tab, another project or a modal is drawn instead, and
+  stops it when the address goes or the view does. The helper quits when its input closes, so it never outlives
+  the app.
+- The app finds the helper at `X100_PREVIEW_HELPER`, or as `x100-preview` (`x100-preview.exe` on Windows) beside
+  its own executable. It embeds in a Windows HWND and an X11 window; on Wayland and macOS the tab is the link.
+- Folding `PortExposed` records `preview_command` (`command` and `port`) on the project and keeps it after the
+  process ends. When a project has no running preview address but has a recorded `preview_command`, opening the
+  Preview tab calls `projects.start_preview` so the daemon starts a dedicated preview server on the project's
+  main checkout and exposes it on `127.0.0.1` automatically.
 
 **decided (owner, 2026-11-14)** A terminal driver's screen is shown without its program's own input box and the
 hint lines under it, in both interfaces, live or ended. Nobody types into a driver's terminal from x100, so they
@@ -2876,10 +2997,14 @@ Neither interface holds logic of its own beyond drawing and input.
 
 **As built (M7).** `x100` depends on `x100-client`, `x100-core` and `x100-proto` only.
 
-- The app's agent view draws only the current driver's session in full. An earlier driver's segment is its marker
-  line, which opens it to a fixed height on click and folds it on a second click, and the segment's terminal and
-  data are kept either way. The memories, skills and trials under it are folded to a row each until opened. Both
-  choices are held by the view of that agent, so they survive refreshes and reset when another agent is opened.
+- The app's agent view is a GPUI `list` with one item per driver session, aligned to the bottom and following its
+  tail. Each item is a terminal view as tall as the lines it holds: a log's scrollback and lines written, or a
+  recorded screen's scrollback and rows above the program's box. The terminal view never scrolls itself, so the
+  wheel always moves the stream, and it builds and paints only the lines inside what the window shows. A live
+  terminal program is asked to draw at the size of the list's visible area. Older sessions are spliced in at index
+  0 when a scroll reaches the top item; the list keeps its anchor on the item that was on view, so nothing moves.
+  The memories, skills and trials under it are folded to a row each until opened, held by the view of that agent,
+  so they survive refreshes and reset when another agent is opened.
 - The words for log events and an agent's output log live in `x100-client`, so both clients say the same thing.
   The mapping from state to rows is still written once per client.
 - The Log's lines are the exception: they are made in `x100-client::loglines`, which the app's Log tab, the
@@ -2890,7 +3015,7 @@ Neither interface holds logic of its own beyond drawing and input.
   under way shows its lines until it is carried out. A request recorded as one `RoutineEgress` event (see
   [Gate](#gate)) and one recorded step by step join the same run. `x100 log` folds the history it reads at once;
   with `-f` it folds within each read, since a printed line cannot change.
-- Tabs: Chat, Held, Team, Specs, Tasks, Files, Budget, Log, Preview, Settings. An agent opens to any depth, with
+- Tabs: Chat, Held, Team, Specs, Tasks, Budget, Log, Preview, Settings (plus Infra when linked). An agent opens to any depth, with
   its agents, output, waits and jobs, notes, skills and trials. A terminal driver's screen is drawn through
   `vt100`, without its program's input box. A secret is typed masked and never drawn.
 - The last project and tab are kept in `x100-tui.state` beside the daemon's socket, and on Windows in
@@ -2923,10 +3048,26 @@ Neither interface holds logic of its own beyond drawing and input.
   reads them all from the daemon's state. The app's `DaemonSettingsView` and the terminal's `Where::Daemon` draw
   from it and send `daemon.set_setting`; neither holds a value of its own, so what shows is what the daemon's
   events folded to. The app's field is filled again from that state when the daemon's value changes and when a
-  change is answered, since the answer and the event may arrive in either order. The app's session holds which
-  place across projects is open in place of a project, `Aside::Needs` or `Aside::Settings`, where it held a flag
-  for the first, and a main panel is told it is hidden while either is open. No protocol method, type or stored
-  shape changed.
+  change is answered, since the answer and the event may arrive in either order. The app's `DaemonSettingsView`
+  renders as a modal overlay over the window (toggled by `Session::settings_open` while keeping the active project
+  underneath and hiding any native preview pane), with a left panel of categories and live search and a right pane
+  sharing `settings::ui` field components with `SettingsView`. Project settings use the same compact single-line
+  rows, `(?)` hover tooltips, right-aligned values, plain flat buttons (no liquid glass style), toggle switches,
+  dropdown selects, and native file/folder pickers (`platform::choose_folder` / `choose_files_with` +
+  `ui::folder_picker` / `ui::path_list_picker`) for all path settings. Text fields emit `InputEvent::Changed` and
+  `InputEvent::Blur` and auto-save on blur, Enter, or a 600ms debounce timer without "Set" confirmation buttons;
+  selects, toggles, and pickers save immediately on click. `ChatView` follows the CEO's transcript via
+  `Client::follow_transcript` (`chat::activity::ActivityFeed`) to stream live thoughts and tool calls directly
+  into the chat with an elapsed working timer and click-to-expand details. `markdown::Markdown::parse_naming`
+  puts each `tsk_` and `agt_` id a message names by the task's title or the agent's role, as a link that
+  `ChatView` opens on its project's `MainPanel`. The window opens on `loading::BootView` while
+  `Client::connect` runs on Tokio; the shell it hands over to grows the same liquid circle into the window
+  (`loading::LoadingState`, drawn on the CPU into a `RenderImage`). The UI font is Inter, bundled in
+  `assets/fonts` (SIL OFL 1.1) and registered by `x100_app::init`. `harnesses.connect` and
+  `harnesses.disconnect` persist multi-account provider entries in
+  `DaemonSettings.accounts` (`HarnessAccount` with `HarnessAuth::Login` or `HarnessAuth::ApiKey`), giving each
+  account its own `HarnessId`, optional label, vault credential or login path, and distinct router `Account` for
+  seamless handover.
 
 ## Multi-device and remote machines (later)
 
@@ -2979,9 +3120,10 @@ None of these blocks work. Each is built as written unless the owner says otherw
 17. Without an OS keychain the vault's key is a file only the builder's user can read.
 18. A round of the objective that ends by its budget or its time merges nothing the chief has not reported,
     and is scored on main as it stands.
-19. The task tree names only its top two levels, epic and story, and is as deep as the work. Only the chief, or
-    the builder through `tasks.raise`, opens work at the top, and it must name a section of a spec already
-    written; the project's first task names the BRD whole.
+19. The task tree names only its top two levels, epic and story, and is as deep as the work. Only the chief opens
+    work at the top, and it must name a section or line item of a spec already written; the project's first task
+    names the BRD whole. Only the chief and leads raise tasks; the builder communicates via project chat or
+    comments.
 20. A comment on finished work reopens nothing. It reaches the owner, which answers; a change it asks for is a
     follow-up the owner raises under the finished task, and the chief takes it up as new builder's work.
 21. Evidence lives in its own task's thread; an epic counts the recordings under it rather than listing them.

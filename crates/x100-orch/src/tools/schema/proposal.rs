@@ -132,47 +132,49 @@ pub(super) fn proposal() -> Value {
              them. Empty only when it lists none.",
         )
     };
-    one_of(
-        vec![
-            variant(
-                "trial",
-                object(
-                    &[("change", change), ("eval", eval), ("signals", signals())],
-                    &[],
-                ),
+    // Top-level properties + `additionalProperties: false` with `required`-only `oneOf` branches
+    // enforces the exact same single-variant shape while allowing MCP clients (such as Antigravity)
+    // to inject top-level wrapper fields like `toolSummary` into `properties` without conflicting
+    // with `additionalProperties: false` inside each `oneOf` branch.
+    json!({
+        "type": "object",
+        "description": "What to propose.",
+        "properties": {
+            "trial": object(
+                &[("change", change), ("eval", eval), ("signals", signals())],
+                &[],
             ),
-            variant(
-                "correction",
-                object(
-                    &[
-                        ("agent", agent("Whose note.")),
-                        ("note", text("The note's name.")),
-                        ("body", text("The note as it should read.")),
-                        (
-                            "sources",
-                            array(
-                                json!({ "type": "integer", "minimum": 1 }),
-                                "The events in the log that show the note was wrong.",
-                            ),
+            "correction": object(
+                &[
+                    ("agent", agent("Whose note.")),
+                    ("note", text("The note's name.")),
+                    ("body", text("The note as it should read.")),
+                    (
+                        "sources",
+                        array(
+                            json!({ "type": "integer", "minimum": 1 }),
+                            "The events in the log that show the note was wrong.",
                         ),
-                        ("signals", signals()),
-                    ],
-                    &[],
-                ),
+                    ),
+                    ("signals", signals()),
+                ],
+                &[],
             ),
-            variant(
-                "team",
-                object(
-                    &[
-                        ("changes", array(team_change, "The changes.")),
-                        ("telemetry", text("What prompted them.")),
-                        ("team_toml", text("The team as it would be.")),
-                        ("signals", signals()),
-                    ],
-                    &[],
-                ),
+            "team": object(
+                &[
+                    ("changes", array(team_change, "The changes.")),
+                    ("telemetry", text("What prompted them.")),
+                    ("team_toml", text("The team as it would be.")),
+                    ("signals", signals()),
+                ],
+                &[],
             ),
+        },
+        "oneOf": [
+            { "required": ["trial"] },
+            { "required": ["correction"] },
+            { "required": ["team"] },
         ],
-        "What to propose.",
-    )
+        "additionalProperties": false,
+    })
 }

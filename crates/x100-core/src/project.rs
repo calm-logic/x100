@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::action::AskMeAbout;
 use crate::git::CommitId;
-use crate::harness::HarnessModel;
+use crate::id::HarnessId;
 use crate::integration::HomeboxLink;
 use crate::money::{Money, Percent};
 use crate::review::{CheckCommand, MergeReview, Review};
@@ -35,8 +35,9 @@ pub struct Settings {
     /// trial in the lab supports them. Off, they are committed directly. Corrections of notes
     /// against the log are never put on trial.
     pub trial_before_commit: bool,
-    /// Harnesses and models the builder allows in this project.
-    pub allowed: BTreeSet<HarnessModel>,
+    /// The harness accounts the builder allows in this project. Every model an allowed harness
+    /// offers may run, so the models follow what each harness reports and no setting names one.
+    pub allowed: BTreeSet<HarnessId>,
     /// When the chief reflects by itself. A project stored before these existed has them off.
     #[serde(default)]
     pub reflection: ReflectionSettings,
@@ -48,6 +49,11 @@ pub struct Settings {
     /// has none of it.
     #[serde(default)]
     pub sandbox: SandboxSetup,
+    /// Whether this project syncs with a remote GitHub repository (auto-pull and auto-push on
+    /// main). Turning it on for the first time creates a private GitHub repository through the
+    /// connected GitHub integration. Cloud deployments (such as Homebox) require this to be on.
+    #[serde(default)]
+    pub remote_repo: bool,
 }
 
 impl Settings {
@@ -70,13 +76,17 @@ pub enum SettingChange {
     TrialBeforeCommit(bool),
     /// Turning one off hands the work of any driver using it to another driver.
     Allow {
-        what: HarnessModel,
+        harness: HarnessId,
         allowed: bool,
     },
     /// The Homebox project it deploys to, or none.
     Homebox(Option<HomeboxLink>),
     /// The hosted repository, `owner/name` on GitHub, that x100 published its main branch to.
     Repository(String),
+    /// Whether syncing with the remote GitHub repository (auto-pull and auto-push) is enabled.
+    /// Enabling it creates a private repository on GitHub if none exists yet. Controllable by
+    /// the builder and by managers via `update_project_settings`.
+    RemoteRepo(bool),
     /// One of the triggers on which the chief reflects by itself, turned on or off.
     Reflect {
         when: AutoTrigger,

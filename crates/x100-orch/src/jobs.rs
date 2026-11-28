@@ -64,11 +64,15 @@ pub(crate) fn fired(
                     attachments: Vec::new(),
                     parent: parent.filter(|p| state.task(*p).is_some()),
                     serves: None,
+                    also_serves: Vec::new(),
+                    spec_ids: Vec::new(),
+                    codebases: Vec::new(),
                 };
                 let opening = Opening::Delegated(Assignment {
                     delegator: Party::Agent(*scheduled_by),
                     assignee: *to,
                     effort: range.clamp(*effort),
+                    handed_from: None,
                 });
                 out.push((
                     Actor::Agent(*scheduled_by),

@@ -5,9 +5,11 @@
 #[path = "../../x100-proto/tests/common/old_daemon.rs"]
 mod old_daemon;
 
+use std::cell::Cell;
+use std::rc::Rc;
+
 use gpui::TestAppContext;
 use old_daemon::old_daemon;
-use x100_app::other_build;
 use x100_client::{Client, ClientError, Options};
 use x100_proto::BUILD;
 
@@ -26,8 +28,18 @@ fn a_daemon_of_another_build_is_named_where_the_projects_would_be() {
     };
 
     let cx = TestAppContext::single();
-    let window = cx.update(|cx| other_build::open(cx, &m)).expect("a window");
-    let shown = cx.read(|cx| window.read(cx).unwrap().message.to_string());
+    let (answer, connect) = tokio::sync::oneshot::channel();
+    assert!(answer.send(Err(ClientError::Mismatch(m))).is_ok());
+    let failed = Rc::new(Cell::new(false));
+    let window = cx
+        .update(|cx| x100_app::open_window(cx, connect, failed.clone()))
+        .expect("a window");
+    cx.run_until_parked();
+    let shown = cx
+        .read(|cx| window.read(cx).unwrap().other_build(cx))
+        .expect("says the daemon is another build")
+        .to_string();
+    assert!(failed.get(), "the app fails once the window closes");
     assert_eq!(
         shown,
         format!(

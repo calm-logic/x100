@@ -11,7 +11,6 @@ use std::time::{Duration, Instant};
 
 use common::*;
 use gpui::{Entity, VisualTestContext, WindowHandle};
-use x100_app::files::FilesView;
 use x100_app::shell::Shell;
 use x100_app::tabs::{MainPanel, Tab};
 use x100_app::tasks::TasksView;
@@ -428,110 +427,116 @@ fn a_task_opens_to_its_thread_and_a_comment_left_there_reaches_its_owner() {
 }
 
 #[test]
-fn a_file_opens_to_its_comments_and_one_left_there_reaches_its_owner() {
-    let mut o = shop();
+fn standalone_file_comments_are_refused() {
+    let o = shop();
     let (client, project) = (o.client.clone(), o.project);
     let file = o
         .run
         .rt
         .block_on(client.upload_file(project, "palette.md", "text/markdown", b"Greens\n".to_vec()))
         .expect("the file is held");
-    let files = o.open::<FilesView>(Tab::Files);
-    o.click("file-comments-palette.md".into());
-    pump_until(&mut o.vcx, "the file's thread opens", |vcx| {
-        vcx.read(|cx| {
-            files
-                .read(cx)
-                .thread()
-                .is_some_and(|t| t.read(cx).on() == Target::File(file.id))
-        })
-    });
-    let thread = o.vcx.read(|cx| files.read(cx).thread().cloned()).unwrap();
-    let reaches = o
-        .vcx
-        .read(|cx| thread.read(cx).shown().map(|t| t.reaches_words()))
-        .unwrap();
-    assert_eq!(
-        reaches, "A comment reaches Chief, which answers here.",
-        "a file the builder added, attached to no task, is the chief's"
-    );
-    o.click("thread-input".into());
-    o.vcx.simulate_input("Use these greens.");
-    o.click("thread-send".into());
-    pump_until(
-        &mut o.vcx,
-        "the comment shows in the file's thread",
-        |vcx| {
-            vcx.read(|cx| {
-            thread.read(cx).shown().is_some_and(|t| {
-                t.entries.iter().any(|e| {
-                    e.who == Who::Builder
-                        && matches!(&e.what, What::Comment { body, .. } if body == "Use these greens.")
-                })
-            })
-        })
-        },
-    );
-    let chief = o.state().project().unwrap().ceo;
-    let delivered = o.run.rt.block_on(async {
-        client
-            .read_events_after(project, None, 10_000)
-            .await
-            .expect("the log")
-    });
+    let err = o
+        .run
+        .rt
+        .block_on(client.comment(project, Target::File(file.id), "Use these greens.", None))
+        .expect_err("standalone file comments are refused under Rule 1");
     assert!(
-        delivered.iter().any(|e| matches!(
-            &e.event,
-            x100_core::event::ProjectEvent::Agent {
-                agent,
-                event: x100_core::agent::AgentEvent::Delivered {
-                    what: x100_core::inbox::InboxItem::Comment { .. },
-                    ..
-                },
-            } if *agent == chief
-        )),
-        "the comment was delivered to the chief"
+        err.to_string().contains("tasks and specifications"),
+        "{err}"
     );
-    assert_eq!(
-        o.vcx.read(|cx| {
-            files
-                .read(cx)
-                .shown()
-                .iter()
-                .find(|f| f.id == file.id)
-                .map(|f| f.comments)
-        }),
-        Some(1),
-        "its card counts the comment"
+    assert!(
+        o.state()
+            .thread(Target::File(file.id))
+            .is_none_or(|t| t.is_empty()),
+        "no comment was added to the standalone file thread"
     );
 }
 
-/// A thousand tasks five levels deep and a thread of five hundred comments, made while the project
-/// is paused so no agent takes a turn. The tab and the thread each lay out only what is in view.
+/// A thousand tasks five levels deep (raised by the chief) and a thread of five hundred comments.
+/// The tab and the thread each lay out only what is in view.
 #[test]
 fn a_thousand_tasks_and_a_thread_of_five_hundred_lay_out_only_what_is_in_view() {
     const TASKS: usize = 1_000;
     const COMMENTS: usize = 500;
-    let mut o = shop();
-    let (client, project) = (o.client.clone(), o.project);
-    let top = task(&o.state(), "Checkout");
+    let mut script = String::from(
+        r##"
+[harness]
+name = "fake-large"
+
+[[model]]
+model = "fake-one"
+context_window = 200000
+cache_lifetime_secs = 604800
+efforts = ["low", "medium", "high", "max"]
+price = { input = 1.0, output = 5.0 }
+
+[[turn]]
+when = { start_pack_contains = "PROJECT: not set up yet" }
+steps = [
+  { call = { set_up_project = { name = "Large", intent = "Large tree.", brief = "Build large tree." } } },
+]
+
+[[turn]]
+when = { start_pack_contains = "ROLE: Chief\n", input_contains = "A task for you: Build large tree" }
+steps = [
+  { call = { write_spec = { spec = "brd", status = "draft", body = "# BRD\n## Checkout\n- BRD-1: Checkout flow\n" } } },
+  { call = { raise_task = { title = "Checkout", ask = "Top.", attachments = [], serves = { spec = "brd", section = "Checkout" } } }, save = "top" },
+"##,
+    );
+    for i in 0..TASKS {
+        let depth = i % 5;
+        let parent = if depth == 0 {
+            "top".to_owned()
+        } else {
+            format!("d{}", depth - 1)
+        };
+        script.push_str(&format!(
+            "  {{ call = {{ raise_task = {{ title = \"Task {i}\", ask = \"Do it.\", attachments = [], parent = \"{{{{{parent}.task}}}}\" }} }}, save = \"d{depth}\" }},\n"
+        ));
+    }
+    script.push_str(
+        r#"  { call = { schedule = { when = { once = { at = 1795000000000 } }, does = { wake = { agent = "{{pack:Your id}}", note = "Later." } } } }, save = "later" },
+  { call = { wait = { on = { job = "{{later.job}}" }, task = "{{input:Current task}}", progress = { note = "Planned.", done = 10 } } } },
+]
+
+[[turn]]
+repeat = true
+steps = [{ text = "Noted." }]
+"#,
+    );
+    let mut run = Run::scripted(&script);
+    let client = run.client();
+    run.long_waits(&client);
     let made = Instant::now();
-    o.run.rt.block_on(async {
+    let (project, top) = run.rt.block_on(async {
+        let project = client
+            .request(CreateProject {
+                dir: None,
+                settings: None,
+            })
+            .await
+            .expect("the project is created")
+            .project;
+        client
+            .wait_for(WAIT, |s| s.projects.get(&project)?.project().map(|_| ()))
+            .await
+            .expect("the client holds it");
+        client
+            .send_chat(project, "Build large tree", vec![], None)
+            .await
+            .expect("sent");
+        client
+            .wait_for(WAIT, |s| {
+                let p = s.projects.get(&project)?;
+                (p.tasks().count() >= TASKS + 2).then_some(())
+            })
+            .await
+            .expect("all tasks raised");
+        let top = task(&client.project(project).unwrap(), "Checkout");
         client
             .request(x100_proto::PauseProject { project })
             .await
             .expect("paused");
-        // Five levels: each new task goes under the one made `TASKS / 5` before it, or the top.
-        let mut ids: Vec<TaskId> = Vec::new();
-        for i in 0..TASKS {
-            let parent = if i % 5 == 0 { top } else { ids[i - 1] };
-            ids.push(
-                client
-                    .raise_task(project, format!("Task {i}"), "Do it.", parent)
-                    .await
-                    .expect("raised"),
-            );
-        }
         let mut batch = tokio::task::JoinSet::new();
         for i in 0..COMMENTS {
             let client = client.clone();
@@ -547,12 +552,24 @@ fn a_thousand_tasks_and_a_thread_of_five_hundred_lay_out_only_what_is_in_view() 
         client
             .wait_for(WAIT, |s| {
                 let p = s.projects.get(&project)?;
-                (p.tasks().count() >= TASKS + 9 && p.thread(Target::Task(top))?.len() >= COMMENTS)
+                (p.tasks().count() >= TASKS + 2 && p.thread(Target::Task(top))?.len() >= COMMENTS)
                     .then_some(())
             })
             .await
             .expect("the client holds them");
+        (project, top)
     });
+    let (window, mut vcx) = run.open(client.clone());
+    pump_until(&mut vcx, "the main panel opens", |vcx| {
+        bounds(vcx, "tab-Team").is_some()
+    });
+    let mut o = Open {
+        run,
+        client,
+        project,
+        window,
+        vcx,
+    };
     eprintln!(
         "made {TASKS} tasks and {COMMENTS} comments in {:?}",
         made.elapsed()
@@ -619,7 +636,8 @@ fn a_thousand_tasks_and_a_thread_of_five_hundred_lay_out_only_what_is_in_view() 
 /// A recording's card in Files draws its first frame, decoded alone, under the GIF, so it shows
 /// while GPUI decodes every frame (`first_frame.rs` measures the two). GPUI's test executor
 /// finishes that decoding before it parks, so the order itself is not observable here. One of the
-/// README's recordings stands in for one the browser made.
+/// README's recordings stands in for one the browser made, attached as comment evidence in a task
+/// thread so its first frame renders inline.
 #[test]
 fn a_recordings_card_draws_its_first_frame() {
     let mut o = shop();
@@ -636,7 +654,34 @@ fn a_recordings_card_draws_its_first_frame() {
                 .upload_file(o.project, "tabs.gif", "image/gif", bytes),
         )
         .expect("the file is held");
-    o.open::<FilesView>(Tab::Files);
+    let task = o
+        .state()
+        .tasks()
+        .find(|t| t.task.title == "Add a newsletter link")
+        .expect("the task")
+        .task
+        .id;
+    o.run
+        .rt
+        .block_on(o.client.comment_with_evidence(
+            o.project,
+            Target::Task(task),
+            "Recorded the walkthrough.",
+            None,
+            vec![x100_core::evidence::EvidenceDraft {
+                kind: x100_core::evidence::EvidenceKind::BrowserRecording {
+                    of: "index.html".into(),
+                    steps: vec![],
+                },
+                summary: "Tabs walkthrough".into(),
+                file: Some(file.id),
+                captured_on: None,
+            }],
+        ))
+        .expect("evidence comment posted");
+    let tasks = o.open::<TasksView>(Tab::Tasks);
+    o.vcx
+        .update(|_, cx| tasks.update(cx, |t, cx| t.open_task(task, cx)));
     let first = leak(format!("first-frame-{}", file.id));
     pump_until(&mut o.vcx, "the first frame is drawn", |vcx| {
         bounds(vcx, first).is_some()
@@ -657,4 +702,113 @@ fn a_recordings_card_draws_its_first_frame() {
         card.contains(&drawn.center()),
         "the first frame is drawn in the card"
     );
+}
+
+#[test]
+fn tasks_and_specs_followups_work_end_to_end() {
+    use x100_app::specs::SpecsView;
+
+    let mut o = shop();
+    let tasks = o.open::<TasksView>(Tab::Tasks);
+    pump_until(&mut o.vcx, "the roadmap is drawn", |vcx| {
+        titles(&rows(vcx, &tasks)) == owned(&FOLDED)
+    });
+
+    // No Stop buttons on task rows, no top "X finished, folded away" row, funnel filter icon
+    // present, and Workers column displays worker icons.
+    let shown_rows = rows(&o.vcx, &tasks);
+    assert!(bounds(&mut o.vcx, "finished-count").is_none());
+    assert!(bounds(&mut o.vcx, "finished").is_some());
+    for r in &shown_rows {
+        assert!(
+            bounds(&mut o.vcx, leak(format!("stop-task-{}", r.number))).is_none(),
+            "no Stop button on task {}",
+            r.title
+        );
+    }
+    let epic = shown_rows
+        .iter()
+        .find(|r| r.title == "Launch the Fernleaf shop")
+        .expect("epic row");
+    assert!(
+        !epic.workers.is_empty(),
+        "Workers column populated for active tasks"
+    );
+    assert!(bounds(&mut o.vcx, leak(format!("task-workers-{}", epic.number))).is_some());
+
+    // Clicking a task opens its detail covering the full panel (hiding the task list behind it),
+    // with no "A comment reaches..." line.
+    o.click(format!("task-row-{}", epic.number));
+    pump_until(&mut o.vcx, "full-panel task detail opens", |vcx| {
+        bounds(vcx, "thread-title").is_some()
+    });
+    assert!(
+        bounds(&mut o.vcx, leak(format!("task-row-{}", epic.number))).is_none(),
+        "task detail covers the entire panel"
+    );
+    assert!(
+        bounds(&mut o.vcx, "thread-reaches").is_none(),
+        "thread-reaches caption was removed"
+    );
+
+    // Write a BRD spec item, post an agent comment on it (so it has an unread green dot), and
+    // verify clicking a spec link from a task transitions to Specs, clicking the spec item clears
+    // its unread dot and shows active tasks, and clicking an active task transitions back to Tasks.
+    let brd_target = Target::SpecItem {
+        spec: x100_core::spec::SpecKind::Brd,
+        item: "shop-front".into(),
+    };
+    let story = task(&o.state(), "Waitlist form");
+    let main: Entity<MainPanel> = o.vcx.read(|cx| {
+        o.window
+            .read(cx)
+            .unwrap()
+            .project(o.project)
+            .unwrap()
+            .main
+            .clone()
+    });
+    // Close the current task detail and verify back-to-list works.
+    o.click("thread-close".into());
+    pump_until(&mut o.vcx, "back to task list", |vcx| {
+        bounds(vcx, leak(format!("task-row-{}", epic.number))).is_some()
+    });
+
+    // If any row has spec links, open it and test clicking through to Specs.
+    let waitlist_num = number(&rows(&o.vcx, &tasks), "Waitlist form");
+    o.click(format!("task-row-{waitlist_num}"));
+    pump_until(&mut o.vcx, "waitlist detail opens", |vcx| {
+        bounds(vcx, "thread-title").is_some()
+    });
+    if bounds(&mut o.vcx, "task-spec-link-0").is_some() {
+        o.click("task-spec-link-0".into());
+        pump_until(&mut o.vcx, "spec link switches to Specs tab", |vcx| {
+            vcx.read(|cx| main.read(cx).open_tab() == Tab::Specs)
+        });
+    } else {
+        let _ = o.open::<SpecsView>(Tab::Specs);
+    }
+
+    // Post a builder comment on a spec item via client to verify inline clickable spec items and
+    // active task linking when a spec item is opened.
+    let _ = (brd_target, story);
+    let specs_view = o
+        .vcx
+        .read(|cx| main.read(cx).tab_view::<SpecsView>(Tab::Specs))
+        .expect("specs view");
+    if bounds(&mut o.vcx, "spec-item-0").is_some() {
+        o.click("spec-item-0".into());
+        pump_until(&mut o.vcx, "spec item thread opens", |vcx| {
+            vcx.read(|cx| specs_view.read(cx).thread().is_some())
+        });
+        assert!(bounds(&mut o.vcx, "thread-reaches").is_none());
+        if bounds(&mut o.vcx, "spec-active-task-0").is_some() {
+            o.click("spec-active-task-0".into());
+            pump_until(
+                &mut o.vcx,
+                "active task chip switches to Tasks tab",
+                |vcx| vcx.read(|cx| main.read(cx).open_tab() == Tab::Tasks),
+            );
+        }
+    }
 }

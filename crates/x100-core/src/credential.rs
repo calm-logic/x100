@@ -7,11 +7,52 @@ use serde::{Deserialize, Serialize};
 
 use crate::id::{AgentId, CredentialRef, DriverId, ProjectId};
 
+/// Which vault owns a credential: the single global vault or one project's vault.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum VaultScope {
+    Global,
+    Project(ProjectId),
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct Credential {
     pub reference: CredentialRef,
     pub name: String,
     pub scope: CredentialScope,
+    /// Explicit vault ownership (global vault vs a specific project's vault). Derived from
+    /// `scope.projects` for credentials stored before vaults were split.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub vault: Option<VaultScope>,
+}
+
+impl Credential {
+    /// The vault that owns this credential (explicit when set, otherwise inferred from
+    /// `scope.projects` for backwards compatibility with stored logs).
+    pub fn vault_scope(&self) -> VaultScope {
+        if let Some(v) = self.vault {
+            return v;
+        }
+        match &self.scope.projects {
+            Projects::Only(ids) if ids.len() == 1 => {
+                VaultScope::Project(*ids.iter().next().expect("checked len == 1"))
+            }
+            _ => VaultScope::Global,
+        }
+    }
+
+    /// Whether `project` may see and use this credential's placeholder reference.
+    pub fn visible_to(&self, project: ProjectId) -> bool {
+        if let Some(VaultScope::Project(owner)) = self.vault
+            && owner != project
+        {
+            return false;
+        }
+        match &self.scope.projects {
+            Projects::All => true,
+            Projects::Only(ids) => ids.contains(&project),
+        }
+    }
 }
 
 /// Where a credential may go.

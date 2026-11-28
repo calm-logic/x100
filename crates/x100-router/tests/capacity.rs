@@ -69,9 +69,9 @@ struct Team {
 }
 
 fn team(dear: bool) -> Team {
-    let mut allowed = vec![small(), mid()];
+    let mut allowed = vec![CHEAP];
     if dear {
-        allowed.push(large());
+        allowed.push(DEAR);
     }
     let mut p = Project::new(
         &allowed,
@@ -88,8 +88,12 @@ fn team(dear: bool) -> Team {
             position: Position::Worker {
                 parent: p.lead,
                 effort: None,
+                manager: false,
+                budget: None,
             },
             appearance: Default::default(),
+            driver: None,
+            max_concurrency: 1,
         }),
     );
     p.task(Effort::Low);
@@ -105,6 +109,8 @@ fn need(agent: AgentId) -> Need {
         warm: None,
         avoid: Default::default(),
         in_flight: false,
+        model: None,
+        effort: None,
     }
 }
 
@@ -562,7 +568,7 @@ fn a_full_window_with_no_reset_time_clears_the_fallback_after_it_was_heard() {
 #[test]
 fn a_reflection_held_alone_queues_as_the_chiefs_work_and_waits_out_a_rounds_end() {
     let mut p = Project::new(
-        &[small(), mid()],
+        &[CHEAP],
         EffortRange::FULL,
         Money::from_dollars(10),
         Money::from_dollars(50),

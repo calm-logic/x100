@@ -14,7 +14,7 @@ use crate::types::Welcome;
 
 /// The version of the handshake itself: the shape of `hello` and `welcome`. A test fails when
 /// either changes shape until this is raised.
-pub const PROTOCOL_VERSION: u32 = 2;
+pub const PROTOCOL_VERSION: u32 = 3;
 
 /// This build's id: a hash of the sources that decide what crosses the wire (see `build_id.rs`).
 /// A client and a daemon talk only when theirs are the same.
@@ -68,6 +68,8 @@ pub struct Mismatch {
     pub daemon: Side,
     /// The daemon's process, where it said, so the builder can stop it.
     pub daemon_pid: Option<u32>,
+    /// Why an outdated daemon stayed running instead of shutting down automatically.
+    pub busy: Option<String>,
 }
 
 impl Mismatch {
@@ -78,6 +80,7 @@ impl Mismatch {
             client: Side::this(),
             daemon,
             daemon_pid: welcome["pid"].as_u64().and_then(|p| u32::try_from(p).ok()),
+            busy: welcome["busy"].as_str().map(str::to_owned),
         })
     }
 }
@@ -98,11 +101,19 @@ impl fmt::Display for Mismatch {
                 format!("{stop} and {restart}, or use the x100 built with the daemon")
             }
         };
-        write!(
-            f,
-            "this x100 is {} and the daemon is {}, and they must be the same build: {what}",
-            self.client, self.daemon
-        )
+        match &self.busy {
+            Some(why) => write!(
+                f,
+                "this x100 is {} and the daemon is {}, and they must be the same build \
+                 (the daemon was not restarted automatically because {why}): {what}",
+                self.client, self.daemon
+            ),
+            None => write!(
+                f,
+                "this x100 is {} and the daemon is {}, and they must be the same build: {what}",
+                self.client, self.daemon
+            ),
+        }
     }
 }
 
@@ -112,6 +123,16 @@ pub fn welcome() -> Welcome {
         protocol: PROTOCOL_VERSION,
         build: BUILD.into(),
         pid: std::process::id(),
+        replacing: false,
+        busy: None,
+    }
+}
+
+/// The daemon's answer when it is shutting down to let the caller start a newer build.
+pub fn welcome_replacing() -> Welcome {
+    Welcome {
+        replacing: true,
+        ..welcome()
     }
 }
 
@@ -122,6 +143,16 @@ pub fn welcome() -> Welcome {
 ///
 /// [`Hello`]: crate::Hello
 pub fn check_hello(params: &Value) -> Result<(), RpcError> {
+    check_hello_with(params, false, None)
+}
+
+/// Like [`check_hello`], annotating the refusal welcome with whether this daemon is shutting down
+/// to be replaced (`replacing`) or why it stayed running (`busy`).
+pub fn check_hello_with(
+    params: &Value,
+    replacing: bool,
+    busy: Option<String>,
+) -> Result<(), RpcError> {
     let client = Side::read(params);
     if client == Side::this() {
         return Ok(());
@@ -133,8 +164,13 @@ pub fn check_hello(params: &Value) -> Result<(), RpcError> {
             "this daemon is {daemon} and the client is {client}, and they must be the same build"
         ),
     );
+    let data = Welcome {
+        replacing,
+        busy,
+        ..welcome()
+    };
     refused.data = Some(Box::new(
-        serde_json::to_value(welcome()).expect("a welcome serialises"),
+        serde_json::to_value(data).expect("a welcome serialises"),
     ));
     Err(refused)
 }

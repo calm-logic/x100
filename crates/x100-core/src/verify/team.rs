@@ -58,6 +58,8 @@ impl Model for Teams {
                     position: Position::Worker {
                         parent: id(p),
                         effort: None,
+                        manager: false,
+                        budget: None,
                     },
                 });
                 actions.push(TeamOp::Move {
@@ -125,6 +127,8 @@ fn move_skips_cycle_check(team: &Team, op: &TeamOp) -> Result<Team, TeamError> {
                     m.position = Position::Worker {
                         parent: *under,
                         effort: None,
+                        manager: false,
+                        budget: None,
                     };
                     Ok(t)
                 }

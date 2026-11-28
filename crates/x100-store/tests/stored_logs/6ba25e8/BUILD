@@ -1,1 +1,0 @@
-6ba25e8406fb722a1361295f3c4713f639adf28c 2026-11-18 A paused project starts no reflection and its schedule reflects once after the resume; a stopped reflection says how to go on; a chief holding only a reflection is on no task for the list

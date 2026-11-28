@@ -9,7 +9,7 @@ use super::records::{
 };
 use crate::action::{ActionState, Permit};
 use crate::agent::{AgentState, Position};
-use crate::driver::Purpose;
+use crate::driver::{Purpose, StartReason};
 use crate::effort::EffortRange;
 use crate::event::Seq;
 use crate::id::{ActionId, AgentId, DriverId, FileId, JobId, MessageId, TaskId, TrialId};
@@ -43,6 +43,61 @@ pub struct BudgetLine {
     pub stopped: bool,
 }
 
+/// Role tier for prompt cache efficiency reporting.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum RoleGroup {
+    Chief,
+    Leads,
+    Workers,
+}
+
+impl RoleGroup {
+    pub const ALL: [RoleGroup; 3] = [RoleGroup::Chief, RoleGroup::Leads, RoleGroup::Workers];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            RoleGroup::Chief => "Chief",
+            RoleGroup::Leads => "Leads",
+            RoleGroup::Workers => "Workers",
+        }
+    }
+}
+
+/// Prompt cache and session continuity figures for one role group.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RoleCache {
+    pub role: RoleGroup,
+    pub usage: Usage,
+    /// `cache_read / all_input` as a percentage, or `None` when no input tokens have been spent.
+    pub hit_rate: Option<Percent>,
+    /// Work drivers started in this role group, and how many resumed a prior provider session.
+    pub drivers: u32,
+    pub resumed: u32,
+    /// Work turns run, and how many ran on an already-warm driver (beyond a driver's first turn).
+    pub turns: u32,
+    pub warm_turns: u32,
+}
+
+/// Prompt cache and session continuity summary derived from the folded project log.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CacheSummary {
+    pub hit_rate: Option<Percent>,
+    pub turns: u32,
+    pub warm_turns: u32,
+    pub cold_starts: u32,
+    pub resumed_starts: u32,
+    pub by_role: [RoleCache; 3],
+}
+
+fn cache_hit_rate(u: &Usage) -> Option<Percent> {
+    let total = u.all_input();
+    if total == 0 {
+        return None;
+    }
+    let pct = ((u128::from(u.cache_read) * 100) / u128::from(total)).min(100) as u8;
+    Percent::new(pct).ok()
+}
+
 /// The Budget tab.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BudgetView {
@@ -52,6 +107,7 @@ pub struct BudgetView {
     pub leads: BTreeMap<AgentId, BudgetLine>,
     pub agents: BTreeMap<AgentId, Spent>,
     pub usage: Usage,
+    pub cache: CacheSummary,
 }
 
 impl ProjectState {
@@ -179,13 +235,46 @@ impl ProjectState {
         &self.skills
     }
 
-    /// The driver acting for `agent` now: its live work driver. Lab drivers never act for it.
+    /// The driver acting for `agent` now: its most recent live work driver. Lab drivers never act
+    /// for it.
     pub fn acting_driver(&self, agent: AgentId) -> Option<DriverId> {
         let a = self.agents.get(&agent)?;
         a.drivers.iter().rev().copied().find(|d| {
             self.drivers
                 .get(d)
                 .is_some_and(|r| r.driver.purpose == Purpose::Work && r.state.is_live())
+        })
+    }
+
+    /// All live work drivers currently acting for `agent` (more than one when `max_concurrency > 1`).
+    pub fn acting_drivers(&self, agent: AgentId) -> Vec<DriverId> {
+        let Some(a) = self.agents.get(&agent) else {
+            return Vec::new();
+        };
+        a.drivers
+            .iter()
+            .copied()
+            .filter(|d| {
+                self.drivers
+                    .get(d)
+                    .is_some_and(|r| r.driver.purpose == Purpose::Work && r.state.is_live())
+            })
+            .collect()
+    }
+
+    /// The live work driver acting for `agent` on `task` (or any live work driver when `task` is
+    /// `None`).
+    pub fn acting_driver_for(&self, agent: AgentId, task: Option<TaskId>) -> Option<DriverId> {
+        let a = self.agents.get(&agent)?;
+        a.drivers.iter().rev().copied().find(|d| {
+            self.drivers.get(d).is_some_and(|r| {
+                r.driver.purpose == Purpose::Work
+                    && r.state.is_live()
+                    && match task {
+                        Some(t) => r.driver.task == Some(t) || r.task == Some(t),
+                        None => true,
+                    }
+            })
         })
     }
 
@@ -337,12 +426,223 @@ impl ProjectState {
                 _ => None,
             })
             .collect();
+        let cache = self.cache_summary(&project.team);
         Some(BudgetView {
             project: line(Payer::Project, budgets.project),
             lab: line(Payer::Lab, budgets.lab),
             leads,
             agents: self.agents.values().map(|a| (a.id, a.spent)).collect(),
             usage: self.usage,
+            cache,
         })
+    }
+
+    fn cache_summary(&self, team: &crate::team::Team) -> CacheSummary {
+        let mut by_role = RoleGroup::ALL.map(|role| RoleCache {
+            role,
+            usage: Usage::default(),
+            hit_rate: None,
+            drivers: 0,
+            resumed: 0,
+            turns: 0,
+            warm_turns: 0,
+        });
+        let mut turns = 0u32;
+        let mut warm_turns = 0u32;
+        let mut cold_starts = 0u32;
+        let mut resumed_starts = 0u32;
+
+        for rec in self.drivers.values() {
+            if rec.driver.purpose != Purpose::Work {
+                continue;
+            }
+            let idx = match team.position(rec.driver.agent) {
+                Some(Position::Ceo { .. }) => 0,
+                Some(Position::Lead { .. }) => 1,
+                _ => 2,
+            };
+            let bucket = &mut by_role[idx];
+            bucket.usage += rec.spent.usage;
+            bucket.drivers = bucket.drivers.saturating_add(1);
+            let is_resumed = matches!(rec.driver.why, StartReason::Resumed { .. });
+            if is_resumed {
+                bucket.resumed = bucket.resumed.saturating_add(1);
+                resumed_starts = resumed_starts.saturating_add(1);
+            } else {
+                cold_starts = cold_starts.saturating_add(1);
+            }
+            let warm = rec.turns.saturating_sub(1);
+            bucket.turns = bucket.turns.saturating_add(rec.turns);
+            bucket.warm_turns = bucket.warm_turns.saturating_add(warm);
+            turns = turns.saturating_add(rec.turns);
+            warm_turns = warm_turns.saturating_add(warm);
+        }
+        for bucket in &mut by_role {
+            bucket.hit_rate = cache_hit_rate(&bucket.usage);
+        }
+        CacheSummary {
+            hit_rate: cache_hit_rate(&self.usage),
+            turns,
+            warm_turns,
+            cold_starts,
+            resumed_starts,
+            by_role,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::driver::{Driver, DriverEvent, RetireReason, View};
+    use crate::effort::Effort;
+    use crate::event::{Envelope, ProjectEvent, Seq};
+    use crate::harness::ModelName;
+    use crate::id::{HarnessId, MachineId};
+    use crate::ledger::{Charge, ChargeSource, CostBasis};
+    use crate::party::Actor;
+    use crate::testing::fernleaf;
+
+    #[test]
+    fn budget_cache_summary_tracks_hit_rate_warm_turns_resumed_starts_and_roles() {
+        let f = fernleaf();
+        let mut s = ProjectState::fold(&f.log).expect("fernleaf folds");
+        let mut seq = s.seq().unwrap().0;
+        let at = f.log.last().unwrap().at;
+        // Retire any drivers left live by the fernleaf fixture before starting new ones.
+        let live: Vec<DriverId> = s
+            .drivers()
+            .filter(|d| d.state.is_live())
+            .map(|d| d.driver.id)
+            .collect();
+        let mut push = |event: ProjectEvent| {
+            seq += 1;
+            s.apply(&Envelope {
+                seq: Seq(seq),
+                at,
+                by: Actor::Daemon,
+                event,
+            })
+            .unwrap();
+        };
+        for id in live {
+            push(ProjectEvent::Driver {
+                driver: id,
+                event: DriverEvent::Retired(RetireReason::WarmTooLong),
+            });
+        }
+
+        let d_ceo_1 = DriverId::from_u128(9001);
+        let d_ceo_2 = DriverId::from_u128(9002);
+        let d_lead = DriverId::from_u128(9003);
+        let mk = |id, agent, why| Driver {
+            id,
+            agent,
+            harness: HarnessId::from_u128(1),
+            model: ModelName("m".into()),
+            effort: Effort::Medium,
+            machine: MachineId::from_u128(1),
+            purpose: Purpose::Work,
+            view: View::Headless,
+            why,
+            task: None,
+        };
+        // Cold CEO driver with 2 turns (1 warm turn), then evicted and resumed with 1 turn.
+        push(ProjectEvent::DriverStarted(mk(
+            d_ceo_1,
+            f.ceo,
+            StartReason::Wake,
+        )));
+        push(ProjectEvent::Driver {
+            driver: d_ceo_1,
+            event: DriverEvent::TurnStarted { given: vec![] },
+        });
+        push(ProjectEvent::Driver {
+            driver: d_ceo_1,
+            event: DriverEvent::TurnEnded,
+        });
+        push(ProjectEvent::Driver {
+            driver: d_ceo_1,
+            event: DriverEvent::TurnStarted { given: vec![] },
+        });
+        push(ProjectEvent::Driver {
+            driver: d_ceo_1,
+            event: DriverEvent::TurnEnded,
+        });
+        push(ProjectEvent::Charged(Charge {
+            payer: Payer::Project,
+            source: ChargeSource::Turn {
+                driver: d_ceo_1,
+                agent: f.ceo,
+            },
+            usage: Usage {
+                input: 100,
+                output: 20,
+                cache_read: 900,
+                cache_write_short: 0,
+                cache_write_long: 0,
+            },
+            cost: Money::from_micros(100),
+            basis: CostBasis::Reported,
+        }));
+        push(ProjectEvent::Driver {
+            driver: d_ceo_1,
+            event: DriverEvent::Retired(RetireReason::SlotNeeded),
+        });
+        push(ProjectEvent::DriverStarted(mk(
+            d_ceo_2,
+            f.ceo,
+            StartReason::Resumed { from: d_ceo_1 },
+        )));
+        push(ProjectEvent::Driver {
+            driver: d_ceo_2,
+            event: DriverEvent::TurnStarted { given: vec![] },
+        });
+        push(ProjectEvent::Driver {
+            driver: d_ceo_2,
+            event: DriverEvent::TurnEnded,
+        });
+        push(ProjectEvent::DriverStarted(mk(
+            d_lead,
+            f.tech,
+            StartReason::Wake,
+        )));
+        push(ProjectEvent::Driver {
+            driver: d_lead,
+            event: DriverEvent::TurnStarted { given: vec![] },
+        });
+        push(ProjectEvent::Driver {
+            driver: d_lead,
+            event: DriverEvent::TurnEnded,
+        });
+        push(ProjectEvent::Charged(Charge {
+            payer: Payer::Lead(f.tech),
+            source: ChargeSource::Turn {
+                driver: d_lead,
+                agent: f.tech,
+            },
+            usage: Usage {
+                input: 500,
+                output: 50,
+                cache_read: 500,
+                cache_write_short: 0,
+                cache_write_long: 0,
+            },
+            cost: Money::from_micros(100),
+            basis: CostBasis::Reported,
+        }));
+
+        let cache = s.budget().unwrap().cache;
+        assert_eq!(cache.resumed_starts, 1);
+        assert!(cache.cold_starts >= 2);
+        let chief = &cache.by_role[0];
+        assert_eq!(chief.role, RoleGroup::Chief);
+        assert_eq!(chief.resumed, 1);
+        assert!(chief.warm_turns >= 1);
+        assert!(chief.hit_rate.is_some());
+        let leads = &cache.by_role[1];
+        assert_eq!(leads.role, RoleGroup::Leads);
+        assert!(leads.drivers >= 1);
+        assert!(leads.hit_rate.is_some());
     }
 }

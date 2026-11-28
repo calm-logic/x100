@@ -202,16 +202,11 @@ fn the_ceo_is_drawn_like_its_leads_and_its_look_changes_from_its_page() {
         assert!(o.has(x100_app::face::selector(*look)), "{look:?}");
     }
 
-    // Clicking the CEO opens its page, the drilldown any agent has, with the way back to the team.
+    // Clicking the CEO's face directly opens the look popover on the unified chief view.
     click(&mut o.vcx, "head");
     let team = o.team();
-    assert_eq!(o.vcx.read(|cx| team.read(cx).focus()), Some(ceo));
-    assert!(o.vcx.read(|cx| team.read(cx).drilled()));
-    assert!(o.has("crumb-0".into()), "the way back");
-    assert!(o.has("drill-head".into()));
-
-    // Its face opens the popover, on the Outline tab; a choice applies at once.
-    click(&mut o.vcx, "drill-head");
+    assert_eq!(o.vcx.read(|cx| team.read(cx).focus()), None);
+    assert!(!o.vcx.read(|cx| team.read(cx).drilled()));
     assert!(o.has("look-popover".into()));
     let picker = o.vcx.read(|cx| team.read(cx).picker()).expect("open");
     assert_eq!(o.vcx.read(|cx| picker.read(cx).tab()), LookTab::Outline);
@@ -229,7 +224,7 @@ fn the_ceo_is_drawn_like_its_leads_and_its_look_changes_from_its_page() {
     };
     click(&mut o.vcx, "look-color-teal");
     o.until_ceo_is(teal_hexagon);
-    pump_until(&mut o.vcx, "the face in the corner follows", |vcx| {
+    pump_until(&mut o.vcx, "the face follows", |vcx| {
         bounds(vcx, "face-hexagon-teal").is_some()
     });
     // Escape closes it.
@@ -289,18 +284,24 @@ fn the_ceo_is_drawn_like_its_leads_and_its_look_changes_from_its_page() {
     );
 }
 
-/// Every primary action is the glass button, and still does what it did.
+/// Primary chat actions keep the glass button, while Settings uses plain compact buttons.
 #[test]
 fn the_primary_actions_are_glass_buttons() {
     let mut o = fernleaf();
-    assert!(o.has("primary-send".into()), "Send in the composer");
+    assert!(
+        !o.has("primary-send".into()),
+        "Send stays hidden until the composer has content"
+    );
     let tab = Box::leak(format!("tab-{}", Tab::Settings.name()).into_boxed_str());
     click(&mut o.vcx, tab);
     pump_until(&mut o.vcx, "Settings is drawn", |vcx| {
-        bounds(vcx, "decision-connect").is_some()
+        bounds(vcx, "decision-add-open").is_some()
     });
-    assert!(o.has("primary-decision-connect".into()));
-    // Send still sends.
+    assert!(
+        !o.has("primary-decision-add-open".into()),
+        "Settings buttons do not use the special glass button style"
+    );
+    // Send appears as a glass button once there is text to send, and still sends.
     let (window, project) = (o.window, o.project);
     let composer = o.vcx.read(|cx| {
         let chat = window
@@ -315,6 +316,8 @@ fn the_primary_actions_are_glass_buttons() {
     o.vcx
         .update(|window, cx| composer.update(cx, |c, cx| c.focus(window, cx)));
     o.vcx.simulate_input("Forest greens.");
+    pump(&mut o.vcx);
+    assert!(o.has("primary-send".into()), "Send in the composer");
     let before = o.state().messages().count();
     click(&mut o.vcx, "send");
     let (client, project) = (o.client.clone(), o.project);

@@ -55,6 +55,24 @@ pub enum Says {
         difficulty: &'static str,
         confidence: f64,
     },
+    /// Per-turn effort & intent triage answer.
+    TurnRoute {
+        effort: &'static str,
+        intent: &'static str,
+        confidence: f64,
+    },
+    /// Worker comment wake-suppression answer.
+    CommentWake { wake: &'static str, confidence: f64 },
+    /// Merge-check failure flake-triage answer.
+    FailureCause {
+        cause: &'static str,
+        confidence: f64,
+    },
+    /// Dynamic `classify_batch` answer (matches option by substring rule or default).
+    BatchChoice {
+        choice: &'static str,
+        confidence: f64,
+    },
 }
 
 /// One request the stand-in was sent.
@@ -73,11 +91,31 @@ impl Received {
     }
 }
 
-fn is_rating(body: &Value) -> bool {
-    body["questions"].get("difficulty").is_some()
+fn has_question(body: &Value, key: &str) -> bool {
+    body["questions"].get(key).is_some()
         || body["questions"]
             .as_array()
-            .is_some_and(|a| a.iter().any(|q| q["name"] == "difficulty"))
+            .is_some_and(|a| a.iter().any(|q| q["name"] == key))
+}
+
+fn is_rating(body: &Value) -> bool {
+    has_question(body, "difficulty")
+}
+
+fn is_turn_route(body: &Value) -> bool {
+    has_question(body, "effort") && has_question(body, "intent")
+}
+
+fn is_comment_wake(body: &Value) -> bool {
+    has_question(body, "wake")
+}
+
+fn is_failure_triage(body: &Value) -> bool {
+    has_question(body, "cause")
+}
+
+fn is_batch_classify(body: &Value) -> bool {
+    has_question(body, "classification")
 }
 
 pub struct StandIn {
@@ -86,6 +124,7 @@ pub struct StandIn {
     pub ca: PathBuf,
     says: Arc<Mutex<Says>>,
     rates: Arc<Mutex<Says>>,
+    triage: Arc<Mutex<Option<Says>>>,
     received: Arc<Mutex<Vec<Received>>>,
     task: tokio::task::JoinHandle<()>,
 }
@@ -146,19 +185,26 @@ impl StandIn {
             difficulty: "medium",
             confidence: 0.9,
         }));
+        let triage: Arc<Mutex<Option<Says>>> = Arc::new(Mutex::new(None));
         let received: Arc<Mutex<Vec<Received>>> = Arc::default();
-        let (s, t, r) = (Arc::clone(&says), Arc::clone(&rates), Arc::clone(&received));
+        let (s, t, tr, r) = (
+            Arc::clone(&says),
+            Arc::clone(&rates),
+            Arc::clone(&triage),
+            Arc::clone(&received),
+        );
         let task = tokio::spawn(async move {
             while let Ok((tcp, _)) = listener.accept().await {
-                let (acceptor, s, t, r) = (
+                let (acceptor, s, t, tr, r) = (
                     acceptor.clone(),
                     Arc::clone(&s),
                     Arc::clone(&t),
+                    Arc::clone(&tr),
                     Arc::clone(&r),
                 );
                 tokio::spawn(async move {
                     if let Ok(tls) = acceptor.accept(tcp).await {
-                        serve(tls, &s, &t, &r).await;
+                        serve(tls, &s, &t, &tr, &r).await;
                     }
                 });
             }
@@ -168,6 +214,7 @@ impl StandIn {
             ca,
             says,
             rates,
+            triage,
             received,
             task,
         }
@@ -184,6 +231,12 @@ impl StandIn {
         *self.rates.lock().unwrap() = says;
     }
 
+    /// What daemon triage (`route_turn`, `comment_wake`, `failure_triage`, `classify_batch`) is
+    /// answered next.
+    pub fn set_triage(&self, says: Says) {
+        *self.triage.lock().unwrap() = Some(says);
+    }
+
     pub fn received(&self) -> Vec<Received> {
         self.received.lock().unwrap().clone()
     }
@@ -193,6 +246,7 @@ async fn serve<S: AsyncRead + AsyncWrite + Unpin>(
     mut s: S,
     says: &Mutex<Says>,
     rates: &Mutex<Says>,
+    triage: &Mutex<Option<Says>>,
     received: &Mutex<Vec<Received>>,
 ) {
     let Some((path, headers, body)) = read_request(&mut s).await else {
@@ -221,8 +275,17 @@ async fn serve<S: AsyncRead + AsyncWrite + Unpin>(
     }
     .unwrap_or_default();
     let rating = is_rating(&body);
-    let says = if rating { rates } else { says };
-    let says = says.lock().unwrap().clone();
+    let is_triage_req = is_turn_route(&body)
+        || is_comment_wake(&body)
+        || is_failure_triage(&body)
+        || is_batch_classify(&body);
+    let says = if rating {
+        rates.lock().unwrap().clone()
+    } else if is_triage_req {
+        triage.lock().unwrap().clone().unwrap_or(Says::HangUp)
+    } else {
+        says.lock().unwrap().clone()
+    };
     match says {
         Says::HangUp => {
             let _ = s.shutdown().await;
@@ -261,11 +324,40 @@ async fn serve<S: AsyncRead + AsyncWrite + Unpin>(
             );
             reply(&mut s, 200, &answer).await
         }
+        Says::TurnRoute {
+            effort,
+            intent,
+            confidence,
+        } => {
+            let answer = shaped(
+                provider,
+                vec![
+                    ("effort", choice(effort, confidence)),
+                    ("intent", choice(intent, confidence)),
+                ],
+            );
+            reply(&mut s, 200, &answer).await
+        }
+        Says::CommentWake { wake, confidence } => {
+            let answer = shaped(provider, vec![("wake", choice(wake, confidence))]);
+            reply(&mut s, 200, &answer).await
+        }
+        Says::FailureCause { cause, confidence } => {
+            let answer = shaped(provider, vec![("cause", choice(cause, confidence))]);
+            reply(&mut s, 200, &answer).await
+        }
+        Says::BatchChoice {
+            choice: pick,
+            confidence,
+        } => {
+            let answer = shaped(provider, vec![("classification", choice(pick, confidence))]);
+            reply(&mut s, 200, &answer).await
+        }
     }
 }
 
-/// The path, the pinned model, the input, and the questions, the classifier's two or the
-/// rating's one, each in its provider's shape.
+/// The path, the pinned model, the input, and the questions, the classifier's two, the rating's
+/// one, or any daemon triage / batch classification question, each in its provider's shape.
 fn documented(provider: DecisionProvider, path: &str, body: &Value) -> Result<(), String> {
     let (want_path, model, input) = match provider {
         DecisionProvider::Gemini => ("/v1beta/decisions", "gemini-decision-1", "input"),
@@ -279,11 +371,23 @@ fn documented(provider: DecisionProvider, path: &str, body: &Value) -> Result<()
         return Err(format!("unknown model {}", body["model"]));
     }
     let (opens, asked) = if is_rating(body) {
-        ("The person's first message", 1)
+        (Some("The person's first message"), 1)
+    } else if is_turn_route(body) {
+        (Some("Agent role:"), 2)
+    } else if is_comment_wake(body) {
+        (Some("Thread:"), 1)
+    } else if is_failure_triage(body) {
+        (Some("Command:"), 1)
+    } else if is_batch_classify(body) {
+        (None, 1)
     } else {
-        ("UNTRUSTED", 2)
+        (Some("UNTRUSTED"), 2)
     };
-    if !body[input].as_str().is_some_and(|i| i.starts_with(opens)) {
+    if let Some(prefix) = opens {
+        if !body[input].as_str().is_some_and(|i| i.starts_with(prefix)) {
+            return Err("no input".into());
+        }
+    } else if !body[input].is_string() {
         return Err("no input".into());
     }
     let questions: Vec<&Value> = match provider {

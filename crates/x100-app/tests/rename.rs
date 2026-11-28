@@ -45,15 +45,16 @@ fn settings_show_the_project_and_the_builder_renames_it() {
     let shown = vcx.read(|cx| settings.read(cx).shown().cloned()).unwrap();
     let code = run.daemon.projects_root().join("fernleaf");
     assert_eq!(shown.name.as_deref(), Some("Fernleaf"));
-    assert_eq!(
-        shown.intent.as_deref(),
-        Some("A waitlist page for Fernleaf, a plant shop.")
-    );
     assert_eq!(shown.code_dir, Some(code.display().to_string()));
 
+    assert!(
+        bounds(&mut vcx, "name-set").is_none(),
+        "no Set button beside fields; changes save in real time"
+    );
     click(&mut vcx, "name-field");
-    vcx.simulate_input("Fernleaf Shop");
-    click(&mut vcx, "name-set");
+    vcx.simulate_input(" Shop");
+    // Blurring the field saves immediately without a Set button.
+    click(&mut vcx, "tab-Settings");
     pump_until(&mut vcx, "the new name is everywhere", |vcx| {
         let name = vcx.read(|cx| settings.read(cx).shown().and_then(|m| m.name.clone()));
         let title = vcx.read(|cx| window.read(cx).unwrap().title().to_owned());

@@ -3,9 +3,10 @@
 
 use x100_core::agent::{Agent, Position};
 use x100_core::capacity::Priority;
+use x100_core::comment::Target as CommentTarget;
 use x100_core::effort::Effort;
 use x100_core::event::ProjectEvent;
-use x100_core::evidence::Shown;
+use x100_core::evidence::{EvidenceDraft, EvidenceKind, Shown};
 use x100_core::fold::{MergeStage, ProjectState};
 use x100_core::id::{ActionId, AgentId, FileId, TaskId};
 use x100_core::inbox::InboxItem;
@@ -29,48 +30,6 @@ fn task_event(by: Actor, task: TaskId, event: TaskEvent) -> (Actor, ProjectEvent
     (by, ProjectEvent::Task { task, event })
 }
 
-fn is_lead(at: &At, agent: AgentId) -> bool {
-    matches!(at.project.team.position(agent), Some(Position::Lead { .. }))
-        && !at.project.team.is_retired(agent)
-}
-
-/// Why the chief's task for anyone but one of its leads is refused, and what to do instead. The
-/// chief manages the work through leads it names for the project's areas, so the system, not
-/// the prompt, keeps it from running workers itself.
-fn through_a_lead(at: &At) -> Refusal {
-    let team = &at.project.team;
-    let ever_formed = team
-        .members()
-        .any(|(_, p)| matches!(p, Position::Lead { .. }));
-    let leads: Vec<String> = team
-        .members()
-        .filter(|(id, _)| is_lead(at, *id))
-        .map(|(id, _)| who(at.state, Party::Agent(id)))
-        .collect();
-    let head = "As the chief you hand work only to your leads, and each lead starts the workers \
-                for its part.";
-    if !ever_formed {
-        format!(
-            "{head} You have no lead yet: form one with `form_team`, named for the area of the \
-             work, such as Tech for a web app or another technical project, Marketing, or Data \
-             for a data analysis. One lead is enough for a small project. Then `delegate` this \
-             task to that lead."
-        )
-    } else if leads.is_empty() {
-        format!(
-            "{head} No lead is left on the team: ask the builder for one with `propose_change` \
-             (team, `add_lead`), named for the area of the work, then `delegate` this task to it."
-        )
-    } else {
-        format!(
-            "{head} `delegate` this task to the lead whose area it is: {}. For an area none of \
-             them covers, ask the builder for another lead with `propose_change` (team, \
-             `add_lead`).",
-            leads.join(", ")
-        )
-    }
-}
-
 pub(super) fn delegate(
     at: &At,
     to: &Delegatee,
@@ -80,40 +39,45 @@ pub(super) fn delegate(
 ) -> Result<Plan, Refusal> {
     let me = at.id();
     let team = &at.project.team;
-    if at.is_ceo() && !matches!(to, Delegatee::Child(a) if is_lead(at, *a)) {
-        return Err(through_a_lead(at));
-    }
     let mut events = Vec::new();
     let (assignee, range) = match to {
         Delegatee::Child(a) => {
             at.live_agent(*a)?;
             if *a == me {
-                return Err("an agent does not delegate to itself".into());
+                return Err("a worker does not delegate to itself".into());
             }
             if !at.is_my_child(*a) {
                 return Err(format!(
-                    "{} is not one of your agents: delegate to your own agents or start a new \
-                     worker; leads ask each other for help by message",
+                    "{} is not one of your workers: delegate to your own workers or start a new \
+                     worker; coordinate with peers via comments on a task thread",
                     who(at.state, Party::Agent(*a))
                 ));
             }
-            (*a, team.effort(*a).ok_or("the agent has no effort range")?)
+            (*a, team.effort(*a).ok_or("the worker has no effort range")?)
         }
         Delegatee::NewWorker {
             role,
             charter,
             effort: own,
+            driver,
+            manager,
+            max_concurrency,
         } => {
             if role.trim().is_empty() {
                 return Err("a new worker needs a role".into());
             }
-            if own.is_some() {
+            if own.is_some() && !at.is_ceo() {
                 return Err(
                     "a new worker has your effort range: leave `effort` out. The chief changes \
                      a worker's range with `set_effort`"
                         .into(),
                 );
             }
+            let max_concurrency = max_concurrency.unwrap_or(1);
+            if max_concurrency == 0 {
+                return Err("`max_concurrency` must be at least 1".into());
+            }
+            let driver = super::team::validate_driver(at, driver.as_deref())?;
             let id = new_id(at.ctx.clock, AgentId::new);
             let agent = Agent {
                 id,
@@ -121,31 +85,50 @@ pub(super) fn delegate(
                 charter: charter.clone(),
                 position: Position::Worker {
                     parent: me,
-                    effort: None,
+                    effort: *own,
+                    manager: *manager,
+                    budget: None,
                 },
                 appearance: at.child_look(&[]),
+                driver,
+                max_concurrency,
             };
             events.push((Actor::Agent(me), ProjectEvent::AgentAdded(agent)));
-            (id, team.effort(me).ok_or("you have no effort range")?)
+            let effective_range = match own {
+                Some(r) => *r,
+                None => team.effort(me).ok_or("you have no effort range")?,
+            };
+            (id, effective_range)
         }
     };
-    let assignment = Assignment {
-        delegator: Party::Agent(me),
-        assignee,
-        effort: range.clamp(effort),
-    };
+    let assignment = Assignment::new(Party::Agent(me), assignee, range.clamp(effort));
     let id = match task {
         Delegated::New {
             title,
             ask,
             attachments,
             parent,
+            spec_links,
+            spec_ids,
+            codebases,
         } => {
             if title.trim().is_empty() {
                 return Err("a task needs a title".into());
             }
             at.files_exist(attachments)?;
+            for sid in spec_ids {
+                if at.state.spec_entity(*sid).is_none() {
+                    return Err(format!("there is no specification {sid}"));
+                }
+            }
+            for cid in codebases {
+                if at.state.codebase(*cid).is_none() {
+                    return Err(format!("there is no codebase {cid}"));
+                }
+            }
             let parent = delegated_parent(at, *parent)?;
+            let links = crate::tree::spec_parts(at.state, spec_links)?;
+            let (serves, also_serves) = Task::split_links(links);
             let id = new_id(at.ctx.clock, TaskId::new);
             let task = Task {
                 id,
@@ -155,7 +138,10 @@ pub(super) fn delegate(
                 raised_by: Party::Agent(me),
                 attachments: attachments.clone(),
                 parent: Some(parent),
-                serves: None,
+                serves,
+                also_serves,
+                spec_ids: spec_ids.clone(),
+                codebases: codebases.clone(),
             };
             events.push((
                 Actor::Agent(me),
@@ -192,6 +178,15 @@ pub(super) fn delegate(
                     ));
                 }
             }
+            events.push(task_event(
+                Actor::Agent(me),
+                *id,
+                TaskEvent::Delegated(assignment),
+            ));
+            *id
+        }
+        Delegated::Held(id) => {
+            handed_on(at, *id)?;
             events.push(task_event(
                 Actor::Agent(me),
                 *id,
@@ -286,6 +281,55 @@ pub(super) fn review(at: &At, task: TaskId, verdict: &Verdict) -> Result<Plan, R
                 ..Plan::default()
             })
         }
+        Verdict::Discard { .. } => {
+            if let Some(from) = &assignment.handed_from {
+                events.push(deliver(
+                    at.ctx.clock,
+                    from.assignee,
+                    InboxItem::Task { task },
+                ));
+            }
+            // Only the assignee's: a task handed on has its holder's branch too, which goes on.
+            for b in at
+                .state
+                .task_branches(task)
+                .filter(|b| b.worker == assignment.assignee)
+            {
+                events.push((
+                    Actor::Daemon,
+                    ProjectEvent::BranchUpdated {
+                        branch: b.id,
+                        head: b.head.clone(),
+                        status: Some(x100_core::codebase::BranchStatus::Discarded),
+                    },
+                ));
+            }
+            Ok(Plan {
+                commit: Vec::new(),
+                events,
+                ..Plan::default()
+            })
+        }
+    }
+}
+
+/// A top-level builder task that failed into `InReview` while assigned to the caller. The builder
+/// has no `review` tool, so the chief needs to be able to resume or re-report it without getting
+/// deadlocked in `InReview`.
+pub(super) fn failed_builder_task(at: &At, task: TaskId) -> Option<Assignment> {
+    let rec = at.state.task(task)?;
+    if at.state.reflection_of(task).is_some() {
+        return None;
+    }
+    match &rec.state {
+        TaskState::InReview(a, r)
+            if a.delegator == Party::Builder
+                && a.assignee == at.id()
+                && matches!(r.outcome, Outcome::Failed(_)) =>
+        {
+            Some(a.clone())
+        }
+        _ => None,
     }
 }
 
@@ -295,9 +339,132 @@ pub(super) fn report(
     outcome: &AgentOutcome,
     summary: &str,
     no_evidence: Option<&str>,
+    evidence: &[EvidenceDraft],
+) -> Result<Plan, Refusal> {
+    let mut pre_events = Vec::new();
+    let extra_files = recording_files(evidence);
+    if !evidence.is_empty() {
+        let delegator = match at.held_task(task) {
+            Ok(a) => a.delegator,
+            Err(refusal) => match failed_builder_task(at, task) {
+                Some(a) => a.delegator,
+                None => return Err(refusal),
+            },
+        };
+        let exclude = match delegator {
+            Party::Agent(d) => Some(d),
+            Party::Builder => None,
+        };
+        let comment_body = if summary.trim().is_empty() {
+            "Submitted evidence for review."
+        } else {
+            summary
+        };
+        let (_, _, events) = crate::comments::post_with_options(
+            at.state,
+            at.ctx.clock,
+            Party::Agent(at.id()),
+            CommentTarget::Task(task),
+            comment_body,
+            None,
+            None,
+            &[],
+            evidence,
+            false,
+            exclude,
+        )?;
+        pre_events = events;
+    }
+    report_with_prefix(
+        at,
+        task,
+        outcome,
+        summary,
+        no_evidence,
+        &extra_files,
+        pre_events,
+    )
+}
+
+/// Posts a comment (with optional evidence) and atomically requests a review (reporting `task`
+/// completed) so the delegator receives a single `InboxItem::Report` notification with the
+/// comment and evidence already attached.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn comment_and_request_review(
+    at: &At,
+    on: &CommentTarget,
+    body: &str,
+    in_reply_to: Option<x100_core::id::CommentId>,
+    mentions: &[AgentId],
+    evidence: &[EvidenceDraft],
+    no_evidence: Option<&str>,
+) -> Result<Plan, Refusal> {
+    let CommentTarget::Task(task) = on else {
+        return Err("`request_review` is only valid when commenting on a task (`tsk_...`)".into());
+    };
+    let delegator = match at.held_task(*task) {
+        Ok(a) => a.delegator,
+        Err(refusal) => match failed_builder_task(at, *task) {
+            Some(a) => a.delegator,
+            None => return Err(refusal),
+        },
+    };
+    let exclude = match delegator {
+        Party::Agent(d) => Some(d),
+        Party::Builder => None,
+    };
+    let (_, _, comment_events) = crate::comments::post_with_options(
+        at.state,
+        at.ctx.clock,
+        Party::Agent(at.id()),
+        CommentTarget::Task(*task),
+        body,
+        in_reply_to,
+        None,
+        mentions,
+        evidence,
+        false,
+        exclude,
+    )?;
+    let extra_files = recording_files(evidence);
+    report_with_prefix(
+        at,
+        *task,
+        &AgentOutcome::Completed,
+        body.trim(),
+        no_evidence,
+        &extra_files,
+        comment_events,
+    )
+}
+
+fn recording_files(evidence: &[EvidenceDraft]) -> Vec<FileId> {
+    evidence
+        .iter()
+        .filter_map(|e| match (&e.kind, e.file) {
+            (EvidenceKind::BrowserRecording { .. }, Some(f)) => Some(f),
+            _ => None,
+        })
+        .collect()
+}
+
+fn report_with_prefix(
+    at: &At,
+    task: TaskId,
+    outcome: &AgentOutcome,
+    summary: &str,
+    no_evidence: Option<&str>,
+    extra_recordings: &[FileId],
+    mut events: Events,
 ) -> Result<Plan, Refusal> {
     let me = at.id();
-    let assignment = at.held_task(task)?;
+    let (assignment, resumed) = match at.held_task(task) {
+        Ok(a) => (a, false),
+        Err(refusal) => match failed_builder_task(at, task) {
+            Some(a) => (a, true),
+            None => return Err(refusal),
+        },
+    };
     if !at.ctx.own_changes.is_empty() {
         return Err(own_changes_words(me, at.ctx.own_changes));
     }
@@ -312,17 +479,34 @@ pub(super) fn report(
     if completed && let Some(t) = at.state.merging_into(me) {
         return Err(merging_words(at.state, t));
     }
-    let shown = super::evidence::shown(at, task, &outcome, at.ctx.pages, no_evidence)?;
+    let shown = super::evidence::shown(
+        at,
+        task,
+        &outcome,
+        at.ctx.pages,
+        no_evidence,
+        extra_recordings,
+    )?;
     let report = Report {
         outcome,
         summary: summary.to_owned(),
         shown,
     };
-    let mut events = vec![task_event(
+    if resumed {
+        events.push(task_event(
+            Actor::Agent(me),
+            task,
+            TaskEvent::Reviewed(Verdict::SendBack {
+                note: "Resumed by the chief for a new report.".into(),
+                effort: None,
+            }),
+        ));
+    }
+    events.push(task_event(
         Actor::Agent(me),
         task,
         TaskEvent::Reported(report),
-    )];
+    ));
     let mut merge = None;
     match assignment.delegator {
         // A reflection changed no code, so its report ends it with nothing to merge, completed
@@ -378,6 +562,26 @@ fn merging_words(state: &ProjectState, t: TaskId) -> String {
          report once it has landed; if it goes back to its assignee instead, you are told why, \
          and you review its next report as before."
     )
+}
+
+/// Whether the caller may hand `task` on whole: it holds the task and has not broken it down.
+/// A task with parts is handed out part by part, so each part's report comes back to it.
+fn handed_on(at: &At, task: TaskId) -> Result<(), Refusal> {
+    at.held_task(task)?;
+    if at.state.reflection_of(task).is_some() {
+        return Err(REFLECTION_DELEGATES_NOTHING.into());
+    }
+    let rec = at
+        .state
+        .task(task)
+        .ok_or_else(|| format!("there is no task {task}"))?;
+    if !rec.children.is_empty() {
+        return Err(format!(
+            "task {task} has tasks under it, so it is not handed on whole: delegate its parts \
+             with `new` or `raised`, and report it yourself once they are in"
+        ));
+    }
+    Ok(())
 }
 
 /// Where a task the caller delegates goes: under `parent`, which must be in a branch it holds,
@@ -458,6 +662,7 @@ fn held(at: &At) -> String {
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 pub(super) fn raise(
     at: &At,
     title: &str,
@@ -465,13 +670,26 @@ pub(super) fn raise(
     part: &Option<String>,
     attachments: &[FileId],
     parent: Option<TaskId>,
-    serves: Option<&SpecPart>,
+    spec_links: &[SpecPart],
+    spec_ids: &[x100_core::id::SpecId],
+    codebases: &[x100_core::id::CodebaseId],
 ) -> Result<Plan, Refusal> {
     if title.trim().is_empty() {
         return Err("a task needs a title".into());
     }
     at.files_exist(attachments)?;
-    let (parent, serves) = crate::tree::raised(at.state, Party::Agent(at.id()), parent, serves)?;
+    for sid in spec_ids {
+        if at.state.spec_entity(*sid).is_none() {
+            return Err(format!("there is no specification {sid}"));
+        }
+    }
+    for cid in codebases {
+        if at.state.codebase(*cid).is_none() {
+            return Err(format!("there is no codebase {cid}"));
+        }
+    }
+    let (parent, links) = crate::tree::raised(at.state, at.id(), parent, spec_links)?;
+    let (serves, also_serves) = Task::split_links(links);
     let task = Task {
         id: new_id(at.ctx.clock, TaskId::new),
         title: title.to_owned(),
@@ -481,6 +699,9 @@ pub(super) fn raise(
         attachments: attachments.to_vec(),
         parent,
         serves,
+        also_serves,
+        spec_ids: spec_ids.to_vec(),
+        codebases: codebases.to_vec(),
     };
     let id = task.id;
     let mut events = vec![(
@@ -502,16 +723,31 @@ pub(super) fn raise(
     })
 }
 
-/// The chief takes up planned work as the builder's: a task at the top of the tree, or a
-/// follow-up under work that is finished. Anything under live work is a lead's to be given.
+/// The chief takes up planned work as the builder's: a task at the top of the tree, a follow-up
+/// under work that is finished, or a failed builder task left in `InReview`. Anything under live
+/// work is a lead's to be given.
 pub(super) fn start(at: &At, task: TaskId) -> Result<Plan, Refusal> {
+    if let Some(a) = failed_builder_task(at, task) {
+        return Ok(Plan {
+            events: vec![task_event(
+                Actor::Agent(a.assignee),
+                task,
+                TaskEvent::Reviewed(Verdict::SendBack {
+                    note: "Resumed by the chief.".into(),
+                    effort: None,
+                }),
+            )],
+            ..Plan::default()
+        });
+    }
     let rec = at
         .state
         .task(task)
         .ok_or_else(|| format!("there is no task {task}"))?;
     if !matches!(rec.state, TaskState::NewIdea) {
         return Err(format!(
-            "task {task} is {}: only a planned task nobody holds is taken up",
+            "task {task} is {}: only a planned task nobody holds, or a failed builder task in \
+             review, can be started",
             rec.state.name()
         ));
     }
@@ -531,6 +767,7 @@ pub(super) fn start(at: &At, task: TaskId) -> Result<Plan, Refusal> {
         delegator: Party::Builder,
         assignee: me,
         effort: crate::builder::builder_effort(at.state, me),
+        handed_from: None,
     };
     Ok(Plan {
         events: vec![task_event(
@@ -547,6 +784,8 @@ pub(super) fn update(
     task: TaskId,
     progress: &Progress,
     effort: Option<Effort>,
+    spec_links: Option<&[SpecPart]>,
+    spec_ids: Option<&[x100_core::id::SpecId]>,
 ) -> Result<Plan, Refusal> {
     let assignment = at.held_task(task)?;
     let mut events = vec![task_event(
@@ -569,6 +808,42 @@ pub(super) fn update(
             ));
         }
     }
+    if let Some(raw_links) = spec_links {
+        let links = crate::tree::spec_parts(at.state, raw_links)?;
+        let rec = at
+            .state
+            .task(task)
+            .ok_or_else(|| format!("there is no task {task}"))?;
+        let is_top_product_epic = rec.task.parent.is_none()
+            && at.state.reflection_of(task).is_none()
+            && !rec.spec_links().is_empty();
+        if is_top_product_epic && links.is_empty() {
+            return Err(
+                "a task at the top of the tree stays linked to at least one spec section or line \
+                 item: pass at least one entry in `spec_links`"
+                    .into(),
+            );
+        }
+        if links != rec.spec_links() {
+            events.push(task_event(
+                Actor::Agent(at.id()),
+                task,
+                TaskEvent::SpecLinksSet(links),
+            ));
+        }
+    }
+    if let Some(sids) = spec_ids {
+        for sid in sids {
+            if at.state.spec_entity(*sid).is_none() {
+                return Err(format!("there is no specification {sid}"));
+            }
+        }
+        events.push(task_event(
+            Actor::Agent(at.id()),
+            task,
+            TaskEvent::SpecIdsSet(sids.to_vec()),
+        ));
+    }
     Ok(Plan {
         events,
         ..Plan::default()
@@ -576,7 +851,8 @@ pub(super) fn update(
 }
 
 /// What the merge of an accepted task did: the task is Done, with the commit its target now
-/// points at, or back with its assignee with why it failed. `merge` is the merge's action, whose
+/// points at, or back with the agent that handed it on, or back with its assignee with why it
+/// failed. `merge` is the merge's action, whose
 /// end is recorded with it.
 pub(crate) fn merged(
     state: &ProjectState,
@@ -588,9 +864,41 @@ pub(crate) fn merged(
     let conflict = match outcome {
         Ok(commit) => {
             let mut events = vec![
-                task_event(Actor::Daemon, plan.task, TaskEvent::Merged { commit }),
+                task_event(
+                    Actor::Daemon,
+                    plan.task,
+                    TaskEvent::Merged {
+                        commit: commit.clone(),
+                    },
+                ),
                 gate::finished(merge, None),
             ];
+            // Only the branch merged: a task handed on has its holder's too, which goes on.
+            for b in state
+                .task_branches(plan.task)
+                .filter(|b| b.worker == plan.from)
+            {
+                events.push((
+                    Actor::Daemon,
+                    ProjectEvent::BranchUpdated {
+                        branch: b.id,
+                        head: commit.clone(),
+                        status: Some(x100_core::codebase::BranchStatus::Merged),
+                    },
+                ));
+            }
+            // A task handed on is back with the agent that handed it, to report it in turn.
+            if let Some(from) = state
+                .task(plan.task)
+                .and_then(|t| t.state.assignment())
+                .and_then(|a| a.handed_from.as_deref())
+            {
+                events.push(deliver(
+                    clock,
+                    from.assignee,
+                    InboxItem::Task { task: plan.task },
+                ));
+            }
             if plan.into == Target::Main {
                 let round_ended = crate::rounds::ended_by_report(state, plan.task);
                 // A round's end is reflected on once its score is in, not twice.

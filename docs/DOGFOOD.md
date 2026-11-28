@@ -56,7 +56,7 @@ Then, in the project's Settings, before the first message:
 | Check time limit | 90m | A build, clippy and the test suite from nothing took 17 to 27 minutes in a sandbox with nothing else building (STATUS, R12), and longer beside other work. |
 | The check runs before | Into main only | Your decision of 2026-11-18. |
 | Ask me about | High risk only | |
-| Harnesses and models | Claude Code with `claude-opus-5-5` and `claude-sonnet-5-5` | The classifier gives the chief Opus for hard work; leads and workers get the cheapest allowed model that meets their effort. Leave Fable off for the first run. |
+| Harnesses | Claude Code, with every model it offers | The classifier gives the chief Opus for hard work; leads and workers get the cheapest offered model that meets their effort. A project allows harnesses, not single models, so Fable cannot be left off on its own. |
 | Budget | $40, and $15 for each lead | Twice the estimate below. |
 | Reflection | off | One milestone is too short to learn from. |
 

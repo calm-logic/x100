@@ -35,6 +35,10 @@ pub struct Driver {
     /// How an interface shows this driver. Fixed at start, since it follows from how the harness is run.
     pub view: View,
     pub why: StartReason,
+    /// Task pinned to this driving agent when a worker runs multiple concurrent tasks
+    /// (`max_concurrency > 1`). `None` for single-concurrency workers and logs before swarm support.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub task: Option<TaskId>,
 }
 
 /// What the builder opens to watch a driver.
@@ -67,6 +71,11 @@ pub enum StartReason {
     /// Anything else in the inbox: a message, a report, a decision, a job firing, a wait ending.
     Wake,
     Handoff(Handoff),
+    /// Resumes an earlier driver's provider session before its prompt cache expires, keeping the
+    /// prior conversation and KV cache without holding an idle process.
+    Resumed {
+        from: DriverId,
+    },
 }
 
 /// The new driver's record of the one it replaced. This is the handoff event.
@@ -207,6 +216,9 @@ pub enum RetireReason {
     /// or took back a path, or changed the sandbox setup. A sandbox's mounts are fixed when it
     /// is made, so the agent's next turn is on a new driver in a new sandbox.
     SandboxChanged,
+    /// An idle warm driver gave up its process or login slot so another agent could start. Its
+    /// provider session may still be resumed if it wakes before its prompt cache expires.
+    SlotNeeded,
 }
 
 /// Why a warm driver no longer fits its agent's work.

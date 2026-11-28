@@ -25,20 +25,18 @@ pub enum Tab {
     Team,
     Specs,
     Tasks,
-    Files,
     Budget,
     Log,
     Preview,
     Settings,
 }
 
-pub const TABS: [Tab; 10] = [
+pub const TABS: [Tab; 9] = [
     Tab::Chat,
     Tab::Held,
     Tab::Team,
     Tab::Specs,
     Tab::Tasks,
-    Tab::Files,
     Tab::Budget,
     Tab::Log,
     Tab::Preview,
@@ -53,7 +51,6 @@ impl Tab {
             Tab::Team => "Team",
             Tab::Specs => "Specs",
             Tab::Tasks => "Tasks",
-            Tab::Files => "Files",
             Tab::Budget => "Budget",
             Tab::Log => "Log",
             Tab::Preview => "Preview",
@@ -73,8 +70,7 @@ impl Tab {
                 | (Tab::Held, ProjectPart::HeldActions)
                 | (Tab::Team, ProjectPart::Team)
                 | (Tab::Specs, ProjectPart::Specs)
-                | (Tab::Tasks, ProjectPart::Tasks)
-                | (Tab::Files, ProjectPart::Files)
+                | (Tab::Tasks, ProjectPart::Tasks | ProjectPart::Files)
                 | (Tab::Budget, ProjectPart::Budget)
                 | (Tab::Log, ProjectPart::Log)
                 | (Tab::Preview, ProjectPart::Preview)
@@ -97,19 +93,10 @@ pub struct Prompt {
 pub enum Then {
     NewProjectDir,
     AttachPath,
-    UploadPath,
     ProjectBudget,
     LabShare,
     LeadBudget(AgentId),
-    LeadRange(AgentId),
-    /// The task the raised one goes under.
-    RaiseTitle(x100_core::id::TaskId),
-    RaiseAsk {
-        title: String,
-        parent: x100_core::id::TaskId,
-    },
-    RemoveFile(x100_core::id::FileId),
-    /// A comment on a task or a file, for the agent that owns it.
+    /// A comment on a spec item, a task or a file, for the agent that owns it.
     Comment(x100_core::comment::Target),
     CredentialName,
     CredentialHosts {
@@ -244,8 +231,9 @@ impl ProjectUi {
     /// The thread open in the tab shown, if one is.
     pub fn open_thread(&self) -> Option<x100_core::comment::Target> {
         self.thread
+            .as_ref()
             .filter(|(tab, _)| *tab == self.tab)
-            .map(|(_, on)| on)
+            .map(|(_, on)| on.clone())
     }
 }
 

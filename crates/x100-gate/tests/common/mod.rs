@@ -13,7 +13,7 @@ use x100_core::id::{ActionId, AgentId, DriverId, OneOffCallId, TaskId};
 use x100_core::money::{Money, Percent};
 use x100_core::party::Actor;
 use x100_core::project::{SettingChange, Settings};
-use x100_core::testing::{Fernleaf, START, fernleaf, gpt, opus, sonnet};
+use x100_core::testing::{CLAUDE, CODEX, Fernleaf, START, fernleaf};
 use x100_core::time::Timestamp;
 use x100_core::tool::ToolCall;
 use x100_gate::{Asked, Classifier, Labels, Question, Ruling, Verdict, assess, judge};
@@ -67,8 +67,9 @@ pub fn bare(level: AskMeAbout) -> (ProjectState, AgentId) {
                 review: Default::default(),
                 sandbox: Default::default(),
                 trial_before_commit: false,
+                remote_repo: false,
                 reflection: Default::default(),
-                allowed: [opus(), sonnet(), gpt()].into(),
+                allowed: [CLAUDE, CODEX].into(),
             },
         },
     );

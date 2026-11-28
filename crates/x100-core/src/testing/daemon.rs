@@ -83,6 +83,7 @@ fn claude() -> Harness {
             compaction: true,
             context_fill: true,
             permission_hook: true,
+            session_resume: true,
         },
         models: vec![
             offer(
@@ -103,6 +104,8 @@ fn claude() -> Harness {
             ),
         ],
         login: None,
+        label: None,
+        credential: None,
     }
 }
 
@@ -124,9 +127,12 @@ fn codex(cache_lifetime: Duration) -> Harness {
             compaction: false,
             context_fill: true,
             permission_hook: false,
+            session_resume: true,
         },
         models: vec![gpt],
         login: None,
+        label: None,
+        credential: None,
     }
 }
 
@@ -166,11 +172,13 @@ pub fn daemon_log(start: Timestamp) -> Vec<Envelope<DaemonEvent>> {
             reference: stripe,
             name: "Stripe test key".into(),
             scope: scope(&["api.stripe.com"], &[]),
+            vault: None,
         }),
         D::CredentialAdded(Credential {
             reference: cloudflare,
             name: "Cloudflare token".into(),
             scope: scope(&[], &[]),
+            vault: None,
         }),
         D::CredentialScopeSet {
             credential: cloudflare,

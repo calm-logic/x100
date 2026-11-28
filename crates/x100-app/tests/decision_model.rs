@@ -65,8 +65,11 @@ fn a_decision_model_is_connected_with_a_key_and_disconnected_from_settings() {
     let dm = part(&vcx, &settings);
     assert_eq!(vcx.read(|cx| dm.read(cx).shown().connected), None);
 
-    // Pick OpenAI, paste the key, connect.
+    // Open the "+" form, pick OpenAI from the provider dropdown, paste the key, connect.
     scroll_down(&mut vcx);
+    click(&mut vcx, "decision-add-open");
+    scroll_down(&mut vcx);
+    click(&mut vcx, "decision-providers");
     click(&mut vcx, "decision-provider-openai");
     assert_eq!(
         vcx.read(|cx| dm.read(cx).chosen()),
@@ -110,11 +113,32 @@ fn a_decision_model_is_connected_with_a_key_and_disconnected_from_settings() {
     let shown = vcx.read(|cx| format!("{:?}", dm.read(cx).shown()));
     assert!(!shown.contains(KEY));
 
-    // Disconnect: the setting is cleared and the key removed.
+    // Toggle OpenAI off: stays configured in the list, yet inactive.
+    scroll_down(&mut vcx);
+    click(&mut vcx, "decision-toggle-openai");
+    pump_until(&mut vcx, "OpenAI is toggled off", |vcx| {
+        vcx.read(|cx| {
+            let s = dm.read(cx).shown();
+            s.connected.is_none()
+                && s.providers
+                    .iter()
+                    .any(|p| p.provider == DecisionProvider::OpenAi && !p.enabled)
+        })
+    });
+    // Toggle it back on.
+    click(&mut vcx, "decision-toggle-openai");
+    pump_until(&mut vcx, "OpenAI is toggled back on", |vcx| {
+        vcx.read(|cx| dm.read(cx).shown().connected) == Some(DecisionProvider::OpenAi)
+    });
+
+    // Open the provider's settings cog to remove it: the setting is cleared and the key removed.
+    scroll_down(&mut vcx);
+    click(&mut vcx, "decision-config-openai");
     scroll_down(&mut vcx);
     click(&mut vcx, "decision-disconnect");
     pump_until(&mut vcx, "the model is disconnected", |vcx| {
         vcx.read(|cx| dm.read(cx).shown().connected).is_none()
+            && vcx.read(|cx| dm.read(cx).shown().providers.is_empty())
             && vcx.read(|cx| dm.read(cx).outcome().is_none())
     });
     assert_eq!(vcx.read(|cx| dm.read(cx).outcome().cloned()), None);
@@ -165,7 +189,22 @@ fn the_threshold_is_shown_changed_and_gemini_is_preselected() {
     );
     assert_eq!(vcx.read(|cx| dm.read(cx).shown().threshold), 70);
 
+    // Connect Gemini first so its settings cog opens the threshold configuration.
     scroll_down(&mut vcx);
+    click(&mut vcx, "decision-add-open");
+    scroll_down(&mut vcx);
+    click(&mut vcx, "decision-key");
+    vcx.simulate_input(KEY);
+    scroll_down(&mut vcx);
+    click(&mut vcx, "decision-connect");
+    pump_until(&mut vcx, "Gemini is configured", |vcx| {
+        vcx.read(|cx| dm.read(cx).shown().connected) == Some(DecisionProvider::Gemini)
+    });
+
+    scroll_down(&mut vcx);
+    click(&mut vcx, "decision-config-gemini");
+    scroll_down(&mut vcx);
+    click(&mut vcx, "decision-thresholds");
     click(&mut vcx, "decision-threshold-90");
     pump_until(&mut vcx, "the daemon has the new threshold", |_| {
         client.with_state(|s| s.daemon.settings().decision_threshold.value()) == 90

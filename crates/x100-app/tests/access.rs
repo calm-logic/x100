@@ -72,12 +72,35 @@ fn a_folder_picked_with_at_is_the_chiefs_in_its_first_turn_and_taken_back_from_s
     });
     let composer = composer(window, &vcx);
 
-    // Typing @ as a word of its own opens the picker; × closes it.
+    // Empty composer hides the Send button and has no "@" button.
+    assert!(
+        bounds(&mut vcx, "send").is_none(),
+        "Send is hidden while empty"
+    );
+    assert!(bounds(&mut vcx, "name-path").is_none(), "no @ button");
+
+    // Typing @ as a word of its own opens the picker above the input without displacing it;
+    // × closes it.
+    let input_before = bounds(&mut vcx, "composer-input").expect("composer input");
     click(&mut vcx, "composer-input");
     vcx.simulate_input("look @");
     pump_until(&mut vcx, "the picker opens", |vcx| {
         bounds(vcx, "picker").is_some()
     });
+    assert!(
+        bounds(&mut vcx, "send").is_some(),
+        "Send shows once there is text"
+    );
+    let picker_bounds = bounds(&mut vcx, "picker").expect("picker drawn");
+    let input_after = bounds(&mut vcx, "composer-input").expect("composer input");
+    assert!(
+        picker_bounds.bottom() <= input_after.top(),
+        "picker floats above composer input: {picker_bounds:?} vs {input_after:?}"
+    );
+    assert_eq!(
+        input_before, input_after,
+        "opening the picker does not displace the composer input"
+    );
     click(&mut vcx, "picker-close");
     pump_until(&mut vcx, "the picker closes", |vcx| {
         bounds(vcx, "picker").is_none()
@@ -88,10 +111,16 @@ fn a_folder_picked_with_at_is_the_chiefs_in_its_first_turn_and_taken_back_from_s
         "closing it changes nothing"
     );
     vcx.update(|_, cx| composer.update(cx, |c, cx| c.set_text("", cx)));
+    pump(&mut vcx);
+    assert!(
+        bounds(&mut vcx, "send").is_none(),
+        "Send hides again once cleared"
+    );
 
-    // "@" beside "+" opens it where the test says, listing that folder; a folder opens on a
-    // click, and "Choose this folder" names it.
-    click(&mut vcx, "name-path");
+    // Typing @ opens it where the test says, listing that folder; a folder opens on a click,
+    // and "Choose this folder" names it.
+    click(&mut vcx, "composer-input");
+    vcx.simulate_input("@");
     pump_until(&mut vcx, "the picker lists its folder", |vcx| {
         bounds(vcx, "pick-entry-0").is_some()
     });
@@ -235,7 +264,8 @@ fn a_folder_with_a_space_picked_with_at_is_written_in_quotes_and_granted_as_chos
     });
     let composer = composer(window, &vcx);
 
-    click(&mut vcx, "name-path");
+    click(&mut vcx, "composer-input");
+    vcx.simulate_input("@");
     pump_until(&mut vcx, "the picker lists its folder", |vcx| {
         bounds(vcx, "pick-entry-1").is_some()
     });

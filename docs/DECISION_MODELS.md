@@ -4,8 +4,19 @@ What x100 needs to know to call the three decision models the gate's classifier 
 the adapters in `crates/x100-gate/src/decision`. The choice of these three is **decided (owner, 2026-11-12)** in
 `docs/ARCHITECTURE.md`. Read on 2026-11-12 from each vendor's own documentation.
 
-The same connected model also rates the builder's first message for difficulty (R5): one choice question with
-four options, through the same adapters and the same calling path as the classifier's two questions.
+The same connected model also handles five other daemon calls through the same adapters and proxy path:
+
+- **First-message difficulty rating (`OneOffPurpose::Rate`, R5):** one choice question with four options.
+- **Per-turn effort routing (`OneOffPurpose::RouteTurn`):** one choice question (`trivial`, `standard`, `complex`)
+  on cold turns when an agent's effort range spans multiple levels.
+- **Worker comment wake triage (`OneOffPurpose::TriageComment`):** one choice question (`needs_action`,
+  `fyi_only`) on worker comments without `@mentions`; suppresses wakes only when `fyi_only` has confidence >= 0.75.
+- **Merge-check failure triage (`OneOffPurpose::TriageFailure`):** one choice question (`code_bug`,
+  `transient_flake`, `env_missing`) on a failed or timed-out merge check; auto-retries once only when
+  `transient_flake` has confidence >= 0.75.
+- **Parallel batch classification (`OneOffPurpose::ClassifyBatch`):** runtime caller-defined choice questions via
+  `DynamicAsking` (1 to 64 items against 2 to 32 options, bounded concurrency 8) backing the `classify_batch` tool
+  across Gemini, OpenAI, and Jev.
 
 A decision model takes an input and a set of typed questions and returns a typed answer with probabilities. It
 writes no text. All three take an API key only; none runs on a subscription login.

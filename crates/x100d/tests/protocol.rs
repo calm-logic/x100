@@ -126,6 +126,7 @@ impl Raw {
             client: "raw".into(),
             protocol: PROTOCOL_VERSION,
             build: BUILD.into(),
+            replace_if_idle: false,
         })
         .await
         .unwrap();
@@ -157,6 +158,7 @@ async fn hello_comes_first_and_the_same_build_is_welcomed() {
             client: "raw".into(),
             protocol: PROTOCOL_VERSION,
             build: BUILD.into(),
+            replace_if_idle: false,
         })
         .await
         .unwrap();
@@ -246,6 +248,8 @@ fn big(body: usize) -> ChatMessage {
         body: "x".repeat(body),
         attachments: vec![],
         in_reply_to: None,
+        model: None,
+        effort: None,
     }
 }
 
@@ -389,7 +393,6 @@ fn every_method_is_real_and_listed_here() {
         "projects.set",
         "projects.rename",
         "chat.send",
-        "tasks.raise",
         "files.upload",
         "files.read",
         "files.remove",
@@ -405,6 +408,8 @@ fn every_method_is_real_and_listed_here() {
         "machines.room",
         "harnesses.rescan",
         "harnesses.try_again",
+        "harnesses.connect",
+        "harnesses.disconnect",
         "agents.set_budget",
         "agents.set_effort",
         "agents.set_appearance",
@@ -414,6 +419,9 @@ fn every_method_is_real_and_listed_here() {
         "credentials.remove",
         "decision_model.connect",
         "decision_model.disconnect",
+        "decision_model.set_enabled",
+        "projects.archive",
+        "projects.delete",
         "integrations.list",
         "integrations.connect_homebox",
         "integrations.connect_github",
@@ -422,6 +430,8 @@ fn every_method_is_real_and_listed_here() {
         "projects.link_homebox",
         "projects.unlink_homebox",
         "projects.deploy",
+        "projects.start_preview",
+        "projects.stop_preview",
         "memories.list",
         "skills.list",
         "skills.write",
@@ -607,27 +617,21 @@ async fn projects_files_tasks_and_settings_work_through_the_protocol() {
         reply.message.body
     );
 
-    // The builder comments on the file: it joins the file's thread and reaches the chief, which
-    // owns a file the builder added that no task carries. A reply to nothing is rejected.
+    // Standalone file comments are refused under Rule 1 (comments belong on tasks and
+    // specifications only). A reply to nothing is rejected too.
     let on = x100_core::comment::Target::File(up.file.id);
-    let posted = c
+    let refused = c
         .request(PostComment {
             project,
-            on,
+            on: on.clone(),
             body: "Use this one for the hero.".into(),
             in_reply_to: None,
             at: None,
+            evidence: vec![],
         })
         .await
-        .unwrap();
-    let thread = c
-        .wait_for(WAIT, |s| {
-            let p = &s.projects[&project];
-            p.thread(on).filter(|t| !t.is_empty()).map(|t| t.to_vec())
-        })
-        .await
-        .unwrap();
-    assert_eq!(thread[0].comment().map(|k| k.id), Some(posted.comment));
+        .unwrap_err();
+    assert_eq!(rpc_code(refused), ErrorCode::Rejected);
     let stray = c
         .request(PostComment {
             project,
@@ -635,6 +639,7 @@ async fn projects_files_tasks_and_settings_work_through_the_protocol() {
             body: "Answering nothing.".into(),
             in_reply_to: Some(x100_core::id::CommentId::from_u128(9)),
             at: None,
+            evidence: vec![],
         })
         .await
         .unwrap_err();
@@ -646,6 +651,7 @@ async fn projects_files_tasks_and_settings_work_through_the_protocol() {
             body: "On nothing.".into(),
             in_reply_to: None,
             at: None,
+            evidence: vec![],
         })
         .await
         .unwrap_err();
@@ -666,27 +672,22 @@ async fn projects_files_tasks_and_settings_work_through_the_protocol() {
         .unwrap_err();
     assert_eq!(rpc_code(gone), ErrorCode::NotFound);
 
-    // A task the builder raises says where it goes in the tree: under a task, or at the top
-    // naming a part of a written spec. This project has neither yet, so both are rejected.
-    let raise = |parent, serves| RaiseTask {
-        project,
-        title: "Dark mode".into(),
-        ask: "Add it.".into(),
-        part: None,
-        attachments: vec![],
-        parent,
-        serves,
-    };
-    let nowhere = c.request(raise(None, None)).await.unwrap_err();
-    assert_eq!(rpc_code(nowhere), ErrorCode::Rejected);
-    let brd = x100_core::spec::SpecPart {
-        spec: x100_core::spec::SpecKind::Brd,
-        section: None,
-    };
-    let unwritten = c.request(raise(None, Some(brd))).await.unwrap_err();
-    let words = unwritten.to_string();
-    assert_eq!(rpc_code(unwritten), ErrorCode::Rejected);
-    assert!(words.contains("not written yet"), "{words}");
+    // Commenting on a spec item before that spec is written is refused as NotFound.
+    let missing_spec = c
+        .request(PostComment {
+            project,
+            on: x100_core::comment::Target::SpecItem {
+                spec: x100_core::spec::SpecKind::Brd,
+                item: "BRD-1".into(),
+            },
+            body: "Not written yet.".into(),
+            in_reply_to: None,
+            at: None,
+            evidence: vec![],
+        })
+        .await
+        .unwrap_err();
+    assert_eq!(rpc_code(missing_spec), ErrorCode::NotFound);
 
     // The log reads back a page at a time, newest first.
     let page = c
@@ -733,7 +734,11 @@ async fn projects_files_tasks_and_settings_work_through_the_protocol() {
     // The CEO's driver started from a start pack, which reads back as it was given.
     let driver = s.agent(ceo).unwrap().drivers[0];
     let pack = c.request(ReadStartPack { project, driver }).await.unwrap();
-    assert!(pack.text.starts_with("ROLE: Chief\n"), "{}", pack.text);
+    assert!(
+        pack.text.starts_with("PROJECT:") && pack.text.contains("ROLE: Chief\n"),
+        "{}",
+        pack.text
+    );
     assert!(pack.text.contains("A site for plants."), "{}", pack.text);
     let waits = c
         .request(ReadWaits {
@@ -937,6 +942,164 @@ async fn the_builders_controls_for_drivers_work_through_the_protocol() {
             .await
         ),
         ErrorCode::NotFound
+    );
+    d.finish().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn start_preview_runs_the_recorded_command_on_main_and_stop_preview_clears_it() {
+    let d = Local::start(|_| {}).await;
+    let c = d.client().await;
+    let project = create_project(&c, &d.env, "site").await;
+
+    // Without a recorded preview command, starting preview is refused as wrong_state.
+    let err = c
+        .request(StartPreview { project })
+        .await
+        .expect_err("no preview command yet");
+    assert_eq!(rpc_code(err), ErrorCode::WrongState);
+
+    // Put a page in the project's code directory (main) and simulate a previously exposed process
+    // that ended when an earlier daemon stopped.
+    let (ceo, code_dir) = c.with_state(|s| {
+        let p = s.projects[&project].project().unwrap();
+        (p.ceo, p.code_dir.clone().unwrap())
+    });
+    std::fs::write(code_dir.join("index.html"), "hello preview").unwrap();
+    let (_hold, port) = common::server_port();
+    drop(_hold);
+    let command = format!("python3 -m http.server {port} --bind 127.0.0.1");
+    let log = d.handle.project_log(project).unwrap();
+    let proc_name = x100_core::process::ProcessName("dev".into());
+    let addr = std::net::SocketAddr::from(([127, 0, 0, 1], port));
+    let exposed = x100_core::process::Exposed {
+        port,
+        address: addr,
+    };
+    let cmd_for_log = command.clone();
+    let name_for_log = proc_name.clone();
+    tokio::task::spawn_blocking(move || {
+        log.append_all(vec![
+            (
+                Actor::Agent(ceo),
+                ProjectEvent::ProcessStarted(x100_core::process::Process {
+                    agent: ceo,
+                    name: name_for_log.clone(),
+                    command: cmd_for_log,
+                }),
+            ),
+            (
+                Actor::Agent(ceo),
+                ProjectEvent::PortExposed {
+                    agent: ceo,
+                    name: name_for_log.clone(),
+                    exposed,
+                },
+            ),
+            (
+                Actor::Agent(ceo),
+                ProjectEvent::PreviewSet { url: exposed.url() },
+            ),
+            (
+                Actor::Daemon,
+                ProjectEvent::ProcessStopped {
+                    agent: ceo,
+                    name: name_for_log,
+                    end: x100_core::process::ProcessEnd::SandboxDestroyed,
+                },
+            ),
+        ])
+        .unwrap();
+    })
+    .await
+    .unwrap();
+
+    // After the process stopped, `preview` is cleared but `preview_command` is remembered.
+    c.wait_for(WAIT, |s| {
+        let p = s.projects.get(&project)?.project()?;
+        (p.preview.is_none()
+            && p.preview_command.as_ref().map(|c| (&c.command, c.port)) == Some((&command, port)))
+        .then_some(())
+    })
+    .await
+    .expect("preview_command persisted after process stopped");
+
+    // Starting the preview launches the command on main, exposes it, and serves the page.
+    let started = c
+        .request(StartPreview { project })
+        .await
+        .expect("preview starts");
+    assert!(
+        started.url.starts_with("http://127.0.0.1:"),
+        "{}",
+        started.url
+    );
+    c.wait_for(WAIT, |s| {
+        let p = s.projects.get(&project)?.project()?;
+        (p.preview.as_deref() == Some(started.url.as_str())).then_some(())
+    })
+    .await
+    .expect("project.preview updated");
+
+    let addr = started.url.strip_prefix("http://").unwrap();
+    let mut stream = tokio::net::TcpStream::connect(addr)
+        .await
+        .expect("preview server accepts connections");
+    stream
+        .write_all(b"GET /index.html HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n")
+        .await
+        .unwrap();
+    let mut body = String::new();
+    tokio::io::AsyncReadExt::read_to_string(&mut stream, &mut body)
+        .await
+        .unwrap();
+    assert!(body.contains("hello preview"), "{body}");
+
+    // Stopping the preview clears `project.preview` while keeping `preview_command`.
+    c.request(StopPreview { project })
+        .await
+        .expect("preview stops");
+    c.wait_for(WAIT, |s| {
+        let p = s.projects.get(&project)?.project()?;
+        (p.preview.is_none() && p.preview_command.is_some()).then_some(())
+    })
+    .await
+    .expect("preview cleared");
+
+    d.finish().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn send_chat_with_effort_override_starts_chief_outside_standing_range() {
+    let d = Local::start(|_| {}).await;
+    let c = d.client().await;
+    let project = create_project(&c, &d.env, "override").await;
+    let ceo = c.with_state(|s| s.projects[&project].project().unwrap().ceo);
+    // Default chief effort range is Medium..=High; selecting Low in chat overrides that turn
+    // without the event log refusing DriverStarted as out of range.
+    c.send_chat_with(
+        project,
+        "Run this turn at low effort.",
+        vec![],
+        None,
+        Some(x100_core::harness::ModelName("fake-small".into())),
+        Some(x100_core::effort::Effort::Low),
+    )
+    .await
+    .unwrap();
+    let s = c
+        .wait_for(WAIT, |s| {
+            let p = &s.projects[&project];
+            p.messages()
+                .any(|m| m.message.route == Route::CeoToBuilder)
+                .then(|| p.clone())
+        })
+        .await
+        .expect("chief replies on the effort override turn");
+    let driver = s.agent(ceo).unwrap().drivers[0];
+    assert_eq!(
+        s.driver(driver).unwrap().driver.effort,
+        x100_core::effort::Effort::Low
     );
     d.finish().await;
 }

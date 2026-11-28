@@ -28,6 +28,9 @@ pub(super) fn reason(
         StartReason::Wake => {
             return format!("Something reached your inbox.{}", previous(state, agent));
         }
+        StartReason::Resumed { from } => {
+            return format!("Resuming the conversation of driver {from}.");
+        }
         StartReason::Handoff(h) => h,
     };
     let mut text = format!(

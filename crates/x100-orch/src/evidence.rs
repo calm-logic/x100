@@ -8,8 +8,9 @@ use std::sync::Arc;
 use serde_json::json;
 use x100_core::action::{Action, Decision};
 use x100_core::event::ProjectEvent;
+use x100_core::evidence::{EvidenceItem, EvidenceKind};
 use x100_core::file::FileRef;
-use x100_core::id::FileId;
+use x100_core::id::{EnvironmentId, EvidenceId, FileId};
 use x100_core::party::{Actor, Party};
 use x100_recorder::Record;
 
@@ -77,7 +78,22 @@ pub(crate) async fn finish(
                              Report the task when its work is done.",
                 })
                 .to_string();
+                let file_id = file.id;
+                let item = EvidenceItem {
+                    id: new_id(w.clock(), EvidenceId::new),
+                    task: job.evidence.task,
+                    comment: None,
+                    captured_on: EnvironmentId::local(),
+                    by: Party::Agent(agent),
+                    kind: EvidenceKind::BrowserRecording {
+                        of: job.evidence.of.clone(),
+                        steps: job.evidence.steps.clone(),
+                    },
+                    file: Some(file_id),
+                    summary: format!("Recorded {} ({} frames)", job.evidence.of, recording.frames),
+                };
                 events.push((Actor::Agent(agent), ProjectEvent::FileAdded(file)));
+                events.push((Actor::Agent(agent), ProjectEvent::EvidenceRecorded(item)));
                 events.push(gate::finished(action.id, None));
                 Ok(reply)
             }

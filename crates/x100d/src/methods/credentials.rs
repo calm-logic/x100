@@ -2,7 +2,7 @@
 //! the credential's name and scope. Each change is made in the vault first and undone there if the
 //! log refuses it, so the log never names a credential the vault lacks; see `crate::vault`.
 
-use x100_core::credential::Credential;
+use x100_core::credential::{Credential, Projects, VaultScope};
 use x100_core::event::DaemonEvent;
 use x100_core::id::CredentialRef;
 use x100_core::party::Actor;
@@ -32,10 +32,15 @@ pub async fn add(hub: &Hub, p: AddCredential) -> Result<CredentialAdded, RpcErro
             "a credential needs a name",
         ));
     }
+    let mut scope = p.scope;
+    if let Some(VaultScope::Project(pid)) = p.vault {
+        scope.projects = Projects::Only(std::collections::BTreeSet::from([pid]));
+    }
     let credential = Credential {
         reference: x100_orch::new_id(&*hub.clock, CredentialRef::new),
         name: p.name,
-        scope: p.scope,
+        scope,
+        vault: p.vault,
     };
     let reference = credential.reference;
     let value = SecretValue::from(p.value.expose());
@@ -105,6 +110,7 @@ pub async fn remove(hub: &Hub, p: RemoveCredential) -> Result<Done, RpcError> {
         vault.remove(p.credential).map_err(vault_error)?;
         super::decision::removed(&log, p.credential)?;
         super::integrations::removed(&log, p.credential)?;
+        super::harnesses::removed(&log, p.credential)?;
         let event = DaemonEvent::CredentialRemoved {
             credential: p.credential,
         };

@@ -94,6 +94,7 @@ pub fn open_project_on(
                     review: Default::default(),
                     sandbox: Default::default(),
                     trial_before_commit: false,
+                    remote_repo: false,
                     reflection: Default::default(),
                     allowed: Default::default(),
                 },

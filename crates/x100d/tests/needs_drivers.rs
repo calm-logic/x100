@@ -18,7 +18,7 @@ use x100_client::waiting::{Across, Item, Watch};
 use x100_core::agent::{AgentState, Waiting};
 use x100_core::driver::Incompatible;
 use x100_core::fold::{Key, ProjectState, Stuck, WaitingKind};
-use x100_core::harness::{Blocked, HarnessKind, HarnessModel};
+use x100_core::harness::{Blocked, HarnessKind};
 use x100_core::id::HarnessId;
 use x100_core::message::Route;
 use x100_core::money::Money;
@@ -62,32 +62,27 @@ fn harness_of(rig: &Rig, provider: &str) -> HarnessId {
     })
 }
 
-/// Stops allowing every model of `provider`'s in the project.
+/// Stops allowing `provider`'s harness in the project.
 async fn disallow(rig: &Rig, provider: &str) {
     let harness = harness_of(rig, provider);
-    let theirs: Vec<HarnessModel> = rig
-        .state()
-        .project()
-        .unwrap()
-        .settings
-        .allowed
-        .iter()
-        .filter(|a| a.harness == harness)
-        .cloned()
-        .collect();
-    assert!(!theirs.is_empty());
-    for what in theirs {
-        rig.client
-            .request(ChangeProjectSetting {
-                project: rig.project,
-                change: SettingChange::Allow {
-                    what,
-                    allowed: false,
-                },
-            })
-            .await
-            .unwrap();
-    }
+    assert!(
+        rig.state()
+            .project()
+            .unwrap()
+            .settings
+            .allowed
+            .contains(&harness)
+    );
+    rig.client
+        .request(ChangeProjectSetting {
+            project: rig.project,
+            change: SettingChange::Allow {
+                harness,
+                allowed: false,
+            },
+        })
+        .await
+        .unwrap();
 }
 
 fn list(s: &x100_proto::Snapshot) -> Vec<Item> {

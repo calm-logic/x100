@@ -46,6 +46,10 @@ pub struct Deployed {
     pub address: Option<String>,
     pub commit: String,
     pub deployment: String,
+    /// The Homebox link that was deployed to.
+    pub link: HomeboxLink,
+    /// All environments and service instance URLs reported by Homebox after the deploy.
+    pub environments: Vec<Environment>,
 }
 
 /// How the deployment to watch is found.
@@ -165,11 +169,13 @@ pub async fn deploy(
             done.commit_sha.as_deref().unwrap_or("an unknown commit")
         ));
     }
-    let address = answering(hb, &project, &env.name, &id, timing).await?;
+    let (address, now) = answering(hb, &project, &env.name, &id, timing).await?;
     Ok(Deployed {
         address,
         commit: commit.to_owned(),
         deployment: id,
+        link: link.clone(),
+        environments: now.environments,
     })
 }
 
@@ -269,7 +275,7 @@ async fn answering(
     env: &str,
     id: &str,
     timing: &Timing,
-) -> Result<Option<String>, String> {
+) -> Result<(Option<String>, Project), String> {
     let mut backoff = Backoff::new(timing);
     let mut seen = Vec::new();
     for poll in 0..timing.settle_polls.max(1) {
@@ -284,10 +290,11 @@ async fn answering(
         let public: Vec<_> = e.instances.iter().filter(|i| i.url.is_some()).collect();
         if public.is_empty() {
             // Nothing Homebox would probe: live as far as anyone can tell.
-            return Ok(None);
+            return Ok((None, now));
         }
         if public.iter().all(|i| i.status == "running") {
-            return Ok(public.iter().find_map(|i| i.url.clone()));
+            let url = public.iter().find_map(|i| i.url.clone());
+            return Ok((url, now));
         }
         seen = public
             .iter()

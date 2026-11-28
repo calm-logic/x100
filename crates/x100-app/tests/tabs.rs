@@ -7,8 +7,6 @@ mod common;
 use common::*;
 use gpui::{Entity, VisualTestContext, WindowHandle};
 use x100_app::budget::{BudgetModel, BudgetTab};
-use x100_app::files::{FileModel, FilesView};
-use x100_app::infra::InfraView;
 use x100_app::log::{self, LogView, Names};
 use x100_app::notice::Outcome;
 use x100_app::preview::PreviewView;
@@ -191,17 +189,10 @@ fn every_tab_shows_what_the_client_holds_after_the_script() {
         "the script leaves work in progress, and nothing finished is in sight: {want:?}"
     );
 
-    // Files: the two held files, who added them, their kind and size.
-    let files = o.open::<FilesView>(Tab::Files);
-    let want = FileModel::all(&state);
-    assert_eq!(want.len(), 2);
-    o.pump_until("the files are shown", |vcx| {
-        vcx.read(|cx| files.read(cx).shown().to_vec()) == want
-    });
-    let sketch = want.iter().find(|f| f.name == "sketch.png").unwrap();
-    assert_eq!(
-        (sketch.kind.as_str(), sketch.by.as_str(), sketch.size),
-        ("Image", "You", PNG.len() as u64)
+    // Files tab is removed (folded into Evidence inside task threads).
+    assert!(
+        bounds(&mut o.vcx, "tab-Files").is_none(),
+        "Files tab is removed"
     );
 
     // Budget: the project line, each lead's, each agent's spend, the lab.
@@ -231,14 +222,17 @@ fn every_tab_shows_what_the_client_holds_after_the_script() {
     assert!(want.capacity.allowances[0].windows.is_empty());
     assert!(want.capacity.queue.is_empty());
 
-    // Preview and Infra: no address, so a plain line; the map is not in v1.
+    // Preview: no address, so a plain line. Infra tab is hidden while there is no remote infra yet.
     let preview = o.open::<PreviewView>(Tab::Preview);
     assert_eq!(
         vcx_read(&o.vcx, |cx| preview.read(cx).address().map(str::to_owned)),
         state.project().unwrap().preview
     );
     assert!(bounds(&mut o.vcx, "preview-link").is_none());
-    let _ = o.open::<InfraView>(Tab::Infra);
+    assert!(
+        bounds(&mut o.vcx, "tab-Infra").is_none(),
+        "Infra tab is hidden when no remote infra exists yet"
+    );
 
     // Settings: what the project's settings, team and harnesses say.
     let settings = o.open::<SettingsView>(Tab::Settings);
@@ -306,27 +300,21 @@ fn the_log_lists_the_newest_events_first_and_lays_out_only_what_is_in_view() {
 }
 
 #[test]
-fn removing_a_file_from_the_files_tab_reaches_the_daemon_and_shows_in_the_log() {
+fn removing_a_file_reaches_the_daemon_and_shows_in_the_log() {
     let mut o = script();
-    let files = o.open::<FilesView>(Tab::Files);
-    o.pump_until("both files are shown", |vcx| {
-        vcx.read(|cx| files.read(cx).shown().len()) == 2
-    });
-    // The cross asks first; Keep leaves the file alone.
-    o.click("file-x-sketch.png".into());
-    o.click("file-remove-sketch.png".into());
+    let sketch = o
+        .state()
+        .files()
+        .find(|f| f.file.name == "sketch.png")
+        .expect("sketch.png uploaded")
+        .file
+        .id;
+    o.run
+        .rt
+        .block_on(o.client.remove_file(o.project, sketch))
+        .expect("file removed");
     o.until_state("the daemon has removed it", |p| {
         !p.files().any(|f| f.file.name == "sketch.png")
-    });
-    o.pump_until("the tab no longer shows it", |vcx| {
-        vcx.read(|cx| {
-            files
-                .read(cx)
-                .shown()
-                .iter()
-                .map(|f| f.name.clone())
-                .collect::<Vec<_>>()
-        }) == ["notes.md"]
     });
     // The daemon's own log has the removal as its newest event.
     let newest = o
@@ -352,23 +340,6 @@ fn removing_a_file_from_the_files_tab_reaches_the_daemon_and_shows_in_the_log() 
 }
 
 #[test]
-fn keeping_a_file_leaves_it() {
-    let mut o = script();
-    let files = o.open::<FilesView>(Tab::Files);
-    o.pump_until("both files are shown", |vcx| {
-        vcx.read(|cx| files.read(cx).shown().len()) == 2
-    });
-    o.click("file-x-notes.md".into());
-    assert!(
-        bounds(&mut o.vcx, "file-remove-notes.md").is_some(),
-        "asked to confirm"
-    );
-    // Nothing is removed by the cross alone.
-    pump(&mut o.vcx);
-    assert_eq!(o.state().files().count(), 2);
-}
-
-#[test]
 fn changing_ask_me_about_reaches_the_daemon_and_the_log() {
     let mut o = script();
     let settings = o.open::<SettingsView>(Tab::Settings);
@@ -376,7 +347,8 @@ fn changing_ask_me_about_reaches_the_daemon_and_the_log() {
         o.state().project().unwrap().settings.ask_me_about,
         AskMeAbout::HighRiskOnly
     );
-    // Every decision is the fourth segment.
+    // Every decision is the fourth option in the Ask me about dropdown.
+    o.click("ask".into());
     o.click("ask-3".into());
     o.until_state("the daemon holds the new setting", |p| {
         p.project().unwrap().settings.ask_me_about == AskMeAbout::EveryDecision
@@ -399,23 +371,25 @@ fn changing_ask_me_about_reaches_the_daemon_and_the_log() {
 }
 
 #[test]
-fn turning_a_model_on_reaches_the_daemon() {
+fn toggling_a_configured_harness_reaches_the_daemon() {
     let mut o = script();
     let settings = o.open::<SettingsView>(Tab::Settings);
     let daemon = o.client.state().daemon;
     let model = SettingsModel::read(&o.state(), &daemon).unwrap();
-    let off = model
-        .models
-        .iter()
-        .position(|m| !m.allowed)
-        .expect("the script's harness offers a model that is not allowed");
-    o.click(format!("model-{off}"));
-    let what = model.models[off].what.clone();
-    o.until_state("the daemon allows it", |p| {
-        p.project().unwrap().settings.allowed.contains(&what)
+    assert!(
+        !model.harnesses.is_empty(),
+        "configured harnesses are listed"
+    );
+    // Toggle the first harness off (or on if it started off), then back.
+    let idx = 0;
+    let harness = model.harnesses[idx].id;
+    let target = !model.harnesses[idx].allowed;
+    o.click(format!("harness-{idx}"));
+    o.until_state("the daemon updates the harness allowance", |p| {
+        p.project().unwrap().settings.allowed.contains(&harness) == target
     });
-    o.pump_until("the tab shows it on", |vcx| {
-        vcx.read(|cx| settings.read(cx).shown().map(|m| m.models[off].allowed)) == Some(true)
+    o.pump_until("the tab reflects the harness toggle", |vcx| {
+        vcx.read(|cx| settings.read(cx).shown().map(|m| m.harnesses[idx].allowed)) == Some(target)
     });
 }
 
@@ -449,16 +423,21 @@ fn controls_whose_method_is_not_available_yet_say_so() {
             .leads
             .iter()
             .find(|l| l.id == tech)
-            .map(|l| (l.budget, l.effort))
+            .map(|l| l.budget)
             .unwrap()
     };
     let before = tech_budget(&p);
     let (client2, project) = (o.client.clone(), o.project);
 
-    // A lead's budget: M8 makes it.
+    // A lead's budget: M8 makes it. Saves in real time on blur/Enter without a Set button.
+    assert!(bounds(&mut o.vcx, "lead-budget-Tech-set").is_none());
     o.click("lead-budget-Tech-field".into());
+    for _ in 0..12 {
+        o.vcx.simulate_keystrokes("backspace");
+    }
     o.vcx.simulate_input("1.50");
-    o.click("lead-budget-Tech-set".into());
+    o.vcx.simulate_keystrokes("enter");
+    pump(&mut o.vcx);
     o.pump_until("the budget control has an answer", |vcx| {
         let outcome = vcx.read(|cx| {
             settings
@@ -467,7 +446,7 @@ fn controls_whose_method_is_not_available_yet_say_so() {
                 .cloned()
         });
         outcome != Some(Outcome::Working)
-            && (outcome.is_some() || tech_budget(&client2.project(project).unwrap()).0 != before.0)
+            && (outcome.is_some() || tech_budget(&client2.project(project).unwrap()) != before)
     });
     let outcome = vcx_read(&o.vcx, |cx| {
         settings
@@ -476,24 +455,19 @@ fn controls_whose_method_is_not_available_yet_say_so() {
             .cloned()
     });
     let now = tech_budget(&o.state());
-    says_so_or_worked(outcome, now.0 == before.0);
+    says_so_or_worked(outcome, now == before);
 
-    // A lead's effort range: M8 makes it too. Raise the bottom to High.
-    o.click("effort-lo-Tech-2".into());
-    o.pump_until("the effort control has an answer", |vcx| {
-        let outcome = vcx.read(|cx| settings.read(cx).outcome(Control::Effort(tech)).cloned());
-        outcome != Some(Outcome::Working)
-            && (outcome.is_some() || tech_budget(&client2.project(project).unwrap()).1 != before.1)
-    });
-    let outcome = vcx_read(&o.vcx, |cx| {
-        settings.read(cx).outcome(Control::Effort(tech)).cloned()
-    });
-    says_so_or_worked(outcome, tech_budget(&o.state()).1 == before.1);
+    // A lead's effort range is the chief's to manage: Settings has no control for it.
+    assert!(bounds(&mut o.vcx, "effort-lo-Tech").is_none());
+    assert!(bounds(&mut o.vcx, "effort-hi-Tech").is_none());
 
     // A bad amount is refused by the app without asking the daemon.
     o.click("lead-budget-Tech-field".into());
+    for _ in 0..12 {
+        o.vcx.simulate_keystrokes("backspace");
+    }
     o.vcx.simulate_input("lots");
-    o.click("lead-budget-Tech-set".into());
+    o.vcx.simulate_keystrokes("enter");
     pump(&mut o.vcx);
     assert!(matches!(
         vcx_read(&o.vcx, |cx| settings
@@ -563,7 +537,9 @@ fn running_without_a_sandbox_is_shown_and_set_from_settings() {
     ] {
         o.click(selector.into());
         o.pump_until("the setting changes", |vcx| {
-            vcx.read(|cx| part.read(cx).shown().uncontained == on)
+            vcx.read(|cx| {
+                part.read(cx).shown().uncontained == on && part.read(cx).outcome().is_none()
+            })
         });
         assert_eq!(
             vcx_read(&o.vcx, |cx| part.read(cx).outcome().cloned()),

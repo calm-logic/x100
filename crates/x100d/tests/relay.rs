@@ -36,6 +36,8 @@ async fn answered(client: &Client, project: ProjectId, body: &str) {
             body: body.into(),
             attachments: vec![],
             in_reply_to: None,
+            model: None,
+            effort: None,
         })
         .await
         .expect("the message is taken");
@@ -120,6 +122,7 @@ async fn the_relay_carries_lines_both_ways_and_ends_when_its_input_does() {
             client: "raw".into(),
             protocol: PROTOCOL_VERSION,
             build: BUILD.into(),
+            replace_if_idle: false,
         }
         .into(),
     });

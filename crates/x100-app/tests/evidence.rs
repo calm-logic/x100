@@ -10,7 +10,6 @@ mod common;
 
 use common::*;
 use gpui::Entity;
-use x100_app::files::FilesView;
 use x100_app::tabs::{MainPanel, Tab};
 use x100_core::evidence::Shown;
 use x100_core::party::Party;
@@ -152,9 +151,13 @@ fn a_recorded_page_shows_in_files_as_evidence_of_its_task() {
 
     let (window, mut vcx) = run.open(client.clone());
     pump_until(&mut vcx, "the main panel opens", |vcx| {
-        bounds(vcx, "tab-Files").is_some()
+        bounds(vcx, "tab-Tasks").is_some()
     });
-    click(&mut vcx, "tab-Files");
+    assert!(
+        bounds(&mut vcx, "tab-Files").is_none(),
+        "Files tab is removed; evidence lives in task threads"
+    );
+    click(&mut vcx, "tab-Tasks");
     let main: Entity<MainPanel> = vcx.read(|cx| {
         window
             .read(cx)
@@ -164,23 +167,35 @@ fn a_recorded_page_shows_in_files_as_evidence_of_its_task() {
             .main
             .clone()
     });
-    let files: Entity<FilesView> = vcx
-        .read(|cx| main.read(cx).tab_view(Tab::Files))
-        .expect("the Files tab");
+    let tasks: Entity<x100_app::tasks::TasksView> = vcx
+        .read(|cx| main.read(cx).tab_view(Tab::Tasks))
+        .expect("the Tasks tab");
+    vcx.update(|_, cx| tasks.update(cx, |t, cx| t.open_task(task, cx)));
     let name = file.file.name.clone();
-    pump_until(&mut vcx, "the recording is shown as evidence", |vcx| {
-        let first = vcx.read(|cx| files.read(cx).shown().first().cloned());
-        first.is_some_and(|f| {
-            f.name == name && f.evidence.as_ref().is_some_and(|e| {
-                e.task == task
-                    && e.title == state.task(task).unwrap().task.title
-                    && e.how
-                        == "Opened index.html, then type \"Buy milk\" into #text, click #add button"
+    pump_until(
+        &mut vcx,
+        "the recording is shown inline in the task thread",
+        |vcx| {
+            let thread = vcx.read(|cx| tasks.read(cx).thread().cloned());
+            thread.is_some_and(|th| {
+                vcx.read(|cx| {
+                    th.read(cx).shown().is_some_and(|t| {
+                        t.entries.iter().any(|e| {
+                            matches!(
+                                &e.what,
+                                x100_client::roadmap::What::Recording { name: n, how, .. }
+                                    if n == &name
+                                        && how
+                                            == "Opened index.html, then type \"Buy milk\" into #text, click #add button"
+                            )
+                        })
+                    })
+                })
             })
-        })
-    });
-    let tag: &'static str = Box::leak(format!("evidence-{name}").into_boxed_str());
-    pump_until(&mut vcx, "the card is tagged Evidence", |vcx| {
-        bounds(vcx, tag).is_some()
+        },
+    );
+    let rec_sel: &'static str = Box::leak(format!("recording-{}", file.file.id).into_boxed_str());
+    pump_until(&mut vcx, "the recording frame renders inline", |vcx| {
+        bounds(vcx, rec_sel).is_some()
     });
 }

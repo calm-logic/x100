@@ -188,6 +188,9 @@ pub enum ClosedBecause {
 /// One event of one log, notified on an events subscription.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "log", rename_all = "snake_case")]
+// Project event envelopes are larger than daemon event envelopes; boxing would churn every client
+// match arm without changing wire representation.
+#[allow(clippy::large_enum_variant)]
 pub enum EventNotice {
     Daemon {
         subscription: SubscriptionId,

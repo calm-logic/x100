@@ -15,9 +15,8 @@ use serde_json::json;
 use tokio::sync::watch;
 use x100_client::{Client, Options, TerminalStream};
 use x100_core::action::{ActionState, AskMeAbout, Request};
-use x100_core::agent::{AgentState, Waiting};
 use x100_core::fold::ProjectState;
-use x100_core::harness::{HarnessKind, HarnessModel, ModelName};
+use x100_core::harness::{HarnessKind, ModelName};
 use x100_core::id::{AgentId, DriverId, HarnessId, ProjectId};
 use x100_core::money::{Money, Percent};
 use x100_core::project::{SettingChange, Settings};
@@ -45,7 +44,9 @@ impl Program {
         }
     }
 
-    /// The cheapest model of each, which is what a new project allows by default.
+    /// The model the scripted replies are written for, which the builder picks for the chief: a
+    /// project may run every model a harness reports, and on gpt-6-luna Codex reaches MCP tools
+    /// through its one JavaScript `exec` tool, as the replies do.
     pub fn model(self) -> &'static str {
         match self {
             Program::Claude => "claude-haiku-5-5",
@@ -77,9 +78,10 @@ fn installed(program: &str) -> bool {
 }
 
 /// Dummy logins as each program writes them, good for hours.
-fn write_logins(claude: &std::path::Path, codex: &std::path::Path) {
+fn write_logins(claude: &std::path::Path, codex: &std::path::Path, antigravity: &std::path::Path) {
     std::fs::create_dir_all(claude).unwrap();
     std::fs::create_dir_all(codex).unwrap();
+    std::fs::create_dir_all(antigravity).unwrap();
     let expires = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .unwrap()
@@ -95,6 +97,7 @@ fn write_logins(claude: &std::path::Path, codex: &std::path::Path) {
     std::fs::write(claude.join(".credentials.json"), credentials.to_string()).unwrap();
     let auth = json!({ "auth_mode": "apikey", "OPENAI_API_KEY": "sk-x100-fake-openai-key" });
     std::fs::write(codex.join("auth.json"), auth.to_string()).unwrap();
+    std::fs::write(antigravity.join("antigravity-oauth-token"), "dummy-token").unwrap();
 }
 
 pub fn now() -> Timestamp {
@@ -125,11 +128,12 @@ impl Real {
         let data = dir.path().join("data");
         let home = dir.path().join("home");
         std::fs::create_dir_all(&home).unwrap();
-        let (claude, codex) = (
+        let (claude, codex, antigravity) = (
             dir.path().join("claude-login"),
             dir.path().join("codex-login"),
+            dir.path().join("antigravity-login"),
         );
-        write_logins(&claude, &codex);
+        write_logins(&claude, &codex, &antigravity);
         let provider = FakeProvider::start().await.unwrap();
         let text = |p: &PathBuf| p.display().to_string();
         let port = provider.url().rsplit(':').next().unwrap().to_owned();
@@ -140,8 +144,10 @@ impl Real {
             ("LANG".into(), "C.UTF-8".into()),
             ("X100_CLAUDE_LOGIN".into(), text(&claude)),
             ("X100_CODEX_LOGIN".into(), text(&codex)),
+            ("X100_ANTIGRAVITY_LOGIN".into(), text(&antigravity)),
             ("ANTHROPIC_BASE_URL".into(), base.clone()),
             ("OPENAI_BASE_URL".into(), format!("{base}/v1")),
+            ("GOOGLE_GEMINI_BASE_URL".into(), base),
             (
                 x100d::PROXY_RESOLVE_ENV.into(),
                 format!("{PROVIDER_HOST}=127.0.0.1"),
@@ -189,9 +195,10 @@ impl Real {
             .expect("the terminal harness is registered")
     }
 
-    /// A new project that allows nothing yet, so the CEO's driver starts only once the replies
-    /// are queued and [`Real::allow`] is called. A turn that neither reports nor waits gives its
-    /// task up at once, so a reply that only talks is the turn's last.
+    /// A new project that allows nothing yet, so no driver starts before the replies are queued
+    /// and [`Real::allow`] is called; the builder's first message comes after, since the model it
+    /// picks must be offered by an allowed harness. A turn that neither reports nor waits gives
+    /// its task up at once, so a reply that only talks is the turn's last.
     pub async fn project(&self) -> ProjectId {
         self.client
             .request(x100_proto::SetDaemonSetting {
@@ -206,6 +213,7 @@ impl Real {
             review: Default::default(),
             sandbox: Default::default(),
             trial_before_commit: false,
+            remote_repo: false,
             reflection: Default::default(),
             allowed: Default::default(),
         };
@@ -225,13 +233,25 @@ impl Real {
         project
     }
 
+    /// The builder's message to the chief, on [`Program::model`] picked in the chat, which holds
+    /// for the chief's later turns too.
+    pub async fn say(&self, project: ProjectId, body: &str) {
+        self.client
+            .send_chat_with(
+                project,
+                body,
+                vec![],
+                None,
+                Some(ModelName(self.program.model().into())),
+                None,
+            )
+            .await
+            .unwrap();
+    }
+
     pub async fn allow(&self, project: ProjectId) {
-        let what = HarnessModel {
-            harness: self.harness(),
-            model: ModelName(self.program.model().into()),
-        };
         let allow = SettingChange::Allow {
-            what,
+            harness: self.harness(),
             allowed: true,
         };
         self.client.change_setting(project, allow).await.unwrap();
@@ -264,16 +284,11 @@ impl Real {
         self.dir.path().join("projects")
     }
 
-    pub async fn ceo_waits_for_a_driver(&self) -> AgentId {
-        self.until("the CEO waits for a driver", |p| {
-            let ceo = p.project()?.ceo;
-            matches!(
-                p.agent(ceo)?.state,
-                AgentState::Waiting(Waiting::ForDriver(_))
-            )
-            .then_some(ceo)
-        })
-        .await
+    pub fn ceo(&self, project: ProjectId) -> AgentId {
+        self.client
+            .project(project)
+            .and_then(|p| Some(p.project()?.ceo))
+            .expect("the project is set up with a CEO")
     }
 
     /// Every request a driver sent out went through the proxy, and every one to a host but the

@@ -73,8 +73,6 @@ enum Preview {
 pub enum Aside {
     /// What waits for the builder.
     Needs,
-    /// The daemon's own settings, those for every project.
-    Settings,
 }
 
 pub struct Session {
@@ -94,6 +92,8 @@ pub struct Session {
     /// Items added since the builder last opened the list: the mark on the sidebar's row.
     unseen: usize,
     aside: Option<Aside>,
+    /// Whether the system settings modal is open over the window.
+    settings_open: bool,
     /// The window has the desktop's focus.
     active: bool,
     notifier: Notifier,
@@ -132,6 +132,7 @@ impl Session {
             needs: Vec::new(),
             unseen: 0,
             aside: None,
+            settings_open: false,
             active: true,
             notifier,
             sent: Vec::new(),
@@ -161,16 +162,17 @@ impl Session {
     }
 
     pub fn select(&mut self, project: ProjectId, cx: &mut Context<Self>) {
-        if self.selected != Some(project) || self.aside.is_some() {
+        if self.selected != Some(project) || self.aside.is_some() || self.settings_open {
             self.selected = Some(project);
             self.aside = None;
+            self.settings_open = false;
             cx.emit(SessionEvent::Selected);
         }
     }
 
     /// Shows the start of a new project, which exists only once its first message is sent.
     pub fn start_new(&mut self, cx: &mut Context<Self>) {
-        let was_open = self.aside.take().is_some();
+        let was_open = self.aside.take().is_some() || std::mem::take(&mut self.settings_open);
         if self.selected.take().is_some() || was_open {
             cx.emit(SessionEvent::Selected);
         }
@@ -198,7 +200,22 @@ impl Session {
         if files_changed {
             self.learn_file_names();
         }
+        let mut selection_changed = false;
+        if matches!(change, Change::Daemon(_) | Change::Reset)
+            && let Some(selected) = self.selected
+        {
+            let still_exists = self
+                .client
+                .with_state(|s| s.daemon.project(selected).is_some());
+            if !still_exists {
+                self.select_first();
+                selection_changed = true;
+            }
+        }
         cx.emit(SessionEvent::Changed(change));
+        if selection_changed {
+            cx.emit(SessionEvent::Selected);
+        }
         if self.update_needs() {
             cx.emit(SessionEvent::Needs);
         }
@@ -260,6 +277,10 @@ impl Session {
         self.aside == Some(Aside::Needs)
     }
 
+    pub fn settings_open(&self) -> bool {
+        self.settings_open
+    }
+
     /// The notifications sent so far, as title and body.
     pub fn sent(&self) -> &[(String, String)] {
         &self.sent
@@ -267,14 +288,23 @@ impl Session {
 
     pub fn open_needs(&mut self, cx: &mut Context<Self>) {
         self.aside = Some(Aside::Needs);
+        self.settings_open = false;
         self.unseen = 0;
         cx.emit(SessionEvent::Needs);
     }
 
-    /// Opens the daemon's own settings, those for every project.
+    /// Opens the system settings modal over the window.
     pub fn open_settings(&mut self, cx: &mut Context<Self>) {
-        if self.aside != Some(Aside::Settings) {
-            self.aside = Some(Aside::Settings);
+        if !self.settings_open {
+            self.settings_open = true;
+            cx.emit(SessionEvent::Selected);
+        }
+    }
+
+    /// Closes the system settings modal.
+    pub fn close_settings(&mut self, cx: &mut Context<Self>) {
+        if self.settings_open {
+            self.settings_open = false;
             cx.emit(SessionEvent::Selected);
         }
     }
@@ -296,9 +326,13 @@ impl Session {
     /// Opens on the first project, if there is one. With none, the window starts a new one.
     /// Only when the window opens: later, no selection means a new project is being started.
     fn select_first(&mut self) {
-        self.selected = self
-            .client
-            .with_state(|s| s.daemon.projects().next().map(|(id, _)| id));
+        self.selected = self.client.with_state(|s| {
+            s.daemon
+                .projects()
+                .find(|(_, e)| !e.archived)
+                .or_else(|| s.daemon.projects().next())
+                .map(|(id, _)| id)
+        });
     }
 
     /// The image to preview a file with, fetched from the daemon the first time it is asked for.

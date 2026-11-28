@@ -47,6 +47,10 @@ pub struct Need {
     pub avoid: BTreeSet<HarnessModel>,
     /// The agent's last driver ended mid-task, so its next turn carries on work in flight.
     pub in_flight: bool,
+    /// Optional model override chosen by the builder for this turn (`None` = Auto).
+    pub model: Option<ModelName>,
+    /// Optional effort level override chosen by the builder for this turn (`None` = Auto).
+    pub effort: Option<Effort>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -94,6 +98,14 @@ pub fn choose(world: &World, need: &Need) -> Result<Decision, Vec<Incompatible>>
         stops_at,
     );
     ask.floor = crate::tier::floor(world, need.agent, need.purpose);
+    ask.model = need.model.clone();
+    ask.effort = need.effort;
+    if ask.model.is_none() {
+        ask.pin = world
+            .project
+            .agent(need.agent)
+            .and_then(|a| a.driver.clone());
+    }
     let mut ending = None;
     if let Some(warm) = &need.warm {
         match keep(&ask, need.agent, warm) {
@@ -144,6 +156,12 @@ fn keep(ask: &Ask, agent: AgentId, warm: &Warm) -> Result<bool, RetireReason> {
         account: ask.world.daemon.harness(d.harness).map(Account::of),
         holds_slot: true,
     };
+    if ask.model.as_ref().is_some_and(|wanted| d.model != *wanted) {
+        return Err(RetireReason::Unfit(Unfit::Disallowed));
+    }
+    if !rules::pin_matches(ask, d.harness, &d.model) {
+        return Err(RetireReason::Unfit(Unfit::Disallowed));
+    }
     if rules::effort(ask, &c).is_err() {
         return Err(RetireReason::Unfit(if ask.range.contains(d.effort) {
             Unfit::EffortChanged
@@ -157,7 +175,7 @@ fn keep(ask: &Ask, agent: AgentId, warm: &Warm) -> Result<bool, RetireReason> {
     if let Some(reason) = worn(&ask.world, rec, warm).filter(|_| new_task) {
         return Err(reason);
     }
-    if !warm.accepted {
+    if !warm.accepted || !should_compact(&ask.world, rec) {
         return Ok(false);
     }
     let compacts = ask
@@ -172,10 +190,27 @@ fn keep(ask: &Ask, agent: AgentId, warm: &Warm) -> Result<bool, RetireReason> {
     }
 }
 
+/// Whether a warm driver whose task was accepted has reached the daemon's `compact_at_context`
+/// threshold. Below it, keeping the raw history preserves the provider's prompt cache; a threshold
+/// of 0 compacts after every accepted task.
+fn should_compact(world: &World, rec: &x100_core::fold::DriverRecord) -> bool {
+    let share = world.daemon.settings().compact_at_context.value();
+    if share == 0 {
+        return true;
+    }
+    rec.context.is_some_and(|fill| {
+        fill.window > 0
+            && u128::from(fill.used) * 100 >= u128::from(fill.window) * u128::from(share)
+    })
+}
+
 /// Rules 2 to 5 for a driver that is already running: one the builder turned off, one whose
 /// harness is blocked, one whose harness and model are cooling off, or one whose account is past
 /// where this work stops, takes no more turns.
 pub(crate) fn unfit(ask: &Ask, c: &Candidate) -> Result<(), RetireReason> {
+    if !rules::pin_matches(ask, c.harness, c.model) {
+        return Err(RetireReason::Unfit(Unfit::Disallowed));
+    }
     rules::allowed(ask, c).map_err(|_| RetireReason::Unfit(Unfit::Disallowed))?;
     rules::blocked(ask, c).map_err(|_| RetireReason::Unfit(Unfit::HarnessBlocked))?;
     rules::cool_off(ask, c).map_err(|_| RetireReason::Unfit(Unfit::CoolingOff))?;

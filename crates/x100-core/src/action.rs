@@ -18,6 +18,9 @@ pub struct Action {
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
+// `Tool` carries the full `ToolCall` payload and is the common variant; boxing it would churn
+// exhaustive matches across every crate without reducing JSON size.
+#[allow(clippy::large_enum_variant)]
 pub enum Request {
     /// A call to one of the daemon's tools, from the driver at whose address it arrived.
     Tool { driver: DriverId, call: ToolCall },

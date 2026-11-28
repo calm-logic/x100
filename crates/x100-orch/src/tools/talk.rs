@@ -37,13 +37,18 @@ pub(super) fn message(
         Recipient::Builder if at.is_ceo() => Route::CeoToBuilder,
         Recipient::Builder => {
             return Err(
-                "only the chief messages the builder: tell your parent, who passes it up".into(),
+                "only the chief messages the builder: comment on your task thread or include it \
+                 in your report"
+                    .into(),
             );
         }
-        Recipient::Agent(a) if a == me => return Err("an agent does not message itself".into()),
-        Recipient::Agent(a) => {
-            at.live_agent(a)?;
-            Route::Between { from: me, to: a }
+        Recipient::Agent(_) => {
+            return Err(
+                "direct worker-to-worker messages are not allowed: communicate via comments on a \
+                 task or specification thread with `comment` (using @mentions if needed), or hand \
+                 work down with `delegate`"
+                    .into(),
+            );
         }
     };
     let id = new_id(at.ctx.clock, MessageId::new);
@@ -55,6 +60,8 @@ pub(super) fn message(
             body: body.to_owned(),
             attachments: attachments.to_vec(),
             in_reply_to,
+            model: None,
+            effort: None,
         }),
     )];
     if let Recipient::Agent(a) = to {
@@ -282,6 +289,13 @@ pub(super) fn schedule(at: &At, when: Schedule, does: &JobRequest) -> Result<Pla
             ask,
             effort,
         } => {
+            if !at.is_manager() {
+                return Err(
+                    "only managers (chief, leads, and manager workers) may schedule delegated \
+                     tasks"
+                        .into(),
+                );
+            }
             at.live_agent(to)?;
             if !at.is_my_child(to) {
                 return Err(format!(

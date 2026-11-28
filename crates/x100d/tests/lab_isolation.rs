@@ -124,6 +124,7 @@ async fn a_lab_driver_is_refused_credentials_and_outbound_writes_and_cannot_go_a
                 commands: Default::default(),
                 projects: Projects::All,
             },
+            vault: None,
         })
         .await
         .expect("the credential is added")

@@ -50,8 +50,6 @@ pub fn pending(path: &std::path::Path) -> AnyElement {
         .px(px(10.))
         .py(px(7.))
         .rounded(px(8.))
-        .border_1()
-        .border_color(theme::line())
         .bg(gpui::rgb(0x0a0a0b))
         .text_size(px(theme::SMALL))
         .text_color(theme::text())
@@ -67,8 +65,6 @@ pub fn preview(file: &FileRef, image: Option<Arc<Image>>) -> AnyElement {
     let frame = div()
         .flex_none()
         .rounded(px(8.))
-        .border_1()
-        .border_color(theme::line())
         .bg(gpui::rgb(0x0a0a0b))
         .overflow_hidden();
     match image {

@@ -31,10 +31,6 @@ impl App {
                 ),
                 Then::TakeBack(path),
             ),
-            (KeyCode::Char('r'), Some(Target::Lead(l))) => self.ask(
-                "Effort range, as `low high` (low, medium, high, max)",
-                Then::LeadRange(l),
-            ),
             (KeyCode::Enter, Some(Target::Setting(s))) => {
                 let p = client.project(project);
                 let Some(settings) = p
@@ -62,6 +58,9 @@ impl App {
                         project,
                         SettingChange::TrialBeforeCommit(!settings.trial_before_commit),
                     ),
+                    Setting::RemoteRepo => {
+                        self.change(project, SettingChange::RemoteRepo(!settings.remote_repo))
+                    }
                     Setting::ReshapeTeam => self.change(
                         project,
                         SettingChange::ReshapeTeam(!settings.reflection.reshape_team),
@@ -82,9 +81,9 @@ impl App {
                         };
                         self.change(project, SettingChange::ReflectEvery(next));
                     }
-                    Setting::Allow(what) => {
-                        let allowed = !settings.allowed.contains(&what);
-                        self.change(project, SettingChange::Allow { what, allowed });
+                    Setting::Allow(harness) => {
+                        let allowed = !settings.allowed.contains(&harness);
+                        self.change(project, SettingChange::Allow { harness, allowed });
                     }
                     Setting::DecisionModel => {
                         if self
@@ -179,9 +178,7 @@ impl App {
         let yes = text.eq_ignore_ascii_case("y") || text.eq_ignore_ascii_case("yes");
         match then {
             Then::NewProjectDir => {}
-            Then::AttachPath | Then::UploadPath => {
-                self.upload(project, &text, matches!(then, Then::AttachPath))
-            }
+            Then::AttachPath => self.upload(project, &text, true),
             Then::ProjectBudget => match parse_money(&text) {
                 Some(m) => self.change(project, SettingChange::Budget(m)),
                 None => self.fail("That is not an amount of dollars"),
@@ -197,30 +194,6 @@ impl App {
                 }),
                 None => self.fail("That is not an amount of dollars"),
             },
-            Then::LeadRange(lead) => match parse_range(&text) {
-                Some(r) => self.spawn(async move {
-                    client.set_effort_range(project, lead, r).await?;
-                    Ok(String::new())
-                }),
-                None => self.fail("Give two efforts, lowest first: low, medium, high or max"),
-            },
-            Then::RaiseTitle(parent) if !text.is_empty() => self.ask(
-                "What is asked",
-                Then::RaiseAsk {
-                    title: text,
-                    parent,
-                },
-            ),
-            Then::RaiseTitle(_) => {}
-            Then::RaiseAsk { title, parent } => self.spawn(async move {
-                client.raise_task(project, title, text, parent).await?;
-                Ok("Raised the task".into())
-            }),
-            Then::RemoveFile(file) if yes => self.spawn(async move {
-                client.remove_file(project, file).await?;
-                Ok("Removed the file".into())
-            }),
-            Then::RemoveFile(_) => {}
             Then::Comment(on) if !text.is_empty() => self.spawn(async move {
                 client.comment(project, on, text, None).await?;
                 Ok("Comment left: its owner is woken to answer in the thread".into())
@@ -414,18 +387,4 @@ impl App {
             let _ = tx.send(msg);
         });
     }
-}
-
-fn parse_range(text: &str) -> Option<x100_core::effort::EffortRange> {
-    use x100_core::effort::{Effort, EffortRange};
-    let one = |s: &str| match s.to_ascii_lowercase().as_str() {
-        "low" => Some(Effort::Low),
-        "medium" => Some(Effort::Medium),
-        "high" => Some(Effort::High),
-        "max" => Some(Effort::Max),
-        _ => None,
-    };
-    let mut parts = text.split_whitespace();
-    let (min, max) = (one(parts.next()?)?, one(parts.next()?)?);
-    EffortRange::new(min, max).ok()
 }

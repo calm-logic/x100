@@ -88,16 +88,37 @@ pub fn rule(
             }
         }
         T::SetBudget { lead, budget } => return budget_rule(state, *lead, *budget),
-        T::ReadNote { .. } | T::SearchNotes { .. } | T::SearchLog { .. } => &rule::RECALL,
+        T::ReadSpec { .. }
+        | T::ReadNote { .. }
+        | T::SearchNotes { .. }
+        | T::SearchLog { .. }
+        | T::ListSecrets {}
+        | T::ListSpecDocs {}
+        | T::ReadSpecDoc { .. }
+        | T::ListCodebases {}
+        | T::ListEnvironments {} => &rule::RECALL,
+        T::ClassifyBatch { .. } => &rule::CLASSIFY_BATCH,
         T::ListIntegrations {} => &rule::LIST_INTEGRATIONS,
         T::RecordEvidence { .. } => &rule::RECORD_EVIDENCE,
         T::RequestAccess { .. } => &rule::REQUEST_ACCESS,
         T::LinkProject { .. } => &rule::LINK_PROJECT,
+        T::UpsertHomebox { .. } => &rule::UPSERT_HOMEBOX,
+        T::UpdateProjectSettings {
+            remote_repo: Some(true),
+            ..
+        } => &rule::REMOTE_REPO_ENABLE,
         // Pushing to a repository x100 has not made yet means making it first.
         T::Deploy { .. } => match state.project() {
             Some(p) if p.homebox.is_some() || p.repository.is_some() => &rule::DEPLOY,
             _ => &rule::DEPLOY_PUBLISH,
         },
+        T::CreateWorker { effort, .. } => {
+            if effort.is_some_and(|r| r.max() == Effort::Max) {
+                &rule::DELEGATE_MAX
+            } else {
+                &rule::ROUTINE
+            }
+        }
         T::Review { .. }
         | T::Report { .. }
         | T::Message { .. }
@@ -110,12 +131,22 @@ pub fn rule(
         | T::WriteSpec { .. }
         | T::AddFile { .. }
         | T::SetPreview { .. }
+        | T::SetDriver { .. }
         | T::LoadSkill { .. }
         | T::StopProcess { .. }
         | T::Remember { .. }
         | T::ReadLog { .. }
         | T::ReadMemories { .. }
-        | T::SetUpProject { .. } => &rule::ROUTINE,
+        | T::SetUpProject { .. }
+        | T::UpdateProjectSettings { .. }
+        | T::WriteSpecDoc { .. }
+        | T::DeleteSpecDoc { .. }
+        | T::UpsertSpec { .. }
+        | T::DeleteSpec { .. }
+        | T::ReorderSpecs { .. }
+        | T::AddCodebase { .. }
+        | T::UpsertEnvironment { .. }
+        | T::AddEvidence { .. } => &rule::ROUTINE,
     };
     Matched::of(row)
 }

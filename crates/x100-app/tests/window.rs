@@ -10,11 +10,14 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
 use common::*;
-use gpui::{Entity, ExternalPaths, FileDropEvent, VisualTestContext, WindowHandle, px};
+use gpui::{
+    Entity, ExternalPaths, FileDropEvent, Modifiers, MouseButton, VisualTestContext, WindowHandle,
+    point, px,
+};
 use x100_app::platform::FileDialog;
 use x100_app::shell::Shell;
 use x100_app::tabs::{MainPanel, Tab};
-use x100_app::team::{AgentModel, DriverModel, Listing, TeamView};
+use x100_app::team::{AgentModel, TeamView};
 use x100_client::Client;
 use x100_core::agent::Position;
 use x100_core::effort::{Effort, EffortRange};
@@ -213,6 +216,48 @@ fn the_first_message_creates_the_project_and_the_team_tab_follows_the_organisati
         bounds(vcx, "tab-Team").is_some()
     });
 
+    // Dragging the divider between chat and the main panel resizes both panels, and double-click
+    // resets it to the default share.
+    let chat_before = bounds(&mut vcx, "chat-panel").expect("chat panel");
+    let handle = bounds(&mut vcx, "chat-resize-handle").expect("resize handle");
+    let drag_start = handle.center();
+    let drag_right = point(drag_start.x + px(120.), drag_start.y);
+    vcx.simulate_mouse_down(drag_start, MouseButton::Left, Modifiers::none());
+    vcx.simulate_mouse_move(drag_right, Some(MouseButton::Left), Modifiers::none());
+    vcx.simulate_mouse_up(drag_right, MouseButton::Left, Modifiers::none());
+    pump(&mut vcx);
+    let chat_wider = bounds(&mut vcx, "chat-panel").expect("wider chat panel");
+    assert!(
+        chat_wider.size.width > chat_before.size.width + px(80.),
+        "dragging right should widen chat: {chat_before:?} -> {chat_wider:?}"
+    );
+    let handle_moved = bounds(&mut vcx, "chat-resize-handle").expect("moved resize handle");
+    let drag_left = point(handle_moved.center().x - px(200.), handle_moved.center().y);
+    vcx.simulate_mouse_down(handle_moved.center(), MouseButton::Left, Modifiers::none());
+    vcx.simulate_mouse_move(drag_left, Some(MouseButton::Left), Modifiers::none());
+    vcx.simulate_mouse_up(drag_left, MouseButton::Left, Modifiers::none());
+    pump(&mut vcx);
+    let chat_narrower = bounds(&mut vcx, "chat-panel").expect("narrower chat panel");
+    assert!(
+        chat_narrower.size.width < chat_before.size.width - px(40.),
+        "dragging left should narrow chat: {chat_before:?} -> {chat_narrower:?}"
+    );
+    let handle_now = bounds(&mut vcx, "chat-resize-handle").expect("resize handle");
+    vcx.simulate_event(gpui::MouseDownEvent {
+        position: handle_now.center(),
+        modifiers: Modifiers::none(),
+        button: MouseButton::Left,
+        click_count: 2,
+        first_mouse: false,
+    });
+    vcx.simulate_mouse_up(handle_now.center(), MouseButton::Left, Modifiers::none());
+    pump(&mut vcx);
+    let chat_reset = bounds(&mut vcx, "chat-panel").expect("reset chat panel");
+    assert!(
+        (chat_reset.size.width - chat_before.size.width).abs() < px(2.),
+        "double-click should reset chat width: {chat_before:?} vs {chat_reset:?}"
+    );
+
     // The Team tab: the three leads the CEO formed, each row as the state has it.
     let team = team(window, &vcx, project);
     rows_follow_state(&mut vcx, &team, &client, project);
@@ -275,37 +320,44 @@ fn the_first_message_creates_the_project_and_the_team_tab_follows_the_organisati
     );
     click(&mut vcx, "tab-Team");
 
-    // The drivers list: every live driver, as the state has it.
-    click(&mut vcx, "listing-Drivers");
-    assert_eq!(vcx.read(|cx| team.read(cx).listing()), Listing::Drivers);
-    let p = state(&client, project);
-    let daemon = client.state().daemon;
-    let live: Vec<_> = p.live_drivers().map(|d| d.driver.id).collect();
-    assert!(!live.is_empty());
-    pump_until(&mut vcx, "the driver rows show the state", |vcx| {
-        let drawn: Vec<_> = vcx.read(|cx| {
-            team.read(cx)
-                .driver_rows()
-                .iter()
-                .map(|r| r.read(cx).shown().cloned())
-                .collect()
-        });
-        let want: Vec<_> = live
-            .iter()
-            .map(|d| DriverModel::read(&p, &daemon, *d))
-            .collect();
-        drawn == want
+    // Dragging the sidebar resize handle widens the sidebar, and double-clicking resets it.
+    let initial_sidebar = vcx.read(|cx| window.read(cx).unwrap().sidebar_width());
+    let handle = bounds(&mut vcx, "sidebar-resize-handle").expect("sidebar resize handle");
+    vcx.simulate_mouse_down(
+        handle.center(),
+        gpui::MouseButton::Left,
+        gpui::Modifiers::none(),
+    );
+    vcx.simulate_mouse_move(
+        gpui::point(handle.center().x + gpui::px(60.), handle.center().y),
+        gpui::MouseButton::Left,
+        gpui::Modifiers::none(),
+    );
+    vcx.simulate_mouse_up(
+        gpui::point(handle.center().x + gpui::px(60.), handle.center().y),
+        gpui::MouseButton::Left,
+        gpui::Modifiers::none(),
+    );
+    pump(&mut vcx);
+    let widened_sidebar = vcx.read(|cx| window.read(cx).unwrap().sidebar_width());
+    assert!(
+        widened_sidebar > initial_sidebar + 40.,
+        "sidebar did not resize: {initial_sidebar} -> {widened_sidebar}"
+    );
+    let handle = bounds(&mut vcx, "sidebar-resize-handle").expect("sidebar resize handle");
+    vcx.simulate_event(gpui::MouseDownEvent {
+        position: handle.center(),
+        modifiers: Modifiers::none(),
+        button: MouseButton::Left,
+        click_count: 2,
+        first_mouse: false,
     });
-    let first = vcx.read(|cx| {
-        team.read(cx).driver_rows()[0]
-            .read(cx)
-            .shown()
-            .cloned()
-            .unwrap()
-    });
-    assert_eq!(first.0[1], "fake-fernleaf");
-    assert_eq!(first.0[2], "fake-brief");
-    click(&mut vcx, "listing-Agents");
+    vcx.simulate_mouse_up(handle.center(), MouseButton::Left, Modifiers::none());
+    pump(&mut vcx);
+    assert!(
+        (vcx.read(|cx| window.read(cx).unwrap().sidebar_width()) - initial_sidebar).abs() < 1.,
+        "double-clicking the sidebar handle resets its width"
+    );
 
     // The builder's answer to the CEO's question gives Marketing its first task. Marketing's row
     // is redrawn; Tech's and Product's are left alone. The answer goes from another client, so no
@@ -355,15 +407,48 @@ fn the_first_message_creates_the_project_and_the_team_tab_follows_the_organisati
     );
     assert_eq!(corner_name(&vcx, &team), "Tech");
     assert!(bounds(&mut vcx, "crumb-0").is_some() && bounds(&mut vcx, "crumb-1").is_none());
-    // Its switch between its agents and its own output is in the top row, beside the listing's.
-    let row_of = |vcx: &mut VisualTestContext, selector| bounds(vcx, selector).unwrap().center().y;
-    let top = row_of(&mut vcx, "drill-head");
-    for selector in ["drill-name", "crumb-0", "shown-Output", "listing-Drivers"] {
-        assert!(
-            (row_of(&mut vcx, selector) - top).abs() < gpui::px(4.),
-            "{selector} is not in the top row"
-        );
-    }
+    // Unified detail view: parent breadcrumbs sit at the top, focused agent centered below, no Stop button.
+    assert!(
+        bounds(&mut vcx, "stop-agent").is_none(),
+        "Stop button was removed from the Team view"
+    );
+    let crumb = bounds(&mut vcx, "crumb-0").expect("Chief breadcrumb at top");
+    let head = bounds(&mut vcx, "head").expect("focused agent centered below breadcrumbs");
+    assert!(crumb.bottom() <= head.top() + gpui::px(4.));
+    // An agent with a team starts with its terminal collapsed to the bottom strip; clicking
+    // expands the split (team on top, terminal on bottom) and dragging resizes the split.
+    assert!(!vcx.read(|cx| team.read(cx).terminal_open()));
+    assert!(bounds(&mut vcx, "terminal-strip").is_some());
+    assert!(bounds(&mut vcx, "drill-output").is_none());
+    click(&mut vcx, "terminal-strip");
+    assert!(vcx.read(|cx| team.read(cx).terminal_open()));
+    let top_pane = bounds(&mut vcx, "agent-detail-pane").expect("team pane above terminal");
+    let bottom_pane = bounds(&mut vcx, "drill-output").expect("expanded terminal pane");
+    assert!(top_pane.bottom() <= bottom_pane.top() + gpui::px(1.));
+    let share_before = vcx.read(|cx| team.read(cx).terminal_share());
+    let divider = bounds(&mut vcx, "terminal-resize-handle").expect("terminal resize handle");
+    vcx.simulate_mouse_down(
+        divider.center(),
+        gpui::MouseButton::Left,
+        gpui::Modifiers::none(),
+    );
+    vcx.simulate_mouse_move(
+        gpui::point(divider.center().x, divider.center().y - gpui::px(70.)),
+        gpui::MouseButton::Left,
+        gpui::Modifiers::none(),
+    );
+    vcx.simulate_mouse_up(
+        gpui::point(divider.center().x, divider.center().y - gpui::px(70.)),
+        gpui::MouseButton::Left,
+        gpui::Modifiers::none(),
+    );
+    pump(&mut vcx);
+    assert!(
+        vcx.read(|cx| team.read(cx).terminal_share()) > share_before,
+        "dragging the split divider upward grows the terminal section"
+    );
+    click(&mut vcx, "terminal-strip");
+    assert!(!vcx.read(|cx| team.read(cx).terminal_open()));
     click(&mut vcx, "agent-Backend");
     assert_eq!(
         names(&rows(&vcx, &team)),
@@ -403,33 +488,32 @@ fn corner_name(vcx: &VisualTestContext, team: &Entity<TeamView>) -> String {
     })
 }
 
-/// The head and name sit in the top row's left corner, and the output fills everything below
-/// that row, to the bottom of the window.
+/// The focused sub-worker renders centered like the chief view, with breadcrumbs at the top,
+/// no Stop button, and its expanded work log below.
 fn assert_drilldown_fills_the_view(vcx: &mut VisualTestContext) {
-    let head = bounds(vcx, "drill-head").expect("the head in the corner");
-    let name = bounds(vcx, "drill-name").expect("the name beside it");
-    let output = bounds(vcx, "drill-output").expect("the output");
-    let team = bounds(vcx, "listing-Agents").expect("the top row's switch");
+    let crumb = bounds(vcx, "crumb-0").expect("breadcrumbs at top");
+    let head = bounds(vcx, "head").expect("centered agent head");
+    let name = bounds(vcx, "drill-name").expect("agent name under head");
+    let output = bounds(vcx, "drill-output").expect("expanded output pane");
+    assert!(bounds(vcx, "stop-agent").is_none(), "no stop button");
     assert!(
-        head.size.width <= gpui::px(24.),
-        "the head is small: {head:?}"
+        crumb.bottom() <= head.top() + gpui::px(4.),
+        "{crumb:?} {head:?}"
     );
-    assert!(name.left() > head.right(), "{name:?} {head:?}");
     assert!(
-        head.left() < output.left() + gpui::px(24.),
-        "{head:?} {output:?}"
+        name.top() >= head.bottom() - gpui::px(2.),
+        "{name:?} {head:?}"
     );
-    assert!(head.bottom() <= output.top() && team.bottom() <= output.top());
     assert!(
-        output.top() - head.top() < gpui::px(56.),
-        "{head:?} {output:?}"
+        name.bottom() <= output.top() + gpui::px(4.),
+        "{name:?} {output:?}"
     );
     let window = vcx.update(|window, _| window.viewport_size());
     assert!(
         window.height - output.bottom() < gpui::px(2.),
         "{output:?} in {window:?}"
     );
-    assert!(output.size.height > gpui::px(400.), "{output:?}");
+    assert!(output.size.height > gpui::px(180.), "{output:?}");
 }
 
 #[test]
@@ -630,14 +714,14 @@ fn a_new_project_is_named_when_its_ceo_sets_it_up_and_another_waits_for_its_mess
     });
     assert!(!state(&client, project).project().unwrap().is_set_up());
 
-    // A CEO with no leads has nothing else to show: the Team tab opens straight to its drilldown.
+    // A CEO with no leads opens straight to the unified chief detail view with output expanded.
     pump_until(&mut vcx, "the main panel opens", |vcx| {
         bounds(vcx, "tab-Team").is_some()
     });
     let team = team(window, &vcx, project);
     let ceo = state(&client, project).project().unwrap().ceo;
-    pump_until(&mut vcx, "the CEO's drilldown is drawn", |vcx| {
-        bounds(vcx, "drill-head").is_some()
+    pump_until(&mut vcx, "the CEO's view is drawn", |vcx| {
+        bounds(vcx, "head").is_some() && bounds(vcx, "drill-output").is_some()
     });
     let (focus, drilled, output) = vcx.read(|cx| {
         let t = team.read(cx);
@@ -647,13 +731,25 @@ fn a_new_project_is_named_when_its_ceo_sets_it_up_and_another_waits_for_its_mess
             t.output().map(|o| o.read(cx).agent()),
         )
     });
-    assert_eq!((focus, drilled, output), (None, true, Some(ceo)));
+    assert_eq!((focus, drilled, output), (None, false, Some(ceo)));
     assert_eq!(corner_name(&vcx, &team), "Chief");
     assert!(
         bounds(&mut vcx, "crumb-0").is_none(),
         "nothing above the CEO"
     );
-    assert_drilldown_fills_the_view(&mut vcx);
+    let head = bounds(&mut vcx, "head").expect("centered agent head");
+    let name = bounds(&mut vcx, "drill-name").expect("agent name under head");
+    let out = bounds(&mut vcx, "drill-output").expect("expanded output pane");
+    assert!(bounds(&mut vcx, "stop-agent").is_none(), "no stop button");
+    assert!(
+        name.top() >= head.bottom() - gpui::px(2.),
+        "{name:?} {head:?}"
+    );
+    assert!(
+        name.bottom() <= out.top() + gpui::px(4.),
+        "{name:?} {out:?}"
+    );
+    assert!(out.size.height > gpui::px(180.), "{out:?}");
 
     // The brief: the CEO sets the project up, and the name follows everywhere.
     send(
@@ -664,12 +760,14 @@ fn a_new_project_is_named_when_its_ceo_sets_it_up_and_another_waits_for_its_mess
         listed(window, vcx) == (vec!["Fernleaf".into()], "x100 \u{b7} Fernleaf".into())
     });
 
-    // The CEO's own output beside its leads: its skills, which run to pages, stay under the
-    // output in a part of their own and never draw over it.
-    pump_until(&mut vcx, "the CEO's output can be shown", |vcx| {
-        bounds(vcx, "shown-Output").is_some()
+    // The CEO's own terminal sits collapsed at the bottom under its leads; expanding it shows
+    // its output and skills, which stay bounded under the output and never draw over it.
+    pump_until(&mut vcx, "the CEO's terminal strip is shown", |vcx| {
+        bounds(vcx, "terminal-strip").is_some()
     });
-    click(&mut vcx, "shown-Output");
+    if !vcx.read(|cx| team.read(cx).terminal_open()) {
+        click(&mut vcx, "terminal-strip");
+    }
     pump_until(&mut vcx, "the CEO's skills are listed", |vcx| {
         vcx.read(|cx| {
             team.read(cx).reflection().is_some_and(|r| {
@@ -689,8 +787,8 @@ fn a_new_project_is_named_when_its_ceo_sets_it_up_and_another_waits_for_its_mess
     let column = bounds(&mut vcx, "drill-output").expect("the column");
     assert!(own.bottom() <= skills.top(), "{own:?} {skills:?}");
     assert!(
-        own.size.height * 2. >= column.size.height,
-        "the output keeps most of the room: {own:?} in {column:?}"
+        own.size.height * 2.5 >= column.size.height,
+        "the output keeps room above skills: {own:?} in {column:?}"
     );
 
     // "+ New project" opens the start of another, which exists only once its message is sent.
@@ -709,13 +807,18 @@ fn a_new_project_is_named_when_its_ceo_sets_it_up_and_another_waits_for_its_mess
         "nothing created"
     );
 
-    // On an existing folder: named under the box, then the first message starts it there.
+    // On an existing folder: chosen via the folder picker under the box, then the first message
+    // starts it there.
     let shop = run.daemon.dir.path().join("shop");
     std::fs::create_dir_all(&shop).unwrap();
     std::fs::write(shop.join("README.md"), "# Shop\n").unwrap();
+    run.cx.update(|cx| cx.set_global(FileDialog::System));
     click(&mut vcx, "open-folder");
-    vcx.simulate_input(&shop.display().to_string());
-    vcx.simulate_keystrokes("enter");
+    assert!(run.cx.did_prompt_for_paths(), "the folder dialog opened");
+    run.cx.simulate_path_prompt_response({
+        let shop = shop.clone();
+        move |_| Some(vec![shop])
+    });
     pump_until(&mut vcx, "the folder is named", |vcx| {
         bounds(vcx, "no-folder").is_some()
     });

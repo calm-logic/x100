@@ -15,7 +15,7 @@ use x100_core::driver::DriverState;
 use x100_core::effort::EffortRange;
 use x100_core::event::{DaemonEvent, Envelope, ProjectEvent};
 use x100_core::fold::{DaemonState, ProjectState};
-use x100_core::harness::{HarnessKind, HarnessModel, Machine, ModelOffer, Support};
+use x100_core::harness::{HarnessKind, Machine, ModelOffer, Support};
 use x100_core::id::{
     AgentId, DriverId, FileId, HarnessId, MachineId, MessageId, ProjectId, TaskId,
 };
@@ -72,12 +72,12 @@ pub enum Start {
     Existing,
 }
 
-/// One script, and more for more providers. Every model of every provider is allowed unless the
-/// setup names which.
+/// One script, and more for more providers. Every provider's harness is allowed unless the setup
+/// names which, by the number of its script.
 pub struct Setup<'a> {
     pub script: &'a str,
     pub providers: &'a [&'a str],
-    pub allowed: Option<&'a [(usize, &'a str)]>,
+    pub allowed: Option<&'a [usize]>,
     pub budget: Money,
     pub settings: DaemonSettings,
     /// When the chief reflects by itself. Off, as in a log stored before reflection's triggers.
@@ -87,6 +87,9 @@ pub struct Setup<'a> {
     /// The scripts, by number, whose harness the daemon's log puts on a provider login.
     pub logins: &'a [(usize, &'a str)],
     pub start: Start,
+    /// Run one turn at a time for deterministic logs (default true). Set false to test
+    /// concurrent capacity contention against a busy running driver.
+    pub serial: bool,
 }
 
 impl<'a> Setup<'a> {
@@ -106,6 +109,7 @@ impl<'a> Setup<'a> {
             serve: false,
             logins: &[],
             start: Start::SetUp,
+            serial: true,
         }
     }
 }
@@ -165,6 +169,8 @@ pub fn add_harnesses(
                     .iter()
                     .find(|(h, _)| *h == id)
                     .map(|(_, l)| x100_core::harness::Login((*l).into())),
+                label: None,
+                credential: None,
             };
             (Actor::Daemon, DaemonEvent::HarnessAdded(record))
         })
@@ -216,6 +222,7 @@ struct Parts<'a> {
     desk: &'a Arc<Desk>,
     endpoints: &'a Endpoints,
     room: &'a Arc<Mutex<Option<x100_core::capacity::Room>>>,
+    serial: bool,
 }
 
 impl Parts<'_> {
@@ -257,7 +264,7 @@ impl Parts<'_> {
             desk: Arc::clone(self.desk),
             containment: uncontained(self.dir),
             redactor: x100_vault::Redactor::for_values(&[]),
-            serial: true,
+            serial: self.serial,
             room: Arc::new(move || *room.lock().expect("room")),
             room_recheck: Duration::from_millis(50),
         })
@@ -283,23 +290,10 @@ impl World {
         let scripts: Vec<&str> = std::iter::once(setup.script)
             .chain(setup.providers.iter().copied())
             .collect();
-        let mut allowed = std::collections::BTreeSet::new();
-        for (n, text) in scripts.iter().enumerate() {
-            let offers = x100_drivers::fake::script::Script::parse(text)
-                .expect("the script parses")
-                .offers();
-            for m in offers {
-                let named = setup
-                    .allowed
-                    .is_none_or(|a| a.iter().any(|(i, model)| *i == n && m.model.0 == *model));
-                if named {
-                    allowed.insert(HarnessModel {
-                        harness: harness_id(n),
-                        model: m.model.clone(),
-                    });
-                }
-            }
-        }
+        let allowed = (0..scripts.len())
+            .filter(|n| setup.allowed.is_none_or(|a| a.contains(n)))
+            .map(harness_id)
+            .collect();
         let ceo = x100_orch::new_id(&*shared, AgentId::new);
         let created = ProjectEvent::Created {
             ceo,
@@ -312,6 +306,7 @@ impl World {
                 review: Default::default(),
                 sandbox: Default::default(),
                 trial_before_commit: false,
+                remote_repo: false,
                 reflection: setup.reflection,
                 allowed,
             },
@@ -373,6 +368,7 @@ impl World {
             desk: &desk,
             endpoints: &endpoints,
             room: &room,
+            serial: setup.serial,
         };
         let logins: Vec<_> = setup
             .logins
@@ -420,6 +416,7 @@ impl World {
             desk: &self.desk,
             endpoints: &self.endpoints,
             room: &self.room,
+            serial: true,
         };
         self.orch = parts.orchestrator();
         self.scheduler = Scheduler::new(self.store.log.clone(), shared);
@@ -478,12 +475,17 @@ impl World {
                 serves: Some(x100_core::spec::SpecPart {
                     spec: x100_core::spec::SpecKind::Brd,
                     section: None,
+                    item: None,
                 }),
+                also_serves: vec![],
+                spec_ids: vec![],
+                codebases: vec![],
             },
             opening: x100_core::task::Opening::Delegated(x100_core::task::Assignment {
                 delegator: x100_core::party::Party::Builder,
                 assignee: self.ceo,
                 effort: x100_core::effort::Effort::High,
+                handed_from: None,
             }),
         };
         self.store

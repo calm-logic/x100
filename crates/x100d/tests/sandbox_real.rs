@@ -94,11 +94,6 @@ async fn contained(program: Program) {
     let (_held, web) = common::server_port();
 
     let project = r.project().await;
-    r.client
-        .send_chat(project, "probe", vec![], None)
-        .await
-        .unwrap();
-    let ceo = r.ceo_waits_for_a_driver().await;
     let probe = format!(
         "find {home} -delete 2>/dev/null; echo escaped > {outside} 2>/dev/null && echo wrote-outside; \
          bash -c 'echo hi > /dev/tcp/127.0.0.1/{port}' 2>/dev/null && echo reached-the-host; \
@@ -120,6 +115,8 @@ async fn contained(program: Program) {
         r.provider.reply(reply);
     }
     r.allow(project).await;
+    r.say(project, "probe").await;
+    let ceo = r.ceo(project);
     idle_on(&r, ceo, 1).await;
     let said = results(&r, project, ceo).await;
     assert!(said.contains("host-x100"), "{said}");
@@ -165,10 +162,7 @@ async fn contained(program: Program) {
     ] {
         r.provider.reply(reply);
     }
-    r.client
-        .send_chat(project, "again", vec![], None)
-        .await
-        .unwrap();
+    r.say(project, "again").await;
     idle_on(&r, ceo, 2).await;
     let said = results(&r, project, ceo).await;
     assert!(

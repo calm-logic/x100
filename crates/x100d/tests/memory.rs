@@ -241,7 +241,21 @@ fn part<'a>(pack: &'a str, from: &str, until: &[&str]) -> &'a str {
 
 /// What `x100-memory` put in a pack: the index.
 fn memory_part(pack: &str) -> &str {
-    part(pack, "YOUR MEMORY:\n", &["\nSKILL"])
+    part(
+        pack,
+        "YOUR MEMORY:\n",
+        &[
+            "\nPROJECT SPECS",
+            "\nALLOWED HARNESSES",
+            "\nCURRENT TASK:",
+            "\nYOUR ",
+            "\nOPEN BUSINESS:",
+            "\nWHY THIS DRIVER",
+            "\nPROCESSES ",
+            "\nDAEMON TOOL ",
+            "\nSKILL",
+        ],
+    )
 }
 
 /// The list of skills an agent can load.

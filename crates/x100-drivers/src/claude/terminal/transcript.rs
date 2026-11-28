@@ -78,6 +78,10 @@ impl Transcript {
                 && let Some(text) = block["text"].as_str().filter(|t| !t.is_empty())
             {
                 rows.texts.push(text.to_owned());
+            } else if block["type"] == "thinking"
+                && let Some(text) = block["thinking"].as_str().filter(|t| !t.is_empty())
+            {
+                rows.texts.push(text.to_owned());
             }
         }
     }

@@ -412,6 +412,12 @@ async fn each_decision_model_classifies_what_no_rule_covers() {
             lines(&p.work, "mail.txt", 7).await,
             ["200", "403", "403", "200", "403", "403", "403"]
         );
+        // Disconnect this provider before testing the next with the same test key, so redaction
+        // maps `KEY` unambiguously to the current provider's credential reference.
+        r.client
+            .disconnect_decision_provider(provider)
+            .await
+            .unwrap();
     }
     assert_eq!(r.seen.lock().unwrap().get(MAIL_HOST).copied(), Some(6));
 

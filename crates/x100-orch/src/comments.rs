@@ -1,14 +1,20 @@
-//! Posting a comment, the one rule the builder's comments and the agents' `comment` tool share:
-//! the comment goes in its target's thread, and the agent that owns the target is told in the
-//! same append and woken, unless it wrote the comment itself, so an answer never wakes its own
-//! author.
+//! Posting a comment, the one rule the builder's comments and the workers' `comment` tool share:
+//! comments live on task or specification threads (evidence files redirect to their task's thread,
+//! and standalone file comments are refused). Posting alerts:
+//! - the task assignee (or line writer) when someone else comments,
+//! - the task supervisor/delegator when the assignee comments on their own task,
+//! - the chief on specification comments, and
+//! - any `@mentioned` workers (by `@agt_...` or `@Role`, or explicit `mentions`).
+//!
+//! The author is never alerted for their own comment.
 
+use x100_core::agent::AgentState;
 use x100_core::comment::{Comment, Line, LineRef, Target, Wrote};
 use x100_core::event::ProjectEvent;
+use x100_core::evidence::{EvidenceDraft, EvidenceItem};
 use x100_core::fold::ProjectState;
 use x100_core::git::CommitId;
-use x100_core::id::CommentId;
-use x100_core::id::TaskId;
+use x100_core::id::{AgentId, CommentId, EnvironmentId, EvidenceId, TaskId};
 use x100_core::inbox::InboxItem;
 use x100_core::party::Party;
 use x100_core::time::Clock;
@@ -18,8 +24,88 @@ use crate::ctx::Events;
 use crate::ids::new_id;
 use crate::settle::deliver;
 
-/// The events that post `body` on `on` as `by`, or why it cannot be posted. A comment `at` a line
-/// goes to the line's writer, as [`anchor`] finds it, rather than the target's owner.
+/// Resolves explicit `mentions` and `@Role` / `@agt_...` tokens in `body` to deduplicated live
+/// team members.
+fn resolve_mentions(state: &ProjectState, body: &str, explicit: &[AgentId]) -> Vec<AgentId> {
+    let mut out: Vec<AgentId> = Vec::new();
+    let mut add = |id: AgentId| {
+        if state
+            .agent(id)
+            .is_some_and(|a| a.state != AgentState::Retired)
+            && !out.contains(&id)
+        {
+            out.push(id);
+        }
+    };
+    for id in explicit {
+        add(*id);
+    }
+    let bytes = body.as_bytes();
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'@' {
+            let boundary = i == 0
+                || !bytes[i - 1].is_ascii_alphanumeric()
+                    && bytes[i - 1] != b'_'
+                    && bytes[i - 1] != b'.';
+            if boundary {
+                let start = i + 1;
+                let mut end = start;
+                while end < bytes.len()
+                    && (bytes[end].is_ascii_alphanumeric()
+                        || bytes[end] == b'_'
+                        || bytes[end] == b'-')
+                {
+                    end += 1;
+                }
+                if end > start {
+                    let token = &body[start..end];
+                    if let Ok(id) = token.parse::<AgentId>() {
+                        add(id);
+                    } else {
+                        let norm = token.to_ascii_lowercase().replace(['-', '_'], " ");
+                        for a in state.agents() {
+                            if a.state == AgentState::Retired {
+                                continue;
+                            }
+                            let role_norm =
+                                a.role.trim().to_ascii_lowercase().replace(['-', '_'], " ");
+                            let role_compact = role_norm.replace(' ', "");
+                            if role_norm == norm
+                                || role_compact
+                                    == token.to_ascii_lowercase().replace(['-', '_'], "")
+                            {
+                                add(a.id);
+                            }
+                        }
+                    }
+                }
+                i = end;
+                continue;
+            }
+        }
+        i += 1;
+    }
+    out
+}
+
+/// Walks up to the nearest live agent if `id` is retired.
+fn live_or_ancestor(state: &ProjectState, mut id: AgentId) -> Option<AgentId> {
+    let project = state.project()?;
+    let live = |a: AgentId| {
+        state
+            .agent(a)
+            .is_some_and(|r| r.state != AgentState::Retired)
+    };
+    while id != project.ceo && !live(id) {
+        id = project.team.parent(id).unwrap_or(project.ceo);
+    }
+    live(id).then_some(id)
+}
+
+/// The events that post `body` on `on` as `by`, with optional atomically attached `evidence`, or
+/// why it cannot be posted.
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn post(
     state: &ProjectState,
     clock: &dyn Clock,
@@ -28,14 +114,100 @@ pub(crate) fn post(
     body: &str,
     in_reply_to: Option<CommentId>,
     at: Option<Line>,
-) -> Result<(CommentId, Events), String> {
+    explicit_mentions: &[AgentId],
+    evidence: &[EvidenceDraft],
+) -> Result<(CommentId, Vec<EvidenceId>, Events), String> {
+    post_with_options(
+        state,
+        clock,
+        by,
+        on,
+        body,
+        in_reply_to,
+        at,
+        explicit_mentions,
+        evidence,
+        false,
+        None,
+    )
+}
+
+/// Like [`post`], with `suppress_wake` allowing a decision model to record a worker's FYI-only
+/// comment without waking its recipients (builder comments, attached evidence, and explicit
+/// `@mentions` always wake), and `exclude_notify` omitting an agent that will receive a single
+/// combined `InboxItem::Report` notification in the same atomic call.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn post_with_options(
+    state: &ProjectState,
+    clock: &dyn Clock,
+    by: Party,
+    on: Target,
+    body: &str,
+    in_reply_to: Option<CommentId>,
+    at: Option<Line>,
+    explicit_mentions: &[AgentId],
+    evidence: &[EvidenceDraft],
+    suppress_wake: bool,
+    exclude_notify: Option<AgentId>,
+) -> Result<(CommentId, Vec<EvidenceId>, Events), String> {
     let body = body.trim();
     if body.is_empty() {
         return Err("a comment needs some text".into());
     }
-    let thread = state.thread(on).ok_or_else(|| match on {
+    // Rule 1: comments live on tasks or specifications. Evidence files redirect to their task's
+    // thread; standalone file comments are refused.
+    let on = match on {
+        Target::File(f) => match state.file(f) {
+            Some(rec) => match &rec.file.evidence {
+                Some(ev) if state.task(ev.task).is_some() => Target::Task(ev.task),
+                _ => {
+                    return Err(
+                        "comments are only allowed on tasks and specifications, not standalone files"
+                            .into(),
+                    );
+                }
+            },
+            None => return Err(format!("there is no file {f} to comment on")),
+        },
+        Target::SpecItem { spec, item } => {
+            let Some(rec) = state.spec(spec) else {
+                return Err(format!(
+                    "the {spec:?} has not been written yet to comment on"
+                ));
+            };
+            let canonical = if let Some(found) = rec.spec.find_item_by_key(&item) {
+                found.key()
+            } else if let Ok(found) = rec.spec.resolve_item(None, &item) {
+                found.key()
+            } else if rec.threads.contains_key(&item) {
+                // Keep replies working on an existing thread even if a later revision removed
+                // the item from the spec body.
+                item
+            } else {
+                return Err(format!(
+                    "there is no line item matching \"{item}\" in the {spec:?} to comment on"
+                ));
+            };
+            Target::SpecItem {
+                spec,
+                item: canonical,
+            }
+        }
+        Target::Spec(s) => {
+            if state.spec_entity(s).is_none() {
+                return Err(format!("there is no specification {s} to comment on"));
+            }
+            Target::Spec(s)
+        }
+        Target::Task(t) => Target::Task(t),
+    };
+    let thread = state.thread(on.clone()).ok_or_else(|| match &on {
         Target::Task(t) => format!("there is no task {t} to comment on"),
         Target::File(f) => format!("there is no file {f} to comment on"),
+        Target::SpecItem { spec, .. } => {
+            format!("the {spec:?} has not been written yet to comment on")
+        }
+        Target::Spec(s) => format!("there is no specification {s} to comment on"),
     })?;
     if let Some(r) = in_reply_to
         && !thread.iter().filter_map(|e| e.comment()).any(|c| c.id == r)
@@ -43,29 +215,127 @@ pub(crate) fn post(
         return Err(format!("there is no comment {r} in the thread of {on}"));
     }
     let id = new_id(clock, CommentId::new);
+    let mut evidence_items: Vec<EvidenceItem> = Vec::with_capacity(evidence.len());
+    let mut evidence_ids: Vec<EvidenceId> = Vec::with_capacity(evidence.len());
+    if !evidence.is_empty() {
+        let Target::Task(task_id) = on else {
+            return Err("evidence can only be attached to a comment on a task".into());
+        };
+        for draft in evidence {
+            let summary = draft.summary.trim();
+            if summary.is_empty() {
+                return Err("evidence needs a summary".into());
+            }
+            if let Some(f) = draft.file
+                && state.file(f).is_none()
+            {
+                return Err(format!("there is no file {f}"));
+            }
+            let env_id = match draft.captured_on {
+                Some(eid) => {
+                    if eid != EnvironmentId::local() && state.environment(eid).is_none() {
+                        return Err(format!("there is no environment {eid}"));
+                    }
+                    eid
+                }
+                None => EnvironmentId::local(),
+            };
+            let ev_id = new_id(clock, EvidenceId::new);
+            evidence_ids.push(ev_id);
+            evidence_items.push(EvidenceItem {
+                id: ev_id,
+                task: task_id,
+                comment: Some(id),
+                captured_on: env_id,
+                by,
+                kind: draft.kind.clone(),
+                file: draft.file,
+                summary: summary.to_owned(),
+            });
+        }
+    }
+    let mentions = resolve_mentions(state, body, explicit_mentions);
     let comment = Comment {
         id,
-        on,
+        on: on.clone(),
         by,
         body: body.to_owned(),
         in_reply_to,
         at: at.map(Box::new),
+        mentions: mentions.clone(),
+        evidence: evidence_ids.clone(),
     };
-    let to = match comment.at.as_ref().and_then(|l| l.writer) {
-        Some(w) => Some(w.agent),
-        None => state.comment_route(on),
+    // Alert assignee (or line writer), supervisor when assignee comments on their own task, chief
+    // on spec comments, and all @mentioned workers, excluding the author and deduplicating.
+    let mut recipients: Vec<AgentId> = Vec::new();
+    let mut notify = |target: AgentId| {
+        if let Some(live) = live_or_ancestor(state, target)
+            && Party::Agent(live) != by
+            && Some(live) != exclude_notify
+            && !recipients.contains(&live)
+        {
+            recipients.push(live);
+        }
     };
-    let mut events = vec![(by.into(), ProjectEvent::Commented(comment))];
-    if let Some(owner) = to
-        && Party::Agent(owner) != by
-    {
-        events.push(deliver(
-            clock,
-            owner,
-            InboxItem::Comment { on, comment: id },
-        ));
+    if let Some(w) = comment.at.as_ref().and_then(|l| l.writer) {
+        notify(w.agent);
+    } else {
+        match &on {
+            Target::Task(t) => {
+                let owner = state.comment_route(Target::Task(*t));
+                if let Some(o) = owner {
+                    if Party::Agent(o) != by {
+                        notify(o);
+                    } else {
+                        // Assignee commented on their own task: alert the task's supervisor/delegator.
+                        if let Some(Party::Agent(delegator)) = state
+                            .task(*t)
+                            .and_then(|r| r.state.assignment())
+                            .map(|a| a.delegator)
+                        {
+                            notify(delegator);
+                        } else if let Some(parent) = state.project().and_then(|p| p.team.parent(o))
+                        {
+                            notify(parent);
+                        }
+                    }
+                }
+            }
+            Target::SpecItem { .. } | Target::Spec(_) => {
+                if let Some(owner) = state.comment_route(on.clone()) {
+                    notify(owner);
+                }
+            }
+            Target::File(_) => {}
+        }
     }
-    Ok((id, events))
+    for m in &mentions {
+        notify(*m);
+    }
+    let mut events = Vec::with_capacity(evidence_items.len() + 1 + recipients.len());
+    // Emit evidence records before the comment so any reader observing Commented already sees
+    // every linked EvidenceItem in state.
+    for item in evidence_items {
+        events.push((by.into(), ProjectEvent::EvidenceRecorded(item)));
+    }
+    events.push((by.into(), ProjectEvent::Commented(comment)));
+    // Builder comments, comments with attached evidence, and comments with explicit @mentions
+    // always wake recipients.
+    let deliver_wakes =
+        !suppress_wake || by == Party::Builder || !mentions.is_empty() || !evidence_ids.is_empty();
+    if deliver_wakes {
+        for recipient in recipients {
+            events.push(deliver(
+                clock,
+                recipient,
+                InboxItem::Comment {
+                    on: on.clone(),
+                    comment: id,
+                },
+            ));
+        }
+    }
+    Ok((id, evidence_ids, events))
 }
 
 /// How many lines either side of a commented line its writer is shown.

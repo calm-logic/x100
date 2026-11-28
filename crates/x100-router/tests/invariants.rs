@@ -16,7 +16,7 @@ use x100_core::effort::{Effort, EffortRange};
 use x100_core::event::{DaemonEvent, ProjectEvent};
 use x100_core::fold::{DaemonState, ProjectState};
 use x100_core::harness::{CoolOff, HarnessModel, Machine, ProviderFailure};
-use x100_core::id::{AgentId, JobId};
+use x100_core::id::{AgentId, HarnessId, JobId};
 use x100_core::ledger::{Budgets, Payer, Spend};
 use x100_core::money::Money;
 use x100_core::party::{Actor, Party};
@@ -47,7 +47,7 @@ fn op() -> impl Strategy<Value = Op> {
         (0..2usize, 0..25u64).prop_map(|(lead, dollars)| Op::SetBudget { lead, dollars }),
         (0..60u64).prop_map(|dollars| Op::SetTotal { dollars }),
         (0..4usize, effort(), effort()).prop_map(|(who, a, b)| Op::SetRange { who, a, b }),
-        (0..3usize, any::<bool>()).prop_map(|(which, on)| Op::Allow { which, on }),
+        (0..2usize, any::<bool>()).prop_map(|(which, on)| Op::Allow { which, on }),
         (0..3usize, any::<bool>()).prop_map(|(which, on)| Op::CoolOff { which, on }),
         (0..4usize, effort()).prop_map(|(who, effort)| Op::Turn { who, effort }),
         (0..4usize, effort()).prop_map(|(who, effort)| Op::Turn { who, effort }),
@@ -58,6 +58,8 @@ fn models() -> [HarnessModel; 3] {
     [small(), mid(), large()]
 }
 
+const HARNESSES: [HarnessId; 2] = [CHEAP, DEAR];
+
 struct Run {
     p: Project,
     agents: [AgentId; 4],
@@ -67,7 +69,7 @@ struct Run {
 impl Run {
     fn new() -> Run {
         let mut p = Project::new(
-            &models(),
+            &HARNESSES,
             EffortRange::FULL,
             Money::from_dollars(10),
             Money::from_dollars(30),
@@ -84,6 +86,8 @@ impl Run {
                     charter: "c".into(),
                     position,
                     appearance: Default::default(),
+                    driver: None,
+                    max_concurrency: 1,
                 }),
             )
         };
@@ -103,6 +107,8 @@ impl Run {
             Position::Worker {
                 parent: lead,
                 effort: None,
+                manager: false,
+                budget: None,
             },
         );
         Run {
@@ -179,7 +185,7 @@ impl Run {
                 );
             }
             Op::Allow { which, on } => self.setting(SettingChange::Allow {
-                what: models()[which].clone(),
+                harness: HARNESSES[which],
                 allowed: on,
             }),
             Op::CoolOff { which, on } => {
@@ -231,6 +237,8 @@ impl Run {
             warm: warm.clone(),
             avoid: Default::default(),
             in_flight: false,
+            model: None,
+            effort: None,
         };
         let decision = choose(
             &world(&daemon, self.state(), &installed, &occupancy, START),
@@ -335,7 +343,7 @@ fn compatible(
     let project = state.project().unwrap();
     let range = project.team.effort(agent).unwrap();
     let rule1 = range.admits(effort, needs(state, agent, range));
-    let rule2 = project.settings.allowed.contains(of);
+    let rule2 = project.settings.allowed.contains(&of.harness);
     let rule4 = daemon.cooling_off(of).is_none();
     let others = state
         .live_drivers()

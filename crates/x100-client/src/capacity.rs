@@ -69,7 +69,7 @@ impl CapacityView {
         let mut accounts: Vec<Account> = Vec::new();
         let allowed = project.project().map(|p| &p.settings.allowed);
         for h in daemon.harnesses() {
-            let used = allowed.is_some_and(|a| a.iter().any(|hm| hm.harness == h.id));
+            let used = allowed.is_some_and(|a| a.contains(&h.id));
             let account = Account::of(h);
             if used && !accounts.contains(&account) {
                 accounts.push(account);

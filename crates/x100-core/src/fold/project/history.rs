@@ -312,11 +312,14 @@ impl ProjectState {
                 worker_effort,
                 ..
             } => {
-                team.position(agent)
-                    == Some(&Position::Worker {
-                        parent: *parent,
-                        effort: *worker_effort,
-                    })
+                matches!(
+                    team.position(agent),
+                    Some(Position::Worker {
+                        parent: p,
+                        effort: e,
+                        ..
+                    }) if p == parent && e == worker_effort
+                )
             }
             TeamStep::Demote { effort, budget, .. } => {
                 team.position(agent)
@@ -355,7 +358,9 @@ impl ProjectState {
                         to: *under,
                     }),
                     AgentEvent::Promoted { effort, budget } => match team.position(agent)? {
-                        Position::Worker { parent, effort: e } => Some(TeamStep::Promote {
+                        Position::Worker {
+                            parent, effort: e, ..
+                        } => Some(TeamStep::Promote {
                             agent,
                             parent: *parent,
                             worker_effort: *e,

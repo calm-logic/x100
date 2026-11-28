@@ -56,6 +56,7 @@ impl Log {
                 review: Default::default(),
                 sandbox: Default::default(),
                 trial_before_commit: false,
+                remote_repo: false,
                 allowed: BTreeSet::new(),
                 reflection: Default::default(),
             },
@@ -75,6 +76,8 @@ impl Log {
                 Position::Worker {
                     parent: TECH,
                     effort: None,
+                    manager: false,
+                    budget: None,
                 },
             ),
         ] {
@@ -84,6 +87,8 @@ impl Log {
                 charter: "Work.".into(),
                 position,
                 appearance: Appearance::default(),
+                driver: None,
+                max_concurrency: 1,
             }));
         }
         log
@@ -111,6 +116,7 @@ impl Log {
         let serves = parent.is_none().then(|| SpecPart {
             spec: SpecKind::Brd,
             section: Some("Waitlist".into()),
+            item: None,
         });
         self.push(ProjectEvent::TaskOpened {
             task: task(id, parent, serves),
@@ -149,6 +155,9 @@ fn task(id: TaskId, parent: Option<TaskId>, serves: Option<SpecPart>) -> Task {
         attachments: vec![],
         parent,
         serves,
+        also_serves: vec![],
+        spec_ids: vec![],
+        codebases: vec![],
     }
 }
 
@@ -157,6 +166,7 @@ fn given(delegator: Party, assignee: AgentId) -> Opening {
         delegator,
         assignee,
         effort: Effort::Medium,
+        handed_from: None,
     })
 }
 
@@ -176,6 +186,8 @@ fn comment(id: u128, on: Target, by: Party, reply: Option<u128>) -> ProjectEvent
         body: format!("Comment {id}"),
         in_reply_to: reply.map(CommentId::from_u128),
         at: None,
+        mentions: vec![],
+        evidence: vec![],
     })
 }
 
@@ -429,6 +441,7 @@ fn assignment(delegator: Party, assignee: AgentId) -> Assignment {
         delegator,
         assignee,
         effort: Effort::Medium,
+        handed_from: None,
     }
 }
 
@@ -464,6 +477,7 @@ fn a_thread_holds_comments_recordings_and_reports_in_order() {
         .iter()
         .map(|e| match &e.said {
             Said::Evidence { file, .. } => format!("evidence {file}"),
+            Said::EvidenceItem { evidence, .. } => format!("evidence_item {evidence}"),
             Said::Comment(c) => format!("comment {}", c.body),
             Said::Report { by, report } => format!("report by {by}: {}", report.summary),
             Said::Check(run) => format!("check {}", run.outcome.words()),
@@ -617,6 +631,8 @@ fn a_builders_message_is_handled_by_work_the_chief_opens_not_by_a_task_opened_fo
         body: "Add a chart.".into(),
         attachments: vec![],
         in_reply_to: None,
+        model: None,
+        effort: None,
     }));
     log.push(ProjectEvent::Agent {
         agent: CHIEF,
@@ -637,6 +653,7 @@ fn a_builders_message_is_handled_by_work_the_chief_opens_not_by_a_task_opened_fo
         purpose: Purpose::Work,
         view: View::Headless,
         why: StartReason::Wake,
+        task: None,
     }));
     log.push(ProjectEvent::Driver {
         driver,
@@ -679,6 +696,8 @@ fn a_reflections_report_is_no_answer_to_the_builder() {
         body: "Add a chart.".into(),
         attachments: vec![],
         in_reply_to: None,
+        model: None,
+        effort: None,
     }));
     log.push(ProjectEvent::Agent {
         agent: CHIEF,
@@ -697,6 +716,7 @@ fn a_reflections_report_is_no_answer_to_the_builder() {
         purpose: Purpose::Work,
         view: View::Headless,
         why: StartReason::Wake,
+        task: None,
     }));
     log.push(ProjectEvent::Driver {
         driver,

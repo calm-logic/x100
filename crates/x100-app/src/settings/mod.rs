@@ -1,13 +1,6 @@
-//! The Settings tab: the project's name, intent and code directory, which only the name of may be
-//! changed here, Ask me about, the project's budget, each lead's budget and effort range, the
-//! Objective part, the harnesses and models x100 may use, the Reflection part with "trial before commit" and Reflect
-//! now, the Homebox project it deploys to, the Sandbox part with the daemon's one unsafe setting,
-//! the Decision model part, the Integrations part, and the Credentials part. The Sandbox, Decision
-//! model and Integrations parts are the daemon's, the same for every project, and say so; the rest
-//! of the daemon's own settings are a page of their own, [`DaemonSettingsView`]. Each control sends
-//! its protocol request and says beside itself what came back: where the daemon has not made a
-//! method yet it says so, and the control does not pretend to have worked. What a control changed
-//! shows when the state changes.
+//! The Settings tab: compact single-line rows with `(?)` tooltip icons, right-floating values,
+//! dropdown selects, plain flat buttons, and configured harnesses (one entry per harness account,
+//! with `+` to connect additional Claude Code, Codex or Antigravity accounts).
 
 mod access;
 mod credentials;
@@ -20,19 +13,23 @@ mod reflection;
 mod review;
 mod sandbox;
 mod sandboxes;
+pub(crate) mod ui;
 
 use std::collections::HashMap;
+use std::path::PathBuf;
 
-use gpui::{AnyElement, Context, Entity, FontWeight, Subscription, Window, div, prelude::*, px};
+use gpui::{
+    AnyElement, Context, Entity, SharedString, Subscription, Task, Window, div, prelude::*, px,
+};
 use x100_client::Change;
 use x100_core::action::AskMeAbout;
 use x100_core::agent::Position;
-use x100_core::effort::{Effort, EffortRange};
 use x100_core::fold::{DaemonState, ProjectPart, ProjectState};
-use x100_core::harness::HarnessModel;
-use x100_core::id::{AgentId, ProjectId};
+use x100_core::harness::HarnessProvider;
+use x100_core::id::{AgentId, HarnessId, ProjectId};
 use x100_core::money::Money;
 use x100_core::project::SettingChange;
+use x100_proto::{ConnectAuth, Secret};
 
 pub use access::{AccessPart, GrantLine};
 pub use credentials::{CredentialModel, Credentials};
@@ -46,11 +43,9 @@ pub use review::{ReviewModel, ReviewPart};
 pub use sandbox::{SandboxModel, SandboxPart};
 pub use sandboxes::SandboxesPart;
 
-use crate::glass;
 use crate::input::{InputEvent, TextInput};
 use crate::notice::{self, Outcome};
 use crate::session::{Session, SessionEvent};
-use crate::widgets::{self, row};
 use crate::{theme, words};
 
 const ASK: [AskMeAbout; 4] = [
@@ -59,21 +54,24 @@ const ASK: [AskMeAbout; 4] = [
     AskMeAbout::MediumAndUp,
     AskMeAbout::EveryDecision,
 ];
-const SHORT: [&str; 4] = ["Low", "Med", "High", "Max"];
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LeadModel {
     pub id: AgentId,
     pub name: String,
     pub budget: Money,
-    pub effort: EffortRange,
 }
 
+/// One configured harness account shown in the Harnesses list (one row per harness x account).
+/// Allowing it allows every model it offers.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ModelChoice {
-    pub what: HarnessModel,
+pub struct HarnessChoice {
+    pub id: HarnessId,
     pub label: String,
+    pub detail: String,
     pub allowed: bool,
+    /// True when the builder added this account via `harnesses.connect`, so it can be removed here.
+    pub removable: bool,
 }
 
 /// What the tab shows, read from the folded state.
@@ -81,12 +79,15 @@ pub struct ModelChoice {
 pub struct SettingsModel {
     /// `None` until the CEO sets the project up.
     pub name: Option<String>,
-    pub intent: Option<String>,
     pub code_dir: Option<String>,
+    pub archived: bool,
+    pub remote_infra: Option<String>,
+    pub remote_repo: Option<String>,
     pub ask: AskMeAbout,
     pub budget: Money,
     pub leads: Vec<LeadModel>,
-    pub models: Vec<ModelChoice>,
+    /// Configured harnesses on this machine, one per harness x account.
+    pub harnesses: Vec<HarnessChoice>,
 }
 
 impl SettingsModel {
@@ -96,7 +97,7 @@ impl SettingsModel {
             .team
             .members()
             .filter_map(|(id, pos)| match pos {
-                Position::Lead { effort, budget } => {
+                Position::Lead { budget, .. } => {
                     let a = p.agent(id)?;
                     Some((
                         a.joined,
@@ -104,7 +105,6 @@ impl SettingsModel {
                             id,
                             name: a.role.clone(),
                             budget: *budget,
-                            effort: *effort,
                         },
                     ))
                 }
@@ -112,30 +112,66 @@ impl SettingsModel {
             })
             .collect();
         leads.sort_by(|a, b| (a.0, &a.1.name).cmp(&(b.0, &b.1.name)));
-        let models = daemon
+
+        let active_ids: std::collections::BTreeSet<HarnessId> = daemon
+            .machines()
+            .flat_map(|m| m.harnesses.iter().copied())
+            .collect();
+        let accounts = &daemon.settings().accounts;
+        let harnesses = daemon
             .harnesses()
-            .flat_map(|h| {
-                h.models.iter().map(|m| {
-                    let what = HarnessModel {
-                        harness: h.id,
-                        model: m.model.clone(),
-                    };
-                    ModelChoice {
-                        label: format!("{} \u{b7} {}", words::harness(daemon, h.id), m.model.0),
-                        allowed: project.settings.allowed.contains(&what),
-                        what,
-                    }
-                })
+            .filter(|h| {
+                let on_machine = active_ids.is_empty() || active_ids.contains(&h.id);
+                on_machine && (h.is_configured() || project.settings.allowed.contains(&h.id))
+            })
+            .map(|h| {
+                let auth_desc = if let Some(login) = &h.login {
+                    format!("Local login: {}", login.0)
+                } else if h.credential.is_some() {
+                    "API key (stored in vault)".to_owned()
+                } else {
+                    "Configured harness".to_owned()
+                };
+                let model_names = h
+                    .models
+                    .iter()
+                    .map(|m| m.model.0.as_str())
+                    .collect::<Vec<_>>()
+                    .join(", ");
+                let detail = if model_names.is_empty() {
+                    auth_desc
+                } else {
+                    format!("{auth_desc}. Models: {model_names}.")
+                };
+                HarnessChoice {
+                    id: h.id,
+                    label: words::harness_account(daemon, h),
+                    detail,
+                    allowed: project.settings.allowed.contains(&h.id),
+                    removable: accounts.iter().any(|a| a.id == h.id),
+                }
             })
             .collect();
+
+        let remote_infra = project
+            .homebox
+            .as_ref()
+            .map(|h| format!("{} ({})", h.project_name, h.environment));
+        let remote_repo = project
+            .repository
+            .clone()
+            .or_else(|| project.homebox.as_ref().map(|h| h.repo_full_name.clone()));
+
         Some(SettingsModel {
             name: project.name().map(str::to_owned),
-            intent: project.identity.as_ref().map(|i| i.intent.clone()),
             code_dir: project.code_dir.as_ref().map(|d| d.display().to_string()),
+            archived: false,
+            remote_infra,
+            remote_repo,
             ask: project.settings.ask_me_about,
             budget: project.settings.budget,
             leads: leads.into_iter().map(|(_, l)| l).collect(),
-            models,
+            harnesses,
         })
     }
 }
@@ -147,8 +183,68 @@ pub enum Control {
     Ask,
     Budget,
     LeadBudget(AgentId),
-    Effort(AgentId),
-    Model(usize),
+    Harness(HarnessId),
+    ConnectHarness,
+    Archive,
+    Delete,
+}
+
+#[derive(Debug, Clone, Default)]
+struct DeletePrompt {
+    delete_remote_infra: bool,
+    delete_remote_repo: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum OpenMenu {
+    Ask,
+    ConnectProvider,
+    ConnectAuth,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum AuthKind {
+    Login,
+    ApiKey,
+}
+
+impl AuthKind {
+    fn label(self) -> &'static str {
+        match self {
+            AuthKind::Login => "Local login",
+            AuthKind::ApiKey => "API key",
+        }
+    }
+}
+
+struct ConnectForm {
+    provider: HarnessProvider,
+    auth: AuthKind,
+    label: Entity<TextInput>,
+    login_dir: Option<PathBuf>,
+    api_key: Entity<TextInput>,
+    _submit_key: Subscription,
+}
+
+impl ConnectForm {
+    fn new(cx: &mut Context<SettingsView>) -> Self {
+        let provider = HarnessProvider::ClaudeCode;
+        let label = cx.new(|cx| TextInput::new("Optional, e.g. Work Max", false, cx));
+        let api_key = cx.new(|cx| TextInput::new("API key", false, cx).masked());
+        let submit_key = cx.subscribe(&api_key, |this, _, event, cx| {
+            if *event == InputEvent::Submit {
+                this.submit_connect(cx);
+            }
+        });
+        Self {
+            provider,
+            auth: AuthKind::Login,
+            label,
+            login_dir: None,
+            api_key,
+            _submit_key: submit_key,
+        }
+    }
 }
 
 pub struct SettingsView {
@@ -156,7 +252,11 @@ pub struct SettingsView {
     project: ProjectId,
     model: Option<SettingsModel>,
     fields: HashMap<Control, (Entity<TextInput>, Subscription)>,
+    debounces: HashMap<Control, Task<()>>,
     outcomes: HashMap<Control, Outcome>,
+    open_menu: Option<OpenMenu>,
+    connecting: Option<ConnectForm>,
+    deleting: Option<DeletePrompt>,
     credentials: Entity<Credentials>,
     sandbox: Entity<SandboxPart>,
     decision: Entity<DecisionPart>,
@@ -206,7 +306,11 @@ impl SettingsView {
             project,
             model: None,
             fields: HashMap::new(),
+            debounces: HashMap::new(),
             outcomes: HashMap::new(),
+            open_menu: None,
+            connecting: None,
+            deleting: None,
             credentials,
             sandbox,
             decision,
@@ -273,14 +377,107 @@ impl SettingsView {
     }
 
     fn refresh(&mut self, cx: &mut Context<Self>) {
+        let project = self.project;
         let now = self
             .session
             .read(cx)
-            .project(self.project, SettingsModel::read)
+            .project(project, |p, d| {
+                let mut m = SettingsModel::read(p, d)?;
+                m.archived = d.project(project).is_some_and(|e| e.archived);
+                Some(m)
+            })
             .flatten();
         if now != self.model {
+            let old = self
+                .model
+                .replace(now.clone().unwrap_or_else(|| SettingsModel {
+                    name: None,
+                    code_dir: None,
+                    archived: false,
+                    remote_infra: None,
+                    remote_repo: None,
+                    ask: AskMeAbout::HighRiskOnly,
+                    budget: Money::ZERO,
+                    leads: Vec::new(),
+                    harnesses: Vec::new(),
+                }));
             self.model = now;
+            self.sync_fields(old.as_ref(), cx);
             cx.notify();
+        }
+    }
+
+    pub fn set_archived(&mut self, archived: bool, cx: &mut Context<Self>) {
+        let (client, project) = (self.client(cx), self.project);
+        self.send(
+            Control::Archive,
+            async move { client.archive_project(project, archived).await },
+            cx,
+        );
+    }
+
+    pub fn open_delete(&mut self, cx: &mut Context<Self>) {
+        self.outcomes.remove(&Control::Delete);
+        if self.deleting.is_some() {
+            self.deleting = None;
+        } else {
+            self.deleting = Some(DeletePrompt::default());
+        }
+        cx.notify();
+    }
+
+    pub fn confirm_delete(&mut self, cx: &mut Context<Self>) {
+        let Some(prompt) = self.deleting.as_ref() else {
+            return;
+        };
+        let (infra, repo) = (prompt.delete_remote_infra, prompt.delete_remote_repo);
+        let (client, project) = (self.client(cx), self.project);
+        self.send(
+            Control::Delete,
+            async move { client.delete_project(project, infra, repo).await },
+            cx,
+        );
+    }
+
+    fn current_field_text(&self, control: Control) -> Option<String> {
+        let m = self.model.as_ref()?;
+        match control {
+            Control::Name => m.name.clone(),
+            Control::Budget => Some(words::money(m.budget)),
+            Control::LeadBudget(id) => m
+                .leads
+                .iter()
+                .find(|l| l.id == id)
+                .map(|l| words::money(l.budget)),
+            _ => None,
+        }
+    }
+
+    fn sync_fields(&self, old: Option<&SettingsModel>, cx: &mut Context<Self>) {
+        let Some(m) = &self.model else {
+            return;
+        };
+        if let (Some(name), Some((field, _))) = (&m.name, self.fields.get(&Control::Name))
+            && old.and_then(|o| o.name.as_deref()) != Some(name.as_str())
+        {
+            let name = name.clone();
+            field.update(cx, |f, cx| f.set_text(name, cx));
+        }
+        if let Some((field, _)) = self.fields.get(&Control::Budget)
+            && old.map(|o| o.budget) != Some(m.budget)
+        {
+            let amount = words::money(m.budget);
+            field.update(cx, |f, cx| f.set_text(amount, cx));
+        }
+        for lead in &m.leads {
+            let old_budget =
+                old.and_then(|o| o.leads.iter().find(|l| l.id == lead.id).map(|l| l.budget));
+            if let Some((field, _)) = self.fields.get(&Control::LeadBudget(lead.id))
+                && old_budget != Some(lead.budget)
+            {
+                let amount = words::money(lead.budget);
+                field.update(cx, |f, cx| f.set_text(amount, cx));
+            }
         }
     }
 
@@ -295,10 +492,18 @@ impl SettingsView {
         cx.notify();
         notice::run(cx, request, move |this, result, cx| {
             match result {
-                // The state changes when the daemon has done it, and the control follows.
-                Ok(()) => this.outcomes.remove(&control),
-                Err(outcome) => this.outcomes.insert(control, outcome),
-            };
+                Ok(()) => {
+                    this.outcomes.remove(&control);
+                    if let (Some(text), Some((field, _))) =
+                        (this.current_field_text(control), this.fields.get(&control))
+                    {
+                        field.update(cx, |f, cx| f.set_text(text, cx));
+                    }
+                }
+                Err(outcome) => {
+                    this.outcomes.insert(control, outcome);
+                }
+            }
             cx.notify();
         });
     }
@@ -308,6 +513,7 @@ impl SettingsView {
     }
 
     pub fn set_ask(&mut self, level: AskMeAbout, cx: &mut Context<Self>) {
+        self.open_menu = None;
         let (client, project) = (self.client(cx), self.project);
         self.send(
             Control::Ask,
@@ -320,63 +526,167 @@ impl SettingsView {
         );
     }
 
-    pub fn allow(&mut self, index: usize, allowed: bool, cx: &mut Context<Self>) {
-        let Some(choice) = self.model.as_ref().and_then(|m| m.models.get(index)) else {
-            return;
-        };
-        let what = choice.what.clone();
+    /// Toggles configured harness `id`, and so every model it offers, on or off for this project.
+    pub fn allow_harness(&mut self, id: HarnessId, allowed: bool, cx: &mut Context<Self>) {
         let (client, project) = (self.client(cx), self.project);
         self.send(
-            Control::Model(index),
+            Control::Harness(id),
             async move {
                 client
-                    .change_setting(project, SettingChange::Allow { what, allowed })
+                    .change_setting(
+                        project,
+                        SettingChange::Allow {
+                            harness: id,
+                            allowed,
+                        },
+                    )
                     .await
             },
             cx,
         );
     }
 
-    /// Sets the range's low or high end, moving the other with it if they would cross.
-    pub fn set_effort(
-        &mut self,
-        lead: AgentId,
-        low: Option<Effort>,
-        high: Option<Effort>,
-        cx: &mut Context<Self>,
-    ) {
-        let Some(range) = self
-            .model
-            .as_ref()
-            .and_then(|m| m.leads.iter().find(|l| l.id == lead))
-            .map(|l| l.effort)
-        else {
-            return;
-        };
-        let (min, max) = (low.unwrap_or(range.min()), high.unwrap_or(range.max()));
-        let (min, max) = match (low, high) {
-            (Some(l), None) if l > max => (l, l),
-            (None, Some(h)) if h < min => (h, h),
-            _ => (min, max),
-        };
-        let Ok(range) = EffortRange::new(min, max) else {
-            return;
-        };
-        let (client, project) = (self.client(cx), self.project);
+    /// Disconnects a builder-connected harness account.
+    pub fn disconnect_harness(&mut self, id: HarnessId, cx: &mut Context<Self>) {
+        let client = self.client(cx);
         self.send(
-            Control::Effort(lead),
-            async move { client.set_effort_range(project, lead, range).await },
+            Control::Harness(id),
+            async move { client.disconnect_harness(id).await },
             cx,
         );
     }
 
-    /// Renames the project to what the name's field holds.
+    fn open_connect(&mut self, cx: &mut Context<Self>) {
+        if self.connecting.is_some() {
+            self.connecting = None;
+            self.outcomes.remove(&Control::ConnectHarness);
+        } else {
+            self.connecting = Some(ConnectForm::new(cx));
+            self.outcomes.remove(&Control::ConnectHarness);
+        }
+        cx.notify();
+    }
+
+    fn set_connect_provider(&mut self, provider: HarnessProvider, cx: &mut Context<Self>) {
+        self.open_menu = None;
+        if let Some(form) = &mut self.connecting {
+            form.provider = provider;
+        }
+        cx.notify();
+    }
+
+    fn set_connect_auth(&mut self, auth: AuthKind, cx: &mut Context<Self>) {
+        self.open_menu = None;
+        if let Some(form) = &mut self.connecting {
+            form.auth = auth;
+        }
+        cx.notify();
+    }
+
+    fn pick_connect_login_dir(&mut self, cx: &mut Context<Self>) {
+        let chosen = crate::platform::choose_folder(cx, "Choose CLI login directory");
+        cx.spawn(async move |this, cx| {
+            let chosen = chosen.await;
+            let _ = this.update(cx, |view, cx| {
+                match chosen {
+                    Ok(Some(path)) => {
+                        if let Some(form) = &mut view.connecting {
+                            form.login_dir = Some(path);
+                        }
+                        view.outcomes.remove(&Control::ConnectHarness);
+                    }
+                    Ok(None) => {}
+                    Err(e) => {
+                        view.outcomes.insert(
+                            Control::ConnectHarness,
+                            Outcome::Failed(format!("Could not open folder picker: {e}")),
+                        );
+                    }
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    fn submit_connect(&mut self, cx: &mut Context<Self>) {
+        let Some(form) = &self.connecting else {
+            return;
+        };
+        let provider = form.provider;
+        let label = {
+            let text = form.label.read(cx).text().trim().to_owned();
+            (!text.is_empty()).then_some(text)
+        };
+        let auth = match form.auth {
+            AuthKind::Login => {
+                let Some(dir) = &form.login_dir else {
+                    self.outcomes.insert(
+                        Control::ConnectHarness,
+                        Outcome::Failed("Choose the login directory.".into()),
+                    );
+                    cx.notify();
+                    return;
+                };
+                ConnectAuth::Login {
+                    dir: dir.display().to_string(),
+                }
+            }
+            AuthKind::ApiKey => {
+                let key = form.api_key.read(cx).text().trim().to_owned();
+                if key.is_empty() {
+                    self.outcomes.insert(
+                        Control::ConnectHarness,
+                        Outcome::Failed("Paste the provider's API key.".into()),
+                    );
+                    cx.notify();
+                    return;
+                }
+                ConnectAuth::ApiKey {
+                    key: Secret::new(key),
+                }
+            }
+        };
+        let client = self.client(cx);
+        self.outcomes
+            .insert(Control::ConnectHarness, Outcome::Working);
+        cx.notify();
+        notice::run(
+            cx,
+            async move {
+                client
+                    .connect_harness(provider, label, auth)
+                    .await
+                    .map(drop)
+            },
+            |this, result, cx| {
+                match result {
+                    Ok(()) => {
+                        this.connecting = None;
+                        this.outcomes.remove(&Control::ConnectHarness);
+                    }
+                    Err(outcome) => {
+                        this.outcomes.insert(Control::ConnectHarness, outcome);
+                    }
+                }
+                cx.notify();
+            },
+        );
+    }
+
+    /// Renames the project to what the name's field holds, if it changed.
     pub fn rename(&mut self, cx: &mut Context<Self>) {
+        self.debounces.remove(&Control::Name);
         let Some((field, _)) = self.fields.get(&Control::Name) else {
             return;
         };
         // An empty name is the daemon's to refuse, and its answer shows beside the field.
         let name = field.read(cx).text().trim().to_owned();
+        if self.model.as_ref().and_then(|m| m.name.as_deref()) == Some(name.as_str()) {
+            self.outcomes.remove(&Control::Name);
+            cx.notify();
+            return;
+        }
         let (client, project) = (self.client(cx), self.project);
         self.send(
             Control::Name,
@@ -385,8 +695,9 @@ impl SettingsView {
         );
     }
 
-    /// Sets the budget `control` names to what its field holds, or the name.
+    /// Sets the budget `control` names to what its field holds (or renames the project), when changed.
     pub fn apply_budget(&mut self, control: Control, cx: &mut Context<Self>) {
+        self.debounces.remove(&control);
         if control == Control::Name {
             return self.rename(cx);
         }
@@ -401,6 +712,20 @@ impl SettingsView {
             cx.notify();
             return;
         };
+        let current = match control {
+            Control::Budget => self.model.as_ref().map(|m| m.budget),
+            Control::LeadBudget(lead) => self
+                .model
+                .as_ref()
+                .and_then(|m| m.leads.iter().find(|l| l.id == lead))
+                .map(|l| l.budget),
+            _ => None,
+        };
+        if current == Some(money) {
+            self.outcomes.remove(&control);
+            cx.notify();
+            return;
+        }
         let (client, project) = (self.client(cx), self.project);
         match control {
             Control::Budget => self.send(
@@ -421,53 +746,206 @@ impl SettingsView {
         }
     }
 
+    fn schedule_save(&mut self, control: Control, cx: &mut Context<Self>) {
+        let task = cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(ui::AUTOSAVE_DEBOUNCE).await;
+            let _ = this.update(cx, |this, cx| this.apply_budget(control, cx));
+        });
+        self.debounces.insert(control, task);
+    }
+
     fn field(
         &mut self,
         control: Control,
-        placeholder: &'static str,
+        initial: String,
         cx: &mut Context<Self>,
     ) -> Entity<TextInput> {
         if let Some((field, _)) = self.fields.get(&control) {
             return field.clone();
         }
-        let field = cx.new(|cx| TextInput::new(placeholder, false, cx));
-        let submit = cx.subscribe(&field, move |this, _, InputEvent::Submit, cx| {
-            this.apply_budget(control, cx)
+        let placeholder = match control {
+            Control::Name => "Project name",
+            _ => "$0.00",
+        };
+        let field = cx.new(|cx| {
+            let mut input = TextInput::new(placeholder, false, cx);
+            input.set_text(initial, cx);
+            input
         });
-        self.fields.insert(control, (field.clone(), submit));
+        let sub = cx.subscribe(&field, move |this, _, event, cx| match event {
+            InputEvent::Changed => this.schedule_save(control, cx),
+            InputEvent::Submit | InputEvent::Blur => this.apply_budget(control, cx),
+        });
+        self.fields.insert(control, (field.clone(), sub));
         field
     }
 
-    /// A budget's field and its Set button, with what came back.
-    fn amount(&mut self, control: Control, id: String, cx: &mut Context<Self>) -> AnyElement {
-        let placeholder = match control {
-            Control::Name => "A new name",
-            _ => "New amount, in dollars",
-        };
-        let field = self.field(control, placeholder, cx);
-        let (field_id, set_id) = (format!("{id}-field"), format!("{id}-set"));
+    /// A compact auto-saving text field with its live status notice.
+    fn amount(
+        &mut self,
+        control: Control,
+        id: String,
+        current: String,
+        width: f32,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let field = self.field(control, current, cx);
+        let field_id = format!("{id}-field");
         div()
             .flex()
             .items_center()
-            .gap(px(8.))
+            .justify_end()
+            .gap(px(6.))
             .children(self.outcomes.get(&control).map(notice::line))
-            .child(
-                div()
-                    .debug_selector(move || field_id.clone())
-                    .w(px(190.))
-                    .px(px(10.))
-                    .py(px(5.))
-                    .rounded_full()
-                    .border_1()
-                    .border_color(theme::line())
-                    .child(field),
-            )
-            .child(
-                glass::primary(set_id.clone(), "Set")
-                    .selector(set_id.clone())
-                    .on_click(cx.listener(move |this, _, _, cx| this.apply_budget(control, cx))),
-            )
+            .child(ui::input_box(field_id, Some(width), field))
             .into_any_element()
+    }
+
+    fn render_connect_form(&self, form: &ConnectForm, cx: &mut Context<Self>) -> AnyElement {
+        let provider_menu = ui::dropdown(
+            "connect-provider-trigger",
+            "connect-provider".into(),
+            form.provider.name(),
+            135.,
+            self.open_menu == Some(OpenMenu::ConnectProvider),
+            cx.listener(|this, _, _, cx| {
+                this.open_menu = Some(OpenMenu::ConnectProvider);
+                cx.notify();
+            }),
+            cx.listener(|this, _, _, cx| {
+                this.open_menu = None;
+                cx.notify();
+            }),
+            HarnessProvider::ALL
+                .into_iter()
+                .enumerate()
+                .map(|(i, p)| {
+                    ui::dropdown_option(
+                        ("connect-provider", i),
+                        format!("connect-provider-{i}"),
+                        p.name(),
+                        p == form.provider,
+                        cx.listener(move |this, _, _, cx| this.set_connect_provider(p, cx)),
+                    )
+                })
+                .collect(),
+        );
+        let auth_menu = ui::dropdown(
+            "connect-auth-trigger",
+            "connect-auth".into(),
+            form.auth.label(),
+            135.,
+            self.open_menu == Some(OpenMenu::ConnectAuth),
+            cx.listener(|this, _, _, cx| {
+                this.open_menu = Some(OpenMenu::ConnectAuth);
+                cx.notify();
+            }),
+            cx.listener(|this, _, _, cx| {
+                this.open_menu = None;
+                cx.notify();
+            }),
+            [AuthKind::Login, AuthKind::ApiKey]
+                .into_iter()
+                .enumerate()
+                .map(|(i, a)| {
+                    ui::dropdown_option(
+                        ("connect-auth", i),
+                        format!("connect-auth-{i}"),
+                        a.label(),
+                        a == form.auth,
+                        cx.listener(move |this, _, _, cx| this.set_connect_auth(a, cx)),
+                    )
+                })
+                .collect(),
+        );
+        let cred_row = match form.auth {
+            AuthKind::Login => ui::row(
+                "connect-dir-help",
+                "Login directory",
+                Some(SharedString::from(
+                    "Directory holding the CLI login session (for example ~/.claude-work). Point \
+                     the CLI there once to sign in to another subscription.",
+                )),
+                ui::folder_picker(
+                    "connect-login-dir-pick",
+                    "connect-login-dir".into(),
+                    form.login_dir.as_ref().map(|p| p.display().to_string()),
+                    form.provider.default_login_hint(),
+                    220.,
+                    cx.listener(|this, _, _, cx| this.pick_connect_login_dir(cx)),
+                    Some((
+                        "connect-login-dir-clear".into(),
+                        Box::new(cx.listener(|this, _, _, cx| {
+                            if let Some(form) = &mut this.connecting {
+                                form.login_dir = None;
+                            }
+                            cx.notify();
+                        })),
+                    )),
+                ),
+            ),
+            AuthKind::ApiKey => ui::row(
+                "connect-key-help",
+                "API key",
+                Some(SharedString::from(
+                    "Stored in x100's vault, scoped to the provider's API host, and never shown.",
+                )),
+                ui::input_box("connect-api-key".into(), Some(220.), form.api_key.clone()),
+            ),
+        };
+        let rows = vec![
+            ui::row(
+                "connect-provider-help",
+                "Provider",
+                Some(SharedString::from(
+                    "Connect another Claude Code, Codex or Antigravity account for multi-account handover.",
+                )),
+                provider_menu,
+            )
+            .into_any_element(),
+            ui::row(
+                "connect-auth-help",
+                "Auth method",
+                Some(SharedString::from(
+                    "Use a local subscription login directory or an API key in the vault.",
+                )),
+                auth_menu,
+            )
+            .into_any_element(),
+            ui::row(
+                "connect-label-help",
+                "Account label",
+                Some(SharedString::from(
+                    "Optional name shown beside the provider to tell multiple accounts apart.",
+                )),
+                ui::input_box("connect-label".into(), Some(220.), form.label.clone()),
+            )
+            .into_any_element(),
+            cred_row.into_any_element(),
+            div()
+                .flex()
+                .items_center()
+                .justify_end()
+                .gap(px(6.))
+                .py(px(7.))
+                .children(self.outcomes.get(&Control::ConnectHarness).map(notice::line))
+                .child(
+                    ui::button("connect-cancel", "Cancel")
+                        .debug_selector(|| "connect-cancel".into())
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.connecting = None;
+                            this.outcomes.remove(&Control::ConnectHarness);
+                            cx.notify();
+                        })),
+                )
+                .child(
+                    ui::primary_button("connect-submit", "Connect")
+                        .debug_selector(|| "connect-submit".into())
+                        .on_click(cx.listener(|this, _, _, cx| this.submit_connect(cx))),
+                )
+                .into_any_element(),
+        ];
+        div().mb(px(6.)).child(ui::card(rows)).into_any_element()
     }
 }
 
@@ -480,189 +958,378 @@ impl Render for SettingsView {
             .flex()
             .flex_col()
             .px(px(16.))
-            .pb(px(16.));
+            .pb(px(20.));
         let Some(m) = self.model.clone() else {
             return page;
         };
         let outcome = |s: &Self, c: Control| s.outcomes.get(&c).map(notice::line);
-        let text = |t: Option<String>, none: &str| {
-            div()
-                .text_size(px(theme::SMALL))
-                .text_color(theme::muted())
-                .child(t.unwrap_or_else(|| none.to_owned()))
-        };
-        // The name and intent are the CEO's, set when it sets the project up; the builder may
-        // rename it after that. The code directory never moves.
+
         let name = match &m.name {
-            Some(name) => row(
+            Some(name) => ui::row(
+                "help-name",
                 "Name",
-                Some(format!("Now {name}")),
-                self.amount(Control::Name, "name".into(), cx),
+                Some(SharedString::from(format!(
+                    "Current name: {name}. Renaming never moves the code directory."
+                ))),
+                self.amount(Control::Name, "name".into(), name.clone(), 160., cx),
             ),
-            None => row(
+            None => ui::row(
+                "help-name",
                 "Name",
-                None,
-                text(
-                    None,
-                    "None yet: the chief names the project once it knows what it is",
-                ),
+                Some(SharedString::from(
+                    "The chief names the project once it knows what it is.",
+                )),
+                ui::value_text("None yet", theme::muted()),
             ),
         };
-        let intent = row("Intent", None, text(m.intent.clone(), "None yet"));
-        let code = row(
+        let code = ui::row(
+            "help-code-dir",
             "Code directory",
-            None,
-            text(
-                m.code_dir.clone(),
-                "None yet: made when the project is set up",
+            Some(SharedString::from(
+                "Created when the project is set up. Renaming never moves it.",
+            )),
+            ui::value_text(
+                m.code_dir.clone().unwrap_or_else(|| "None yet".to_owned()),
+                theme::muted(),
             ),
         );
 
-        let ask = row(
+        let ask_dropdown = ui::dropdown(
+            "ask-dropdown",
+            "ask".into(),
+            words::ask_me_about(m.ask),
+            150.,
+            self.open_menu == Some(OpenMenu::Ask),
+            cx.listener(|this, _, _, cx| {
+                this.open_menu = Some(OpenMenu::Ask);
+                cx.notify();
+            }),
+            cx.listener(|this, _, _, cx| {
+                this.open_menu = None;
+                cx.notify();
+            }),
+            ASK.into_iter()
+                .enumerate()
+                .map(|(i, level)| {
+                    ui::dropdown_option(
+                        ("ask", i),
+                        format!("ask-{i}"),
+                        words::ask_me_about(level),
+                        level == m.ask,
+                        cx.listener(move |this, _, _, cx| this.set_ask(level, cx)),
+                    )
+                })
+                .collect(),
+        );
+        let ask = ui::row(
+            "help-ask",
             "Ask me about",
-            None,
+            Some(SharedString::from(
+                "Which agent actions pause and wait for your approval before running.",
+            )),
             div()
                 .flex()
                 .items_center()
-                .gap(px(10.))
+                .justify_end()
+                .gap(px(6.))
                 .children(outcome(self, Control::Ask))
-                .child(widgets::segments(
-                    "ask",
-                    ASK.iter().position(|l| *l == m.ask),
-                    ASK.into_iter().enumerate().map(|(i, level)| {
-                        widgets::segment(("ask", i), words::ask_me_about(level), level == m.ask)
-                            .debug_selector(move || format!("ask-{i}"))
-                            .on_click(cx.listener(move |this, _, _, cx| this.set_ask(level, cx)))
-                            .into_any_element()
-                    }),
-                )),
+                .child(ask_dropdown),
         );
-        let total = self.amount(Control::Budget, "budget".into(), cx);
-        let budget = row(
-            "Project budget, in total",
-            Some(format!("Now {}", words::money(m.budget))),
+
+        let budget_now = words::money(m.budget);
+        let total = self.amount(
+            Control::Budget,
+            "budget".into(),
+            budget_now.clone(),
+            120.,
+            cx,
+        );
+        let budget = ui::row(
+            "help-budget",
+            "Project budget",
+            Some(SharedString::from(format!(
+                "Maximum total spend across the whole project, in dollars. Current: {budget_now}."
+            ))),
             total,
         );
-        let mut leads = Vec::new();
+
+        let mut project_rows = vec![
+            name.into_any_element(),
+            code.into_any_element(),
+            ask.into_any_element(),
+            budget.into_any_element(),
+        ];
+
         for lead in &m.leads {
             let id = lead.id;
+            let lead_money = words::money(lead.budget);
             let amount = self.amount(
                 Control::LeadBudget(id),
                 format!("lead-budget-{}", lead.name),
+                lead_money.clone(),
+                120.,
                 cx,
             );
-            leads.push(
-                row(
+            project_rows.push(
+                ui::row(
+                    gpui::ElementId::Name(format!("help-lead-budget-{}", lead.name).into()),
                     format!("{} budget", lead.name),
-                    Some(format!("Now {}", words::money(lead.budget))),
+                    Some(SharedString::from(format!(
+                        "Spending limit for {}, in dollars. Current: {lead_money}.",
+                        lead.name
+                    ))),
                     amount,
                 )
                 .into_any_element(),
             );
-            let name = lead.name.clone();
-            let end = |high: bool, cx: &mut Context<Self>| {
-                let name = name.clone();
-                let at = if high {
-                    lead.effort.max()
-                } else {
-                    lead.effort.min()
-                };
-                let key = if high { "hi" } else { "lo" };
-                let group = format!("effort-{key}-{name}");
-                widgets::segments(
-                    gpui::ElementId::Name(group.into()),
-                    Effort::ALL.iter().position(|e| *e == at),
-                    Effort::ALL.into_iter().enumerate().map(|(i, e)| {
-                        let on = if high {
-                            lead.effort.max() == e
-                        } else {
-                            lead.effort.min() == e
-                        };
-                        let key = if high { "hi" } else { "lo" };
-                        let selector = format!("effort-{key}-{name}-{i}");
-                        widgets::segment(
-                            gpui::ElementId::NamedInteger(selector.clone().into(), i as u64),
-                            SHORT[i],
-                            on,
-                        )
-                        .debug_selector(move || selector.clone())
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            if high {
-                                this.set_effort(id, None, Some(e), cx)
-                            } else {
-                                this.set_effort(id, Some(e), None, cx)
-                            }
-                        }))
-                        .into_any_element()
-                    }),
-                )
-            };
-            leads.push(
-                row(
-                    format!("{} effort", lead.name),
-                    None,
+        }
+
+        let harness_rows: Vec<AnyElement> = m
+            .harnesses
+            .iter()
+            .enumerate()
+            .map(|(i, choice)| {
+                let id = choice.id;
+                let on = choice.allowed;
+                let removable = choice.removable;
+                ui::row(
+                    ("help-harness", i),
+                    choice.label.clone(),
+                    Some(SharedString::from(choice.detail.clone())),
                     div()
                         .flex()
                         .items_center()
-                        .gap(px(8.))
-                        .children(outcome(self, Control::Effort(id)))
-                        .child(end(false, cx))
+                        .justify_end()
+                        .gap(px(6.))
+                        .children(outcome(self, Control::Harness(id)))
+                        .when(removable, |d| {
+                            d.child(
+                                ui::button(("harness-disconnect", i), "Remove")
+                                    .debug_selector(move || format!("harness-disconnect-{i}"))
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        this.disconnect_harness(id, cx)
+                                    })),
+                            )
+                        })
                         .child(
-                            div()
-                                .text_size(px(theme::SMALL))
-                                .text_color(theme::muted())
-                                .child("to"),
-                        )
-                        .child(end(true, cx)),
+                            ui::toggle(("harness-toggle", i), on, false)
+                                .debug_selector(move || format!("harness-{i}"))
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    this.allow_harness(id, !on, cx)
+                                })),
+                        ),
+                )
+                .into_any_element()
+            })
+            .collect();
+
+        let connect_btn = ui::icon_button("harness-add-open", "+")
+            .debug_selector(|| "harness-add-open".into())
+            .on_click(cx.listener(|this, _, _, cx| this.open_connect(cx)))
+            .into_any_element();
+
+        let connect_form = self
+            .connecting
+            .as_ref()
+            .map(|form| self.render_connect_form(form, cx));
+
+        let harnesses_body = if harness_rows.is_empty() {
+            ui::card(vec![
+                ui::row(
+                    "help-harnesses-empty",
+                    "No configured harnesses",
+                    Some(SharedString::from(
+                        "Click + to connect a Claude Code, Codex or Antigravity account.",
+                    )),
+                    ui::value_text("Click + to connect", theme::dim()),
                 )
                 .into_any_element(),
-            );
-        }
-        let models = m.models.iter().enumerate().map(|(i, choice)| {
-            let on = choice.allowed;
-            row(
-                choice.label.clone(),
-                None,
+            ])
+        } else {
+            ui::card(harness_rows)
+        };
+
+        let archived = m.archived;
+        let archive_label = if archived { "Unarchive" } else { "Archive" };
+        let mut danger_rows = vec![
+            ui::row(
+                "help-project-archive",
+                if archived {
+                    "Archived project"
+                } else {
+                    "Archive project"
+                },
+                Some(SharedString::from(
+                    "Hides the project from the sidebar's active list without deleting anything. \
+                     You can view and unarchive it from the Archived section in the sidebar.",
+                )),
                 div()
                     .flex()
                     .items_center()
-                    .gap(px(10.))
-                    .children(outcome(self, Control::Model(i)))
-                    .child(widgets::segments(
-                        ("model-switch", i),
-                        on.then_some(0),
-                        [
-                            widgets::segment(("model", i), if on { "Allowed" } else { "Off" }, on)
-                                .debug_selector(move || format!("model-{i}"))
-                                .on_click(cx.listener(move |this, _, _, cx| this.allow(i, !on, cx)))
-                                .into_any_element(),
-                        ],
-                    )),
+                    .justify_end()
+                    .gap(px(6.))
+                    .children(outcome(self, Control::Archive))
+                    .child(
+                        ui::button("project-archive", archive_label)
+                            .debug_selector(|| "project-archive".into())
+                            .on_click(
+                                cx.listener(move |this, _, _, cx| this.set_archived(!archived, cx)),
+                            ),
+                    ),
             )
-        });
-        page.child(name)
-            .child(intent)
-            .child(code)
-            .child(ask)
-            .child(budget)
-            .children(leads)
+            .into_any_element(),
+            ui::row(
+                "help-project-delete",
+                "Delete project",
+                Some(SharedString::from(
+                    "Permanently removes this project from x100, including its agentic memory, \
+                     specs, linked files, event log, worktrees, and project secrets. Remote \
+                     infrastructure and the remote GitHub repository are preserved by default.",
+                )),
+                div()
+                    .flex()
+                    .items_center()
+                    .justify_end()
+                    .gap(px(6.))
+                    .children(outcome(self, Control::Delete))
+                    .child(
+                        ui::danger_button("project-delete-open", "Delete\u{2026}")
+                            .debug_selector(|| "project-delete-open".into())
+                            .on_click(cx.listener(|this, _, _, cx| this.open_delete(cx))),
+                    ),
+            )
+            .into_any_element(),
+        ];
+
+        if let Some(prompt) = &self.deleting {
+            let infra_on = prompt.delete_remote_infra;
+            let repo_on = prompt.delete_remote_repo;
+            let infra_hint = match &m.remote_infra {
+                Some(label) => format!("Clean up remote infrastructure ({label}) first"),
+                None => "Clean up remote infrastructure first (none linked)".to_owned(),
+            };
+            let repo_hint = match &m.remote_repo {
+                Some(label) => format!("Delete remote GitHub repository ({label})"),
+                None => "Delete remote GitHub repository (none linked)".to_owned(),
+            };
+            let has_infra = m.remote_infra.is_some();
+            let has_repo = m.remote_repo.is_some();
+            danger_rows.push(
+                div()
+                    .debug_selector(|| "project-delete-confirm-panel".into())
+                    .flex()
+                    .flex_col()
+                    .gap(px(8.))
+                    .py(px(10.))
+                    .pl(px(10.))
+                    .border_l_2()
+                    .border_color(theme::error())
+                    .child(
+                        div()
+                            .text_size(px(theme::SMALL))
+                            .text_color(theme::text())
+                            .child(
+                                "Deleting this project permanently removes its x100 event log, \
+                                 agentic memory (.x100/), specs, linked files, worktrees, and \
+                                 project-scoped credentials. By default your remote repository and \
+                                 remote infrastructure are left untouched.",
+                            ),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap(px(8.))
+                            .when(!has_infra, |d| d.opacity(0.5))
+                            .child(
+                                ui::checkbox("delete-remote-infra", infra_on)
+                                    .debug_selector(|| "delete-remote-infra".into())
+                                    .when(has_infra, |d| {
+                                        d.on_click(cx.listener(|this, _, _, cx| {
+                                            if let Some(p) = &mut this.deleting {
+                                                p.delete_remote_infra = !p.delete_remote_infra;
+                                            }
+                                            cx.notify();
+                                        }))
+                                    }),
+                            )
+                            .child(
+                                div()
+                                    .text_size(px(theme::SMALL))
+                                    .text_color(theme::body())
+                                    .child(infra_hint),
+                            ),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap(px(8.))
+                            .when(!has_repo, |d| d.opacity(0.5))
+                            .child(
+                                ui::checkbox("delete-remote-repo", repo_on)
+                                    .debug_selector(|| "delete-remote-repo".into())
+                                    .when(has_repo, |d| {
+                                        d.on_click(cx.listener(|this, _, _, cx| {
+                                            if let Some(p) = &mut this.deleting {
+                                                p.delete_remote_repo = !p.delete_remote_repo;
+                                            }
+                                            cx.notify();
+                                        }))
+                                    }),
+                            )
+                            .child(
+                                div()
+                                    .text_size(px(theme::SMALL))
+                                    .text_color(theme::body())
+                                    .child(repo_hint),
+                            ),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .justify_end()
+                            .gap(px(6.))
+                            .pt(px(4.))
+                            .child(
+                                ui::button("project-delete-cancel", "Cancel")
+                                    .debug_selector(|| "project-delete-cancel".into())
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.deleting = None;
+                                        this.outcomes.remove(&Control::Delete);
+                                        cx.notify();
+                                    })),
+                            )
+                            .child(
+                                ui::danger_button("project-delete-confirm", "Confirm delete")
+                                    .debug_selector(|| "project-delete-confirm".into())
+                                    .on_click(
+                                        cx.listener(|this, _, _, cx| this.confirm_delete(cx)),
+                                    ),
+                            ),
+                    )
+                    .into_any_element(),
+            );
+        }
+
+        page.child(ui::section_heading("project", "Project", None, None))
+            .child(ui::card(project_rows))
             .child(self.review.clone())
             .child(self.objective.clone())
-            .child(
-                div()
-                    .pt(px(14.))
-                    .text_size(px(theme::SMALL))
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .child("Harnesses and models x100 may use"),
-            )
-            .children(models)
-            .child(
-                div()
-                    .pt(px(10.))
-                    .text_size(px(theme::TINY))
-                    .text_color(theme::dim())
-                    .child("The chief sets each lead's effort range. For every task x100 picks the cheapest allowed model that meets the effort the task needs."),
-            )
+            .child(ui::section_heading(
+                "harnesses",
+                "Harnesses",
+                Some(SharedString::from(
+                    "Configured provider accounts, one per account. Enable multiple accounts \
+                     (such as multiple Pro/Max subscriptions) for seamless handover. For each \
+                     task x100 picks the cheapest model on an allowed harness that meets the \
+                     effort needed.",
+                )),
+                Some(connect_btn),
+            ))
+            .children(connect_form)
+            .child(harnesses_body)
             .child(self.reflection.clone())
             .child(self.homebox.clone())
             .child(self.sandbox.clone())
@@ -670,6 +1337,16 @@ impl Render for SettingsView {
             .child(self.access.clone())
             .child(self.decision.clone())
             .child(self.integrations.clone())
-            .child(div().pt(px(18.)).child(self.credentials.clone()))
+            .child(self.credentials.clone())
+            .child(ui::section_heading(
+                "lifecycle",
+                "Archive & delete",
+                Some(SharedString::from(
+                    "Hide this project from the sidebar or permanently remove it and its local \
+                     x100 data.",
+                )),
+                None,
+            ))
+            .child(ui::card(danger_rows))
     }
 }

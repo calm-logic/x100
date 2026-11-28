@@ -3,7 +3,7 @@
 use x100_core::action::{ActionEvent, ActionKind, ClassifiedBy, Ended, Request, RoutineEgress};
 use x100_core::id::ActionId;
 use x100_core::task::Verdict;
-use x100_core::tool::{Delegated, Recipient, ToolCall};
+use x100_core::tool::{Delegated, Delegatee, Recipient, ToolCall};
 
 use super::{Names, quote, snippet};
 use crate::words;
@@ -23,12 +23,14 @@ fn tool(n: &Names, call: &ToolCall) -> String {
         ToolCall::Delegate { task, .. } => match task {
             Delegated::New { title, .. } => format!("delegate {}", quote(title)),
             Delegated::Raised(id) => format!("delegate {}", n.task(*id)),
+            Delegated::Held(id) => format!("hand on {}", n.task(*id)),
         },
         ToolCall::Review { task, verdict } => format!(
             "{} the work on {}",
             match verdict {
                 Verdict::Accept => "accept",
                 Verdict::SendBack { .. } => "send back",
+                Verdict::Discard { .. } => "discard",
             },
             n.task(*task)
         ),
@@ -45,8 +47,19 @@ fn tool(n: &Names, call: &ToolCall) -> String {
         ToolCall::Comment { on, .. } => match on {
             x100_core::comment::Target::Task(t) => format!("comment on {}", n.task(*t)),
             x100_core::comment::Target::File(f) => format!("comment on {}", n.file(*f)),
+            x100_core::comment::Target::SpecItem { spec, item } => format!(
+                "comment on {} item {}",
+                words::spec_abbreviation(*spec),
+                quote(item)
+            ),
+            x100_core::comment::Target::Spec(s) => {
+                format!("comment on specification {}", n.spec_entity(*s))
+            }
         },
         ToolCall::UpdateTask { task, .. } => format!("update {}", n.task(*task)),
+        ToolCall::ReadSpec { spec } => {
+            format!("read the {}", words::spec_name(*spec).to_lowercase())
+        }
         ToolCall::WriteSpec { spec, .. } => {
             format!("write the {}", words::spec_name(*spec).to_lowercase())
         }
@@ -60,6 +73,10 @@ fn tool(n: &Names, call: &ToolCall) -> String {
             "link the project to the Homebox project {}",
             quote(homebox_project)
         ),
+        ToolCall::UpsertHomebox { environment } => match environment {
+            Some(env) => format!("upsert the project in Homebox ({env}) and read its URLs"),
+            None => "upsert the project in Homebox and read its remote URLs".into(),
+        },
         ToolCall::Deploy { environment } => match environment {
             Some(env) => format!("deploy the project through Homebox to {env}"),
             None => "deploy the project through Homebox".into(),
@@ -78,6 +95,47 @@ fn tool(n: &Names, call: &ToolCall) -> String {
                 access.words(),
                 quote(reason)
             )
+        }
+        ToolCall::CreateWorker { role, manager, .. } => {
+            let kind = if *manager { "manager" } else { "worker" };
+            format!("create {kind} {}", quote(role))
+        }
+        ToolCall::ListSecrets {} => "list placeholder secret references".into(),
+        ToolCall::UpdateProjectSettings {
+            remote_repo: Some(on),
+            ..
+        } => {
+            if *on {
+                "enable remote repository sync (auto-pull and push)".into()
+            } else {
+                "disable remote repository sync".into()
+            }
+        }
+        ToolCall::UpdateProjectSettings { .. } => "update operational project settings".into(),
+        ToolCall::ListSpecDocs {} => "list specification documents".into(),
+        ToolCall::ReadSpecDoc { doc } => {
+            format!("read specification document {}", n.spec_doc(*doc))
+        }
+        ToolCall::WriteSpecDoc { title, .. } => {
+            format!("write specification document {}", quote(title))
+        }
+        ToolCall::DeleteSpecDoc { doc } => {
+            format!("delete specification document {}", n.spec_doc(*doc))
+        }
+        ToolCall::UpsertSpec { title, .. } => format!("write specification {}", quote(title)),
+        ToolCall::DeleteSpec { spec } => {
+            format!("delete specification {}", n.spec_entity(*spec))
+        }
+        ToolCall::ReorderSpecs { doc, .. } => {
+            format!("reorder specifications in {}", n.spec_doc(*doc))
+        }
+        ToolCall::ListCodebases {} => "list the project's codebases".into(),
+        ToolCall::AddCodebase { name, .. } => format!("add codebase {}", quote(name)),
+        ToolCall::ListEnvironments {} => "list the project's environments".into(),
+        ToolCall::UpsertEnvironment { name, .. } => format!("update environment {}", quote(name)),
+        ToolCall::AddEvidence { task, .. } => format!("attach evidence to {}", n.task(*task)),
+        ToolCall::ClassifyBatch { items, .. } => {
+            format!("classify {} item(s) with the decision model", items.len())
         }
         ToolCall::LoadSkill { skill } => format!("load the skill {}", skill.name.0),
         ToolCall::StartProcess {
@@ -107,17 +165,44 @@ fn tool(n: &Names, call: &ToolCall) -> String {
                 words::money(*budget)
             )
         }
+        ToolCall::SetDriver { agent, driver } => match driver.as_ref().filter(|d| !d.is_empty()) {
+            Some(pin) => format!(
+                "assign {} to {}",
+                n.agent(*agent),
+                words::driver_pin(n.daemon, pin)
+            ),
+            None => format!("reset {} to automatic harness selection", n.agent(*agent)),
+        },
         ToolCall::ReadLog { .. } => "read the log".into(),
         ToolCall::ReadMemories { agent } => format!("read {}'s memories", n.agent(*agent)),
         ToolCall::ProposeChange(p) => {
             let what = match p {
-                x100_core::tool::Proposal::Trial { .. } => {
-                    "propose a change to its skills or memory".to_owned()
-                }
+                x100_core::tool::Proposal::Trial { change, .. } => match change {
+                    x100_core::trial::TrialChange::EditSkill { skill, .. } => {
+                        format!("propose an edit to skill {}", skill.name.0)
+                    }
+                    x100_core::trial::TrialChange::NewSkill { skill, .. } => {
+                        format!("propose a new skill {}", skill.name.0)
+                    }
+                    x100_core::trial::TrialChange::CompactMemory { agent, .. } => {
+                        format!("propose compacting {}'s memory", n.agent(*agent))
+                    }
+                },
                 x100_core::tool::Proposal::Correction { agent, note, .. } => {
                     format!("correct {}'s note {}", n.agent(*agent), note.0)
                 }
-                x100_core::tool::Proposal::Team { .. } => "propose a change to the team".into(),
+                x100_core::tool::Proposal::Team { changes, .. } => {
+                    let summary = changes
+                        .iter()
+                        .map(|c| team_change_short(n, c))
+                        .collect::<Vec<_>>()
+                        .join(", ");
+                    if summary.is_empty() {
+                        "propose a change to the team".into()
+                    } else {
+                        format!("propose a change to the team: {summary}")
+                    }
+                }
             };
             match p.signals() {
                 [] => what,
@@ -131,6 +216,196 @@ fn tool(n: &Names, call: &ToolCall) -> String {
                 ),
             }
         }
+    }
+}
+
+fn team_change_short(n: &Names, change: &x100_core::team::TeamChange) -> String {
+    use x100_core::team::TeamChange as C;
+    match change {
+        C::AddLead(lead) => {
+            let mut meta = vec![words::money(lead.budget)];
+            if let Some(pin) = lead.driver.as_ref().filter(|d| !d.is_empty()) {
+                meta.push(words::driver_pin(n.daemon, pin));
+            }
+            format!("add lead {} ({})", lead.role, meta.join(", "))
+        }
+        C::Fold { lead, into } => format!("fold {} into {}", n.agent(*lead), n.agent(*into)),
+        C::Promote { worker, budget, .. } => {
+            format!(
+                "promote {} to lead ({})",
+                n.agent(*worker),
+                words::money(*budget)
+            )
+        }
+        C::Retire { agent } => format!("retire {}", n.agent(*agent)),
+        C::Charter { agent, .. } => format!("rewrite {}'s charter", n.agent(*agent)),
+    }
+}
+
+/// Concise detail lines explaining what a held action will actually change, shown beneath its
+/// headline so the builder can decide without guessing.
+pub fn request_details(n: &Names, r: &Request) -> Vec<String> {
+    let Request::Tool { call, .. } = r else {
+        return Vec::new();
+    };
+    let mut lines = Vec::new();
+    match call {
+        ToolCall::ProposeChange(x100_core::tool::Proposal::Team {
+            changes, telemetry, ..
+        }) => {
+            for change in changes {
+                match change {
+                    x100_core::team::TeamChange::AddLead(lead) => {
+                        let mut parts = vec![
+                            format!("Add lead {}", lead.role),
+                            format!("budget {}", words::money(lead.budget)),
+                            format!(
+                                "effort {} to {}",
+                                words::effort(lead.effort.min()),
+                                words::effort(lead.effort.max())
+                            ),
+                        ];
+                        if let Some(pin) = lead.driver.as_ref().filter(|d| !d.is_empty()) {
+                            parts.push(format!("harness {}", words::driver_pin(n.daemon, pin)));
+                        }
+                        lines.push(parts.join(" \u{b7} "));
+                        let charter = clip_detail(&lead.charter, 200);
+                        if !charter.is_empty() {
+                            lines.push(format!("Charter: {charter}"));
+                        }
+                    }
+                    x100_core::team::TeamChange::Promote {
+                        worker,
+                        effort,
+                        budget,
+                    } => {
+                        lines.push(format!(
+                            "Promote {} to lead \u{b7} budget {} \u{b7} effort {} to {}",
+                            n.agent(*worker),
+                            words::money(*budget),
+                            words::effort(effort.min()),
+                            words::effort(effort.max()),
+                        ));
+                    }
+                    x100_core::team::TeamChange::Fold { lead, into } => {
+                        lines.push(format!("Fold {} into {}", n.agent(*lead), n.agent(*into)));
+                    }
+                    x100_core::team::TeamChange::Retire { agent } => {
+                        lines.push(format!("Retire {}", n.agent(*agent)));
+                    }
+                    x100_core::team::TeamChange::Charter { agent, charter } => {
+                        lines.push(format!(
+                            "Rewrite {}'s charter: {}",
+                            n.agent(*agent),
+                            clip_detail(charter, 220)
+                        ));
+                    }
+                }
+            }
+            let reason = clip_detail(telemetry, 240);
+            if !reason.is_empty() {
+                lines.push(format!("Reason: {reason}"));
+            }
+        }
+        ToolCall::FormTeam { leads } => {
+            for lead in leads {
+                let mut parts = vec![
+                    format!("Lead {}", lead.role),
+                    format!("budget {}", words::money(lead.budget)),
+                    format!(
+                        "effort {} to {}",
+                        words::effort(lead.effort.min()),
+                        words::effort(lead.effort.max())
+                    ),
+                ];
+                if let Some(pin) = lead.driver.as_ref().filter(|d| !d.is_empty()) {
+                    parts.push(format!("harness {}", words::driver_pin(n.daemon, pin)));
+                }
+                lines.push(parts.join(" \u{b7} "));
+                let charter = clip_detail(&lead.charter, 180);
+                if !charter.is_empty() {
+                    lines.push(format!("Charter: {charter}"));
+                }
+            }
+        }
+        ToolCall::Delegate {
+            to, task, effort, ..
+        } => {
+            match to {
+                Delegatee::Child(agent) => {
+                    lines.push(format!(
+                        "To {} \u{b7} effort {}",
+                        n.agent(*agent),
+                        words::effort(*effort)
+                    ));
+                }
+                Delegatee::NewWorker {
+                    role,
+                    charter,
+                    driver,
+                    ..
+                } => {
+                    let mut parts = vec![
+                        format!("New worker {role}"),
+                        format!("effort {}", words::effort(*effort)),
+                    ];
+                    if let Some(pin) = driver.as_deref().filter(|d| !d.is_empty()) {
+                        parts.push(format!("harness {}", words::driver_pin(n.daemon, pin)));
+                    }
+                    lines.push(parts.join(" \u{b7} "));
+                    let charter = clip_detail(charter, 180);
+                    if !charter.is_empty() {
+                        lines.push(format!("Charter: {charter}"));
+                    }
+                }
+            }
+            if let Delegated::New { ask, .. } = task {
+                let ask = clip_detail(ask, 200);
+                if !ask.is_empty() {
+                    lines.push(format!("Ask: {ask}"));
+                }
+            }
+        }
+        ToolCall::SetEffort { agent, range } => {
+            lines.push(format!(
+                "{}: {} to {}",
+                n.agent(*agent),
+                words::effort(range.min()),
+                words::effort(range.max())
+            ));
+        }
+        ToolCall::Schedule { when, does } => {
+            let cadence = match when {
+                x100_core::job::Schedule::Once { .. } => "Once".to_owned(),
+                x100_core::job::Schedule::Every { every, .. } => {
+                    format!("Every {}s", every.get().as_secs())
+                }
+            };
+            let action = match does {
+                x100_core::tool::JobRequest::Wake { agent, note } => {
+                    format!("wake {}: {}", n.agent(*agent), clip_detail(note, 180))
+                }
+                x100_core::tool::JobRequest::Delegate {
+                    to, title, effort, ..
+                } => format!(
+                    "delegate {} to {} ({})",
+                    quote(title),
+                    n.agent(*to),
+                    words::effort(*effort)
+                ),
+            };
+            lines.push(format!("{cadence} \u{b7} {action}"));
+        }
+        _ => {}
+    }
+    lines
+}
+
+fn clip_detail(s: &str, max_chars: usize) -> String {
+    let flat = s.split_whitespace().collect::<Vec<_>>().join(" ");
+    match flat.char_indices().nth(max_chars) {
+        Some((end, _)) => format!("{}\u{2026}", flat[..end].trim_end()),
+        None => flat,
     }
 }
 

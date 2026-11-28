@@ -163,6 +163,9 @@ pub(super) fn driver_event(n: &Names, driver: DriverId, event: &DriverEvent) -> 
                 RetireReason::SandboxChanged => {
                     "what the project's sandboxes show changed, and a new sandbox shows it"
                 }
+                RetireReason::SlotNeeded => {
+                    "another agent needed its driver slot while it sat warm"
+                }
             }
         ),
         DriverEvent::Stopped(reason) => {
@@ -184,6 +187,27 @@ pub(super) fn one_off(n: &Names, c: &OneOffCall) -> String {
         }
         OneOffPurpose::Judge { .. } => format!("Asked {by} to judge a trial"),
         OneOffPurpose::Rate { .. } => format!("Asked {by} how hard the builder's first message is"),
+        OneOffPurpose::RouteTurn { agent } => {
+            format!(
+                "Asked {by} to route the effort tier for {}'s next turn",
+                n.agent(agent)
+            )
+        }
+        OneOffPurpose::TriageComment { agent } => {
+            format!(
+                "Asked {by} whether {}'s comment needs to wake recipients",
+                n.agent(agent)
+            )
+        }
+        OneOffPurpose::TriageFailure { task } => {
+            format!(
+                "Asked {by} whether {}'s check failure was a transient flake",
+                n.task(task)
+            )
+        }
+        OneOffPurpose::ClassifyBatch { agent } => {
+            format!("Ran a batch classification on {by} for {}", n.agent(agent))
+        }
     }
 }
 

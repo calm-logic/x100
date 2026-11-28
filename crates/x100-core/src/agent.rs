@@ -6,11 +6,24 @@ use serde::{Deserialize, Serialize};
 use crate::appearance::Appearance;
 use crate::driver::Incompatible;
 use crate::effort::EffortRange;
+use crate::harness::DriverPin;
 use crate::id::{AgentId, InboxItemId, WaitId};
 use crate::inbox::InboxItem;
 use crate::machine::{MachineKind, Rejected};
 use crate::money::Money;
 use crate::wait::{Wait, WaitEnd};
+
+fn is_false(b: &bool) -> bool {
+    !*b
+}
+
+fn default_one() -> u32 {
+    1
+}
+
+fn is_one(n: &u32) -> bool {
+    *n == 1
+}
 
 /// An agent as it joins the team.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -22,6 +35,13 @@ pub struct Agent {
     pub position: Position,
     /// Chosen when it is added, from its creator's: see [`Appearance::child`].
     pub appearance: Appearance,
+    /// Optional harness, provider, and/or model pinned to this agent (`None` = automatic).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub driver: Option<DriverPin>,
+    /// Maximum number of concurrent tasks (and parallel driving agents/sandboxes) this worker
+    /// may run at once. Defaults to 1.
+    #[serde(default = "default_one", skip_serializing_if = "is_one")]
+    pub max_concurrency: u32,
 }
 
 /// Where an agent sits in the tree. The CEO has no parent, a lead's parent is the CEO, and a worker
@@ -40,7 +60,25 @@ pub enum Position {
         parent: AgentId,
         /// `None` means the parent's range, whatever it is at the time.
         effort: Option<EffortRange>,
+        /// Whether this worker is a manager who may create workers, raise tasks, delegate, and
+        /// review reports.
+        #[serde(default, skip_serializing_if = "is_false")]
+        manager: bool,
+        /// Optional spending budget for a manager worker.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        budget: Option<Money>,
     },
+}
+
+impl Position {
+    /// Whether this position has management authority (creating workers, raising tasks,
+    /// delegating, and reviewing reports).
+    pub fn is_manager(&self) -> bool {
+        matches!(
+            self,
+            Position::Ceo { .. } | Position::Lead { .. } | Position::Worker { manager: true, .. }
+        )
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -128,6 +166,10 @@ pub enum AgentEvent {
     },
     /// The builder changed how it looks.
     AppearanceSet(Appearance),
+    /// Pinned to a specific allowed harness/provider/model, or cleared (`None`) back to automatic.
+    DriverSet(Option<DriverPin>),
+    /// Maximum concurrent tasks updated for this worker.
+    MaxConcurrencySet(u32),
 }
 
 impl AgentEvent {
@@ -149,6 +191,8 @@ impl AgentEvent {
             AgentEvent::Demoted { .. } => "Demoted",
             AgentEvent::CharterSet { .. } => "CharterSet",
             AgentEvent::AppearanceSet(_) => "AppearanceSet",
+            AgentEvent::DriverSet(_) => "DriverSet",
+            AgentEvent::MaxConcurrencySet(_) => "MaxConcurrencySet",
         }
     }
 }
@@ -191,7 +235,9 @@ pub fn next(state: &AgentState, event: &AgentEvent) -> Result<AgentState, Reject
             | E::Promoted { .. }
             | E::Demoted { .. }
             | E::CharterSet { .. }
-            | E::AppearanceSet(_),
+            | E::AppearanceSet(_)
+            | E::DriverSet(_)
+            | E::MaxConcurrencySet(_),
         ) => Some(state.clone()),
         _ => None,
     };

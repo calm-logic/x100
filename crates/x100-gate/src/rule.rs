@@ -95,18 +95,25 @@ table! {
     ROUTINE = row(
         "tool.routine",
         "report, wait, update_task, raise_task, review, message, write_spec, add_file, set_preview, \
-         load_skill, remember, cancel_job, stop_process, read_log, read_memories, set_up_project, \
-         propose_change (a trial, or a correction of a note against the log)",
+         set_driver, load_skill, remember, cancel_job, stop_process, read_log, read_memories, \
+         set_up_project, propose_change (a trial, or a correction of a note against the log)",
         Other,
         Low,
         "Changes the project's own records and nothing outside it.",
     );
     RECALL = row(
         "tool.recall",
-        "read_note, search_notes, search_log",
+        "read_spec, read_note, search_notes, search_log",
         Other,
         Low,
-        "Reads the agent's own notes or the project's log, which the agent may already see, and changes nothing.",
+        "Reads the project's specs, the agent's own notes or the project's log, which the agent may already see, and changes nothing.",
+    );
+    CLASSIFY_BATCH = row(
+        "tool.classify_batch",
+        "classify_batch: runs parallel classification over text items via the daemon's connected decision model",
+        Other,
+        Low,
+        "Classifies items through the connected decision model (Jev, Gemini Decision 1, or OpenAI Decisions) without changing project files or state.",
     );
     DELEGATE = row(
         "tool.delegate",
@@ -251,6 +258,20 @@ table! {
         Other,
         Low,
         "Changes which Homebox project this project deploys to; nothing is deployed or sent.",
+    );
+    REMOTE_REPO_ENABLE = row(
+        "tool.remote_repo.enable",
+        "update_project_settings turning remote_repo on: creates a private GitHub repository on first enable and enables auto-pull-and-push",
+        SendOutside,
+        Medium,
+        "Creates a private GitHub repository if none exists yet and enables automatic pull and push on main.",
+    );
+    UPSERT_HOMEBOX = row(
+        "tool.upsert_homebox",
+        "upsert_homebox: syncs the project into Homebox, adding it if unmanaged, and reads its remote environments and URLs",
+        Other,
+        Medium,
+        "Syncs the repository into Homebox and records its remote environments and app URLs.",
     );
     DEPLOY = row(
         "tool.deploy",

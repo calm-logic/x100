@@ -80,6 +80,18 @@ pub enum DaemonEvent {
     ProjectAdded {
         project: ProjectId,
     },
+    /// The builder hid the project from the sidebar's active list; it can be unarchived later.
+    ProjectArchived {
+        project: ProjectId,
+    },
+    /// The builder restored an archived project to the sidebar's active list.
+    ProjectUnarchived {
+        project: ProjectId,
+    },
+    /// The builder permanently deleted the project from the daemon's list.
+    ProjectDeleted {
+        project: ProjectId,
+    },
     /// The builder changed one of the daemon's settings. Until the first change each is at its
     /// default.
     SettingChanged(DaemonSetting),

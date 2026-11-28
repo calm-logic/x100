@@ -1,10 +1,14 @@
 //! What every connection shares: the daemon's log, the open projects, the orchestrator.
 
 use std::collections::BTreeMap;
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
+use std::time::SystemTime;
 
-use tokio::sync::mpsc;
+use tokio::sync::{mpsc, watch};
 use tokio::task::JoinHandle;
+use x100_core::driver::DriverState;
 use x100_core::event::{DaemonEvent, ProjectEvent};
 use x100_core::fold::{DaemonState, ProjectState};
 use x100_core::id::ProjectId;
@@ -29,6 +33,67 @@ struct Projects {
     watchers: Vec<mpsc::UnboundedSender<NewProject>>,
 }
 
+/// Identity of the running daemon binary at startup, used to detect when a newer binary has
+/// replaced it on disk.
+struct ExeIdentity {
+    path: PathBuf,
+    #[cfg(unix)]
+    dev: u64,
+    #[cfg(unix)]
+    ino: u64,
+    len: u64,
+    modified: Option<SystemTime>,
+}
+
+impl ExeIdentity {
+    fn current() -> Option<Self> {
+        let path = std::env::current_exe().ok()?;
+        let meta = std::fs::metadata(&path).ok()?;
+        #[cfg(unix)]
+        use std::os::unix::fs::MetadataExt;
+        Some(Self {
+            path,
+            #[cfg(unix)]
+            dev: meta.dev(),
+            #[cfg(unix)]
+            ino: meta.ino(),
+            len: meta.len(),
+            modified: meta.modified().ok(),
+        })
+    }
+
+    fn replaced_on_disk(&self) -> bool {
+        #[cfg(target_os = "linux")]
+        if std::fs::read_link("/proc/self/exe")
+            .ok()
+            .and_then(|p| p.to_str().map(|s| s.ends_with(" (deleted)")))
+            .unwrap_or(false)
+        {
+            return true;
+        }
+        let Ok(meta) = std::fs::metadata(&self.path) else {
+            return false;
+        };
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::MetadataExt;
+            if meta.dev() != self.dev || meta.ino() != self.ino {
+                return true;
+            }
+        }
+        meta.len() != self.len || meta.modified().ok() != self.modified
+    }
+}
+
+/// Decrements [`Hub::connections`] when a client connection ends.
+pub(crate) struct ConnGuard(Arc<Hub>);
+
+impl Drop for ConnGuard {
+    fn drop(&mut self) {
+        self.0.connections.fetch_sub(1, Ordering::SeqCst);
+    }
+}
+
 pub struct Hub {
     pub config: Config,
     pub clock: Arc<dyn Clock>,
@@ -39,6 +104,8 @@ pub struct Hub {
     projects: Mutex<Projects>,
     /// The job clocks and what they feed, stopped with the daemon.
     tasks: Mutex<Vec<JoinHandle<()>>>,
+    /// Per-project job clock and feed tasks, aborted if that project is deleted.
+    project_tasks: Mutex<BTreeMap<ProjectId, Vec<JoinHandle<()>>>>,
     /// One per project, so a job scheduled through it wakes the clock that fires it.
     schedulers: Mutex<BTreeMap<ProjectId, Scheduler<ProjectState>>>,
     /// The daemon log's job clock: cool-offs ending.
@@ -48,6 +115,12 @@ pub struct Hub {
     pub integrations: Arc<x100_integrations::Integrations>,
     /// Why no sandbox can be made on this machine, if none can.
     pub no_sandbox: Option<String>,
+    /// Live client connections currently served by the daemon.
+    connections: AtomicUsize,
+    /// Signals the daemon's main loop to shut down cleanly.
+    stop: watch::Sender<bool>,
+    /// Snapshot of this daemon's executable on disk at startup.
+    exe: Option<ExeIdentity>,
 }
 
 /// A subscription's logs, registered together with the snapshot or the cursor's events.
@@ -71,6 +144,7 @@ impl Hub {
         vault: Vault,
         integrations: Arc<x100_integrations::Integrations>,
         no_sandbox: Option<String>,
+        stop: watch::Sender<bool>,
     ) -> Self {
         Self {
             clock: Arc::clone(&config.clock),
@@ -80,11 +154,75 @@ impl Hub {
             desk,
             projects: Mutex::new(Projects::default()),
             tasks: Mutex::new(Vec::new()),
+            project_tasks: Mutex::new(BTreeMap::new()),
             schedulers: Mutex::new(BTreeMap::new()),
             daemon_jobs,
             vault,
             integrations,
             no_sandbox,
+            connections: AtomicUsize::new(0),
+            stop,
+            exe: ExeIdentity::current(),
+        }
+    }
+
+    pub(crate) fn track_connection(self: &Arc<Self>) -> ConnGuard {
+        self.connections.fetch_add(1, Ordering::SeqCst);
+        ConnGuard(Arc::clone(self))
+    }
+
+    pub(crate) fn request_stop(&self) {
+        let _ = self.stop.send(true);
+    }
+
+    /// True if the daemon binary on disk has been replaced since this process started.
+    pub(crate) fn is_stale_binary(&self) -> bool {
+        self.exe.as_ref().is_some_and(ExeIdentity::replaced_on_disk)
+    }
+
+    /// Explains why this daemon must not shut down automatically for a replacement client, or
+    /// `None` if no other clients are connected and no agent turns are in flight.
+    pub(crate) fn busy_reason(&self) -> Option<String> {
+        let others = self.connections.load(Ordering::SeqCst).saturating_sub(1);
+        let active_turns: usize = {
+            let p = self.projects();
+            p.open
+                .values()
+                .map(|store| {
+                    store.log.with_state(|state| {
+                        state
+                            .drivers()
+                            .filter(|d| {
+                                matches!(
+                                    d.state,
+                                    DriverState::Starting
+                                        | DriverState::Running
+                                        | DriverState::Compacting
+                                        | DriverState::HandingOff(_)
+                                )
+                            })
+                            .count()
+                    })
+                })
+                .sum()
+        };
+        let plural =
+            |n: usize, one: &'static str, many: &'static str| if n == 1 { one } else { many };
+        match (others, active_turns) {
+            (0, 0) => None,
+            (c, 0) => Some(format!(
+                "{c} other {} connected",
+                plural(c, "client", "clients")
+            )),
+            (0, t) => Some(format!(
+                "{t} active agent {} running",
+                plural(t, "turn", "turns")
+            )),
+            (c, t) => Some(format!(
+                "{c} other {} connected and {t} active agent {} running",
+                plural(c, "client", "clients"),
+                plural(t, "turn", "turns")
+            )),
         }
     }
 
@@ -115,9 +253,11 @@ impl Hub {
                 }
             }
         });
-        self.tasks
+        self.project_tasks
             .lock()
-            .expect("tasks lock")
+            .expect("project_tasks lock")
+            .entry(id)
+            .or_default()
             .extend([clock_task, feed]);
     }
 
@@ -176,6 +316,28 @@ impl Hub {
     pub fn stop_tasks(&self) {
         for t in self.tasks.lock().expect("tasks lock").drain(..) {
             t.abort();
+        }
+        let mut per_project = self.project_tasks.lock().expect("project_tasks lock");
+        for (_, tasks) in std::mem::take(&mut *per_project) {
+            for t in tasks {
+                t.abort();
+            }
+        }
+    }
+
+    /// Removes a project from the hub's open map and stops its scheduler tasks.
+    pub fn remove_project(&self, id: ProjectId) {
+        self.projects().open.remove(&id);
+        self.schedulers.lock().expect("schedulers lock").remove(&id);
+        if let Some(tasks) = self
+            .project_tasks
+            .lock()
+            .expect("project_tasks lock")
+            .remove(&id)
+        {
+            for t in tasks {
+                t.abort();
+            }
         }
     }
 

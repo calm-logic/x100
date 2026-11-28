@@ -59,16 +59,28 @@ impl ProjectState {
         if let Party::Agent(a) = c.by {
             self.agent_mut(a)?;
         }
-        let (thread, record, part) = match c.on {
+        let (thread, record, part) = match &c.on {
             Target::Task(t) => (
-                self.tasks.get_mut(&t).map(|r| &mut r.thread),
-                Record::Task(t),
+                self.tasks.get_mut(t).map(|r| &mut r.thread),
+                Record::Task(*t),
                 ProjectPart::Tasks,
             ),
             Target::File(f) => (
-                self.files.get_mut(&f).map(|r| &mut r.thread),
-                Record::File(f),
+                self.files.get_mut(f).map(|r| &mut r.thread),
+                Record::File(*f),
                 ProjectPart::Files,
+            ),
+            Target::SpecItem { spec, item } => (
+                self.specs
+                    .get_mut(spec)
+                    .map(|r| r.threads.entry(item.clone()).or_default()),
+                Record::Spec(*spec),
+                ProjectPart::Specs,
+            ),
+            Target::Spec(spec) => (
+                self.spec_items.get_mut(spec).map(|r| &mut r.thread),
+                Record::SpecEntity(*spec),
+                ProjectPart::Specs,
             ),
         };
         let thread = thread.ok_or(unknown(record))?;
@@ -161,7 +173,7 @@ impl ProjectState {
         self.tasks.get(&task).map_or(0, |t| {
             t.thread
                 .iter()
-                .filter(|e| matches!(e.said, Said::Evidence { .. }))
+                .filter(|e| matches!(e.said, Said::Evidence { .. } | Said::EvidenceItem { .. }))
                 .count()
         })
     }
@@ -203,14 +215,31 @@ impl ProjectState {
                 self.tasks.get(&t)?;
                 self.task_owner(t)
             }
-            Target::File(f) => match self.files.get(&f)?.file.added_by {
-                Party::Agent(a) => Some(a),
-                Party::Builder => self
-                    .tasks
-                    .values()
-                    .filter(|t| t.task.attachments.contains(&f))
-                    .find_map(|t| self.task_owner(t.task.id)),
-            },
+            Target::File(f) => {
+                let file = &self.files.get(&f)?.file;
+                if let Some(ev) = &file.evidence
+                    && self.tasks.contains_key(&ev.task)
+                {
+                    self.task_owner(ev.task)
+                } else {
+                    match file.added_by {
+                        Party::Agent(a) => Some(a),
+                        Party::Builder => self
+                            .tasks
+                            .values()
+                            .filter(|t| t.task.attachments.contains(&f))
+                            .find_map(|t| self.task_owner(t.task.id)),
+                    }
+                }
+            }
+            Target::SpecItem { spec, .. } => {
+                self.specs.get(&spec)?;
+                Some(project.ceo)
+            }
+            Target::Spec(spec) => {
+                self.spec_items.get(&spec)?;
+                Some(project.ceo)
+            }
         };
         let live = |a: AgentId| {
             self.agents
@@ -224,12 +253,17 @@ impl ProjectState {
         Some(at)
     }
 
-    /// What has been said about a task or a file, oldest first. `None` when there is no such
-    /// task or file.
+    /// What has been said about a task, a file, or a spec item, oldest first. `None` when there
+    /// is no such task, file, or spec.
     pub fn thread(&self, on: Target) -> Option<&[ThreadEntry]> {
         match on {
             Target::Task(t) => self.tasks.get(&t).map(|r| r.thread.as_slice()),
             Target::File(f) => self.files.get(&f).map(|r| r.thread.as_slice()),
+            Target::SpecItem { spec, item } => self
+                .specs
+                .get(&spec)
+                .map(|r| r.threads.get(&item).map_or(&[][..], Vec::as_slice)),
+            Target::Spec(spec) => self.spec_items.get(&spec).map(|r| r.thread.as_slice()),
         }
     }
 

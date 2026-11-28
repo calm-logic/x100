@@ -21,10 +21,11 @@ use x100_core::event::{Envelope, ProjectEvent, Seq};
 use x100_core::fold::ProjectPart;
 use x100_core::id::{AgentId, FileId, ProjectId};
 
-pub use wording::{Line, Names, kind, line, request};
+pub use wording::{Line, Names, kind, line, request, request_details};
 
 use crate::face;
 use crate::notice::{self, Outcome};
+use crate::select;
 use crate::session::{Session, SessionEvent};
 use crate::theme;
 
@@ -268,8 +269,6 @@ fn row(l: &Row, look: Option<Appearance>) -> gpui::Div {
         .items_center()
         .gap(px(12.))
         .px(px(16.))
-        .border_b_1()
-        .border_color(theme::line())
         .text_size(px(theme::TEXT))
         .child(
             div()
@@ -278,7 +277,7 @@ fn row(l: &Row, look: Option<Appearance>) -> gpui::Div {
                 .font_family(theme::MONO)
                 .text_size(px(theme::TINY))
                 .text_color(theme::dim())
-                .child(l.at.clone()),
+                .child(select::text(l.at.clone())),
         )
         .child(look.map_or_else(|| face::blank(18.), |l| face::face(18., l)))
         .child(
@@ -286,7 +285,7 @@ fn row(l: &Row, look: Option<Appearance>) -> gpui::Div {
                 .flex_none()
                 .font_weight(gpui::FontWeight::SEMIBOLD)
                 .text_color(theme::text())
-                .child(l.who.clone()),
+                .child(select::text(l.who.clone())),
         )
         .child(
             div()
@@ -296,7 +295,7 @@ fn row(l: &Row, look: Option<Appearance>) -> gpui::Div {
                 .overflow_hidden()
                 .text_ellipsis()
                 .text_color(theme::muted())
-                .child(l.text.clone()),
+                .child(select::text(l.text.clone())),
         )
 }
 

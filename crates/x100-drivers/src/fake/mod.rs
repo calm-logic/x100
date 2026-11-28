@@ -127,9 +127,13 @@ impl Harness for FakeHarness {
         let protocol = FakeProtocol {
             start: ToFake::Start {
                 start_pack: spec.start_pack.clone(),
+                initial_context: spec.initial_context.clone(),
                 model: spec.model.0.clone(),
                 effort: spec.effort,
                 tools: spec.tools.clone().map(|t| (t.url, t.token)),
+                driver: spec.driver.to_string(),
+                resume: spec.resume.clone(),
+                long_cache: spec.long_cache,
             },
             window: offer.context_window,
             price,
@@ -178,11 +182,11 @@ impl Protocol for FakeProtocol {
             return;
         };
         let out = match message {
-            FromFake::Ready { version } => {
+            FromFake::Ready { version, session } => {
                 fx.started = Some(Ok(Ready {
                     version,
                     warnings: Vec::new(),
-                    session: None,
+                    session,
                 }));
                 return;
             }

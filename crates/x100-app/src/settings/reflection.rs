@@ -1,20 +1,17 @@
-//! Settings, Reflection: the project's "trial before commit" setting, when the chief reflects by
-//! itself (at a round's end, when the score stalls, after the builder's task is accepted, and on a
-//! schedule), whether the chief applies its reflections' team changes itself, and Reflect now, which gives the chief a task to look back on the last piece of
-//! work. Each says beside itself what the daemon answered: Reflect now the task it opened, or why
-//! it would not.
+//! Settings, Reflection: "trial before commit", automatic reflection triggers and schedule,
+//! whether the chief reshapes the team itself, and Reflect now.
 
-use gpui::{Context, Entity, FontWeight, Subscription, Window, div, prelude::*, px};
+use gpui::{Context, Entity, SharedString, Subscription, Window, div, prelude::*, px};
 use x100_client::Change;
 use x100_core::fold::ProjectPart;
 use x100_core::id::{ProjectId, TaskId};
 use x100_core::project::SettingChange;
 use x100_core::signal::{AutoTrigger, ReflectEvery, ReflectionSettings};
 
-use crate::glass;
 use crate::notice::{self, Outcome};
 use crate::session::{Session, SessionEvent};
-use crate::{theme, widgets};
+use crate::settings::ui;
+use crate::theme;
 
 /// What Reflect now answered.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -35,6 +32,7 @@ pub struct ReflectionPart {
     triggers_said: Option<Outcome>,
     outcome: Option<Outcome>,
     reflected: Option<Reflected>,
+    schedule_open: bool,
     _subscription: Subscription,
 }
 
@@ -62,6 +60,7 @@ impl ReflectionPart {
             triggers_said: None,
             outcome: None,
             reflected: None,
+            schedule_open: false,
             _subscription: subscription,
         };
         part.refresh(cx);
@@ -78,7 +77,7 @@ impl ReflectionPart {
         self.triggers
     }
 
-    /// The line under the setting, saying what it means as it stands.
+    /// Tooltip description for Trial before commit as it stands.
     pub fn meaning(&self) -> &'static str {
         if self.trial_before_commit.unwrap_or(false) {
             "On: each skill change or memory compaction reflection proposes is tried in the lab \
@@ -114,7 +113,6 @@ impl ReflectionPart {
             .flatten();
         self.trial_before_commit = now.map(|n| n.0);
         self.triggers = now.map(|n| n.1);
-        // The opened task's title is read when drawn, so a change to the tasks redraws too.
         cx.notify();
     }
 
@@ -126,15 +124,15 @@ impl ReflectionPart {
             cx,
             async move { client.set_trial_before_commit(project, on).await },
             |this, result, cx| {
-                // The state changes when the daemon has done it, and the switch follows.
                 this.outcome = result.err();
                 cx.notify();
             },
         );
     }
 
-    /// Changes when the chief reflects by itself. The switches follow once the daemon has it.
+    /// Changes when the chief reflects by itself.
     pub fn change_trigger(&mut self, change: SettingChange, cx: &mut Context<Self>) {
+        self.schedule_open = false;
         let (client, project) = (self.client(cx), self.project);
         self.triggers_said = Some(Outcome::Working);
         cx.notify();
@@ -179,10 +177,19 @@ impl ReflectionPart {
     }
 }
 
+fn every_label(every: ReflectEvery) -> &'static str {
+    match every {
+        ReflectEvery::Off => "Off",
+        ReflectEvery::SixHours => "Every 6 hours",
+        ReflectEvery::Daily => "Daily",
+    }
+}
+
 impl Render for ReflectionPart {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let on = self.trial_before_commit.unwrap_or(false);
         let meaning = self.meaning();
+        let settings = self.triggers.unwrap_or_default();
         let reflected = match &self.reflected {
             Some(Reflected::Said(o)) => Some(notice::line(o)),
             Some(Reflected::Opened(task)) => Some(
@@ -193,173 +200,162 @@ impl Render for ReflectionPart {
             ),
             None => None,
         };
-        let label = |text: &'static str| {
-            div()
-                .text_size(px(theme::TEXT))
-                .font_weight(FontWeight::MEDIUM)
-                .child(text)
+
+        let trigger_toggle = |when: AutoTrigger, key: &'static str, cx: &mut Context<Self>| {
+            let on = settings.on(when);
+            ui::toggle(key, on, false)
+                .debug_selector(move || key.to_owned())
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.change_trigger(SettingChange::Reflect { when, on: !on }, cx)
+                }))
         };
-        div()
-            .flex()
-            .flex_col()
-            .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap(px(6.))
-                    .py(px(12.))
-                    .border_b_1()
-                    .border_color(theme::line())
-                    .child(
-                        div()
-                            .flex()
-                            .items_center()
-                            .justify_between()
-                            .gap(px(16.))
-                            .child(label("Trial before commit"))
-                            .child(
-                                div()
-                                    .flex()
-                                    .items_center()
-                                    .gap(px(10.))
-                                    .children(self.outcome.as_ref().map(notice::line))
-                                    .child(widgets::segments(
-                                        "trial-before-commit-switch",
-                                        on.then_some(0),
-                                        [widgets::segment(
-                                            "trial-before-commit",
-                                            if on { "On" } else { "Off" },
-                                            on,
-                                        )
-                                        .debug_selector(|| "trial-before-commit".to_owned())
-                                        .on_click(cx.listener(move |this, _, _, cx| {
-                                            this.set_trial_before_commit(!on, cx)
-                                        }))
-                                        .into_any_element()],
-                                    )),
-                            ),
+
+        let schedule_dropdown = ui::dropdown(
+            "reflect-every-trigger",
+            "reflect-every".into(),
+            every_label(settings.every),
+            135.,
+            self.schedule_open,
+            cx.listener(|this, _, _, cx| {
+                this.schedule_open = true;
+                cx.notify();
+            }),
+            cx.listener(|this, _, _, cx| {
+                this.schedule_open = false;
+                cx.notify();
+            }),
+            ReflectEvery::ALL
+                .into_iter()
+                .enumerate()
+                .map(|(i, every)| {
+                    ui::dropdown_option(
+                        ("reflect-every", i),
+                        format!("reflect-every-{i}"),
+                        every_label(every),
+                        settings.every == every,
+                        cx.listener(move |this, _, _, cx| {
+                            this.change_trigger(SettingChange::ReflectEvery(every), cx)
+                        }),
                     )
-                    .child(
-                        div()
-                            .debug_selector(|| "trial-before-commit-meaning".to_owned())
-                            .text_size(px(theme::SMALL))
-                            .text_color(theme::muted())
-                            .child(meaning),
-                    ),
-            )
-            .child(self.triggers_part(cx))
-            .child(widgets::row(
-                "Reflect now",
-                Some("The chief looks back on the work since it last reflected.".into()),
+                })
+                .collect(),
+        );
+
+        let reshape = settings.reshape_team;
+        let rows = vec![
+            ui::row(
+                "trial-before-commit-meaning",
+                "Trial before commit",
+                Some(SharedString::from(meaning)),
                 div()
                     .flex()
                     .items_center()
-                    .gap(px(10.))
+                    .justify_end()
+                    .gap(px(6.))
+                    .children(self.outcome.as_ref().map(notice::line))
+                    .child(
+                        ui::toggle("trial-before-commit", on, false)
+                            .debug_selector(|| "trial-before-commit".to_owned())
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                this.set_trial_before_commit(!on, cx)
+                            })),
+                    ),
+            )
+            .debug_selector(|| "trial-before-commit-meaning".to_owned())
+            .into_any_element(),
+            ui::row(
+                "help-reflect-round-end",
+                "At the end of each round",
+                Some(SharedString::from(
+                    "Once the objective's score for the round is in.",
+                )),
+                trigger_toggle(AutoTrigger::RoundEnd, "reflect-round-end", cx),
+            )
+            .into_any_element(),
+            ui::row(
+                "help-reflect-stalled",
+                "When the score stalls",
+                Some(SharedString::from(
+                    "The best score has not improved over two scored rounds.",
+                )),
+                trigger_toggle(AutoTrigger::Stalled, "reflect-stalled", cx),
+            )
+            .into_any_element(),
+            ui::row(
+                "help-reflect-accepted",
+                "After your task is accepted",
+                Some(SharedString::from(
+                    "When the chief's report on your request is merged.",
+                )),
+                trigger_toggle(AutoTrigger::Accepted, "reflect-accepted", cx),
+            )
+            .into_any_element(),
+            ui::row(
+                "help-reflect-schedule",
+                "On a schedule",
+                Some(SharedString::from(
+                    "How often the chief reflects on a recurring schedule.",
+                )),
+                div()
+                    .flex()
+                    .items_center()
+                    .justify_end()
+                    .gap(px(6.))
+                    .children(self.triggers_said.as_ref().map(notice::line))
+                    .child(schedule_dropdown),
+            )
+            .into_any_element(),
+            ui::row(
+                "help-reshape-team",
+                "Chief reshapes the team",
+                Some(SharedString::from(
+                    "When on, a reflection's team change is applied immediately; Team > History \
+                     can revert it.",
+                )),
+                ui::toggle("reshape-team", reshape, false)
+                    .debug_selector(|| "reshape-team".to_owned())
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.change_trigger(SettingChange::ReshapeTeam(!reshape), cx)
+                    })),
+            )
+            .into_any_element(),
+            ui::row(
+                "help-reflect-now",
+                "Reflect now",
+                Some(SharedString::from(
+                    "The chief looks back on the work since it last reflected.",
+                )),
+                div()
+                    .flex()
+                    .items_center()
+                    .justify_end()
+                    .gap(px(6.))
                     .children(reflected)
                     .child(
-                        glass::primary("reflect-now", "Reflect now")
-                            .selector("reflect-now")
+                        ui::primary_button("reflect-now", "Reflect now")
+                            .debug_selector(|| "reflect-now".into())
                             .on_click(cx.listener(|this, _, _, cx| this.reflect(cx))),
                     ),
-            ))
-    }
-}
-
-impl ReflectionPart {
-    /// The switches for each trigger and the schedule, with what they mean.
-    fn triggers_part(&self, cx: &mut Context<Self>) -> impl IntoElement {
-        let settings = self.triggers.unwrap_or_default();
-        let switch = |when: AutoTrigger, key: &'static str, cx: &mut Context<Self>| {
-            let on = settings.on(when);
-            widgets::segments(
-                gpui::ElementId::Name(format!("{key}-switch").into()),
-                on.then_some(0),
-                [widgets::segment(key, if on { "On" } else { "Off" }, on)
-                    .debug_selector(move || key.to_owned())
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        this.change_trigger(SettingChange::Reflect { when, on: !on }, cx)
-                    }))
-                    .into_any_element()],
             )
-        };
-        let schedule = widgets::segments(
-            "reflect-every",
-            ReflectEvery::ALL.iter().position(|e| *e == settings.every),
-            ReflectEvery::ALL.into_iter().enumerate().map(|(i, every)| {
-                let label = match every {
-                    ReflectEvery::Off => "Off",
-                    ReflectEvery::SixHours => "Every 6 hours",
-                    ReflectEvery::Daily => "Daily",
-                };
-                let selector = format!("reflect-every-{i}");
-                widgets::segment(
-                    gpui::ElementId::NamedInteger("reflect-every".into(), i as u64),
-                    label,
-                    settings.every == every,
-                )
-                .debug_selector(move || selector.clone())
-                .on_click(cx.listener(move |this, _, _, cx| {
-                    this.change_trigger(SettingChange::ReflectEvery(every), cx)
-                }))
-                .into_any_element()
-            }),
-        );
+            .into_any_element(),
+        ];
+
         div()
             .flex()
             .flex_col()
             .child(
-                div()
-                    .debug_selector(|| "reflect-triggers-meaning".to_owned())
-                    .pt(px(12.))
-                    .text_size(px(theme::SMALL))
-                    .text_color(theme::muted())
-                    .flex()
-                    .flex_col()
-                    .gap(px(4.))
-                    .child(
-                        "The chief also reflects by itself at these moments, each time only if \
-                         something was signalled since it last did: work sent back or failed, an \
-                         action you denied, your corrections, a score that fell or stalled.",
-                    )
-                    .children(self.triggers_said.as_ref().map(notice::line)),
+                ui::section_heading(
+                    "reflection",
+                    "Reflection",
+                    Some(SharedString::from(
+                        "The chief reflects by itself at enabled moments when something was \
+                         signalled since it last reflected: work sent back or failed, a denied \
+                         action, your corrections, or a score that fell or stalled.",
+                    )),
+                    None,
+                )
+                .debug_selector(|| "reflect-triggers-meaning".to_owned()),
             )
-            .child(widgets::row(
-                "At the end of each round",
-                Some("Once the objective's score for the round is in.".into()),
-                switch(AutoTrigger::RoundEnd, "reflect-round-end", cx),
-            ))
-            .child(widgets::row(
-                "When the score stalls",
-                Some("The best score has not improved over two scored rounds.".into()),
-                switch(AutoTrigger::Stalled, "reflect-stalled", cx),
-            ))
-            .child(widgets::row(
-                "After your task is accepted",
-                Some("When the chief's report on your request is merged.".into()),
-                switch(AutoTrigger::Accepted, "reflect-accepted", cx),
-            ))
-            .child(widgets::row("On a schedule", None, schedule))
-            .child(widgets::row(
-                "The chief reshapes the team",
-                Some(
-                    "On, a reflection's team change is applied at once; Team, History reverts it."
-                        .into(),
-                ),
-                {
-                    let on = settings.reshape_team;
-                    widgets::segments(
-                        "reshape-team-switch",
-                        on.then_some(0),
-                        [
-                            widgets::segment("reshape-team", if on { "On" } else { "Off" }, on)
-                                .debug_selector(|| "reshape-team".to_owned())
-                                .on_click(cx.listener(move |this, _, _, cx| {
-                                    this.change_trigger(SettingChange::ReshapeTeam(!on), cx)
-                                }))
-                                .into_any_element(),
-                        ],
-                    )
-                },
-            ))
+            .child(ui::card(rows))
     }
 }

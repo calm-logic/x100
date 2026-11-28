@@ -269,16 +269,31 @@ fn into(project: &ProjectState, n: &Names, task: x100_core::id::TaskId) -> Strin
 /// How many lines of a stuck check's output its item shows.
 const DETAIL_LINES: usize = 6;
 
-/// What an item shows under its title, if anything: for a check that ran past its limit or could
-/// not run, the end of what it printed, which is where a long suite stalled.
-pub fn detail(project: Option<&ProjectState>, w: &Waiting) -> Option<String> {
-    let WaitingKind::Check { task, .. } = &w.kind else {
-        return None;
-    };
-    let run = project?.merge_of(*task)?.checked?;
-    let lines: Vec<&str> = run.output.lines().collect();
-    let end = lines[lines.len().saturating_sub(DETAIL_LINES)..].join("\n");
-    (!end.trim().is_empty()).then_some(end)
+/// What an item shows under its title, if anything: for a held action, what the action changes;
+/// for a check that ran past its limit or could not run, the end of what it printed, which is
+/// where a long suite stalled.
+pub fn detail(project: Option<&ProjectState>, daemon: &DaemonState, w: &Waiting) -> Option<String> {
+    match &w.kind {
+        WaitingKind::Held { action, .. } => {
+            let p = project?;
+            let files = HashMap::new();
+            let n = Names {
+                project: p,
+                daemon,
+                files: &files,
+            };
+            let act = p.action(*action)?;
+            let lines = wording::request_details(&n, &act.action.request);
+            (!lines.is_empty()).then(|| lines.join("\n"))
+        }
+        WaitingKind::Check { task, .. } => {
+            let run = project?.merge_of(*task)?.checked?;
+            let lines: Vec<&str> = run.output.lines().collect();
+            let end = lines[lines.len().saturating_sub(DETAIL_LINES)..].join("\n");
+            (!end.trim().is_empty()).then_some(end)
+        }
+        _ => None,
+    }
 }
 
 /// What the builder can do, as the words on its button or key.

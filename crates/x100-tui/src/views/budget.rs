@@ -5,7 +5,7 @@
 use x100_client::capacity::CapacityView;
 use x100_client::objective::{self, Plot, Rounds};
 use x100_client::words;
-use x100_core::fold::BudgetLine;
+use x100_core::fold::{BudgetLine, CacheSummary};
 use x100_core::money::Money;
 
 use super::Ctx;
@@ -25,6 +25,54 @@ fn meter(percent: usize) -> String {
 
 fn of(l: &BudgetLine) -> String {
     format!("{} of {}", words::money(l.spent), words::money(l.budget))
+}
+
+fn prompt_cache(page: &mut Page, c: &CacheSummary) {
+    page.blank().heading("Prompt cache");
+    match c.hit_rate {
+        Some(rate) => {
+            page.text(format!(
+                "  {}% cache hit · {} of {} turns warm · {} cold, {} resumed starts",
+                rate.value(),
+                c.warm_turns,
+                c.turns,
+                c.cold_starts,
+                c.resumed_starts
+            ));
+        }
+        None => {
+            page.styled("  No input tokens yet.", DIM);
+            return;
+        }
+    }
+    for r in &c.by_role {
+        if r.drivers == 0 && r.usage.all_input() == 0 {
+            continue;
+        }
+        let pct = r.hit_rate.map_or(0, |p| usize::from(p.value()));
+        let rate = r
+            .hit_rate
+            .map_or_else(|| "no input".into(), |p| format!("{}%", p.value()));
+        let starts = if r.resumed > 0 {
+            format!("{} drivers ({} resumed)", r.drivers, r.resumed)
+        } else {
+            format!("{} drivers", r.drivers)
+        };
+        page.line(spans(vec![
+            span(
+                format!("  {}", cell(r.role.label(), 14)),
+                Default::default(),
+            ),
+            span(format!("{} ", meter(pct)), DIM),
+            span(
+                format!(
+                    "{rate} · {}/{} turns warm · {starts}",
+                    r.warm_turns, r.turns
+                ),
+                Default::default(),
+            ),
+        ]));
+    }
 }
 
 fn capacity(page: &mut Page, c: &Ctx, room: Option<&x100_proto::MachineRoom>) {
@@ -123,6 +171,7 @@ pub fn page(c: &Ctx, room: Option<&x100_proto::MachineRoom>) -> Page {
     if let Some(r) = Rounds::read(c.p) {
         rounds(&mut page, &r, c.width);
     }
+    prompt_cache(&mut page, &v.cache);
     capacity(&mut page, c, room);
     page.blank().heading("Leads");
     if v.leads.is_empty() {
@@ -337,6 +386,7 @@ mod tests {
                     review: Default::default(),
                     sandbox: Default::default(),
                     trial_before_commit: false,
+                    remote_repo: false,
                     reflection: Default::default(),
                     allowed: Default::default(),
                 },
@@ -474,5 +524,25 @@ mod tests {
             [&(two, 16), &(three, 16)],
             "no line runs at round 3's score:\n{text}"
         );
+    }
+
+    #[test]
+    fn prompt_cache_section_is_rendered_on_the_budget_page() {
+        let f = x100_core::testing::fernleaf();
+        let p = ProjectState::fold(&f.log).unwrap();
+        let d = DaemonState::default();
+        let c = Ctx {
+            p: &p,
+            d: &d,
+            width: 80,
+            colours: crate::look::Colours::Basic,
+        };
+        let text = page(&c, None).plain();
+        assert!(text.contains("PROMPT CACHE"), "{text}");
+        assert!(text.contains("74% cache hit"), "{text}");
+        assert!(text.contains("13 of 25 turns warm"), "{text}");
+        assert!(text.contains("Chief"), "{text}");
+        assert!(text.contains("Leads"), "{text}");
+        assert!(text.contains("Workers"), "{text}");
     }
 }

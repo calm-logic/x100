@@ -39,41 +39,127 @@ impl FileDialog {
     }
 }
 
-/// The files chosen in the desktop's file dialog, in its order, or none when it was cancelled. An
-/// error says why no dialog could be opened.
+/// The files chosen in the desktop's file dialog, in its order, or none when it was cancelled.
+/// Returned as local paths this process can read directly (not converted to daemon/WSL paths on
+/// native Windows). An error says why no dialog could be opened.
 pub fn choose_files(cx: &mut App) -> Task<Result<Option<Vec<PathBuf>>, String>> {
+    prompt_files(cx, "Attach", false)
+}
+
+/// One or more files chosen in the desktop's file dialog, converted to daemon paths on Windows.
+pub fn choose_files_with(
+    cx: &mut App,
+    prompt: &'static str,
+) -> Task<Result<Option<Vec<PathBuf>>, String>> {
+    prompt_files(cx, prompt, true)
+}
+
+fn prompt_files(
+    cx: &mut App,
+    prompt: &'static str,
+    for_daemon: bool,
+) -> Task<Result<Option<Vec<PathBuf>>, String>> {
     match cx.try_global::<FileDialog>().cloned() {
         None | Some(FileDialog::System) => {
             let chosen = cx.prompt_for_paths(PathPromptOptions {
                 files: true,
                 directories: false,
                 multiple: true,
-                prompt: Some("Attach".into()),
+                prompt: Some(prompt.into()),
             });
             cx.spawn(async move |_| match chosen.await {
-                Ok(chosen) => chosen.map_err(|e| e.to_string()),
+                Ok(Ok(Some(paths))) => Ok(Some(if for_daemon {
+                    paths.into_iter().map(daemon_path).collect()
+                } else {
+                    paths
+                })),
+                Ok(Ok(None)) => Ok(None),
+                Ok(Err(e)) => Err(e.to_string()),
                 Err(_) => Err("the file dialog gave no answer".into()),
             })
         }
         Some(FileDialog::Windows { powershell }) => cx
             .background_executor()
-            .spawn(async move { windows_dialog(&powershell) }),
+            .spawn(async move { windows_dialog(&powershell, windows_files_script(prompt)) }),
     }
+}
+
+/// One directory chosen in the desktop's folder dialog, converted to a daemon path on Windows.
+pub fn choose_folder(cx: &mut App, prompt: &'static str) -> Task<Result<Option<PathBuf>, String>> {
+    match cx.try_global::<FileDialog>().cloned() {
+        None | Some(FileDialog::System) => {
+            let chosen = cx.prompt_for_paths(PathPromptOptions {
+                files: false,
+                directories: true,
+                multiple: false,
+                prompt: Some(prompt.into()),
+            });
+            cx.spawn(async move |_| match chosen.await {
+                Ok(Ok(Some(paths))) => Ok(paths.into_iter().next().map(daemon_path)),
+                Ok(Ok(None)) => Ok(None),
+                Ok(Err(e)) => Err(e.to_string()),
+                Err(_) => Err("the folder dialog gave no answer".into()),
+            })
+        }
+        Some(FileDialog::Windows { powershell }) => cx.background_executor().spawn(async move {
+            Ok(windows_dialog(&powershell, windows_folder_script(prompt))?
+                .and_then(|paths| paths.into_iter().next()))
+        }),
+    }
+}
+
+/// Converts a path returned by a native dialog into the path the daemon sees. On Windows the
+/// daemon runs inside WSL, so Windows paths become WSL paths.
+pub fn daemon_path(path: PathBuf) -> PathBuf {
+    if cfg!(windows) {
+        PathBuf::from(wsl_path(&path.to_string_lossy()))
+    } else {
+        path
+    }
+}
+
+/// Resolves `chosen` relative to `root`, or explains why it cannot be used as a subdirectory.
+pub fn relative_to(root: &Path, chosen: &Path) -> Result<PathBuf, String> {
+    if let Ok(rel) = chosen.strip_prefix(root) {
+        return Ok(rel.to_path_buf());
+    }
+    if let (Ok(root_canon), Ok(chosen_canon)) = (root.canonicalize(), chosen.canonicalize())
+        && let Ok(rel) = chosen_canon.strip_prefix(&root_canon)
+    {
+        return Ok(rel.to_path_buf());
+    }
+    Err("Choose a folder inside the project's code directory.".into())
 }
 
 /// Single quotes only: WSL passes the script to Windows on a command line it quotes itself. The
 /// hidden topmost form owns the dialog so it opens in front of the app's window.
-const WINDOWS_DIALOG: &str = "[Console]::OutputEncoding = [Text.Encoding]::UTF8; \
-    Add-Type -AssemblyName System.Windows.Forms; \
-    $owner = New-Object Windows.Forms.Form -Property @{ TopMost = $true }; \
-    $dialog = New-Object Windows.Forms.OpenFileDialog -Property @{ Multiselect = $true; Title = 'Attach files' }; \
-    if ($dialog.ShowDialog($owner) -eq 'OK') { $dialog.FileNames }";
+fn windows_files_script(title: &str) -> String {
+    let title = title.replace('\'', "''");
+    format!(
+        "[Console]::OutputEncoding = [Text.Encoding]::UTF8; \
+         Add-Type -AssemblyName System.Windows.Forms; \
+         $owner = New-Object Windows.Forms.Form -Property @{{ TopMost = $true }}; \
+         $dialog = New-Object Windows.Forms.OpenFileDialog -Property @{{ Multiselect = $true; Title = '{title}' }}; \
+         if ($dialog.ShowDialog($owner) -eq 'OK') {{ $dialog.FileNames }}"
+    )
+}
+
+fn windows_folder_script(title: &str) -> String {
+    let title = title.replace('\'', "''");
+    format!(
+        "[Console]::OutputEncoding = [Text.Encoding]::UTF8; \
+         Add-Type -AssemblyName System.Windows.Forms; \
+         $owner = New-Object Windows.Forms.Form -Property @{{ TopMost = $true }}; \
+         $dialog = New-Object Windows.Forms.FolderBrowserDialog -Property @{{ Description = '{title}'; UseDescriptionForTitle = $true }}; \
+         if ($dialog.ShowDialog($owner) -eq 'OK') {{ $dialog.SelectedPath }}"
+    )
+}
 
 /// Runs until the builder closes the dialog, so it is called off the UI thread.
-fn windows_dialog(powershell: &Path) -> Result<Option<Vec<PathBuf>>, String> {
+fn windows_dialog(powershell: &Path, script: String) -> Result<Option<Vec<PathBuf>>, String> {
     let out = std::process::Command::new(powershell)
         .args(["-NoProfile", "-NonInteractive", "-STA", "-Command"])
-        .arg(WINDOWS_DIALOG)
+        .arg(script)
         .stdin(std::process::Stdio::null())
         .output()
         .map_err(|e| format!("could not start {}: {e}", powershell.display()))?;

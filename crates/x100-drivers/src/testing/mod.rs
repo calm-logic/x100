@@ -1,10 +1,11 @@
 //! A fake model provider on localhost, so the real harnesses can be driven end to end at no cost.
 //!
-//! It speaks enough of the Anthropic Messages API (`POST /v1/messages`, streaming) and the OpenAI
-//! Responses API (`POST /v1/responses`, streaming) to play a queue of [`Reply`] values, one per
-//! model request, and records every request. It also serves a minimal MCP endpoint at `/mcp` with
-//! one tool, `ping`, standing in for the daemon's tools, and refuses and records any `CONNECT`, so
-//! a harness pointed at it as its proxy cannot reach anything else.
+//! It speaks enough of the Anthropic Messages API (`POST /v1/messages`, streaming), the OpenAI
+//! Responses API (`POST /v1/responses`, streaming), and the Google Gemini API
+//! (`POST /v1beta/models/*:streamGenerateContent`, streaming) to play a queue of [`Reply`] values,
+//! one per model request, and records every request. It also serves a minimal MCP endpoint at
+//! `/mcp` with one tool, `ping`, standing in for the daemon's tools, and refuses and records any
+//! `CONNECT`, so a harness pointed at it as its proxy cannot reach anything else.
 //!
 //! One provider can play several agents at once: [`FakeProvider::reply_for`] queues replies for
 //! the requests whose system prompt holds a marker, such as a worker's charter. And since ids are
@@ -205,7 +206,8 @@ fn answer(request: &http::Request, shared: &Mutex<Shared>) -> (u16, &'static str
     }
     let anthropic = path.ends_with("/messages");
     let openai = path.ends_with("/responses");
-    if !anthropic && !openai {
+    let gemini = path.contains(":streamGenerateContent") || path.contains(":generateContent");
+    if !anthropic && !openai && !gemini {
         return (404, JSON, Vec::new());
     }
     if anthropic && body["stream"] != true {
@@ -217,8 +219,18 @@ fn answer(request: &http::Request, shared: &Mutex<Shared>) -> (u16, &'static str
         });
         return (200, JSON, message.to_string().into_bytes());
     }
+    if gemini && path.contains("flash-lite") {
+        // Antigravity sends a background title request to flash-lite; answer it without consuming
+        // the test's reply queue.
+        let side = gemini_candidate(&Reply::Text("ok".into()), 0);
+        return if path.contains(":streamGenerateContent") {
+            (200, SSE, format!("data: {side}\n\n").into_bytes())
+        } else {
+            (200, JSON, side.to_string().into_bytes())
+        };
+    }
     shared.requests.push(Recorded {
-        path,
+        path: path.clone(),
         headers: request.headers.clone(),
         body: body.clone(),
     });
@@ -227,6 +239,7 @@ fn answer(request: &http::Request, shared: &Mutex<Shared>) -> (u16, &'static str
     let mut system = String::new();
     strings(&body["system"], &mut system);
     strings(&body["instructions"], &mut system);
+    strings(&body["systemInstruction"], &mut system);
     let queue = match shared
         .routed
         .iter_mut()
@@ -241,11 +254,13 @@ fn answer(request: &http::Request, shared: &Mutex<Shared>) -> (u16, &'static str
     };
     let reply = fill(reply, &body);
     let model = body["model"].clone();
-    match (reply, anthropic) {
-        (Reply::Status(status), true) => (status, JSON, anthropic_error(status)),
-        (Reply::Status(status), false) => (status, JSON, openai_error(status)),
-        (reply, true) => (200, SSE, anthropic_stream(&reply, &model, n)),
-        (reply, false) => (200, SSE, openai_stream(&reply, &model, n)),
+    match (reply, anthropic, gemini) {
+        (Reply::Status(status), true, _) => (status, JSON, anthropic_error(status)),
+        (Reply::Status(status), _, true) => (status, JSON, gemini_error(status)),
+        (Reply::Status(status), false, false) => (status, JSON, openai_error(status)),
+        (reply, true, _) => (200, SSE, anthropic_stream(&reply, &model, n)),
+        (reply, _, true) => (200, SSE, gemini_stream(&reply, n)),
+        (reply, false, false) => (200, SSE, openai_stream(&reply, &model, n)),
     }
 }
 
@@ -269,7 +284,14 @@ fn fill(reply: Reply, body: &Value) -> Reply {
         return reply;
     };
     let mut said = String::new();
-    for part in ["system", "instructions", "messages", "input"] {
+    for part in [
+        "system",
+        "instructions",
+        "systemInstruction",
+        "messages",
+        "input",
+        "contents",
+    ] {
         strings(&body[part], &mut said);
     }
     Reply::Tool {
@@ -471,4 +493,62 @@ fn openai_error(status: u16) -> Vec<u8> {
     json!({ "error": { "type": "fake", "code": format!("fake_{status}"), "message": format!("fake error {status}") } })
         .to_string()
         .into_bytes()
+}
+
+fn gemini_candidate(reply: &Reply, n: u64) -> Value {
+    let part = match reply {
+        Reply::Text(text) | Reply::Compaction(text) => json!({ "text": text }),
+        Reply::Tool { name, input } => json!({
+            "functionCall": {
+                "id": format!("call_{n}"),
+                "name": name,
+                "args": input,
+            }
+        }),
+        Reply::Freeform { name, input } => json!({
+            "functionCall": {
+                "id": format!("call_{n}"),
+                "name": name,
+                "args": { "input": input },
+            }
+        }),
+        Reply::Status(_) => unreachable!("errors are not streamed"),
+    };
+    json!({
+        "candidates": [{
+            "content": { "role": "model", "parts": [part] },
+            "finishReason": "STOP",
+            "index": 0,
+        }],
+        "usageMetadata": {
+            "promptTokenCount": REPLY_INPUT + REPLY_CACHE_READ,
+            "cachedContentTokenCount": REPLY_CACHE_READ,
+            "candidatesTokenCount": REPLY_OUTPUT,
+            "totalTokenCount": REPLY_INPUT + REPLY_CACHE_READ + REPLY_OUTPUT,
+        },
+    })
+}
+
+fn gemini_stream(reply: &Reply, n: u64) -> Vec<u8> {
+    format!("data: {}\n\n", gemini_candidate(reply, n)).into_bytes()
+}
+
+fn gemini_error(status: u16) -> Vec<u8> {
+    let rpc_status = match status {
+        401 => "UNAUTHENTICATED",
+        403 => "PERMISSION_DENIED",
+        429 => "RESOURCE_EXHAUSTED",
+        503 => "UNAVAILABLE",
+        400 => "INVALID_ARGUMENT",
+        _ => "INTERNAL",
+    };
+    json!({
+        "error": {
+            "code": status,
+            "message": format!("fake error {status}"),
+            "status": rpc_status,
+        }
+    })
+    .to_string()
+    .into_bytes()
 }

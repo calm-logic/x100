@@ -8,7 +8,7 @@ use gpui::{Context, Div, div, prelude::*, px};
 use x100_client::ClientError;
 use x100_proto::ErrorCode;
 
-use crate::theme;
+use crate::{select, theme};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Outcome {
@@ -73,5 +73,5 @@ pub fn line(outcome: &Outcome) -> Div {
         .min_w_0()
         .text_size(px(theme::TINY))
         .text_color(colour)
-        .child(text)
+        .child(select::text(text))
 }

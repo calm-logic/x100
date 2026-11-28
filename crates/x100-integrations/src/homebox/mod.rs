@@ -251,6 +251,14 @@ impl Homebox<'_> {
         )
     }
 
+    /// Tears down a managed project's stacks and releases it from Homebox management.
+    pub async fn release(&self, project: &str) -> Result<(), ApiError> {
+        let path = format!("/api/projects/{project}/release");
+        api::post(self.proxy, self.at, &path, Some(&json!({})))
+            .await
+            .map(drop)
+    }
+
     /// Deploys the head of the environment's branch; no commit can be named. Returns the
     /// deployment's id.
     pub async fn deploy(&self, project: &str, environment: &str) -> Result<String, ApiError> {

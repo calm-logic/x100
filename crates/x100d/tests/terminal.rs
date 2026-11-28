@@ -16,7 +16,7 @@ use x100_core::agent::AgentState;
 use x100_core::driver::{DriverEvent, DriverState, EndReason, RetireReason, View};
 use x100_core::effort::Effort;
 use x100_core::event::ProjectEvent;
-use x100_core::harness::{HarnessKind, HarnessModel, ModelName};
+use x100_core::harness::HarnessKind;
 use x100_core::id::{AgentId, DriverId, ProjectId, TaskId};
 use x100_core::message::Route;
 use x100_core::spec::SpecKind;
@@ -64,15 +64,12 @@ async fn run_brief(
     replies: impl FnOnce(TaskId) -> Vec<Reply>,
 ) -> Ran {
     let project = r.project().await;
-    r.client
-        .send_chat(project, "hi", vec![], None)
-        .await
-        .unwrap();
-    let ceo = r.ceo_waits_for_a_driver().await;
     for reply in greet {
         r.provider.reply(reply);
     }
     r.allow(project).await;
+    r.say(project, "hi").await;
+    let ceo = r.ceo(project);
     r.until("the CEO says hello and goes idle", |p| {
         let replied = p
             .messages()
@@ -93,15 +90,8 @@ async fn run_brief(
 
     r.provider.reply(set_up);
     r.provider.reply(Reply::Text("Setting it up.".into()));
-    r.client
-        .send_chat(
-            project,
-            "Write the BRD for a todo app, then report.",
-            vec![],
-            None,
-        )
-        .await
-        .unwrap();
+    r.say(project, "Write the BRD for a todo app, then report.")
+        .await;
     let task = r
         .until("the CEO sets the project up", |p| {
             p.tasks().next().map(|t| t.task.id)
@@ -171,10 +161,7 @@ async fn run_brief(
             .unwrap(),
     );
     late.until(backlog).await;
-    r.client
-        .send_chat(project, "Anything else?", vec![], None)
-        .await
-        .unwrap();
+    r.say(project, "Anything else?").await;
     r.until("the second turn ends", warm_after(2)).await;
     assert_eq!(
         r.client
@@ -600,6 +587,10 @@ async fn a_terminal_harness_whose_login_is_missing_is_passed_over_and_a_new_proj
     if installed_codex() {
         expected.push(HarnessKind::Codex);
     }
+    if installed_agy() {
+        expected.push(HarnessKind::Antigravity);
+        expected.push(HarnessKind::AntigravityLogin);
+    }
     expected.sort_by_key(|k| format!("{k:?}"));
     assert_eq!(on_machine, expected);
     assert_eq!(machine.passed_over.len(), 1);
@@ -619,26 +610,34 @@ async fn a_terminal_harness_whose_login_is_missing_is_passed_over_and_a_new_proj
     let login = daemon.harness(*claude).unwrap().login.clone().unwrap();
     assert!(login.0.ends_with("claude-login"), "{login:?}");
 
-    // A project with the daemon's defaults allows the cheapest model of each terminal harness
-    // and nothing headless, and its CEO works at low to medium effort.
+    // A project with the daemon's defaults allows each login harness, and so every model it
+    // offers, and nothing API-key-only, and its CEO works at low to medium effort.
     let project = r.client.create_project(None).await.unwrap();
     let state = r
         .client
         .wait_for(PATIENCE, |s| s.projects.get(&project)?.project().cloned())
         .await
         .unwrap();
-    let allowed: Vec<_> = state.settings.allowed.iter().cloned().collect();
-    assert_eq!(
-        allowed,
-        vec![HarnessModel {
-            harness: *claude,
-            model: ModelName("claude-haiku-5-5".into()),
-        }]
+    let allowed: Vec<_> = state.settings.allowed.iter().copied().collect();
+    let mut expected_allowed = vec![*claude];
+    if let Some(agy) = machine
+        .harnesses
+        .iter()
+        .find(|h| kind_of(h) == HarnessKind::AntigravityLogin)
+    {
+        expected_allowed.push(*agy);
+    }
+    expected_allowed.sort();
+    assert_eq!(allowed, expected_allowed);
+    let offered = daemon.harness(*claude).unwrap().models.len();
+    assert!(
+        offered > 1,
+        "Claude Code offers more than one model: {offered}"
     );
     let ceo_range = state.team.effort(state.ceo).unwrap();
     assert_eq!(
         (ceo_range.min(), ceo_range.max()),
-        (Effort::Low, Effort::Medium)
+        (Effort::Medium, Effort::High)
     );
     r.daemon.terminate();
 }
@@ -646,4 +645,9 @@ async fn a_terminal_harness_whose_login_is_missing_is_passed_over_and_a_new_proj
 fn installed_codex() -> bool {
     std::env::var_os("PATH")
         .is_some_and(|p| std::env::split_paths(&p).any(|d| d.join("codex").is_file()))
+}
+
+fn installed_agy() -> bool {
+    std::env::var_os("PATH")
+        .is_some_and(|p| std::env::split_paths(&p).any(|d| d.join("agy").is_file()))
 }

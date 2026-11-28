@@ -149,6 +149,9 @@ fn describe(state: &ProjectState, call: &ToolCall) -> String {
                 x100_core::tool::Delegated::Raised(t) => {
                     format!("Give the task {} to {to}", title(state, *t))
                 }
+                x100_core::tool::Delegated::Held(t) => {
+                    format!("Hand the task {} on to {to}", title(state, *t))
+                }
             }
         }
         T::Review { task, verdict } => match verdict {
@@ -157,6 +160,13 @@ fn describe(state: &ProjectState, call: &ToolCall) -> String {
             }
             x100_core::task::Verdict::SendBack { .. } => {
                 format!("Send {} back for more work", title(state, *task))
+            }
+            x100_core::task::Verdict::Discard { reason } => {
+                format!(
+                    "Discard {} without merging: {}",
+                    title(state, *task),
+                    shorten(reason, 160)
+                )
             }
         },
         T::Report { task, summary, .. } => {
@@ -196,10 +206,18 @@ fn describe(state: &ProjectState, call: &ToolCall) -> String {
             let on = match on {
                 x100_core::comment::Target::Task(t) => title(state, *t),
                 x100_core::comment::Target::File(f) => format!("the file {f}"),
+                x100_core::comment::Target::SpecItem { spec, item } => {
+                    format!("{spec:?} item \"{item}\"")
+                }
+                x100_core::comment::Target::Spec(s) => state.spec_entity(*s).map_or_else(
+                    || format!("specification {s}"),
+                    |spec| format!("specification \"{}\"", shorten(&spec.spec.title, 120)),
+                ),
             };
             format!("Comment on {on}: {}", shorten(body, 200))
         }
         T::UpdateTask { task, .. } => format!("Update the progress of {}", title(state, *task)),
+        T::ReadSpec { spec } => format!("Read the {spec:?} document"),
         T::WriteSpec { spec, .. } => format!("Write the {spec:?} document"),
         T::AddFile { name, .. } => format!("Add the file {}", shorten(name, 120)),
         T::SetPreview { url } => format!("Point the preview at {}", shorten(url, 200)),
@@ -252,6 +270,10 @@ fn describe(state: &ProjectState, call: &ToolCall) -> String {
                 dollars(*budget)
             )
         }
+        T::SetDriver { agent: a, driver } => match driver.as_ref().filter(|d| !d.is_empty()) {
+            Some(pin) => format!("Assign {} to {}", agent(state, *a), driver_pin(pin)),
+            None => format!("Reset {} to automatic harness selection", agent(state, *a)),
+        },
         T::ReadLog { .. } => "Read the project's log".to_owned(),
         T::ReadMemories { agent: a } => format!("Read {}'s memories", agent(state, *a)),
         T::ProposeChange(Proposal::Trial { .. }) => "Propose a trial of a skill or memory".into(),
@@ -279,6 +301,12 @@ fn describe(state: &ProjectState, call: &ToolCall) -> String {
             "Link the project to the Homebox project \"{}\"",
             shorten(homebox_project, 120)
         ),
+        T::UpsertHomebox { environment } => match environment {
+            Some(env) => format!("Upsert the project in Homebox ({env}) and read its URLs"),
+            None => {
+                "Upsert the project in Homebox and read its remote environments and URLs".to_owned()
+            }
+        },
         T::Deploy { environment } => deploy(state, environment.as_deref()),
         T::RequestAccess {
             path,
@@ -296,6 +324,112 @@ fn describe(state: &ProjectState, call: &ToolCall) -> String {
                 shorten(reason, 300)
             )
         }
+        T::CreateWorker {
+            role,
+            manager,
+            max_concurrency,
+            ..
+        } => {
+            let kind = if *manager { "manager worker" } else { "worker" };
+            match max_concurrency.filter(|n| *n > 1) {
+                Some(n) => format!("Create a {kind} ({role}, up to {n} concurrent tasks)"),
+                None => format!("Create a {kind} ({role})"),
+            }
+        }
+        T::ListSecrets {} => "List available placeholder secret references".to_owned(),
+        T::UpdateProjectSettings {
+            name,
+            intent,
+            preview,
+            remote_repo,
+        } => {
+            let mut changed = Vec::new();
+            if let Some(n) = name {
+                changed.push(format!("name to \"{}\"", shorten(n, 80)));
+            }
+            if let Some(i) = intent {
+                changed.push(format!("intent to \"{}\"", shorten(i, 120)));
+            }
+            if let Some(p) = preview {
+                changed.push(format!("preview to {}", shorten(p, 120)));
+            }
+            if let Some(on) = remote_repo {
+                changed.push(if *on {
+                    "remote repository on (auto-pull and push)".to_owned()
+                } else {
+                    "remote repository off".to_owned()
+                });
+            }
+            if changed.is_empty() {
+                "Update project settings".to_owned()
+            } else {
+                format!("Update project settings: {}", changed.join(", "))
+            }
+        }
+        T::ListSpecDocs {} => "List the project's specification documents".to_owned(),
+        T::ReadSpecDoc { doc } => state.spec_doc(*doc).map_or_else(
+            || format!("Read specification document {doc}"),
+            |d| {
+                format!(
+                    "Read specification document \"{}\"",
+                    shorten(&d.doc.title, 120)
+                )
+            },
+        ),
+        T::WriteSpecDoc { title, .. } => {
+            format!("Write specification document \"{}\"", shorten(title, 120))
+        }
+        T::DeleteSpecDoc { doc } => state.spec_doc(*doc).map_or_else(
+            || format!("Delete specification document {doc}"),
+            |d| {
+                format!(
+                    "Delete specification document \"{}\"",
+                    shorten(&d.doc.title, 120)
+                )
+            },
+        ),
+        T::UpsertSpec {
+            title, category, ..
+        } => format!(
+            "Write specification \"{}\" in {}",
+            shorten(title, 120),
+            shorten(category, 80)
+        ),
+        T::DeleteSpec { spec } => state.spec_entity(*spec).map_or_else(
+            || format!("Delete specification {spec}"),
+            |s| format!("Delete specification \"{}\"", shorten(&s.spec.title, 120)),
+        ),
+        T::ReorderSpecs { doc, .. } => state.spec_doc(*doc).map_or_else(
+            || format!("Reorder specifications in {doc}"),
+            |d| {
+                format!(
+                    "Reorder specifications in \"{}\"",
+                    shorten(&d.doc.title, 120)
+                )
+            },
+        ),
+        T::ListCodebases {} => "List the project's codebases".to_owned(),
+        T::AddCodebase { name, path, .. } => format!(
+            "Add codebase \"{}\" at {}",
+            shorten(name, 80),
+            shorten(path, 160)
+        ),
+        T::ListEnvironments {} => "List the project's environments".to_owned(),
+        T::UpsertEnvironment { name, .. } => {
+            format!("Update environment \"{}\"", shorten(name, 100))
+        }
+        T::AddEvidence { task, summary, .. } => format!(
+            "Attach evidence to {}: {}",
+            title(state, *task),
+            shorten(summary, 160)
+        ),
+        T::ClassifyBatch {
+            question, items, ..
+        } => format!(
+            "Classify {} item(s) with the decision model: \"{}\"",
+            items.len(),
+            shorten(question, 120)
+        ),
     }
 }
 
@@ -303,7 +437,14 @@ fn describe(state: &ProjectState, call: &ToolCall) -> String {
 fn team_change(state: &ProjectState, change: &x100_core::team::TeamChange) -> String {
     use x100_core::team::TeamChange as C;
     match change {
-        C::AddLead(lead) => format!("add a lead, {}", shorten(&lead.role, 60)),
+        C::AddLead(lead) => match lead.driver.as_ref().filter(|d| !d.is_empty()) {
+            Some(pin) => format!(
+                "add a lead, {} ({})",
+                shorten(&lead.role, 60),
+                driver_pin(pin)
+            ),
+            None => format!("add a lead, {}", shorten(&lead.role, 60)),
+        },
         C::Fold { lead, into } => {
             format!("fold {} into {}", agent(state, *lead), agent(state, *into))
         }
@@ -314,6 +455,24 @@ fn team_change(state: &ProjectState, change: &x100_core::team::TeamChange) -> St
             agent(state, *a),
             shorten(charter, 200)
         ),
+    }
+}
+
+fn driver_pin(pin: &x100_core::harness::DriverPin) -> String {
+    let mut parts = Vec::new();
+    if let Some(p) = pin.provider {
+        parts.push(p.name().to_owned());
+    }
+    if let Some(h) = pin.harness {
+        parts.push(h.to_string());
+    }
+    if let Some(m) = &pin.model {
+        parts.push(m.0.clone());
+    }
+    if parts.is_empty() {
+        "auto".into()
+    } else {
+        parts.join(" / ")
     }
 }
 

@@ -20,6 +20,10 @@ pub fn line() -> Rgba {
 pub fn selected() -> Rgba {
     rgba(0xffffff1a)
 }
+/// Highlight behind selected text, in text fields and output labels.
+pub fn selection() -> Rgba {
+    rgba(0x58a6ff55)
+}
 pub fn hover() -> Rgba {
     rgba(0xffffff0d)
 }
@@ -89,15 +93,15 @@ pub fn transparent() -> Hsla {
     gpui::transparent_black()
 }
 
-/// Manrope on the mock. Lato is the nearest that a Linux desktop usually has; GPUI falls back to
-/// its own default where it is missing.
-pub const FONT: &str = if cfg!(target_os = "macos") {
-    ".SystemUIFont"
-} else {
-    "Lato"
-};
+/// Inter, bundled in `assets/fonts` (SIL OFL 1.1) and registered at startup so every platform
+/// renders crisp geometric neo-grotesque typography.
+pub const FONT: &str = "Inter";
+/// A monospace face shipped on each platform so terminal cells and code blocks do not fall back to
+/// a proportional UI font.
 pub const MONO: &str = if cfg!(target_os = "macos") {
     "Menlo"
+} else if cfg!(target_os = "windows") {
+    "Consolas"
 } else {
     "DejaVu Sans Mono"
 };
@@ -105,7 +109,10 @@ pub const MONO: &str = if cfg!(target_os = "macos") {
 pub const SIDEBAR_WIDTH: f32 = 170.;
 /// The chat takes 0.8 parts of what the sidebar leaves and the main panel 1.5, as on the mock.
 pub const CHAT_SHARE: f32 = 0.8 / 2.3;
-pub const TEXT: f32 = 13.;
-pub const SMALL: f32 = 12.;
-pub const TINY: f32 = 11.;
-pub const ROW_TEXT: f32 = 14.;
+pub const TEXT: f32 = 14.5;
+pub const SMALL: f32 = 13.;
+pub const TINY: f32 = 12.;
+pub const ROW_TEXT: f32 = 15.;
+/// Resting opacity for borderless clickable controls (icon buttons, clickable labels, nav items).
+/// Hovering or activating them raises opacity to 1.0 so both text and vector icons turn crisp white.
+pub const INTERACTIVE_IDLE_OPACITY: f32 = 0.62;

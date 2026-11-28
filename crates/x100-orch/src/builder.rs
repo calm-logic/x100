@@ -13,8 +13,9 @@ use x100_core::appearance::Appearance;
 use x100_core::comment::{LineRef, Target};
 use x100_core::effort::{Effort, EffortRange};
 use x100_core::event::{ProjectEvent, Seq};
+use x100_core::evidence::EvidenceDraft;
 use x100_core::fold::ProjectState;
-use x100_core::id::{AgentId, CommentId, FileId, JobId, MessageId, TaskId};
+use x100_core::id::{AgentId, CommentId, EvidenceId, FileId, JobId, MessageId, TaskId};
 use x100_core::inbox::InboxItem;
 use x100_core::job::{JobEvent, JobState};
 use x100_core::ledger::Budgets;
@@ -123,11 +124,15 @@ pub(crate) fn builder_task(
         attachments,
         parent: None,
         serves,
+        also_serves: Vec::new(),
+        spec_ids: Vec::new(),
+        codebases: Vec::new(),
     };
     let opening = Opening::Delegated(Assignment {
         delegator: Party::Builder,
         assignee: ceo,
         effort: builder_effort(state, ceo),
+        handed_from: None,
     });
     (
         id,
@@ -173,12 +178,16 @@ pub struct Sent {
 /// notice in the chat that says where each leads; one that cannot be granted, or that could be
 /// read as a longer path that exists too, refuses the whole message, naming why, so nothing
 /// reaches the chief that names a path its sandbox does not show. Blocks.
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn send_chat(
     ctx: &ProjectCtx,
+    daemon: &x100_store::DaemonLog,
     private: &Private,
     body: String,
     attachments: Vec<FileId>,
     in_reply_to: Option<MessageId>,
+    model: Option<x100_core::harness::ModelName>,
+    effort: Option<Effort>,
 ) -> Result<Sent, Refused> {
     let private = ctx.store.log.with_state(|s| private.with_project(s));
     let mut named: Vec<(String, Found)> = Vec::new();
@@ -207,6 +216,22 @@ pub(crate) fn send_chat(
         if in_reply_to.is_some_and(|m| s.message(m).is_none()) {
             return refused(Refused::NotFound("no such message to reply to".into()));
         }
+        if let Some(ref wanted) = model {
+            let allowed = s.project().is_some_and(|p| {
+                daemon.with_state(|d| {
+                    d.harnesses().any(|h| {
+                        p.settings.allowed.contains(&h.id)
+                            && h.models.iter().any(|m| m.model == *wanted)
+                    })
+                })
+            });
+            if !allowed {
+                return refused(Refused::Rejected(format!(
+                    "model `{}` is not allowed in this project",
+                    wanted.0
+                )));
+            }
+        }
         let id = new_id(clock, MessageId::new);
         let message = Message {
             id,
@@ -214,6 +239,8 @@ pub(crate) fn send_chat(
             body: body.clone(),
             attachments: attachments.clone(),
             in_reply_to,
+            model: model.clone(),
+            effort,
         };
         let mut events = vec![(Actor::Builder, ProjectEvent::MessageSent(message))];
         let mut said = Vec::new();
@@ -296,66 +323,22 @@ pub(crate) fn rename(ctx: &ProjectCtx, name: String) -> Result<(), Refused> {
     })?
 }
 
-/// A task the builder raises: what it asks, and where it goes in the tree.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Raise {
-    pub title: String,
-    pub ask: String,
-    pub part: Option<String>,
-    pub attachments: Vec<FileId>,
-    /// The task it belongs to.
-    pub parent: Option<TaskId>,
-    /// The part of a spec it serves, which a task at the top of the tree must name.
-    pub serves: Option<SpecPart>,
-}
-
-/// A task raised as a new idea. It is nobody's until it is delegated. Blocks.
-pub(crate) fn raise_task(ctx: &ProjectCtx, r: Raise) -> Result<TaskId, Refused> {
-    ctx.commit(|s, clock| -> Decided<TaskId> {
-        if let Err(e) = check_attachments(s, &r.attachments) {
-            return refused(e);
-        }
-        if r.title.trim().is_empty() {
-            return refused(Refused::Rejected("a task needs a title".into()));
-        }
-        let (parent, serves) =
-            match crate::tree::raised(s, Party::Builder, r.parent, r.serves.as_ref()) {
-                Ok(placed) => placed,
-                Err(e) => return refused(Refused::Rejected(e)),
-            };
-        let id = new_id(clock, TaskId::new);
-        let task = Task {
-            id,
-            title: r.title.clone(),
-            ask: r.ask.clone(),
-            part: r.part.clone(),
-            raised_by: Party::Builder,
-            attachments: r.attachments.clone(),
-            parent,
-            serves,
-        };
-        let event = ProjectEvent::TaskOpened {
-            task,
-            opening: Opening::Raised,
-        };
-        (vec![(Actor::Builder, event)], Ok(id))
-    })?
-}
-
-/// The builder comments on a task or a file, which wakes its owner; or on a line of a task's
-/// merge, which wakes the agent that wrote the line. Blocks.
+/// The builder comments on a task (including its evidence), a spec item, or a file, which wakes
+/// its owner; or on a line of a task's merge, which wakes the agent that wrote the line. Optional
+/// evidence items are created and linked to the comment atomically. Blocks.
 pub(crate) fn comment(
     ctx: &ProjectCtx,
     on: Target,
     body: String,
     in_reply_to: Option<CommentId>,
     at: Option<LineRef>,
-) -> Result<CommentId, Refused> {
-    ctx.commit(|s, clock| -> Decided<CommentId> {
-        if s.thread(on).is_none() {
+    evidence: Vec<EvidenceDraft>,
+) -> Result<(CommentId, Vec<EvidenceId>), Refused> {
+    ctx.commit(|s, clock| -> Decided<(CommentId, Vec<EvidenceId>)> {
+        if s.thread(on.clone()).is_none() {
             return refused(Refused::NotFound(format!("there is no {on} to comment on")));
         }
-        let line = match (&at, on) {
+        let line = match (&at, &on) {
             (None, _) => None,
             (Some(at), Target::Task(task)) => {
                 let Some(git) = git_of(s) else {
@@ -363,19 +346,29 @@ pub(crate) fn comment(
                         "the project has no code to comment on".into(),
                     ));
                 };
-                match crate::comments::anchor(s, &git, task, at) {
+                match crate::comments::anchor(s, &git, *task, at) {
                     Ok(line) => Some(line),
                     Err(e) => return refused(Refused::Rejected(e)),
                 }
             }
-            (Some(_), Target::File(_)) => {
+            (Some(_), Target::File(_) | Target::SpecItem { .. } | Target::Spec(_)) => {
                 return refused(Refused::Rejected(
-                    "a line is commented on in a task's merge, not a file".into(),
+                    "a line is commented on in a task's merge, not a file or specification".into(),
                 ));
             }
         };
-        match crate::comments::post(s, clock, Party::Builder, on, &body, in_reply_to, line) {
-            Ok((id, events)) => (events, Ok(id)),
+        match crate::comments::post(
+            s,
+            clock,
+            Party::Builder,
+            on.clone(),
+            &body,
+            in_reply_to,
+            line,
+            &[],
+            &evidence,
+        ) {
+            Ok((id, ev_ids, events)) => (events, Ok((id, ev_ids))),
             Err(e) => refused(Refused::Rejected(e)),
         }
     })?

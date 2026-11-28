@@ -68,6 +68,7 @@ impl Log {
                 review: Default::default(),
                 sandbox: Default::default(),
                 trial_before_commit: false,
+                remote_repo: false,
                 allowed: BTreeSet::new(),
                 reflection: Default::default(),
             },
@@ -87,6 +88,8 @@ impl Log {
                 Position::Worker {
                     parent: TECH,
                     effort: None,
+                    manager: false,
+                    budget: None,
                 },
             ),
         ] {
@@ -96,6 +99,8 @@ impl Log {
                 charter: "Work.".into(),
                 position,
                 appearance: Appearance::default(),
+                driver: None,
+                max_concurrency: 1,
             }));
         }
         log
@@ -129,13 +134,18 @@ impl Log {
                 serves: parent.is_none().then(|| SpecPart {
                     spec: SpecKind::Brd,
                     section: Some("Waitlist".into()),
+                    item: None,
                 }),
+                also_serves: vec![],
+                spec_ids: vec![],
+                codebases: vec![],
             },
             opening: match to {
                 Some(assignee) => Opening::Delegated(Assignment {
                     delegator,
                     assignee,
                     effort: Effort::Medium,
+                    handed_from: None,
                 }),
                 None => Opening::Raised,
             },
@@ -184,6 +194,8 @@ impl Log {
             body: body.into(),
             in_reply_to: reply.map(CommentId::from_u128),
             at: None,
+            mentions: vec![],
+            evidence: vec![],
         }));
     }
 }
@@ -400,6 +412,7 @@ fn a_finished_branch_folds_once_everything_under_it_is_done_and_comes_back_with_
             delegator: Party::Builder,
             assignee: CHIEF,
             effort: Effort::Medium,
+            handed_from: None,
         }),
     );
     log.finish(FOLLOW_UP);
@@ -476,11 +489,15 @@ fn tasks_from_a_log_before_the_tree_sit_at_the_top() {
                 attachments: vec![],
                 parent: None,
                 serves: None,
+                also_serves: vec![],
+                spec_ids: vec![],
+                codebases: vec![],
             },
             opening: Opening::Delegated(Assignment {
                 delegator: Party::Builder,
                 assignee: CHIEF,
                 effort: Effort::Medium,
+                handed_from: None,
             }),
         });
     }
@@ -491,4 +508,174 @@ fn tasks_from_a_log_before_the_tree_sit_at_the_top() {
         [(0, "Old in progress", Status::InProgress)]
     );
     assert_eq!(map.finished, 1);
+}
+
+#[test]
+fn tasks_expose_multi_spec_line_item_links_and_specs_list_linked_tasks() {
+    use x100_client::roadmap::{SpecLink, tasks_for_spec};
+    use x100_core::spec::{SpecRevision, SpecStatus};
+
+    let mut log = Log::new();
+    log.push(ProjectEvent::SpecWritten(SpecRevision {
+        kind: SpecKind::Brd,
+        author: CHIEF,
+        revision: 1,
+        status: SpecStatus::Approved,
+        body: "# BRD\n## Goals\n- BRD-1: Local-first\n".into(),
+    }));
+    log.push(ProjectEvent::SpecWritten(SpecRevision {
+        kind: SpecKind::Add,
+        author: TECH,
+        revision: 1,
+        status: SpecStatus::Draft,
+        body: "# ADD\n## Storage\n- ADD-1: Append-only log\n".into(),
+    }));
+    let epic = TaskId::from_u128(70);
+    log.push(ProjectEvent::TaskOpened {
+        task: Task {
+            id: epic,
+            title: "Local storage".into(),
+            ask: "Implement it.".into(),
+            part: None,
+            raised_by: Party::Agent(CHIEF),
+            attachments: vec![],
+            parent: None,
+            serves: Some(SpecPart {
+                spec: SpecKind::Brd,
+                section: Some("Goals".into()),
+                item: Some("BRD-1: Local-first".into()),
+            }),
+            also_serves: vec![SpecPart {
+                spec: SpecKind::Add,
+                section: Some("Storage".into()),
+                item: Some("ADD-1: Append-only log".into()),
+            }],
+            spec_ids: vec![],
+            codebases: vec![],
+        },
+        opening: Opening::Delegated(Assignment {
+            delegator: Party::Builder,
+            assignee: CHIEF,
+            effort: Effort::High,
+            handed_from: None,
+        }),
+    });
+
+    let map = Roadmap::read(&log.state, &Folding::default());
+    assert_eq!(row(&map, epic).serves, vec!["BRD-1", "ADD-1"]);
+    let thread = Thread::read(&log.state, Target::Task(epic)).unwrap();
+    assert_eq!(
+        thread.spec_links,
+        vec![
+            SpecLink {
+                spec: SpecKind::Brd,
+                section: Some("Goals".into()),
+                item: Some("BRD-1: Local-first".into()),
+                label: "BRD: Goals > BRD-1: Local-first".into(),
+                missing: false,
+            },
+            SpecLink {
+                spec: SpecKind::Add,
+                section: Some("Storage".into()),
+                item: Some("ADD-1: Append-only log".into()),
+                label: "ADD: Storage > ADD-1: Append-only log".into(),
+                missing: false,
+            },
+        ]
+    );
+    let brd_tasks = tasks_for_spec(&log.state, SpecKind::Brd);
+    assert_eq!(brd_tasks.len(), 1);
+    assert_eq!(brd_tasks[0].code, "T-001");
+    assert_eq!(brd_tasks[0].targets, vec!["Goals > BRD-1: Local-first"]);
+
+    let add_tasks = tasks_for_spec(&log.state, SpecKind::Add);
+    assert_eq!(add_tasks.len(), 1);
+    assert_eq!(
+        add_tasks[0].targets,
+        vec!["Storage > ADD-1: Append-only log"]
+    );
+    assert!(tasks_for_spec(&log.state, SpecKind::Prd).is_empty());
+
+    // Dropping the item from BRD marks that link as missing.
+    log.push(ProjectEvent::SpecWritten(SpecRevision {
+        kind: SpecKind::Brd,
+        author: CHIEF,
+        revision: 2,
+        status: SpecStatus::Approved,
+        body: "# BRD\n## Goals\n- BRD-2: Something else\n".into(),
+    }));
+    let thread = Thread::read(&log.state, Target::Task(epic)).unwrap();
+    assert!(thread.spec_links[0].missing);
+    assert!(!thread.spec_links[1].missing);
+}
+
+#[test]
+fn spec_items_list_numbered_lettered_and_bulleted_points_with_threads() {
+    use x100_client::roadmap::spec_items;
+    use x100_core::spec::{SpecRevision, SpecStatus};
+
+    let mut log = Log::new();
+    log.push(ProjectEvent::SpecWritten(SpecRevision {
+        kind: SpecKind::Prd,
+        author: CHIEF,
+        revision: 1,
+        status: SpecStatus::Draft,
+        body: "# PRD\n## Auth\n1. PRD-1: Passwordless login\na) Magic links expire in 15m\n- Audit login attempts\n"
+            .into(),
+    }));
+    let prd1 = Target::SpecItem {
+        spec: SpecKind::Prd,
+        item: "PRD-1".into(),
+    };
+    assert_eq!(prd1.to_string(), "spec:prd:PRD-1");
+    assert_eq!("spec:prd:PRD-1".parse::<Target>().unwrap(), prd1);
+
+    log.comment(
+        50,
+        prd1.clone(),
+        Party::Builder,
+        None,
+        "Add passkey support.",
+    );
+    log.comment(
+        51,
+        prd1.clone(),
+        Party::Agent(CHIEF),
+        Some(50),
+        "Added passkeys to PRD-1.",
+    );
+
+    let items = spec_items(&log.state, SpecKind::Prd);
+    assert_eq!(items.len(), 3);
+    assert_eq!(items[0].marker.as_deref(), Some("1."));
+    assert_eq!(items[0].code.as_deref(), Some("PRD-1"));
+    assert_eq!(items[0].comments, 2);
+    assert_eq!(items[1].marker.as_deref(), Some("a)"));
+    assert_eq!(items[2].marker, None);
+
+    let thread = Thread::read(&log.state, prd1.clone()).expect("spec item thread");
+    assert_eq!(thread.title, "PRD-1: Passwordless login");
+    assert_eq!(thread.about, "PRD \u{b7} Auth");
+    assert_eq!(thread.reaches, "Chief");
+    assert_eq!(thread.entries.len(), 2);
+
+    // Revising the spec to drop PRD-1 keeps the thread visible as removed.
+    log.push(ProjectEvent::SpecWritten(SpecRevision {
+        kind: SpecKind::Prd,
+        author: CHIEF,
+        revision: 2,
+        status: SpecStatus::Approved,
+        body: "# PRD\n## Auth\n1. PRD-2: SSO only\n".into(),
+    }));
+    let after = spec_items(&log.state, SpecKind::Prd);
+    assert!(
+        after
+            .iter()
+            .any(|r| r.code.as_deref() == Some("PRD-2") && !r.removed)
+    );
+    assert!(
+        after
+            .iter()
+            .any(|r| r.target == prd1 && r.removed && r.comments == 2)
+    );
 }

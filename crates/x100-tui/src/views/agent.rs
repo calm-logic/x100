@@ -221,6 +221,8 @@ mod tests {
                 body: "The hero image is too tall.".into(),
                 in_reply_to: None,
                 at: None,
+                mentions: vec![],
+                evidence: vec![],
             }),
         })
         .expect("the comment folds");

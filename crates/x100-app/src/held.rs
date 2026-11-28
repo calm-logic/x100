@@ -13,6 +13,7 @@ use x100_core::id::{ActionId, ProjectId};
 use crate::glass;
 use crate::log::{self, Names};
 use crate::notice::{self, Outcome};
+use crate::select;
 use crate::session::{Session, SessionEvent};
 use crate::{face, theme, widgets, words};
 
@@ -23,6 +24,9 @@ pub struct HeldModel {
     pub look: x100_core::appearance::Appearance,
     /// What it is, as a phrase after the agent's name: "run `rm -rf build`".
     pub what: String,
+    /// Concrete details of what approving will carry out (for example, each proposed team change
+    /// and its reason).
+    pub details: Vec<String>,
     /// The kind of action, when it has been classified.
     pub kind: String,
     pub risk: Option<Risk>,
@@ -52,6 +56,7 @@ impl HeldModel {
                     .map(|r| r.appearance)
                     .unwrap_or_default(),
                 what: log::request(&names, &a.action.request),
+                details: log::request_details(&names, &a.action.request),
                 kind: a
                     .classification
                     .as_ref()
@@ -162,8 +167,6 @@ impl Render for HeldStrip {
                     .px(px(12.))
                     .py(px(10.))
                     .rounded(px(12.))
-                    .border_1()
-                    .border_color(theme::ask())
                     .bg(theme::raised())
                     .child(
                         div()
@@ -179,24 +182,45 @@ impl Render for HeldStrip {
                                     .min_w_0()
                                     .text_size(px(theme::TEXT))
                                     .font_weight(FontWeight::SEMIBOLD)
-                                    .child(format!("{} wants to {}", h.agent, h.what)),
+                                    .child(select::text(format!(
+                                        "{} wants to {}",
+                                        h.agent, h.what
+                                    ))),
                             ),
                     )
+                    .when(!h.details.is_empty(), |d| {
+                        d.child(
+                            div()
+                                .flex()
+                                .flex_col()
+                                .gap(px(2.))
+                                .pl(px(8.))
+                                .border_l_2()
+                                .border_color(theme::line())
+                                .text_size(px(theme::SMALL))
+                                .text_color(theme::body())
+                                .children(
+                                    h.details
+                                        .iter()
+                                        .map(|line| div().child(select::text(line.clone()))),
+                                ),
+                        )
+                    })
                     .child(
                         div()
                             .text_size(px(theme::TINY))
                             .text_color(theme::ask())
-                            .child(match risk {
+                            .child(select::text(match risk {
                                 Some(risk) => format!("Flagged: {risk}, {}", h.kind),
                                 None => "Flagged".into(),
-                            }),
+                            })),
                     )
                     .when(!h.why.is_empty(), |d| {
                         d.child(
                             div()
                                 .text_size(px(theme::SMALL))
                                 .text_color(theme::muted())
-                                .child(h.why.clone()),
+                                .child(select::text(h.why.clone())),
                         )
                     })
                     .child(

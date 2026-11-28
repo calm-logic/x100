@@ -38,6 +38,11 @@ pub trait GitHubCli: Send + Sync {
     /// Pushes the local `branch` of the repository at `dir` to the same branch of `full_name`,
     /// never forcing.
     async fn push(&self, dir: &Path, full_name: &str, branch: &str) -> Result<(), String>;
+    /// Pulls (fast-forward only) the remote `branch` of `full_name` into the repository at `dir`.
+    /// Succeeds as a no-op if the remote branch does not exist yet.
+    async fn pull(&self, dir: &Path, full_name: &str, branch: &str) -> Result<(), String>;
+    /// Permanently deletes `owner/name` on GitHub.
+    async fn delete_repo(&self, full_name: &str) -> Result<(), String>;
 }
 
 /// The real one: the `gh` and `git` command lines.
@@ -71,6 +76,27 @@ impl Gh {
             "--porcelain".into(),
             self.push_url(full_name),
             format!("refs/heads/{branch}:refs/heads/{branch}"),
+        ]
+    }
+
+    /// The commands `pull` runs: fast-forward only, with `gh` as git's only credential helper.
+    pub fn pull_args(&self, dir: &Path, full_name: &str, branch: &str) -> Vec<String> {
+        let helper = format!(
+            "credential.helper=!'{}' auth git-credential",
+            self.program.display()
+        );
+        vec![
+            "-C".into(),
+            dir.display().to_string(),
+            "-c".into(),
+            "credential.helper=".into(),
+            "-c".into(),
+            helper,
+            "pull".into(),
+            "--ff-only".into(),
+            "--no-tags".into(),
+            self.push_url(full_name),
+            format!("refs/heads/{branch}"),
         ]
     }
 }
@@ -112,6 +138,28 @@ impl GitHubCli for Gh {
         let args = self.push_args(dir, full_name, branch);
         let args: Vec<&str> = args.iter().map(String::as_str).collect();
         run(Path::new("git"), &args).await.map(drop)
+    }
+
+    async fn pull(&self, dir: &Path, full_name: &str, branch: &str) -> Result<(), String> {
+        let args = self.pull_args(dir, full_name, branch);
+        let args: Vec<&str> = args.iter().map(String::as_str).collect();
+        match run(Path::new("git"), &args).await {
+            Ok(_) => Ok(()),
+            // A freshly created remote has no branch yet; treat that as already up to date.
+            Err(why)
+                if why.contains("couldn't find remote ref")
+                    || why.contains("does not have any commits yet") =>
+            {
+                Ok(())
+            }
+            Err(why) => Err(why),
+        }
+    }
+
+    async fn delete_repo(&self, full_name: &str) -> Result<(), String> {
+        run(&self.program, &["repo", "delete", full_name, "--yes"])
+            .await
+            .map(drop)
     }
 }
 
@@ -293,6 +341,31 @@ mod tests {
             !args
                 .iter()
                 .any(|a| a.starts_with("--force") || a.starts_with('+'))
+        );
+    }
+
+    #[test]
+    fn a_pull_asks_only_gh_for_credentials_and_uses_ff_only() {
+        let gh = Gh {
+            program: "/usr/bin/gh".into(),
+            git_base: "https://github.com/".into(),
+        };
+        let args = gh.pull_args(Path::new("/p"), "me/todo", "main");
+        assert_eq!(
+            args,
+            [
+                "-C",
+                "/p",
+                "-c",
+                "credential.helper=",
+                "-c",
+                "credential.helper=!'/usr/bin/gh' auth git-credential",
+                "pull",
+                "--ff-only",
+                "--no-tags",
+                "https://github.com/me/todo.git",
+                "refs/heads/main",
+            ]
         );
     }
 }

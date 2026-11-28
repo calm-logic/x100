@@ -17,7 +17,7 @@ use crate::id::{AgentId, TaskId};
 use crate::message::Route;
 use crate::money::Money;
 use crate::objective::{RoundEvent, RoundNo, RoundState, Scored};
-use crate::party::Party;
+use crate::party::{Actor, Party};
 use crate::signal::{
     ModelUse, Reflection, SIGNAL_WORDS, STALL_ROUNDS, Signal, SignalKind, Stall, Strength,
 };
@@ -202,7 +202,11 @@ impl ProjectState {
             vec![self.about(s, kind, strength, Some(a.assignee), Some(id), words)]
         };
         match event {
-            TaskEvent::Reviewed(Verdict::SendBack { note, .. }) => {
+            // Resuming a failed builder task emits SendBack by its assignee, not a reviewer;
+            // the Failed signal already recorded the failure.
+            TaskEvent::Reviewed(Verdict::SendBack { note, .. })
+                if s.by != Actor::Agent(a.assignee) =>
+            {
                 let strength = if t.returns >= 2 {
                     Strength::Strong
                 } else {
@@ -357,26 +361,27 @@ impl ProjectState {
         if c.by != Party::Builder || c.in_reply_to.is_some() {
             return None;
         }
-        let (task, agent) = match c.on {
+        let (task, agent) = match &c.on {
             Target::Task(t) => {
-                if self.reflection_of(t).is_some() {
+                if self.reflection_of(*t).is_some() {
                     return None;
                 }
-                (Some(t), self.task_owner(t)?)
+                (Some(*t), self.task_owner(*t)?)
             }
             Target::File(f) => {
-                let file = &self.files.get(&f)?.file;
+                let file = &self.files.get(f)?.file;
                 match file.added_by {
                     Party::Agent(a) => (file.evidence.as_ref().map(|e| e.task), a),
                     Party::Builder => {
                         let held = self
                             .tasks
                             .values()
-                            .find(|t| t.task.attachments.contains(&f))?;
+                            .find(|t| t.task.attachments.contains(f))?;
                         (Some(held.task.id), self.task_owner(held.task.id)?)
                     }
                 }
             }
+            Target::SpecItem { .. } | Target::Spec(_) => (None, self.project.as_ref()?.ceo),
         };
         let finished = task
             .and_then(|t| self.task_state(t))

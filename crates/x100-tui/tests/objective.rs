@@ -7,7 +7,7 @@ mod common;
 use common::*;
 use ratatui::crossterm::event::KeyCode;
 use x100_core::action::AskMeAbout;
-use x100_core::harness::{HarnessKind, HarnessModel, ModelName};
+use x100_core::harness::HarnessKind;
 use x100_core::id::ProjectId;
 use x100_core::money::{Money, Percent};
 use x100_core::objective::{RoundNo, RoundState};
@@ -43,13 +43,9 @@ fn climb(run: &Run) -> ProjectId {
             review: Default::default(),
             sandbox: Default::default(),
             trial_before_commit: false,
+            remote_repo: false,
             reflection: Default::default(),
-            allowed: [HarnessModel {
-                harness,
-                model: ModelName("fake-one".into()),
-            }]
-            .into_iter()
-            .collect(),
+            allowed: [harness].into(),
         };
         let project = client
             .request(CreateProject {

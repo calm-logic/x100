@@ -31,6 +31,16 @@ pub fn agent_line(c: &Ctx, id: AgentId, depth: usize) -> Option<Line<'static>> {
         words::effort(row.effort.min()),
         words::effort(row.effort.max())
     );
+    let mut role_label = row.agent.role.clone();
+    if matches!(
+        row.position,
+        x100_core::agent::Position::Worker { manager: true, .. }
+    ) {
+        role_label.push_str(" [mgr]");
+    }
+    if row.agent.max_concurrency > 1 {
+        role_label.push_str(&format!(" [x{}]", row.agent.max_concurrency));
+    }
     let indent = depth * 2;
     let mut line = vec![
         span(" ".repeat(indent), DIM),
@@ -38,7 +48,7 @@ pub fn agent_line(c: &Ctx, id: AgentId, depth: usize) -> Option<Line<'static>> {
         crate::look::face(row.agent.appearance, c.colours),
         span(" ", DIM),
         span(
-            cell(&row.agent.role, 20usize.saturating_sub(indent)),
+            cell(&role_label, 20usize.saturating_sub(indent)),
             crate::page::BOLD,
         ),
         span(cell(words::agent_state(&state), 16), DIM),

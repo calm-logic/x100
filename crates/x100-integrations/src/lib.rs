@@ -42,6 +42,12 @@ pub const NO_GITHUB: &str = "GitHub is not connected, so the project's repositor
 pub const NO_HOMEBOX: &str = "Homebox is not connected. The builder can connect it in Settings, \
      under Integrations.";
 
+/// What an agent or the builder is told when trying to deploy or upsert a cloud target while the
+/// project's remote repository setting is off.
+pub const NO_REMOTE_REPO: &str = "remote repository is off for this project: enable \
+     `remote_repo` first (via `update_project_settings` or in Project Settings), which creates a \
+     private GitHub repository and enables auto-pull-and-push before cloud deployment.";
+
 /// What the OAuth way cannot do yet.
 pub const OAUTH_NO_PUSH: &str = "GitHub is connected through its OAuth app, and pushing with \
      that token is not built yet: the value would have to leave the vault for git. Connect \
@@ -129,6 +135,12 @@ impl Integrations {
             github_client_id,
             deploying: Mutex::new(HashSet::new()),
         }
+    }
+
+    /// Why enabling a remote GitHub repository cannot be done with what is connected, if it
+    /// cannot: GitHub through `gh` is required to create private repositories and sync branches.
+    pub fn can_enable_remote_repo(settings: &DaemonSettings) -> Result<(), String> {
+        local_gh(settings).map(drop)
     }
 
     /// Why a deploy cannot be done with what is connected, if it cannot: Homebox to deploy to,
@@ -256,6 +268,111 @@ impl Integrations {
         })
     }
 
+    /// Enables the remote GitHub repository for `project`: creates a private repository under the
+    /// connected GitHub account on first enable (recording `SettingChange::Repository`), performs
+    /// a best-effort fast-forward pull if the repository already existed, and pushes the active
+    /// branch if the repository has commits. Returns the repository's full name (`owner/name`).
+    pub async fn enable_remote_repo(
+        &self,
+        settings: &DaemonSettings,
+        project: &ProjectAt,
+        record: &dyn Record,
+    ) -> Result<String, String> {
+        let github = local_gh(settings)?;
+        let (full, created) = match &project.repository {
+            Some(full) => (full.clone(), false),
+            None => match &project.homebox {
+                Some(link) => {
+                    record
+                        .record(SettingChange::Repository(link.repo_full_name.clone()))
+                        .await?;
+                    (link.repo_full_name.clone(), false)
+                }
+                None => {
+                    let full = format!("{}/{}", github.account, project.repo_name);
+                    self.gh.create_private(&full).await?;
+                    record
+                        .record(SettingChange::Repository(full.clone()))
+                        .await?;
+                    (full, true)
+                }
+            },
+        };
+        let branch = active_branch(&project.code_dir).await;
+        if !created {
+            let _ = self.gh.pull(&project.code_dir, &full, &branch).await;
+        }
+        if has_branch(&project.code_dir, &branch).await {
+            self.gh.push(&project.code_dir, &full, &branch).await?;
+        }
+        Ok(full)
+    }
+
+    /// Fast-forward pulls the project's active branch from `full_name` on GitHub.
+    pub async fn pull_remote(
+        &self,
+        settings: &DaemonSettings,
+        code_dir: &Path,
+        full_name: &str,
+    ) -> Result<(), String> {
+        local_gh(settings)?;
+        let branch = active_branch(code_dir).await;
+        self.gh.pull(code_dir, full_name, &branch).await
+    }
+
+    /// Pushes the project's active branch to `full_name` on GitHub, never forcing.
+    pub async fn push_remote(
+        &self,
+        settings: &DaemonSettings,
+        code_dir: &Path,
+        full_name: &str,
+    ) -> Result<(), String> {
+        local_gh(settings)?;
+        let branch = active_branch(code_dir).await;
+        if !has_branch(code_dir, &branch).await {
+            return Ok(());
+        }
+        self.gh.push(code_dir, full_name, &branch).await
+    }
+
+    /// Upserts `project` in the connected Homebox instance: pushes the repository, syncs Homebox's
+    /// GitHub integration, adds the repository as a managed project if it is not yet managed,
+    /// links it (recording `SettingChange::Homebox`), and reads back the full Homebox project so
+    /// all remote environments and app URLs can be recorded.
+    pub async fn upsert_homebox(
+        &self,
+        settings: &DaemonSettings,
+        project: &ProjectAt,
+        environment: Option<&str>,
+        record: &dyn Record,
+    ) -> Result<(HomeboxLink, Project), String> {
+        let conn = settings.homebox.as_ref().ok_or(NO_HOMEBOX)?;
+        local_gh(settings)?;
+        let full = project.repository.as_deref().ok_or(NO_REMOTE_REPO)?;
+        let at = self.endpoint(conn)?;
+        let hb = self.homebox(&at);
+        let branch = active_branch(&project.code_dir).await;
+        if has_branch(&project.code_dir, &branch).await {
+            self.gh.push(&project.code_dir, full, &branch).await?;
+        }
+        let env = environment
+            .or_else(|| project.homebox.as_ref().map(|l| l.environment.as_str()))
+            .unwrap_or(DEFAULT_ENVIRONMENT);
+        let (p, _queued) = add_repository(&hb, full, env).await?;
+        let fresh = hb.project(&p.id).await.unwrap_or(p);
+        let link = HomeboxLink {
+            instance: at.address(),
+            repo_full_name: fresh.repo_full_name.clone(),
+            project_id: fresh.id.clone(),
+            project_name: fresh.name.clone(),
+            environment: env.to_owned(),
+        };
+        record
+            .record(SettingChange::Homebox(Some(link.clone())))
+            .await?;
+        Ok((link, fresh))
+    }
+
     /// Puts the project's main branch in a new private repository on GitHub, or pushes it again
     /// to the one it has. Returns the repository's full name.
     async fn publish(
@@ -264,20 +381,7 @@ impl Integrations {
         project: &ProjectAt,
         record: &dyn Record,
     ) -> Result<String, String> {
-        let github = local_gh(settings)?;
-        let full = match &project.repository {
-            Some(full) => full.clone(),
-            None => {
-                let full = format!("{}/{}", github.account, project.repo_name);
-                self.gh.create_private(&full).await?;
-                record
-                    .record(SettingChange::Repository(full.clone()))
-                    .await?;
-                full
-            }
-        };
-        self.gh.push(&project.code_dir, &full, "main").await?;
-        Ok(full)
+        self.enable_remote_repo(settings, project, record).await
     }
 
     /// Deploys the project's main branch through Homebox, publishing it to GitHub, adding it to
@@ -332,6 +436,37 @@ impl Integrations {
             }
         };
         homebox::deploy::deploy(&hb, &link, &commit, watch, &self.timing).await
+    }
+
+    /// Tears down the project's remote Homebox stacks and releases it from management.
+    pub async fn cleanup_homebox(
+        &self,
+        settings: &DaemonSettings,
+        link: &HomeboxLink,
+    ) -> Result<(), String> {
+        let conn = settings.homebox.as_ref().ok_or(NO_HOMEBOX)?;
+        let at = self.endpoint(conn)?;
+        if Endpoint::parse(&link.instance).map(|e| e.address()).ok() != Some(at.address()) {
+            return Err(format!(
+                "the project is linked to the Homebox at {}, but the one connected is at {}",
+                link.instance,
+                at.address()
+            ));
+        }
+        self.homebox(&at)
+            .release(&link.project_id)
+            .await
+            .map_err(|e| e.why)
+    }
+
+    /// Permanently deletes `full_name` (`owner/name`) on GitHub via `gh`.
+    pub async fn delete_github_repo(
+        &self,
+        settings: &DaemonSettings,
+        full_name: &str,
+    ) -> Result<(), String> {
+        local_gh(settings)?;
+        self.gh.delete_repo(full_name).await
     }
 }
 
@@ -402,6 +537,43 @@ async fn add_repository(
         ));
     }
     Ok((found, queued))
+}
+
+/// The checked-out branch of `code_dir`, falling back to `main` if detached or unreadable.
+async fn active_branch(code_dir: &Path) -> String {
+    let out = tokio::process::Command::new("git")
+        .arg("-C")
+        .arg(code_dir)
+        .args(["rev-parse", "--abbrev-ref", "HEAD"])
+        .stdin(std::process::Stdio::null())
+        .kill_on_drop(true)
+        .output()
+        .await;
+    match out {
+        Ok(out) if out.status.success() => {
+            let name = String::from_utf8_lossy(&out.stdout).trim().to_owned();
+            if name.is_empty() || name == "HEAD" {
+                "main".to_owned()
+            } else {
+                name
+            }
+        }
+        _ => "main".to_owned(),
+    }
+}
+
+/// Whether `refs/heads/<branch>` resolves to a commit in `code_dir`.
+async fn has_branch(code_dir: &Path, branch: &str) -> bool {
+    let ref_spec = format!("refs/heads/{branch}^{{commit}}");
+    let out = tokio::process::Command::new("git")
+        .arg("-C")
+        .arg(code_dir)
+        .args(["rev-parse", "--verify", &ref_spec])
+        .stdin(std::process::Stdio::null())
+        .kill_on_drop(true)
+        .output()
+        .await;
+    matches!(out, Ok(out) if out.status.success())
 }
 
 /// The commit `main` points at in the project's repository.

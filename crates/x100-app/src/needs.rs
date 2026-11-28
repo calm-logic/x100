@@ -16,6 +16,7 @@ use x100_proto::{
 };
 
 use crate::notice::{self, Outcome};
+use crate::select;
 use crate::session::{Session, SessionEvent};
 use crate::shell::Shell;
 use crate::tabs::Tab;
@@ -78,7 +79,7 @@ impl NeedsView {
                         label: waiting::label(&item.waiting),
                         project: waiting::place(p),
                         title: waiting::title(p, &s.daemon, &item.waiting),
-                        detail: waiting::detail(p, &item.waiting),
+                        detail: waiting::detail(p, &s.daemon, &item.waiting),
                         since: words::moment(item.waiting.since),
                     }
                 })
@@ -253,7 +254,7 @@ impl Render for NeedsView {
                 );
                 widgets::button(id, act_label(act))
                     .debug_selector(move || selector.clone())
-                    .when(j == 0, |b| b.bg(theme::selected()))
+                    .when(j == 0, |b| b.bg(theme::selected()).opacity(1.0))
                     .on_click(cx.listener(move |this, _, _, cx| this.act(&item, act, cx)))
             });
             div()
@@ -264,8 +265,6 @@ impl Render for NeedsView {
                 .px(px(14.))
                 .py(px(10.))
                 .rounded(px(12.))
-                .border_1()
-                .border_color(theme::line())
                 .bg(theme::raised())
                 .child(
                     div()
@@ -277,20 +276,24 @@ impl Render for NeedsView {
                             div()
                                 .text_color(theme::ask())
                                 .font_weight(FontWeight::MEDIUM)
-                                .child(row.label.to_uppercase()),
+                                .child(select::text(row.label.to_uppercase())),
                         )
-                        .child(div().text_color(theme::muted()).child(row.project.clone()))
+                        .child(
+                            div()
+                                .text_color(theme::muted())
+                                .child(select::text(row.project.clone())),
+                        )
                         .child(
                             div()
                                 .text_color(theme::dim())
-                                .child(format!("since {}", row.since)),
+                                .child(select::text(format!("since {}", row.since))),
                         ),
                 )
                 .child(
                     div()
                         .text_size(px(theme::TEXT))
                         .text_color(theme::text())
-                        .child(row.title.clone()),
+                        .child(select::text(row.title.clone())),
                 )
                 .children(row.detail.clone().map(|d| {
                     div()
@@ -304,7 +307,7 @@ impl Render for NeedsView {
                         .text_color(theme::muted())
                         .children(
                             d.lines()
-                                .map(|l| div().child(l.to_owned()))
+                                .map(|l| div().child(select::text(l.to_owned())))
                                 .collect::<Vec<_>>(),
                         )
                 }))

@@ -56,6 +56,7 @@ fn setup(projects: Projects) -> Setup {
                     commands: BTreeSet::from(commands),
                     projects,
                 },
+                vault: None,
             },
             SecretValue::from(VALUE),
         )

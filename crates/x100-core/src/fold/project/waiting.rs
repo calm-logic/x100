@@ -592,7 +592,7 @@ impl DaemonState {
         let allowed: std::collections::BTreeSet<HarnessId> = projects
             .into_iter()
             .filter_map(|p| p.project.as_ref())
-            .flat_map(|p| p.settings.allowed.iter().map(|a| a.harness))
+            .flat_map(|p| p.settings.allowed.iter().copied())
             .collect();
         self.blocked()
             .filter(|(h, _)| allowed.contains(h))

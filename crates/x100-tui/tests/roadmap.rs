@@ -271,8 +271,8 @@ fn enter_opens_a_tasks_thread_and_a_comment_left_there_reaches_its_owner() {
 }
 
 #[test]
-fn enter_opens_a_files_comments_and_c_leaves_one() {
-    let mut o = shop();
+fn standalone_file_comments_are_rejected_by_daemon() {
+    let o = shop();
     let client = o.run.client.clone();
     let file = o
         .run
@@ -285,27 +285,21 @@ fn enter_opens_a_files_comments_and_c_leaves_one() {
         ))
         .expect("the file is held");
     o.run.caught_up(o.project);
-    o.screen.tui.app.set_tab(Tab::Files);
-    assert!(o.screen.select(&Target::File(file.id)));
-    o.screen.press(KeyCode::Enter);
-    let text = o.screen.text();
+    let err = o
+        .run
+        .rt
+        .block_on(client.comment(o.project, On::File(file.id), "Use these greens.", None))
+        .expect_err("standalone file comment must be rejected");
     assert!(
-        text.contains("palette.md") && text.contains("A comment reaches Chief"),
-        "{text}"
+        err.to_string()
+            .contains("comments are only allowed on tasks and specifications"),
+        "{err}"
     );
-    o.screen.press(KeyCode::Char('c'));
-    o.screen.type_text("Use these greens.");
-    o.screen.press(KeyCode::Enter);
-    o.wait("the comment shows in the file's thread", |s| {
-        s.contains("Use these greens.")
-    });
     assert!(
         o.state()
             .thread(On::File(file.id))
-            .unwrap()
-            .iter()
-            .filter_map(|e| e.comment())
-            .any(|c| c.by == Party::Builder && c.body == "Use these greens."),
+            .is_none_or(|t| t.is_empty()),
+        "no comment was added to the standalone file"
     );
 }
 
@@ -313,23 +307,80 @@ fn enter_opens_a_files_comments_and_c_leaves_one() {
 /// what is left, and the status stays on the line.
 #[test]
 fn a_tree_five_levels_deep_reads_at_80_columns() {
-    let mut o = shop();
-    let client = o.run.client.clone();
-    let mut parent = task(&o.state(), "Checkout");
-    o.run.rt.block_on(async {
-        for level in 1..=5 {
-            parent = client
-                .raise_task(
-                    o.project,
-                    format!("Level {level}: a long title that says a good deal about the work"),
-                    "Do it.",
-                    parent,
-                )
-                .await
-                .expect("raised");
-        }
+    const DEEP_SCRIPT: &str = r##"
+[harness]
+name = "fake-deep"
+
+[[model]]
+model = "fake-one"
+context_window = 200000
+cache_lifetime_secs = 604800
+efforts = ["low", "medium", "high", "max"]
+price = { input = 1.0, output = 5.0 }
+
+[[turn]]
+when = { start_pack_contains = "PROJECT: not set up yet" }
+steps = [
+  { call = { set_up_project = { name = "Deep", intent = "Deep tree.", brief = "Build deep tree." } } },
+]
+
+[[turn]]
+when = { start_pack_contains = "ROLE: Chief\n", input_contains = "A task for you: Build deep tree" }
+steps = [
+  { call = { write_spec = { spec = "brd", status = "draft", body = "# BRD\n## Checkout\n- BRD-1: Checkout flow\n" } } },
+  { call = { raise_task = { title = "Checkout", ask = "Top.", attachments = [], serves = { spec = "brd", section = "Checkout" } } }, save = "l0" },
+  { call = { raise_task = { title = "Level 1: a long title that says a good deal about the work", ask = "Do it.", attachments = [], parent = "{{l0.task}}" } }, save = "l1" },
+  { call = { raise_task = { title = "Level 2: a long title that says a good deal about the work", ask = "Do it.", attachments = [], parent = "{{l1.task}}" } }, save = "l2" },
+  { call = { raise_task = { title = "Level 3: a long title that says a good deal about the work", ask = "Do it.", attachments = [], parent = "{{l2.task}}" } }, save = "l3" },
+  { call = { raise_task = { title = "Level 4: a long title that says a good deal about the work", ask = "Do it.", attachments = [], parent = "{{l3.task}}" } }, save = "l4" },
+  { call = { raise_task = { title = "Level 5: a long title that says a good deal about the work", ask = "Do it.", attachments = [], parent = "{{l4.task}}" } } },
+  { call = { schedule = { when = { once = { at = 1795000000000 } }, does = { wake = { agent = "{{pack:Your id}}", note = "Later." } } } }, save = "later" },
+  { call = { wait = { on = { job = "{{later.job}}" }, task = "{{input:Current task}}", progress = { note = "Planned.", done = 10 } } } },
+]
+
+[[turn]]
+repeat = true
+steps = [{ text = "Noted." }]
+"##;
+    let run = Run::scripted(DEEP_SCRIPT, &[]);
+    run.long_waits();
+    let client = run.client.clone();
+    let project = run.rt.block_on(async {
+        let project = client
+            .request(CreateProject {
+                dir: None,
+                settings: None,
+            })
+            .await
+            .expect("created")
+            .project;
+        client
+            .wait_for(WAIT, |s| s.projects.get(&project)?.project().map(|_| ()))
+            .await
+            .expect("held");
+        client
+            .send_chat(project, "Build deep tree", vec![], None)
+            .await
+            .expect("sent");
+        client
+            .wait_for(WAIT, |s| {
+                s.projects
+                    .get(&project)?
+                    .tasks()
+                    .find(|t| t.task.title.starts_with("Level 5:"))
+                    .map(|_| ())
+            })
+            .await
+            .expect("five levels raised");
+        project
     });
-    let text = o.wait("the fifth level is listed", |s| s.contains("Level 5"));
+    run.settle(project);
+    let mut screen = run.tui_sized(Remember::none(), 80, 50);
+    screen.tui.app.open_project(project);
+    screen.tui.app.set_tab(Tab::Tasks);
+    let text = screen.wait_for(&run.rt, "the fifth level is listed", |s| {
+        s.contains("Level 5")
+    });
     let deepest = text.lines().find(|l| l.contains("Level 5")).unwrap();
     assert!(deepest.starts_with(&" ".repeat(10)), "{deepest}");
     assert!(deepest.contains('…'), "the title is cut: {deepest}");

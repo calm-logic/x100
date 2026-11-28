@@ -38,6 +38,10 @@ pub trait DecisionModel: Sync {
     fn body(&self, asking: &Asking) -> Value;
     /// Reads the answer's status and body to what was asked.
     fn read(&self, asking: &Asking, status: u16, body: &[u8]) -> Reply;
+    /// The request's JSON body for a caller-supplied dynamic choice question (e.g. `classify_batch`).
+    fn body_dynamic(&self, asking: &DynamicAsking) -> Value;
+    /// Reads the answer's status and body for a dynamic choice question.
+    fn read_dynamic(&self, asking: &DynamicAsking, status: u16, body: &[u8]) -> DynamicReply;
 }
 
 /// The adapter for `provider`.
@@ -96,6 +100,35 @@ pub struct Choice {
     pub options: &'static [(&'static str, &'static str)],
 }
 
+/// A dynamically constructed choice question (owned strings), used by `classify_batch`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DynamicChoice {
+    pub key: String,
+    pub instructions: String,
+    pub options: Vec<(String, String)>,
+}
+
+/// A dynamically constructed decision-model request.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DynamicAsking {
+    pub input: String,
+    pub questions: Vec<DynamicChoice>,
+}
+
+/// One picked option from a dynamic choice question.
+#[derive(Debug, Clone, PartialEq)]
+pub struct DynamicPicked {
+    pub option: String,
+    pub confidence: f64,
+}
+
+/// What a dynamic answer said: one picked option per question in order.
+#[derive(Debug, Clone, PartialEq)]
+pub struct DynamicReply {
+    pub answer: Result<Vec<DynamicPicked>, Unanswered>,
+    pub input_tokens: Option<u64>,
+}
+
 /// A choice answer as all three give it, less the probabilities, which are not used.
 #[derive(Debug, Deserialize)]
 pub(crate) struct ChoiceAnswer {
@@ -146,6 +179,57 @@ pub(crate) fn picks(
                 })?;
             Ok(Picked { option, confidence })
         })
+        .collect()
+}
+
+/// Same strict validation as [`picks`] for dynamically constructed questions.
+pub(crate) fn picks_dynamic(
+    provider: &str,
+    asking: &DynamicAsking,
+    mut answer: impl FnMut(&str) -> Option<ChoiceAnswer>,
+) -> Result<Vec<DynamicPicked>, Unanswered> {
+    asking
+        .questions
+        .iter()
+        .map(|q| {
+            let key = q.key.as_str();
+            let a = answer(key).ok_or_else(|| {
+                Unanswered::new(format!("{provider} did not answer the {key} question"))
+            })?;
+            if a.kind != "choice" {
+                return Err(Unanswered::new(format!(
+                    "{provider}'s answer to the {key} question is not a choice"
+                )));
+            }
+            let choice = a.choice.as_str().ok_or_else(|| {
+                Unanswered::new(format!("{provider}'s {key} choice is not an option"))
+            })?;
+            let option = q
+                .options
+                .iter()
+                .find(|(o, _)| o == choice)
+                .map(|(o, _)| o.clone())
+                .ok_or_else(|| {
+                    Unanswered::new(format!("{provider} chose a {key} that was not offered"))
+                })?;
+            let confidence = a
+                .confidence
+                .filter(|c| (0.0..=1.0).contains(c))
+                .ok_or_else(|| {
+                    Unanswered::new(format!(
+                        "{provider} gave no confidence from 0 to 1 for the {key} question"
+                    ))
+                })?;
+            Ok(DynamicPicked { option, confidence })
+        })
+        .collect()
+}
+
+pub(crate) fn criteria_dynamic(choice: &DynamicChoice) -> serde_json::Map<String, Value> {
+    choice
+        .options
+        .iter()
+        .map(|(o, d)| (o.clone(), Value::String(d.clone())))
         .collect()
 }
 

@@ -253,7 +253,6 @@ impl App {
                     Tab::Team => self.key_team(key),
                     Tab::Specs => self.key_specs(key),
                     Tab::Tasks => self.key_tasks(key),
-                    Tab::Files => self.key_files(key),
                     Tab::Budget => self.key_budget(key),
                     Tab::Settings => self.key_settings(key),
                     Tab::Chat | Tab::Log | Tab::Preview => {}
@@ -467,6 +466,24 @@ impl App {
     }
 
     fn key_specs(&mut self, key: KeyEvent) {
+        if self.key_thread(key) {
+            return;
+        }
+        match key.code {
+            KeyCode::Enter => {
+                if let Some(Target::SpecItem { spec, item }) = self.selected() {
+                    self.open_thread(x100_core::comment::Target::SpecItem { spec, item });
+                }
+                return;
+            }
+            KeyCode::Char('c') => {
+                if let Some(Target::SpecItem { spec, item }) = self.selected() {
+                    self.ask_comment(x100_core::comment::Target::SpecItem { spec, item });
+                }
+                return;
+            }
+            _ => {}
+        }
         let kinds = crate::views::specs::KINDS;
         let Some(ui) = self.project_ui_mut() else {
             return;
@@ -477,6 +494,7 @@ impl App {
             KeyCode::Right => ui.spec = kinds[(i + 1) % 3],
             _ => return,
         }
+        ui.sel.insert(Tab::Specs, 0);
         ui.off.insert(Tab::Specs, 0);
     }
 
@@ -511,12 +529,6 @@ impl App {
             }
             (KeyCode::Enter, Some(t)) => self.open_thread(x100_core::comment::Target::Task(t)),
             (KeyCode::Char('c'), Some(t)) => self.ask_comment(x100_core::comment::Target::Task(t)),
-            (KeyCode::Char('n'), Some(parent)) => {
-                self.ask("Title of the task", Then::RaiseTitle(parent))
-            }
-            (KeyCode::Char('n'), None) => {
-                self.fail("Select the task it belongs to: n raises under it")
-            }
             _ => {}
         }
     }
@@ -562,40 +574,10 @@ impl App {
         let reaches = self
             .project_ui()
             .and_then(|ui| self.client.project(ui.id))
-            .and_then(|p| x100_client::roadmap::Thread::read(&p, on))
+            .and_then(|p| x100_client::roadmap::Thread::read(&p, on.clone()))
             .map(|t| t.reaches)
             .unwrap_or_default();
         self.ask(&format!("Comment, for {reaches}"), Then::Comment(on));
-    }
-
-    fn key_files(&mut self, key: KeyEvent) {
-        if self.key_thread(key) {
-            return;
-        }
-        match key.code {
-            KeyCode::Enter => {
-                if let Some(Target::File(id)) = self.selected() {
-                    self.open_thread(x100_core::comment::Target::File(id));
-                }
-            }
-            KeyCode::Char('c') => {
-                if let Some(Target::File(id)) = self.selected() {
-                    self.ask_comment(x100_core::comment::Target::File(id));
-                }
-            }
-            KeyCode::Char('u') => self.ask("File to add (a path)", Then::UploadPath),
-            KeyCode::Char('x') => {
-                if let Some(Target::File(id)) = self.selected() {
-                    let name = self
-                        .project_ui()
-                        .and_then(|u| self.client.project(u.id))
-                        .and_then(|p| p.file(id).map(|f| f.file.name.clone()))
-                        .unwrap_or_default();
-                    self.ask(&format!("Remove {name}? (y/n)"), Then::RemoveFile(id));
-                }
-            }
-            _ => {}
-        }
     }
 
     fn key_budget(&mut self, key: KeyEvent) {

@@ -9,15 +9,15 @@ use common::*;
 use x100_core::driver::{PlannedReason, RetireReason, Unfit};
 use x100_core::effort::{Effort, EffortRange};
 use x100_core::event::DaemonEvent;
-use x100_core::harness::HarnessModel;
 use x100_core::harness::Machine;
+use x100_core::id::HarnessId;
 use x100_core::id::JobId;
 use x100_core::inbox::InboxItem;
 use x100_core::money::Money;
 use x100_core::settings::DaemonSetting;
 use x100_core::testing::START;
 use x100_core::time::Timestamp;
-use x100_router::{Upkeep, hand_off, upkeep, warm_until};
+use x100_router::{LONG_CACHE_LIFETIME, Upkeep, hand_off, upkeep, warm_until, warm_until_with};
 
 struct Case {
     /// The lead still holds the task its driver worked on.
@@ -43,11 +43,7 @@ fn base() -> Case {
 }
 
 fn run(c: &Case) -> Upkeep {
-    let allowed = if c.allowed {
-        vec![small(), mid()]
-    } else {
-        vec![mid()]
-    };
+    let allowed = if c.allowed { vec![CHEAP] } else { vec![DEAR] };
     let mut p = Project::new(
         &allowed,
         EffortRange::FULL,
@@ -153,7 +149,7 @@ fn warm_drivers_are_kept_or_ended_by_the_table() {
             Upkeep::Keep,
         ),
         (
-            "a model the builder turned off finishes its turn and goes",
+            "a harness the builder turned off finishes its turn and goes",
             Case {
                 allowed: false,
                 mid_task: true,
@@ -175,7 +171,7 @@ fn warm_drivers_are_kept_or_ended_by_the_table() {
 #[test]
 fn the_warm_period_is_the_models_cache_lifetime() {
     let mut p = Project::new(
-        &[small()],
+        &[CHEAP],
         EffortRange::FULL,
         Money::from_dollars(10),
         Money::from_dollars(50),
@@ -189,11 +185,25 @@ fn the_warm_period_is_the_models_cache_lifetime() {
         warm_until(&daemon, &rec.driver, now),
         now + Duration::from_secs(300)
     );
+    assert_eq!(
+        warm_until_with(&daemon, &rec.driver, now, None),
+        now + Duration::from_secs(300)
+    );
+    assert_eq!(
+        warm_until_with(&daemon, &rec.driver, now, Some(LONG_CACHE_LIFETIME)),
+        now + LONG_CACHE_LIFETIME,
+        "an observed 1h cache write extends the warm lifetime beyond the 5m default"
+    );
+    assert_eq!(
+        warm_until_with(&daemon, &rec.driver, now, Some(Duration::from_secs(60))),
+        now + Duration::from_secs(300),
+        "a shorter observed lifetime never shrinks the model's published cache lifetime"
+    );
 }
 
 /// A driver at Low on `small()` whose lead is mid-task: why it hands the task off.
 fn hand_off_of(
-    allowed: &[HarnessModel],
+    allowed: &[HarnessId],
     task_needs: Effort,
     narrow_to: Option<EffortRange>,
     context_used: u64,
@@ -222,7 +232,7 @@ fn hand_off_of(
 
 #[test]
 fn a_driver_mid_task_hands_off_for_each_planned_reason() {
-    let both = [small(), mid()];
+    let both = [CHEAP];
     let range = |a, b| Some(EffortRange::new(a, b).unwrap());
     let cases: Vec<(&str, Option<PlannedReason>, Option<PlannedReason>)> = vec![
         (
@@ -251,8 +261,8 @@ fn a_driver_mid_task_hands_off_for_each_planned_reason() {
             Some(PlannedReason::RangeNarrowed),
         ),
         (
-            "the builder disallowed its model",
-            hand_off_of(&[mid()], Effort::Low, None, 10_000),
+            "the builder disallowed its harness",
+            hand_off_of(&[DEAR], Effort::Low, None, 10_000),
             Some(PlannedReason::Disallowed),
         ),
     ];

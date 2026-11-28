@@ -96,12 +96,17 @@ struct Conn {
     gates: Vec<watch::Sender<bool>>,
     next_sub: u64,
     said_hello: bool,
-    /// The client is another build, and was told so: the connection ends.
+    /// The client is another build (or this daemon is shutting down to be replaced): the
+    /// connection ends after the response is queued.
     other_build: bool,
+    /// Stop the daemon once the response has flushed, so the caller can start a newer build.
+    replace_shutdown: bool,
     events: Option<SubscriptionId>,
 }
 
 pub(crate) async fn serve(hub: Arc<Hub>, stream: UnixStream, mut shutdown: watch::Receiver<bool>) {
+    let _conn_guard = hub.track_connection();
+    let hub_stop = Arc::clone(&hub);
     let (read, write) = stream.into_split();
     let (queue_tx, queue) = mpsc::channel(hub.config.queue_capacity + RESERVE);
     let out = Outbox {
@@ -121,6 +126,7 @@ pub(crate) async fn serve(hub: Arc<Hub>, stream: UnixStream, mut shutdown: watch
         next_sub: 0,
         said_hello: false,
         other_build: false,
+        replace_shutdown: false,
         events: None,
     };
     let mut reader = BufReader::new(read);
@@ -158,9 +164,14 @@ pub(crate) async fn serve(hub: Arc<Hub>, stream: UnixStream, mut shutdown: watch
     for (_, task) in conn.subs.drain() {
         task.abort();
     }
+    let replace_shutdown = conn.replace_shutdown;
     drop(conn);
     // Let the writer finish what is queued; a client that never reads must not hold us.
     let _ = tokio::time::timeout(Duration::from_secs(2), writer).await;
+    if replace_shutdown {
+        // Trigger shutdown only after the replacing response has flushed to the client.
+        hub_stop.request_stop();
+    }
     if refused {
         // Closing with the rest of the long line unread would reset the connection and could
         // discard the refusal before the client reads it.
@@ -287,7 +298,8 @@ impl Conn {
     }
 
     /// A hello from another build, refused before it is read as this build's, which it may not
-    /// fit. The connection ends after the refusal.
+    /// fit. When `replace_if_idle` is set and nothing else is using this daemon, it marks itself
+    /// for graceful shutdown so the client can start the new daemon automatically.
     fn refuse_other_build(&mut self, line: &str) -> Option<BadLine> {
         if self.said_hello {
             return None;
@@ -296,13 +308,32 @@ impl Conn {
         if v["method"] != Hello::NAME {
             return None;
         }
-        let error = handshake::check_hello(&v["params"]).err()?;
+        let params = &v["params"];
+        handshake::check_hello(params).err()?;
+        let replace_if_idle = params["replace_if_idle"].as_bool().unwrap_or(false);
+        let (replacing, busy) = if replace_if_idle {
+            match self.hub.busy_reason() {
+                None => (true, None),
+                Some(why) => (false, Some(why)),
+            }
+        } else {
+            (false, None)
+        };
+        let error = handshake::check_hello_with(params, replacing, busy).unwrap_err();
         self.other_build = true;
+        self.replace_shutdown = replacing;
         let id = serde_json::from_value(v["id"].clone()).ok();
         Some(BadLine { id, error })
     }
 
-    fn hello(&mut self, _: Hello) -> Result<Value, RpcError> {
+    fn hello(&mut self, hello: Hello) -> Result<Value, RpcError> {
+        if hello.replace_if_idle && self.hub.is_stale_binary() && self.hub.busy_reason().is_none() {
+            self.other_build = true;
+            self.replace_shutdown = true;
+            return Ok(
+                serde_json::to_value(handshake::welcome_replacing()).expect("results serialise")
+            );
+        }
         self.said_hello = true;
         Ok(serde_json::to_value(handshake::welcome()).expect("results serialise"))
     }

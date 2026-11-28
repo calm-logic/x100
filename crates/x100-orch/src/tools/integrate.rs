@@ -10,9 +10,9 @@ use x100_core::integration::{GitHubWay, HomeboxLink, HomeboxWay};
 use x100_core::party::Actor;
 use x100_core::project::SettingChange;
 use x100_core::tool::ToolCall;
-use x100_integrations::{Integrations, NO_HOMEBOX};
+use x100_integrations::{Integrations, NO_HOMEBOX, NO_REMOTE_REPO};
 
-use super::{At, DeployJob, Plan, Refusal};
+use super::{At, DeployJob, Plan, Refusal, UpsertHomeboxJob};
 
 pub(super) fn list(at: &At) -> Result<Plan, Refusal> {
     let s = at.ctx.settings;
@@ -33,10 +33,27 @@ pub(super) fn list(at: &At) -> Result<Plan, Refusal> {
                     h["projects"] = projects
                         .iter()
                         .map(|p| {
+                            let environments: Vec<Value> = p
+                                .environments
+                                .iter()
+                                .map(|e| {
+                                    let urls: Vec<&str> = e
+                                        .instances
+                                        .iter()
+                                        .filter_map(|i| i.url.as_deref())
+                                        .collect();
+                                    json!({
+                                        "name": e.name,
+                                        "status": e.deployment.as_ref().map(|d| d.status.as_str()).unwrap_or("active"),
+                                        "urls": urls,
+                                    })
+                                })
+                                .collect();
                             json!({
                                 "name": p.name,
                                 "repository": p.repo_full_name,
                                 "managed": p.managed,
+                                "environments": environments,
                             })
                         })
                         .collect();
@@ -61,6 +78,7 @@ pub(super) fn list(at: &At) -> Result<Plan, Refusal> {
     let project = json!({
         "homebox": at.project.homebox.as_ref().map(link_json),
         "repository": at.project.repository,
+        "remote_repo": at.project.settings.remote_repo,
     });
     Ok(Plan {
         reply: Some(
@@ -78,20 +96,54 @@ pub(super) fn link(at: &At, wanted: &str, environment: Option<&str>) -> Result<P
         None => return Err("Homebox's projects were not read".into()),
     };
     let link = Integrations::link_to(conn, projects, wanted, environment)?;
+    let matched = projects.iter().find(|p| p.id == link.project_id);
+    let mut events = vec![(
+        Actor::Agent(at.id()),
+        ProjectEvent::SettingChanged(SettingChange::Homebox(Some(link.clone()))),
+    )];
+    let environments: Vec<Value> = if let Some(hb) = matched {
+        let synced =
+            crate::integrate::homebox_environment_events(at.state, &link, &hb.environments, None);
+        events.extend(synced.into_iter().map(|e| (Actor::Agent(at.id()), e)));
+        hb.environments
+            .iter()
+            .map(|e| crate::integrate::homebox_env_json(&link, e))
+            .collect()
+    } else {
+        Vec::new()
+    };
     Ok(Plan {
-        reply: Some(json!({ "linked": link_json(&link) }).to_string()),
-        events: vec![(
-            Actor::Agent(at.id()),
-            ProjectEvent::SettingChanged(SettingChange::Homebox(Some(link))),
-        )],
+        reply: Some(
+            json!({ "linked": link_json(&link), "environments": environments }).to_string(),
+        ),
+        events,
+        ..Plan::default()
+    })
+}
+
+/// Upserts this project into Homebox and reads its remote environments and app URLs.
+/// Requires `remote_repo` to be enabled first.
+pub(super) fn upsert_homebox(at: &At, environment: Option<String>) -> Result<Plan, Refusal> {
+    Integrations::can_deploy(at.ctx.settings)?;
+    if !at.project.settings.remote_repo {
+        return Err(NO_REMOTE_REPO.into());
+    }
+    if at.project.code_dir.is_none() {
+        return Err("the project has no code yet: set it up first".into());
+    }
+    Ok(Plan {
+        upsert_homebox: Some(UpsertHomeboxJob { environment }),
         ..Plan::default()
     })
 }
 
 /// Refused before the gate when it could not be done: so the builder is never asked to approve a
-/// deploy that would fail at once for want of a connection.
+/// deploy that would fail at once for want of a connection or remote repository.
 pub(super) fn deploy(at: &At, environment: Option<String>) -> Result<Plan, Refusal> {
     Integrations::can_deploy(at.ctx.settings)?;
+    if !at.project.settings.remote_repo {
+        return Err(NO_REMOTE_REPO.into());
+    }
     if at.project.code_dir.is_none() {
         return Err("the project has no code yet: set it up first".into());
     }

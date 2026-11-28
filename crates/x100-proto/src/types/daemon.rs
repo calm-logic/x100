@@ -3,6 +3,7 @@
 use serde::{Deserialize, Serialize};
 use x100_core::credential::CredentialScope;
 use x100_core::decision::DecisionProvider;
+use x100_core::harness::HarnessProvider;
 use x100_core::id::{CredentialRef, HarnessId, MachineId};
 use x100_core::settings::DaemonSetting;
 use x100_core::time::Timestamp;
@@ -18,6 +19,10 @@ pub struct Hello {
     pub protocol: u32,
     /// The client's [`crate::BUILD`].
     pub build: String,
+    /// Ask an outdated or stale daemon to stop gracefully when no other clients are connected and
+    /// no agent turns are running, so this client can start its own daemon automatically.
+    #[serde(default)]
+    pub replace_if_idle: bool,
 }
 
 /// The daemon's answer to a hello from its own build, and the data of its refusal of any other.
@@ -27,6 +32,12 @@ pub struct Welcome {
     pub build: String,
     /// The daemon's process, for a client to say which process to stop.
     pub pid: u32,
+    /// True when this daemon is shutting down to let the connecting client start a newer build.
+    #[serde(default)]
+    pub replacing: bool,
+    /// Why this daemon could not stop itself when `replace_if_idle` was requested.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub busy: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -70,6 +81,41 @@ pub struct Rescanned {
     pub harnesses: Vec<HarnessId>,
 }
 
+/// How a builder-connected harness account authenticates with its provider.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ConnectAuth {
+    /// Local subscription login directory (e.g. `~/.claude-work`, `~/.codex-work`).
+    Login { dir: String },
+    /// Provider API key, stored in the vault and never returned.
+    ApiKey {
+        #[serde(with = "secret::wire")]
+        key: Secret,
+    },
+}
+
+/// Connects a provider account (Claude Code, Codex or Antigravity) with its own login directory
+/// or API key, so multiple accounts per provider can run with seamless handover.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ConnectHarness {
+    pub provider: HarnessProvider,
+    /// Optional label to distinguish multiple accounts (e.g. "Work Max").
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub label: Option<String>,
+    pub auth: ConnectAuth,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HarnessConnected {
+    pub harness: HarnessId,
+}
+
+/// Disconnects a builder-connected harness account and removes its vault key if it used one.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DisconnectHarness {
+    pub harness: HarnessId,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SetDaemonSetting {
     pub setting: DaemonSetting,
@@ -87,6 +133,10 @@ pub struct AddCredential {
     #[serde(with = "secret::wire")]
     pub value: Secret,
     pub scope: CredentialScope,
+    /// Optional explicit vault scope (`global` or `project`). When omitted, inferred from
+    /// `scope.projects`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub vault: Option<x100_core::credential::VaultScope>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -128,4 +178,15 @@ pub struct DecisionModelConnected {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct DisconnectDecisionModel {}
+pub struct DisconnectDecisionModel {
+    /// Disconnect only this provider; `None` disconnects all configured providers.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub provider: Option<DecisionProvider>,
+}
+
+/// Toggles a configured decision model provider on or off without removing its key.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SetDecisionModelEnabled {
+    pub provider: DecisionProvider,
+    pub enabled: bool,
+}

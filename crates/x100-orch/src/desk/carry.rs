@@ -20,7 +20,7 @@ use crate::gate;
 use crate::ids::new_id;
 use crate::sandbox::Sandboxes;
 use crate::settle::deliver;
-use crate::tools::{self, Ctx, END_THE_TURN, ON_MAIN, SET_UP, Tool};
+use crate::tools::{self, Ctx, END_THE_TURN, ON_MAIN, SET_UP, SET_UP_IMPORTED, Tool};
 use crate::{Shared, branches};
 
 /// Why a call came to nothing: its caller may not act, or the call itself was refused, which the
@@ -30,11 +30,14 @@ pub(super) enum Outcome {
     Refused(String),
 }
 
-/// How a carried-out call answers: at once, or once its recording, made outside the project's
-/// lock, is done.
+/// How a carried-out call answers: at once, or once its async work outside the project's lock
+/// is done.
 pub(super) enum Done {
     Reply(String),
     Recording(Box<crate::evidence::Pending>),
+    RemoteRepo(Box<crate::integrate::PendingRemoteRepo>),
+    UpsertHomebox(Box<crate::integrate::PendingUpsertHomebox>),
+    ClassifyBatch(Box<crate::triage::PendingClassifyBatch>),
 }
 
 /// What carrying out a call may use besides the project.
@@ -47,6 +50,8 @@ pub(super) struct Using {
     pub recorder: Option<Arc<dyn x100_recorder::Record>>,
     /// What no grant may show besides credentials.
     pub private: crate::access::Private,
+    /// For `comment`: whether the decision model judged the comment as FYI-only.
+    pub suppress_comment_wake: bool,
 }
 
 /// The call's action, once it is in the log, and how the call ended.
@@ -105,9 +110,10 @@ pub(super) fn plan(
     using: &Using,
     action: &Action,
 ) -> Result<tools::Plan, String> {
-    let Request::Tool { call, .. } = &action.request else {
+    let Request::Tool { driver, call } = &action.request else {
         unreachable!("only a tool call is planned by the desk")
     };
+    let driver_task = w.read(|s| s.driver(*driver).and_then(|d| d.driver.task));
     let file_stored = match call {
         ToolCall::AddFile { hash, .. } => ctx.store.files.contains(hash).unwrap_or(false),
         _ => true,
@@ -118,13 +124,20 @@ pub(super) fn plan(
             task,
             outcome: AgentOutcome::Completed,
             ..
+        }
+        | ToolCall::Comment {
+            on: x100_core::comment::Target::Task(task),
+            request_review: true,
+            ..
         } => {
             let found = w.read(|s| {
                 let delegator = s.task(*task)?.state.assignment()?.delegator;
                 Some((git_of(s)?, delegator))
             });
             match found {
-                Some((git, delegator)) => branches::pages(&git, action.agent, delegator)?,
+                Some((git, delegator)) => {
+                    branches::pages(&git, action.agent, driver_task.or(Some(*task)), delegator)?
+                }
                 None => Vec::new(),
             }
         }
@@ -139,17 +152,27 @@ pub(super) fn plan(
             .unwrap_or(false),
         _ => false,
     };
-    // The calls that move a chief's or a lead's work, which its own changes must not ride on.
+    // The calls that move a delegation-only agent's work, which its own changes must not ride on.
     let own_changes = match call {
         ToolCall::Report { .. }
+        | ToolCall::Comment {
+            request_review: true,
+            ..
+        }
         | ToolCall::Review {
             verdict: Verdict::Accept,
             ..
-        } => w
-            .read(git_of)
-            .map(|git| branches::own_changes(&git, action.agent))
-            .transpose()?
-            .unwrap_or_default(),
+        } => {
+            let (git, hands_out) = w.read(|s| (git_of(s), branches::hands_out(s, action.agent)));
+            match git {
+                Some(git) if hands_out => branches::own_changes(&git, action.agent)?,
+                Some(git) => {
+                    branches::clear_stale_settled(&git, action.agent)?;
+                    Vec::new()
+                }
+                None => Vec::new(),
+            }
+        }
         _ => Vec::new(),
     };
     // Where a requested path leads now, looked at again on Approve, since it could have moved.
@@ -160,9 +183,11 @@ pub(super) fn plan(
         }
         _ => None,
     };
+    let daemon = using.shared.as_ref().map(|s| s.daemon.state());
     let (clock, dice) = (w.clock(), w.dice());
     w.read(|s| {
         let ctx = Ctx {
+            project_id: Some(ctx.id),
             agent: action.agent,
             action: action.id,
             now: clock.now(),
@@ -175,6 +200,8 @@ pub(super) fn plan(
             own_changes: &own_changes,
             pages: &pages,
             found: found.as_ref(),
+            daemon: daemon.as_ref(),
+            suppress_comment_wake: using.suppress_comment_wake,
         };
         tools::plan(s, &ctx, call)
     })
@@ -228,10 +255,85 @@ pub(super) fn execute(
             tell,
         })));
     }
+    if let Some(job) = plan.remote_repo {
+        if using.integrations.is_none() {
+            return fail(head, "this daemon has no integrations".into());
+        }
+        append(w, head)?;
+        return Ok(Done::RemoteRepo(Box::new(
+            crate::integrate::PendingRemoteRepo {
+                action: action.clone(),
+                job,
+                tell,
+            },
+        )));
+    }
+    if let Some(job) = plan.upsert_homebox {
+        if using.integrations.is_none() {
+            return fail(head, "this daemon has no integrations".into());
+        }
+        append(w, head)?;
+        return Ok(Done::UpsertHomebox(Box::new(
+            crate::integrate::PendingUpsertHomebox {
+                action: action.clone(),
+                job,
+                tell,
+            },
+        )));
+    }
+    if let Some(job) = plan.classify_batch {
+        if using.shared.is_none() {
+            return fail(head, "this daemon cannot reach a decision model".into());
+        }
+        append(w, head)?;
+        return Ok(Done::ClassifyBatch(Box::new(
+            crate::triage::PendingClassifyBatch {
+                action: action.clone(),
+                job,
+                tell,
+            },
+        )));
+    }
+    let driver_task = w.read(|s| s.driver(driver).and_then(|d| d.driver.task));
     let git = w.read(git_of);
-    for agent in &plan.commit {
-        if let Some(e) = git.as_ref().and_then(|g| branches::commit(g, *agent).err()) {
-            return fail(head, e);
+    let mut commit_events: Events = Vec::new();
+    for commit_agent in &plan.commit {
+        if let Some(g) = git.as_ref() {
+            if *commit_agent == agent
+                && let Some(t) = driver_task
+                && g.task_worktree_path(t).exists()
+            {
+                let branch_id = w.read(|s| s.task_branches(t).next().map(|b| b.id));
+                match branches::commit_task(g, *commit_agent, t, branch_id, clock) {
+                    Ok(Some(rec)) => {
+                        if let Some(bid) = branch_id {
+                            commit_events.push((
+                                x100_core::party::Actor::Daemon,
+                                ProjectEvent::BranchUpdated {
+                                    branch: bid,
+                                    head: rec.hash.clone(),
+                                    status: None,
+                                },
+                            ));
+                        }
+                        commit_events.push((
+                            x100_core::party::Actor::Agent(*commit_agent),
+                            ProjectEvent::CommitRecorded(rec),
+                        ));
+                    }
+                    Ok(None) => {}
+                    Err(e) => return fail(head, e),
+                }
+            } else {
+                if !w.read(|s| branches::hands_out(s, *commit_agent))
+                    && let Err(e) = branches::clear_stale_settled(g, *commit_agent)
+                {
+                    return fail(head, e);
+                }
+                if let Err(e) = branches::commit(g, *commit_agent) {
+                    return fail(head, e);
+                }
+            }
         }
     }
     let mut reply_override = None;
@@ -243,7 +345,13 @@ pub(super) fn execute(
             driver,
             purpose: Purpose::Work,
         };
-        match crate::workdir::carry_out_process(ctx, using.sandboxes.as_ref(), requester, process) {
+        match crate::workdir::carry_out_process(
+            ctx,
+            using.sandboxes.as_ref(),
+            requester,
+            driver_task,
+            process,
+        ) {
             Ok(carried) => {
                 reply_override = carried.reply;
                 carried_events = carried.events;
@@ -310,7 +418,8 @@ pub(super) fn execute(
     if let Some(reply) = plan.reply {
         reply_override = Some(reply);
     }
-    let mut events = plan.events;
+    let mut events = commit_events;
+    events.extend(plan.events);
     events.extend(
         carried_events
             .into_iter()
@@ -338,7 +447,24 @@ pub(super) fn execute(
             append(w, head)?;
             let (merged, next) =
                 crate::merging::advance(ctx, w, merge.task, crate::merging::Tell::InReply);
+            let landed_main = merge.into == branches::Target::Main
+                && merged.iter().any(|(_, e)| {
+                    matches!(
+                        e,
+                        ProjectEvent::Task {
+                            event: TaskEvent::Merged { .. },
+                            ..
+                        }
+                    )
+                });
             own.extend(merged.into_iter().map(|(_, e)| e));
+            if landed_main {
+                crate::integrate::spawn_auto_push(
+                    Arc::clone(ctx),
+                    using.integrations.clone(),
+                    using.settings.clone(),
+                );
+            }
             let checking = match next {
                 crate::merging::Next::Check(job) => {
                     match using.shared.clone() {
@@ -387,7 +513,15 @@ fn with_note(reply: &str, note: &str) -> String {
 /// of the call leaves out.
 fn answer(call: &ToolCall, events: &[ProjectEvent]) -> String {
     let reply = tools::reply(call, events);
-    let on_main = matches!(call, ToolCall::Report { .. })
+    let ends_report = matches!(
+        call,
+        ToolCall::Report { .. }
+            | ToolCall::Comment {
+                request_review: true,
+                ..
+            }
+    );
+    let on_main = ends_report
         && events.iter().any(|e| {
             matches!(
                 e,
@@ -398,10 +532,17 @@ fn answer(call: &ToolCall, events: &[ProjectEvent]) -> String {
             )
         });
     let next = if events.iter().any(|e| matches!(e, ProjectEvent::SetUp(_))) {
-        SET_UP
+        if events
+            .iter()
+            .any(|e| matches!(e, ProjectEvent::TaskOpened { .. }))
+        {
+            SET_UP
+        } else {
+            SET_UP_IMPORTED
+        }
     } else if on_main {
         ON_MAIN
-    } else if Tool::of(call).ends_turn() {
+    } else if Tool::of(call).ends_turn() || ends_report {
         END_THE_TURN
     } else {
         return reply;

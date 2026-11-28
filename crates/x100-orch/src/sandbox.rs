@@ -12,7 +12,7 @@ use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, RwLock};
 
-use x100_core::id::{AgentId, ProjectId};
+use x100_core::id::{AgentId, ProjectId, TaskId};
 use x100_core::process::{Exposed, ProcessName};
 use x100_core::settings::DaemonSettings;
 use x100_drivers::{CommandLine, CommandWrapper, Expose};
@@ -99,11 +99,30 @@ struct AgentBox {
     processes: Mutex<HashMap<ProcessName, (ProcessId, Option<Way>)>>,
 }
 
+struct PreviewBox {
+    name: String,
+    id: u64,
+    ceo: AgentId,
+    kind: PreviewKind,
+}
+
+enum PreviewKind {
+    Sandboxed(Box<Sandbox>),
+    Uncontained(Option<tokio::sync::oneshot::Sender<()>>),
+}
+
+/// Sandbox key: `(agent, None)` for single-concurrency workers, `(agent, Some(task))` for
+/// parallel swarm workers (`max_concurrency > 1`) so each concurrent task runs in its own sandbox.
+type BoxKey = (AgentId, Option<TaskId>);
+
 pub(crate) struct Sandboxes {
     containment: Containment,
     /// Replaced when a rescan finds the programs again.
     programs: RwLock<Vec<PathBuf>>,
-    boxes: tokio::sync::Mutex<HashMap<AgentId, Arc<AgentBox>>>,
+    boxes: tokio::sync::Mutex<HashMap<BoxKey, Arc<AgentBox>>>,
+    /// Project-level preview servers running on each project's main checkout.
+    previews: tokio::sync::Mutex<HashMap<ProjectId, PreviewBox>>,
+    next_preview: std::sync::atomic::AtomicU64,
     registry: Arc<ProcessRegistry>,
 }
 
@@ -116,6 +135,8 @@ impl Sandboxes {
             programs: RwLock::new(containment.programs.clone()),
             containment,
             boxes: tokio::sync::Mutex::new(HashMap::new()),
+            previews: tokio::sync::Mutex::new(HashMap::new()),
+            next_preview: std::sync::atomic::AtomicU64::new(1),
             registry,
         }
     }
@@ -146,11 +167,11 @@ impl Sandboxes {
 
     /// Whether the agent's sandbox, if it has one, shows what `wanted` says. A sandbox's mounts
     /// are fixed when it is made, on both backends, so one that does not is made again.
-    pub async fn current(&self, agent: AgentId, wanted: &[Mount]) -> bool {
+    pub async fn current(&self, agent: AgentId, task: Option<TaskId>, wanted: &[Mount]) -> bool {
         self.boxes
             .lock()
             .await
-            .get(&agent)
+            .get(&(agent, task))
             .is_none_or(|b| b.shown == wanted)
     }
 
@@ -163,14 +184,14 @@ impl Sandboxes {
     ) -> Vec<(AgentId, Vec<ProcessName>)> {
         let gone: Vec<(AgentId, Arc<AgentBox>)> = {
             let mut boxes = self.boxes.lock().await;
-            let stale: Vec<AgentId> = boxes
+            let stale: Vec<BoxKey> = boxes
                 .iter()
                 .filter(|(_, b)| b.project == project && b.shown != wanted)
-                .map(|(a, _)| *a)
+                .map(|(k, _)| *k)
                 .collect();
             stale
                 .into_iter()
-                .filter_map(|a| boxes.remove(&a).map(|b| (a, b)))
+                .filter_map(|k| boxes.remove(&k).map(|b| (k.0, b)))
                 .collect()
         };
         let mut ended = Vec::new();
@@ -190,6 +211,7 @@ impl Sandboxes {
         &self,
         settings: &DaemonSettings,
         requester: Requester,
+        task: Option<TaskId>,
         dir: &Path,
         tools: Option<SocketAddr>,
         logins: Vec<PathBuf>,
@@ -228,7 +250,7 @@ impl Sandboxes {
                 backend,
                 settings,
                 requester.project,
-                agent,
+                (agent, task),
                 dir,
                 tools,
                 logins,
@@ -261,27 +283,32 @@ impl Sandboxes {
         backend: &Arc<dyn Backend>,
         settings: &DaemonSettings,
         project: ProjectId,
-        agent: AgentId,
+        box_key: BoxKey,
         dir: &Path,
         tools: Option<SocketAddr>,
         logins: Vec<PathBuf>,
         shown: &[Mount],
     ) -> Result<(Arc<AgentBox>, Vec<ProcessName>), String> {
+        let (agent, task) = box_key;
         let mut boxes = self.boxes.lock().await;
         // A sandbox made before the builder changed what the project shows, or granted or took
         // back a path, is made again.
-        if let Some(b) = boxes.get(&agent)
+        if let Some(b) = boxes.get(&box_key)
             && b.sandbox.worktree() == dir
             && b.shown == shown
             && b.sandbox.is_alive()
         {
             return Ok((Arc::clone(b), Vec::new()));
         }
-        let ended = match boxes.remove(&agent) {
+        let ended = match boxes.remove(&box_key) {
             Some(old) => self.destroy(old).await,
             None => Vec::new(),
         };
-        let name = format!("{}-{}", self.containment.tag, short(agent));
+        let suffix = match task {
+            Some(t) => format!("{}-{}", short(agent), short(t)),
+            None => short(agent),
+        };
+        let name = format!("{}-{suffix}", self.containment.tag);
         let mut paths = Vec::new();
         if dir.join(".git").exists() {
             paths.extend(x100_sandbox::git_paths(dir).map_err(|e| e.to_string())?);
@@ -298,7 +325,7 @@ impl Sandboxes {
         paths.extend(shown.iter().cloned());
         let programs = self.programs_with(settings);
         let spec = SandboxSpec {
-            dir: self.containment.dir.join(short(agent)),
+            dir: self.containment.dir.join(&suffix),
             name: name.clone(),
             worktree: dir.to_path_buf(),
             programs,
@@ -320,7 +347,7 @@ impl Sandboxes {
             processes: Mutex::new(HashMap::new()),
             shown: shown.to_vec(),
         });
-        boxes.insert(agent, Arc::clone(&made));
+        boxes.insert(box_key, Arc::clone(&made));
         Ok((made, ended))
     }
 
@@ -367,12 +394,19 @@ impl Sandboxes {
     pub async fn start_process(
         &self,
         requester: Requester,
+        task: Option<TaskId>,
         name: &ProcessName,
         command: &str,
         port: Option<u16>,
         vars: Vec<(String, String)>,
     ) -> Result<StartedProcess, String> {
-        let agent_box = self.boxes.lock().await.get(&requester.agent).cloned();
+        let agent_box = {
+            let boxes = self.boxes.lock().await;
+            boxes
+                .get(&(requester.agent, task))
+                .or_else(|| boxes.get(&(requester.agent, None)))
+                .cloned()
+        };
         let Some(agent_box) = agent_box.filter(|b| b.sandbox.is_alive()) else {
             return Err(
                 "you have no sandbox to run a process in: this daemon runs drivers \
@@ -419,8 +453,20 @@ impl Sandboxes {
 
     /// Crosses off a process that has exited, if it is still the one running under `name`: one
     /// stopped, or gone with its sandbox, was crossed off by what ended it. True if it was.
-    pub async fn exited(&self, agent: AgentId, name: &ProcessName, id: ProcessId) -> bool {
-        let agent_box = self.boxes.lock().await.get(&agent).cloned();
+    pub async fn exited(
+        &self,
+        agent: AgentId,
+        task: Option<TaskId>,
+        name: &ProcessName,
+        id: ProcessId,
+    ) -> bool {
+        let agent_box = {
+            let boxes = self.boxes.lock().await;
+            boxes
+                .get(&(agent, task))
+                .or_else(|| boxes.get(&(agent, None)))
+                .cloned()
+        };
         agent_box.is_some_and(|b| {
             let mut processes = b.processes.lock().expect("processes lock");
             let ours = processes
@@ -434,8 +480,19 @@ impl Sandboxes {
     }
 
     /// Stops a process `start_process` started, with everything it started.
-    pub async fn stop_process(&self, agent: AgentId, name: &ProcessName) -> Result<(), String> {
-        let agent_box = self.boxes.lock().await.get(&agent).cloned();
+    pub async fn stop_process(
+        &self,
+        agent: AgentId,
+        task: Option<TaskId>,
+        name: &ProcessName,
+    ) -> Result<(), String> {
+        let agent_box = {
+            let boxes = self.boxes.lock().await;
+            boxes
+                .get(&(agent, task))
+                .or_else(|| boxes.get(&(agent, None)))
+                .cloned()
+        };
         let found = agent_box.as_ref().and_then(|b| {
             b.processes
                 .lock()
@@ -629,23 +686,229 @@ impl Sandboxes {
         }
     }
 
+    /// Starts a project-level preview server over `code_dir` (the project's main branch). Uses a
+    /// dedicated sandbox when containment is enabled, or runs directly in `code_dir` when
+    /// `run_without_sandbox` is set.
+    #[allow(clippy::too_many_arguments)]
+    pub async fn start_project_preview(
+        &self,
+        settings: &DaemonSettings,
+        project: ProjectId,
+        ceo: AgentId,
+        code_dir: &Path,
+        command: &str,
+        port: u16,
+        shown: &[Mount],
+        vars: Vec<(String, String)>,
+    ) -> Result<StartedPreview, String> {
+        let _ = self.stop_project_preview(project).await;
+        let id = self
+            .next_preview
+            .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        let mut env: Vec<(String, String)> = ["PATH", "LANG"]
+            .into_iter()
+            .filter_map(|k| std::env::var(k).ok().map(|v| (k.to_owned(), v)))
+            .collect();
+        env.extend(vars);
+
+        if settings.run_without_sandbox {
+            let log_dir = self.containment.dir.join("preview");
+            std::fs::create_dir_all(&log_dir)
+                .map_err(|e| format!("making {}: {e}", log_dir.display()))?;
+            let log = log_dir.join(format!("{}.log", short(project)));
+            let mut cmd = tokio::process::Command::new("/bin/sh");
+            cmd.args([
+                "-c",
+                &format!("exec >>{} 2>&1; {command}", shell_quote(&log)),
+            ])
+            .current_dir(code_dir)
+            .env_clear()
+            .envs(env)
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .process_group(0);
+            let mut child = cmd
+                .spawn()
+                .map_err(|e| format!("the preview could not start: {e}"))?;
+            let pid = child.id();
+            let (stop_tx, stop_rx) = tokio::sync::oneshot::channel::<()>();
+            let (exit_tx, exit_rx) = tokio::sync::oneshot::channel::<Option<i32>>();
+            tokio::spawn(async move {
+                let code = tokio::select! {
+                    status = child.wait() => status.ok().and_then(|s| s.code()),
+                    _ = stop_rx => {
+                        if let Some(pid) = pid {
+                            let pgid = nix::unistd::Pid::from_raw(-(pid as i32));
+                            let _ = nix::sys::signal::kill(pgid, nix::sys::signal::Signal::SIGTERM);
+                            tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+                            let _ = nix::sys::signal::kill(pgid, nix::sys::signal::Signal::SIGKILL);
+                        }
+                        let _ = child.wait().await;
+                        None
+                    }
+                };
+                let _ = exit_tx.send(code);
+            });
+            let name = format!("{}-preview-{}", self.containment.tag, short(project));
+            self.previews.lock().await.insert(
+                project,
+                PreviewBox {
+                    name,
+                    id,
+                    ceo,
+                    kind: PreviewKind::Uncontained(Some(stop_tx)),
+                },
+            );
+            let exposed = Exposed {
+                port,
+                address: SocketAddr::from(([127, 0, 0, 1], port)),
+            };
+            return Ok(StartedPreview {
+                id,
+                log,
+                exposed,
+                exit: exit_rx,
+            });
+        }
+
+        let backend = self.containment.backend.as_ref().map_err(|why| {
+            format!(
+                "no sandbox can be made on this machine ({why}), so the preview cannot start; \
+                 run_without_sandbox runs uncontained"
+            )
+        })?;
+        let name = format!("{}-preview-{}", self.containment.tag, short(project));
+        let mut paths = Vec::new();
+        if code_dir.join(".git").exists() {
+            paths.extend(x100_sandbox::git_paths(code_dir).map_err(|e| e.to_string())?);
+        }
+        paths.extend(shown.iter().cloned());
+        let programs = self.programs_with(settings);
+        let spec = SandboxSpec {
+            dir: self.containment.dir.join(format!("p-{}", short(project))),
+            name: name.clone(),
+            worktree: code_dir.to_path_buf(),
+            programs,
+            paths,
+            endpoints: Vec::new(),
+            network: false,
+        };
+        let sandbox = backend
+            .create(spec)
+            .await
+            .map_err(|e| format!("the preview's sandbox did not start: {e}"))?;
+        if let Err(e) = self.registry.record_named(&key(&name), sandbox.anchor()) {
+            eprintln!("x100: could not write down sandbox {name}'s process: {e}");
+        }
+        let logs = sandbox.home().join("processes");
+        std::fs::create_dir_all(&logs).map_err(|e| format!("making {}: {e}", logs.display()))?;
+        let log = logs.join("preview.log");
+        let line = CommandLine {
+            program: "/bin/sh".into(),
+            args: vec![
+                "-c".into(),
+                format!("exec >>{} 2>&1; {command}", shell_quote(&log)).into(),
+            ],
+        };
+        let started = match sandbox.start_process(line, env, Some(port)).await {
+            Ok(started) => started,
+            Err(e) => {
+                let _ = sandbox.destroy().await;
+                let _ = self.registry.forget_named(&key(&name));
+                return Err(format!("the preview could not start: {e}"));
+            }
+        };
+        let Some(address) = started.exposed else {
+            let _ = sandbox.destroy().await;
+            let _ = self.registry.forget_named(&key(&name));
+            return Err("the preview's port could not be exposed".into());
+        };
+        let (exit_tx, exit_rx) = tokio::sync::oneshot::channel::<Option<i32>>();
+        tokio::spawn(async move {
+            let code = started.exit.wait().await;
+            let _ = exit_tx.send(code);
+        });
+        self.previews.lock().await.insert(
+            project,
+            PreviewBox {
+                name,
+                id,
+                ceo,
+                kind: PreviewKind::Sandboxed(Box::new(sandbox)),
+            },
+        );
+        Ok(StartedPreview {
+            id,
+            log,
+            exposed: Exposed { port, address },
+            exit: exit_rx,
+        })
+    }
+
+    /// Stops a project's daemon-managed preview server, if one is running. Returns the project's
+    /// CEO id when one was stopped.
+    pub async fn stop_project_preview(&self, project: ProjectId) -> Option<AgentId> {
+        let preview = self.previews.lock().await.remove(&project)?;
+        let ceo = preview.ceo;
+        self.destroy_preview(preview).await;
+        Some(ceo)
+    }
+
+    /// Crosses off a project preview that exited by itself. True if it was still the active one.
+    pub async fn preview_exited(&self, project: ProjectId, id: u64) -> bool {
+        let exited = {
+            let mut previews = self.previews.lock().await;
+            if previews.get(&project).is_some_and(|p| p.id == id) {
+                previews.remove(&project)
+            } else {
+                None
+            }
+        };
+        if let Some(preview) = exited {
+            self.destroy_preview(preview).await;
+            true
+        } else {
+            false
+        }
+    }
+
+    async fn destroy_preview(&self, preview: PreviewBox) {
+        let name = key(&preview.name);
+        match preview.kind {
+            PreviewKind::Sandboxed(sandbox) => {
+                if let Err(e) = sandbox.destroy().await {
+                    eprintln!("x100: a preview sandbox could not be removed: {e}");
+                }
+                let _ = self.registry.forget_named(&name);
+            }
+            PreviewKind::Uncontained(mut stop_tx) => {
+                if let Some(tx) = stop_tx.take() {
+                    let _ = tx.send(());
+                }
+            }
+        }
+    }
+
     /// Destroys every sandbox of `project`, returning the processes that ended with each agent's.
     pub async fn destroy_project(&self, project: ProjectId) -> Vec<(AgentId, Vec<ProcessName>)> {
         let gone: Vec<(AgentId, Arc<AgentBox>)> = {
             let mut boxes = self.boxes.lock().await;
-            let agents: Vec<AgentId> = boxes
+            let keys: Vec<BoxKey> = boxes
                 .iter()
                 .filter(|(_, b)| b.project == project)
-                .map(|(a, _)| *a)
+                .map(|(k, _)| *k)
                 .collect();
-            agents
-                .into_iter()
-                .filter_map(|a| boxes.remove(&a).map(|b| (a, b)))
+            keys.into_iter()
+                .filter_map(|k| boxes.remove(&k).map(|b| (k.0, b)))
                 .collect()
         };
         let mut ended = Vec::new();
         for (agent, b) in gone {
             ended.push((agent, self.destroy(b).await));
+        }
+        if let Some(ceo) = self.stop_project_preview(project).await {
+            ended.push((ceo, vec![ProcessName(crate::PREVIEW_PROCESS.to_owned())]));
         }
         ended
     }
@@ -681,6 +944,14 @@ pub(crate) struct StartedProcess {
     pub id: ProcessId,
     pub exposed: Option<Exposed>,
     pub exit: Exit,
+}
+
+/// A project-level preview server [`Sandboxes::start_project_preview`] started.
+pub(crate) struct StartedPreview {
+    pub id: u64,
+    pub log: PathBuf,
+    pub exposed: Exposed,
+    pub exit: tokio::sync::oneshot::Receiver<Option<i32>>,
 }
 
 /// One lab run's place: its driver's, and the sandbox made for it alone.

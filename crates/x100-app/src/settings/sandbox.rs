@@ -1,9 +1,7 @@
 //! Settings, Sandbox: whether drivers run contained, and the daemon's one setting that runs them
 //! without a sandbox, which asks before it turns on and is shown as unsafe whenever it is on.
-//! Where no sandbox can be made on the daemon's machine, it says why, since no driver starts there
-//! until the setting is on. The setting is the daemon's, for every project, and the part says so.
 
-use gpui::{Context, Entity, FontWeight, Subscription, Window, div, prelude::*, px};
+use gpui::{Context, Entity, SharedString, Subscription, Window, div, prelude::*, px};
 use x100_client::Change;
 use x100_client::daemon_settings::Field;
 use x100_core::fold::DaemonState;
@@ -12,7 +10,8 @@ use x100_proto::SetDaemonSetting;
 
 use crate::notice::{self, Outcome};
 use crate::session::{Session, SessionEvent};
-use crate::{theme, widgets};
+use crate::settings::ui;
+use crate::theme;
 
 /// What the part shows, read from the daemon's state.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -123,107 +122,102 @@ impl SandboxPart {
 impl Render for SandboxPart {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let m = &self.model;
-        let (said, colour) = match (m.uncontained, &m.missing) {
-            (true, _) => (
-                "Unsafe: drivers run without a sandbox, as you, with your files, your logins and \
-                 your network. Anything an agent runs can read or change them."
-                    .to_owned(),
-                theme::error(),
-            ),
-            (false, Some(why)) => (why.clone(), theme::ask()),
-            (false, None) => (
-                "Every agent's drivers run in a sandbox of its own, which shows them their work \
-                 and nothing else of yours, and reach the network only through x100's proxy."
-                    .to_owned(),
-                theme::muted(),
-            ),
+        let tip = match (m.uncontained, &m.missing) {
+            (true, _) => {
+                "Unsafe: drivers run without a sandbox, as you, with your files, logins and \
+                 network. Anything an agent runs can read or change them."
+                    .to_owned()
+            }
+            (false, Some(why)) => why.clone(),
+            (false, None) => {
+                "Every agent's drivers run in a sandbox of its own, showing only their work and \
+                 reaching the network through x100's proxy."
+                    .to_owned()
+            }
         };
         let on = m.uncontained;
-        div()
+        let control = div()
             .flex()
-            .flex_col()
-            .gap(px(8.))
-            .pt(px(14.))
+            .items_center()
+            .justify_end()
+            .gap(px(6.))
+            .children(self.outcome.as_ref().map(notice::line))
+            .when(on, |d| {
+                d.child(
+                    div()
+                        .text_size(px(theme::TINY))
+                        .text_color(theme::error())
+                        .child("Unsafe"),
+                )
+            })
+            .when(!on && m.missing.is_some(), |d| {
+                d.child(
+                    div()
+                        .text_size(px(theme::TINY))
+                        .text_color(theme::ask())
+                        .child("Sandbox unavailable"),
+                )
+            })
             .child(
-                div()
-                    .text_size(px(theme::SMALL))
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .child("Sandbox, for every project"),
+                ui::toggle("uncontained", on, true)
+                    .debug_selector(|| "run-without-sandbox".to_owned())
+                    .on_click(cx.listener(move |this, _, _, cx| this.set_uncontained(!on, cx))),
+            );
+
+        let mut rows = vec![
+            ui::row_colored(
+                "help-run-without-sandbox",
+                "Run without sandbox (unsafe)",
+                if on { theme::error() } else { theme::text() },
+                Some(SharedString::from(tip)),
+                control,
             )
-            .child(
-                div()
-                    .text_size(px(theme::SMALL))
-                    .text_color(colour)
-                    .child(said),
-            )
-            .child(
+            .into_any_element(),
+        ];
+
+        if self.asking {
+            rows.push(
                 div()
                     .flex()
                     .items_center()
-                    .justify_between()
-                    .gap(px(16.))
+                    .gap(px(8.))
+                    .py(px(7.))
                     .child(
                         div()
-                            .text_size(px(theme::TEXT))
-                            .font_weight(FontWeight::MEDIUM)
-                            .text_color(if on { theme::error() } else { theme::text() })
-                            .child("Run drivers without a sandbox (unsafe)"),
+                            .flex_1()
+                            .min_w_0()
+                            .text_size(px(theme::TINY))
+                            .text_color(theme::error())
+                            .child(Field::RunWithoutSandbox.ask_before_on().unwrap_or("")),
                     )
                     .child(
-                        div()
-                            .flex()
-                            .items_center()
-                            .gap(px(10.))
-                            .children(self.outcome.as_ref().map(notice::line))
-                            .child(widgets::segments(
-                                "uncontained-switch",
-                                on.then_some(0),
-                                [widgets::segment(
-                                    "uncontained",
-                                    if on { "On, unsafe" } else { "Off" },
-                                    on,
-                                )
-                                .debug_selector(|| "run-without-sandbox".to_owned())
-                                .on_click(
-                                    cx.listener(move |this, _, _, cx| {
-                                        this.set_uncontained(!on, cx)
-                                    }),
-                                )
-                                .into_any_element()],
-                            )),
-                    ),
-            )
-            .when(self.asking, |d| {
-                d.child(
-                    div()
-                        .flex()
-                        .items_center()
-                        .gap(px(8.))
-                        .child(
-                            div()
-                                .flex_1()
-                                .min_w_0()
-                                .text_size(px(theme::SMALL))
-                                .text_color(theme::error())
-                                .child(Field::RunWithoutSandbox.ask_before_on().unwrap_or("")),
-                        )
-                        .child(
-                            widgets::button("uncontained-confirm", "Turn it on")
-                                .debug_selector(|| "run-without-sandbox-confirm".into())
-                                .text_color(theme::error())
-                                .on_click(
-                                    cx.listener(|this, _, _, cx| this.set_uncontained(true, cx)),
-                                ),
-                        )
-                        .child(
-                            widgets::button("uncontained-keep", "Keep it off")
-                                .debug_selector(|| "run-without-sandbox-keep".into())
-                                .on_click(cx.listener(|this, _, _, cx| {
-                                    this.asking = false;
-                                    cx.notify();
-                                })),
-                        ),
-                )
-            })
+                        ui::danger_button("uncontained-confirm", "Turn it on")
+                            .debug_selector(|| "run-without-sandbox-confirm".into())
+                            .on_click(cx.listener(|this, _, _, cx| this.set_uncontained(true, cx))),
+                    )
+                    .child(
+                        ui::button("uncontained-keep", "Keep it off")
+                            .debug_selector(|| "run-without-sandbox-keep".into())
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.asking = false;
+                                cx.notify();
+                            })),
+                    )
+                    .into_any_element(),
+            );
+        }
+
+        div()
+            .flex()
+            .flex_col()
+            .child(ui::section_heading(
+                "sandbox",
+                "Sandbox",
+                Some(SharedString::from(
+                    "Applies to every project on this daemon.",
+                )),
+                None,
+            ))
+            .child(ui::card(rows))
     }
 }

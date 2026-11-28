@@ -21,7 +21,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
 use x100_core::git::CommitId;
-use x100_core::id::AgentId;
+use x100_core::id::{AgentId, TaskId};
 use x100_core::project::{Added, Opened};
 
 use crate::error::{Error, Result, io};
@@ -54,6 +54,15 @@ impl Git {
             .join(".x100")
             .join("worktrees")
             .join(agent.to_string())
+    }
+
+    /// Where a task's worktree is, used when a worker runs multiple tasks concurrently or a task
+    /// needs its own isolated branch checkout.
+    pub fn task_worktree_path(&self, task: TaskId) -> PathBuf {
+        self.project
+            .join(".x100")
+            .join("worktrees")
+            .join(task.to_string())
     }
 
     /// Makes the directory ready for x100: starts a repository if there is none, keeps `.x100/`

@@ -192,7 +192,32 @@ fn prefix(
         layout.tmp.display().to_string(),
         "/tmp".into(),
     ]);
-    for m in mounts(spec, layout) {
+    let all = mounts(spec, layout);
+    for m in &all {
+        // Keep read-only symlinks (such as ~/.local/bin/codex -> .../releases/.../bin/codex) as
+        // symlinks when their canonical target is mounted too, so programs that resolve sibling
+        // helpers next to /proc/self/exe (like codex-code-mode-host) find them inside the
+        // sandbox. Skip when a parent directory of the link is already mounted, since bwrap
+        // cannot place a symlink inside a read-only bind mount.
+        if m.access == Access::ReadOnly
+            && m.path
+                .symlink_metadata()
+                .is_ok_and(|md| md.file_type().is_symlink())
+            && let Ok(real) = m.path.canonicalize()
+            && all
+                .iter()
+                .any(|other| other.path != m.path && real.starts_with(&other.path))
+            && !all.iter().any(|other| {
+                other.path != m.path && other.path.is_dir() && m.path.starts_with(&other.path)
+            })
+        {
+            a.extend([
+                "--symlink".into(),
+                real.display().to_string(),
+                m.path.display().to_string(),
+            ]);
+            continue;
+        }
         let flag = match m.access {
             Access::ReadOnly => "--ro-bind",
             Access::ReadWrite => "--bind",
@@ -212,4 +237,54 @@ fn prefix(
         "--".into(),
     ]);
     a
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn read_only_program_symlink_stays_a_symlink_when_its_target_dir_is_mounted() {
+        let base = tempfile::tempdir().unwrap();
+        let release_bin = base.path().join("releases/0.171.0/bin");
+        let local_bin = base.path().join(".local/bin");
+        let work = base.path().join("work");
+        let sb_dir = base.path().join("sb");
+        for d in [&release_bin, &local_bin, &work, &sb_dir] {
+            std::fs::create_dir_all(d).unwrap();
+        }
+        let real_bin = release_bin.join("codex");
+        std::fs::write(&real_bin, b"").unwrap();
+        std::fs::write(release_bin.join("codex-code-mode-host"), b"").unwrap();
+        let link = local_bin.join("codex");
+        std::os::unix::fs::symlink(&real_bin, &link).unwrap();
+
+        let spec = SandboxSpec {
+            name: "symlink-test".into(),
+            dir: sb_dir,
+            worktree: work,
+            programs: crate::program_paths(&link),
+            paths: Vec::new(),
+            endpoints: Vec::new(),
+            network: false,
+        };
+        let layout = Layout::make(&spec).unwrap();
+        let args = prefix(1, ("nsenter".into(), "bwrap".into()), &spec, &layout);
+        let canonical = real_bin.canonicalize().unwrap().display().to_string();
+        let link_str = link.display().to_string();
+        let has_symlink = args
+            .windows(3)
+            .any(|w| w[0] == "--symlink" && w[1] == canonical && w[2] == link_str);
+        assert!(
+            has_symlink,
+            "expected --symlink {canonical} {link_str} in {args:?}"
+        );
+        let has_ro_bind_of_link = args
+            .windows(3)
+            .any(|w| w[0] == "--ro-bind" && w[1] == link_str && w[2] == link_str);
+        assert!(
+            !has_ro_bind_of_link,
+            "must not dereference symlink via --ro-bind: {args:?}"
+        );
+    }
 }

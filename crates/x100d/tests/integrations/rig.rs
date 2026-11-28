@@ -41,6 +41,61 @@ when = { input_contains = "LINK" }
 repeat = true
 steps = [{ call = { link_project = { homebox_project = "{{input:Homebox}}" } } }]
 
+[[turn]]
+when = { input_contains = "ENABLE REMOTE" }
+repeat = true
+steps = [{ call = { update_project_settings = { remote_repo = true } } }]
+
+[[turn]]
+when = { input_contains = "DISABLE REMOTE" }
+repeat = true
+steps = [{ call = { update_project_settings = { remote_repo = false } } }]
+
+[[turn]]
+when = { input_contains = "UPSERT HOMEBOX" }
+repeat = true
+steps = [{ call = { upsert_homebox = {} } }]
+
+[[turn]]
+when = { start_pack_contains = "PROJECT: not set up yet", input_contains = "ONLY CHANGE" }
+steps = [{ call = { set_up_project = { name = "autosync", intent = "A page.", brief = "ONLY CHANGE" } } }]
+
+[[turn]]
+when = { input_contains = "ONLY CHANGE" }
+steps = [
+  { call = { form_team = { leads = [{ role = "Tech", charter = "Builds the page.", effort = { min = "low", max = "high" }, budget = 5000000 }] } }, save = "team" },
+  { call = { delegate = { to = { child = "{{team.Tech}}" }, task = { new = { title = "Build synced change", ask = "A new heading.", attachments = [] } }, effort = "low" } }, save = "change" },
+  { call = { wait = { on = { report = "{{change.task}}" }, task = "{{input:Current task}}", progress = { note = "The change is with Tech.", done = 20 } } } },
+]
+
+[[turn]]
+when = { start_pack_contains = "ROLE: Tech\n", input_contains = "A task for you: Build synced change" }
+steps = [
+  { call = { delegate = { to = { new_worker = { role = "Page", charter = "Changes the page." } }, task = { new = { title = "Make synced change", ask = "A new heading.", attachments = [] } }, effort = "low" } }, save = "change" },
+  { call = { wait = { on = { report = "{{change.task}}" }, task = "{{input:Current task}}", progress = { note = "The change is with a worker.", done = 20 } } } },
+]
+
+[[turn]]
+when = { input_contains = "A task for you: Make synced change" }
+steps = [
+  { write = "index.html", content = "<h1>changed</h1>" },
+  { call = { report = { task = "{{input:Task}}", outcome = "completed", summary = "The synced page is changed.", no_evidence = "This test has no browser." } } },
+]
+
+[[turn]]
+when = { start_pack_contains = "ROLE: Tech\n", input_contains = "The synced page is changed." }
+steps = [
+  { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
+  { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "The synced change is built." } } },
+]
+
+[[turn]]
+when = { input_contains = "The synced change is built." }
+steps = [
+  { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
+  { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "Synced." } } },
+]
+
 # A change and its deploy, asked together as the project's brief. The chief has its Tech lead's
 # worker make the change and accepts it; the deploy is tried before the report, as a model might,
 # and again after it.
@@ -323,7 +378,22 @@ pub async fn ceo_saw(r: &Rig, p: &Project, needle: &str) -> String {
         if let Some(hit) = hit {
             return hit;
         }
-        assert!(Instant::now() < until, "the CEO never saw {needle:?}");
+        assert!(
+            Instant::now() < until,
+            "the CEO never saw {needle:?} (project: {:?}, daemon_machines: {:?})",
+            r.client.project(p.id).map(|s| {
+                (
+                    s.drivers()
+                        .map(|d| (d.driver.id, d.state.clone()))
+                        .collect::<Vec<_>>(),
+                    s.actions()
+                        .map(|a| (a.action.id, a.state, a.error.clone()))
+                        .collect::<Vec<_>>(),
+                )
+            }),
+            r.client
+                .with_state(|s| s.daemon.machines().cloned().collect::<Vec<_>>()),
+        );
         tokio::time::sleep(Duration::from_millis(50)).await;
     }
 }

@@ -392,11 +392,15 @@ steps = [
                     attachments: vec![],
                     parent: None,
                     serves: None,
+                    also_serves: vec![],
+                    spec_ids: vec![],
+                    codebases: vec![],
                 },
                 opening: Opening::Delegated(Assignment {
                     delegator: Party::Builder,
                     assignee: w.ceo,
                     effort: Effort::High,
+                    handed_from: None,
                 }),
             },
         )

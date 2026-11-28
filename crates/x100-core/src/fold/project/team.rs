@@ -23,14 +23,22 @@ impl ProjectState {
             position: a.position.clone(),
         };
         self.change_team(&op, Record::Agent(a.id))?;
-        self.agents.insert(
-            a.id,
-            AgentRecord::new(a.id, &a.role, &a.charter, s.at, a.appearance),
-        );
+        let mut rec = AgentRecord::new(a.id, &a.role, &a.charter, s.at, a.appearance);
+        rec.driver = a.driver.clone();
+        rec.max_concurrency = a.max_concurrency.max(1);
+        self.agents.insert(a.id, rec);
         ch.part(ProjectPart::Team)
             .part(ProjectPart::Sidebar)
             .record(Record::Agent(a.id));
-        if matches!(a.position, Position::Lead { .. }) {
+        if matches!(
+            a.position,
+            Position::Lead { .. }
+                | Position::Worker {
+                    manager: true,
+                    budget: Some(_),
+                    ..
+                }
+        ) {
             ch.part(ProjectPart::Budget).part(ProjectPart::Settings);
         }
         Ok(())
@@ -53,17 +61,41 @@ impl ProjectState {
         let range = team
             .effort(d.agent)
             .ok_or(unknown(Record::Agent(d.agent)))?;
-        if !range.contains(d.effort) {
+        // A builder chat message may override the chief's effort for that turn beyond its
+        // standing effort range without widening the standing range permanently.
+        let builder_override = self.agent(d.agent).is_some_and(|a| {
+            a.inbox.waiting().any(|item_id| {
+                matches!(
+                    a.items.get(&item_id),
+                    Some(crate::inbox::InboxItem::Message { message })
+                        if self.message(*message).is_some_and(|m| {
+                            m.message.route == crate::message::Route::BuilderToCeo
+                                && m.message.effort == Some(d.effort)
+                        })
+                )
+            })
+        });
+        if !range.contains(d.effort) && !builder_override {
             let cause = Corrupt::OutOfRange {
                 effort: d.effort,
                 range,
             };
             return Err((Some(Record::Driver(id)), cause));
         }
-        if d.purpose == Purpose::Work
-            && let Some(other) = self.acting_driver(d.agent)
-        {
-            return Err((Some(Record::Driver(id)), Corrupt::SecondDriver(other)));
+        if d.purpose == Purpose::Work {
+            let limit = self
+                .agents
+                .get(&d.agent)
+                .map_or(1, |a| a.max_concurrency.max(1)) as usize;
+            let live = self.acting_drivers(d.agent);
+            if live.len() >= limit {
+                return Err((Some(Record::Driver(id)), Corrupt::SecondDriver(live[0])));
+            }
+            if let Some(task) = d.task
+                && let Some(other) = self.acting_driver_for(d.agent, Some(task))
+            {
+                return Err((Some(Record::Driver(id)), Corrupt::SecondDriver(other)));
+            }
         }
         self.agent_mut(d.agent)?.drivers.push(id);
         self.drivers.insert(
@@ -76,7 +108,7 @@ impl ProjectState {
                 turns: 0,
                 context: None,
                 spent: Spent::default(),
-                task: None,
+                task: d.task,
             },
         );
         ch.part(ProjectPart::Team)
@@ -123,7 +155,14 @@ impl ProjectState {
             return Err((Some(record), Corrupt::Duplicate));
         }
         process.exposed = Some(exposed);
+        let command = process.command.clone();
         ch.part(ProjectPart::Team).record(record);
+        let project = self.project_mut()?;
+        project.preview_command = Some(crate::process::PreviewCommand {
+            command,
+            port: exposed.port,
+        });
+        ch.part(ProjectPart::Preview);
         Ok(())
     }
 
@@ -213,6 +252,14 @@ impl ProjectState {
             AgentEvent::AppearanceSet(look) => {
                 rec.appearance = *look;
                 ch.part(ProjectPart::Looks);
+            }
+            AgentEvent::DriverSet(pin) => {
+                rec.driver = pin.clone();
+                ch.part(ProjectPart::Team).part(ProjectPart::Settings);
+            }
+            AgentEvent::MaxConcurrencySet(limit) => {
+                rec.max_concurrency = (*limit).max(1);
+                ch.part(ProjectPart::Team).part(ProjectPart::Settings);
             }
             AgentEvent::CharterSet { charter } => rec.charter = charter.clone(),
             AgentEvent::Demoted { .. } => {

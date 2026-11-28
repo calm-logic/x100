@@ -38,7 +38,7 @@ use x100_app::budget::BudgetTab;
 use x100_app::log::LogView;
 use x100_app::shell::Shell;
 use x100_app::tabs::{MainPanel, Tab};
-use x100_app::team::{Shown, TeamView};
+use x100_app::team::TeamView;
 use x100_client::{Client, Options};
 use x100_core::agent::{AgentState, Position};
 use x100_core::driver::{DriverState, EndReason, RetireReason};
@@ -630,8 +630,8 @@ fn observe(vcx: &mut VisualTestContext, team: &Entity<TeamView>, seen: &mut Seen
     {
         seen.ceo_working_on = Some(label);
     }
-    if vcx.read(|cx| team.read(cx).output()).is_none() && bounds(vcx, "shown-Output").is_some() {
-        team.update(vcx, |t, cx| t.show(Shown::Output, cx));
+    if !vcx.read(|cx| team.read(cx).terminal_open()) && bounds(vcx, "terminal-strip").is_some() {
+        team.update(vcx, |t, cx| t.set_terminal_open(true, cx));
     }
     if let Some(output) = vcx.read(|cx| team.read(cx).output()) {
         let drawn = vcx

@@ -7,11 +7,15 @@
 //! its data directory. On Windows both are paths inside WSL, where `x100d relay` reaches the daemon
 //! and starts it.
 
+// Hide the console window on Windows release builds so launching from the Start Menu or taskbar
+// opens only the app window; debug builds keep the console for diagnostics.
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
 use std::path::PathBuf;
 use std::process::ExitCode;
 
 use gpui::App;
-use x100_client::{Client, ClientError, Options};
+use x100_client::{Client, Options};
 
 struct Args {
     socket: Option<PathBuf>,
@@ -67,20 +71,18 @@ fn main() -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
-    let client = match runtime.block_on(Client::connect(options)) {
-        Ok(client) => client,
-        Err(ClientError::Mismatch(m)) => return other_build(runtime, &m),
-        Err(e) => {
-            eprintln!("x100-app: could not reach the daemon: {e}");
-            return ExitCode::FAILURE;
-        }
-    };
+    // The window opens at once on the liquid circle while the client connects, which can take a
+    // while when the daemon has to be started.
+    let (connected, connect) = tokio::sync::oneshot::channel();
+    runtime.spawn(async move {
+        let _ = connected.send(Client::connect(options).await);
+    });
     let failed = std::rc::Rc::new(std::cell::Cell::new(false));
     let failure = failed.clone();
     let ran = x100_app::platform::run(move |cx: &mut App| {
         x100_app::init(cx);
         cx.set_reduce_motion(x100_app::platform::reduces_motion());
-        if let Err(e) = x100_app::open_window(cx, client) {
+        if let Err(e) = x100_app::open_window(cx, connect, failure.clone()) {
             eprintln!("x100-app: could not open a window: {e:#}");
             failure.set(true);
             cx.quit();
@@ -100,27 +102,4 @@ fn main() -> ExitCode {
     } else {
         ExitCode::SUCCESS
     }
-}
-
-/// The daemon is another build: says so in a window of its own, and on standard error for a
-/// script, and fails once the window is closed.
-fn other_build(runtime: tokio::runtime::Runtime, m: &x100_proto::Mismatch) -> ExitCode {
-    eprintln!("x100-app: {m}");
-    runtime.shutdown_background();
-    let m = m.clone();
-    let ran = x100_app::platform::run(move |cx: &mut App| {
-        x100_app::init(cx);
-        if let Err(e) = x100_app::other_build::open(cx, &m) {
-            eprintln!("x100-app: could not open a window: {e:#}");
-            cx.quit();
-            return;
-        }
-        x100_app::platform::started();
-        cx.on_window_closed(|cx, _| cx.quit()).detach();
-        cx.activate(true);
-    });
-    if let Err(e) = ran {
-        eprintln!("x100-app: {e}");
-    }
-    ExitCode::FAILURE
 }

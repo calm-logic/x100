@@ -25,7 +25,9 @@ enum Phase {
 
 pub(crate) struct ClaudeStream {
     start_pack: String,
+    pending_initial: Option<String>,
     expects_tools: bool,
+    session: Option<String>,
     phase: Option<Phase>,
     interrupting: bool,
     /// The end of a turn or compaction, held back until the context fill it asked for arrives.
@@ -43,10 +45,17 @@ pub(crate) struct ClaudeStream {
 }
 
 impl ClaudeStream {
-    pub(crate) fn new(start_pack: String, expects_tools: bool) -> Self {
+    pub(crate) fn new(
+        start_pack: String,
+        initial_context: String,
+        expects_tools: bool,
+        session: Option<String>,
+    ) -> Self {
         Self {
             start_pack,
+            pending_initial: (!initial_context.is_empty()).then_some(initial_context),
             expects_tools,
+            session,
             phase: None,
             interrupting: false,
             held_end: None,
@@ -84,7 +93,7 @@ impl ClaudeStream {
                 VERSIONS.check(version).map(|warning| Ready {
                     version: version.to_owned(),
                     warnings: warning.into_iter().collect(),
-                    session: None,
+                    session: self.session.clone(),
                 })
             } else {
                 Err(format!("initialize failed: {}", response["error"]))
@@ -143,6 +152,12 @@ impl ClaudeStream {
             match block["type"].as_str() {
                 Some("text") => {
                     let text = block["text"].as_str().unwrap_or_default();
+                    if !text.is_empty() {
+                        fx.emit(DriverOutput::Text(text.to_owned()));
+                    }
+                }
+                Some("thinking") => {
+                    let text = block["thinking"].as_str().unwrap_or_default();
                     if !text.is_empty() {
                         fx.emit(DriverOutput::Text(text.to_owned()));
                     }
@@ -315,6 +330,10 @@ impl Protocol for ClaudeStream {
         match input {
             Input::Turn(text) => {
                 self.phase = Some(Phase::Turn);
+                let text = match self.pending_initial.take() {
+                    Some(init) => format!("{init}\n\n---\n\n{text}"),
+                    None => text,
+                };
                 fx.send_json(&Self::user(&text));
             }
             Input::Compact => {

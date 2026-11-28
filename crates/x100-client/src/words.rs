@@ -44,10 +44,67 @@ pub fn difficulty(d: Difficulty) -> &'static str {
 }
 
 pub fn harness(daemon: &DaemonState, id: HarnessId) -> String {
-    daemon
-        .harness(id)
-        .map_or("Unknown harness", |h| h.kind.name())
-        .into()
+    let Some(h) = daemon.harness(id) else {
+        return "Unknown harness".into();
+    };
+    match &h.label {
+        Some(label) => format!("{} \u{b7} {label}", h.kind.name()),
+        None => h.kind.name().into(),
+    }
+}
+
+/// A pinned harness/provider/model selection, in plain words.
+pub fn driver_pin(daemon: &DaemonState, pin: &x100_core::harness::DriverPin) -> String {
+    let mut parts = Vec::new();
+    if let Some(id) = pin.harness {
+        parts.push(harness(daemon, id));
+    } else if let Some(provider) = pin.provider {
+        parts.push(provider.name().to_owned());
+    }
+    if let Some(model) = &pin.model {
+        parts.push(model.0.clone());
+    }
+    if parts.is_empty() {
+        "Auto".into()
+    } else {
+        parts.join(" \u{b7} ")
+    }
+}
+
+/// Concise label for a configured harness account in Settings: provider name plus account label,
+/// login path, or auth method when needed to distinguish accounts.
+pub fn harness_account(daemon: &DaemonState, h: &x100_core::harness::Harness) -> String {
+    let base = match &h.kind {
+        x100_core::harness::HarnessKind::ClaudeCode
+        | x100_core::harness::HarnessKind::ClaudeCodeTerminal => "Claude Code",
+        x100_core::harness::HarnessKind::Codex | x100_core::harness::HarnessKind::CodexTerminal => {
+            "Codex"
+        }
+        x100_core::harness::HarnessKind::Antigravity
+        | x100_core::harness::HarnessKind::AntigravityLogin => "Antigravity",
+        x100_core::harness::HarnessKind::Custom { name } => name.as_str(),
+    };
+    if let Some(label) = &h.label {
+        return format!("{base} \u{b7} {label}");
+    }
+    let siblings = daemon
+        .harnesses()
+        .filter(|other| other.is_configured() && other.kind.provider() == h.kind.provider())
+        .count();
+    if let Some(login) = &h.login {
+        if siblings > 1 {
+            let short = std::path::Path::new(&login.0)
+                .file_name()
+                .and_then(|n| n.to_str())
+                .unwrap_or(&login.0);
+            return format!("{base} \u{b7} {short}");
+        }
+        return base.to_owned();
+    }
+    if h.credential.is_some() {
+        return format!("{base} \u{b7} API key");
+    }
+    base.to_owned()
 }
 
 /// Whose allowance a usage window is: the harnesses on a login, named with the login's

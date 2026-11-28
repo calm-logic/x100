@@ -11,7 +11,8 @@ use std::time::Duration;
 use serde::{Deserialize, Serialize};
 
 use crate::capacity::ByteCount;
-use crate::decision::DecisionModel;
+use crate::decision::{ConfiguredDecisionModel, DecisionModel};
+use crate::harness::HarnessAccount;
 use crate::integration::{GitHubConnection, HomeboxConnection};
 use crate::job::Interval;
 use crate::money::Percent;
@@ -21,6 +22,10 @@ pub struct DaemonSettings {
     /// A driver is retired between tasks, or handed off mid-task, once its context passes this
     /// share of the model's window.
     pub retire_at_context: Percent,
+    /// After a task a warm driver carried is accepted, compact before its next turn only once its
+    /// reported context reaches this share of the window (0 compacts after every accepted task).
+    #[serde(default = "default_compact_at_context")]
+    pub compact_at_context: Percent,
     /// A driver is retired once it has carried this many tasks.
     pub retire_after_tasks: u32,
     /// A driver is retired once it has been alive this long.
@@ -70,9 +75,13 @@ pub struct DaemonSettings {
     /// Directories or files a sandbox shows read-only besides the programs the daemon finds on
     /// its search path: a toolchain installed somewhere unusual.
     pub sandbox_programs: Vec<PathBuf>,
-    /// The decision model that classifies actions no rule covers. `None`: nothing is classified,
-    /// so an unruled read goes through and an unruled write waits for the builder.
+    /// The active decision model that classifies actions no rule covers. Kept in step with the
+    /// first enabled entry in `decision_models`, and read as fallback for logs written before
+    /// multiple providers existed.
     pub decision_model: Option<DecisionModel>,
+    /// Configured decision model providers, each independently toggled on or off.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub decision_models: Vec<ConfiguredDecisionModel>,
     /// A decision model's answer whose confidence is below this share has its risk raised one
     /// level.
     pub decision_threshold: Percent,
@@ -85,10 +94,18 @@ pub struct DaemonSettings {
     /// app's own setting, kept here with the rest so every window and machine reads one value.
     #[serde(default = "on")]
     pub desktop_notifications: bool,
+    /// Builder-connected harness accounts (multiple Claude Code, Codex, or Antigravity logins or
+    /// API keys). Persisted here so rescans and restarts recreate every account with its id.
+    #[serde(default)]
+    pub accounts: Vec<HarnessAccount>,
 }
 
 fn on() -> bool {
     true
+}
+
+fn default_compact_at_context() -> Percent {
+    percent(50)
 }
 
 const fn minutes(n: u64) -> Duration {
@@ -99,6 +116,7 @@ impl Default for DaemonSettings {
     fn default() -> Self {
         Self {
             retire_at_context: percent(70),
+            compact_at_context: default_compact_at_context(),
             retire_after_tasks: 10,
             retire_after_age: minutes(4 * 60),
             stall_timeout: minutes(5),
@@ -118,10 +136,12 @@ impl Default for DaemonSettings {
             run_without_sandbox: false,
             sandbox_programs: Vec::new(),
             decision_model: None,
+            decision_models: Vec::new(),
             decision_threshold: percent(70),
             homebox: None,
             github: None,
             desktop_notifications: true,
+            accounts: Vec::new(),
         }
     }
 }
@@ -135,6 +155,7 @@ fn percent(n: u8) -> Percent {
 #[serde(rename_all = "snake_case")]
 pub enum DaemonSetting {
     RetireAtContext(Percent),
+    CompactAtContext(Percent),
     RetireAfterTasks(u32),
     RetireAfterAge(Duration),
     StallTimeout(Duration),
@@ -154,10 +175,12 @@ pub enum DaemonSetting {
     RunWithoutSandbox(bool),
     SandboxPrograms(Vec<PathBuf>),
     DecisionModel(Option<DecisionModel>),
+    DecisionModels(Vec<ConfiguredDecisionModel>),
     DecisionThreshold(Percent),
     Homebox(Option<HomeboxConnection>),
     GitHub(Option<GitHubConnection>),
     DesktopNotifications(bool),
+    HarnessAccounts(Vec<HarnessAccount>),
 }
 
 impl DaemonSettings {
@@ -165,6 +188,7 @@ impl DaemonSettings {
         use DaemonSetting as S;
         match change {
             S::RetireAtContext(v) => self.retire_at_context = v,
+            S::CompactAtContext(v) => self.compact_at_context = v,
             S::RetireAfterTasks(v) => self.retire_after_tasks = v,
             S::RetireAfterAge(v) => self.retire_after_age = v,
             S::StallTimeout(v) => self.stall_timeout = v,
@@ -183,11 +207,65 @@ impl DaemonSettings {
             S::ProjectsRoot(v) => self.projects_root = Some(v),
             S::RunWithoutSandbox(v) => self.run_without_sandbox = v,
             S::SandboxPrograms(v) => self.sandbox_programs = v,
-            S::DecisionModel(v) => self.decision_model = v,
+            S::DecisionModel(v) => {
+                self.decision_model = v;
+                match v {
+                    Some(m) => {
+                        if let Some(existing) = self
+                            .decision_models
+                            .iter_mut()
+                            .find(|e| e.provider == m.provider)
+                        {
+                            existing.credential = m.credential;
+                            existing.enabled = true;
+                        } else {
+                            self.decision_models.push(ConfiguredDecisionModel {
+                                provider: m.provider,
+                                credential: m.credential,
+                                enabled: true,
+                            });
+                        }
+                    }
+                    None => self.decision_models.clear(),
+                }
+            }
+            S::DecisionModels(v) => {
+                self.decision_model = v
+                    .iter()
+                    .find(|m| m.enabled)
+                    .map(ConfiguredDecisionModel::as_model);
+                self.decision_models = v;
+            }
             S::DecisionThreshold(v) => self.decision_threshold = v,
             S::Homebox(v) => self.homebox = v,
             S::GitHub(v) => self.github = v,
             S::DesktopNotifications(v) => self.desktop_notifications = v,
+            S::HarnessAccounts(v) => self.accounts = v,
         }
+    }
+
+    /// Every configured decision model provider, falling back to the legacy single
+    /// `decision_model` slot for logs written before multi-provider settings existed.
+    pub fn configured_decision_models(&self) -> Vec<ConfiguredDecisionModel> {
+        if !self.decision_models.is_empty() {
+            return self.decision_models.clone();
+        }
+        self.decision_model
+            .map(|m| {
+                vec![ConfiguredDecisionModel {
+                    provider: m.provider,
+                    credential: m.credential,
+                    enabled: true,
+                }]
+            })
+            .unwrap_or_default()
+    }
+
+    /// The first enabled decision model, used by the gate and `classify_batch`.
+    pub fn active_decision_model(&self) -> Option<DecisionModel> {
+        self.configured_decision_models()
+            .into_iter()
+            .find(|m| m.enabled)
+            .map(|m| m.as_model())
     }
 }

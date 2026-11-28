@@ -103,7 +103,20 @@ pub fn programs(names: &[&str], extra: &[PathBuf]) -> Vec<PathBuf> {
     out.extend(extra.iter().filter(|p| p.exists()).cloned());
     out.sort();
     out.dedup();
-    out
+    // Drop paths already covered by an earlier parent directory mount so bwrap never tries to
+    // bind-mount a symlink (like ~/.local/bin/claude) inside an already-mounted read-only parent
+    // (like ~/.local).
+    let mut compact: Vec<PathBuf> = Vec::with_capacity(out.len());
+    for p in out {
+        if compact
+            .last()
+            .is_some_and(|prev| prev.is_dir() && p.starts_with(prev))
+        {
+            continue;
+        }
+        compact.push(p);
+    }
+    compact
 }
 
 pub fn on_path(name: &str) -> Option<PathBuf> {

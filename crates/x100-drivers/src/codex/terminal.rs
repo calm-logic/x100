@@ -135,6 +135,11 @@ impl CodexTerminal {
             retries: self.config.max_retries,
         };
         std::fs::write(codex_home.join("config.toml"), config_toml(&provider, spec))?;
+        if let Some(session_dir) = &spec.session_dir {
+            let sessions = session_dir.join("sessions");
+            std::fs::create_dir_all(&sessions)?;
+            std::os::unix::fs::symlink(&sessions, codex_home.join("sessions"))?;
+        }
         std::os::unix::fs::symlink(login.join("auth.json"), codex_home.join("auth.json"))
     }
 }
@@ -230,6 +235,7 @@ impl Harness for CodexTerminal {
             compaction: true,
             context_fill: true,
             permission_hook: true,
+            session_resume: true,
         }
     }
 

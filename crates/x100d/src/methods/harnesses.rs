@@ -1,0 +1,227 @@
+//! `harnesses.connect` and `harnesses.disconnect`: connecting multiple provider accounts (Claude
+//! Code, Codex or Antigravity), each with its own local login directory or vault API key, so a
+//! builder with multiple subscriptions or API keys can use all of them with seamless handover.
+
+use std::collections::BTreeSet;
+use std::path::PathBuf;
+
+use x100_core::credential::{Credential, CredentialScope, Projects};
+use x100_core::event::DaemonEvent;
+use x100_core::harness::{HarnessAccount, HarnessAuth, HarnessProvider, Login};
+use x100_core::id::{CredentialRef, HarnessId};
+use x100_core::party::Actor;
+use x100_core::settings::{DaemonSetting, DaemonSettings};
+use x100_proto::{
+    ConnectAuth, ConnectHarness, DisconnectHarness, Done, ErrorCode, HarnessConnected, RpcError,
+};
+use x100_store::DaemonLog;
+use x100_vault::{SecretValue, Vault};
+
+use super::credentials::vault_error;
+use super::{blocking, daemon, store_error};
+use crate::contain::on_path;
+use crate::hub::Hub;
+
+fn program_name(provider: HarnessProvider) -> &'static str {
+    match provider {
+        HarnessProvider::ClaudeCode => "claude",
+        HarnessProvider::Codex => "codex",
+        HarnessProvider::Antigravity => "agy",
+    }
+}
+
+fn expand_home(raw: &str) -> PathBuf {
+    let trimmed = raw.trim();
+    if let Some(rest) = trimmed.strip_prefix("~/")
+        && let Some(home) = std::env::var_os("HOME")
+    {
+        return PathBuf::from(home).join(rest);
+    }
+    if trimmed == "~"
+        && let Some(home) = std::env::var_os("HOME")
+    {
+        return PathBuf::from(home);
+    }
+    PathBuf::from(trimmed)
+}
+
+pub async fn connect(hub: &Hub, p: ConnectHarness) -> Result<HarnessConnected, RpcError> {
+    let program = program_name(p.provider);
+    if hub.config.scripts_dir.is_none() && on_path(program).is_none() {
+        return Err(RpcError::new(
+            ErrorCode::Unavailable,
+            format!(
+                "{} (`{program}`) is not installed on PATH",
+                p.provider.name()
+            ),
+        ));
+    }
+    let label = p
+        .label
+        .map(|s| s.trim().to_owned())
+        .filter(|s| !s.is_empty());
+    let id = x100_orch::new_id(&*hub.clock, HarnessId::new);
+    let (vault, log, clock) = (hub.vault.clone(), hub.log.clone(), hub.clock.clone());
+    match p.auth {
+        ConnectAuth::Login { dir } => {
+            let trimmed = dir.trim();
+            if trimmed.is_empty() {
+                return Err(RpcError::new(
+                    ErrorCode::Rejected,
+                    "give the path to the login directory",
+                ));
+            }
+            let path = expand_home(trimmed);
+            if !path.is_dir() {
+                return Err(RpcError::new(
+                    ErrorCode::Rejected,
+                    format!(
+                        "login directory does not exist: {}. Sign in with `{program}` pointed at \
+                         that folder first.",
+                        path.display()
+                    ),
+                ));
+            }
+            let login = Login(path.display().to_string());
+            let account = HarnessAccount {
+                id,
+                provider: p.provider,
+                label,
+                auth: HarnessAuth::Login(login.clone()),
+            };
+            blocking(move || {
+                let mut accounts = log.with_state(|d| d.settings().accounts.clone());
+                let dup = accounts.iter().any(|a| {
+                    a.provider == account.provider
+                        && matches!(&a.auth, HarnessAuth::Login(l) if *l == login)
+                });
+                if dup {
+                    return Err(RpcError::new(
+                        ErrorCode::Rejected,
+                        format!("{} at {} is already connected", p.provider.name(), login.0),
+                    ));
+                }
+                accounts.push(account);
+                log.append(
+                    Actor::Builder,
+                    DaemonEvent::SettingChanged(DaemonSetting::HarnessAccounts(accounts)),
+                )
+                .map_err(|e| store_error(&e))?;
+                Ok(())
+            })
+            .await?;
+        }
+        ConnectAuth::ApiKey { key } => {
+            let cred_name = match &label {
+                Some(l) => format!("{} ({l}) key", p.provider.name()),
+                None => format!("{} API key", p.provider.name()),
+            };
+            let credential = Credential {
+                reference: x100_orch::new_id(&*clock, CredentialRef::new),
+                name: cred_name,
+                scope: CredentialScope {
+                    hosts: BTreeSet::from([p.provider.api_host().to_owned()]),
+                    commands: BTreeSet::new(),
+                    projects: Projects::All,
+                },
+                vault: None,
+            };
+            let reference = credential.reference;
+            let value = SecretValue::from(key.expose());
+            let account = HarnessAccount {
+                id,
+                provider: p.provider,
+                label,
+                auth: HarnessAuth::ApiKey(reference),
+            };
+            blocking(move || {
+                let mut accounts = log.with_state(|d| d.settings().accounts.clone());
+                vault.add(credential.clone(), value).map_err(vault_error)?;
+                let undo = |e: x100_store::Error| {
+                    let _ = vault.remove(reference);
+                    store_error(&e)
+                };
+                log.append(Actor::Builder, DaemonEvent::CredentialAdded(credential))
+                    .map_err(undo)?;
+                accounts.push(account);
+                if let Err(e) = log.append(
+                    Actor::Builder,
+                    DaemonEvent::SettingChanged(DaemonSetting::HarnessAccounts(accounts)),
+                ) {
+                    forget(&vault, &log, reference);
+                    return Err(store_error(&e));
+                }
+                Ok(())
+            })
+            .await?;
+        }
+    }
+    daemon::rediscover(hub).await?;
+    hub.orch.reconsider();
+    Ok(HarnessConnected { harness: id })
+}
+
+pub async fn disconnect(hub: &Hub, p: DisconnectHarness) -> Result<Done, RpcError> {
+    let (vault, log) = (hub.vault.clone(), hub.log.clone());
+    blocking(move || {
+        let mut accounts = log.with_state(|d| d.settings().accounts.clone());
+        let Some(pos) = accounts.iter().position(|a| a.id == p.harness) else {
+            return Err(RpcError::new(
+                ErrorCode::NotFound,
+                format!("no connected harness account {}", p.harness),
+            ));
+        };
+        let removed = accounts.remove(pos);
+        log.append(
+            Actor::Builder,
+            DaemonEvent::SettingChanged(DaemonSetting::HarnessAccounts(accounts)),
+        )
+        .map_err(|e| store_error(&e))?;
+        if let HarnessAuth::ApiKey(cred) = removed.auth {
+            forget(&vault, &log, cred);
+        }
+        Ok(())
+    })
+    .await?;
+    daemon::rediscover(hub).await?;
+    hub.orch.reconsider();
+    Ok(Done {})
+}
+
+fn forget(vault: &Vault, log: &DaemonLog, credential: CredentialRef) {
+    if let Err(e) = vault.remove(credential) {
+        eprintln!("x100d: harness key {credential} could not be removed: {e}");
+        return;
+    }
+    if let Err(e) = log.append(
+        Actor::Builder,
+        DaemonEvent::CredentialRemoved { credential },
+    ) {
+        eprintln!("x100d: removal of {credential} is not in the log: {e}");
+    }
+}
+
+/// If a removed credential belonged to a connected harness account, drop that account too.
+pub(super) fn removed(log: &DaemonLog, credential: CredentialRef) -> Result<(), RpcError> {
+    let Some(setting) = log.with_state(|d| without(d.settings(), credential)) else {
+        return Ok(());
+    };
+    log.append(Actor::Builder, DaemonEvent::SettingChanged(setting))
+        .map(drop)
+        .map_err(|e| store_error(&e))
+}
+
+/// Updated accounts list with any account backed by `credential` removed, or `None` if none uses it.
+pub(crate) fn without(
+    settings: &DaemonSettings,
+    credential: CredentialRef,
+) -> Option<DaemonSetting> {
+    let before = settings.accounts.len();
+    let kept: Vec<_> = settings
+        .accounts
+        .iter()
+        .filter(|a| !matches!(a.auth, HarnessAuth::ApiKey(c) if c == credential))
+        .cloned()
+        .collect();
+    (kept.len() < before).then_some(DaemonSetting::HarnessAccounts(kept))
+}

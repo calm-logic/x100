@@ -28,6 +28,7 @@ fn created() -> ProjectEvent {
             review: Default::default(),
             sandbox: Default::default(),
             trial_before_commit: false,
+            remote_repo: false,
             reflection: Default::default(),
             allowed: Default::default(),
         },
@@ -73,6 +74,8 @@ fn a_new_project_has_its_ceo_and_no_name_intent_or_code_directory() {
             body: "hi".into(),
             attachments: vec![],
             in_reply_to: None,
+            model: None,
+            effort: None,
         }),
     ])
     .unwrap();

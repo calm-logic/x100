@@ -13,7 +13,10 @@ use serde_json::{Map, Value, json};
 use x100_core::decision::DecisionProvider;
 use x100_core::money::Price;
 
-use super::{Asking, ChoiceAnswer, DecisionModel, Reply, criteria, failed, json, picks};
+use super::{
+    Asking, ChoiceAnswer, DecisionModel, DynamicAsking, DynamicReply, Reply, criteria,
+    criteria_dynamic, failed, json, picks, picks_dynamic,
+};
 
 const NAME: &str = "Jev";
 
@@ -100,6 +103,53 @@ impl DecisionModel for Jev {
         let mut answers = answer.answers;
         Reply {
             answer: picks(NAME, asking, |key| answers.remove(key)),
+            input_tokens,
+        }
+    }
+
+    fn body_dynamic(&self, asking: &DynamicAsking) -> Value {
+        let questions: Map<String, Value> = asking
+            .questions
+            .iter()
+            .map(|q| {
+                let asked = json!({
+                    "type": "choice",
+                    "instructions": q.instructions,
+                    "criteria": criteria_dynamic(q),
+                });
+                (q.key.clone(), asked)
+            })
+            .collect();
+        json!({
+            "model": self.model(),
+            "state": asking.input,
+            "questions": questions,
+        })
+    }
+
+    fn read_dynamic(&self, asking: &DynamicAsking, status: u16, body: &[u8]) -> DynamicReply {
+        if status != 200 {
+            let said = serde_json::from_slice::<Failure>(body)
+                .ok()
+                .map(|f| detail(&f.detail));
+            return DynamicReply {
+                answer: Err(failed(NAME, status, said)),
+                input_tokens: None,
+            };
+        }
+        let answer: Answer = match json(NAME, body) {
+            Ok(a) => a,
+            Err(e) => {
+                return DynamicReply {
+                    answer: Err(e),
+                    input_tokens: None,
+                };
+            }
+        };
+        let input_tokens = answer.usage.and_then(|u| u.input_tokens);
+        let mut answers = answer.answers;
+        DynamicReply {
+            answer: picks_dynamic(NAME, asking, |key| answers.remove(key)),
             input_tokens,
         }
     }

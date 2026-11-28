@@ -105,11 +105,11 @@ steps = [
   { call = { report = { task = "{{input:Task}}", outcome = "completed", summary = "The form asks for an email.", no_evidence = "This test has no browser." } } },
 ]
 
-# The builder adds to the work under way: the chief passes it on and keeps waiting.
+# The builder adds to the work under way: the chief comments on Tech's task and keeps waiting.
 [[turn]]
 when = { start_pack_contains = "ROLE: Chief\n", input_contains = "Make the button green" }
 steps = [
-  { call = { message = { to = { agent = "{{team.Tech}}" }, body = "The builder wants the button green.", attachments = [] } } },
+  { call = { comment = { on = "{{story.task}}", body = "The builder wants the button green." } } },
 ]
 
 [[turn]]
@@ -321,7 +321,7 @@ async fn a_message_that_joins_work_the_chief_holds_brings_no_reminder() {
     assert!(
         log.iter().any(|e| matches!(
             &e.event,
-            ProjectEvent::MessageSent(Message { body, .. }) if body == "The builder wants the button green."
+            ProjectEvent::Commented(c) if c.body == "The builder wants the button green."
         )),
         "the chief passed it on in a turn of its own"
     );
@@ -351,6 +351,8 @@ async fn a_message_no_turn_was_given_is_never_brought_up() {
                     body: "Thanks, that is all.".into(),
                     attachments: vec![],
                     in_reply_to: None,
+                    model: None,
+                    effort: None,
                 }),
             ),
             (
@@ -375,6 +377,7 @@ async fn a_message_no_turn_was_given_is_never_brought_up() {
                     purpose: Purpose::Work,
                     view: View::Headless,
                     why: StartReason::Wake,
+                    task: None,
                 }),
             ),
             (
@@ -400,27 +403,44 @@ async fn a_message_no_turn_was_given_is_never_brought_up() {
         Answer::Read,
         "the fold reads it as read and never handled"
     );
-    let logo = x100_core::id::FileId::from_u128(6);
+    let doc = x100_core::id::SpecDocId::from_u128(60);
+    let spec = x100_core::id::SpecId::from_u128(61);
     w.store
         .log
-        .append(
-            Actor::Builder,
-            ProjectEvent::FileAdded(x100_core::file::FileRef {
-                id: logo,
-                name: "notes.md".into(),
-                media_type: "text/markdown".into(),
-                size: 1,
-                hash: x100_core::file::ContentHash("sha256:notes".into()),
-                added_by: x100_core::party::Party::Builder,
-                attached_to: None,
-                evidence: None,
-            }),
-        )
+        .append_all(vec![
+            (
+                Actor::Agent(w.ceo),
+                ProjectEvent::SpecDocumentWritten(x100_core::spec::SpecDocument {
+                    id: doc,
+                    title: "Waitlist".into(),
+                    description: "Waitlist spec".into(),
+                    author: w.ceo,
+                    revision: 1,
+                    status: x100_core::spec::SpecStatus::Draft,
+                }),
+            ),
+            (
+                Actor::Agent(w.ceo),
+                ProjectEvent::SpecificationWritten(x100_core::spec::Specification {
+                    id: spec,
+                    doc,
+                    code: None,
+                    title: "Waitlist status".into(),
+                    body: "Waitlist must be live.".into(),
+                    category: "Product".into(),
+                    subcategory: None,
+                    order: 0,
+                    author: w.ceo,
+                    revision: 1,
+                    status: x100_core::spec::SpecStatus::Draft,
+                }),
+            ),
+        ])
         .unwrap();
     w.orch
         .comment(
             w.project,
-            Target::File(logo),
+            Target::Spec(spec),
             "Is the waitlist live?".into(),
             None,
             None,

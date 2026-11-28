@@ -261,6 +261,7 @@ async fn stopping_a_task_ends_its_drivers_keeps_its_work_and_tells_its_delegator
             body: "Keep the copy short.".into(),
             in_reply_to: None,
             at: None,
+            evidence: vec![],
         })
         .await
         .unwrap();

@@ -51,6 +51,7 @@ fn bounds(vcx: &mut VisualTestContext, selector: &'static str) -> Option<Bounds<
     vcx.debug_bounds(selector)
 }
 
+#[allow(dead_code)]
 fn click(vcx: &mut VisualTestContext, selector: &'static str) {
     let b = vcx
         .debug_bounds(selector)
@@ -369,13 +370,12 @@ fn terminal_drivers_replay_and_a_refused_one_says_so() {
     // Driver 1: its own screen, replayed at its recorded size, its transcript not repeated.
     assert_eq!(shown[0].terminal_of, Some(w.drivers[0]));
     let first = shown[0].marker.as_deref().unwrap();
-    assert!(first.starts_with("Driver 1 started: "), "{first}");
+    assert!(first.starts_with("New Driver: "), "{first}");
     assert!(!shown[0].text.contains("Shown on the screen"));
-    // Driver 2: the change marked with why driver 1 ended, a plain line for the terminal the
-    // daemon will not show, and its transcript in its place.
+    // Driver 2: stitched inline right below Driver 1 with its New Driver indicator and transcript.
     let second = shown[1].marker.as_deref().unwrap();
-    assert!(second.starts_with("Driver 2 took over: "), "{second}");
-    assert!(second.contains("Driver 1 ended: "), "{second}");
+    assert!(second.starts_with("New Driver: "), "{second}");
+    assert!(second.contains("woken by inbox"), "{second}");
     assert!(
         shown[1]
             .text
@@ -384,50 +384,28 @@ fn terminal_drivers_replay_and_a_refused_one_says_so() {
     assert!(!shown[1].text.contains("Shown on the screen"));
 
     let views = vcx.read(|cx| output.read(cx).terminals());
-    // Only the current driver is drawn whole. The earlier one is its marker line until a click
-    // opens it, and a second click folds it again; its screen is kept either way.
-    let folds = |vcx: &VisualTestContext| {
-        vcx.read(|cx| output.read(cx).shown(cx))
-            .iter()
-            .map(|s| s.open)
-            .collect::<Vec<_>>()
-    };
-    assert_eq!(folds(&vcx), [false, true]);
-    assert!(bounds(&mut vcx, "earlier-0").is_some(), "driver 1's line");
-    assert!(
-        bounds(&mut vcx, "earlier-1").is_none(),
-        "the newest has no fold"
-    );
-    assert!(
-        bounds(&mut vcx, "segment-0").is_none(),
-        "folded, nothing is drawn"
-    );
+    // Both loaded sessions render stitched inline (no collapsed "earlier-0" fold headers).
+    assert!(bounds(&mut vcx, "earlier-0").is_none());
+    assert!(bounds(&mut vcx, "driver-marker-0").is_some());
+    assert!(bounds(&mut vcx, "driver-marker-1").is_some());
+    assert!(bounds(&mut vcx, "segment-0").is_some());
     assert!(bounds(&mut vcx, "segment-1").is_some());
-    click(&mut vcx, "earlier-0");
-    assert_eq!(folds(&vcx), [true, true]);
-    assert!(
-        bounds(&mut vcx, "segment-0").is_some(),
-        "opened, its session is drawn"
-    );
-    click(&mut vcx, "earlier-0");
-    assert_eq!(folds(&vcx), [false, true]);
     assert_eq!(
         vcx.read(|cx| output.read(cx).shown(cx))[0].screen,
         want,
-        "folding keeps the data"
+        "driver 1's screen is drawn inline"
     );
 
-    // Nothing blinks: a tool's output arriving in driver 2's log redraws that log, and not
-    // driver 1's screen. The views that hold the log (this one up to the window's
-    // root) run their render again, as GPUI does for every ancestor of a changed view, and reuse
-    // their cached children as they were.
+    // Nothing blinks: a tool's output arriving in driver 2's log builds that log's lines again,
+    // and none of driver 1's screen. The stream follows the log as it grows, so the screen above
+    // it moves up and is laid out again where it now is, from the lines it already built.
     let counts = |vcx: &VisualTestContext| {
         vcx.read(|cx| {
             let o = output.read(cx);
             (
                 o.renders(),
-                views[0].read(cx).stats().renders,
-                views[1].read(cx).stats().renders,
+                views[0].read(cx).stats().rows_built,
+                views[1].read(cx).stats().rows_built,
             )
         })
     };

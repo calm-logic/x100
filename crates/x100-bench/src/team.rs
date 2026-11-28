@@ -10,7 +10,6 @@ use x100_core::action::Decision;
 use x100_core::agent::{AgentState, Position};
 use x100_core::event::{Envelope, ProjectEvent};
 use x100_core::fold::{ChangedBy, Key, ProjectState, Stuck, Waiting, WaitingKind};
-use x100_core::harness::HarnessModel;
 use x100_core::id::ProjectId;
 use x100_core::ledger::BudgetReached;
 use x100_core::objective::{Direction, EvalOutcome, Objective, RoundEnd, RoundState};
@@ -20,7 +19,7 @@ use x100_proto::{CreateProject, PauseProject, ResumeProject, SetDaemonSetting};
 
 use crate::arm::Given;
 use crate::record::{
-    Ending, OperatorAct, ReflectionRow, RoundEnding, RoundRow, RunResult, TeamChangeRow,
+    CacheRow, Ending, OperatorAct, ReflectionRow, RoundEnding, RoundRow, RunResult, TeamChangeRow,
 };
 use crate::run::Ctx;
 use crate::task::{Rule, Waits};
@@ -51,10 +50,6 @@ pub async fn run(ctx: &Ctx<'_>, client: &Client) -> Result<Ran, String> {
                 ctx.dir.join("data/x100d.log").display()
             )
         })?;
-    let model = HarnessModel {
-        harness,
-        model: x100_core::harness::ModelName(setup.model.clone()),
-    };
     // The eval runs this program and the browser; agents see them too, as they see every
     // program the daemon lists, and neither holds anything of the suite.
     client
@@ -65,7 +60,7 @@ pub async fn run(ctx: &Ctx<'_>, client: &Client) -> Result<Ran, String> {
         .map_err(|e| format!("the daemon took no programs: {e}"))?;
     let settings = ctx
         .arm
-        .project_settings(setup, &ctx.task.operator, model)
+        .project_settings(setup, &ctx.task.operator, harness)
         .expect("an x100 arm");
     copy_dir(&ctx.task.start, &ctx.code)?;
     let project = client
@@ -552,6 +547,15 @@ pub async fn result(
             score: r.score,
         })
         .collect();
+    let cache = p.budget().map(|b| CacheRow {
+        hit_rate: b.cache.hit_rate.map(|p| p.value()),
+        cache_read: b.usage.cache_read,
+        all_input: b.usage.all_input(),
+        turns: b.cache.turns,
+        warm_turns: b.cache.warm_turns,
+        cold_starts: b.cache.cold_starts,
+        resumed_starts: b.cache.resumed_starts,
+    });
     Ok(RunResult {
         task: ctx.task.name.clone(),
         arm: ctx.arm,
@@ -570,6 +574,7 @@ pub async fn result(
         waiting_at_end: waiting.iter().map(|w| words(&p, w)).collect(),
         chief,
         windows,
+        cache,
         seconds,
     })
 }

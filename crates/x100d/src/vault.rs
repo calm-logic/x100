@@ -109,6 +109,11 @@ pub fn reconcile(vault: &Vault, log: &DaemonLog) -> Result<(), Error> {
             {
                 log.append(Actor::Daemon, DaemonEvent::SettingChanged(none))?;
             }
+            if let Some(kept) =
+                log.with_state(|d| crate::methods::harness_without(d.settings(), c.reference))
+            {
+                log.append(Actor::Daemon, DaemonEvent::SettingChanged(kept))?;
+            }
         }
     }
     Ok(())

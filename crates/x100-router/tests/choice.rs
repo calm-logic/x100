@@ -8,7 +8,7 @@ use x100_core::driver::{Incompatible, Purpose, RetireReason, Unfit};
 use x100_core::effort::{Effort, EffortRange};
 use x100_core::harness::HarnessModel;
 use x100_core::harness::Login;
-use x100_core::id::TrialId;
+use x100_core::id::{HarnessId, TrialId};
 use x100_core::ledger::{BudgetReached, Payer};
 use x100_core::money::Money;
 use x100_core::testing::START;
@@ -19,7 +19,8 @@ use Effort::*;
 
 #[derive(Clone)]
 struct Setup {
-    allowed: Vec<HarnessModel>,
+    /// The harnesses the builder allows.
+    allowed: Vec<HarnessId>,
     range: (Effort, Effort),
     needs: Effort,
     budget: u64,
@@ -43,11 +44,19 @@ struct Setup {
     /// A task the warm driver carried was accepted since it last compacted.
     accepted: bool,
     compaction: bool,
+    /// Override `compact_at_context` percent when `Some`.
+    compact_at: Option<u8>,
+    /// Explicit model override for this turn (`None` = Auto).
+    model: Option<x100_core::harness::ModelName>,
+    /// Explicit effort override for this turn (`None` = Auto).
+    effort: Option<Effort>,
+    /// Standing harness/provider/model pin on the lead (`None` = Auto).
+    pin: Option<x100_core::harness::DriverPin>,
 }
 
 fn base() -> Setup {
     Setup {
-        allowed: vec![small(), mid(), large()],
+        allowed: vec![CHEAP, DEAR],
         range: (Low, Max),
         needs: Low,
         budget: 10,
@@ -65,6 +74,10 @@ fn base() -> Setup {
         narrow_to: None,
         accepted: false,
         compaction: true,
+        compact_at: None,
+        model: None,
+        effort: None,
+        pin: None,
     }
 }
 
@@ -100,6 +113,15 @@ fn run(s: &Setup) -> Expect {
     if let Some((min, max)) = s.narrow_to {
         p.set_effort(p.lead, EffortRange::new(min, max).unwrap());
     }
+    if let Some(pin) = &s.pin {
+        p.b.push(
+            x100_core::party::Actor::Agent(p.ceo),
+            x100_core::event::ProjectEvent::Agent {
+                agent: p.lead,
+                event: x100_core::agent::AgentEvent::DriverSet(Some(pin.clone())),
+            },
+        );
+    }
     if s.lead_spent > 0 {
         p.spend(Payer::Lead(p.lead), s.lead_spent);
     }
@@ -110,7 +132,21 @@ fn run(s: &Setup) -> Expect {
         p.spend(Payer::Lab, s.lab_spent);
     }
     let login = s.cheap_login.map(|(cap, _)| (CHEAP_LOGIN, cap));
-    let daemon = daemon_on_login(s.cap, &s.cooling, s.compaction, login);
+    let mut daemon = daemon_on_login(s.cap, &s.cooling, s.compaction, login);
+    if let Some(pct) = s.compact_at {
+        let next = x100_core::event::Seq(daemon.seq().map_or(1, |q| q.0 + 1));
+        let ev = x100_core::event::Envelope {
+            seq: next,
+            at: START,
+            by: x100_core::party::Actor::Builder,
+            event: x100_core::event::DaemonEvent::SettingChanged(
+                x100_core::settings::DaemonSetting::CompactAtContext(
+                    x100_core::money::Percent::new(pct).unwrap(),
+                ),
+            ),
+        };
+        daemon.apply(&ev).unwrap();
+    }
     let installed = installed();
     let mut occupancy = occupied(s.occupied, None);
     for _ in 0..s.cheap_login.map_or(0, |(_, live)| live) {
@@ -137,6 +173,8 @@ fn run(s: &Setup) -> Expect {
         warm,
         avoid: s.avoid.iter().cloned().collect(),
         in_flight: false,
+        model: s.model.clone(),
+        effort: s.effort,
     };
     let w = world(&daemon, p.state(), &installed, &occupancy, START);
     let model = |c: &x100_router::Choice| HarnessModel {
@@ -204,7 +242,7 @@ fn the_choice_follows_the_table() {
         (
             "a disallowed provider is skipped",
             Setup {
-                allowed: vec![large()],
+                allowed: vec![DEAR],
                 ..base()
             },
             Expect::Start(large(), Low),
@@ -228,7 +266,7 @@ fn the_choice_follows_the_table() {
         (
             "a skip that leaves nothing compatible is dropped",
             Setup {
-                allowed: vec![small(), mid()],
+                allowed: vec![CHEAP],
                 avoid: vec![small(), mid()],
                 ..base()
             },
@@ -237,14 +275,15 @@ fn the_choice_follows_the_table() {
         (
             "a skip never makes a driver that fails a rule compatible",
             Setup {
-                allowed: vec![small()],
-                cooling: vec![small()],
-                avoid: vec![small()],
+                allowed: vec![CHEAP],
+                cooling: vec![small(), mid()],
+                avoid: vec![small(), mid()],
                 ..base()
             },
             Expect::Waits(vec![
                 Incompatible::NothingAllowed,
                 Incompatible::CoolingOff(small()),
+                Incompatible::CoolingOff(mid()),
             ]),
         ),
         (
@@ -275,7 +314,7 @@ fn the_choice_follows_the_table() {
             "with the dear provider not allowed and the login full, the agent waits and is told both",
             Setup {
                 cheap_login: Some((2, 2)),
-                allowed: vec![small(), mid()],
+                allowed: vec![CHEAP],
                 ..base()
             },
             Expect::Waits(vec![
@@ -306,7 +345,7 @@ fn the_choice_follows_the_table() {
             "nothing in range among what is allowed: every rule that excluded something says so",
             Setup {
                 range: (Max, Max),
-                allowed: vec![small(), mid()],
+                allowed: vec![CHEAP],
                 ..base()
             },
             Expect::Waits(vec![
@@ -317,7 +356,7 @@ fn the_choice_follows_the_table() {
         (
             "everything allowed is cooling off",
             Setup {
-                allowed: vec![small(), mid()],
+                allowed: vec![CHEAP],
                 cooling: vec![small(), mid()],
                 ..base()
             },
@@ -405,13 +444,13 @@ fn the_choice_follows_the_table() {
             Expect::Replace(small(), Low, RetireReason::ContextFull),
         ),
         (
-            "a warm driver whose model was turned off gets a new driver",
+            "a warm driver whose harness was turned off gets a new driver",
             Setup {
-                warm: Some((small(), Low, 10_000)),
-                allowed: vec![mid(), large()],
+                warm: Some((large(), Low, 10_000)),
+                allowed: vec![CHEAP],
                 ..base()
             },
-            Expect::Replace(mid(), Medium, RetireReason::Unfit(Unfit::Disallowed)),
+            Expect::Replace(small(), Low, RetireReason::Unfit(Unfit::Disallowed)),
         ),
         (
             "a warm driver whose model cools off gets a new driver",
@@ -432,18 +471,47 @@ fn the_choice_follows_the_table() {
             Expect::Reuse,
         ),
         (
-            "after a task it carried was accepted, a warm driver compacts before its next turn",
+            "after a task it carried was accepted, a warm driver below compact_at_context is reused without compacting",
             Setup {
                 warm: Some((small(), Low, 10_000)),
+                accepted: true,
+                ..base()
+            },
+            Expect::Reuse,
+        ),
+        (
+            "after an accepted task, a warm driver at or past compact_at_context compacts before its next turn",
+            Setup {
+                warm: Some((small(), Low, 110_000)),
                 accepted: true,
                 ..base()
             },
             Expect::CompactThenReuse,
         ),
         (
-            "after an accepted task, one whose harness cannot compact is retired for a new one",
+            "after an accepted task with compact_at_context at 0, even a lightly filled warm driver compacts",
             Setup {
                 warm: Some((small(), Low, 10_000)),
+                accepted: true,
+                compact_at: Some(0),
+                ..base()
+            },
+            Expect::CompactThenReuse,
+        ),
+        (
+            "after an accepted task below compact_at_context, one whose harness cannot compact is still reused",
+            Setup {
+                warm: Some((small(), Low, 10_000)),
+                accepted: true,
+                compaction: false,
+                ..base()
+            },
+            Expect::Reuse,
+        ),
+        (
+            "after an accepted task past compact_at_context, one whose harness cannot compact is retired for a new one",
+            Setup {
+                warm: Some((small(), Low, 110_000)),
                 accepted: true,
                 compaction: false,
                 ..base()
@@ -463,8 +531,8 @@ fn the_choice_follows_the_table() {
             "an unfit warm driver is not ended when nothing else would do",
             Setup {
                 warm: Some((small(), Low, 10_000)),
-                needs: High,
-                allowed: vec![small()],
+                needs: Max,
+                allowed: vec![CHEAP],
                 ..base()
             },
             Expect::Waits(vec![
@@ -491,7 +559,7 @@ fn ties_go_to_the_lower_effort_then_the_harness_then_the_model() {
     assert_eq!(run(&base()), Expect::Start(small(), Low));
     // Two harnesses with the same price at the same effort: the lower harness id wins, every time.
     let first = run(&Setup {
-        allowed: vec![mid(), large()],
+        cooling: vec![small()],
         needs: Medium,
         ..base()
     });
@@ -523,4 +591,146 @@ fn changing_a_range_or_a_budget_changes_the_next_decision() {
     });
     assert!(matches!(stopped, Expect::Waits(_)));
     assert_eq!(raised, Expect::Start(small(), Low));
+}
+
+#[test]
+fn explicit_model_and_effort_override_auto_and_retire_mismatched_warm_driver() {
+    // Auto chooses the cheapest model (`small` at Low).
+    assert_eq!(run(&base()), Expect::Start(small(), Low));
+
+    // Picking `large` explicitly starts `large` even when `small` is cheaper, using its lowest
+    // effort that meets the turn's need (`Low`).
+    assert_eq!(
+        run(&Setup {
+            model: Some(large().model),
+            ..base()
+        }),
+        Expect::Start(large(), Low)
+    );
+
+    // Picking `large` at `Max` effort starts `large` at `Max` directly.
+    assert_eq!(
+        run(&Setup {
+            model: Some(large().model),
+            effort: Some(Max),
+            ..base()
+        }),
+        Expect::Start(large(), Max)
+    );
+
+    // A warm `small` driver is retired when the builder selects `large` for the next turn.
+    assert_eq!(
+        run(&Setup {
+            warm: Some((small(), Low, 10_000)),
+            model: Some(large().model),
+            effort: Some(High),
+            ..base()
+        }),
+        Expect::Replace(large(), High, RetireReason::Unfit(Unfit::Disallowed))
+    );
+
+    // A warm `large` driver at `Medium` is retired when the builder raises effort to `Max`.
+    assert_eq!(
+        run(&Setup {
+            warm: Some((large(), Medium, 10_000)),
+            model: Some(large().model),
+            effort: Some(Max),
+            ..base()
+        }),
+        Expect::Replace(large(), Max, RetireReason::Unfit(Unfit::EffortChanged))
+    );
+
+    // A warm `large` driver already matching the chosen model and effort is reused.
+    assert_eq!(
+        run(&Setup {
+            warm: Some((large(), High, 10_000)),
+            model: Some(large().model),
+            effort: Some(High),
+            ..base()
+        }),
+        Expect::Reuse
+    );
+
+    // Picking a model on a disallowed harness does not silently fall back to another model.
+    assert_eq!(
+        run(&Setup {
+            allowed: vec![CHEAP],
+            model: Some(large().model),
+            ..base()
+        }),
+        Expect::Waits(vec![Incompatible::NothingAllowed])
+    );
+}
+
+#[test]
+fn standing_driver_pin_routes_to_pinned_harness_or_model_and_retires_mismatched_warm_driver() {
+    use x100_core::harness::DriverPin;
+
+    // Pinning the lead to DEAR selects DEAR (`large`) even though CHEAP (`small`) is cheaper.
+    assert_eq!(
+        run(&Setup {
+            pin: Some(DriverPin {
+                harness: Some(DEAR),
+                provider: None,
+                model: None,
+            }),
+            ..base()
+        }),
+        Expect::Start(large(), Low)
+    );
+
+    // Pinning the lead to `mid` selects `mid` at Medium even though `small` is cheaper at Low.
+    assert_eq!(
+        run(&Setup {
+            pin: Some(DriverPin {
+                harness: None,
+                provider: None,
+                model: Some(mid().model),
+            }),
+            ..base()
+        }),
+        Expect::Start(mid(), Medium)
+    );
+
+    // A warm driver on CHEAP is retired when the lead is pinned to DEAR.
+    assert_eq!(
+        run(&Setup {
+            warm: Some((small(), Low, 10_000)),
+            pin: Some(DriverPin {
+                harness: Some(DEAR),
+                provider: None,
+                model: None,
+            }),
+            ..base()
+        }),
+        Expect::Replace(large(), Low, RetireReason::Unfit(Unfit::Disallowed))
+    );
+
+    // A warm driver already on the pinned harness is reused.
+    assert_eq!(
+        run(&Setup {
+            warm: Some((large(), Low, 10_000)),
+            pin: Some(DriverPin {
+                harness: Some(DEAR),
+                provider: None,
+                model: None,
+            }),
+            ..base()
+        }),
+        Expect::Reuse
+    );
+
+    // Pinning to a harness that is not allowed waits instead of silently falling back.
+    assert_eq!(
+        run(&Setup {
+            allowed: vec![CHEAP],
+            pin: Some(DriverPin {
+                harness: Some(DEAR),
+                provider: None,
+                model: None,
+            }),
+            ..base()
+        }),
+        Expect::Waits(vec![Incompatible::NothingAllowed])
+    );
 }

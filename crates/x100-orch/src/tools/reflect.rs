@@ -233,6 +233,7 @@ fn team(
                     ));
                 }
                 charter_fits(&lead.charter)?;
+                let driver = super::team::validate_driver(at, lead.driver.as_ref())?;
                 let id = new_id(at.ctx.clock, AgentId::new);
                 joined.insert(id, lead.role.as_str());
                 let appearance = at.child_look(&outlines);
@@ -249,6 +250,8 @@ fn team(
                             budget: lead.budget,
                         },
                         appearance,
+                        driver,
+                        max_concurrency: 1,
                     }),
                 )?;
             }
@@ -260,6 +263,7 @@ fn team(
                 let Some(Position::Worker {
                     parent,
                     effort: worker_effort,
+                    ..
                 }) = team.position(*worker).cloned()
                 else {
                     return Err(format!(

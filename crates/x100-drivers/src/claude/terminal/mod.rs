@@ -272,6 +272,7 @@ impl Harness for ClaudeTerminal {
             compaction: true,
             context_fill: true,
             permission_hook: true,
+            session_resume: true,
         }
     }
 
@@ -332,7 +333,11 @@ impl Harness for ClaudeTerminal {
 
         let mut wire = Wire::new();
         let secret = uuid::Uuid::new_v4().to_string();
-        let session = uuid::Uuid::new_v4().to_string();
+        let resuming = spec.resume.is_some();
+        let session = spec
+            .resume
+            .clone()
+            .unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
         let (port, server) = match hooks::serve(secret.clone(), wire.tx.clone()).await {
             Ok(s) => s,
             Err(e) => {
@@ -397,14 +402,21 @@ impl Harness for ClaudeTerminal {
             "--setting-sources".into(),
             String::new(),
             "--strict-mcp-config".into(),
-            "--append-system-prompt-file".into(),
-            pack,
-            "--session-id".into(),
-            session.clone(),
+            "--exclude-dynamic-system-prompt-sections".into(),
             // Nobody answers a question asked on the terminal; agents ask through the daemon.
             "--disallowedTools".into(),
             "AskUserQuestion".into(),
         ];
+        if resuming {
+            args.extend(["--resume".into(), session.clone()]);
+        } else {
+            args.extend([
+                "--append-system-prompt-file".into(),
+                pack,
+                "--session-id".into(),
+                session.clone(),
+            ]);
+        }
         if let Some(mcp) = mcp {
             // The daemon gates its own tools, so the harness never asks about them.
             args.extend([
@@ -444,6 +456,7 @@ impl Harness for ClaudeTerminal {
                 version,
                 warnings: warning.into_iter().collect(),
                 session,
+                initial_context: spec.initial_context.clone(),
                 price,
                 window,
                 status: own.join("status.json"),

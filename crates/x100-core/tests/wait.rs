@@ -88,6 +88,8 @@ fn a_wait_on_a_reply_ends_with_the_reply_or_when_the_one_asked_retires() {
         body: "yes".into(),
         attachments: vec![],
         in_reply_to: Some(MessageId::from_u128(1)),
+        model: None,
+        effort: None,
     });
     assert_eq!(w.ended_by(&reply), Some(WaitEnd::Satisfied));
     let retired = ProjectEvent::Agent {

@@ -27,6 +27,7 @@ mod resume;
 pub mod rule;
 mod shown;
 mod tools;
+pub mod triage;
 
 pub use classify::{Asked, Classifier, Labels, Pending, Question, labels};
 pub use command::watched_programs;

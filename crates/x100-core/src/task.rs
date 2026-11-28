@@ -7,7 +7,7 @@ use crate::driver::{Failure, Incompatible};
 use crate::effort::Effort;
 use crate::evidence::Shown;
 use crate::git::CommitId;
-use crate::id::{AgentId, FileId, TaskId};
+use crate::id::{AgentId, CodebaseId, FileId, SpecId, TaskId};
 use crate::machine::{MachineKind, Rejected};
 use crate::money::Percent;
 use crate::party::Party;
@@ -28,11 +28,53 @@ pub struct Task {
     /// opened is, since tasks were a flat list then.
     #[serde(default)]
     pub parent: Option<TaskId>,
-    /// The part of a spec it serves. Every task at the top of the tree names one, but those an
-    /// earlier build opened and the daemon's reflection tasks, which serve the team rather than
-    /// the product.
+    /// The primary part of a spec it serves. Every task at the top of the tree names one, but
+    /// those an earlier build opened and the daemon's reflection tasks, which serve the team
+    /// rather than the product. See [`Task::spec_links`] for all linked spec parts including
+    /// [`Self::also_serves`].
     #[serde(default)]
     pub serves: Option<SpecPart>,
+    /// Additional spec sections or line items this task serves beyond [`Self::serves`].
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub also_serves: Vec<SpecPart>,
+    /// First-class [`crate::spec::Specification`] ids this task serves.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub spec_ids: Vec<SpecId>,
+    /// Codebases this task touches (empty defaults to the project's primary codebase).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub codebases: Vec<CodebaseId>,
+}
+
+impl Task {
+    /// All spec sections and line items this task was opened serving, deduplicated in order.
+    pub fn spec_links(&self) -> Vec<SpecPart> {
+        let mut out =
+            Vec::with_capacity(usize::from(self.serves.is_some()) + self.also_serves.len());
+        if let Some(first) = &self.serves {
+            out.push(first.clone());
+        }
+        for extra in &self.also_serves {
+            if !out.contains(extra) {
+                out.push(extra.clone());
+            }
+        }
+        out
+    }
+
+    /// Splits a list of spec links into the primary `serves` and `also_serves` fields,
+    /// deduplicating while preserving order.
+    pub fn split_links(links: Vec<SpecPart>) -> (Option<SpecPart>, Vec<SpecPart>) {
+        let mut unique = Vec::with_capacity(links.len());
+        for link in links {
+            if !unique.contains(&link) {
+                unique.push(link);
+            }
+        }
+        let mut iter = unique.into_iter();
+        let serves = iter.next();
+        let also_serves = iter.collect();
+        (serves, also_serves)
+    }
 }
 
 /// What a task is called by its depth in the tree: the top is an epic, such as a product surface
@@ -104,6 +146,24 @@ pub struct Assignment {
     pub delegator: Party,
     pub assignee: AgentId,
     pub effort: Effort,
+    /// The assignment this one was handed on from: the delegator held the task itself, with no
+    /// tasks under it, and gave it to one of its own agents. Once the delegator has the work, by
+    /// accepting it or by discarding it, the task is back with it under this assignment, so its
+    /// own report still goes to whoever gave it the task. The task machine sets it; an event
+    /// never carries one, and a task stored before tasks were handed on has none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub handed_from: Option<Box<Assignment>>,
+}
+
+impl Assignment {
+    pub fn new(delegator: Party, assignee: AgentId, effort: Effort) -> Assignment {
+        Assignment {
+            delegator,
+            assignee,
+            effort,
+            handed_from: None,
+        }
+    }
 }
 
 /// The driver's own short account of where the task stands. Kept current with `update_task`, and
@@ -158,6 +218,11 @@ pub enum Verdict {
         note: String,
         effort: Option<Effort>,
     },
+    /// Close the task without merging its branch (for example, a losing strategy in a parallel
+    /// swarm run).
+    Discard {
+        reason: String,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -208,6 +273,11 @@ pub enum TaskEvent {
     EffortChanged(Effort),
     /// Its delegator marked its place in the queue when capacity is short.
     PrioritySet(Priority),
+    /// The spec sections or line items this task serves were updated (for example, once project
+    /// specs were drafted or revised with specific line items).
+    SpecLinksSet(Vec<SpecPart>),
+    /// First-class specification ids this task serves were updated.
+    SpecIdsSet(Vec<SpecId>),
     Reported(Report),
     Reviewed(Verdict),
     Merged {
@@ -234,9 +304,12 @@ impl TaskEvent {
             TaskEvent::ProgressNoted(_) => "ProgressNoted",
             TaskEvent::EffortChanged(_) => "EffortChanged",
             TaskEvent::PrioritySet(_) => "PrioritySet",
+            TaskEvent::SpecLinksSet(_) => "SpecLinksSet",
+            TaskEvent::SpecIdsSet(_) => "SpecIdsSet",
             TaskEvent::Reported(_) => "Reported",
             TaskEvent::Reviewed(Verdict::Accept) => "Reviewed(Accept)",
             TaskEvent::Reviewed(Verdict::SendBack { .. }) => "Reviewed(SendBack)",
+            TaskEvent::Reviewed(Verdict::Discard { .. }) => "Reviewed(Discard)",
             TaskEvent::Merged { .. } => "Merged",
             TaskEvent::MergeFailed { .. } => "MergeFailed",
             TaskEvent::Closed => "Closed",
@@ -250,14 +323,35 @@ impl TaskEvent {
 /// to Done. In review → In progress when sent back. Promoting → In progress when the merge fails.
 /// In review → Done when it is closed, for a reflection, which has nothing to merge. Done → In
 /// progress when the builder sends back a merge above it with comments on lines it wrote.
+///
+/// In progress → In progress when its assignee hands it on to one of its own agents, delegating it
+/// again: the new assignment keeps the old one in [`Assignment::handed_from`]. A handed task's
+/// merge, or its discard, ends that assignment and not the task: it is In progress again under the
+/// one it was handed on from, with the agent that handed it.
 pub fn next(state: &TaskState, event: &TaskEvent) -> Result<TaskState, Rejected> {
     use TaskEvent as E;
     use TaskState as S;
+    // What the delegator having the work ends: the task, or the assignment it was handed on under.
+    let ended = |a: &Assignment, r: &Report| match &a.handed_from {
+        Some(from) => S::InProgress((**from).clone()),
+        None => S::Done(a.clone(), r.clone()),
+    };
     let next = match (state, event) {
-        (S::NewIdea, E::Delegated(a)) => Some(S::InProgress(a.clone())),
-        (S::InProgress(a), E::ProgressNoted(_) | E::PrioritySet(_)) => {
-            Some(S::InProgress(a.clone()))
+        (S::NewIdea, E::Delegated(a)) => Some(S::InProgress(Assignment {
+            handed_from: None,
+            ..a.clone()
+        })),
+        (S::InProgress(a), E::Delegated(b)) if b.delegator == Party::Agent(a.assignee) => {
+            Some(S::InProgress(Assignment {
+                handed_from: Some(Box::new(a.clone())),
+                ..b.clone()
+            }))
         }
+        (S::NewIdea, E::SpecLinksSet(_) | E::SpecIdsSet(_)) => Some(S::NewIdea),
+        (
+            S::InProgress(a),
+            E::ProgressNoted(_) | E::PrioritySet(_) | E::SpecLinksSet(_) | E::SpecIdsSet(_),
+        ) => Some(S::InProgress(a.clone())),
         (S::InProgress(a), E::EffortChanged(effort)) => Some(S::InProgress(Assignment {
             effort: *effort,
             ..a.clone()
@@ -269,7 +363,8 @@ pub fn next(state: &TaskState, event: &TaskEvent) -> Result<TaskState, Rejected>
         (S::InReview(a, _), E::Reviewed(Verdict::SendBack { .. })) => {
             Some(S::InProgress(a.clone()))
         }
-        (S::Promoting(a, r), E::Merged { .. }) => Some(S::Done(a.clone(), r.clone())),
+        (S::InReview(a, r), E::Reviewed(Verdict::Discard { .. })) => Some(ended(a, r)),
+        (S::Promoting(a, r), E::Merged { .. }) => Some(ended(a, r)),
         (S::Promoting(a, _), E::MergeFailed { .. }) => Some(S::InProgress(a.clone())),
         (S::InReview(a, r), E::Closed) => Some(S::Done(a.clone(), r.clone())),
         (S::Done(a, _), E::Reopened { .. }) => Some(S::InProgress(a.clone())),

@@ -42,3 +42,25 @@ pub struct DecisionModel {
     pub provider: DecisionProvider,
     pub credential: CredentialRef,
 }
+
+/// One configured decision model provider, with its credential and whether it is enabled.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct ConfiguredDecisionModel {
+    pub provider: DecisionProvider,
+    pub credential: CredentialRef,
+    #[serde(default = "default_enabled")]
+    pub enabled: bool,
+}
+
+fn default_enabled() -> bool {
+    true
+}
+
+impl ConfiguredDecisionModel {
+    pub fn as_model(&self) -> DecisionModel {
+        DecisionModel {
+            provider: self.provider,
+            credential: self.credential,
+        }
+    }
+}

@@ -104,7 +104,7 @@ pub fn plan(task: &Task, task_dir: &str, so_far: &[RunResult]) -> String {
          --out PILOT, after each arm, to see whether its rounds ended by their budget\n\nPRIVATE \
          is the suite held outside every checkout, as above. SOCKET is a daemon started for the \
          pilot alone, on a data directory of its own, with the key connected to it in Settings, \
-         the {} harness found and {} allowed. Use a key of its own in a workspace of its own, so \
+         the {} harness found and allowed, offering {}. Use a key of its own in a workspace of its own, so \
          the provider's usage page meters the pilot and nothing else. The solo arm's key is read \
          from ANTHROPIC_API_KEY by the runner, kept in the run's own vault, and never given to \
          the agent.\n",
@@ -238,6 +238,7 @@ mod tests {
             waiting_at_end: Vec::new(),
             chief: None,
             windows: Vec::new(),
+            cache: None,
             seconds: 1.0,
         };
         let roomy = run(&[(RoundEnding::Reported, 2.0), (RoundEnding::Reported, 2.5)]);

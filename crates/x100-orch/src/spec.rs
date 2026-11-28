@@ -55,6 +55,15 @@ pub(crate) fn workspace(scratch: bool, hands_out: bool, contained: bool) -> Stri
     format!("{place} {rules}")
 }
 
+/// Session continuity and prompt-cache options for one driver start.
+#[derive(Debug, Clone, Default)]
+pub(crate) struct SessionOpts {
+    pub initial_context: String,
+    pub resume: Option<String>,
+    pub session_dir: Option<PathBuf>,
+    pub long_cache: bool,
+}
+
 /// `dir` is the agent's worktree, or the project's scratch directory before it has code, or a
 /// lab run's copy. `tools` is where it reaches the daemon's tools, which the desk issued it.
 #[allow(clippy::too_many_arguments)]
@@ -68,6 +77,7 @@ pub(crate) fn build(
     start_pack: String,
     placed: &Placed,
     tools: x100_drivers::ToolEndpoint,
+    session: SessionOpts,
 ) -> DriverSpec {
     // The path is passed on to the harness, which reaches the login there; x100 never opens it.
     let login = shared.daemon.with_state(|d| {
@@ -77,7 +87,7 @@ pub(crate) fn build(
     });
     let mut env = placed.env.clone();
     env.extend(ctx.sandbox_setup().vars());
-    env.extend(api_key(shared, ctx, harness));
+    env.extend(api_key(shared, ctx, choice.harness, harness));
     DriverSpec {
         driver,
         model: choice.model.clone(),
@@ -88,11 +98,15 @@ pub(crate) fn build(
         expose: placed.expose.clone(),
         tmp: placed.tmp.clone(),
         start_pack,
+        initial_context: session.initial_context,
         tools: Some(tools),
         env,
         stall: StallPolicy::from_settings(&(shared.settings)()),
         permissions: PERMISSIONS,
         login,
+        resume: session.resume,
+        session_dir: session.session_dir,
+        long_cache: session.long_cache,
         // Each process is written down before any handshake, since a daemon killed during one
         // would otherwise leave a process nobody recorded. A terminal driver of Codex has two. A
         // blocking write, but a short one.
@@ -114,6 +128,7 @@ pub(crate) async fn place(
     ctx: &Arc<ProjectCtx>,
     agent: AgentId,
     driver: DriverId,
+    task: Option<x100_core::id::TaskId>,
     harness: &dyn Harness,
     dir: &Path,
 ) -> Result<Placed, String> {
@@ -128,6 +143,7 @@ pub(crate) async fn place(
         .place(
             &(shared.settings)(),
             requester,
+            task,
             dir,
             shared.desk.tools_addr(),
             logins(shared),
@@ -148,15 +164,20 @@ pub(crate) fn provider_hosts(harness: &dyn Harness) -> Vec<String> {
     hosts
 }
 
-/// A harness run on an API key gets a reference to the first credential that may go to its
-/// provider's host from this project, which the proxy swaps for the value there.
+/// A harness run on an API key gets its explicitly bound vault credential when it has one, or
+/// else a reference to the first credential that may go to its provider's host from this project,
+/// which the proxy swaps for the value there.
 pub(crate) fn api_key(
     shared: &Shared,
     ctx: &ProjectCtx,
+    harness_id: x100_core::id::HarnessId,
     harness: &dyn Harness,
 ) -> Option<(String, String)> {
     let key = harness.api_key()?;
     shared.daemon.with_state(|d| {
+        if let Some(bound) = d.harness(harness_id).and_then(|h| h.credential) {
+            return Some((key.env.clone(), bound.to_string()));
+        }
         d.credentials()
             .map(|r| &r.credential)
             .find(|c| {

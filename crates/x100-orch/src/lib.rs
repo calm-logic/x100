@@ -64,6 +64,7 @@ mod spec;
 mod store;
 mod tools;
 mod tree;
+mod triage;
 mod turns;
 mod workdir;
 
@@ -91,7 +92,7 @@ use x100_router::Installed;
 use x100_store::{DaemonLog, ProjectStore};
 
 pub use access::Private;
-pub use builder::{Raise, Refused, Sent};
+pub use builder::{Refused, Sent};
 pub use desk::{Desk, Refusal};
 pub use egress::EgressEnd;
 pub use ids::{OsDice, new_id};
@@ -229,6 +230,22 @@ impl Shared {
     }
 }
 
+/// Name used for a project's daemon-managed preview server process on the CEO agent.
+pub const PREVIEW_PROCESS: &str = "x100-preview";
+
+/// Why a project's preview server could not be started or stopped.
+#[derive(Debug, thiserror::Error)]
+pub enum PreviewError {
+    #[error("{0}")]
+    NotFound(String),
+    #[error("{0}")]
+    WrongState(String),
+    #[error("{0}")]
+    Unavailable(String),
+    #[error("{0}")]
+    Store(#[from] x100_store::Error),
+}
+
 /// Why a request for one driver, to stop it or to resize its terminal, was not carried out.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
 pub enum DriverError {
@@ -298,6 +315,13 @@ impl Orchestrator {
             jobs,
         );
         let (ctl, task) = project::spawn(Arc::clone(&self.shared), Arc::clone(&ctx));
+        if let Some(integrations) = self.shared.desk.integrations() {
+            let ctx_pull = Arc::clone(&ctx);
+            let settings = (self.shared.settings)();
+            tokio::spawn(async move {
+                integrate::maybe_auto_pull(&ctx_pull, Some(integrations.as_ref()), &settings).await;
+            });
+        }
         self.projects
             .lock()
             .expect("projects lock")
@@ -330,9 +354,37 @@ impl Orchestrator {
         attachments: Vec<FileId>,
         in_reply_to: Option<MessageId>,
     ) -> Result<Sent, Refused> {
+        self.send_chat_with(project, body, attachments, in_reply_to, None, None)
+            .await
+    }
+
+    /// Like [`Self::send_chat`], with optional model and effort overrides for the chief's next
+    /// turn.
+    pub async fn send_chat_with(
+        &self,
+        project: ProjectId,
+        body: String,
+        attachments: Vec<FileId>,
+        in_reply_to: Option<MessageId>,
+        model: Option<x100_core::harness::ModelName>,
+        effort: Option<x100_core::effort::Effort>,
+    ) -> Result<Sent, Refused> {
         let ctx = self.ctx(project)?;
+        let daemon = self.shared.daemon.clone();
         let private = self.shared.sandboxes.private().clone();
-        blocking(move || builder::send_chat(&ctx, &private, body, attachments, in_reply_to)).await
+        blocking(move || {
+            builder::send_chat(
+                &ctx,
+                &daemon,
+                &private,
+                body,
+                attachments,
+                in_reply_to,
+                model,
+                effort,
+            )
+        })
+        .await
     }
 
     /// The builder takes back a path given to the project's agents: every driver of the project
@@ -359,15 +411,9 @@ impl Orchestrator {
         blocking(move || builder::rename(&ctx, name)).await
     }
 
-    /// The builder raises a task as a new idea, under the task it belongs to or at the top of
-    /// the tree with the part of a spec it serves.
-    pub async fn raise_task(&self, project: ProjectId, raise: Raise) -> Result<TaskId, Refused> {
-        let ctx = self.ctx(project)?;
-        blocking(move || builder::raise_task(&ctx, raise)).await
-    }
-
-    /// The builder comments on a task or a file, and its owner is woken to act on it; or on a
-    /// line of a task's merge, and the agent that wrote the line is woken.
+    /// The builder comments on a spec item, a task or a file (evidence files share their task's
+    /// thread), and its owner is woken to act on it; or on a line of a task's merge, and the agent
+    /// that wrote the line is woken.
     pub async fn comment(
         &self,
         project: ProjectId,
@@ -376,8 +422,23 @@ impl Orchestrator {
         in_reply_to: Option<x100_core::id::CommentId>,
         at: Option<x100_core::comment::LineRef>,
     ) -> Result<x100_core::id::CommentId, Refused> {
+        self.comment_with_evidence(project, on, body, in_reply_to, at, Vec::new())
+            .await
+            .map(|(id, _)| id)
+    }
+
+    /// Like [`Self::comment`], creating and linking `evidence` items to the comment atomically.
+    pub async fn comment_with_evidence(
+        &self,
+        project: ProjectId,
+        on: x100_core::comment::Target,
+        body: String,
+        in_reply_to: Option<x100_core::id::CommentId>,
+        at: Option<x100_core::comment::LineRef>,
+        evidence: Vec<x100_core::evidence::EvidenceDraft>,
+    ) -> Result<(x100_core::id::CommentId, Vec<x100_core::id::EvidenceId>), Refused> {
         let ctx = self.ctx(project)?;
-        blocking(move || builder::comment(&ctx, on, body, in_reply_to, at)).await
+        blocking(move || builder::comment(&ctx, on, body, in_reply_to, at, evidence)).await
     }
 
     /// The diff of a task's merge made ready, one page of it, from the project's repository.
@@ -763,6 +824,261 @@ impl Orchestrator {
         )
     }
 
+    /// Starts or restarts the project's preview server on its main branch using its recorded
+    /// preview command and port, and returns the loopback URL where the builder reaches it.
+    pub async fn start_preview(&self, project: ProjectId) -> Result<String, PreviewError> {
+        let ctx = self.ctx(project).map_err(|e| match e {
+            Refused::NotFound(m) => PreviewError::NotFound(m),
+            Refused::WrongState(m) => PreviewError::WrongState(m),
+            Refused::Rejected(m) => PreviewError::WrongState(m),
+            Refused::Store(s) => PreviewError::Store(s),
+        })?;
+        let name = x100_core::process::ProcessName(PREVIEW_PROCESS.to_owned());
+        let (ceo, code_dir, cmd, had_preview) = ctx.store.log.with_state(|s| {
+            let Some(p) = s.project() else {
+                return Err(PreviewError::WrongState("project is not created".into()));
+            };
+            let Some(code_dir) = p.code_dir.clone() else {
+                return Err(PreviewError::WrongState(
+                    "this project has no code directory yet".into(),
+                ));
+            };
+            let Some(cmd) = p.preview_command.clone() else {
+                return Err(PreviewError::WrongState(
+                    "no preview command is recorded for this project yet".into(),
+                ));
+            };
+            let had_preview = s
+                .agent(p.ceo)
+                .is_some_and(|a| a.processes.contains_key(&name));
+            Ok((p.ceo, code_dir, cmd, had_preview))
+        })?;
+
+        let _ = self.shared.sandboxes.stop_project_preview(project).await;
+        if had_preview {
+            let c = Arc::clone(&ctx);
+            let n = name.clone();
+            let _ = blocking(move || {
+                c.commit(|state, _| {
+                    if state
+                        .agent(ceo)
+                        .is_some_and(|a| a.processes.contains_key(&n))
+                    {
+                        (
+                            vec![(
+                                Actor::Builder,
+                                x100_core::event::ProjectEvent::ProcessStopped {
+                                    agent: ceo,
+                                    name: n.clone(),
+                                    end: x100_core::process::ProcessEnd::Stopped,
+                                },
+                            )],
+                            (),
+                        )
+                    } else {
+                        (Vec::new(), ())
+                    }
+                })
+            })
+            .await;
+        }
+
+        let settings = (self.shared.settings)();
+        let shown = ctx.sandbox_mounts();
+        let vars: Vec<(String, String)> = ctx.sandbox_setup().vars().collect();
+        let mut started = self
+            .shared
+            .sandboxes
+            .start_project_preview(
+                &settings,
+                project,
+                ceo,
+                &code_dir,
+                &cmd.command,
+                cmd.port,
+                &shown,
+                vars,
+            )
+            .await
+            .map_err(PreviewError::Unavailable)?;
+
+        // Wait briefly so the server inside the sandbox is actually accepting requests (the
+        // sandbox's host-side listener accepts TCP connections immediately and closes them with
+        // EOF until the inner port is bound), and catch an immediate crash with its output.
+        let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(5);
+        loop {
+            if preview_ready(started.exposed.address).await {
+                break;
+            }
+            match started.exit.try_recv() {
+                Ok(code) => {
+                    let _ = self
+                        .shared
+                        .sandboxes
+                        .preview_exited(project, started.id)
+                        .await;
+                    let tail = preview_log_tail(&started.log);
+                    let why = match code {
+                        Some(c) => format!("exited with status {c}"),
+                        None => "exited before listening".into(),
+                    };
+                    let msg = if tail.is_empty() {
+                        format!("preview `{}` {why}", cmd.command)
+                    } else {
+                        format!("preview `{}` {why}: {tail}", cmd.command)
+                    };
+                    return Err(PreviewError::Unavailable(msg));
+                }
+                Err(oneshot::error::TryRecvError::Closed) => {
+                    let _ = self
+                        .shared
+                        .sandboxes
+                        .preview_exited(project, started.id)
+                        .await;
+                    return Err(PreviewError::Unavailable(format!(
+                        "preview `{}` stopped before listening",
+                        cmd.command
+                    )));
+                }
+                Err(oneshot::error::TryRecvError::Empty) => {}
+            }
+            if tokio::time::Instant::now() >= deadline {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        }
+
+        let url = started.exposed.url();
+        let exposed = started.exposed;
+        let command = cmd.command.clone();
+        let c = Arc::clone(&ctx);
+        let n = name.clone();
+        let u = url.clone();
+        blocking(move || {
+            c.writer().append(vec![
+                (
+                    Actor::Builder,
+                    x100_core::event::ProjectEvent::ProcessStarted(x100_core::process::Process {
+                        agent: ceo,
+                        name: n.clone(),
+                        command,
+                    }),
+                ),
+                (
+                    Actor::Builder,
+                    x100_core::event::ProjectEvent::PortExposed {
+                        agent: ceo,
+                        name: n,
+                        exposed,
+                    },
+                ),
+                (
+                    Actor::Builder,
+                    x100_core::event::ProjectEvent::PreviewSet { url: u },
+                ),
+            ])
+        })
+        .await
+        .map_err(PreviewError::Store)?;
+
+        let sandboxes = Arc::clone(&self.shared.sandboxes);
+        let c = Arc::clone(&ctx);
+        let preview_id = started.id;
+        tokio::spawn(async move {
+            let code = started.exit.await.ok().flatten();
+            if !sandboxes.preview_exited(project, preview_id).await {
+                return;
+            }
+            let _ = blocking(move || {
+                c.commit(|state, _| {
+                    if state
+                        .agent(ceo)
+                        .is_some_and(|a| a.processes.contains_key(&name))
+                    {
+                        (
+                            vec![(
+                                Actor::Daemon,
+                                x100_core::event::ProjectEvent::ProcessStopped {
+                                    agent: ceo,
+                                    name: name.clone(),
+                                    end: x100_core::process::ProcessEnd::Exited { code },
+                                },
+                            )],
+                            (),
+                        )
+                    } else {
+                        (Vec::new(), ())
+                    }
+                })
+            })
+            .await;
+        });
+
+        Ok(url)
+    }
+
+    /// Stops the project's daemon-managed preview server, if one is running.
+    pub async fn stop_preview(&self, project: ProjectId) -> Result<(), PreviewError> {
+        let ctx = self.ctx(project).map_err(|e| match e {
+            Refused::NotFound(m) => PreviewError::NotFound(m),
+            Refused::WrongState(m) => PreviewError::WrongState(m),
+            Refused::Rejected(m) => PreviewError::WrongState(m),
+            Refused::Store(s) => PreviewError::Store(s),
+        })?;
+        let _ = self.shared.sandboxes.stop_project_preview(project).await;
+        let ceo = ctx
+            .store
+            .log
+            .with_state(|s| s.project().map(|p| p.ceo))
+            .ok_or_else(|| PreviewError::WrongState("project is not created".into()))?;
+        let name = x100_core::process::ProcessName(PREVIEW_PROCESS.to_owned());
+        let c = Arc::clone(&ctx);
+        blocking(move || {
+            c.commit(|state, _| {
+                if state
+                    .agent(ceo)
+                    .is_some_and(|a| a.processes.contains_key(&name))
+                {
+                    (
+                        vec![(
+                            Actor::Builder,
+                            x100_core::event::ProjectEvent::ProcessStopped {
+                                agent: ceo,
+                                name: name.clone(),
+                                end: x100_core::process::ProcessEnd::Stopped,
+                            },
+                        )],
+                        (),
+                    )
+                } else {
+                    (Vec::new(), ())
+                }
+            })
+        })
+        .await
+        .map_err(PreviewError::Store)?;
+        Ok(())
+    }
+
+    /// Stops and detaches one project (its turn loop, drivers, preview server, and sandboxes)
+    /// without shutting down other projects. Used when permanently deleting a project.
+    pub async fn detach_project(&self, project: ProjectId) {
+        let _ = self.shared.sandboxes.stop_project_preview(project).await;
+        let handle = self
+            .projects
+            .lock()
+            .expect("projects lock")
+            .remove(&project);
+        if let Some(p) = handle {
+            let (ack, done) = oneshot::channel();
+            if p.ctl.send(project::Ctl::Shutdown(ack)).is_ok() {
+                let _ = done.await;
+            }
+            let _ = p.task.await;
+            let _ = self.shared.sandboxes.destroy_project(p.ctx.id).await;
+        }
+    }
+
     /// Stops every driver, recording a warm one as ended and a running one as failed, both
     /// because the daemon stopped, and returns when no driver process of ours is left and every
     /// driver's task, a crashed one's included, has finished, so none is still on record.
@@ -785,4 +1101,49 @@ impl Orchestrator {
             processes_ended(&p.ctx, ended).await;
         }
     }
+}
+
+fn preview_log_tail(path: &std::path::Path) -> String {
+    let Ok(text) = std::fs::read_to_string(path) else {
+        return String::new();
+    };
+    let trimmed = text.trim();
+    if trimmed.len() <= 400 {
+        return trimmed.to_owned();
+    }
+    let mut start = trimmed.len() - 400;
+    while !trimmed.is_char_boundary(start) {
+        start += 1;
+    }
+    trimmed[start..].trim().to_owned()
+}
+
+/// Checks that a preview server behind `addr` is listening, not merely that a sandbox's host-side
+/// forwarder accepted the socket and dropped it with EOF because the inner port is not bound yet.
+async fn preview_ready(addr: std::net::SocketAddr) -> bool {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let Ok(Ok(mut stream)) = tokio::time::timeout(
+        std::time::Duration::from_millis(300),
+        tokio::net::TcpStream::connect(addr),
+    )
+    .await
+    else {
+        return false;
+    };
+    if stream
+        .write_all(b"HEAD / HTTP/1.0\r\nHost: localhost\r\nConnection: close\r\n\r\n")
+        .await
+        .is_err()
+    {
+        return false;
+    }
+    let mut buf = [0u8; 16];
+    matches!(
+        tokio::time::timeout(
+            std::time::Duration::from_millis(500),
+            stream.read(&mut buf),
+        )
+        .await,
+        Ok(Ok(n)) if n > 0
+    )
 }

@@ -264,11 +264,21 @@ fn homebox_and_github_connect_from_settings_and_a_project_is_linked_and_deployed
     );
     assert!(text.contains(&format!("[x] shop  {shop}")), "{text}");
 
-    // Deploy now: the project's main branch is pushed to the linked repository and deployed.
+    // Enable Remote repository (required for cloud deployments), then Deploy now: the project's
+    // main branch is pushed to the linked repository and deployed.
     std::fs::write(dir.join("index.html"), "<h1>hello</h1>").unwrap();
     git(&dir, &["add", "index.html"]);
     git(&dir, &["commit", "-q", "-m", "a page"]);
     let page = git(&dir, &["rev-parse", "HEAD"]);
+    assert!(screen.select(&setting(Setting::RemoteRepo)));
+    screen.press(KeyCode::Enter);
+    screen.wait_for(&run.rt, "remote repository is enabled", |t| {
+        client
+            .project(project)
+            .and_then(|p| p.project().map(|p| p.settings.remote_repo))
+            == Some(true)
+            && t.contains("auto-pull & push")
+    });
     assert!(screen.select(&setting(Setting::Deploy)));
     screen.press(KeyCode::Enter);
     let text = screen.wait_for(&run.rt, "the deploy is done", |t| t.contains("Deployed "));

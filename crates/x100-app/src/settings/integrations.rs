@@ -1,23 +1,18 @@
 //! Settings, Integrations: Homebox, where projects are deployed, and GitHub, where their code is
-//! hosted so Homebox can deploy it. Each shows whether it is connected and how, with the way the
-//! daemon found on this machine chosen first and the other one click away, and Disconnect.
-//! Homebox's "Use local" asks before the daemon runs its one command in Homebox's container. A
-//! pasted key goes to the daemon's vault once and the field is emptied, as for a decision model.
+//! hosted so Homebox can deploy it.
 
-use gpui::{Context, Entity, FontWeight, Subscription, Window, div, prelude::*, px};
+use gpui::{AnyElement, Context, Entity, SharedString, Subscription, Window, div, prelude::*, px};
 use x100_client::Change;
 use x100_core::fold::DaemonState;
 use x100_core::integration::{GitHubConnection, GitHubWay, HomeboxConnection, HomeboxWay};
 use x100_proto::{GitHubConnecting, GitHubMethod, Integration, IntegrationList};
 
-use crate::glass;
 use crate::input::{InputEvent, TextInput};
 use crate::notice::{self, Outcome};
 use crate::session::{Session, SessionEvent};
-use crate::{theme, widgets};
+use crate::settings::ui;
+use crate::theme;
 
-/// What the part shows: the connections, from the daemon's settings, and what the daemon found
-/// on its machine, from `integrations.list`.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct IntegrationsModel {
     pub homebox: Option<HomeboxConnection>,
@@ -36,18 +31,22 @@ impl IntegrationsModel {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum OpenMenu {
+    Homebox,
+    GitHub,
+}
+
 pub struct IntegrationsPart {
     session: Entity<Session>,
     model: IntegrationsModel,
-    /// The way chosen for Homebox; the daemon's default until the builder picks.
     homebox_way: Option<HomeboxWay>,
-    /// "Use local" was pressed, and the builder is asked before the key is minted.
     confirming: bool,
     address: Entity<TextInput>,
     key: Entity<TextInput>,
     github_way: Option<GitHubMethod>,
-    /// What GitHub's sign-in asks the builder to enter, and where.
     github_code: Option<(String, String)>,
+    open_menu: Option<OpenMenu>,
     homebox_outcome: Option<Outcome>,
     github_outcome: Option<Outcome>,
     _submit: Subscription,
@@ -79,6 +78,7 @@ impl IntegrationsPart {
             key,
             github_way: None,
             github_code: None,
+            open_menu: None,
             homebox_outcome: None,
             github_outcome: None,
             _submit: submit,
@@ -142,7 +142,6 @@ impl IntegrationsPart {
         }
     }
 
-    /// Asks the daemon what it finds on its machine: a local Homebox, a logged-in `gh`.
     pub fn look(&mut self, cx: &mut Context<Self>) {
         let client = self.client(cx);
         notice::run(
@@ -159,6 +158,7 @@ impl IntegrationsPart {
     }
 
     pub fn choose_homebox(&mut self, way: HomeboxWay, cx: &mut Context<Self>) {
+        self.open_menu = None;
         self.homebox_way = Some(way);
         self.confirming = false;
         self.homebox_outcome = None;
@@ -166,12 +166,12 @@ impl IntegrationsPart {
     }
 
     pub fn choose_github(&mut self, way: GitHubMethod, cx: &mut Context<Self>) {
+        self.open_menu = None;
         self.github_way = Some(way);
         self.github_outcome = None;
         cx.notify();
     }
 
-    /// "Use local": asks first, since the daemon then runs a command in Homebox's container.
     pub fn use_local(&mut self, cx: &mut Context<Self>) {
         self.confirming = true;
         cx.notify();
@@ -197,8 +197,6 @@ impl IntegrationsPart {
         );
     }
 
-    /// Sends the address and the key. Once the daemon has the key the field is replaced with an
-    /// empty one, so the key is held nowhere in the app.
     pub fn connect_address(&mut self, cx: &mut Context<Self>) {
         let address = self.address.read(cx).text().trim().to_owned();
         let key = self.key.read(cx).text().trim().to_owned();
@@ -276,14 +274,13 @@ impl IntegrationsPart {
                     Integration::Homebox => this.homebox_outcome = result.err(),
                     Integration::GitHub => this.github_outcome = result.err(),
                 }
-                // What can be found may have changed since the part last looked.
                 this.look(cx);
                 cx.notify();
             },
         );
     }
 
-    fn homebox(&self, cx: &mut Context<Self>) -> gpui::Div {
+    fn homebox_rows(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {
         if let Some(c) = &self.model.homebox {
             let how = match c.way {
                 HomeboxWay::Local => "the Homebox on this machine",
@@ -294,22 +291,32 @@ impl IntegrationsPart {
                 .as_ref()
                 .map(|d| format!(" Deploys are public under {d}."))
                 .unwrap_or_default();
-            return status(
-                "homebox-status",
-                format!(
-                    "Connected to {}, {how}. Its key is in x100's vault and used by x100 alone.\
-                     {domain}",
-                    c.address
-                ),
-                theme::muted(),
-            )
-            .child(
-                widgets::button("homebox-disconnect", "Disconnect")
-                    .debug_selector(|| "homebox-disconnect".into())
-                    .on_click(
-                        cx.listener(|this, _, _, cx| this.disconnect(Integration::Homebox, cx)),
-                    ),
-            );
+            return vec![
+                ui::row(
+                    "help-homebox",
+                    "Homebox",
+                    Some(SharedString::from(format!(
+                        "Connected to {}, {how}. Its key is in x100's vault.{domain}",
+                        c.address
+                    ))),
+                    div()
+                        .debug_selector(|| "homebox-status".into())
+                        .flex()
+                        .items_center()
+                        .justify_end()
+                        .gap(px(6.))
+                        .children(self.homebox_outcome.as_ref().map(notice::line))
+                        .child(ui::value_text(c.address.clone(), theme::muted()))
+                        .child(
+                            ui::button("homebox-disconnect", "Disconnect")
+                                .debug_selector(|| "homebox-disconnect".into())
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    this.disconnect(Integration::Homebox, cx)
+                                })),
+                        ),
+                )
+                .into_any_element(),
+            ];
         }
         let local = self
             .model
@@ -322,81 +329,175 @@ impl IntegrationsPart {
             ways.push((HomeboxWay::Local, "Use local", "homebox-way-local"));
         }
         ways.push((HomeboxWay::Address, "Host and key", "homebox-way-address"));
-        let at = ways.iter().position(|(w, ..)| *w == way);
-        let choices = ways.into_iter().map(|(w, label, selector)| {
-            widgets::segment(selector, label, w == way)
-                .debug_selector(move || selector.to_owned())
-                .on_click(cx.listener(move |this, _, _, cx| this.choose_homebox(w, cx)))
-                .into_any_element()
-        });
-        let part = status(
-            "homebox-status",
-            "Not connected. Projects cannot be deployed until it is.".into(),
-            theme::ask(),
-        )
-        .child(widgets::segments("homebox-ways", at, choices));
-        match (way, local) {
-            (HomeboxWay::Local, Some(at)) if self.confirming => part
-                .child(say(format!(
-                    "x100 will run one command in Homebox's container, homebox-admin, to make \
-                     an edit key named x100 for {at}. The key goes straight to x100's vault."
-                )))
-                .child(
-                    div()
-                        .flex()
-                        .gap(px(8.))
-                        .child(
-                            glass::primary("homebox-confirm", "Make the key and connect")
-                                .selector("homebox-confirm")
-                                .on_click(cx.listener(|this, _, _, cx| this.confirm(cx))),
-                        )
-                        .child(
-                            widgets::button("homebox-cancel", "Cancel")
-                                .debug_selector(|| "homebox-cancel".into())
-                                .on_click(cx.listener(|this, _, _, cx| this.cancel(cx))),
-                        ),
-                ),
-            (HomeboxWay::Local, Some(at)) => part
-                .child(say(format!("Homebox is running on this machine, at {at}.")))
-                .child(
-                    widgets::button("homebox-use-local", "Use local")
-                        .debug_selector(|| "homebox-use-local".into())
-                        .on_click(cx.listener(|this, _, _, cx| this.use_local(cx))),
-                ),
-            _ => part.child(
+        let current_label = ways
+            .iter()
+            .find(|(w, ..)| *w == way)
+            .map_or("Host and key", |(_, label, _)| *label);
+        let way_dropdown = ui::dropdown(
+            "homebox-ways-trigger",
+            "homebox-ways".into(),
+            current_label,
+            135.,
+            self.open_menu == Some(OpenMenu::Homebox),
+            cx.listener(|this, _, _, cx| {
+                this.open_menu = Some(OpenMenu::Homebox);
+                cx.notify();
+            }),
+            cx.listener(|this, _, _, cx| {
+                this.open_menu = None;
+                cx.notify();
+            }),
+            ways.into_iter()
+                .map(|(w, label, selector)| {
+                    ui::dropdown_option(
+                        selector,
+                        selector.to_owned(),
+                        label,
+                        w == way,
+                        cx.listener(move |this, _, _, cx| this.choose_homebox(w, cx)),
+                    )
+                })
+                .collect(),
+        );
+
+        let tip = match &local {
+            Some(at) => format!(
+                "Not connected. Homebox is running on this machine at {at}. Projects cannot be \
+                 deployed until Homebox is connected."
+            ),
+            None => "Not connected. Projects cannot be deployed until Homebox is connected.".into(),
+        };
+
+        let mut rows = vec![
+            ui::row(
+                "help-homebox",
+                "Homebox",
+                Some(SharedString::from(tip)),
                 div()
+                    .debug_selector(|| "homebox-status".into())
                     .flex()
                     .items_center()
-                    .gap(px(8.))
-                    .child(field("homebox-address", self.address.clone()))
-                    .child(field("homebox-key", self.key.clone()))
-                    .child(
-                        glass::primary("homebox-connect", "Connect")
-                            .selector("homebox-connect")
-                            .on_click(cx.listener(|this, _, _, cx| this.connect_address(cx))),
+                    .justify_end()
+                    .gap(px(6.))
+                    .children(self.homebox_outcome.as_ref().map(notice::line))
+                    .child(way_dropdown)
+                    .when(
+                        way == HomeboxWay::Local && local.is_some() && !self.confirming,
+                        |d| {
+                            d.child(
+                                ui::primary_button("homebox-use-local", "Use local")
+                                    .debug_selector(|| "homebox-use-local".into())
+                                    .on_click(cx.listener(|this, _, _, cx| this.use_local(cx))),
+                            )
+                        },
                     ),
-            ),
+            )
+            .into_any_element(),
+        ];
+
+        match (way, local) {
+            (HomeboxWay::Local, Some(at)) if self.confirming => {
+                rows.push(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap(px(8.))
+                        .py(px(7.))
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .text_size(px(theme::TINY))
+                                .text_color(theme::muted())
+                                .child(format!(
+                                    "x100 will run homebox-admin in Homebox's container to mint an \
+                                     edit key named x100 for {at} and store it in the vault."
+                                )),
+                        )
+                        .child(
+                            ui::button("homebox-cancel", "Cancel")
+                                .debug_selector(|| "homebox-cancel".into())
+                                .on_click(cx.listener(|this, _, _, cx| this.cancel(cx))),
+                        )
+                        .child(
+                            ui::primary_button("homebox-confirm", "Make key & connect")
+                                .debug_selector(|| "homebox-confirm".into())
+                                .on_click(cx.listener(|this, _, _, cx| this.confirm(cx))),
+                        )
+                        .into_any_element(),
+                );
+            }
+            (HomeboxWay::Local, Some(_)) => {}
+            _ => {
+                rows.push(
+                    ui::row(
+                        "help-homebox-address",
+                        "Homebox address & key",
+                        Some(SharedString::from(
+                            "Enter the Homebox server URL and an edit API key created there.",
+                        )),
+                        div()
+                            .flex()
+                            .items_center()
+                            .justify_end()
+                            .gap(px(6.))
+                            .child(ui::input_box(
+                                "homebox-address".into(),
+                                Some(180.),
+                                self.address.clone(),
+                            ))
+                            .child(ui::input_box(
+                                "homebox-key".into(),
+                                Some(150.),
+                                self.key.clone(),
+                            ))
+                            .child(
+                                ui::primary_button("homebox-connect", "Connect")
+                                    .debug_selector(|| "homebox-connect".into())
+                                    .on_click(
+                                        cx.listener(|this, _, _, cx| this.connect_address(cx)),
+                                    ),
+                            ),
+                    )
+                    .into_any_element(),
+                );
+            }
         }
+        rows
     }
 
-    fn github(&self, cx: &mut Context<Self>) -> gpui::Div {
+    fn github_rows(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {
         if let Some(g) = &self.model.github {
             let how = match g.way {
                 GitHubWay::LocalGh => "through gh on this machine, which keeps its own token",
                 GitHubWay::DeviceFlow { .. } => "through GitHub's sign-in",
             };
-            return status(
-                "github-status",
-                format!("Connected as {}, {how}.", g.account),
-                theme::muted(),
-            )
-            .child(
-                widgets::button("github-disconnect", "Disconnect")
-                    .debug_selector(|| "github-disconnect".into())
-                    .on_click(
-                        cx.listener(|this, _, _, cx| this.disconnect(Integration::GitHub, cx)),
-                    ),
-            );
+            return vec![
+                ui::row(
+                    "help-github",
+                    "GitHub",
+                    Some(SharedString::from(format!(
+                        "Connected as {}, {how}.",
+                        g.account
+                    ))),
+                    div()
+                        .debug_selector(|| "github-status".into())
+                        .flex()
+                        .items_center()
+                        .justify_end()
+                        .gap(px(6.))
+                        .children(self.github_outcome.as_ref().map(notice::line))
+                        .child(ui::value_text(g.account.clone(), theme::muted()))
+                        .child(
+                            ui::button("github-disconnect", "Disconnect")
+                                .debug_selector(|| "github-disconnect".into())
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    this.disconnect(Integration::GitHub, cx)
+                                })),
+                        ),
+                )
+                .into_any_element(),
+            ];
         }
         let ways = self
             .model
@@ -404,107 +505,131 @@ impl IntegrationsPart {
             .as_ref()
             .map(|f| f.github.ways.clone())
             .unwrap_or_default();
-        let part = status(
-            "github-status",
-            "Not connected. A project's code stays on this machine, so Homebox cannot deploy it."
-                .into(),
-            theme::ask(),
-        );
         if ways.is_empty() {
-            return part.child(say(
-                "Install the gh command line and sign in with `gh auth login`, then reopen \
-                 Settings."
-                    .into(),
-            ));
+            return vec![
+                ui::row(
+                    "help-github",
+                    "GitHub",
+                    Some(SharedString::from(
+                        "Not connected. Install the gh CLI and sign in with `gh auth login`, then \
+                         reopen Settings.",
+                    )),
+                    div()
+                        .debug_selector(|| "github-status".into())
+                        .flex()
+                        .items_center()
+                        .justify_end()
+                        .gap(px(6.))
+                        .children(self.github_outcome.as_ref().map(notice::line))
+                        .child(ui::value_text("Not connected", theme::ask())),
+                )
+                .into_any_element(),
+            ];
         }
         let chosen = self.github_way();
-        let at = ways.iter().position(|w| Some(*w) == chosen);
-        let choices = ways.into_iter().map(|w| {
-            let (label, selector) = match w {
-                GitHubMethod::LocalGh => ("Use local gh", "github-way-local"),
-                GitHubMethod::DeviceFlow => ("Sign in with GitHub", "github-way-signin"),
-            };
-            widgets::segment(selector, label, Some(w) == chosen)
-                .debug_selector(move || selector.to_owned())
-                .on_click(cx.listener(move |this, _, _, cx| this.choose_github(w, cx)))
-                .into_any_element()
-        });
-        part.child(widgets::segments("github-ways", at, choices))
-            .children(self.github_code.as_ref().map(|(code, at)| {
-                say(format!("Enter {code} at {at} to let x100 in."))
-                    .debug_selector(|| "github-code".into())
-            }))
-            .child(
-                glass::primary("github-connect", "Connect")
-                    .selector("github-connect")
-                    .on_click(cx.listener(|this, _, _, cx| this.connect_github(cx))),
+        let current_label = match chosen {
+            Some(GitHubMethod::LocalGh) => "Use local gh",
+            Some(GitHubMethod::DeviceFlow) => "Sign in with GitHub",
+            None => "Select method",
+        };
+        let way_dropdown = ui::dropdown(
+            "github-ways-trigger",
+            "github-ways".into(),
+            current_label,
+            145.,
+            self.open_menu == Some(OpenMenu::GitHub),
+            cx.listener(|this, _, _, cx| {
+                this.open_menu = Some(OpenMenu::GitHub);
+                cx.notify();
+            }),
+            cx.listener(|this, _, _, cx| {
+                this.open_menu = None;
+                cx.notify();
+            }),
+            ways.into_iter()
+                .map(|w| {
+                    let (label, selector) = match w {
+                        GitHubMethod::LocalGh => ("Use local gh", "github-way-local"),
+                        GitHubMethod::DeviceFlow => ("Sign in with GitHub", "github-way-signin"),
+                    };
+                    ui::dropdown_option(
+                        selector,
+                        selector.to_owned(),
+                        label,
+                        Some(w) == chosen,
+                        cx.listener(move |this, _, _, cx| this.choose_github(w, cx)),
+                    )
+                })
+                .collect(),
+        );
+        let mut rows = vec![
+            ui::row(
+                "help-github",
+                "GitHub",
+                Some(SharedString::from(
+                    "Not connected. A project's code stays on this machine until GitHub is \
+                     connected, so Homebox cannot deploy it.",
+                )),
+                div()
+                    .debug_selector(|| "github-status".into())
+                    .flex()
+                    .items_center()
+                    .justify_end()
+                    .gap(px(6.))
+                    .children(self.github_outcome.as_ref().map(notice::line))
+                    .child(way_dropdown)
+                    .child(
+                        ui::primary_button("github-connect", "Connect")
+                            .debug_selector(|| "github-connect".into())
+                            .on_click(cx.listener(|this, _, _, cx| this.connect_github(cx))),
+                    ),
             )
+            .into_any_element(),
+        ];
+        if let Some((code, at)) = &self.github_code {
+            rows.push(
+                ui::row(
+                    "help-github-code",
+                    "Sign-in code",
+                    Some(SharedString::from(
+                        "Enter this code on GitHub to authorize x100.",
+                    )),
+                    ui::value_text(format!("{code} at {at}"), theme::text())
+                        .debug_selector(|| "github-code".into()),
+                )
+                .into_any_element(),
+            );
+        }
+        rows
     }
 }
 
 fn key_field(cx: &mut Context<IntegrationsPart>) -> (Entity<TextInput>, Subscription) {
     let key = cx.new(|cx| TextInput::new("API key, hbk_…", false, cx).masked());
-    let submit = cx.subscribe(&key, |this, _, InputEvent::Submit, cx| {
-        this.connect_address(cx)
+    let submit = cx.subscribe(&key, |this, _, event, cx| {
+        if *event == InputEvent::Submit {
+            this.connect_address(cx);
+        }
     });
     (key, submit)
 }
 
-/// A service's heading line: what it says about its connection.
-fn status(selector: &'static str, said: String, colour: gpui::Rgba) -> gpui::Div {
-    div().flex().flex_col().gap(px(6.)).child(
-        div()
-            .debug_selector(move || selector.to_owned())
-            .text_size(px(theme::SMALL))
-            .text_color(colour)
-            .child(said),
-    )
-}
-
-fn say(text: String) -> gpui::Div {
-    div()
-        .text_size(px(theme::SMALL))
-        .text_color(theme::muted())
-        .child(text)
-}
-
-fn field(selector: &'static str, input: Entity<TextInput>) -> gpui::Div {
-    div()
-        .debug_selector(move || selector.to_owned())
-        .flex_1()
-        .px(px(10.))
-        .py(px(6.))
-        .rounded(px(8.))
-        .border_1()
-        .border_color(theme::line())
-        .child(input)
-}
-
-fn heading(text: &'static str) -> gpui::Div {
-    div()
-        .text_size(px(theme::TEXT))
-        .font_weight(FontWeight::MEDIUM)
-        .child(text)
-}
-
 impl Render for IntegrationsPart {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let mut rows = self.homebox_rows(cx);
+        rows.extend(self.github_rows(cx));
         div()
             .flex()
             .flex_col()
-            .gap(px(8.))
-            .pt(px(14.))
-            .child(
-                div()
-                    .text_size(px(theme::SMALL))
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .child("Integrations, for every project"),
-            )
-            .child(heading("Homebox"))
-            .child(self.homebox(cx))
-            .children(self.homebox_outcome.as_ref().map(notice::line))
-            .child(heading("GitHub"))
-            .child(self.github(cx))
-            .children(self.github_outcome.as_ref().map(notice::line))
+            .child(ui::section_heading(
+                "integrations",
+                "Integrations",
+                Some(SharedString::from(
+                    "Applies to every project on this daemon. Connect Homebox to deploy projects \
+                     and GitHub to host their repositories.",
+                )),
+                None,
+            ))
+            .child(ui::card(rows))
     }
 }

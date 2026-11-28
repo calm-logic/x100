@@ -48,6 +48,7 @@ fn lead() -> LeadSpec {
         charter: "Builds it.".into(),
         effort: EffortRange::new(Effort::Low, Effort::High).unwrap(),
         budget: Money::from_dollars(5),
+        driver: None,
     }
 }
 
@@ -71,6 +72,13 @@ fn samples(tool: Tool) -> Vec<ToolCall> {
                     ask: "All of it.".into(),
                     attachments: vec![FileId::from_u128(3)],
                     parent: Some(task),
+                    spec_links: vec![SpecPart {
+                        spec: SpecKind::Prd,
+                        section: Some("Auth".into()),
+                        item: Some("PRD-1".into()),
+                    }],
+                    spec_ids: vec![x100_core::id::SpecId::from_u128(11)],
+                    codebases: vec![x100_core::id::CodebaseId::from_u128(12)],
                 },
                 effort: Effort::Medium,
                 priority: Default::default(),
@@ -80,6 +88,13 @@ fn samples(tool: Tool) -> Vec<ToolCall> {
                     role: "Tester".into(),
                     charter: "Tests it.".into(),
                     effort: Some(EffortRange::FULL),
+                    driver: Some(Box::new(x100_core::harness::DriverPin {
+                        provider: Some(x100_core::harness::HarnessProvider::Codex),
+                        harness: Some(x100_core::id::HarnessId::from_u128(1)),
+                        model: Some(x100_core::harness::ModelName("gpt-5.4".into())),
+                    })),
+                    manager: true,
+                    max_concurrency: Some(3),
                 },
                 task: Delegated::Raised(task),
                 effort: Effort::Max,
@@ -90,9 +105,18 @@ fn samples(tool: Tool) -> Vec<ToolCall> {
                     role: "Tester".into(),
                     charter: "Tests it.".into(),
                     effort: None,
+                    driver: None,
+                    manager: false,
+                    max_concurrency: None,
                 },
                 task: Delegated::Raised(task),
                 effort: Effort::Low,
+                priority: Default::default(),
+            },
+            ToolCall::Delegate {
+                to: Delegatee::Child(agent(2)),
+                task: Delegated::Held(task),
+                effort: Effort::Medium,
                 priority: Default::default(),
             },
         ],
@@ -115,6 +139,12 @@ fn samples(tool: Tool) -> Vec<ToolCall> {
                     effort: None,
                 },
             },
+            ToolCall::Review {
+                task,
+                verdict: Verdict::Discard {
+                    reason: "Strategy B outperformed Strategy A.".into(),
+                },
+            },
         ],
         Tool::Report => vec![
             ToolCall::Report {
@@ -122,6 +152,7 @@ fn samples(tool: Tool) -> Vec<ToolCall> {
                 outcome: AgentOutcome::Completed,
                 summary: "Done.".into(),
                 no_evidence: None,
+                evidence: vec![],
             },
             ToolCall::Report {
                 task,
@@ -130,6 +161,7 @@ fn samples(tool: Tool) -> Vec<ToolCall> {
                 },
                 summary: "Stuck.".into(),
                 no_evidence: Some("No browser here.".into()),
+                evidence: vec![],
             },
         ],
         Tool::Message => vec![
@@ -218,6 +250,9 @@ fn samples(tool: Tool) -> Vec<ToolCall> {
                 attachments: vec![],
                 parent: Some(task),
                 serves: None,
+                spec_links: vec![],
+                spec_ids: vec![],
+                codebases: vec![],
             },
             ToolCall::RaiseTask {
                 title: "Dark mode".into(),
@@ -228,7 +263,15 @@ fn samples(tool: Tool) -> Vec<ToolCall> {
                 serves: Some(SpecPart {
                     spec: SpecKind::Prd,
                     section: Some("Themes".into()),
+                    item: Some("PRD-2".into()),
                 }),
+                spec_links: vec![SpecPart {
+                    spec: SpecKind::Add,
+                    section: Some("Styling".into()),
+                    item: None,
+                }],
+                spec_ids: vec![x100_core::id::SpecId::from_u128(11)],
+                codebases: vec![x100_core::id::CodebaseId::from_u128(12)],
             },
             ToolCall::RaiseTask {
                 title: "Dark mode".into(),
@@ -239,7 +282,11 @@ fn samples(tool: Tool) -> Vec<ToolCall> {
                 serves: Some(SpecPart {
                     spec: SpecKind::Add,
                     section: None,
+                    item: None,
                 }),
+                spec_links: vec![],
+                spec_ids: vec![],
+                codebases: vec![],
             },
         ],
         Tool::StartTask => vec![ToolCall::StartTask { task }],
@@ -248,11 +295,58 @@ fn samples(tool: Tool) -> Vec<ToolCall> {
                 on: CommentTarget::Task(task),
                 body: "Why two steps?".into(),
                 in_reply_to: None,
+                mentions: vec![],
+                evidence: vec![],
+                request_review: false,
+                no_evidence: None,
             },
             ToolCall::Comment {
                 on: CommentTarget::File(FileId::from_u128(3)),
                 body: "One now.".into(),
                 in_reply_to: Some(CommentId::from_u128(1)),
+                mentions: vec![agent(2)],
+                evidence: vec![],
+                request_review: false,
+                no_evidence: None,
+            },
+            ToolCall::Comment {
+                on: CommentTarget::SpecItem {
+                    spec: SpecKind::Prd,
+                    item: "PRD-1".into(),
+                },
+                body: "Updated the PRD item.".into(),
+                in_reply_to: Some(CommentId::from_u128(2)),
+                mentions: vec![],
+                evidence: vec![],
+                request_review: false,
+                no_evidence: None,
+            },
+            ToolCall::Comment {
+                on: CommentTarget::Spec(x100_core::id::SpecId::from_u128(11)),
+                body: "Clarified acceptance criteria.".into(),
+                in_reply_to: None,
+                mentions: vec![agent(2)],
+                evidence: vec![],
+                request_review: false,
+                no_evidence: None,
+            },
+            ToolCall::Comment {
+                on: CommentTarget::Task(task),
+                body: "Ready for review with test evidence.".into(),
+                in_reply_to: None,
+                mentions: vec![],
+                evidence: vec![x100_core::evidence::EvidenceDraft {
+                    kind: x100_core::evidence::EvidenceKind::Metric {
+                        name: "tests_passed".into(),
+                        value: "12".into(),
+                        unit: None,
+                    },
+                    summary: "All tests pass".into(),
+                    file: None,
+                    captured_on: None,
+                }],
+                request_review: true,
+                no_evidence: None,
             },
         ],
         Tool::UpdateTask => vec![
@@ -260,13 +354,25 @@ fn samples(tool: Tool) -> Vec<ToolCall> {
                 task,
                 progress: progress(Some(60)),
                 effort: Some(Effort::High),
+                spec_links: Some(vec![SpecPart {
+                    spec: SpecKind::Brd,
+                    section: Some("Goals".into()),
+                    item: Some("BRD-1".into()),
+                }]),
+                spec_ids: Some(vec![x100_core::id::SpecId::from_u128(11)]),
             },
             ToolCall::UpdateTask {
                 task,
                 progress: progress(None),
                 effort: None,
+                spec_links: None,
+                spec_ids: None,
             },
         ],
+        Tool::ReadSpec => [SpecKind::Brd, SpecKind::Prd, SpecKind::Add]
+            .into_iter()
+            .map(|spec| ToolCall::ReadSpec { spec })
+            .collect(),
         Tool::WriteSpec => [SpecKind::Brd, SpecKind::Prd, SpecKind::Add]
             .into_iter()
             .zip([SpecStatus::Draft, SpecStatus::Approved, SpecStatus::Draft])
@@ -308,6 +414,12 @@ fn samples(tool: Tool) -> Vec<ToolCall> {
                 environment: Some("dev".into()),
             },
         ],
+        Tool::UpsertHomebox => vec![
+            ToolCall::UpsertHomebox { environment: None },
+            ToolCall::UpsertHomebox {
+                environment: Some("production".into()),
+            },
+        ],
         Tool::Deploy => vec![
             ToolCall::Deploy { environment: None },
             ToolCall::Deploy {
@@ -328,6 +440,209 @@ fn samples(tool: Tool) -> Vec<ToolCall> {
                 found: None,
             },
         ],
+        Tool::CreateWorker => vec![
+            ToolCall::CreateWorker {
+                role: "Optimizer".into(),
+                charter: "Runs competing optimization strategies.".into(),
+                manager: false,
+                effort: None,
+                budget: None,
+                max_concurrency: Some(4),
+                driver: None,
+            },
+            ToolCall::CreateWorker {
+                role: "Platform".into(),
+                charter: "Manages platform work.".into(),
+                manager: true,
+                effort: Some(EffortRange::FULL),
+                budget: Some(Money::from_dollars(10)),
+                max_concurrency: None,
+                driver: Some(Box::new(x100_core::harness::DriverPin {
+                    provider: Some(x100_core::harness::HarnessProvider::Codex),
+                    harness: None,
+                    model: Some(x100_core::harness::ModelName("gpt-5.4".into())),
+                })),
+            },
+        ],
+        Tool::ListSecrets => vec![ToolCall::ListSecrets {}],
+        Tool::UpdateProjectSettings => vec![
+            ToolCall::UpdateProjectSettings {
+                name: Some("Renamed".into()),
+                intent: Some("Updated intent.".into()),
+                preview: Some("http://127.0.0.1:3000".into()),
+                remote_repo: None,
+            },
+            ToolCall::UpdateProjectSettings {
+                name: None,
+                intent: None,
+                preview: Some("http://127.0.0.1:4000".into()),
+                remote_repo: Some(true),
+            },
+        ],
+        Tool::ListSpecDocs => vec![ToolCall::ListSpecDocs {}],
+        Tool::ReadSpecDoc => vec![ToolCall::ReadSpecDoc {
+            doc: x100_core::id::SpecDocId::from_u128(1),
+        }],
+        Tool::WriteSpecDoc => vec![
+            ToolCall::WriteSpecDoc {
+                id: None,
+                title: "Product Requirements".into(),
+                description: "Core waitlist flow.".into(),
+                status: SpecStatus::Draft,
+            },
+            ToolCall::WriteSpecDoc {
+                id: Some(x100_core::id::SpecDocId::from_u128(1)),
+                title: "Product Requirements".into(),
+                description: String::new(),
+                status: SpecStatus::Approved,
+            },
+        ],
+        Tool::DeleteSpecDoc => vec![ToolCall::DeleteSpecDoc {
+            doc: x100_core::id::SpecDocId::from_u128(1),
+        }],
+        Tool::UpsertSpec => vec![
+            ToolCall::UpsertSpec {
+                id: None,
+                doc: x100_core::id::SpecDocId::from_u128(1),
+                code: Some("PRD-1".into()),
+                title: "Waitlist signup".into(),
+                body: "Collect email address.".into(),
+                category: "Onboarding".into(),
+                subcategory: Some("Waitlist".into()),
+                order: Some(0),
+                status: SpecStatus::Draft,
+            },
+            ToolCall::UpsertSpec {
+                id: Some(x100_core::id::SpecId::from_u128(1)),
+                doc: x100_core::id::SpecDocId::from_u128(1),
+                code: None,
+                title: "Waitlist signup".into(),
+                body: "Collect email address.".into(),
+                category: "Onboarding".into(),
+                subcategory: None,
+                order: None,
+                status: SpecStatus::Approved,
+            },
+        ],
+        Tool::DeleteSpec => vec![ToolCall::DeleteSpec {
+            spec: x100_core::id::SpecId::from_u128(1),
+        }],
+        Tool::ReorderSpecs => vec![ToolCall::ReorderSpecs {
+            doc: x100_core::id::SpecDocId::from_u128(1),
+            order: vec![
+                x100_core::id::SpecId::from_u128(1),
+                x100_core::id::SpecId::from_u128(2),
+            ],
+        }],
+        Tool::ListCodebases => vec![ToolCall::ListCodebases {}],
+        Tool::AddCodebase => vec![
+            ToolCall::AddCodebase {
+                name: "backend".into(),
+                path: "/tmp/backend".into(),
+                default_branch: Some("main".into()),
+                repository: Some("org/backend".into()),
+            },
+            ToolCall::AddCodebase {
+                name: "web".into(),
+                path: "/tmp/web".into(),
+                default_branch: None,
+                repository: None,
+            },
+        ],
+        Tool::ListEnvironments => vec![ToolCall::ListEnvironments {}],
+        Tool::UpsertEnvironment => vec![
+            ToolCall::UpsertEnvironment {
+                id: None,
+                name: "local".into(),
+                kind: x100_core::environment::EnvironmentKind::Local {
+                    machine: Some(x100_core::id::MachineId::from_u128(1)),
+                    workdir: Some("/tmp/project".into()),
+                },
+                purpose: x100_core::environment::EnvironmentPurpose::Compute,
+                url: None,
+                status: x100_core::environment::EnvironmentStatus::Active,
+            },
+            ToolCall::UpsertEnvironment {
+                id: Some(x100_core::id::EnvironmentId::from_u128(1)),
+                name: "production".into(),
+                kind: x100_core::environment::EnvironmentKind::Homebox {
+                    instance: "https://homebox.example".into(),
+                    project_id: "proj_1".into(),
+                    project_name: "fernleaf".into(),
+                    environment: "production".into(),
+                },
+                purpose: x100_core::environment::EnvironmentPurpose::Production,
+                url: Some("https://fernleaf.example".into()),
+                status: x100_core::environment::EnvironmentStatus::Failed {
+                    reason: "deploy timed out".into(),
+                },
+            },
+        ],
+        Tool::AddEvidence => vec![
+            ToolCall::AddEvidence {
+                task,
+                captured_on: Some(x100_core::id::EnvironmentId::from_u128(1)),
+                kind: x100_core::evidence::EvidenceKind::Metric {
+                    name: "p99_ms".into(),
+                    value: "42".into(),
+                    unit: Some("ms".into()),
+                },
+                file: Some(FileId::from_u128(3)),
+                summary: "p99 latency improved to 42ms".into(),
+            },
+            ToolCall::AddEvidence {
+                task,
+                captured_on: None,
+                kind: x100_core::evidence::EvidenceKind::CommandLog {
+                    command: "cargo test".into(),
+                    exit_code: Some(0),
+                },
+                file: None,
+                summary: "All tests passed".into(),
+            },
+            ToolCall::AddEvidence {
+                task,
+                captured_on: None,
+                kind: x100_core::evidence::EvidenceKind::Screenshot {
+                    of: "http://127.0.0.1:3000".into(),
+                },
+                file: None,
+                summary: "Desktop layout screenshot".into(),
+            },
+            ToolCall::AddEvidence {
+                task,
+                captured_on: None,
+                kind: x100_core::evidence::EvidenceKind::Artifact {
+                    media_type: "application/json".into(),
+                },
+                file: None,
+                summary: "Benchmark JSON output".into(),
+            },
+            ToolCall::AddEvidence {
+                task,
+                captured_on: None,
+                kind: x100_core::evidence::EvidenceKind::BrowserRecording {
+                    of: "index.html".into(),
+                    steps: vec![Step::Click("#submit".into())],
+                },
+                file: None,
+                summary: "Recorded form submission".into(),
+            },
+        ],
+        Tool::ClassifyBatch => vec![ToolCall::ClassifyBatch {
+            question: "Which subsystem owns this log line?".into(),
+            options: vec![
+                x100_core::tool::ClassifyOption {
+                    name: "auth".into(),
+                    description: "Authentication and tokens".into(),
+                },
+                x100_core::tool::ClassifyOption {
+                    name: "db".into(),
+                    description: "Database queries and migrations".into(),
+                },
+            ],
+            items: vec!["JWT expired".into(), "SELECT 1 timed out".into()],
+        }],
         Tool::LoadSkill => vec![
             ToolCall::LoadSkill {
                 skill: skill(SkillScope::Shared),
@@ -404,6 +719,20 @@ fn samples(tool: Tool) -> Vec<ToolCall> {
             lead: agent(2),
             budget: Money::from_micros(1_500_000),
         }],
+        Tool::SetDriver => vec![
+            ToolCall::SetDriver {
+                agent: agent(2),
+                driver: Some(x100_core::harness::DriverPin {
+                    provider: Some(x100_core::harness::HarnessProvider::Codex),
+                    harness: None,
+                    model: Some(x100_core::harness::ModelName("gpt-5.4".into())),
+                }),
+            },
+            ToolCall::SetDriver {
+                agent: agent(2),
+                driver: None,
+            },
+        ],
         Tool::ReadLog => vec![
             ToolCall::ReadLog {
                 from: Seq(1),
@@ -554,7 +883,11 @@ fn every_tool_refuses_arguments_of_the_wrong_shape_as_serde_does() {
             // Each argument in turn replaced by a value of a type none of them takes.
             for key in args.as_object().unwrap().keys() {
                 let mut bad = args.clone();
-                bad[key] = json!(true);
+                bad[key] = if args[key].is_boolean() {
+                    json!("wrong")
+                } else {
+                    json!(true)
+                };
                 wrong.push(bad);
             }
             let mut extra = args.clone();
@@ -568,6 +901,38 @@ fn every_tool_refuses_arguments_of_the_wrong_shape_as_serde_does() {
         for bad in wrong {
             assert!(!valid.is_valid(&bad), "{} accepts {bad}", tool.name());
             assert!(tool.parse(bad.clone()).is_err(), "serde accepts {bad}");
+        }
+    }
+}
+
+#[test]
+fn every_tool_accepts_a_client_injected_top_level_wrapper_property() {
+    // MCP clients such as Antigravity inject a required top-level `toolSummary` into each tool's
+    // `properties` and `required`. Every tool's schema must still validate its calls when that
+    // property is added, without a `oneOf` branch's `additionalProperties: false` rejecting it.
+    for tool in Tool::ALL {
+        let mut wrapped = schema(tool);
+        let obj = wrapped.as_object_mut().expect("object schema");
+        obj.entry("properties")
+            .or_insert_with(|| json!({}))
+            .as_object_mut()
+            .expect("properties object")
+            .insert("toolSummary".into(), json!({ "type": "string" }));
+        obj.entry("required")
+            .or_insert_with(|| json!([]))
+            .as_array_mut()
+            .expect("required array")
+            .push(json!("toolSummary"));
+        let valid = jsonschema::validator_for(&wrapped).unwrap();
+        for call in samples(tool) {
+            let mut args = arguments(&call);
+            args["toolSummary"] = json!("Summary");
+            let errors: Vec<_> = valid.iter_errors(&args).map(|e| e.to_string()).collect();
+            assert!(
+                errors.is_empty(),
+                "{} rejects wrapped args {args}: {errors:?}",
+                tool.name()
+            );
         }
     }
 }
@@ -648,6 +1013,10 @@ fn descriptions(schema: &Value, out: &mut Vec<String>) {
 fn no_text_a_model_reads_about_its_tools_has_a_run_of_spaces_or_a_line_break() {
     let mut texts: Vec<(String, String)> = vec![
         ("SET_UP".into(), crate::tools::catalogue::SET_UP.into()),
+        (
+            "SET_UP_IMPORTED".into(),
+            crate::tools::catalogue::SET_UP_IMPORTED.into(),
+        ),
         (
             "END_THE_TURN".into(),
             crate::tools::catalogue::END_THE_TURN.into(),

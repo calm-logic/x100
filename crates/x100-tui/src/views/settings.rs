@@ -1,9 +1,8 @@
-//! The Settings tab: Ask me about, budgets, which harnesses and models may run, each lead's effort
-//! range, credentials, the decision model and reflection. A credential's value is never shown: the
-//! daemon never returns one.
+//! The Settings tab: Ask me about, budgets, which harnesses may run with every model each offers,
+//! credentials, the decision model and reflection. A credential's value is never shown: the daemon
+//! never returns one.
 
 use x100_client::words;
-use x100_core::agent::Position;
 use x100_core::credential::Projects;
 use x100_core::trial::{Arm, TrialChange, TrialState};
 
@@ -189,73 +188,57 @@ pub fn page(c: &Ctx, ig: &crate::integrations::Integrations) -> Page {
         ]),
         Target::Setting(Setting::TrialBeforeCommit),
     );
+    let remote_val = match (s.remote_repo, &project.repository) {
+        (true, Some(repo)) => format!("On ({repo}, auto-pull & push)"),
+        (true, None) => "On (auto-pull & push)".to_owned(),
+        (false, Some(repo)) => format!("Off ({repo} paused)"),
+        (false, None) => "Off (creates private GitHub repo on enable)".to_owned(),
+    };
+    page.row(
+        spans(vec![
+            span(cell("  Remote repository", 28), Default::default()),
+            span(remote_val, BOLD),
+        ]),
+        Target::Setting(Setting::RemoteRepo),
+    );
     review(&mut page, s);
     sandboxes(&mut page, s);
     grants(&mut page, c.p);
     objective(&mut page, c);
-    page.blank().heading("Harnesses and models x100 may use");
+    page.blank()
+        .heading("Harnesses x100 may use, with every model each offers");
     for h in c.d.harnesses() {
-        for m in &h.models {
-            let hm = x100_core::harness::HarnessModel {
-                harness: h.id,
-                model: m.model.clone(),
-            };
-            let cooling = if c.d.cooling_off(&hm).is_some() {
-                "  (cooling off)"
-            } else {
-                ""
-            };
-            page.row(
-                spans(vec![
-                    span(
-                        format!("  {} ", on(s.allowed.contains(&hm))),
-                        Default::default(),
-                    ),
-                    span(
-                        format!("{} · {}", words::harness(c.d, h.id), m.model.0),
-                        Default::default(),
-                    ),
-                    span(cooling, WARN),
-                ]),
-                Target::Setting(Setting::Allow(hm)),
-            );
-        }
+        let models: Vec<&str> = h.models.iter().map(|m| m.model.0.as_str()).collect();
+        let cooling: Vec<&str> = h
+            .models
+            .iter()
+            .filter(|m| {
+                let of = x100_core::harness::HarnessModel {
+                    harness: h.id,
+                    model: m.model.clone(),
+                };
+                c.d.cooling_off(&of).is_some()
+            })
+            .map(|m| m.model.0.as_str())
+            .collect();
+        let cooling = if cooling.is_empty() {
+            String::new()
+        } else {
+            format!("  (cooling off: {})", cooling.join(", "))
+        };
+        page.row(
+            spans(vec![
+                span(
+                    format!("  {} ", on(s.allowed.contains(&h.id))),
+                    Default::default(),
+                ),
+                span(words::harness(c.d, h.id), Default::default()),
+                span(format!("  {}", models.join(", ")), DIM),
+                span(cooling, WARN),
+            ]),
+            Target::Setting(Setting::Allow(h.id)),
+        );
     }
-    page.blank().heading("Effort range per lead");
-    let mut any = false;
-    let mut members: Vec<_> = project.team.members().collect();
-    members.sort_by_key(|(id, _)| c.p.agent(*id).map(|a| (a.joined, a.role.clone())));
-    for (id, pos) in members {
-        if let Position::Lead { effort, budget } = pos {
-            any = true;
-            page.row(
-                spans(vec![
-                    span(
-                        format!("  {}", cell(&super::role(c.p, id), 14)),
-                        Default::default(),
-                    ),
-                    span(
-                        cell(
-                            &format!(
-                                "{} to {}",
-                                words::effort(effort.min()),
-                                words::effort(effort.max())
-                            ),
-                            16,
-                        ),
-                        BOLD,
-                    ),
-                    span(format!("   budget {}", words::money(*budget)), DIM),
-                ]),
-                Target::Lead(id),
-            );
-        }
-    }
-    if !any {
-        page.text("  No leads yet.");
-    }
-    page.styled("  r sets the selected lead's range.", DIM);
-
     page.blank().heading("Credentials (values are never shown)");
     let mut any = false;
     for rec in c.d.credentials() {
@@ -275,10 +258,14 @@ pub fn page(c: &Ctx, ig: &crate::integrations::Integrations) -> Page {
             Projects::All => "all projects".to_owned(),
             Projects::Only(set) => format!("{} projects", set.len()),
         };
+        let vault = match cr.vault_scope() {
+            x100_core::credential::VaultScope::Global => "global vault",
+            x100_core::credential::VaultScope::Project(_) => "project vault",
+        };
         page.row(
             spans(vec![
                 span(format!("  {}", cell(&cr.name, 22)), Default::default()),
-                span(format!("{hosts} · {projects}"), DIM),
+                span(format!("{vault} · {hosts} · {projects}"), DIM),
             ]),
             Target::Credential(cr.reference),
         );

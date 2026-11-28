@@ -13,17 +13,31 @@ use std::time::Duration;
 
 use x100_core::capacity::Account;
 use x100_core::driver::{Driver, PlannedReason, RetireReason};
-use x100_core::fold::{DaemonState, DriverRecord};
+use x100_core::fold::{DaemonState, DriverRecord, ProjectState};
 use x100_core::id::DriverId;
 use x100_core::money::Percent;
+use x100_core::task::TaskState;
 use x100_core::time::Timestamp;
 
 use crate::choose::{Warm, unfit};
-use crate::rules::{Ask, Candidate};
+use crate::rules::{Ask, Candidate, ceo_builder_selection};
 use crate::world::World;
+
+/// Whether the project has any active (in progress, in review, or promoting) task.
+pub fn has_active_tasks(project: &ProjectState) -> bool {
+    project.tasks().any(|t| {
+        matches!(
+            t.state,
+            TaskState::InProgress(_) | TaskState::InReview(..) | TaskState::Promoting(..)
+        )
+    })
+}
 
 /// How long a driver stays warm when its harness no longer lists its model.
 pub const DEFAULT_WARM: Duration = Duration::from_secs(300);
+
+/// Cache lifetime assumed when a driver reports long-TTL cache writes (`cache_write_long > 0`).
+pub const LONG_CACHE_LIFETIME: Duration = Duration::from_secs(60 * 60);
 
 /// What to do with a warm driver now.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -34,10 +48,23 @@ pub enum Upkeep {
 
 /// When `driver`'s warm period ends if its turn ends at `now`: its model's cache lifetime later.
 pub fn warm_until(daemon: &DaemonState, driver: &Driver, now: Timestamp) -> Timestamp {
-    let lifetime = daemon
+    warm_until_with(daemon, driver, now, None)
+}
+
+/// When `driver`'s warm period ends if its turn ends at `now`, taking the longer of the model's
+/// published cache lifetime and any longer TTL observed from the provider's usage (such as a
+/// one-hour cache write).
+pub fn warm_until_with(
+    daemon: &DaemonState,
+    driver: &Driver,
+    now: Timestamp,
+    observed: Option<Duration>,
+) -> Timestamp {
+    let published = daemon
         .harness(driver.harness)
         .and_then(|h| h.models.iter().find(|m| m.model == driver.model))
         .map_or(DEFAULT_WARM, |m| m.cache_lifetime);
+    let lifetime = observed.map_or(published, |o| published.max(o));
     now + lifetime
 }
 
@@ -62,7 +89,15 @@ pub fn upkeep(world: &World, warm: &Warm) -> Upkeep {
     };
     // Between turns only a spent window retires it: whether the agent's next turn may use what is
     // left of one is decided when that turn is.
-    let ask = Ask::new(*world, project, range, range.min(), payer, Percent::ALL);
+    let mut ask = Ask::new(*world, project, range, range.min(), payer, Percent::ALL);
+    if d.agent == project.ceo {
+        let (model, effort) = ceo_builder_selection(world.project);
+        ask.model = model;
+        ask.effort = effort;
+    }
+    if ask.model.is_none() {
+        ask.pin = world.project.agent(d.agent).and_then(|a| a.driver.clone());
+    }
     let c = Candidate {
         harness: d.harness,
         model: &d.model,
@@ -98,7 +133,15 @@ pub fn hand_off(world: &World, driver: DriverId) -> Option<PlannedReason> {
     let range = project.team.effort(d.agent)?;
     let payer = project.team.payer(d.agent)?;
     let needs = crate::rules::needs(world.project, d.agent, range);
-    let ask = Ask::new(*world, project, range, needs, payer, Percent::ALL);
+    let mut ask = Ask::new(*world, project, range, needs, payer, Percent::ALL);
+    if d.agent == project.ceo {
+        let (model, effort) = ceo_builder_selection(world.project);
+        ask.model = model;
+        ask.effort = effort;
+    }
+    if ask.model.is_none() {
+        ask.pin = world.project.agent(d.agent).and_then(|a| a.driver.clone());
+    }
     let c = Candidate {
         harness: d.harness,
         model: &d.model,
@@ -109,6 +152,9 @@ pub fn hand_off(world: &World, driver: DriverId) -> Option<PlannedReason> {
         account: None,
         holds_slot: true,
     };
+    if ask.model.as_ref().is_some_and(|wanted| d.model != *wanted) {
+        return Some(PlannedReason::Disallowed);
+    }
     if crate::rules::effort(&ask, &c).is_err() {
         return Some(if range.contains(d.effort) {
             PlannedReason::EffortChanged
@@ -116,7 +162,9 @@ pub fn hand_off(world: &World, driver: DriverId) -> Option<PlannedReason> {
             PlannedReason::RangeNarrowed
         });
     }
-    if crate::rules::allowed(&ask, &c).is_err() {
+    if !crate::rules::pin_matches(&ask, d.harness, &d.model)
+        || crate::rules::allowed(&ask, &c).is_err()
+    {
         return Some(PlannedReason::Disallowed);
     }
     context_full(world, rec).then_some(PlannedReason::ContextFull)
@@ -130,10 +178,20 @@ fn context_full(world: &World, rec: &DriverRecord) -> bool {
 }
 
 /// The daemon's thresholds for retiring a driver, the first one it has passed.
+/// The chief keeps higher session permanence while the project has active tasks, retiring only
+/// when its context fills rather than on task count or short age thresholds.
 pub(crate) fn worn(world: &World, rec: &DriverRecord, warm: &Warm) -> Option<RetireReason> {
     let settings = world.daemon.settings();
     if context_full(world, rec) {
         return Some(RetireReason::ContextFull);
+    }
+    let chief_with_active_work = world
+        .project
+        .project()
+        .is_some_and(|p| p.ceo == rec.driver.agent)
+        && has_active_tasks(world.project);
+    if chief_with_active_work {
+        return None;
     }
     if warm.carried.len() as u64 >= u64::from(settings.retire_after_tasks) {
         return Some(RetireReason::TooManyTasks);

@@ -195,7 +195,7 @@ fn expected_team() -> BTreeMap<String, usize> {
     [
         (
             "- > Chief | Own this project, from what the builder asks for to a result the \
-             builder accepts. | chief EffortRange { min: Low, max: Medium }",
+             builder accepts. | chief EffortRange { min: Medium, max: High }",
             1,
         ),
         ("Chief > Research | Finds out why the score is flat. | lead EffortRange { min: Low, max: High } 5000000", 1),

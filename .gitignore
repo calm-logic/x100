@@ -7,3 +7,6 @@
 
 # Notes for one checkout, loaded by Claude Code beside CLAUDE.md.
 /CLAUDE.local.md
+
+# Agent worktrees made by Claude Code sessions in this checkout.
+/.claude/worktrees/

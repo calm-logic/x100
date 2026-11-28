@@ -46,6 +46,7 @@ fn start() -> Vec<ProjectEvent> {
                 review: Default::default(),
                 sandbox: Default::default(),
                 trial_before_commit: false,
+                remote_repo: false,
                 reflection: Default::default(),
                 allowed: Default::default(),
             },

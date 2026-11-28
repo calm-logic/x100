@@ -248,6 +248,7 @@ async fn a_reference_works_only_where_allowed_and_the_value_is_found_nowhere() {
                 commands: Default::default(),
                 projects: Projects::All,
             },
+            vault: None,
         })
         .await
         .expect("the credential is added");
@@ -268,6 +269,7 @@ async fn a_reference_works_only_where_allowed_and_the_value_is_found_nowhere() {
             name: "short".into(),
             value: Secret::new("abc"),
             scope: listed.credential.scope.clone(),
+            vault: None,
         })
         .await;
     assert!(short.is_err());

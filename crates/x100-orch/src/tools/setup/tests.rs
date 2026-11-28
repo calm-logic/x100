@@ -39,6 +39,7 @@ fn new_project() -> ProjectState {
             review: Default::default(),
             sandbox: Default::default(),
             trial_before_commit: false,
+            remote_repo: false,
             reflection: Default::default(),
             allowed: Default::default(),
         },
@@ -50,6 +51,8 @@ fn new_project() -> ProjectState {
             body: body.into(),
             attachments,
             in_reply_to: None,
+            model: None,
+            effort: None,
         })
     };
     let file = ProjectEvent::FileAdded(FileRef {
@@ -94,6 +97,7 @@ fn call(
         ..DaemonSettings::default()
     };
     let ctx = Ctx {
+        project_id: None,
         action: x100_core::id::ActionId::from_u128(1),
         agent,
         now: clock.now(),
@@ -106,6 +110,8 @@ fn call(
         own_changes: &[],
         pages: &[],
         found: None,
+        daemon: None,
+        suppress_comment_wake: false,
     };
     plan(state, &ctx, c)
 }
@@ -166,6 +172,8 @@ fn says(state: &mut ProjectState, body: &str) {
         body: body.into(),
         attachments: vec![],
         in_reply_to: None,
+        model: None,
+        effort: None,
     });
     let at = Timestamp::from_millis(1_500);
     state
@@ -233,6 +241,32 @@ fn a_project_on_an_existing_folder_gets_no_new_directory() {
         .unwrap();
     let plan = call(&state, CEO, Some("/x"), &set_up("Shop", Some("Fix it."))).unwrap();
     assert_eq!(plan.code_dir, None);
+}
+
+#[test]
+fn importing_an_existing_folder_can_set_up_without_opening_a_setup_task() {
+    let mut state = new_project();
+    let seq = Seq(state.seq().unwrap().0 + 1);
+    let event = ProjectEvent::CodeDirSet {
+        dir: "/home/b/x100".into(),
+    };
+    state
+        .apply(&Envelope {
+            seq,
+            at: Timestamp::from_millis(1_500),
+            by: Actor::Builder,
+            event,
+        })
+        .unwrap();
+    let plan = call(&state, CEO, Some("/x"), &set_up("x100", None)).unwrap();
+    assert_eq!(plan.code_dir, None);
+    let after = fold(&state, plan);
+    assert_eq!(after.project().unwrap().name(), Some("x100"));
+    assert_eq!(
+        after.tasks().count(),
+        0,
+        "importing without an immediate build request opens no setup task"
+    );
 }
 
 #[test]

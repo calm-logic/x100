@@ -103,6 +103,7 @@ pub async fn connect_homebox(hub: &Hub, p: ConnectHomebox) -> Result<HomeboxConn
             commands: BTreeSet::new(),
             projects: Projects::Only(BTreeSet::new()),
         },
+        vault: None,
     };
     let reference = credential.reference;
     let vault = hub.vault.clone();
@@ -245,6 +246,7 @@ async fn device_flow(
             commands: BTreeSet::new(),
             projects: Projects::Only(BTreeSet::new()),
         },
+        vault: None,
     };
     let reference = credential.reference;
     if let Err(e) = vault.add(credential.clone(), token) {
@@ -417,8 +419,12 @@ pub async fn link(hub: &Hub, p: LinkHomebox) -> Result<HomeboxLinked, RpcError> 
         p.environment.as_deref(),
     )
     .map_err(rejected)?;
+    let matched = projects.iter().find(|hp| hp.id == link.project_id).cloned();
     let change = SettingChange::Homebox(Some(link.clone()));
     append(&store, change).await?;
+    if let Some(hb) = matched {
+        sync_homebox_environments(&store, &link, &hb.environments, None).await?;
+    }
     Ok(HomeboxLinked { link })
 }
 
@@ -441,14 +447,95 @@ async fn append(store: &ProjectStore, change: SettingChange) -> Result<(), RpcEr
         .map_err(|e| store_error(&e))
 }
 
-/// Records each setting a step of the builder's deploy makes true, as the builder's.
-struct Builder(ProjectStore);
+/// Records each setting a step of the builder's deploy or remote-repo toggle makes true, as the
+/// builder's.
+pub(super) struct BuilderRecord(pub(super) ProjectStore);
 
 #[async_trait]
-impl Record for Builder {
+impl Record for BuilderRecord {
     async fn record(&self, change: SettingChange) -> Result<(), String> {
         append(&self.0, change).await.map_err(|e| e.message)
     }
+}
+
+async fn sync_homebox_environments(
+    store: &ProjectStore,
+    link: &x100_core::integration::HomeboxLink,
+    envs: &[x100_integrations::homebox::Environment],
+    fallback_address: Option<&str>,
+) -> Result<(), RpcError> {
+    use x100_core::environment::{
+        Environment, EnvironmentKind, EnvironmentPurpose, EnvironmentStatus,
+    };
+    use x100_core::id::EnvironmentId;
+
+    let log = store.log.clone();
+    let link = link.clone();
+    let envs = envs.to_vec();
+    let fallback = fallback_address.map(str::to_owned);
+    blocking(move || {
+        let events: Vec<(Actor, ProjectEvent)> = log.with_state(|state| {
+            let mut out = Vec::new();
+            for env in &envs {
+                let id = EnvironmentId::homebox(&link.project_id, &env.name);
+                let purpose = match env.name.to_ascii_lowercase().as_str() {
+                    "prod" | "production" => EnvironmentPurpose::Production,
+                    "staging" | "stage" => EnvironmentPurpose::Staging,
+                    "preview" => EnvironmentPurpose::Preview,
+                    _ => EnvironmentPurpose::Development,
+                };
+                let mut url = env.instances.iter().find_map(|i| i.url.clone());
+                if url.is_none() && env.name.eq_ignore_ascii_case(&link.environment) {
+                    url = fallback.clone();
+                }
+                let status = if let Some(bad) = env
+                    .instances
+                    .iter()
+                    .find(|i| i.url.is_some() && i.status == "unreachable")
+                {
+                    EnvironmentStatus::Failed {
+                        reason: format!(
+                            "{} is unreachable",
+                            bad.service_name.as_deref().unwrap_or("service")
+                        ),
+                    }
+                } else {
+                    match env.deployment.as_ref().map(|d| d.status.as_str()) {
+                        Some("failed") => EnvironmentStatus::Failed {
+                            reason: "deployment failed".into(),
+                        },
+                        Some("queued" | "building") => EnvironmentStatus::Deploying,
+                        Some("staged") => EnvironmentStatus::Stopped,
+                        _ => EnvironmentStatus::Active,
+                    }
+                };
+                let desired = Environment {
+                    id,
+                    name: format!("Homebox ({})", env.name),
+                    kind: EnvironmentKind::Homebox {
+                        instance: link.instance.clone(),
+                        project_id: link.project_id.clone(),
+                        project_name: link.project_name.clone(),
+                        environment: env.name.clone(),
+                    },
+                    purpose,
+                    url,
+                    status,
+                };
+                if state.environment(id) != Some(&desired) {
+                    out.push((Actor::Builder, ProjectEvent::EnvironmentUpdated(desired)));
+                }
+            }
+            out
+        });
+        if events.is_empty() {
+            Ok(())
+        } else {
+            log.append_all(events).map(drop)
+        }
+    })
+    .await
+    .map_err(|e| store_error(&e))
 }
 
 pub async fn deploy(hub: &Hub, p: DeployProject) -> Result<ProjectDeployed, RpcError> {
@@ -456,22 +543,40 @@ pub async fn deploy(hub: &Hub, p: DeployProject) -> Result<ProjectDeployed, RpcE
     let s = settings(hub);
     let wrong = |why: String| RpcError::new(ErrorCode::WrongState, why);
     Integrations::can_deploy(&s).map_err(wrong)?;
-    let at = store
+    let (at, remote_repo) = store
         .log
         .with_state(|state| {
             let p = state.project()?;
-            Some(ProjectAt::new(
-                p.code_dir.as_deref()?,
-                p.homebox.clone(),
-                p.repository.clone(),
+            Some((
+                ProjectAt::new(
+                    p.code_dir.as_deref()?,
+                    p.homebox.clone(),
+                    p.repository.clone(),
+                ),
+                p.settings.remote_repo,
             ))
         })
         .ok_or_else(|| wrong("the project has no code yet".into()))?;
+    if !remote_repo {
+        return Err(wrong(x100_integrations::NO_REMOTE_REPO.into()));
+    }
     let done = hub
         .integrations
-        .deploy(&s, &at, p.environment.as_deref(), &Builder(store))
+        .deploy(
+            &s,
+            &at,
+            p.environment.as_deref(),
+            &BuilderRecord(store.clone()),
+        )
         .await
         .map_err(rejected)?;
+    sync_homebox_environments(
+        &store,
+        &done.link,
+        &done.environments,
+        done.address.as_deref(),
+    )
+    .await?;
     Ok(ProjectDeployed {
         address: done.address,
         commit: done.commit,

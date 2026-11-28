@@ -55,6 +55,7 @@ fn scene(reflection: ReflectionSettings) -> Scene {
                 review: Default::default(),
                 sandbox: Default::default(),
                 trial_before_commit: false,
+                remote_repo: false,
                 reflection,
                 allowed: Default::default(),
             },

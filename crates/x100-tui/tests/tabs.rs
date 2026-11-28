@@ -168,6 +168,18 @@ fn specs_tasks_files_budget_and_preview_show_the_held_state() {
         o.screen.press(KeyCode::Right);
         text = o.screen.text();
     }
+    // Back on BRD: Enter opens the selected spec item's thread, and c comments on it for Chief.
+    shows(&text, "SPEC ITEMS");
+    o.screen.press(KeyCode::Enter);
+    let thread_text = o.screen.text();
+    shows(&thread_text, "A comment reaches Chief");
+    o.screen.press(KeyCode::Char('c'));
+    o.screen.type_text("Include mobile signup too.");
+    o.screen.press(KeyCode::Enter);
+    o.wait("the spec item comment shows", |s| {
+        s.contains("Include mobile signup too.")
+    });
+    o.screen.press(KeyCode::Esc);
 
     let text = o.tab(Tab::Tasks);
     assert_eq!(p.tasks().count(), 8);
@@ -196,44 +208,6 @@ fn specs_tasks_files_budget_and_preview_show_the_held_state() {
             "{line}"
         );
     }
-    // The builder raises a task and it shows as a new idea.
-    o.screen.press(KeyCode::Char('n'));
-    o.screen.type_text("Check the favicon");
-    o.screen.press(KeyCode::Enter);
-    o.screen.type_text("It is missing on Safari");
-    o.screen.press(KeyCode::Enter);
-    let text = o.wait("the raised task is listed", |s| {
-        s.contains("Check the favicon")
-    });
-    let lines: Vec<_> = text.lines().collect();
-    let at = lines
-        .iter()
-        .position(|l| l.contains("Check the favicon"))
-        .unwrap();
-    assert!(lines[at].contains("New idea"), "{}", lines[at]);
-    assert!(lines[at + 1].contains("by You"), "{}", lines[at + 1]);
-
-    let text = o.tab(Tab::Files);
-    for f in p.files() {
-        let line = text
-            .lines()
-            .find(|l| l.contains(&f.file.name))
-            .expect("a file row");
-        assert!(
-            line.contains(&words::size(f.file.size))
-                && line.contains(&words::kind(&f.file.media_type))
-        );
-    }
-    // Remove the selected file, after saying yes.
-    let before = o.state().files().count();
-    o.screen.press(KeyCode::Char('x'));
-    shows(&o.screen.text(), "Remove ");
-    o.screen.press(KeyCode::Char('y'));
-    o.screen.press(KeyCode::Enter);
-    let (client, project) = (o.run.client.clone(), o.project);
-    o.wait("a file is gone", |_| {
-        client.project(project).unwrap().files().count() == before - 1
-    });
 
     let text = o.tab(Tab::Budget);
     let view = p.budget().unwrap();
@@ -335,38 +309,23 @@ fn settings_change_what_the_daemon_holds_and_a_credential_value_is_never_shown()
     shows(&text, words::ask_me_about(s.ask_me_about));
     shows(&text, &words::money(s.budget));
     shows(&text, &format!("{}%", s.lab_share.value()));
-    for (id, pos) in p.project().unwrap().team.members() {
-        if let x100_core::agent::Position::Lead { effort, budget } = pos {
-            let line = text
-                .lines()
-                .find(|l| l.contains(&p.agent(id).unwrap().role) && l.contains("budget"))
-                .expect("a lead's line");
-            assert!(
-                line.contains(words::effort(effort.max())) && line.contains(&words::money(*budget)),
-                "{line}"
-            );
-        }
-    }
+    // Effort ranges are the chief's to manage, so Settings shows none.
+    assert!(!text.to_lowercase().contains("effort range"), "{text}");
     for h in o.run.client.state().daemon.harnesses() {
-        for m in &h.models {
-            let mark = if s
-                .allowed
-                .iter()
-                .any(|a| a.model == m.model && a.harness == h.id)
-            {
-                "[x]"
-            } else {
-                "[ ]"
-            };
-            shows(
-                &text,
-                &format!(
-                    "{mark} {} · {}",
-                    words::harness(&o.run.client.state().daemon, h.id),
-                    m.model.0
-                ),
-            );
-        }
+        let mark = if s.allowed.contains(&h.id) {
+            "[x]"
+        } else {
+            "[ ]"
+        };
+        let models: Vec<&str> = h.models.iter().map(|m| m.model.0.as_str()).collect();
+        shows(
+            &text,
+            &format!(
+                "{mark} {}  {}",
+                words::harness(&o.run.client.state().daemon, h.id),
+                models.join(", ")
+            ),
+        );
     }
 
     // Enter on the first setting moves Ask me about to the next level.
@@ -426,13 +385,18 @@ fn tab_keys_and_dots() {
     assert_eq!(o.screen.tui.app.project_ui().unwrap().tab, Tab::Team);
     o.screen.press(KeyCode::Char('5'));
     assert_eq!(o.screen.tui.app.project_ui().unwrap().tab, Tab::Tasks);
-    // A task raised from elsewhere puts a dot on Tasks while Team is open.
+    // A comment posted from elsewhere on a task puts a dot on Tasks while Team is open.
     o.screen.press(KeyCode::Char('3'));
     let client = o.run.client.clone();
     let under = o.state().roots()[0].task.id;
     o.run
         .rt
-        .block_on(client.raise_task(o.project, "Dot me", "Raised elsewhere", under))
+        .block_on(client.comment(
+            o.project,
+            x100_core::comment::Target::Task(under),
+            "Dot me",
+            None,
+        ))
         .unwrap();
     let text = o.wait("Tasks has a dot", |s| s.contains("5 Tasks•"));
     shows(&text, "5 Tasks•");

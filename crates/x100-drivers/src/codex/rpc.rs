@@ -23,6 +23,7 @@ use crate::terminal::{Reported, Status};
 enum Request {
     Initialize,
     ThreadStart,
+    ThreadResume,
     /// Writes the thread's first item, so that it is stored and a terminal can resume it.
     Materialize,
     /// Names the thread, so the terminal does not ask the model for a title.
@@ -39,12 +40,15 @@ enum Phase {
 
 pub(crate) struct CodexRpc {
     start_pack: String,
+    pending_initial: Option<String>,
     model: String,
     effort: &'static str,
     cwd: String,
     approval: &'static str,
     expects_tools: bool,
     attached: bool,
+    persist: bool,
+    resume: Option<String>,
     name: String,
     price: Price,
     next_id: u64,
@@ -83,6 +87,8 @@ impl CodexRpc {
     pub(crate) fn new(spec: &DriverSpec, price: Price, attached: bool) -> Self {
         Self {
             start_pack: spec.start_pack.clone(),
+            pending_initial: (!spec.initial_context.is_empty())
+                .then(|| spec.initial_context.clone()),
             model: spec.model.0.clone(),
             effort: effort_name(spec.effort),
             cwd: spec.dir.display().to_string(),
@@ -92,6 +98,8 @@ impl CodexRpc {
             },
             expects_tools: spec.tools.is_some(),
             attached,
+            persist: attached || spec.session_dir.is_some(),
+            resume: spec.resume.clone(),
             name: format!("x100 driver {}", spec.driver),
             price,
             next_id: 0,
@@ -144,16 +152,35 @@ impl CodexRpc {
                     }
                 }
                 fx.send_json(&json!({ "jsonrpc": "2.0", "method": "initialized" }));
-                let params = json!({
-                    "model": self.model,
-                    "cwd": self.cwd,
-                    "approvalPolicy": self.approval,
-                    // Codex's own sandbox is off: the driver runs in x100's.
-                    "sandbox": "danger-full-access",
-                    "developerInstructions": self.start_pack,
-                    "ephemeral": !self.attached,
-                });
-                self.request(Request::ThreadStart, "thread/start", params, fx);
+                if let Some(thread_id) = self.resume.clone() {
+                    let params = json!({
+                        "threadId": thread_id,
+                        "model": self.model,
+                        "cwd": self.cwd,
+                        "approvalPolicy": self.approval,
+                        "sandbox": "danger-full-access",
+                        "excludeTurns": true,
+                    });
+                    self.request(Request::ThreadResume, "thread/resume", params, fx);
+                } else {
+                    let params = json!({
+                        "model": self.model,
+                        "cwd": self.cwd,
+                        "approvalPolicy": self.approval,
+                        // Codex's own sandbox is off: the driver runs in x100's.
+                        "sandbox": "danger-full-access",
+                        "developerInstructions": self.start_pack,
+                        "ephemeral": !self.persist,
+                    });
+                    self.request(Request::ThreadStart, "thread/start", params, fx);
+                }
+            }
+            (Request::ThreadResume, None) => {
+                self.thread = result["thread"]["id"]
+                    .as_str()
+                    .map(str::to_owned)
+                    .or_else(|| self.resume.clone());
+                self.ready(fx);
             }
             (Request::ThreadStart, None) => {
                 self.thread = result["thread"]["id"].as_str().map(str::to_owned);
@@ -186,7 +213,11 @@ impl CodexRpc {
                 }
             }
             (
-                Request::Initialize | Request::ThreadStart | Request::Materialize | Request::Name,
+                Request::Initialize
+                | Request::ThreadStart
+                | Request::ThreadResume
+                | Request::Materialize
+                | Request::Name,
                 Some(error),
             ) => {
                 fx.started = Some(Err(format!("Codex refused to start: {error}")));
@@ -477,6 +508,10 @@ impl Protocol for CodexRpc {
         match input {
             Input::Turn(text) => {
                 self.phase = Some(Phase::Turn);
+                let text = match self.pending_initial.take() {
+                    Some(init) => format!("{init}\n\n---\n\n{text}"),
+                    None => text,
+                };
                 let params = json!({
                     "threadId": thread,
                     "input": [{ "type": "text", "text": text, "text_elements": [] }],
@@ -528,6 +563,7 @@ mod tests {
             expose: crate::Expose::nothing(),
             tmp: None,
             start_pack: String::new(),
+            initial_context: String::new(),
             tools: None,
             env: Vec::new(),
             stall: StallPolicy {
@@ -538,6 +574,9 @@ mod tests {
             permissions: Permissions::AllowAll,
             on_spawn: SpawnHook::ignore(),
             login: None,
+            resume: None,
+            session_dir: None,
+            long_cache: false,
         };
         CodexRpc::new(&spec, crate::codex::models()[3].levels[0].1, true)
     }

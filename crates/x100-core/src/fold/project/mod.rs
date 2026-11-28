@@ -2,6 +2,7 @@
 
 mod access;
 mod control;
+mod entities;
 mod gate;
 mod history;
 mod rating;
@@ -29,15 +30,21 @@ use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use self::gate::GateIndex;
 pub use self::rounds::{CurvePoint, ObjectiveRecord, RoundRecord};
 use super::records::{
-    ActionRecord, AgentRecord, ChatEntry, DriverRecord, FileRecord, JobRecord, MessageRecord,
-    ReflectionRecord, SkillRecord, SpecRecord, Spent, TaskRecord, TrialRecord,
+    ActionRecord, AgentRecord, ChatEntry, DriverRecord, EvidenceEntry, FileRecord, JobRecord,
+    MessageRecord, ReflectionRecord, SkillRecord, SpecDocRecord, SpecItemRecord, SpecRecord, Spent,
+    TaskRecord, TrialRecord,
 };
 use super::{Changes, Corrupt, Fail, FoldError, Record, expected_after, on, unknown};
 use crate::agent::AgentState;
 use crate::appearance::Appearance;
+use crate::codebase::{Branch, Codebase, CommitRecord};
 use crate::effort::EffortRange;
+use crate::environment::Environment;
 use crate::event::{Envelope, ProjectEvent, Seq};
-use crate::id::{ActionId, AgentId, DriverId, FileId, JobId, MessageId, TaskId, TrialId};
+use crate::id::{
+    ActionId, AgentId, BranchId, CodebaseId, DriverId, EnvironmentId, EvidenceId, FileId, JobId,
+    MessageId, SpecDocId, SpecId, TaskId, TrialId,
+};
 use crate::job::ProjectJob;
 use crate::ledger::{Budgets, Spend};
 use crate::money::Usage;
@@ -81,6 +88,10 @@ pub struct Project {
     pub settings: Settings,
     /// The address of the development build, from `set_preview`.
     pub preview: Option<String>,
+    /// How to start the project's preview server when none is running. Derived from exposed
+    /// processes so the Preview tab can restart the server after a daemon restart.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub preview_command: Option<crate::process::PreviewCommand>,
     /// The tree, each agent's effort range and each lead's budget.
     pub team: Team,
     /// The Homebox project it deploys to, once linked.
@@ -165,6 +176,27 @@ pub struct ProjectState {
     /// The paths the builder gave the project's agents, and the requests denied.
     #[serde(default)]
     pub(super) access: access::AccessIndex,
+    /// First-class specification documents (0..* per project).
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub(super) spec_docs: BTreeMap<SpecDocId, SpecDocRecord>,
+    /// First-class specification items inside specification documents.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub(super) spec_items: BTreeMap<SpecId, SpecItemRecord>,
+    /// First-class git codebases (0..* per project).
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub(super) codebases: BTreeMap<CodebaseId, Codebase>,
+    /// First-class per-task git branches.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub(super) branches: BTreeMap<BranchId, Branch>,
+    /// First-class commit records.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(super) commits: Vec<CommitRecord>,
+    /// First-class execution and deployment environments (local and Homebox remote).
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub(super) environments: BTreeMap<EnvironmentId, Environment>,
+    /// First-class evidence items linked to tasks and environments.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub(super) evidences: BTreeMap<EvidenceId, EvidenceEntry>,
     /// Not on the wire, so the protocol's snapshot is unchanged.
     #[serde(skip)]
     pub(super) gate: GateIndex,
@@ -241,6 +273,8 @@ impl AgentRecord {
             skills: Vec::new(),
             processes: BTreeMap::new(),
             spent: Spent::default(),
+            driver: None,
+            max_concurrency: 1,
         }
     }
 }
@@ -319,6 +353,7 @@ impl ProjectState {
             P::SettingChanged(change) => self.setting(change, ch),
             P::PreviewSet { url } => {
                 self.project_mut()?.preview = Some(url.clone());
+                self.sync_local_preview(url);
                 ch.part(ProjectPart::Preview);
                 Ok(())
             }
@@ -391,6 +426,27 @@ impl ProjectState {
             P::TeamChanged(c) => self.team_changed(s, c, ch),
             P::AccessGranted(grant) => self.access_granted(s, grant, ch),
             P::AccessRevoked { path } => self.access_revoked(s, path, ch),
+            P::SpecDocumentWritten(doc) => self.spec_document_written(s, doc, ch),
+            P::SpecDocumentRemoved { doc } => self.spec_document_removed(*doc, ch),
+            P::SpecificationWritten(spec) => self.specification_written(s, spec, ch),
+            P::SpecificationRemoved { spec } => self.specification_removed(*spec, ch),
+            P::SpecificationReordered { doc, order } => {
+                self.specification_reordered(*doc, order, ch)
+            }
+            P::CodebaseAdded(c) => self.codebase_added(c, ch),
+            P::CodebaseRemoved { codebase } => self.codebase_removed(*codebase, ch),
+            P::BranchCreated(b) => self.branch_created(b, ch),
+            P::BranchUpdated {
+                branch,
+                head,
+                status,
+            } => self.branch_updated(*branch, head, *status, ch),
+            P::CommitRecorded(c) => self.commit_recorded(c, ch),
+            P::EnvironmentAdded(env) => self.environment_added(env, ch),
+            P::EnvironmentUpdated(env) => self.environment_updated(env, ch),
+            P::EnvironmentRemoved { environment } => self.environment_removed(*environment, ch),
+            P::EvidenceRecorded(item) => self.evidence_item_recorded(s, item, ch),
+            P::EvidenceRemoved { evidence } => self.evidence_item_removed(*evidence, ch),
         }?;
         match event {
             P::Action { action, event } => self.access_decided(s, *action, event),
@@ -441,6 +497,7 @@ impl ProjectState {
             created: at,
             settings: settings.clone(),
             preview: None,
+            preview_command: None,
             team: Team::new(ceo, effort),
             homebox: None,
             repository: None,
@@ -451,6 +508,7 @@ impl ProjectState {
             ceo,
             AgentRecord::new(ceo, "Chief", charter, at, Appearance::default()),
         );
+        self.ensure_local_environment();
         for part in [
             ProjectPart::Team,
             ProjectPart::Budget,
@@ -470,6 +528,7 @@ impl ProjectState {
             return Err((None, Corrupt::CodeDirAlreadySet));
         }
         project.code_dir = Some(dir.to_owned());
+        self.sync_primary_codebase(dir);
         ch.part(ProjectPart::Settings).part(ProjectPart::Files);
         Ok(())
     }
@@ -501,15 +560,20 @@ impl ProjectState {
             SettingChange::Budget(total) => settings.budget = *total,
             SettingChange::LabShare(share) => settings.lab_share = *share,
             SettingChange::TrialBeforeCommit(on) => settings.trial_before_commit = *on,
-            SettingChange::Allow { what, allowed } => {
+            SettingChange::Allow { harness, allowed } => {
                 if *allowed {
-                    settings.allowed.insert(what.clone());
+                    settings.allowed.insert(*harness);
                 } else {
-                    settings.allowed.remove(what);
+                    settings.allowed.remove(harness);
                 }
             }
-            SettingChange::Homebox(link) => project.homebox = link.clone(),
-            SettingChange::Repository(full_name) => project.repository = Some(full_name.clone()),
+            SettingChange::Homebox(link) => {
+                project.homebox = link.clone();
+            }
+            SettingChange::Repository(full_name) => {
+                project.repository = Some(full_name.clone());
+            }
+            SettingChange::RemoteRepo(on) => settings.remote_repo = *on,
             SettingChange::Reflect { when, on } => settings.reflection.set(*when, *on),
             SettingChange::ReflectEvery(every) => settings.reflection.every = *every,
             SettingChange::ReshapeTeam(on) => settings.reflection.reshape_team = *on,
@@ -521,6 +585,14 @@ impl ProjectState {
             .check_leads()
             .map_err(|e| (None, e.into()))?;
         project.settings = settings;
+        if let SettingChange::Homebox(link) = change {
+            self.sync_homebox_environment(link.as_ref());
+        }
+        if let SettingChange::Repository(full_name) = change
+            && let Some(primary) = self.codebases.get_mut(&CodebaseId::primary())
+        {
+            primary.repository = Some(full_name.clone());
+        }
         ch.part(ProjectPart::Settings);
         if matches!(
             change,

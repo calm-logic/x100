@@ -34,6 +34,8 @@ fn worker(n: u128, parent: u128) -> TeamOp {
         position: Position::Worker {
             parent: id(parent),
             effort: None,
+            manager: false,
+            budget: None,
         },
     }
 }
@@ -213,6 +215,7 @@ fn settings(total: u64) -> Settings {
         review: Default::default(),
         sandbox: Default::default(),
         trial_before_commit: false,
+        remote_repo: false,
         reflection: Default::default(),
         allowed: Default::default(),
     }

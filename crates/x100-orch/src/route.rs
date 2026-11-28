@@ -51,13 +51,16 @@ pub(crate) enum Planned {
 /// What the agent's next turn runs on, and the task it will be on. `failed_on` is the task the
 /// agent's drivers last failed on and their harnesses and models, which a new driver for that
 /// task avoids. Blocks.
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn decide(
     shared: &Shared,
     ctx: &ProjectCtx,
     agent: AgentId,
+    items: &[x100_core::id::InboxItemId],
     warm: Option<Warm>,
     failed_on: Option<(TaskId, BTreeSet<HarnessModel>)>,
     in_flight: bool,
+    advisory_effort: Option<x100_core::effort::Effort>,
 ) -> (Result<Planned, Vec<Incompatible>>, Option<TaskId>) {
     let installed = shared.installed();
     let now = shared.clock.now();
@@ -69,6 +72,8 @@ pub(crate) fn decide(
                 Some((on, avoid)) if Some(*on) == task => avoid.clone(),
                 _ => BTreeSet::new(),
             };
+            let (model, effort) = turn_override(p, agent, items);
+            let effort = effort.or(advisory_effort);
             let decision = shared.daemon.with_state(|d| {
                 let world = World {
                     daemon: d,
@@ -84,6 +89,8 @@ pub(crate) fn decide(
                     warm,
                     avoid,
                     in_flight,
+                    model,
+                    effort,
                 };
                 x100_router::choose(&world, &need).map(|decision| {
                     let slot = match &decision {
@@ -489,8 +496,53 @@ pub(crate) fn notice(clock: &dyn Clock, body: String) -> (Actor, ProjectEvent) {
             body,
             attachments: Vec::new(),
             in_reply_to: None,
+            model: None,
+            effort: None,
         }),
     )
+}
+
+/// Model and effort overrides for `agent`'s turn.
+///
+/// Checks waiting `BuilderToCeo` messages in `items` first (so a later message sent on Auto
+/// clears an earlier undelivered override). When `agent` is the chief and this turn carries no
+/// builder message (for example a worker report, comment, or job wake), keeps the builder's
+/// currently selected model and effort from the latest `BuilderToCeo` message until the builder
+/// switches back to Auto.
+pub(crate) fn turn_override(
+    p: &ProjectState,
+    agent: AgentId,
+    items: &[x100_core::id::InboxItemId],
+) -> (
+    Option<x100_core::harness::ModelName>,
+    Option<x100_core::effort::Effort>,
+) {
+    let Some(a) = p.agent(agent) else {
+        return (None, None);
+    };
+    let mut saw_builder_msg = false;
+    let mut model = None;
+    let mut effort = None;
+    for id in items {
+        let Some(item) = a.items.get(id) else {
+            continue;
+        };
+        if let InboxItem::Message { message } = item
+            && let Some(m) = p.message(*message)
+            && m.message.route == Route::BuilderToCeo
+        {
+            saw_builder_msg = true;
+            model = m.message.model.clone();
+            effort = m.message.effort;
+        }
+    }
+    if saw_builder_msg {
+        return (model, effort);
+    }
+    if p.project().is_some_and(|proj| proj.ceo == agent) {
+        return x100_router::ceo_builder_selection(p);
+    }
+    (None, None)
 }
 
 /// Why no driver fits, in words for the builder, each harness by its name as the list names it.

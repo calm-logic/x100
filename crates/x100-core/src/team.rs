@@ -11,6 +11,7 @@ use serde::{Deserialize, Serialize};
 use crate::agent::{Agent, AgentEvent, Position};
 use crate::effort::EffortRange;
 use crate::event::{ProjectEvent, Seq};
+use crate::harness::DriverPin;
 use crate::id::{ActionId, AgentId};
 use crate::ledger::Payer;
 use crate::money::Money;
@@ -22,6 +23,9 @@ pub struct LeadSpec {
     pub charter: String,
     pub effort: EffortRange,
     pub budget: Money,
+    /// Optional harness, provider, and/or model pinned to this lead (`None` = automatic).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub driver: Option<DriverPin>,
 }
 
 /// A change to the team after the first, as reflection proposes it. It is held for the builder,
@@ -363,6 +367,12 @@ impl Team {
         self.members.get(&agent).is_some_and(|m| m.retired)
     }
 
+    pub fn is_manager(&self, agent: AgentId) -> bool {
+        self.members
+            .get(&agent)
+            .is_some_and(|m| !m.retired && m.position.is_manager())
+    }
+
     pub fn parent(&self, agent: AgentId) -> Option<AgentId> {
         match self.position(agent)? {
             Position::Ceo { .. } => None,
@@ -378,11 +388,21 @@ impl Team {
             .filter(move |a| self.parent(*a) == Some(agent))
     }
 
-    /// Each lead on the team and its budget. Retired leads are left out.
+    /// Each lead or budgeted manager on the team and its budget. Retired members are left out.
     pub fn lead_budgets(&self) -> impl Iterator<Item = (AgentId, Money)> + '_ {
-        self.members.iter().filter_map(|(id, m)| match m.position {
-            Position::Lead { budget, .. } if !m.retired => Some((*id, budget)),
-            _ => None,
+        self.members.iter().filter_map(|(id, m)| {
+            if m.retired {
+                return None;
+            }
+            match m.position {
+                Position::Lead { budget, .. } => Some((*id, budget)),
+                Position::Worker {
+                    manager: true,
+                    budget: Some(budget),
+                    ..
+                } => Some((*id, budget)),
+                _ => None,
+            }
         })
     }
 
@@ -399,20 +419,26 @@ impl Team {
                 Position::Worker {
                     parent,
                     effort: None,
+                    ..
                 } => at = *parent,
             }
         }
         None
     }
 
-    /// Who pays for `agent`'s drivers: the lead at the top of its branch, or the project for the
-    /// CEO and for a worker the CEO runs with no lead above it.
+    /// Who pays for `agent`'s drivers: the lead or budgeted manager at the top of its branch, or
+    /// the project for the CEO and for workers without a budgeted manager above them.
     pub fn payer(&self, agent: AgentId) -> Option<Payer> {
         let mut at = agent;
         for _ in 0..self.members.len() {
             match self.position(at)? {
                 Position::Ceo { .. } => return Some(Payer::Project),
-                Position::Lead { .. } => return Some(Payer::Lead(at)),
+                Position::Lead { .. }
+                | Position::Worker {
+                    manager: true,
+                    budget: Some(_),
+                    ..
+                } => return Some(Payer::Lead(at)),
                 Position::Worker { parent, .. } if *parent == self.ceo => {
                     return Some(Payer::Project);
                 }
@@ -467,7 +493,13 @@ impl Team {
                 );
             }
             TeamOp::Move { agent, under } => {
-                let Position::Worker { effort, .. } = self.live(*agent)?.position else {
+                let Position::Worker {
+                    effort,
+                    manager,
+                    budget,
+                    ..
+                } = self.live(*agent)?.position
+                else {
                     return Err(TeamError::NotAWorker(*agent));
                 };
                 self.live(*under)?;
@@ -482,6 +514,8 @@ impl Team {
                     Position::Worker {
                         parent: *under,
                         effort,
+                        manager,
+                        budget,
                     },
                 );
             }
@@ -545,6 +579,8 @@ impl Team {
                     Position::Worker {
                         parent: *parent,
                         effort: *effort,
+                        manager: false,
+                        budget: None,
                     },
                 );
             }
@@ -555,24 +591,40 @@ impl Team {
                         effort: *range,
                         budget,
                     },
-                    Position::Worker { parent, .. } => Position::Worker {
+                    Position::Worker {
+                        parent,
+                        manager,
+                        budget,
+                        ..
+                    } => Position::Worker {
                         parent,
                         effort: Some(*range),
+                        manager,
+                        budget,
                     },
                 };
                 team.set_position(*agent, position);
             }
             TeamOp::SetBudget { agent, budget } => {
-                let Position::Lead { effort, .. } = self.live(*agent)?.position else {
-                    return Err(TeamError::NotALead(*agent));
-                };
-                team.set_position(
-                    *agent,
-                    Position::Lead {
+                let next_pos = match self.live(*agent)?.position.clone() {
+                    Position::Lead { effort, .. } => Position::Lead {
                         effort,
                         budget: *budget,
                     },
-                );
+                    Position::Worker {
+                        parent,
+                        effort,
+                        manager: true,
+                        ..
+                    } => Position::Worker {
+                        parent,
+                        effort,
+                        manager: true,
+                        budget: Some(*budget),
+                    },
+                    _ => return Err(TeamError::NotALead(*agent)),
+                };
+                team.set_position(*agent, next_pos);
             }
         }
         Ok(team)

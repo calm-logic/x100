@@ -8,18 +8,24 @@ use serde::{Deserialize, Serialize};
 
 use crate::event::Seq;
 use crate::git::CommitId;
-use crate::id::{AgentId, CommentId, FileId, TaskId};
+use crate::id::{AgentId, CommentId, EvidenceId, FileId, SpecId, TaskId};
 use crate::party::Party;
 use crate::review::{CheckRun, Remade};
+use crate::spec::SpecKind;
 use crate::task::Report;
 use crate::time::Timestamp;
 
-/// What a comment is on. Written as the task's or the file's own id, whose prefix says which, so
-/// a model names a target the way it names everything else.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+/// What a comment is on. Written as a single string so a model names a target cleanly:
+/// - `tsk_...` for a task (including its evidence, which shares the task's thread)
+/// - `spc_...` for a first-class specification
+/// - `spec:<brd|prd|add>:<item>` for a legacy Markdown spec item
+/// - `fil_...` kept for folding stored logs (new standalone file comments are refused)
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Target {
     Task(TaskId),
     File(FileId),
+    SpecItem { spec: SpecKind, item: String },
+    Spec(SpecId),
 }
 
 impl std::fmt::Display for Target {
@@ -27,6 +33,15 @@ impl std::fmt::Display for Target {
         match self {
             Target::Task(t) => t.fmt(f),
             Target::File(x) => x.fmt(f),
+            Target::Spec(s) => s.fmt(f),
+            Target::SpecItem { spec, item } => {
+                let kind = match spec {
+                    SpecKind::Brd => "brd",
+                    SpecKind::Prd => "prd",
+                    SpecKind::Add => "add",
+                };
+                write!(f, "spec:{kind}:{item}")
+            }
         }
     }
 }
@@ -38,9 +53,33 @@ impl std::str::FromStr for Target {
         if let Ok(t) = s.parse::<TaskId>() {
             return Ok(Target::Task(t));
         }
-        s.parse::<FileId>()
-            .map(Target::File)
-            .map_err(|_| format!("`{s}` is neither a task's id nor a file's"))
+        if let Ok(sp) = s.parse::<SpecId>() {
+            return Ok(Target::Spec(sp));
+        }
+        if let Ok(f) = s.parse::<FileId>() {
+            return Ok(Target::File(f));
+        }
+        if let Some(rest) = s.strip_prefix("spec:")
+            && let Some((kind, item)) = rest.split_once(':')
+            && !item.trim().is_empty()
+        {
+            let spec = match kind {
+                "brd" => Some(SpecKind::Brd),
+                "prd" => Some(SpecKind::Prd),
+                "add" => Some(SpecKind::Add),
+                _ => None,
+            };
+            if let Some(spec) = spec {
+                return Ok(Target::SpecItem {
+                    spec,
+                    item: item.to_owned(),
+                });
+            }
+        }
+        Err(format!(
+            "`{s}` is neither a task id (`tsk_...`), a specification id (`spc_...`), a file id \
+             (`fil_...`), nor a legacy spec item target (`spec:<brd|prd|add>:<item>`)"
+        ))
     }
 }
 
@@ -72,6 +111,12 @@ pub struct Comment {
     /// most of them, stays small.
     #[serde(default)]
     pub at: Option<Box<Line>>,
+    /// Workers explicitly mentioned (`@Role` or `@agt_...`) in this comment, alerted via inbox.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub mentions: Vec<AgentId>,
+    /// Evidence items created and linked directly to this comment in one atomic call.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub evidence: Vec<EvidenceId>,
 }
 
 /// The line the builder points at in a merge's diff, as a client sends it: the daemon reads the
@@ -137,6 +182,11 @@ pub enum Said {
     /// A recording of the task's work. The file is the record; this places it in the thread.
     Evidence {
         file: FileId,
+        by: Party,
+    },
+    /// A first-class evidence item linked to the task and the environment it was captured on.
+    EvidenceItem {
+        evidence: EvidenceId,
         by: Party,
     },
     /// A report on the task, which carries the recordings of the work under it.

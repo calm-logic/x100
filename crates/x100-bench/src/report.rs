@@ -441,6 +441,17 @@ fn section_run(h: &mut String, arm: Arm, r: &RunResult) {
     if let Some(c) = &r.chief {
         let _ = writeln!(h, "<p class=\"muted\">The chief's model: {}.</p>", esc(c));
     }
+    if let Some(c) = &r.cache {
+        let rate = c
+            .hit_rate
+            .map_or_else(|| "no input tokens".into(), |p| format!("{p}% cache hit"));
+        let _ = writeln!(
+            h,
+            "<p class=\"muted\">Prompt cache: <span data-k=\"cache-hit\">{rate}</span> \
+             ({} of {} turns warm; {} cold, {} resumed starts).</p>",
+            c.warm_turns, c.turns, c.cold_starts, c.resumed_starts
+        );
+    }
     h.push_str(
         "<h3>Rounds</h3><div class=\"wrap\"><table><tr><th>Round</th><th>Spent</th><th>In the round</th>\
          <th>Score</th><th>Best</th><th>Team when it opened</th><th>How it ended</th></tr>\n",
@@ -590,6 +601,7 @@ mod tests {
             waiting_at_end: Vec::new(),
             chief: None,
             windows: Vec::new(),
+            cache: None,
             seconds: 1.0,
         }
     }
@@ -601,8 +613,18 @@ mod tests {
             "/../../bench/tasks/product-build"
         )))
         .unwrap();
+        let mut solo = run(Arm::Solo, &[15.0, 15.0]);
+        solo.cache = Some(crate::record::CacheRow {
+            hit_rate: Some(82),
+            cache_read: 8200,
+            all_input: 10000,
+            turns: 5,
+            warm_turns: 4,
+            cold_starts: 1,
+            resumed_starts: 0,
+        });
         let runs = [
-            run(Arm::Solo, &[15.0, 15.0]),
+            solo,
             run(Arm::Fixed, &[8.0, 15.0]),
             run(Arm::Evolving, &[8.0, 21.0]),
         ];
@@ -615,5 +637,7 @@ mod tests {
         assert_eq!(html.matches("<path d=\"M").count(), 3, "a curve per run");
         assert!(html.contains("These numbers come from the scripted fake harness"));
         assert!(html.contains("15 of 25"));
+        assert!(html.contains("82% cache hit"));
+        assert!(html.contains("4 of 5 turns warm"));
     }
 }

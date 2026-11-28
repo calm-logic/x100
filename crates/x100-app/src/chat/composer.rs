@@ -2,22 +2,28 @@
 //! answers the CEO's open question unless told not to. For a new project it also creates the
 //! project as the first message is sent: files chosen before then are uploaded once it exists.
 
+use std::cell::Cell;
 use std::path::PathBuf;
+use std::rc::Rc;
 
 use gpui::{
-    AnyElement, BoxShadow, Context, DispatchPhase, Entity, ExternalPaths, Focusable, Modifiers,
-    MouseButton, MouseMoveEvent, PlatformInput, Subscription, Window, canvas, div, hsla, point,
-    prelude::*, px,
+    AnyElement, Bounds, BoxShadow, Context, DispatchPhase, Entity, ExternalPaths, Focusable,
+    Modifiers, MouseButton, MouseMoveEvent, MouseUpEvent, PathBuilder, Pixels, PlatformInput,
+    Subscription, Window, canvas, div, hsla, point, prelude::*, px,
 };
 use x100_core::file::FileRef;
 use x100_core::id::{MessageId, ProjectId};
 
 use super::attach;
+use super::model_picker::{
+    ModelPickEvent, ModelPicker, ModelSelection, read_catalog, trigger_icon, trigger_label,
+};
 use super::pick::{PickEvent, Picker};
 use crate::glass;
 use crate::input::{InputEvent, TextInput};
+use crate::select;
 use crate::session::Session;
-use crate::{theme, widgets};
+use crate::theme;
 
 /// Which question a message answers.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -65,20 +71,47 @@ pub struct Composer {
     adding: Adding,
     /// The `@` picker, while it is open.
     picking: Option<(Entity<Picker>, Subscription)>,
+    /// Selected model and effort override for the chief's next turn (`Auto` when both are `None`).
+    model: ModelSelection,
+    /// The three-pane model and effort picker popover, while it is open.
+    model_picker: Option<(Entity<ModelPicker>, Subscription)>,
     /// How long the text was when it was last looked at, so an `@` just typed opens the picker.
     seen: usize,
+    /// Whether the input had non-whitespace text on the last render, so Send shows and hides live.
+    has_text: bool,
+    /// The text area's height once the builder has sized it, `None` while it fits its text.
+    height: Option<f32>,
+    /// While the top edge is dragged: where the pointer started and the height then.
+    resizing: Rc<Cell<Option<(Pixels, f32)>>>,
+    /// The text area as last drawn, which a drag starts from.
+    input_bounds: Rc<Cell<Bounds<Pixels>>>,
     _subscriptions: [Subscription; 2],
 }
+
+/// The height the maximize button gives the text area, and the range a drag keeps it in.
+const MAXIMIZED: f32 = 420.;
+const SHORTEST: f32 = 36.;
+const TALLEST: f32 = 720.;
 
 impl Composer {
     pub fn new(session: Entity<Session>, target: Target, cx: &mut Context<Self>) -> Self {
         let input = cx.new(|cx| TextInput::new("Write to the chief", true, cx));
-        let subscription = cx.subscribe(&input, |this, _, InputEvent::Submit, cx| this.send(cx));
-        // An `@` typed at the end of the box, as a word of its own, opens the picker.
+        let subscription = cx.subscribe(&input, |this, _, event, cx| {
+            if *event == InputEvent::Submit {
+                this.send(cx);
+            }
+        });
+        // An `@` typed at the end of the box, as a word of its own, opens the picker; toggling
+        // between empty and non-empty text updates whether the Send button is shown.
         let typed = cx.observe(&input, |this, input, cx| {
             let text = input.read(cx).text().to_owned();
             let grew = text.len() > this.seen;
             this.seen = text.len();
+            let has_text = !text.trim().is_empty();
+            if has_text != this.has_text {
+                this.has_text = has_text;
+                cx.notify();
+            }
             let at = text
                 .strip_suffix('@')
                 .is_some_and(|before| before.chars().last().is_none_or(char::is_whitespace));
@@ -98,8 +131,40 @@ impl Composer {
             error: None,
             adding: Adding::Idle,
             picking: None,
+            model: ModelSelection::default(),
+            model_picker: None,
             seen: 0,
+            has_text: false,
+            height: None,
+            resizing: Rc::default(),
+            input_bounds: Rc::default(),
             _subscriptions: [subscription, typed],
+        }
+    }
+
+    /// The text area's height once the builder has sized it.
+    pub fn height(&self) -> Option<f32> {
+        self.height
+    }
+
+    /// Maximizes the text area, or brings a sized one back to the size of its text.
+    pub fn toggle_maximized(&mut self, cx: &mut Context<Self>) {
+        self.height = match self.height {
+            Some(_) => None,
+            None => Some(MAXIMIZED),
+        };
+        cx.notify();
+    }
+
+    fn drag_to(&mut self, y: Pixels, cx: &mut Context<Self>) {
+        let Some((from, start)) = self.resizing.get() else {
+            return;
+        };
+        // Dragging the top edge up makes the box taller.
+        let height = (start + f32::from(from - y)).clamp(SHORTEST, TALLEST);
+        if self.height != Some(height) {
+            self.height = Some(height);
+            cx.notify();
         }
     }
 
@@ -110,6 +175,8 @@ impl Composer {
     pub fn set_text(&mut self, text: &str, cx: &mut Context<Self>) {
         self.input.update(cx, |i, cx| i.set_text(text, cx));
         self.seen = text.len();
+        self.has_text = !text.trim().is_empty();
+        cx.notify();
     }
 
     /// Why the last message was not sent, while that is said.
@@ -180,17 +247,46 @@ impl Composer {
         cx.notify();
     }
 
-    /// "@": the picker, or closes it again.
-    pub fn pick(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.picking.take().is_none() {
-            let picker = self.open_picker(cx);
-            picker.update(cx, |p, cx| p.focus(window, cx));
-        }
+    pub fn picker(&self) -> Option<&Entity<Picker>> {
+        self.picking.as_ref().map(|(p, _)| p)
+    }
+
+    pub fn model_selection(&self) -> &ModelSelection {
+        &self.model
+    }
+
+    pub fn set_model_selection(&mut self, selection: ModelSelection, cx: &mut Context<Self>) {
+        self.model = selection;
         cx.notify();
     }
 
-    pub fn picker(&self) -> Option<&Entity<Picker>> {
-        self.picking.as_ref().map(|(p, _)| p)
+    pub fn model_picker(&self) -> Option<&Entity<ModelPicker>> {
+        self.model_picker.as_ref().map(|(p, _)| p)
+    }
+
+    fn toggle_model_picker(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.model_picker.take().is_some() {
+            cx.notify();
+            return;
+        }
+        self.picking = None;
+        let (session, project, current) =
+            (self.session.clone(), self.project(), self.model.clone());
+        let picker = cx.new(|cx| ModelPicker::new(session, project, current, cx));
+        picker.update(cx, |p, cx| p.focus_search(window, cx));
+        let sub = cx.subscribe(&picker, |this, _, event, cx| {
+            match event {
+                ModelPickEvent::Changed(sel) => {
+                    this.model = sel.clone();
+                }
+                ModelPickEvent::Close => {
+                    this.model_picker = None;
+                }
+            }
+            cx.notify();
+        });
+        self.model_picker = Some((picker, sub));
+        cx.notify();
     }
 
     fn open_picker(&mut self, cx: &mut Context<Self>) -> Entity<Picker> {
@@ -231,11 +327,13 @@ impl Composer {
 
     fn type_path(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let field = cx.new(|cx| TextInput::new("Path to a file, then Enter", false, cx));
-        let submit = cx.subscribe(&field, |this, field, InputEvent::Submit, cx| {
-            let path = crate::platform::expand_home(field.read(cx).text().trim());
-            if !path.is_empty() {
-                this.adding = Adding::Idle;
-                this.attach(vec![PathBuf::from(path)], cx);
+        let submit = cx.subscribe(&field, |this, field, event, cx| {
+            if *event == InputEvent::Submit {
+                let path = crate::platform::expand_home(field.read(cx).text().trim());
+                if !path.is_empty() {
+                    this.adding = Adding::Idle;
+                    this.attach(vec![PathBuf::from(path)], cx);
+                }
             }
         });
         window.focus(&field.focus_handle(cx), cx);
@@ -326,9 +424,12 @@ impl Composer {
         let client = self.session.read(cx).client().clone();
         let mut files: Vec<_> = self.attachments.iter().map(|f| f.id).collect();
         let reply = self.answering(cx).map(|(id, _)| id);
+        let catalog = read_catalog(&self.session, self.project(), cx);
+        let chosen = catalog.sanitize(&self.model);
         let target = self.target.clone();
         let pending = std::mem::take(&mut self.pending);
         self.sending = true;
+        self.model_picker = None;
         self.error = None;
         cx.notify();
         cx.spawn(async move |this, cx| {
@@ -357,7 +458,9 @@ impl Composer {
                     }
                 }
             }
-            let sent = client.send_chat(project, body, files, reply).await;
+            let sent = client
+                .send_chat_with(project, body, files, reply, chosen.model, chosen.effort)
+                .await;
             let _ = this.update(cx, |c, cx| match sent {
                 Ok(_) => {
                     c.sending = false;
@@ -456,6 +559,141 @@ fn pointing_while_dragging() -> impl IntoElement {
     .size_0()
 }
 
+/// A crisp plus icon for attaching files, drawn with strokes on a 16px square.
+fn plus_icon() -> impl IntoElement {
+    div().size(px(16.)).child(
+        canvas(
+            |_, _, _| (),
+            |bounds: Bounds<Pixels>, (), window, _| {
+                let s = f32::from(bounds.size.width.min(bounds.size.height));
+                let o = bounds.origin;
+                let at = |x: f32, y: f32| point(o.x + px(x * s), o.y + px(y * s));
+                let colour = theme::text();
+                let stroke = px(1.6);
+
+                let mut vertical = PathBuilder::stroke(stroke);
+                vertical.move_to(at(0.50, 0.18));
+                vertical.line_to(at(0.50, 0.82));
+                if let Ok(path) = vertical.build() {
+                    window.paint_path(path, colour);
+                }
+
+                let mut horizontal = PathBuilder::stroke(stroke);
+                horizontal.move_to(at(0.18, 0.50));
+                horizontal.line_to(at(0.82, 0.50));
+                if let Ok(path) = horizontal.build() {
+                    window.paint_path(path, colour);
+                }
+            },
+        )
+        .size_full(),
+    )
+}
+
+/// A crisp upward arrow icon for the send button, drawn with strokes on a 14px square.
+fn send_arrow_icon(sending: bool) -> impl IntoElement {
+    let colour = if sending {
+        theme::muted()
+    } else {
+        theme::text()
+    };
+    div().size(px(14.)).child(
+        canvas(
+            |_, _, _| (),
+            move |bounds: Bounds<Pixels>, (), window, _| {
+                let s = f32::from(bounds.size.width.min(bounds.size.height));
+                let o = bounds.origin;
+                let at = |x: f32, y: f32| point(o.x + px(x * s), o.y + px(y * s));
+                let stroke = px(1.7);
+
+                let mut shaft = PathBuilder::stroke(stroke);
+                shaft.move_to(at(0.50, 0.84));
+                shaft.line_to(at(0.50, 0.18));
+                if let Ok(path) = shaft.build() {
+                    window.paint_path(path, colour);
+                }
+
+                let mut head = PathBuilder::stroke(stroke);
+                head.move_to(at(0.20, 0.46));
+                head.line_to(at(0.50, 0.16));
+                head.line_to(at(0.80, 0.46));
+                if let Ok(path) = head.build() {
+                    window.paint_path(path, colour);
+                }
+            },
+        )
+        .size_full(),
+    )
+}
+
+impl Composer {
+    /// The strip along the top edge that sizes the text area when dragged.
+    fn resize_edge(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let resizing = self.resizing.clone();
+        let bounds = self.input_bounds.clone();
+        let entity = cx.entity();
+        let dragging = resizing.get().is_some();
+        div()
+            .id("composer-resize")
+            .debug_selector(|| "composer-resize".into())
+            .absolute()
+            .top(px(-3.))
+            .left(px(12.))
+            .right(px(12.))
+            .h(px(7.))
+            .cursor(gpui::CursorStyle::ResizeRow)
+            .on_mouse_down(MouseButton::Left, {
+                let resizing = resizing.clone();
+                move |event, _, cx| {
+                    cx.stop_propagation();
+                    resizing.set(Some((
+                        event.position.y,
+                        f32::from(bounds.get().size.height),
+                    )));
+                }
+            })
+            .child(
+                canvas(
+                    |_, _, _| (),
+                    move |_, (), window, _| {
+                        let (moved, ended) = (resizing.clone(), resizing.clone());
+                        let (mover, ender) = (entity.clone(), entity.clone());
+                        window.on_mouse_event(move |event: &MouseMoveEvent, phase, _, cx| {
+                            if phase != DispatchPhase::Bubble || moved.get().is_none() {
+                                return;
+                            }
+                            if event.pressed_button == Some(MouseButton::Left) {
+                                mover.update(cx, |this, cx| this.drag_to(event.position.y, cx));
+                            } else {
+                                moved.set(None);
+                                mover.update(cx, |_, cx| cx.notify());
+                            }
+                        });
+                        window.on_mouse_event(move |event: &MouseUpEvent, phase, _, cx| {
+                            if phase == DispatchPhase::Bubble
+                                && event.button == MouseButton::Left
+                                && ended.take().is_some()
+                            {
+                                ender.update(cx, |_, cx| cx.notify());
+                            }
+                        });
+                    },
+                )
+                .size_full(),
+            )
+            .child(
+                div()
+                    .mx_auto()
+                    .mt(px(2.))
+                    .w(px(36.))
+                    .h(px(3.))
+                    .rounded(px(2.))
+                    .when(dragging, |d| d.bg(theme::muted()))
+                    .hover(|s| s.bg(gpui::rgba(0xffffff44))),
+            )
+    }
+}
+
 impl Render for Composer {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         // Before a project's first message the box draws the eye.
@@ -469,8 +707,17 @@ impl Render for Composer {
         };
         let answering = self.answering(cx);
         let attachments = self.render_attachments(cx);
+        let catalog = read_catalog(&self.session, self.project(), cx);
+        let active_model = catalog.sanitize(&self.model);
+        let model_label = trigger_label(&active_model, &catalog);
+        let model_open = self.model_picker.is_some();
+        let can_send = !self.input.read(cx).text().trim().is_empty()
+            || !self.attachments.is_empty()
+            || !self.pending.is_empty()
+            || self.sending;
         div()
             .id("composer")
+            .relative()
             .w_full()
             .flex()
             .flex_col()
@@ -478,27 +725,79 @@ impl Render for Composer {
             .px(px(12.))
             .py(px(10.))
             .rounded(px(12.))
-            .border_1()
-            .border_color(gpui::rgba(0xffffff60))
             // Opaque, so the first message's glow stays outside it.
             .bg(gpui::rgb(0x18181a))
             .when(first, |d| {
                 // As on the mock.
-                d.border_color(gpui::rgba(0xffffffbf))
-                    .shadow(vec![BoxShadow {
-                        color: hsla(0., 0., 1., 0.25),
-                        offset: point(px(0.), px(0.)),
-                        blur_radius: px(28.),
-                        spread_radius: px(0.),
-                        inset: false,
-                    }])
+                d.shadow(vec![BoxShadow {
+                    color: hsla(0., 0., 1., 0.25),
+                    offset: point(px(0.), px(0.)),
+                    blur_radius: px(28.),
+                    spread_radius: px(0.),
+                    inset: false,
+                }])
             })
-            .drag_over::<ExternalPaths>(|style, _, _, _| {
-                style.border_color(theme::live()).bg(gpui::rgb(0x14241b))
-            })
+            .drag_over::<ExternalPaths>(|style, _, _, _| style.bg(gpui::rgb(0x14241b)))
             .on_drop(cx.listener(|this, paths: &ExternalPaths, _, cx| {
                 this.attach(paths.paths().to_vec(), cx)
             }))
+            .when_some(self.picker().cloned(), |d, picker| {
+                // Floating menu anchored above the composer so opening it never displaces the
+                // input box.
+                d.child(
+                    div()
+                        .absolute()
+                        .bottom_full()
+                        .left_0()
+                        .right_0()
+                        .pb(px(8.))
+                        .child(gpui::deferred(
+                            div()
+                                .occlude()
+                                .on_mouse_down_out(cx.listener(|this, _, _, cx| {
+                                    if this.picking.take().is_some() {
+                                        cx.notify();
+                                    }
+                                }))
+                                .rounded(px(10.))
+                                .shadow(vec![BoxShadow {
+                                    color: hsla(0., 0., 0., 0.6),
+                                    offset: point(px(0.), px(6.)),
+                                    blur_radius: px(20.),
+                                    spread_radius: px(0.),
+                                    inset: false,
+                                }])
+                                .child(picker),
+                        )),
+                )
+            })
+            .when_some(self.model_picker().cloned(), |d, picker| {
+                d.child(
+                    div()
+                        .absolute()
+                        .bottom_full()
+                        .right_0()
+                        .pb(px(8.))
+                        .child(gpui::deferred(
+                            div()
+                                .occlude()
+                                .on_mouse_down_out(cx.listener(|this, _, _, cx| {
+                                    if this.model_picker.take().is_some() {
+                                        cx.notify();
+                                    }
+                                }))
+                                .rounded(px(10.))
+                                .shadow(vec![BoxShadow {
+                                    color: hsla(0., 0., 0., 0.65),
+                                    offset: point(px(0.), px(6.)),
+                                    blur_radius: px(24.),
+                                    spread_radius: px(0.),
+                                    inset: false,
+                                }])
+                                .child(picker),
+                        )),
+                )
+            })
             .when_some(answering, |d, (_, question)| {
                 d.child(
                     div()
@@ -514,14 +813,10 @@ impl Render for Composer {
                                 .whitespace_nowrap()
                                 .overflow_hidden()
                                 .text_ellipsis()
-                                .child(format!("Answering: {question}")),
+                                .child(select::text(format!("Answering: {question}"))),
                         )
                         .child(
-                            div()
-                                .id("no-answer")
-                                .cursor_pointer()
-                                .text_color(theme::muted())
-                                .hover(|s| s.text_color(theme::text()))
+                            crate::widgets::clickable("no-answer")
                                 .on_click(cx.listener(|this, _, _, cx| {
                                     this.reply = Reply::Nothing;
                                     cx.notify();
@@ -530,17 +825,47 @@ impl Render for Composer {
                         ),
                 )
             })
+            .child(self.resize_edge(cx))
             .child(
                 div()
                     .id("composer-input")
                     .debug_selector(|| "composer-input".into())
-                    .when(first, |d| d.min_h(px(72.)))
+                    .relative()
+                    .pr(px(24.))
+                    .when(first && self.height.is_none(), |d| d.min_h(px(72.)))
+                    .when_some(self.height, |d, h| d.h(px(h)).overflow_y_scroll())
                     .cursor_text()
                     // The box is taller than its first line: a click anywhere in it writes there.
                     .on_click(cx.listener(|this, _, window, cx| this.focus(window, cx)))
-                    .child(self.input.clone()),
+                    .child(self.input.clone())
+                    .child(
+                        crate::widgets::clickable("composer-maximize")
+                            .debug_selector(|| "composer-maximize".into())
+                            .absolute()
+                            .top(px(-2.))
+                            .right(px(-2.))
+                            .size(px(20.))
+                            .rounded(px(5.))
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                cx.stop_propagation();
+                                this.toggle_maximized(cx)
+                            }))
+                            .child(if self.height.is_some() {
+                                super::icons::restore(13.).into_any_element()
+                            } else {
+                                super::icons::maximize(13.).into_any_element()
+                            }),
+                    )
+                    .child({
+                        let bounds = self.input_bounds.clone();
+                        canvas(|_, _, _| (), move |b, (), _, _| bounds.set(b))
+                            .absolute()
+                            .inset_0()
+                    }),
             )
-            .when_some(self.picker().cloned(), |d, picker| d.child(picker))
             .child(attachments)
             // The app starts no drags of its own, so any drag is files from the desktop.
             .when(cx.has_active_drag(), |d| {
@@ -559,27 +884,28 @@ impl Render for Composer {
                         .debug_selector(|| "composer-error".into())
                         .text_size(px(theme::TINY))
                         .text_color(theme::error())
-                        .child(e),
+                        .child(select::text(e)),
                 )
             })
             .child(
                 div()
+                    .min_h(px(28.))
                     .flex()
                     .items_center()
                     .gap(px(8.))
                     .child(
-                        widgets::round_button("add-files", "+")
+                        crate::widgets::clickable("add-files")
                             .debug_selector(|| "add-files".into())
-                            .on_click(
-                                cx.listener(|this, _, window, cx| this.add_files(window, cx)),
-                            ),
+                            .flex_none()
+                            .size(px(28.))
+                            .rounded(px(6.))
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .on_click(cx.listener(|this, _, window, cx| this.add_files(window, cx)))
+                            .child(plus_icon()),
                     )
-                    .child(
-                        widgets::round_button("name-path", "@")
-                            .debug_selector(|| "name-path".into())
-                            .on_click(cx.listener(|this, _, window, cx| this.pick(window, cx))),
-                    )
-                    // What "+" is doing shows beside it.
+                    // What attaching is doing shows beside it.
                     .child(div().flex_1().min_w_0().map(|d| {
                         match &self.adding {
                             Adding::Idle => d,
@@ -594,18 +920,48 @@ impl Render for Composer {
                                     .px(px(8.))
                                     .py(px(5.))
                                     .rounded(px(6.))
-                                    .border_1()
-                                    .border_color(theme::line())
+                                    .bg(theme::bg())
                                     .child(field.clone()),
                             ),
                         }
                     }))
+                    // Model and effort picker directly to the left of Send.
                     .child(
-                        glass::primary("send", if self.sending { "Sending…" } else { "Send" })
-                            .rim_only()
-                            .selector("send")
-                            .on_click(cx.listener(|this, _, _, cx| this.send(cx))),
-                    ),
+                        crate::widgets::clickable_active("model-picker", model_open)
+                            .debug_selector(|| "model-picker".into())
+                            .flex_none()
+                            .max_w(px(210.))
+                            .h(px(28.))
+                            .px(px(8.))
+                            .rounded(px(7.))
+                            .when(model_open, |d| d.bg(theme::selected()))
+                            .flex()
+                            .items_center()
+                            .gap(px(6.))
+                            .on_click(cx.listener(|this, _, window, cx| {
+                                this.toggle_model_picker(window, cx)
+                            }))
+                            .child(trigger_icon(&active_model, &catalog))
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .overflow_hidden()
+                                    .whitespace_nowrap()
+                                    .text_ellipsis()
+                                    .text_size(px(theme::TINY))
+                                    .child(model_label),
+                            )
+                            .child(div().flex_none().text_size(px(10.)).child("▾")),
+                    )
+                    .when(can_send, |d| {
+                        d.child(
+                            glass::primary_icon("send", send_arrow_icon(self.sending))
+                                .rim_only()
+                                .selector("send")
+                                .on_click(cx.listener(|this, _, _, cx| this.send(cx))),
+                        )
+                    }),
             )
     }
 }

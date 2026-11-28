@@ -12,6 +12,7 @@
 //! The pack takes at most the daemon's set share of the model's context window. The transcript's
 //! older part is what gets cut, which is why the progress note matters.
 
+mod diff;
 mod guide;
 mod history;
 mod items;
@@ -41,6 +42,17 @@ use crate::tools::who;
 
 /// Roughly how many characters a token is, for keeping the pack inside its share of the window.
 const CHARS_PER_TOKEN: u64 = 4;
+/// The most of the pack's budget the diff section takes. A change the agent made is what it most
+/// needs after its task, but one big change must not crowd out the transcript tail, which is the
+/// only account of how the work got here.
+const DIFF_SHARE_PERCENT: usize = 25;
+/// The most of the budget the daemon tool calls take: they only stop the agent repeating a call,
+/// which a short line each does as well as the full arguments.
+const CALLS_SHARE_PERCENT: usize = 10;
+/// How many of the latest tool calls are shown one by one; earlier ones are counted by tool.
+const RECENT_CALLS: usize = 20;
+const CALL_ARG_CHARS: usize = 300;
+const CALL_RESULT_CHARS: usize = 300;
 const TRANSCRIPT_ENTRIES: u64 = 400;
 const RESULT_CHARS: usize = 400;
 /// How many of its finished tasks an agent's pack recalls, with their reports and last notes. A
@@ -61,16 +73,43 @@ pub(crate) struct Pack {
     pub workspace: String,
     pub window_tokens: u64,
     pub share_percent: u8,
+    /// Allowed harnesses and models in this project, shown to the chief and leads so they can pin
+    /// an agent when asked.
+    pub allowed_drivers: String,
 }
 
-/// Builds an agent's start pack from its records. Blocks on the store and git. `git` is the
-/// project's code directory, which a project that is not set up may not have.
-pub(crate) fn build(
+/// A driver's start pack split for prompt caching:
+/// - `system` goes in the harness's system/developer prompt, ordered from project-wide static
+///   sections to agent-static sections so workers share a cached prefix and restarts hit cache.
+/// - `initial` holds volatile runtime state (memory index, current task, open business, inbox,
+///   handoff reason, running processes, tool calls, diff, transcript tail) and is prepended to
+///   the driver's first user turn only, never frozen in the system prompt.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Split {
+    pub system: String,
+    pub initial: String,
+}
+
+impl Split {
+    /// Both halves joined, for the transcript record (`Item::StartPack`) shown to the builder.
+    pub(crate) fn full(&self) -> String {
+        if self.initial.is_empty() {
+            self.system.clone()
+        } else {
+            format!("{}\n{}", self.system, self.initial)
+        }
+    }
+}
+
+/// Builds an agent's start pack split into its static system prompt and volatile initial-turn
+/// context. Blocks on the store and git. `git` is the project's code directory, which a project
+/// that is not set up may not have.
+pub(crate) fn build_split(
     store: &ProjectStore,
     git: Option<&Git>,
     agent: AgentId,
     for_: &Pack,
-) -> String {
+) -> Split {
     let (window_tokens, share_percent) = (for_.window_tokens, for_.share_percent);
     let state = store.log.state();
     let task = state.current_task(agent).map(|t| t.task.id);
@@ -81,46 +120,113 @@ pub(crate) fn build(
         .base
         .as_ref()
         .zip(git)
-        .and_then(|(base, git)| branches::diff_since(git, agent, base));
-    let mut pack = head(&state, agent, for_, git, &history);
+        .and_then(|(base, git)| branches::diff_since(git, agent, base).map(|d| (base, d)));
+    let (system, mut initial) = head_split(&state, agent, for_, git, &history);
     let running = state.agent(agent).map(|a| &a.processes);
     if let Some(running) = running.filter(|r| !r.is_empty()) {
-        pack.push_str(
+        initial.push_str(
             "\nPROCESSES RUNNING IN YOUR SANDBOX (started with start_process, still serving; \
              stop one with stop_process):\n",
         );
         for (name, p) in running {
-            let _ = write!(pack, "- {}: {}", name.0, p.command);
+            let _ = write!(initial, "- {}: {}", name.0, p.command);
             if let Some(exposed) = p.exposed {
                 let _ = write!(
-                    pack,
+                    initial,
                     " (port {} is at {} for the builder)",
                     exposed.port,
                     exposed.url()
                 );
             }
-            pack.push('\n');
+            initial.push('\n');
         }
-    }
-    if !history.calls.is_empty() {
-        pack.push_str("\nDAEMON TOOL CALLS IN THIS TASK (each took effect; do not repeat them):\n");
-        for call in &history.calls {
-            pack.push_str(&call.line());
-            pack.push('\n');
-        }
-    }
-    if let Some(diff) = diff {
-        let _ = write!(pack, "\nYOUR WORK SINCE THE TASK BEGAN:\n{diff}\n");
     }
     let budget = window_tokens.saturating_mul(u64::from(share_percent)) / 100 * CHARS_PER_TOKEN;
-    let room = usize::try_from(budget)
-        .unwrap_or(usize::MAX)
-        .saturating_sub(pack.len());
-    let tail = transcript_tail(store, &state, agent, room);
-    if !tail.is_empty() {
-        let _ = write!(pack, "\nYOUR TRANSCRIPT, LATEST LAST:\n{tail}");
+    let budget = usize::try_from(budget).unwrap_or(usize::MAX);
+    assemble(
+        system,
+        initial,
+        &history.calls,
+        diff.as_ref().map(|(base, d)| (base.0.as_str(), d)),
+        budget,
+        |room| transcript_tail(store, &state, agent, room),
+    )
+}
+
+/// Joins the sections after the head and holds the whole pack to `budget`. The calls and the diff
+/// each take at most their share, the transcript tail takes what is left, and the volatile part
+/// is cut to what the system prompt leaves, so no section can push the pack past it.
+fn assemble(
+    system: String,
+    mut initial: String,
+    calls: &[history::Call],
+    diff: Option<(&str, &x100_store::git::Diff)>,
+    budget: usize,
+    tail: impl FnOnce(usize) -> String,
+) -> Split {
+    let share = |percent: usize| budget / 100 * percent;
+    let calls = calls_section(calls, share(CALLS_SHARE_PERCENT));
+    if !calls.is_empty() {
+        initial
+            .push_str("\nDAEMON TOOL CALLS IN THIS TASK (each took effect; do not repeat them):\n");
+        initial.push_str(&calls);
     }
-    pack
+    if let Some((base, diff)) = diff {
+        let _ = write!(
+            initial,
+            "\nYOUR WORK SINCE THE TASK BEGAN:\n{}",
+            diff::section(diff, base, share(DIFF_SHARE_PERCENT))
+        );
+    }
+    let room = budget.saturating_sub(system.len() + initial.len());
+    let tail = tail(room);
+    if !tail.is_empty() {
+        let _ = write!(initial, "\nYOUR TRANSCRIPT, LATEST LAST:\n{tail}");
+    }
+    let ceiling = budget.saturating_sub(system.len());
+    if initial.len() > ceiling {
+        const NOTE: &str = "\n[cut: this start pack is over its budget]\n";
+        let kept = diff::cut(&initial, ceiling.saturating_sub(NOTE.len())).len();
+        initial.truncate(kept);
+        if ceiling >= NOTE.len() {
+            initial.push_str(NOTE);
+        }
+    }
+    Split { system, initial }
+}
+
+/// The latest calls one by one and the earlier ones counted by tool, within `max` bytes.
+fn calls_section(calls: &[history::Call], max: usize) -> String {
+    let mut shown = calls.len().min(RECENT_CALLS);
+    loop {
+        let (older, recent) = calls.split_at(calls.len() - shown);
+        let mut out = String::new();
+        if !older.is_empty() {
+            let mut counts: Vec<(&str, usize)> = Vec::new();
+            for c in older {
+                match counts.iter_mut().find(|(n, _)| *n == c.name()) {
+                    Some((_, n)) => *n += 1,
+                    None => counts.push((c.name(), 1)),
+                }
+            }
+            counts.sort_by_key(|(_, n)| std::cmp::Reverse(*n));
+            let by_tool: Vec<String> = counts.iter().map(|(n, c)| format!("{c} {n}")).collect();
+            let _ = writeln!(
+                out,
+                "and {} earlier calls: {}",
+                older.len(),
+                by_tool.join(", ")
+            );
+        }
+        for call in recent {
+            out.push_str(&call.line(CALL_ARG_CHARS, CALL_RESULT_CHARS));
+            out.push('\n');
+        }
+        if out.len() <= max || shown == 0 {
+            return out;
+        }
+        shown -= 1;
+    }
 }
 
 /// The skills a pack carries in full, not just lists: how the CEO writes to the builder, which
@@ -228,26 +334,35 @@ fn repository_rules(git: &Git) -> Option<String> {
 /// The repository's file of rules for agents, which a pack carries.
 const RULES_FILE: &str = "AGENTS.md";
 
-/// Everything but the calls, the diff and the transcript.
-fn head(
+/// Everything but the calls, the diff and the transcript, split into `(system, initial)`:
+/// `system` puts project-wide static sections ahead of agent-static sections so workers on the
+/// same project share a cached prefix; `initial` holds volatile runtime state for turn 1 only.
+fn head_split(
     state: &ProjectState,
     agent: AgentId,
     for_: &Pack,
     git: Option<&Git>,
     history: &history::History,
-) -> String {
+) -> (String, String) {
     let Some(a) = state.agent(agent) else {
-        return String::new();
+        return (String::new(), String::new());
     };
-    let mut p = String::new();
-    let _ = writeln!(p, "ROLE: {}", a.role);
-    let _ = writeln!(p, "Your id: {agent}");
+    let mut sys = String::new();
+    let mut init = String::new();
+    let mut mem = Memory::default();
     if let Some(project) = state.project() {
-        let _ = match &project.identity {
-            Some(i) => write!(p, "\nPROJECT: {}\n{}\n", i.name, i.intent),
-            None => write!(
-                p,
-                "\nPROJECT: not set up yet. It has no name, no intent and no code.\n"
+        // 1. Project-wide static sections first: identical across workers of the same role class.
+        let _ = match (&project.identity, &project.code_dir) {
+            (Some(i), _) => write!(sys, "PROJECT: {}\n{}\n", i.name, i.intent),
+            (None, Some(_)) => writeln!(
+                sys,
+                "PROJECT: not set up yet (imported from an existing folder). Your working \
+                 directory already holds the project's codebase; inspect it (README, docs, code) \
+                 before naming the project or writing its specs."
+            ),
+            (None, None) => writeln!(
+                sys,
+                "PROJECT: not set up yet. It has no name, no intent and no code."
             ),
         };
         let team = &project.team;
@@ -264,6 +379,27 @@ fn head(
                     budget.micros()
                 ),
             ),
+            Some(Position::Worker {
+                parent,
+                manager: true,
+                budget,
+                ..
+            }) => (
+                guide::Position::Lead,
+                match budget {
+                    Some(b) => format!(
+                        "You are {}, a manager worker under {}, with a budget of {} micro-dollars.",
+                        a.role,
+                        who(state, Party::Agent(*parent)),
+                        b.micros()
+                    ),
+                    None => format!(
+                        "You are {}, a manager worker under {}.",
+                        a.role,
+                        who(state, Party::Agent(*parent))
+                    ),
+                },
+            ),
             Some(Position::Worker { parent, .. }) => (
                 guide::Position::Worker,
                 format!(
@@ -277,13 +413,12 @@ fn head(
                 format!("You are {}, no longer on the team.", a.role),
             ),
         };
-        let _ = write!(p, "\nHOW YOU WORK:\n{}", guide::guide(position));
-        let _ = write!(p, "\nYOUR WORKING DIRECTORY:\n{}\n", for_.workspace);
-        let _ = write!(p, "\nYOU:\n{place}\n");
+        let _ = write!(sys, "\nHOW YOU WORK:\n{}", guide::guide(position));
+        let _ = write!(sys, "\nYOUR WORKING DIRECTORY:\n{}\n", for_.workspace);
         if position == guide::Position::Ceo
             && let Some(objective) = crate::rounds::standing(state)
         {
-            let _ = write!(p, "\nOBJECTIVE:\n{objective}\n");
+            let _ = write!(sys, "\nOBJECTIVE:\n{objective}\n");
         }
         if let Some(check) = state
             .project()
@@ -302,7 +437,7 @@ fn head(
                 x100_core::review::CheckGates::Main => "the merge into main",
             };
             let _ = write!(
-                p,
+                sys,
                 "\nCHECK BEFORE MERGE:\nThe project's check command must pass on the files \
                  {which} would make before it lands; a failing one sends the work back to its \
                  assignee with the end of its output. It runs in {dir}, with no credentials{}:\n\
@@ -311,42 +446,38 @@ fn head(
                 check.command
             );
         }
+        if let Some(rules) = git.and_then(repository_rules) {
+            sys.push_str(&rules);
+        }
+        mem = memory(git, agent, position);
+        if !mem.skills.is_empty() {
+            let _ = write!(sys, "\n{}", mem.skills);
+        }
+
+        // 2. Agent-static sections next: stable across turns and restarts of this agent.
+        let _ = writeln!(sys, "\nROLE: {}", a.role);
+        let _ = writeln!(sys, "Your id: {agent}");
+        let _ = write!(sys, "\nYOU:\n{place}\n");
         if let Some(range) = team.effort(agent) {
             let _ = writeln!(
-                p,
+                sys,
                 "Your effort range: {:?} to {:?}.",
                 range.min(),
                 range.max()
             );
         }
-        if let Some(rules) = git.and_then(repository_rules) {
-            p.push_str(&rules);
-        }
-        let _ = write!(p, "\nCHARTER:\n{}\n", a.charter);
-        let mem = memory(git, agent, position);
-        if mem.index.trim().is_empty() {
-            p.push_str("\nYOUR MEMORY: no notes yet.\n");
-        } else {
-            let _ = write!(p, "\nYOUR MEMORY:\n{}", mem.index);
-        }
-        if !mem.skills.is_empty() {
-            let _ = write!(p, "\n{}", mem.skills);
-        }
+        let _ = write!(sys, "\nCHARTER:\n{}\n", a.charter);
         let children = state.children(agent);
         let chief = position == guide::Position::Ceo;
         if chief && children.is_empty() && project.identity.is_some() {
-            p.push_str(
+            sys.push_str(
                 "\nYOUR LEADS: none yet. You hand work only to leads, so form at least one with \
                  `form_team`, named for an area of the work, before you hand any out.\n",
             );
-        } else if !children.is_empty() {
-            p.push_str(if chief {
-                "\nYOUR LEADS (delegate your work to them):\n"
-            } else {
-                "\nYOUR AGENTS (delegate to them, or start new workers):\n"
-            });
+        } else if chief && !children.is_empty() {
+            sys.push_str("\nYOUR LEADS (delegate your work to them):\n");
             for c in children {
-                p.push_str(&member(state, c));
+                sys.push_str(&member(state, c));
             }
         }
         let leads: Vec<_> = team
@@ -357,37 +488,101 @@ fn head(
             .map(|(id, _)| id)
             .collect();
         if matches!(team.position(agent), Some(Position::Lead { .. })) && !leads.is_empty() {
-            p.push_str("\nTHE OTHER LEADS (message them directly):\n");
+            sys.push_str("\nTHE OTHER MANAGERS (coordinate via task comments and @mentions):\n");
             for l in leads {
-                p.push_str(&member(state, l));
+                sys.push_str(&member(state, l));
+            }
+        }
+    } else {
+        let _ = writeln!(sys, "ROLE: {}", a.role);
+        let _ = writeln!(sys, "Your id: {agent}");
+    }
+
+    // 3. Volatile runtime sections: sent once at the top of the driver's first user turn.
+    if let Some(project) = state.project()
+        && matches!(project.team.position(agent), Some(Position::Ceo { .. }))
+    {
+        match (&project.preview, &project.preview_command) {
+            (Some(url), _) => {
+                let _ = writeln!(
+                    init,
+                    "PREVIEW: live at {url} (shown in the builder's Preview tab).\n"
+                );
+            }
+            (None, Some(cmd)) => {
+                let _ = writeln!(
+                    init,
+                    "PREVIEW: configured (`{}` on port {}), not running right now; x100 starts it \
+                     automatically when the builder opens the Preview tab.\n",
+                    cmd.command, cmd.port
+                );
+            }
+            (None, None) => {
+                init.push_str("PREVIEW: none yet.\n\n");
+            }
+        }
+    }
+    if mem.index.trim().is_empty() {
+        init.push_str("YOUR MEMORY: no notes yet.\n");
+    } else {
+        let _ = write!(init, "YOUR MEMORY:\n{}", mem.index);
+    }
+    let specs_overview = specs_summary(state);
+    if !specs_overview.is_empty() {
+        let _ = write!(
+            init,
+            "\nPROJECT SPECS (living documents about the project; use `read_spec` for full text):\n{specs_overview}"
+        );
+    }
+    let is_chief = state.project().is_some_and(|p| p.ceo == agent);
+    let is_manager = state.project().is_some_and(|p| p.team.is_manager(agent));
+    if is_manager && !for_.allowed_drivers.trim().is_empty() {
+        let _ = write!(
+            init,
+            "\nALLOWED HARNESSES & MODELS (automatic by default; pin a worker only when asked or \
+             for a specialist role via `driver` on `form_team`/`create_worker`/`propose_change`/\
+             `delegate` `new_worker`, or `set_driver`):\n{}\n",
+            for_.allowed_drivers.trim_end()
+        );
+    }
+    if !is_chief && is_manager {
+        let children = state.children(agent);
+        if !children.is_empty() {
+            init.push_str(
+                "\nYOUR WORKERS (prefer reusing an existing worker with `delegate` `to: { child }` \
+                 for continuity; start a `new_worker` only for a new enduring role, parallel work, \
+                 or a specialist):\n",
+            );
+            for c in children {
+                init.push_str(&member_detail(state, c));
             }
         }
     }
     if let Some(t) = state.current_task(agent) {
         let _ = write!(
-            p,
+            init,
             "\nCURRENT TASK:\nTask: {} ({})\n",
             t.task.id, t.task.title
         );
         if let Some(a) = t.state.assignment() {
-            let _ = writeln!(p, "Delegated by: {}", party(state, a.delegator));
-            let _ = writeln!(p, "Effort: {:?}", a.effort);
+            let _ = writeln!(init, "Delegated by: {}", party(state, a.delegator));
+            let _ = writeln!(init, "Effort: {:?}", a.effort);
         }
-        p.push_str(&place(state, t.task.id));
-        let _ = writeln!(p, "{}", t.task.ask);
+        init.push_str(&place(state, t.task.id));
+        let _ = writeln!(init, "{}", t.task.ask);
         match &t.progress {
             Some(pr) => {
                 let done = pr
                     .done
                     .map(|d| format!(" ({}% done)", d.value()))
                     .unwrap_or_default();
-                let _ = writeln!(p, "Progress note{done}: {}", pr.note);
+                let _ = writeln!(init, "Progress note{done}: {}", pr.note);
             }
-            None => p.push_str("No progress note yet.\n"),
+            None => init.push_str("No progress note yet.\n"),
         }
         if !t.thread.is_empty() {
             let _ = writeln!(
-                p,
+                init,
                 "Its thread, latest last:\n{}",
                 items::thread_lines(state, &t.thread, THREAD)
             );
@@ -402,37 +597,39 @@ fn head(
         .and_then(|r| state.task(r.reflection.task));
     if let Some(t) = reflecting {
         let _ = write!(
-            p,
+            init,
             "\nYOUR REFLECTION, BESIDE YOUR OTHER WORK (task {}):\n{}\n",
             t.task.id, t.task.ask
         );
     }
     let others: Vec<_> = a.open_tasks.iter().rev().skip(1).collect();
     if !others.is_empty() {
-        p.push_str("\nYOUR OTHER OPEN TASKS:\n");
+        init.push_str("\nYOUR OTHER OPEN TASKS:\n");
         for t in others.into_iter().filter_map(|t| state.task(*t)) {
             let note = t
                 .progress
                 .as_ref()
                 .map(|p| p.note.as_str())
                 .unwrap_or("no note");
-            let _ = writeln!(p, "- {}: {} ({note})", t.task.id, t.task.title);
+            let _ = writeln!(init, "- {}: {} ({note})", t.task.id, t.task.title);
         }
     }
     let recent = recent_tasks(state, agent);
     if !recent.is_empty() {
-        p.push_str("\nYOUR RECENT TASKS, LATEST LAST (what you reported, and your last note):\n");
-        p.push_str(&recent);
+        init.push_str(
+            "\nYOUR RECENT TASKS, LATEST LAST (what you reported, and your last note):\n",
+        );
+        init.push_str(&recent);
     }
     if state.project().is_some_and(|p| p.ceo == agent) {
         let chat = chat(state);
         if !chat.is_empty() {
-            let _ = write!(p, "\nYOUR CHAT WITH THE BUILDER, LATEST LAST:\n{chat}");
+            let _ = write!(init, "\nYOUR CHAT WITH THE BUILDER, LATEST LAST:\n{chat}");
         }
         let epics = epics(state);
         if !epics.is_empty() {
             let _ = write!(
-                p,
+                init,
                 "\nTHE EPICS AT THE TOP OF THE TASK TREE, LATEST LAST (new work for one of them goes \
                  under it):\n{epics}"
             );
@@ -440,26 +637,38 @@ fn head(
     }
     let business = open_business(state, agent);
     if !business.is_empty() {
-        let _ = write!(p, "\nOPEN BUSINESS:\n{business}");
+        let _ = write!(init, "\nOPEN BUSINESS:\n{business}");
     }
     if !a.inbox.is_empty() {
-        p.push_str("\nYOUR INBOX, NOT YET HANDLED:\n");
+        init.push_str("\nYOUR INBOX, NOT YET HANDLED:\n");
         for id in a.inbox.unhandled() {
             if let Some(item) = a.items.get(&id) {
-                let _ = writeln!(p, "- {}", describe(state, item).replace('\n', "\n  "));
+                let _ = writeln!(init, "- {}", describe(state, item).replace('\n', "\n  "));
             }
         }
     }
     let _ = write!(
-        p,
+        init,
         "\nWHY THIS DRIVER IS STARTING:\n{}\n",
         why::reason(state, agent, &for_.why, history)
     );
-    p
+    (sys, init)
 }
 
-/// Where a task sits in the tree, as labelled lines: the tasks above it, and the part of a spec
-/// its branch serves. Nothing for a task at the top that names no spec.
+#[cfg(test)]
+fn head(
+    state: &ProjectState,
+    agent: AgentId,
+    for_: &Pack,
+    git: Option<&Git>,
+    history: &history::History,
+) -> String {
+    let (sys, init) = head_split(state, agent, for_, git, history);
+    format!("{sys}\n{init}")
+}
+
+/// Where a task sits in the tree, as labelled lines: the tasks above it, and the spec sections or
+/// line items its branch serves. Nothing for a task at the top that names no spec.
 fn place(state: &ProjectState, task: TaskId) -> String {
     let ancestry = state.ancestry(task);
     let mut out = String::new();
@@ -473,19 +682,84 @@ fn place(state: &ProjectState, task: TaskId) -> String {
     if !above.is_empty() {
         let _ = writeln!(out, "Part of: {}", above.join(" > "));
     }
-    let serves = ancestry
+    let links: Vec<x100_core::spec::SpecPart> = ancestry
         .iter()
-        .find_map(|t| state.task(*t)?.task.serves.as_ref());
-    if let Some(part) = serves {
+        .find_map(|t| {
+            let l = state.task(*t)?.spec_links();
+            (!l.is_empty()).then_some(l)
+        })
+        .unwrap_or_default();
+    for part in links {
         let gone = state
             .spec(part.spec)
             .is_some_and(|latest| !part.found_in(&latest.spec));
         let note = if gone {
-            " (a section the spec's latest revision no longer has)"
+            if part.item.is_some() {
+                " (a line item the spec's latest revision no longer has)"
+            } else {
+                " (a section the spec's latest revision no longer has)"
+            }
         } else {
             ""
         };
         let _ = writeln!(out, "Serves: {part}{note}");
+    }
+    out
+}
+
+/// Compact index of the project's living specs (status, revision, headings and linkable line
+/// items), bounded in size so it fits comfortably in the volatile initial context.
+fn specs_summary(state: &ProjectState) -> String {
+    use x100_core::spec::{SpecKind, SpecStatus};
+    const MAX_CHARS: usize = 3_500;
+    const MAX_ITEMS_PER_SPEC: usize = 12;
+    let mut out = String::new();
+    for kind in [SpecKind::Brd, SpecKind::Prd, SpecKind::Add] {
+        let Some(rec) = state.spec(kind) else {
+            continue;
+        };
+        let s = &rec.spec;
+        let label = match kind {
+            SpecKind::Brd => "BRD",
+            SpecKind::Prd => "PRD",
+            SpecKind::Add => "ADD",
+        };
+        let status = match s.status {
+            SpecStatus::Draft => "Draft",
+            SpecStatus::Approved => "Approved",
+        };
+        let headings = s.headings();
+        let heading_list = if headings.is_empty() {
+            String::new()
+        } else {
+            format!("; sections: {}", headings.join(", "))
+        };
+        let _ = writeln!(
+            out,
+            "- {label} (rev {}, {status}){heading_list}",
+            s.revision
+        );
+        let items = s.items();
+        for item in items.iter().take(MAX_ITEMS_PER_SPEC) {
+            let sec = item.section.map(|h| format!("[{h}] ")).unwrap_or_default();
+            let text = match item.text.char_indices().nth(100) {
+                Some((end, _)) => format!("{}…", item.text[..end].trim_end()),
+                None => item.text.to_owned(),
+            };
+            let line = format!("  * {sec}{text}\n");
+            if out.len() + line.len() > MAX_CHARS {
+                out.push_str("  * [truncated; call `read_spec` for full list]\n");
+                return out;
+            }
+            out.push_str(&line);
+        }
+        if items.len() > MAX_ITEMS_PER_SPEC {
+            let _ = writeln!(
+                out,
+                "  * ... and {} more items (call `read_spec` for full list)",
+                items.len() - MAX_ITEMS_PER_SPEC
+            );
+        }
     }
     out
 }
@@ -523,6 +797,20 @@ fn recent_tasks(state: &ProjectState, agent: AgentId) -> String {
         if let Some(note) = &t.progress {
             let _ = writeln!(out, "  Last note: {}", note.note);
         }
+        if matches!(
+            &t.state,
+            TaskState::InReview(a, r)
+                if a.delegator == Party::Builder
+                    && state.reflection_of(t.task.id).is_none()
+                    && matches!(r.outcome, x100_core::task::Outcome::Failed(_))
+        ) {
+            let _ = writeln!(
+                out,
+                "  Recovery: call `start_task` on {} to resume it, or `report` to submit a new \
+                 report directly.",
+                t.task.id
+            );
+        }
     }
     out
 }
@@ -539,11 +827,19 @@ fn epics(state: &ProjectState) -> String {
             Some(Phase::Planned) => "planned",
             _ => "done",
         };
-        let serves = t
-            .task
-            .serves
-            .as_ref()
-            .map_or(String::new(), |p| format!(", serves the {p}"));
+        let links = t.spec_links();
+        let serves = if links.is_empty() {
+            String::new()
+        } else {
+            format!(
+                ", serves {}",
+                links
+                    .iter()
+                    .map(ToString::to_string)
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            )
+        };
         let _ = writeln!(
             out,
             "Epic: {} ({}), {phase}{serves}",
@@ -587,7 +883,44 @@ fn member(state: &ProjectState, agent: AgentId) -> String {
         _ => "Worker",
     };
     let role = state.agent(agent).map_or("", |a| a.role.as_str());
-    format!("{position} {role}: {agent}\n")
+    let pin = state
+        .agent(agent)
+        .and_then(|a| a.driver.as_ref())
+        .filter(|d| !d.is_empty())
+        .map(|d| {
+            let mut parts = Vec::new();
+            if let Some(p) = d.provider {
+                parts.push(p.name().to_owned());
+            }
+            if let Some(h) = d.harness {
+                parts.push(h.to_string());
+            }
+            if let Some(m) = &d.model {
+                parts.push(m.0.clone());
+            }
+            format!(" [driver: {}]", parts.join(" / "))
+        })
+        .unwrap_or_default();
+    format!("{position} {role}: {agent}{pin}\n")
+}
+
+/// A child worker in volatile context: its labelled id line followed by its status and a short
+/// charter summary so its lead can tell which existing worker to reuse.
+fn member_detail(state: &ProjectState, agent: AgentId) -> String {
+    let mut out = member(state, agent);
+    if let Some(a) = state.agent(agent) {
+        let charter = a.charter.split_whitespace().collect::<Vec<_>>().join(" ");
+        let clipped = match charter.char_indices().nth(160) {
+            Some((end, _)) => format!("{}…", charter[..end].trim_end()),
+            None => charter,
+        };
+        if clipped.is_empty() {
+            let _ = writeln!(out, "  status: {:?}", a.state);
+        } else {
+            let _ = writeln!(out, "  status: {:?}; charter: {clipped}", a.state);
+        }
+    }
+    out
 }
 
 /// Waits, jobs it scheduled, tasks it delegated and has not accepted, messages awaiting a reply,

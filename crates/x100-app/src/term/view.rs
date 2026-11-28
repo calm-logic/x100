@@ -1,20 +1,24 @@
-//! The terminal as a GPUI view: fed bytes and sizes, drawn when they change, scrolled with the
-//! wheel, selected with the mouse and copied with the platform's copy keys. It sends nothing to
-//! the program: no key, click or focus change reaches it.
+//! The terminal as a GPUI view: fed bytes and sizes, drawn when they change, selected with the
+//! mouse and copied with the platform's copy keys. It sends nothing to the program: no key, click
+//! or focus change reaches it.
 //!
-//! **Always at [`FONT`], never scaled.** A program's screen shrunk to fit a pane is unreadable, so
-//! a recorded terminal is drawn cell for cell at the normal size, and the program is asked to draw
-//! at the pane's size instead: the view announces how many cells its pane holds
-//! ([`PaneCells`]) once that has held for [`SETTLE`], and whoever owns the view asks the daemon to
-//! resize the program's terminal. Until the program redraws, or for good once its driver has
-//! ended, a screen bigger than the pane is cut off and moved with the wheel, starting at its
-//! bottom. A log the app writes itself takes the pane's size and rewraps.
+//! **It flows.** The view is as tall as the lines it holds, the scrollback's first, and has no
+//! scroll of its own: an agent's sessions read as one stream that the view around them scrolls,
+//! the way a chat does. Its owner sizes it by [`TerminalView::height`], and only the lines inside
+//! what the window shows are built and painted, so a long log costs what is on view.
+//!
+//! **Always at [`FONT`], never scaled.** A program's screen shrunk to fit is unreadable, so a
+//! recorded terminal is drawn cell for cell at the normal size, and the program is asked to draw
+//! at the size of the room the stream shows instead: the view announces how many cells that room
+//! holds ([`PaneCells`]) once that has held for [`SETTLE`], and whoever owns the view asks the
+//! daemon to resize the program's terminal. A screen wider than the room is moved sideways with
+//! the wheel. A log the app writes itself takes the room's width and rewraps.
 //!
 //! **The program's own input box is not drawn.** Nobody types into a driver's terminal from here,
 //! so the rows at the bottom of a known program's screen that hold its box and the hints under it
 //! ([`Chrome`]) are left out, and the screen is shown as if it ended above them: painting, the
-//! cursor, selection and the wheel all stop there. The program is asked to draw that many rows
-//! more than the pane holds, so the rows it shows fill the pane.
+//! cursor and selection all stop there. The program is asked to draw that many rows more than the
+//! room holds, so the rows it shows fill the room.
 
 use std::rc::Rc;
 use std::time::{Duration, Instant};
@@ -30,7 +34,7 @@ use x100_client::chrome::Chrome;
 
 use super::paint::{self, Fonts, Frame, Metrics, RowPaint, Shapes};
 use super::palette;
-use super::{Dirty, Size, TermGrid};
+use super::{Dirty, TermGrid};
 use crate::theme;
 
 /// The terminal's font size, the app's normal monospace size.
@@ -78,8 +82,8 @@ pub struct TerminalStats {
 struct Placed {
     origin: Point<Pixels>,
     metrics: Metrics,
-    /// How far the grid can be moved within the pane, when it is bigger than the pane.
-    overflow: Point<Pixels>,
+    /// How far the grid can be moved sideways, when it is wider than the room.
+    overflow: Pixels,
 }
 
 pub struct TerminalView {
@@ -87,14 +91,16 @@ pub struct TerminalView {
     sizing: Sizing,
     fonts: Fonts,
     shapes: Shapes,
-    rows: Vec<Rc<RowPaint>>,
+    /// Each shown line's paint, the scrollback's first: `None` until it is on view after a change.
+    rows: Vec<Option<Rc<RowPaint>>>,
+    /// The scrollback's length when `rows` was kept, since each line's place counts from its top.
+    history: usize,
     placed: Option<Placed>,
     /// The cell at [`FONT`], measured once.
     base: Option<Metrics>,
-    /// How far a grid bigger than its pane is moved, from its top left. It starts past the bottom
-    /// and is held inside the grid when drawn, so the bottom shows until the wheel moves it.
-    pan: Point<Pixels>,
-    /// What the pane asks for now, and what was last announced.
+    /// How far a grid wider than the room is moved sideways, from its left.
+    pan: Pixels,
+    /// What the room asks for now, and what was last announced.
     pane: Option<PaneCells>,
     announced: Option<PaneCells>,
     announce: Option<Task<()>>,
@@ -102,11 +108,10 @@ pub struct TerminalView {
     /// Rows at the bottom of the screen that are the program's box: worked out again whenever
     /// the screen changes, and never drawn.
     chrome: usize,
-    scroll_lines: f32,
     selecting: bool,
     focus: FocusHandle,
     sync_timer: Option<Task<()>>,
-    /// What a log was fed, to write again when the pane's width changes.
+    /// What a log was fed, to write again when the room's width changes.
     written: Vec<u8>,
 }
 
@@ -118,15 +123,15 @@ impl TerminalView {
             fonts: Fonts::new(theme::MONO),
             shapes: Shapes::default(),
             rows: Vec::new(),
+            history: 0,
             placed: None,
             base: None,
-            pan: gpui::point(px(0.), px(f32::MAX)),
+            pan: px(0.),
             pane: None,
             announced: None,
             announce: None,
             stats: TerminalStats::default(),
             chrome: 0,
-            scroll_lines: 0.,
             selecting: false,
             focus: cx.focus_handle(),
             sync_timer: None,
@@ -204,7 +209,7 @@ impl TerminalView {
         }));
     }
 
-    /// What the pane asked for when the last frame was drawn, in cells, for a recorded grid.
+    /// What the room asked for when the last frame was drawn, in cells, for a recorded grid.
     pub fn pane(&self) -> Option<PaneCells> {
         self.pane
     }
@@ -219,17 +224,41 @@ impl TerminalView {
         self.grid.size().rows.saturating_sub(self.chrome)
     }
 
-    /// The rows on view as the pane draws them, without the program's box.
+    /// The screen's rows as the view draws them, without the program's box.
     pub fn shown_text(&self) -> Vec<String> {
-        let mut rows = self.grid.visible_text();
+        let mut rows = self.grid.screen_text();
         rows.truncate(self.shown_rows());
         rows
     }
 
-    /// Where the grid's top left is drawn, from the pane's: zero unless it is moved within a pane
-    /// smaller than it.
-    pub fn panned(&self) -> Option<Point<Pixels>> {
-        Some(held(self.pan, self.placed?.overflow))
+    /// How many lines the view shows: the scrollback, then the screen down to the last line a
+    /// log wrote on, or a program's screen down to its box.
+    pub fn lines(&self) -> usize {
+        let screen = match self.sizing {
+            Sizing::Fit => {
+                let (line, col) = self.grid.cursor();
+                line + usize::from(col > 0)
+            }
+            Sizing::Recorded(_) => self.shown_rows(),
+        };
+        self.grid.history() + screen
+    }
+
+    /// How tall the view is: every line it shows, inside its padding.
+    pub fn height(&mut self, window: &Window) -> Pixels {
+        let m = self.metrics(window);
+        m.line_height * self.lines() as f32 + px(2. * PAD)
+    }
+
+    fn metrics(&mut self, window: &Window) -> Metrics {
+        *self
+            .base
+            .get_or_insert_with(|| Metrics::measure(&self.fonts, px(FONT), window))
+    }
+
+    /// How far the grid is moved sideways within a room narrower than it.
+    pub fn panned(&self) -> Option<Pixels> {
+        Some(self.pan.min(self.placed?.overflow))
     }
 
     /// Notes the cells `room` holds, with the program's box under them, and announces them once
@@ -258,7 +287,9 @@ impl TerminalView {
         }));
     }
 
-    /// Lays the grid out in `bounds` and builds the lines that changed since the last frame.
+    /// Lays the grid out in `bounds` and builds the lines on view that changed since they were
+    /// last built. The room is what the window shows of the stream around the view: its content
+    /// mask.
     fn prepare(
         &mut self,
         bounds: Bounds<Pixels>,
@@ -273,16 +304,15 @@ impl TerminalView {
                 (bounds.size.height - px(2. * PAD)).max(px(0.)),
             ),
         };
-        let metrics = *self
-            .base
-            .get_or_insert_with(|| Metrics::measure(&self.fonts, px(FONT), window));
+        let room = window.content_mask().bounds;
+        let metrics = self.metrics(window);
+        let lines_before = self.lines();
         if self.sizing == Sizing::Fit {
-            let cols = (inner.size.width / metrics.cell_width).floor() as usize;
-            let rows = (inner.size.height / metrics.line_height).floor() as usize;
-            let (cols, rows) = (cols.max(10), rows.max(2));
-            if self.grid.size() != (Size { cols, rows }) {
+            let cols = ((inner.size.width / metrics.cell_width).floor() as usize).max(10);
+            if self.grid.size().cols != cols {
                 // Written again rather than resized: alacritty's rewrap pushes the lines it
                 // adds into the scrollback, which would hide the top of a short log.
+                let rows = self.grid.size().rows;
                 self.grid = TermGrid::new(cols, rows);
                 self.grid.feed(&self.written);
             }
@@ -292,38 +322,57 @@ impl TerminalView {
             if !dirty.is_empty() {
                 self.chrome = chrome.map_or(0, |c| c.rows(&self.grid.screen_text()));
             }
-            self.measure_pane(inner.size, metrics, cx);
+            let room = gpui::size(
+                inner.size.width,
+                (room.size.height - px(2. * PAD)).max(px(0.)),
+            );
+            self.measure_pane(room, metrics, cx);
         }
-        let shown = self.shown_rows();
-        let overflow = gpui::point(
-            (metrics.cell_width * self.grid.size().cols as f32 - inner.size.width).max(px(0.)),
-            (metrics.line_height * shown as f32 - inner.size.height).max(px(0.)),
-        );
-        let origin = inner.origin - held(self.pan, overflow);
+        let lines = self.lines();
+        // Its owner sized it before the width or the program's box was known here.
+        if lines != lines_before {
+            cx.notify();
+        }
+        let overflow =
+            (metrics.cell_width * self.grid.size().cols as f32 - inner.size.width).max(px(0.));
+        let origin = inner.origin - gpui::point(self.pan.min(overflow), px(0.));
         if self.placed.is_none_or(|p| p.metrics != metrics) {
             self.shapes.clear();
             dirty = Dirty::All;
         }
-        let term = self.grid.term();
-        let screen = self.grid.size().rows;
-        if self.rows.len() != screen {
-            self.rows.resize_with(screen, Default::default);
+        let history = self.grid.history();
+        if history != self.history {
             dirty = Dirty::All;
+            self.history = history;
         }
-        let lines: Vec<usize> = match dirty {
-            Dirty::All => (0..screen).collect(),
-            Dirty::Lines(set) => set.into_iter().filter(|l| *l < screen).collect(),
-        };
-        for line in lines {
-            self.rows[line] = Rc::new(paint::build_row(
-                term,
-                line,
-                &metrics,
-                &self.fonts,
-                &mut self.shapes,
-                window,
-            ));
-            self.stats.rows_built += 1;
+        match dirty {
+            Dirty::All => self.rows.clear(),
+            Dirty::Lines(set) => {
+                for line in set {
+                    if let Some(row) = self.rows.get_mut(history + line) {
+                        *row = None;
+                    }
+                }
+            }
+        }
+        self.rows.resize(lines, None);
+        let on_view = on_view(room, inner, origin.y, metrics.line_height, lines);
+        let term = self.grid.term();
+        let top = -(history as i32);
+        let mut rows = Vec::with_capacity(on_view.len());
+        for i in on_view.clone() {
+            let row = self.rows[i].get_or_insert_with(|| {
+                self.stats.rows_built += 1;
+                Rc::new(paint::build_row(
+                    term,
+                    alacritty_terminal::index::Line(top + i as i32),
+                    &metrics,
+                    &self.fonts,
+                    &mut self.shapes,
+                    window,
+                ))
+            });
+            rows.push((i, Rc::clone(row)));
         }
         self.placed = Some(Placed {
             origin,
@@ -335,36 +384,35 @@ impl TerminalView {
             clip: bounds,
             content: inner,
             metrics,
-            rows: self.rows[..shown].to_vec(),
+            rows,
             background: palette::hex(palette::BACKGROUND),
-            cursor: paint::cursor(term).filter(|c| c.row < shown),
-            selected: paint::selection(term, term.renderable_content().selection)
-                .into_iter()
-                .filter(|(row, _)| *row < shown)
-                .collect(),
+            cursor: paint::cursor(term).filter(|c| c.row < lines),
+            selected: paint::selection(term, term.renderable_content().selection, on_view),
         }
     }
 
-    /// The cell under a window position, and which half of it.
-    fn cell_at(&self, at: Point<Pixels>) -> Option<(usize, usize, Side)> {
+    /// The cell under a window position, and which half of it, as a grid point.
+    fn cell_at(&self, at: Point<Pixels>) -> Option<(alacritty_terminal::index::Point, Side)> {
         let p = self.placed?;
         let size = self.grid.size();
         let x = (at.x - p.origin.x) / p.metrics.cell_width;
         let y = (at.y - p.origin.y) / p.metrics.line_height;
         let col = (x.max(0.) as usize).min(size.cols - 1);
-        let row = (y.max(0.) as usize).min(self.shown_rows().max(1) - 1);
+        let row = (y.max(0.) as usize).min(self.lines().max(1) - 1);
         let side = if x.fract() < 0.5 {
             Side::Left
         } else {
             Side::Right
         };
-        Some((row, col, side))
+        let line = row as i32 - self.grid.history() as i32;
+        Some((self.grid.point(line, col), side))
     }
 
     fn on_down(&mut self, e: &MouseDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+        crate::select::clear(window, cx);
+        cx.stop_propagation();
         self.focus.focus(window, cx);
-        if let Some((row, col, side)) = self.cell_at(e.position) {
-            let point = self.grid.point(row, col);
+        if let Some((point, side)) = self.cell_at(e.position) {
             self.grid.select_from(point, side);
             self.selecting = true;
             cx.notify();
@@ -376,41 +424,26 @@ impl TerminalView {
             self.selecting = false;
             return;
         }
-        if let Some((row, col, side)) = self.cell_at(e.position) {
-            let point = self.grid.point(row, col);
+        if let Some((point, side)) = self.cell_at(e.position) {
             self.grid.select_to(point, side);
             cx.notify();
         }
     }
 
+    /// A sideways wheel moves a screen wider than the room. Anything else is the stream's to
+    /// scroll, so it goes on to the view around this one.
     fn on_scroll(&mut self, e: &ScrollEvent, _: &mut Window, cx: &mut Context<Self>) {
         let Some(p) = self.placed else {
             return;
         };
-        let line = p.metrics.line_height;
-        // A screen bigger than its pane is moved over first: the program drew it whole.
-        if p.overflow != Point::default() {
-            let delta = e.delta.pixel_delta(line);
-            let now = self.panned().unwrap_or_default();
-            let to = gpui::point(
-                (now.x - delta.x).clamp(px(0.), p.overflow.x),
-                (now.y - delta.y).clamp(px(0.), p.overflow.y),
-            );
-            if to != now {
-                self.pan = to;
-                cx.stop_propagation();
-                cx.notify();
-            }
+        let delta = e.delta.pixel_delta(p.metrics.line_height);
+        if p.overflow == px(0.) || delta.x.abs() <= delta.y.abs() {
             return;
         }
-        self.scroll_lines += e.delta.pixel_delta(line).y / line;
-        let lines = self.scroll_lines.trunc() as i32;
-        if lines == 0 {
-            return;
-        }
-        self.scroll_lines -= lines as f32;
-        // At either end of the scrollback the wheel goes on to the view around this one.
-        if self.grid.scroll(lines) {
+        let now = self.pan.min(p.overflow);
+        let to = (now - delta.x).clamp(px(0.), p.overflow);
+        if to != now {
+            self.pan = to;
             cx.stop_propagation();
             cx.notify();
         }
@@ -425,7 +458,8 @@ impl TerminalView {
         }
     }
 
-    /// Where the last frame drew the middle of a cell, in window coordinates.
+    /// Where the last frame drew the middle of a cell, in window coordinates, its line counted
+    /// from the top of the scrollback.
     pub fn cell_center(&self, row: usize, col: usize) -> Option<Point<Pixels>> {
         let p = self.placed?;
         Some(gpui::point(
@@ -438,33 +472,38 @@ impl TerminalView {
     pub fn selected_text(&self) -> Option<String> {
         self.grid.selected_text()
     }
-
-    /// Scrolls the scrollback by whole lines, up for positive, as the wheel does.
-    pub fn scroll(&mut self, lines: i32, cx: &mut Context<Self>) -> bool {
-        let moved = self.grid.scroll(lines);
-        if moved {
-            cx.notify();
-        }
-        moved
-    }
 }
 
-/// `pan` held inside how far the grid can move.
-fn held(pan: Point<Pixels>, overflow: Point<Pixels>) -> Point<Pixels> {
-    gpui::point(pan.x.min(overflow.x), pan.y.min(overflow.y))
+/// The lines, of `lines` drawn from `top` down, that fall inside both the room and the view.
+fn on_view(
+    room: Bounds<Pixels>,
+    inner: Bounds<Pixels>,
+    top: Pixels,
+    line: Pixels,
+    lines: usize,
+) -> std::ops::Range<usize> {
+    let from = room.top().max(inner.top());
+    let to = room.bottom().min(inner.bottom());
+    if to <= from || line <= px(0.) {
+        return 0..0;
+    }
+    let first = ((from - top) / line).floor().max(0.) as usize;
+    let last = ((to - top) / line).ceil().max(0.) as usize;
+    first.min(lines)..last.min(lines)
 }
 
 impl EventEmitter<PaneCells> for TerminalView {}
 
 impl Render for TerminalView {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.stats.renders += 1;
         let this = cx.entity();
         div()
             .id("terminal")
             .debug_selector(|| "terminal".into())
             .track_focus(&self.focus)
-            .size_full()
+            .w_full()
+            .h(self.height(window))
             .bg(palette::hex(palette::BACKGROUND))
             .on_mouse_down(MouseButton::Left, cx.listener(Self::on_down))
             .on_mouse_move(cx.listener(Self::on_move))

@@ -19,7 +19,6 @@ use x100_core::driver::{
 };
 use x100_core::effort::{Effort, EffortRange};
 use x100_core::event::ProjectEvent;
-use x100_core::harness::{HarnessModel, ModelName};
 use x100_core::id::TaskId;
 use x100_core::project::SettingChange;
 use x100_core::task::TaskState;
@@ -183,7 +182,7 @@ async fn a_driver_below_its_tasks_new_effort_hands_off() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_driver_whose_model_the_builder_disallows_hands_off() {
+async fn a_driver_whose_harness_the_builder_disallows_hands_off() {
     fn disallow(rig: &Rig) -> Change<'_> {
         Box::pin(async move {
             let harness = rig.client.with_state(|s| {
@@ -194,12 +193,8 @@ async fn a_driver_whose_model_the_builder_disallows_hands_off() {
                     })
                     .map(|h| h.id)
             });
-            let what = HarnessModel {
-                harness: harness.expect("the cheap provider"),
-                model: ModelName("fake-a".into()),
-            };
             let change = SettingChange::Allow {
-                what,
+                harness: harness.expect("the cheap provider"),
                 allowed: false,
             };
             rig.client

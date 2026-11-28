@@ -18,7 +18,7 @@ use crate::project::{Identity, Settings};
 use crate::spec::{SpecKind, SpecPart, SpecStatus};
 use crate::task::{Assignment, Opening as TaskOpening, Task};
 use crate::team::LeadSpec;
-use crate::testing::{LogBuilder, gpt, opus, sonnet};
+use crate::testing::{CLAUDE, CODEX, LogBuilder, gpt, opus, sonnet};
 use crate::tool::{JobRequest, Recipient, ToolCall};
 use crate::trial::TrialChange;
 use crate::wait::WaitOn;
@@ -61,8 +61,9 @@ pub(super) fn opening(b: &mut LogBuilder) -> Opening {
         review: Default::default(),
         sandbox: Default::default(),
         trial_before_commit: false,
+        remote_repo: false,
         reflection: Default::default(),
-        allowed: [opus(), sonnet(), gpt()].into(),
+        allowed: [CLAUDE, CODEX].into(),
     };
     b.push(
         Actor::Builder,
@@ -99,6 +100,8 @@ pub(super) fn opening(b: &mut LogBuilder) -> Opening {
             body: brief_text.into(),
             attachments: vec![sketch],
             in_reply_to: None,
+            model: None,
+            effort: None,
         }),
     );
     b.deliver(
@@ -144,12 +147,17 @@ pub(super) fn opening(b: &mut LogBuilder) -> Opening {
                         serves: Some(SpecPart {
                             spec: SpecKind::Brd,
                             section: None,
+                            item: None,
                         }),
+                        also_serves: vec![],
+                        spec_ids: vec![],
+                        codebases: vec![],
                     },
                     opening: TaskOpening::Delegated(Assignment {
                         delegator: Party::Builder,
                         assignee: ceo,
                         effort: Effort::High,
+                        handed_from: None,
                     }),
                 },
             );
@@ -196,6 +204,7 @@ pub(super) fn opening(b: &mut LogBuilder) -> Opening {
             charter: format!("{role} for Fernleaf."),
             effort,
             budget: Money::from_dollars(dollars),
+            driver: None,
         });
         let call = ToolCall::FormTeam {
             leads: specs.to_vec(),
@@ -212,6 +221,8 @@ pub(super) fn opening(b: &mut LogBuilder) -> Opening {
                         budget: spec.budget,
                     },
                     appearance: b.child_look(ceo, id),
+                    driver: spec.driver,
+                    max_concurrency: 1,
                 };
                 b.push(Actor::Agent(ceo), ProjectEvent::AgentAdded(agent));
                 leads.push(id);

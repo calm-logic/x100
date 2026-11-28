@@ -27,6 +27,8 @@ struct Manager {
     next_follower: u64,
     /// When the first connection must be up by.
     deadline: Instant,
+    /// Guards against an infinite replace loop if the replacement daemon is still mismatched.
+    replaced: bool,
 }
 
 /// One connection.
@@ -52,6 +54,13 @@ enum End {
     Lost,
     /// The connection opened but the daemon never said welcome.
     Refused,
+    /// The idle old daemon is shutting down so this client can reconnect and start the new one.
+    Replacing,
+}
+
+enum Handshake {
+    Ready,
+    Replacing,
 }
 
 pub(crate) async fn run(
@@ -68,6 +77,7 @@ pub(crate) async fn run(
         followers: HashMap::new(),
         next_follower: 0,
         deadline,
+        replaced: false,
     };
     let mut ready = Some(ready);
     let mut pause = Duration::from_millis(25);
@@ -86,6 +96,7 @@ pub(crate) async fn run(
             }
             // A relay that starts and at once gives up would otherwise be started again and again.
             End::Refused => pause = (pause * 2).min(Duration::from_secs(2)),
+            End::Replacing => pause = Duration::from_millis(100),
         }
         tokio::time::sleep(pause).await;
     }
@@ -102,22 +113,33 @@ impl Manager {
     ) -> Option<Connection> {
         let mut backoff = Duration::from_millis(25);
         let mut launched: Option<Instant> = None;
+        let mut spawned: Option<tokio::process::Child> = None;
         loop {
             match self.options.transport.open().await {
                 Ok(stream) => return Some(stream),
                 Err(e) => {
                     use std::io::ErrorKind::{ConnectionRefused, NotFound};
                     let nothing_there = matches!(e.kind(), NotFound | ConnectionRefused);
+                    if spawned
+                        .as_mut()
+                        .is_some_and(|c| c.try_wait().ok().flatten().is_some())
+                    {
+                        launched = None;
+                        spawned = None;
+                    }
                     if nothing_there
                         && launched.is_none_or(|t| t.elapsed() > Duration::from_secs(3))
                         && let Some(started) = self.options.transport.start_daemon()
                     {
                         launched = Some(Instant::now());
-                        if let Err(e) = started {
-                            if let Some(r) = ready.take() {
-                                let _ = r.send(Err(ClientError::NoDaemon(e)));
+                        match started {
+                            Ok(child) => spawned = Some(child),
+                            Err(e) => {
+                                if let Some(r) = ready.take() {
+                                    let _ = r.send(Err(ClientError::NoDaemon(e)));
+                                }
+                                return None;
                             }
-                            return None;
                         }
                     }
                     if ready.is_some() && Instant::now() > self.deadline {
@@ -200,29 +222,39 @@ impl Manager {
             shutdown: false,
             lagged_follows: Vec::new(),
         };
+        let allow_replace = ready.is_some();
         let shaken = match ready {
             // The first connection is bounded, so a relay that never answers is not waited on
             // forever.
-            Some(_) => tokio::time::timeout_at(self.deadline.into(), self.handshake(&mut conn))
-                .await
-                .unwrap_or(Err(ClientError::Timeout)),
-            None => self.handshake(&mut conn).await,
+            Some(_) => tokio::time::timeout_at(
+                self.deadline.into(),
+                self.handshake(&mut conn, allow_replace),
+            )
+            .await
+            .unwrap_or(Err(ClientError::Timeout)),
+            None => self.handshake(&mut conn, false).await,
         };
-        if let Err(e) = shaken {
-            if let Some(r) = ready.take() {
-                let e = match (e, relay) {
-                    (e @ (ClientError::Disconnected | ClientError::Timeout), Some(relay)) => {
-                        let said = relay.said().await;
-                        ClientError::NoDaemon(
-                            said.unwrap_or_else(|| format!("through the relay: {e}")),
-                        )
-                    }
-                    (e, _) => e,
-                };
-                let _ = r.send(Err(e));
-                return End::Closed;
+        match shaken {
+            Ok(Handshake::Ready) => {
+                self.replaced = false;
             }
-            return End::Refused;
+            Ok(Handshake::Replacing) => return End::Replacing,
+            Err(e) => {
+                if let Some(r) = ready.take() {
+                    let e = match (e, relay) {
+                        (e @ (ClientError::Disconnected | ClientError::Timeout), Some(relay)) => {
+                            let said = relay.said().await;
+                            ClientError::NoDaemon(
+                                said.unwrap_or_else(|| format!("through the relay: {e}")),
+                            )
+                        }
+                        (e, _) => e,
+                    };
+                    let _ = r.send(Err(e));
+                    return End::Closed;
+                }
+                return End::Refused;
+            }
         }
         if let Some(r) = ready.take() {
             let _ = r.send(Ok(()));
@@ -281,11 +313,18 @@ impl Manager {
         Ok(())
     }
 
-    async fn handshake(&mut self, conn: &mut Conn) -> Result<(), ClientError> {
+    async fn handshake(
+        &mut self,
+        conn: &mut Conn,
+        allow_replace: bool,
+    ) -> Result<Handshake, ClientError> {
+        let replace_if_idle =
+            allow_replace && !self.replaced && self.options.transport.can_restart();
         let hello = Hello {
             client: self.options.name.clone(),
             protocol: PROTOCOL_VERSION,
             build: BUILD.into(),
+            replace_if_idle,
         };
         // Read as any build's welcome first: one from another build may not fit this build's.
         let welcome = match self.rpc_value(conn, hello.into()).await {
@@ -294,6 +333,10 @@ impl Manager {
             }
             other => other?,
         };
+        if replace_if_idle && welcome["replacing"].as_bool() == Some(true) {
+            self.replaced = true;
+            return Ok(Handshake::Replacing);
+        }
         let mismatch = Mismatch::of_daemon(&welcome);
         *self.shared.mismatch.lock().expect("mismatch lock") = mismatch.clone();
         if let Some(m) = mismatch {
@@ -305,7 +348,7 @@ impl Manager {
         for id in ids {
             self.resubscribe(conn, id).await?;
         }
-        Ok(())
+        Ok(Handshake::Ready)
     }
 
     /// Resumes from the cursors if a snapshot is held, and takes a snapshot if not, or if the
@@ -469,10 +512,14 @@ impl Manager {
                             if Some(subscription) != conn.events {
                                 return;
                             }
-                            (
-                                subscription,
-                                state.daemon.apply(&envelope).map(Change::Daemon),
-                            )
+                            let applied = state.daemon.apply(&envelope);
+                            if applied.is_ok()
+                                && let x100_core::event::DaemonEvent::ProjectDeleted { project } =
+                                    envelope.event
+                            {
+                                state.projects.remove(&project);
+                            }
+                            (subscription, applied.map(Change::Daemon))
                         }
                         EventNotice::Project {
                             subscription,

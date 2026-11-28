@@ -54,8 +54,14 @@ struct Player {
     script: Script,
     used: Vec<bool>,
     vars: HashMap<String, String>,
+    /// Combined static + volatile start pack, used by `start_pack_contains` and `{{pack:...}}`.
     start_pack: String,
+    /// Static system-prompt half of the start pack only.
+    system_pack: String,
+    /// Volatile initial-turn context only (empty when resumed).
+    initial_context: String,
     input: String,
+    resumed: bool,
     /// The daemon's tools' address and the token, as the driver was given them.
     tools: Option<(String, String)>,
     next_id: u64,
@@ -84,7 +90,10 @@ impl Player {
             used,
             vars: HashMap::new(),
             start_pack: String::new(),
+            system_pack: String::new(),
+            initial_context: String::new(),
             input: String::new(),
+            resumed: false,
             tools: None,
             next_id: 0,
             inbox,
@@ -94,9 +103,13 @@ impl Player {
     async fn play(mut self) -> i32 {
         let Some(ToFake::Start {
             start_pack,
+            initial_context,
             model,
             effort,
             tools,
+            driver,
+            resume,
+            ..
         }) = self.inbox.recv().await
         else {
             return 0;
@@ -113,10 +126,29 @@ impl Player {
             );
             return self.park().await;
         }
-        self.start_pack = start_pack;
+        if let Some(id) = &resume
+            && self.script.harness.fail_resume
+        {
+            fail(FailKind::Run, format!("could not resume session {id}"));
+            return self.park().await;
+        }
+        self.system_pack = start_pack;
+        self.initial_context = initial_context;
+        self.start_pack = if self.initial_context.is_empty() {
+            self.system_pack.clone()
+        } else {
+            format!("{}\n{}", self.system_pack, self.initial_context)
+        };
         self.tools = tools;
+        self.resumed = resume.is_some();
+        let session = if self.script.harness.supports.session_resume {
+            Some(resume.unwrap_or_else(|| format!("fake-session-{driver}")))
+        } else {
+            None
+        };
         out(&FromFake::Ready {
             version: self.script.harness.version.clone(),
+            session,
         });
         while let Some(message) = self.inbox.recv().await {
             let flow = match message {
@@ -142,7 +174,16 @@ impl Player {
             .turns
             .iter()
             .enumerate()
-            .find(|(i, t)| (t.repeat || !self.used[*i]) && t.when.matches(&self.start_pack, &input))
+            .find(|(i, t)| {
+                (t.repeat || !self.used[*i])
+                    && t.when.matches(
+                        &self.start_pack,
+                        &self.system_pack,
+                        &self.initial_context,
+                        &input,
+                        self.resumed,
+                    )
+            })
             .map(|(i, _)| i);
         let Some(index) = chosen else {
             fail(

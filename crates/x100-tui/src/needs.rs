@@ -300,7 +300,7 @@ impl App {
                     Style::new()
                 };
                 lines.push(Line::styled(clip(&text, width), style));
-                if let Some(detail) = waiting::detail(p, &item.waiting) {
+                if let Some(detail) = waiting::detail(p, &s.daemon, &item.waiting) {
                     for l in detail.lines() {
                         lines.push(Line::styled(clip(&format!("    {l}"), width), DIM));
                     }

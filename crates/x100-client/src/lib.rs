@@ -363,12 +363,27 @@ impl Client {
         attachments: Vec<FileId>,
         in_reply_to: Option<MessageId>,
     ) -> Result<MessageId, ClientError> {
+        self.send_chat_with(project, body, attachments, in_reply_to, None, None)
+            .await
+    }
+
+    pub async fn send_chat_with(
+        &self,
+        project: ProjectId,
+        body: impl Into<String>,
+        attachments: Vec<FileId>,
+        in_reply_to: Option<MessageId>,
+        model: Option<x100_core::harness::ModelName>,
+        effort: Option<x100_core::effort::Effort>,
+    ) -> Result<MessageId, ClientError> {
         let sent = self
             .request(SendChat {
                 project,
                 body: body.into(),
                 attachments,
                 in_reply_to,
+                model,
+                effort,
             })
             .await?;
         Ok(sent.message)

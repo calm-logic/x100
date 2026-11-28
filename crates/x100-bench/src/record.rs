@@ -37,8 +37,23 @@ pub struct RunResult {
     pub chief: Option<String>,
     /// The usage windows the harnesses reported (R9), as the daemon held them at the end.
     pub windows: Vec<String>,
+    /// Prompt cache and session continuity figures for the run (R17).
+    #[serde(default)]
+    pub cache: Option<CacheRow>,
     /// How long the run took on the wall clock. Not part of what two runs must agree on.
     pub seconds: f64,
+}
+
+/// Prompt cache efficiency and session continuity for one benchmark run.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CacheRow {
+    pub hit_rate: Option<u8>,
+    pub cache_read: u64,
+    pub all_input: u64,
+    pub turns: u32,
+    pub warm_turns: u32,
+    pub cold_starts: u32,
+    pub resumed_starts: u32,
 }
 
 /// How a run ended. Each is named in the report.

@@ -34,8 +34,11 @@ pub use choose::{Choice, Decision, Ending, Need, Warm, choose};
 pub use cool::{cool_off, cool_off_over};
 pub use ledger::{Billed, bill};
 pub use rank::{Rank, Role, rank};
-pub use rules::{blended, needs};
+pub use rules::{ceo_builder_selection, needs};
 pub use tier::floor;
-pub use upkeep::{DEFAULT_WARM, Upkeep, hand_off, upkeep, warm_until};
+pub use upkeep::{
+    DEFAULT_WARM, LONG_CACHE_LIFETIME, Upkeep, hand_off, has_active_tasks, upkeep, warm_until,
+    warm_until_with,
+};
 pub use usage::{REHEAR, heard, spent, window_reset};
 pub use world::{Installed, Occupancy, Slot, World, slot};

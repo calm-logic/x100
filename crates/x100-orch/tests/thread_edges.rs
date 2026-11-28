@@ -199,7 +199,8 @@ async fn a_comment_whose_owner_retired_goes_up_the_team_and_one_on_an_upload_to_
         "the retired worker was not woken"
     );
 
-    // An upload that no task holds belongs to the chief.
+    // Standalone file comments are refused under Rule 1, while specification comments reach the
+    // chief and are answered in the spec's thread.
     let logo = FileId::from_u128(92);
     w.store
         .log
@@ -217,7 +218,7 @@ async fn a_comment_whose_owner_retired_goes_up_the_team_and_one_on_an_upload_to_
             }),
         )
         .unwrap();
-    let on_logo = w
+    let refused = w
         .orch
         .comment(
             w.project,
@@ -227,12 +228,62 @@ async fn a_comment_whose_owner_retired_goes_up_the_team_and_one_on_an_upload_to_
             None,
         )
         .await
+        .expect_err("standalone file comments are refused");
+    assert!(
+        refused.to_string().contains("tasks and specifications"),
+        "{refused}"
+    );
+
+    let doc = x100_core::id::SpecDocId::from_u128(93);
+    let spec = x100_core::id::SpecId::from_u128(94);
+    w.store
+        .log
+        .append_all(vec![
+            (
+                Actor::Agent(w.ceo),
+                ProjectEvent::SpecDocumentWritten(x100_core::spec::SpecDocument {
+                    id: doc,
+                    title: "Branding".into(),
+                    description: "Visual branding requirements.".into(),
+                    author: w.ceo,
+                    revision: 1,
+                    status: x100_core::spec::SpecStatus::Draft,
+                }),
+            ),
+            (
+                Actor::Agent(w.ceo),
+                ProjectEvent::SpecificationWritten(x100_core::spec::Specification {
+                    id: spec,
+                    doc,
+                    code: None,
+                    title: "Page logo".into(),
+                    body: "Display the Fernleaf logo in the header.".into(),
+                    category: "Branding".into(),
+                    subcategory: None,
+                    order: 0,
+                    author: w.ceo,
+                    revision: 1,
+                    status: x100_core::spec::SpecStatus::Draft,
+                }),
+            ),
+        ])
+        .unwrap();
+    let on_spec = w
+        .orch
+        .comment(
+            w.project,
+            Target::Spec(spec),
+            "Use this logo on the page.".into(),
+            None,
+            None,
+        )
+        .await
         .unwrap();
     w.settle().await;
     let s = w.state();
-    assert_eq!(comment_reached(&w.log(), on_logo), [w.ceo]);
-    let thread = s.thread(Target::File(logo)).unwrap();
-    assert!(answered(thread, on_logo), "the chief answered on the file");
+    assert_eq!(comment_reached(&w.log(), on_spec), [w.ceo]);
+    let thread = s.thread(Target::Spec(spec)).unwrap();
+    assert!(answered(thread, on_spec), "the chief answered on the spec");
     assert_eq!(s.tasks().count(), 3, "no comment opened a task");
     w.finish().await;
 }

@@ -22,14 +22,30 @@ pub(crate) struct Call {
 }
 
 impl Call {
-    pub fn line(&self) -> String {
+    /// The call on a line or two, its arguments and result each cut to a few hundred characters.
+    /// A task's brief or a report's text lives in the task, so what is cut is not lost.
+    pub fn line(&self, arg_max: usize, result_max: usize) -> String {
         let input = serde_json::to_string(&self.call).unwrap_or_default();
         let result = match &self.result {
-            Some(Ok(r)) => format!("-> {r}"),
-            Some(Err(e)) => format!("-> refused: {e}"),
+            Some(Ok(r)) => format!("-> {}", clip(r, result_max)),
+            Some(Err(e)) => format!("-> refused: {}", clip(e, result_max)),
             None => "-> still in flight when the last driver stopped".to_owned(),
         };
-        format!("- {} {input}\n  {result}", Tool::of(&self.call).name())
+        format!("- {} {}\n  {result}", self.name(), clip(&input, arg_max))
+    }
+
+    pub fn name(&self) -> &'static str {
+        Tool::of(&self.call).name()
+    }
+}
+
+/// `s` cut to `max` bytes with how much was left off.
+fn clip(s: &str, max: usize) -> String {
+    let kept = super::diff::cut(s, max);
+    if kept.len() == s.len() {
+        s.to_owned()
+    } else {
+        format!("{kept}...[{} more bytes]", s.len() - kept.len())
     }
 }
 

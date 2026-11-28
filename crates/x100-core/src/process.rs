@@ -47,6 +47,14 @@ impl Exposed {
     }
 }
 
+/// How to start the project's preview server on its main branch when none is running.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct PreviewCommand {
+    pub command: String,
+    /// The port the server listens on inside its sandbox (or on loopback when uncontained).
+    pub port: u16,
+}
+
 /// Why a process stopped.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]

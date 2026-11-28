@@ -422,11 +422,12 @@ fn schedule(window: &mut Window, cx: &mut App, motion: Motion, pending: &Rc<Cell
 
 type OnClick = Box<dyn Fn(&ClickEvent, &mut Window, &mut App)>;
 
-/// The primary action button: a pill of liquid glass, the action's label on it.
+/// The primary action button: a pill of liquid glass, the action's label or icon on it.
 #[derive(IntoElement)]
 pub struct Primary {
     id: ElementId,
-    label: SharedString,
+    label: Option<SharedString>,
+    icon: Option<AnyElement>,
     outer_glow: bool,
     selector: Option<String>,
     on_click: Option<OnClick>,
@@ -436,7 +437,20 @@ pub struct Primary {
 pub fn primary(id: impl Into<ElementId>, label: impl Into<SharedString>) -> Primary {
     Primary {
         id: id.into(),
-        label: label.into(),
+        label: Some(label.into()),
+        icon: None,
+        outer_glow: true,
+        selector: None,
+        on_click: None,
+    }
+}
+
+/// A round primary glass button holding a single icon, such as the composer's send arrow.
+pub fn primary_icon(id: impl Into<ElementId>, icon: impl IntoElement) -> Primary {
+    Primary {
+        id: id.into(),
+        label: None,
+        icon: Some(icon.into_any_element()),
         outer_glow: true,
         selector: None,
         on_click: None,
@@ -491,22 +505,27 @@ impl RenderOnce for Primary {
         let (hover_state, move_state, press_state) = (state.clone(), state.clone(), state);
         let on_click = self.on_click;
         let selector = self.selector;
+        let is_icon = self.icon.is_some();
         // The label carries a second selector, so a test can tell this widget drew the action.
-        let label = div()
+        let content = div()
             .relative()
             .top(px(-lift))
-            .whitespace_nowrap()
             .when_some(selector.clone(), |d, s| {
                 d.debug_selector(move || format!("primary-{s}"))
             })
-            .child(self.label);
+            .when_some(self.label, |d, text| d.whitespace_nowrap().child(text))
+            .when_some(self.icon, |d, icon| {
+                d.flex().items_center().justify_center().child(icon)
+            });
         div()
             .id(self.id)
             .when_some(selector, |d, s| d.debug_selector(move || s.clone()))
             .relative()
             .flex_none()
-            .px(px(PAD.0))
-            .py(px(PAD.1))
+            .when(is_icon, |d| {
+                d.size(px(28.)).flex().items_center().justify_center()
+            })
+            .when(!is_icon, |d| d.px(px(PAD.0)).py(px(PAD.1)))
             .rounded_full()
             .cursor_pointer()
             .text_size(px(theme::SMALL))
@@ -515,7 +534,7 @@ impl RenderOnce for Primary {
             .font_weight(gpui::FontWeight::MEDIUM)
             .text_color(theme::text())
             .child(glass)
-            .child(label)
+            .child(content)
             .on_hover(move |hovered, window, cx| {
                 hover_state.update(cx, |g, cx| {
                     g.hover(*hovered, cx.reduce_motion(), Instant::now());
@@ -663,8 +682,7 @@ impl RenderOnce for Segments {
             .p(px(3.))
             .gap(px(2.))
             .rounded_full()
-            .border_1()
-            .border_color(theme::line())
+            .bg(theme::raised())
             .child(glass)
             .children(items)
             .on_mouse_move(move |e, _, cx| {

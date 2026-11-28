@@ -3,15 +3,22 @@
 //! rest of the window. With no project selected, a new one is being started: the CEO and the box
 //! for its first message.
 
+use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
+use std::rc::Rc;
 
-use gpui::{Context, Entity, StyleRefinement, Subscription, Window, div, prelude::*, px, relative};
+use gpui::{
+    Bounds, Context, CursorStyle, DispatchPhase, Entity, MouseButton, MouseDownEvent,
+    MouseMoveEvent, MouseUpEvent, Pixels, StyleRefinement, Subscription, Window, canvas, div,
+    prelude::*, px, relative,
+};
 use x100_client::Change;
 use x100_core::fold::ProjectPart;
 use x100_core::id::ProjectId;
 
 use crate::chat::{self, ChatView, StartView};
 use crate::needs::NeedsView;
+use crate::select;
 use crate::session::{Aside, Session, SessionEvent};
 use crate::settings::DaemonSettingsView;
 use crate::sidebar::Sidebar;
@@ -33,6 +40,12 @@ struct Pending {
     review: Option<x100_core::id::TaskId>,
 }
 
+/// Narrowest width the sidebar, chat panel and main panel can be dragged to, in pixels.
+const MIN_SIDEBAR_WIDTH: f32 = 120.;
+const MAX_SIDEBAR_WIDTH: f32 = 360.;
+const MIN_CHAT_WIDTH: f32 = 220.;
+const MIN_MAIN_WIDTH: f32 = 320.;
+
 pub struct Shell {
     session: Entity<Session>,
     sidebar: Entity<Sidebar>,
@@ -49,11 +62,46 @@ pub struct Shell {
     started: bool,
     /// The project whose main panel was last drawn.
     drawn: Option<ProjectId>,
+    /// Width of the left projects sidebar, in pixels.
+    sidebar_width: f32,
+    resizing_sidebar: Rc<Cell<bool>>,
+    shell_bounds: Rc<RefCell<Bounds<Pixels>>>,
+    /// Fraction of the area beside the sidebar given to the chat panel.
+    chat_share: f32,
+    resizing_chat: Rc<Cell<bool>>,
+    body_bounds: Rc<RefCell<Bounds<Pixels>>>,
     title: String,
+    /// The liquid circle that grows into this window when it opens, until it has finished.
+    loading: Option<Loading>,
     _subscription: Subscription,
 }
 
+struct Loading {
+    state: Rc<RefCell<crate::loading::LoadingState>>,
+    renderer: Rc<RefCell<crate::loading::LiquidRenderer>>,
+}
+
 impl Shell {
+    /// A shell that takes over the liquid circle a [`crate::loading::BootView`] began showing at
+    /// `started`, and grows it into the window.
+    pub fn new_from_loading(
+        session: Entity<Session>,
+        started: std::time::Instant,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        let mut shell = Self::new(session, cx);
+        let state = crate::loading::LoadingState::from_loaded_at(
+            started,
+            std::time::Instant::now(),
+            cx.reduce_motion(),
+        );
+        shell.loading = state.is_active().then(|| Loading {
+            state: Rc::new(RefCell::new(state)),
+            renderer: Rc::default(),
+        });
+        shell
+    }
+
     pub fn new(session: Entity<Session>, cx: &mut Context<Self>) -> Self {
         let sidebar = cx.new(|cx| Sidebar::new(session.clone(), cx));
         let subscription = cx.subscribe(&session, |this, _, event, cx| match event {
@@ -67,7 +115,16 @@ impl Shell {
                     cx.notify();
                 }
             }
-            SessionEvent::Changed(Change::Reset | Change::Connection { .. }) => cx.notify(),
+            SessionEvent::Changed(Change::Daemon(_) | Change::Reset) => {
+                let alive: std::collections::HashSet<ProjectId> = this
+                    .session
+                    .read(cx)
+                    .client()
+                    .with_state(|s| s.daemon.projects().map(|(id, _)| id).collect());
+                this.projects.retain(|id, _| alive.contains(id));
+                cx.notify();
+            }
+            SessionEvent::Changed(Change::Connection { .. }) => cx.notify(),
             _ => {}
         });
         Self {
@@ -80,9 +137,95 @@ impl Shell {
             pending: None,
             started: false,
             drawn: None,
+            sidebar_width: theme::SIDEBAR_WIDTH,
+            resizing_sidebar: Rc::new(Cell::new(false)),
+            shell_bounds: Rc::new(RefCell::new(Bounds::default())),
+            chat_share: theme::CHAT_SHARE,
+            resizing_chat: Rc::new(Cell::new(false)),
+            body_bounds: Rc::new(RefCell::new(Bounds::default())),
             title: String::new(),
+            loading: None,
             _subscription: subscription,
         }
+    }
+
+    /// Current width of the left projects sidebar, in pixels.
+    pub fn sidebar_width(&self) -> f32 {
+        self.sidebar_width
+    }
+
+    fn resize_sidebar_to(&mut self, x: Pixels, cx: &mut Context<Self>) {
+        let bounds = *self.shell_bounds.borrow();
+        let total_width = f32::from(bounds.size.width);
+        let max_by_window = if total_width > 0. {
+            (total_width - MIN_CHAT_WIDTH).max(MIN_SIDEBAR_WIDTH)
+        } else {
+            MAX_SIDEBAR_WIDTH
+        };
+        let max_width = MAX_SIDEBAR_WIDTH.min(max_by_window);
+        let width = f32::from(x - bounds.origin.x).clamp(MIN_SIDEBAR_WIDTH, max_width);
+        if (width - self.sidebar_width).abs() > 0.25 {
+            self.sidebar_width = width;
+            cx.notify();
+        }
+    }
+
+    fn on_sidebar_divider_down(
+        &mut self,
+        event: &MouseDownEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        select::clear(window, cx);
+        cx.stop_propagation();
+        if event.click_count >= 2 {
+            self.resizing_sidebar.set(false);
+            self.sidebar_width = theme::SIDEBAR_WIDTH;
+            cx.notify();
+            return;
+        }
+        self.resizing_sidebar.set(true);
+        self.resize_sidebar_to(event.position.x, cx);
+        cx.notify();
+    }
+
+    /// Fraction of the area beside the sidebar currently given to the chat panel.
+    pub fn chat_share(&self) -> f32 {
+        self.chat_share
+    }
+
+    fn resize_chat_to(&mut self, x: Pixels, cx: &mut Context<Self>) {
+        let bounds = *self.body_bounds.borrow();
+        let width = f32::from(bounds.size.width);
+        if width <= 0. {
+            return;
+        }
+        let min_share = (MIN_CHAT_WIDTH / width).clamp(0.15, 0.5);
+        let max_share = (1. - MIN_MAIN_WIDTH / width).clamp(min_share, 0.85);
+        let share = (f32::from(x - bounds.origin.x) / width).clamp(min_share, max_share);
+        if (share - self.chat_share).abs() > 1e-4 {
+            self.chat_share = share;
+            cx.notify();
+        }
+    }
+
+    fn on_divider_down(
+        &mut self,
+        event: &MouseDownEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        select::clear(window, cx);
+        cx.stop_propagation();
+        if event.click_count >= 2 {
+            self.resizing_chat.set(false);
+            self.chat_share = theme::CHAT_SHARE;
+            cx.notify();
+            return;
+        }
+        self.resizing_chat.set(true);
+        self.resize_chat_to(event.position.x, cx);
+        cx.notify();
     }
 
     pub fn session(&self) -> &Entity<Session> {
@@ -180,6 +323,7 @@ impl Render for Shell {
         self.session.update(cx, |s, _| s.set_active(active));
         let session = self.session.read(cx);
         let aside = session.aside();
+        let settings_open = session.settings_open();
         let selected = session.selected();
         let down = (!session.connected()).then(|| match session.client().mismatch() {
             Some(m) => crate::other_build::says(&m),
@@ -195,13 +339,14 @@ impl Render for Shell {
 
         let views = selected.map(|project| {
             let session = self.session.clone();
-            let views = self
-                .projects
-                .entry(project)
-                .or_insert_with(|| ProjectViews {
-                    chat: cx.new(|cx| ChatView::new(session.clone(), project, window, cx)),
-                    main: cx.new(|cx| MainPanel::new(session, project, cx)),
-                });
+            let views = self.projects.entry(project).or_insert_with(|| {
+                let main = cx.new(|cx| MainPanel::new(session.clone(), project, cx));
+                let shown = main.downgrade();
+                ProjectViews {
+                    chat: cx.new(|cx| ChatView::new(session, project, shown, window, cx)),
+                    main,
+                }
+            });
             (views.chat.clone(), views.main.clone())
         });
         if let (
@@ -230,30 +375,30 @@ impl Render for Shell {
         }
 
         // A main panel that stops being drawn is told, for the preview's page over it.
-        let drawn = selected.filter(|_| self.started && aside.is_none());
+        let drawn = selected.filter(|_| self.started && aside.is_none() && !settings_open);
         if drawn != self.drawn {
             if let Some(views) = self.drawn.and_then(|p| self.projects.get(&p)) {
                 views.main.update(cx, |m, cx| m.hidden(cx));
             }
+            if drawn.is_none() {
+                self.resizing_chat.set(false);
+            }
             self.drawn = drawn;
         }
 
-        let body = div().flex_1().min_w_0().h_full().flex();
+        let body = div().relative().flex_1().min_w_0().h_full().flex();
         let shell = cx.entity().downgrade();
+        let body_bounds = self.body_bounds.clone();
+        let resizing_chat = self.resizing_chat.clone();
+        let is_resizing = resizing_chat.get();
+        let shell_entity = cx.entity();
         let body = match views {
             _ if aside == Some(Aside::Needs) => {
                 let session = self.session.clone();
                 let needs = self
                     .needs
-                    .get_or_insert_with(|| cx.new(|cx| NeedsView::new(session, shell, cx)));
+                    .get_or_insert_with(|| cx.new(|cx| NeedsView::new(session, shell.clone(), cx)));
                 body.child(needs.clone())
-            }
-            _ if aside == Some(Aside::Settings) => {
-                let session = self.session.clone();
-                let settings = self.settings.get_or_insert_with(|| {
-                    cx.new(|cx| DaemonSettingsView::new(session, shell, cx))
-                });
-                body.child(settings.clone())
             }
             None => {
                 let session = self.session.clone();
@@ -272,53 +417,226 @@ impl Render for Shell {
             }
             // The main panel is not cached: its rows change often, and a dirty cached view
             // redraws everything under it, row caches included.
-            Some((chat, main)) => body
-                .child(
+            Some((chat, main)) => {
+                let share = self.chat_share;
+                body.child(
                     div()
+                        .debug_selector(|| "chat-panel".into())
                         .h_full()
-                        .w(relative(theme::CHAT_SHARE))
+                        .w(relative(share))
                         .flex_none()
-                        .border_r_1()
-                        .border_color(theme::line())
                         .child(chat.cached(StyleRefinement::default().size_full())),
                 )
-                .child(div().flex_1().min_w_0().h_full().child(main)),
+                .child(
+                    div()
+                        .debug_selector(|| "main-panel".into())
+                        .flex_1()
+                        .min_w_0()
+                        .h_full()
+                        .child(main),
+                )
+                // Records the split container's bounds and tracks pointer drags across the whole
+                // window. Listeners stay attached while the split view is shown so fast drags that
+                // move before the next paint are never dropped.
+                .child(
+                    canvas(
+                        |_, _, _| (),
+                        move |bounds, (), window, _| {
+                            *body_bounds.borrow_mut() = bounds;
+                            let entity = shell_entity.clone();
+                            let active = resizing_chat.clone();
+                            window.on_mouse_event(move |event: &MouseMoveEvent, phase, _, cx| {
+                                if phase != DispatchPhase::Bubble || !active.get() {
+                                    return;
+                                }
+                                if event.pressed_button == Some(MouseButton::Left) {
+                                    entity.update(cx, |this, cx| {
+                                        this.resize_chat_to(event.position.x, cx);
+                                    });
+                                } else {
+                                    active.set(false);
+                                    entity.update(cx, |_, cx| cx.notify());
+                                }
+                            });
+                            let entity = shell_entity.clone();
+                            let active = resizing_chat.clone();
+                            window.on_mouse_event(move |event: &MouseUpEvent, phase, _, cx| {
+                                if phase == DispatchPhase::Bubble
+                                    && event.button == MouseButton::Left
+                                    && active.replace(false)
+                                {
+                                    entity.update(cx, |_, cx| cx.notify());
+                                }
+                            });
+                        },
+                    )
+                    .absolute()
+                    .inset_0(),
+                )
+                // Invisible 8px hit strip straddling the 1px hairline between chat and main so it
+                // is easy to grab without adding visual clutter.
+                .child(
+                    div()
+                        .id("chat-resize-handle")
+                        .debug_selector(|| "chat-resize-handle".into())
+                        .group("chat-resize")
+                        .absolute()
+                        .top_0()
+                        .bottom_0()
+                        .left(relative(share))
+                        .ml(px(-4.))
+                        .w(px(8.))
+                        .cursor(CursorStyle::ResizeColumn)
+                        .flex()
+                        .justify_center()
+                        .on_mouse_down(MouseButton::Left, cx.listener(Self::on_divider_down))
+                        .child(
+                            div()
+                                .w(px(2.))
+                                .h_full()
+                                .when(is_resizing, |d| d.bg(theme::muted()))
+                                .group_hover("chat-resize", |s| s.bg(gpui::rgba(0xffffff44))),
+                        ),
+                )
+            }
         };
 
-        div()
-            .size_full()
-            .flex()
-            .flex_col()
-            .bg(theme::bg())
-            .text_color(theme::text())
-            .font_family(theme::FONT)
-            .when_some(down, |d, down| {
-                d.child(
-                    div()
-                        .flex_none()
-                        .px(px(14.))
-                        .py(px(6.))
-                        .bg(gpui::rgb(0x2a1f10))
-                        .text_size(px(theme::SMALL))
-                        .text_color(theme::ask())
-                        .child(down),
-                )
-            })
-            .child(
-                div()
-                    .flex_1()
-                    .min_h_0()
-                    .flex()
-                    .child(
+        let modal = settings_open.then(|| {
+            let session = self.session.clone();
+            self.settings
+                .get_or_insert_with(|| cx.new(|cx| DaemonSettingsView::new(session, shell, cx)))
+                .clone()
+        });
+
+        let sidebar_width = self.sidebar_width;
+        let shell_bounds = self.shell_bounds.clone();
+        let resizing_sidebar = self.resizing_sidebar.clone();
+        let is_resizing_sidebar = resizing_sidebar.get();
+        let sidebar_entity = cx.entity();
+
+        select::scope(
+            div()
+                .relative()
+                .size_full()
+                .flex()
+                .flex_col()
+                .bg(theme::bg())
+                .text_color(theme::text())
+                .font_family(theme::FONT)
+                .when_some(down, |d, down| {
+                    d.child(
                         div()
-                            .w(px(theme::SIDEBAR_WIDTH))
                             .flex_none()
-                            .h_full()
-                            .border_r_1()
-                            .border_color(theme::line())
-                            .child(self.sidebar.clone()),
+                            .px(px(14.))
+                            .py(px(6.))
+                            .bg(gpui::rgb(0x2a1f10))
+                            .text_size(px(theme::SMALL))
+                            .text_color(theme::ask())
+                            .child(select::text(down)),
                     )
-                    .child(body),
-            )
+                })
+                .child(
+                    div()
+                        .relative()
+                        .flex_1()
+                        .min_h_0()
+                        .flex()
+                        .child(
+                            div()
+                                .debug_selector(|| "sidebar-panel".into())
+                                .w(px(sidebar_width))
+                                .flex_none()
+                                .h_full()
+                                .child(self.sidebar.clone()),
+                        )
+                        .child(body)
+                        .child(
+                            canvas(
+                                |_, _, _| (),
+                                move |bounds, (), window, _| {
+                                    *shell_bounds.borrow_mut() = bounds;
+                                    let entity = sidebar_entity.clone();
+                                    let active = resizing_sidebar.clone();
+                                    window.on_mouse_event(
+                                        move |event: &MouseMoveEvent, phase, _, cx| {
+                                            if phase != DispatchPhase::Bubble || !active.get() {
+                                                return;
+                                            }
+                                            if event.pressed_button == Some(MouseButton::Left) {
+                                                entity.update(cx, |this, cx| {
+                                                    this.resize_sidebar_to(event.position.x, cx);
+                                                });
+                                            } else {
+                                                active.set(false);
+                                                entity.update(cx, |_, cx| cx.notify());
+                                            }
+                                        },
+                                    );
+                                    let entity = sidebar_entity.clone();
+                                    let active = resizing_sidebar.clone();
+                                    window.on_mouse_event(
+                                        move |event: &MouseUpEvent, phase, _, cx| {
+                                            if phase == DispatchPhase::Bubble
+                                                && event.button == MouseButton::Left
+                                                && active.replace(false)
+                                            {
+                                                entity.update(cx, |_, cx| cx.notify());
+                                            }
+                                        },
+                                    );
+                                },
+                            )
+                            .absolute()
+                            .inset_0(),
+                        )
+                        // Invisible 8px hit strip between the sidebar and the chat/body area so
+                        // resizing stays borderless at rest and highlights subtly on hover/drag.
+                        .child(
+                            div()
+                                .id("sidebar-resize-handle")
+                                .debug_selector(|| "sidebar-resize-handle".into())
+                                .group("sidebar-resize")
+                                .absolute()
+                                .top_0()
+                                .bottom_0()
+                                .left(px(sidebar_width - 4.))
+                                .w(px(8.))
+                                .cursor(CursorStyle::ResizeColumn)
+                                .flex()
+                                .justify_center()
+                                .on_mouse_down(
+                                    MouseButton::Left,
+                                    cx.listener(Self::on_sidebar_divider_down),
+                                )
+                                .child(
+                                    div()
+                                        .w(px(2.))
+                                        .h_full()
+                                        .when(is_resizing_sidebar, |d| d.bg(theme::muted()))
+                                        .group_hover("sidebar-resize", |s| {
+                                            s.bg(gpui::rgba(0xffffff44))
+                                        }),
+                                ),
+                        ),
+                )
+                .when_some(modal, |d, modal| d.child(modal))
+                .when_some(self.loading_overlay(cx), |d, overlay| d.child(overlay)),
+        )
+    }
+}
+
+impl Shell {
+    fn loading_overlay(&mut self, cx: &mut Context<Self>) -> Option<impl IntoElement + use<>> {
+        let loading = self.loading.as_ref()?;
+        if !loading.state.borrow().is_active() {
+            self.loading = None;
+            return None;
+        }
+        let entity = cx.entity();
+        Some(crate::loading::overlay(
+            loading.state.clone(),
+            loading.renderer.clone(),
+            move |_, cx| entity.update(cx, |_, cx| cx.notify()),
+        ))
     }
 }

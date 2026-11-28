@@ -5,10 +5,15 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use x100_core::event::DaemonEvent;
-use x100_core::harness::{Harness, HarnessKind, Login, Machine, PassedOver};
-use x100_core::id::{HarnessId, MachineId};
+use x100_core::harness::{
+    Harness, HarnessAccount, HarnessAuth, HarnessKind, HarnessProvider, Login, Machine, PassedOver,
+};
+use x100_core::id::{CredentialRef, HarnessId, MachineId};
 use x100_core::party::Actor;
 use x100_core::time::Clock;
+use x100_drivers::antigravity::{
+    Antigravity, AntigravityConfig, AntigravityLogin, AntigravityLoginConfig,
+};
 use x100_drivers::claude::{ClaudeCode, ClaudeCodeConfig, ClaudeTerminal, ClaudeTerminalConfig};
 use x100_drivers::codex::{Codex, CodexConfig, CodexTerminal, CodexTerminalConfig};
 use x100_drivers::fake::{DaemonTools, FakeHarness};
@@ -26,10 +31,14 @@ pub struct Found {
     pub programs: Vec<PathBuf>,
 }
 
-/// A harness this run can start, and the builder's login it runs on, if it runs on one.
+/// A harness this run can start, with its stable id (for builder-connected accounts), optional
+/// login directory, label, and bound API-key credential.
 struct Candidate {
+    id: Option<HarnessId>,
     harness: Arc<dyn x100_drivers::Harness>,
     login: Option<Login>,
+    label: Option<String>,
+    credential: Option<CredentialRef>,
 }
 
 /// `sandbox` is why no sandbox can be made here, if none can: then every harness is passed over
@@ -41,15 +50,43 @@ pub fn discover(
     tools: Arc<dyn DaemonTools>,
     sandbox: Option<&str>,
 ) -> Result<Found, Error> {
+    discover_with_refresh(config, log, tools, sandbox, false)
+}
+
+/// Like [`discover`], but when `refresh_models` is true, bypasses the on-disk model cache TTL and
+/// re-queries each installed agent CLI for its current models and effort levels.
+pub fn discover_with_refresh(
+    config: &Config,
+    log: &DaemonLog,
+    tools: Arc<dyn DaemonTools>,
+    sandbox: Option<&str>,
+    refresh_models: bool,
+) -> Result<Found, Error> {
+    let accounts = log.with_state(|d| d.settings().accounts.clone());
     let (candidates, mut passed_over, programs) = match &config.scripts_dir {
         Some(dir) => {
             let program = fake_program(config)?;
-            let shown = vec![program.clone(), dir.clone()];
-            (fakes(config, &program, dir, tools)?, Vec::new(), shown)
+            let mut shown = vec![program.clone(), dir.clone()];
+            let mut out = fakes(config, &program, dir, tools)?;
+            let mut extra_passed = Vec::new();
+            let empty_models = HashMap::new();
+            for account in &accounts {
+                match build_account(config, account, &empty_models) {
+                    Ok(c) => out.push(c),
+                    Err(p) => extra_passed.push(p),
+                }
+            }
+            if !accounts.is_empty() {
+                shown.extend(crate::contain::programs(
+                    &["claude", "codex", "agy", "node"],
+                    &[],
+                ));
+            }
+            (out, extra_passed, shown)
         }
         None => {
-            let (candidates, passed_over) = real(config);
-            let shown = crate::contain::programs(&["claude", "codex", "node"], &[]);
+            let (candidates, passed_over) = real(config, &accounts, refresh_models);
+            let shown = crate::contain::programs(&["claude", "codex", "agy", "node"], &[]);
             (candidates, passed_over, shown)
         }
     };
@@ -74,16 +111,38 @@ pub fn discover(
     let mut found = HashMap::new();
     // Appended together after the loop, so a crash during discovery leaves the log as it was.
     let mut events = Vec::new();
-    for Candidate { harness, login } in candidates {
+    for Candidate {
+        id: fixed_id,
+        harness,
+        login,
+        label,
+        credential,
+    } in candidates
+    {
         let record = Harness {
-            // Replaced below by the id the log already has for this kind, if it has one.
-            id: new_id(&*config.clock, HarnessId::new),
+            // Replaced below by the id the log already has for this harness, if it has one.
+            id: fixed_id.unwrap_or_else(|| new_id(&*config.clock, HarnessId::new)),
             kind: harness.kind(),
             support: harness.supports(),
             models: harness.models(),
             login,
+            label,
+            credential,
         };
-        let known = log.with_state(|s| s.harnesses().find(|h| h.kind == record.kind).cloned());
+        let known = log.with_state(|s| match fixed_id {
+            Some(id) => s.harness(id).cloned(),
+            None => s
+                .harnesses()
+                .find(|h| {
+                    h.kind == record.kind
+                        && h.credential.is_none()
+                        && (h.login == record.login
+                            || (record.login.is_some()
+                                && h.label.is_none()
+                                && !accounts.iter().any(|a| a.id == h.id)))
+                })
+                .cloned(),
+        });
         let id = match known {
             None => {
                 events.push((Actor::Daemon, DaemonEvent::HarnessAdded(record.clone())));
@@ -172,16 +231,19 @@ fn fakes(
                 Some(Arc::clone(&tools)),
             )
             .map(|h| Candidate {
+                id: None,
                 harness: Arc::new(h),
                 login: None,
+                label: None,
+                credential: None,
             })
             .map_err(|e| Error::Script(script, e.to_string()))
         })
         .collect()
 }
 
-/// The login a terminal harness runs on, if its directory exists. The daemon looks only at the
-/// directory, never at a file in it.
+/// The login a terminal or login-based harness runs on, if its directory exists. The daemon looks
+/// only at the directory, never at a file in it.
 fn login(kind: HarnessKind, dir: Option<&Path>) -> Result<Login, PassedOver> {
     let passed = |why: String| PassedOver {
         kind: kind.clone(),
@@ -199,50 +261,272 @@ fn login(kind: HarnessKind, dir: Option<&Path>) -> Result<Login, PassedOver> {
     }
 }
 
-/// Claude Code and Codex, when their programs are on the path: each headless, and each as its own
-/// terminal program on the builder's login when that login exists. Nothing is run to find them:
-/// a version that will not do is refused when a driver starts.
-fn real(config: &Config) -> (Vec<Candidate>, Vec<PassedOver>) {
+/// Builds a driver harness for one builder-connected provider account.
+fn build_account(
+    config: &Config,
+    account: &HarnessAccount,
+    discovered: &HashMap<HarnessProvider, Vec<x100_core::harness::ModelOffer>>,
+) -> Result<Candidate, PassedOver> {
+    let clock: Arc<dyn Clock> = Arc::clone(&config.clock);
+    let is_login = matches!(account.auth, HarnessAuth::Login(_));
+    let kind = account.provider.kind(is_login);
+    let bin = match account.provider {
+        HarnessProvider::ClaudeCode => "claude",
+        HarnessProvider::Codex => "codex",
+        HarnessProvider::Antigravity => "agy",
+    };
+    let program = match on_path(bin) {
+        Some(p) => p,
+        None if config.scripts_dir.is_some() => PathBuf::from(bin),
+        None => {
+            return Err(PassedOver {
+                kind,
+                why: format!("`{bin}` is not on PATH"),
+            });
+        }
+    };
+    let provider_models = discovered.get(&account.provider);
+    match &account.auth {
+        HarnessAuth::Login(dir) => {
+            if !Path::new(&dir.0).is_dir() {
+                return Err(PassedOver {
+                    kind,
+                    why: format!("login directory {} does not exist", dir.0),
+                });
+            }
+            let harness: Arc<dyn x100_drivers::Harness> = match account.provider {
+                HarnessProvider::ClaudeCode => {
+                    let mut c = ClaudeTerminalConfig::new();
+                    c.program = program;
+                    c.base_url = config.claude_base_url.clone();
+                    if let Some(models) = provider_models {
+                        c.models = models.clone();
+                    }
+                    Arc::new(ClaudeTerminal::new(c, clock))
+                }
+                HarnessProvider::Codex => {
+                    let mut c = CodexTerminalConfig::new();
+                    c.program = resolve_program(program);
+                    c.base_url = config.codex_base_url.clone();
+                    if let Some(models) = provider_models {
+                        c.models = models.clone();
+                    }
+                    Arc::new(CodexTerminal::new(c, clock))
+                }
+                HarnessProvider::Antigravity => {
+                    let mut c = AntigravityLoginConfig::new();
+                    c.program = program;
+                    c.base_url = config.antigravity_base_url.clone();
+                    if let Some(models) = provider_models {
+                        c.models = models.clone();
+                    }
+                    Arc::new(AntigravityLogin::new(c, clock))
+                }
+            };
+            Ok(Candidate {
+                id: Some(account.id),
+                harness,
+                login: Some(dir.clone()),
+                label: account.label.clone(),
+                credential: None,
+            })
+        }
+        HarnessAuth::ApiKey(cred) => {
+            let harness: Arc<dyn x100_drivers::Harness> = match account.provider {
+                HarnessProvider::ClaudeCode => {
+                    let mut c = ClaudeCodeConfig::new();
+                    c.program = program;
+                    c.base_url = config.claude_base_url.clone();
+                    if let Some(models) = provider_models {
+                        c.models = models.clone();
+                    }
+                    Arc::new(ClaudeCode::new(c, clock))
+                }
+                HarnessProvider::Codex => {
+                    let mut c = CodexConfig::new();
+                    c.program = resolve_program(program);
+                    if let Some(url) = &config.codex_base_url {
+                        c.base_url = url.clone();
+                    }
+                    if let Some(models) = provider_models {
+                        c.models = models.clone();
+                    }
+                    Arc::new(Codex::new(c, clock))
+                }
+                HarnessProvider::Antigravity => {
+                    let mut c = AntigravityConfig::new();
+                    c.program = program;
+                    c.base_url = config.antigravity_base_url.clone();
+                    if let Some(models) = provider_models {
+                        c.models = x100_drivers::catalog::filter_antigravity_api_models(models);
+                    }
+                    Arc::new(Antigravity::new(c, clock))
+                }
+            };
+            Ok(Candidate {
+                id: Some(account.id),
+                harness,
+                login: None,
+                label: account.label.clone(),
+                credential: Some(*cred),
+            })
+        }
+    }
+}
+
+/// Claude Code, Codex and Antigravity when their programs are on the path, plus every
+/// builder-connected provider account. Models and effort levels are read from each installed
+/// binary's runtime listing and cached on disk under the daemon's data directory.
+fn real(
+    config: &Config,
+    accounts: &[HarnessAccount],
+    refresh_models: bool,
+) -> (Vec<Candidate>, Vec<PassedOver>) {
     let clock: Arc<dyn Clock> = Arc::clone(&config.clock);
     let (mut out, mut passed_over) = (Vec::new(), Vec::new());
-    let mut add = |harness: Arc<dyn x100_drivers::Harness>, login| {
-        out.push(Candidate { harness, login });
+    let has_account_login = |provider: HarnessProvider, dir: &Login| {
+        accounts
+            .iter()
+            .any(|a| a.provider == provider && matches!(&a.auth, HarnessAuth::Login(l) if l == dir))
     };
-    if let Some(program) = on_path("claude") {
+    let mut add = |harness: Arc<dyn x100_drivers::Harness>, login| {
+        out.push(Candidate {
+            id: None,
+            harness,
+            login,
+            label: None,
+            credential: None,
+        });
+    };
+
+    let claude_bin = on_path("claude");
+    let codex_bin = on_path("codex").map(resolve_program);
+    let agy_bin = on_path("agy");
+
+    // Each login is looked for before its program is asked for models, and a program with none
+    // is asked in a home of x100's, since asking makes the program's directory where it runs.
+    let claude_login = login(
+        HarnessKind::ClaudeCodeTerminal,
+        config.claude_login.as_deref(),
+    );
+    let codex_login = login(HarnessKind::CodexTerminal, config.codex_login.as_deref());
+    let agy_login = login(
+        HarnessKind::AntigravityLogin,
+        config.antigravity_login.as_deref(),
+    );
+    let probe_home = |logged_in: bool| (!logged_in).then(|| config.data_dir.join("probe-home"));
+    let mut to_probe: Vec<x100_drivers::catalog::Probe> = Vec::new();
+    for (provider, bin, logged_in) in [
+        (
+            HarnessProvider::ClaudeCode,
+            &claude_bin,
+            claude_login.is_ok(),
+        ),
+        (HarnessProvider::Codex, &codex_bin, codex_login.is_ok()),
+        (HarnessProvider::Antigravity, &agy_bin, agy_login.is_ok()),
+    ] {
+        if let Some(program) = bin {
+            to_probe.push(x100_drivers::catalog::Probe {
+                provider,
+                program: program.clone(),
+                home: probe_home(logged_in),
+            });
+        }
+    }
+    let cache_path = config.data_dir.join("model-cache.json");
+    let discovered = x100_drivers::catalog::discover_all(&cache_path, &to_probe, refresh_models);
+
+    if let Some(program) = claude_bin {
+        let models = discovered.get(&HarnessProvider::ClaudeCode);
         let mut c = ClaudeCodeConfig::new();
         c.program = program.clone();
+        c.base_url = config.claude_base_url.clone();
+        if let Some(m) = models {
+            c.models = m.clone();
+        }
         add(Arc::new(ClaudeCode::new(c, Arc::clone(&clock))), None);
-        match login(
-            HarnessKind::ClaudeCodeTerminal,
-            config.claude_login.as_deref(),
-        ) {
+        match claude_login {
             Ok(l) => {
-                let mut c = ClaudeTerminalConfig::new();
-                c.program = program;
-                c.base_url = config.claude_base_url.clone();
-                add(
-                    Arc::new(ClaudeTerminal::new(c, Arc::clone(&clock))),
-                    Some(l),
-                );
+                if !has_account_login(HarnessProvider::ClaudeCode, &l) {
+                    let mut c = ClaudeTerminalConfig::new();
+                    c.program = program;
+                    c.base_url = config.claude_base_url.clone();
+                    if let Some(m) = models {
+                        c.models = m.clone();
+                    }
+                    add(
+                        Arc::new(ClaudeTerminal::new(c, Arc::clone(&clock))),
+                        Some(l),
+                    );
+                }
             }
             Err(p) => passed_over.push(p),
         }
     }
-    if let Some(program) = on_path("codex") {
+    if let Some(program) = codex_bin {
+        let models = discovered.get(&HarnessProvider::Codex);
         let mut c = CodexConfig::new();
         c.program = program.clone();
+        if let Some(url) = &config.codex_base_url {
+            c.base_url = url.clone();
+        }
+        if let Some(m) = models {
+            c.models = m.clone();
+        }
         add(Arc::new(Codex::new(c, Arc::clone(&clock))), None);
-        match login(HarnessKind::CodexTerminal, config.codex_login.as_deref()) {
+        match codex_login {
             Ok(l) => {
-                let mut c = CodexTerminalConfig::new();
-                c.program = program;
-                c.base_url = config.codex_base_url.clone();
-                add(Arc::new(CodexTerminal::new(c, clock)), Some(l));
+                if !has_account_login(HarnessProvider::Codex, &l) {
+                    let mut c = CodexTerminalConfig::new();
+                    c.program = program;
+                    c.base_url = config.codex_base_url.clone();
+                    if let Some(m) = models {
+                        c.models = m.clone();
+                    }
+                    add(Arc::new(CodexTerminal::new(c, Arc::clone(&clock))), Some(l));
+                }
             }
+            Err(p) => passed_over.push(p),
+        }
+    }
+    if let Some(program) = agy_bin {
+        let models = discovered.get(&HarnessProvider::Antigravity);
+        let mut c = AntigravityConfig::new();
+        c.program = program.clone();
+        c.base_url = config.antigravity_base_url.clone();
+        if let Some(m) = models {
+            c.models = x100_drivers::catalog::filter_antigravity_api_models(m);
+        }
+        add(Arc::new(Antigravity::new(c, Arc::clone(&clock))), None);
+        match agy_login {
+            Ok(l) => {
+                if !has_account_login(HarnessProvider::Antigravity, &l) {
+                    let mut c = AntigravityLoginConfig::new();
+                    c.program = program;
+                    c.base_url = config.antigravity_base_url.clone();
+                    if let Some(m) = models {
+                        c.models = m.clone();
+                    }
+                    add(Arc::new(AntigravityLogin::new(c, clock)), Some(l));
+                }
+            }
+            Err(p) => passed_over.push(p),
+        }
+    }
+    for account in accounts {
+        match build_account(config, account, &discovered) {
+            Ok(c) => out.push(c),
             Err(p) => passed_over.push(p),
         }
     }
     (out, passed_over)
+}
+
+/// Follows symlinks on a discovered harness binary so executables that look for sibling helpers
+/// next to `/proc/self/exe` (such as Codex's `codex-code-mode-host`) start from their real install
+/// directory even under bind-mounted container sandboxes.
+fn resolve_program(program: PathBuf) -> PathBuf {
+    program.canonicalize().unwrap_or(program)
 }
 
 use crate::contain::on_path;

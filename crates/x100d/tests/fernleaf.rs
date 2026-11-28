@@ -18,7 +18,7 @@ use x100_core::action::AskMeAbout;
 use x100_core::agent::Position;
 use x100_core::driver::{DriverState, EndReason, RetireReason};
 use x100_core::fold::{ChatItem, ProjectState};
-use x100_core::harness::{HarnessKind, HarnessModel, ModelName};
+use x100_core::harness::HarnessKind;
 use x100_core::id::{AgentId, ProjectId, TaskId};
 use x100_core::job::{JobState, ProjectJob};
 use x100_core::message::Route;
@@ -92,13 +92,9 @@ impl Run {
             review: Default::default(),
             sandbox: Default::default(),
             trial_before_commit: false,
+            remote_repo: false,
             reflection: Default::default(),
-            allowed: [HarnessModel {
-                harness,
-                model: ModelName("fake-brief".into()),
-            }]
-            .into_iter()
-            .collect(),
+            allowed: [harness].into(),
         };
         let project = client
             .request(CreateProject {
@@ -232,6 +228,8 @@ async fn fernleaf_runs_through_the_daemon() {
             body: "Forest greens.".into(),
             attachments: vec![],
             in_reply_to: Some(question),
+            model: None,
+            effort: None,
         })
         .await
         .expect("the answer is sent");

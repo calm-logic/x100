@@ -36,7 +36,11 @@ impl Chrome {
         match kind {
             HarnessKind::ClaudeCodeTerminal => Some(Chrome::ClaudeCode),
             HarnessKind::CodexTerminal => Some(Chrome::Codex),
-            HarnessKind::ClaudeCode | HarnessKind::Codex | HarnessKind::Custom { .. } => None,
+            HarnessKind::ClaudeCode
+            | HarnessKind::Codex
+            | HarnessKind::Antigravity
+            | HarnessKind::AntigravityLogin
+            | HarnessKind::Custom { .. } => None,
         }
     }
 

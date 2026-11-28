@@ -149,17 +149,30 @@ async fn fernleaf_runs_as_an_organisation() {
         "Marketing's first work came with the builder's answer"
     );
 
-    // A lead asks another lead directly, and the answer comes back as a reply.
-    let between = |from: AgentId, to: AgentId| {
-        s.messages()
-            .find(|m| m.message.route == Route::Between { from, to })
-    };
-    let asked = between(product, tech).expect("Product asks Tech");
-    let told = between(tech, product).expect("Tech answers Product");
-    assert_eq!(told.message.in_reply_to, Some(asked.message.id));
+    // A lead asks another lead via a task comment with an @mention, and the answer comes back as
+    // a reply in that same task thread (direct worker-to-worker DMs are disallowed under Rule 6).
+    let prd_task = task(&s, "Write the PRD");
+    let thread = s
+        .thread(x100_core::comment::Target::Task(prd_task))
+        .expect("PRD task thread");
+    let asked = thread
+        .iter()
+        .filter_map(|e| e.comment())
+        .find(|c| c.by == Party::Agent(product) && c.body.contains("Which framework"))
+        .expect("Product asks Tech in the task thread");
+    let told = thread
+        .iter()
+        .filter_map(|e| e.comment())
+        .find(|c| c.by == Party::Agent(tech) && c.body.contains("Astro with Tailwind"))
+        .expect("Tech answers Product in the task thread");
+    assert_eq!(told.in_reply_to, Some(asked.id));
     // Delegating to another lead was refused, and the refusal is in the log.
-    assert!(s.actions().any(|a| a.action.agent == product
-        && a.error.as_deref().is_some_and(|e| e.contains("by message"))));
+    assert!(s.actions().any(|a| {
+        a.action.agent == product
+            && a.error
+                .as_deref()
+                .is_some_and(|e| e.contains("via comments"))
+    }));
 
     // A question to the builder, answered.
     let question = s
@@ -335,7 +348,8 @@ async fn fernleaf_runs_as_an_organisation() {
         roots[0].task.serves,
         Some(SpecPart {
             spec: SpecKind::Brd,
-            section: None
+            section: None,
+            item: None,
         })
     );
     for t in s.tasks() {
@@ -352,10 +366,8 @@ async fn fernleaf_runs_as_an_organisation() {
         task(&s, "Check the mobile layout"),
     );
     assert_eq!(s.task(mobile).unwrap().task.parent, Some(site));
+    assert_eq!(s.task(mobile).unwrap().task.raised_by, Party::Agent(tech));
     assert_eq!(s.task(site).unwrap().task.parent, Some(epic));
-    assert!(log.iter().any(|e| matches!(&e.event,
-        ProjectEvent::Agent { agent, event: AgentEvent::Delivered { what: InboxItem::Raised { task }, .. } }
-            if *agent == tech && *task == mobile)));
     assert_eq!(s.rollup(epic).unwrap().phase, Phase::Done);
 
     assert_invariants(&s, &log);

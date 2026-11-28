@@ -40,7 +40,7 @@ steps = [
 when = { input_contains = "\nSPEND" }
 repeat = true
 steps = [
-  { usage = { input = 10, output = 5, cost_micros = 60000000 } },
+  { usage = { input = 10, output = 5, cost_micros = 110000000 } },
   { call = { message = { to = "builder", body = "Spent.", attachments = [] } } },
   { call = { wait = { on = { reply = { message = "{{input:Message}}", from = "builder" } }, task = "{{input:Current task}}", progress = { note = "Spent.", done = 20 } } } },
 ]
@@ -196,7 +196,7 @@ async fn each_kind_a_run_makes_is_in_the_list_across_projects_and_leaves_when_ha
     )
     .await;
 
-    // Alpha spends past its budget of $50.
+    // Alpha spends past its budget of $100.
     rig.client
         .send_chat(alpha, "SPEND", vec![], None)
         .await
@@ -216,7 +216,7 @@ async fn each_kind_a_run_makes_is_in_the_list_across_projects_and_leaves_when_ha
     let WaitingKind::Budget { spent, limit, .. } = budget.waiting.kind else {
         unreachable!()
     };
-    assert!(spent >= limit && limit == Money::from_dollars(50));
+    assert!(spent >= limit && limit == Money::from_dollars(100));
     set(&rig, alpha, SettingChange::Budget(Money::from_dollars(500))).await;
     gone(
         &rig,
@@ -239,12 +239,12 @@ async fn each_kind_a_run_makes_is_in_the_list_across_projects_and_leaves_when_ha
         .cloned()
         .collect();
     assert!(!allowed.is_empty());
-    for what in &allowed {
+    for harness in &allowed {
         set(
             &rig,
             alpha,
             SettingChange::Allow {
-                what: what.clone(),
+                harness: *harness,
                 allowed: false,
             },
         )
@@ -268,12 +268,12 @@ async fn each_kind_a_run_makes_is_in_the_list_across_projects_and_leaves_when_ha
     })
     .await;
     assert_eq!(stuck.waiting.agent(), Some(ceo));
-    for what in allowed {
+    for harness in allowed {
         set(
             &rig,
             alpha,
             SettingChange::Allow {
-                what,
+                harness,
                 allowed: true,
             },
         )

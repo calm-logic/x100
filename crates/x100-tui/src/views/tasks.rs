@@ -37,7 +37,7 @@ pub fn page(c: &Ctx, folding: &Folding) -> Page {
         DIM,
     );
     page.styled(
-        "Enter thread · c comment · Space ← → fold · f finished · n raise",
+        "Enter thread · c comment · Space ← → fold · f finished",
         DIM,
     );
     page.styled(
@@ -96,6 +96,9 @@ fn row(page: &mut Page, width: usize, r: &Row) {
         Target::Task(r.id),
     );
     let mut about = vec![r.code(), r.level.label().to_owned()];
+    if !r.serves.is_empty() {
+        about.push(r.serves.join(", "));
+    }
     if r.raised_by != "-" {
         about.push(format!("by {}", r.raised_by));
     }
@@ -135,6 +138,13 @@ pub fn thread(c: &Ctx, on: On) -> Page {
     };
     page.styled(t.title.clone(), BOLD);
     page.styled(t.about.clone(), DIM);
+    for link in &t.spec_links {
+        if link.missing {
+            page.styled(format!("  [{} (removed from spec)]", link.label), WARN);
+        } else {
+            page.styled(format!("  [{}]", link.label), DIM);
+        }
+    }
     if let Some(merge) = &t.merge {
         page.styled(format!("{merge} · r reviews the change"), WARN);
     }
@@ -197,22 +207,24 @@ pub fn thread(c: &Ctx, on: On) -> Page {
                 page.styled(clip(&format!("{indent}│ {line}"), c.width), DIM);
             }
         }
-        if let What::Recording {
-            name,
-            how,
-            comments,
-            ..
-        } = &e.what
-        {
+        if let What::Recording { name, how, .. } = &e.what {
             page.paragraph(&format!("▶ {name}: {how}"), indent, c.width);
-            if *comments > 0 {
-                page.styled(
-                    format!("{indent}{comments} comment(s) on the recording, in Files"),
-                    DIM,
-                );
+        }
+        if !body.is_empty() {
+            page.paragraph(body, indent, c.width);
+        }
+        if let What::Comment { evidence, .. } = &e.what {
+            for ev in evidence {
+                let mut line = format!("[{} · {}] {}", ev.kind, ev.environment, ev.summary);
+                if let Some(detail) = &ev.detail {
+                    line.push_str(&format!(" ({detail})"));
+                }
+                if let Some(f) = &ev.file {
+                    line.push_str(&format!(" [{}]", f.name));
+                }
+                page.paragraph(&line, indent, c.width);
             }
         }
-        page.paragraph(body, indent, c.width);
         page.blank();
     }
     page

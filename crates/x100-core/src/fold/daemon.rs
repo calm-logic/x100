@@ -93,6 +93,9 @@ pub struct CredentialRecord {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ProjectEntry {
     pub added: Timestamp,
+    /// Hidden from the sidebar's active list until unarchived.
+    #[serde(default)]
+    pub archived: bool,
 }
 
 /// Everything the daemon holds outside any project, folded from its log.
@@ -291,8 +294,32 @@ impl DaemonState {
             }
             D::ProjectAdded { project } => {
                 let record = Record::Project(*project);
-                let entry = ProjectEntry { added: at };
+                let entry = ProjectEntry {
+                    added: at,
+                    archived: false,
+                };
                 insert_new(&mut self.projects, *project, entry, record)?;
+                ch.part(DaemonPart::Projects).record(record);
+            }
+            D::ProjectArchived { project } => {
+                let record = Record::Project(*project);
+                self.projects
+                    .get_mut(project)
+                    .ok_or(unknown(record))?
+                    .archived = true;
+                ch.part(DaemonPart::Projects).record(record);
+            }
+            D::ProjectUnarchived { project } => {
+                let record = Record::Project(*project);
+                self.projects
+                    .get_mut(project)
+                    .ok_or(unknown(record))?
+                    .archived = false;
+                ch.part(DaemonPart::Projects).record(record);
+            }
+            D::ProjectDeleted { project } => {
+                let record = Record::Project(*project);
+                self.projects.remove(project).ok_or(unknown(record))?;
                 ch.part(DaemonPart::Projects).record(record);
             }
             D::SettingChanged(change) => {
@@ -403,6 +430,10 @@ impl DaemonState {
 
     pub fn projects(&self) -> impl Iterator<Item = (ProjectId, &ProjectEntry)> {
         self.projects.iter().map(|(id, p)| (*id, p))
+    }
+
+    pub fn project(&self, id: ProjectId) -> Option<&ProjectEntry> {
+        self.projects.get(&id)
     }
 
     pub fn settings(&self) -> &DaemonSettings {

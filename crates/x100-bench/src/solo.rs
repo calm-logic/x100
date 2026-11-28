@@ -29,7 +29,7 @@ use x100_vault::SecretValue;
 
 use crate::arm::Given;
 use crate::egress::{self, Gate, Key};
-use crate::record::{Ending, RoundEnding, RoundRow, RunResult};
+use crate::record::{CacheRow, Ending, RoundEnding, RoundRow, RunResult};
 use crate::run::{Ctx, FAKE_CLOCK};
 use crate::task::Waits;
 use crate::team::copy_dir;
@@ -137,6 +137,7 @@ pub async fn run(
             expose: Expose::nothing(),
             tmp: Some(sandbox.tmp()),
             start_pack: start_pack(&ctx.task.brief),
+            initial_context: String::new(),
             tools: None,
             env: way.env.clone(),
             stall: StallPolicy {
@@ -147,12 +148,17 @@ pub async fn run(
             permissions: Permissions::AllowAll,
             on_spawn: SpawnHook::ignore(),
             login: None,
+            resume: None,
+            session_dir: None,
+            long_cache: false,
         })
         .await
         .map_err(|e| format!("the solo agent could not start: {e}"))?;
     let control = driver.control();
 
     let mut spent = Money::ZERO;
+    let mut usage = x100_core::money::Usage::default();
+    let mut turns = 0u32;
     let mut rounds: Vec<RoundRow> = Vec::new();
     let mut best: Option<f64> = None;
     let mut summary: Vec<String> = Vec::new();
@@ -172,6 +178,7 @@ pub async fn run(
                 why: format!("the agent took no turn: {e}"),
             };
         }
+        turns += 1;
         let mut round_spent = Money::ZERO;
         let mut interrupted = false;
         // Whether the round's own budget stopped it: a round so ended is counted, since its
@@ -182,6 +189,7 @@ pub async fn run(
                 Some(DriverOutput::Spent(s)) => {
                     spent += s.cost;
                     round_spent += s.cost;
+                    usage += s.usage;
                     // A round's budget, and the run's, stop the turn as they stop new turns in
                     // x100, where the solo agent's whole round is one turn.
                     if !interrupted && (round_spent >= setup.round_budget || spent >= setup.budget)
@@ -236,6 +244,18 @@ pub async fn run(
             score: r.score,
         })
         .collect();
+    let all_input = usage.all_input();
+    let hit_rate = (all_input > 0)
+        .then(|| ((u128::from(usage.cache_read) * 100) / u128::from(all_input)).min(100) as u8);
+    let cache = Some(CacheRow {
+        hit_rate,
+        cache_read: usage.cache_read,
+        all_input,
+        turns,
+        warm_turns: turns.saturating_sub(1),
+        cold_starts: u32::from(turns > 0),
+        resumed_starts: 0,
+    });
     Ok(RunResult {
         task: ctx.task.name.clone(),
         arm: ctx.arm,
@@ -260,6 +280,7 @@ pub async fn run(
         waiting_at_end: Vec::new(),
         chief: None,
         windows: Vec::new(),
+        cache,
         seconds: started.elapsed().as_secs_f64(),
     })
 }

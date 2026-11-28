@@ -14,8 +14,10 @@ use gpui::{
 };
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use x100_client::Change;
+use x100_core::environment::{Environment, EnvironmentKind};
 use x100_core::fold::ProjectPart;
 use x100_core::id::ProjectId;
+use x100_core::process::PreviewCommand;
 use x100_preview::{Command, Event, Helper, Page, Rect};
 
 use crate::session::{Session, SessionEvent};
@@ -32,11 +34,14 @@ pub struct PageHelper {
 impl Global for PageHelper {}
 
 impl PageHelper {
-    /// `X100_PREVIEW_HELPER`, or `x100-preview` beside the app's own executable.
+    /// `X100_PREVIEW_HELPER`, or `x100-preview` (`.exe` on Windows) beside the app's executable.
     pub fn here() -> Option<Self> {
         let program = match std::env::var_os("X100_PREVIEW_HELPER") {
             Some(path) => PathBuf::from(path),
-            None => std::env::current_exe().ok()?.parent()?.join("x100-preview"),
+            None => {
+                let name = format!("x100-preview{}", std::env::consts::EXE_SUFFIX);
+                std::env::current_exe().ok()?.parent()?.join(name)
+            }
         };
         program.is_file().then_some(Self {
             program,
@@ -45,7 +50,8 @@ impl PageHelper {
     }
 }
 
-const NOT_X11: &str = "Showing the page in this panel works on Linux under X11 for now.";
+const NOT_EMBEDDABLE: &str =
+    "Showing the page in this panel works on Windows and on Linux under X11.";
 const NO_HELPER: &str =
     "To show the page in this panel, install the preview helper, x100-preview, beside the app.";
 
@@ -54,18 +60,19 @@ fn embedder(window: &Window, cx: &App) -> Result<(PathBuf, u64), &'static str> {
     let helper = cx.try_global::<PageHelper>();
     let id = helper
         .and_then(|h| h.window)
-        .or_else(|| x11_window(window))
-        .ok_or(NOT_X11)?;
+        .or_else(|| native_window(window))
+        .ok_or(NOT_EMBEDDABLE)?;
     let helper = helper.ok_or(NO_HELPER)?;
     Ok((helper.program.clone(), id))
 }
 
-fn x11_window(window: &Window) -> Option<u64> {
+fn native_window(window: &Window) -> Option<u64> {
     match HasWindowHandle::window_handle(window).ok()?.as_raw() {
         RawWindowHandle::Xcb(h) => Some(h.window.get().into()),
         // Xlib's window id is a C `unsigned long`, which is 32 bits where the target is Windows.
         #[allow(clippy::useless_conversion)]
         RawWindowHandle::Xlib(h) => Some(h.window.into()),
+        RawWindowHandle::Win32(h) => Some(h.hwnd.get() as usize as u64),
         _ => None,
     }
 }
@@ -124,10 +131,21 @@ pub struct PreviewView {
     project: ProjectId,
     /// The project's preview address.
     address: Option<String>,
+    /// Recorded command and port to start the project's preview on `main` when none is running.
+    preview_command: Option<PreviewCommand>,
+    /// Whether `projects.start_preview` is currently in flight.
+    starting: bool,
+    /// Avoid looping auto-start retries if the preview command fails on open.
+    auto_tried: bool,
+    /// Error from the last `projects.start_preview` attempt, if it failed.
+    start_error: Option<String>,
+    _start: Option<Task<()>>,
     /// A static build in the project's folder, offered when there is no address.
     static_build: Option<PathBuf>,
     /// The builder asked to see the static build here.
     static_opened: bool,
+    /// Registered local and Homebox remote environments for this project.
+    environments: Vec<Environment>,
     shown: Shown,
     _subscription: Subscription,
 }
@@ -150,8 +168,14 @@ impl PreviewView {
             session,
             project,
             address: None,
+            preview_command: None,
+            starting: false,
+            auto_tried: false,
+            start_error: None,
+            _start: None,
             static_build: None,
             static_opened: false,
+            environments: Vec::new(),
             shown: Shown::Off,
             _subscription: subscription,
         };
@@ -197,14 +221,16 @@ impl PreviewView {
     }
 
     fn refresh(&mut self, cx: &mut Context<Self>) {
-        let (address, code_dir) = self
+        let (address, preview_command, code_dir, environments) = self
             .session
             .read(cx)
             .project(self.project, |p, _| {
                 let project = p.project();
                 (
                     project.and_then(|pr| pr.preview.clone()),
+                    project.and_then(|pr| pr.preview_command.clone()),
                     project.and_then(|pr| pr.code_dir.clone()),
+                    p.environments().cloned().collect::<Vec<_>>(),
                 )
             })
             .unwrap_or_default();
@@ -212,10 +238,25 @@ impl PreviewView {
             (None, Some(dir)) => static_build(&dir),
             _ => None,
         };
-        if address == self.address && static_build == self.static_build {
+        if address == self.address
+            && preview_command == self.preview_command
+            && static_build == self.static_build
+            && environments == self.environments
+        {
             return;
         }
+        self.environments = environments;
+        if preview_command != self.preview_command {
+            self.auto_tried = false;
+            self.start_error = None;
+        }
+        if address.is_some() {
+            self.starting = false;
+            self.start_error = None;
+            self.auto_tried = false;
+        }
         self.address = address;
+        self.preview_command = preview_command;
         self.static_build = static_build;
         match (self.wanted(), &mut self.shown) {
             (None, _) | (Some(_), Shown::Ended) => self.shown = Shown::Off,
@@ -225,6 +266,30 @@ impl PreviewView {
             }
             _ => {}
         }
+        cx.notify();
+    }
+
+    /// Asks the daemon to start or restart the project's preview server on `main`.
+    fn start_preview(&mut self, cx: &mut Context<Self>) {
+        if self.starting {
+            return;
+        }
+        self.starting = true;
+        self.auto_tried = true;
+        self.start_error = None;
+        let client = self.session.read(cx).client().clone();
+        let project = self.project;
+        self._start = Some(cx.spawn(async move |this, cx| {
+            let result = client.request(x100_proto::StartPreview { project }).await;
+            let _ = this.update(cx, |v, cx| {
+                v.starting = false;
+                match result {
+                    Ok(_) => v.start_error = None,
+                    Err(e) => v.start_error = Some(e.to_string()),
+                }
+                cx.notify();
+            });
+        }));
         cx.notify();
     }
 
@@ -339,7 +404,12 @@ impl PreviewView {
         }
     }
 
-    fn toolbar(live: &Live, cx: &mut Context<Self>) -> impl IntoElement {
+    fn toolbar(
+        live: &Live,
+        can_restart: bool,
+        starting: bool,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
         let (address, can_go_back, loading) = match &live.page {
             Some(p) => (p.url.clone(), p.can_go_back, p.loading),
             None => (live.url.clone(), false, true),
@@ -351,12 +421,10 @@ impl PreviewView {
             .gap(px(8.))
             .px(px(12.))
             .py(px(8.))
-            .border_b_1()
-            .border_color(theme::line())
             .child(
                 widgets::button("preview-back", "Back")
                     .debug_selector(|| "preview-back".into())
-                    .when(!can_go_back, |b| b.opacity(0.4).cursor_default())
+                    .when(!can_go_back, |b| b.opacity(0.35).cursor_default())
                     .when(can_go_back, |b| {
                         b.on_click(cx.listener(|this, _, _, _| this.send(Command::Back)))
                     }),
@@ -366,6 +434,19 @@ impl PreviewView {
                     .debug_selector(|| "preview-reload".into())
                     .on_click(cx.listener(|this, _, _, _| this.send(Command::Reload))),
             )
+            .when(can_restart, |d| {
+                d.child(
+                    widgets::button(
+                        "preview-restart",
+                        if starting { "Restarting…" } else { "Restart" },
+                    )
+                    .debug_selector(|| "preview-restart".into())
+                    .when(starting, |b| b.opacity(0.35).cursor_default())
+                    .when(!starting, |b| {
+                        b.on_click(cx.listener(|this, _, _, cx| this.start_preview(cx)))
+                    }),
+                )
+            })
             .child(
                 div()
                     .id("preview-address")
@@ -457,13 +538,9 @@ impl PreviewView {
                     .child("The current development build is at"),
             )
             .child(
-                div()
-                    .id("preview-link")
+                widgets::clickable("preview-link")
                     .debug_selector(|| "preview-link".into())
                     .text_size(px(15.))
-                    .text_color(theme::link())
-                    .cursor_pointer()
-                    .hover(|s| s.underline())
                     .on_click(cx.listener(|this, _, _, cx| this.open_in_browser(cx)))
                     .child(address),
             )
@@ -492,16 +569,24 @@ fn page() -> gpui::Div {
 
 impl Render for PreviewView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if self.address.is_none()
+            && self.preview_command.is_some()
+            && !self.starting
+            && !self.auto_tried
+        {
+            self.start_preview(cx);
+        }
         let wanted = self.wanted();
         if let (Some(url), Shown::Off) = (&wanted, &self.shown) {
             self.start(url.clone(), window, cx);
         }
+        let can_restart = self.preview_command.is_some();
         match (&self.shown, wanted) {
             (Shown::On(live), _) => div()
                 .size_full()
                 .flex()
                 .flex_col()
-                .child(Self::toolbar(live, cx))
+                .child(Self::toolbar(live, can_restart, self.starting, cx))
                 .child(Self::page_area(cx))
                 .into_any_element(),
             (Shown::Ended, Some(url)) => self
@@ -526,6 +611,52 @@ impl Render for PreviewView {
             (Shown::Off, Some(url)) => {
                 let why = embedder(window, cx).err().map(SharedString::from);
                 self.link(url, why, cx).into_any_element()
+            }
+            (_, None) if self.starting => {
+                let label = self
+                    .preview_command
+                    .as_ref()
+                    .map(|c| format!("Starting preview ({})…", c.command))
+                    .unwrap_or_else(|| "Starting preview…".into());
+                page()
+                    .child(
+                        div()
+                            .text_size(px(theme::TEXT))
+                            .text_color(theme::muted())
+                            .child(label),
+                    )
+                    .into_any_element()
+            }
+            (_, None) if self.preview_command.is_some() => {
+                let cmd = self
+                    .preview_command
+                    .as_ref()
+                    .map(|c| c.command.clone())
+                    .unwrap_or_default();
+                let err = self.start_error.clone();
+                page()
+                    .child(
+                        div()
+                            .text_size(px(theme::TEXT))
+                            .text_color(theme::muted())
+                            .child(format!("Preview server is stopped ({cmd}).")),
+                    )
+                    .when_some(err, |d, err| {
+                        d.child(
+                            div()
+                                .text_size(px(theme::SMALL))
+                                .text_color(theme::error())
+                                .child(err),
+                        )
+                    })
+                    .child(
+                        div().mt(px(6.)).child(
+                            widgets::button("preview-start", "Start preview")
+                                .debug_selector(|| "preview-start".into())
+                                .on_click(cx.listener(|this, _, _, cx| this.start_preview(cx))),
+                        ),
+                    )
+                    .into_any_element()
             }
             (_, None) => match self.static_build.clone() {
                 Some(path) => page()
@@ -558,6 +689,39 @@ impl Render for PreviewView {
                             .text_color(theme::dim())
                             .child("There is no preview yet. The page shows here once the team has a development build running."),
                     )
+                    .when(!self.environments.is_empty(), |d| {
+                        d.child(
+                            div()
+                                .mt(px(12.))
+                                .flex()
+                                .flex_col()
+                                .gap(px(6.))
+                                .child(
+                                    div()
+                                        .text_size(px(theme::TINY))
+                                        .text_color(theme::dim())
+                                        .child("ENVIRONMENTS"),
+                                )
+                                .children(self.environments.iter().map(|env| {
+                                    let kind = match &env.kind {
+                                        EnvironmentKind::Local { .. } => "Local",
+                                        EnvironmentKind::Homebox { .. } => "Homebox",
+                                    };
+                                    let url = env
+                                        .url
+                                        .as_deref()
+                                        .map(|u| format!(" \u{b7} {u}"))
+                                        .unwrap_or_default();
+                                    div()
+                                        .text_size(px(theme::SMALL))
+                                        .text_color(theme::muted())
+                                        .child(format!(
+                                            "{} ({kind}, {:?}, {:?}){url}",
+                                            env.name, env.purpose, env.status
+                                        ))
+                                })),
+                        )
+                    })
                     .into_any_element(),
             },
         }

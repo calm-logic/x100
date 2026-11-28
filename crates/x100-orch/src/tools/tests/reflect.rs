@@ -153,6 +153,7 @@ fn a_team_change_is_the_one_event_its_approval_appends() {
         charter: "Keeps it running.".into(),
         effort: EffortRange::FULL,
         budget: Money::from_dollars(1),
+        driver: None,
     });
     let telemetry = "Deploys failed 4 of 6 times in the log (#120, #188); nobody owns them.";
     let after = s.folds(s.f.ceo, &team(vec![lead.clone()], telemetry));
@@ -271,11 +272,15 @@ fn a_proposal_cites_signals_and_one_made_in_a_reflection_given_signals_must() {
             attachments: vec![],
             parent: None,
             serves: None,
+            also_serves: vec![],
+            spec_ids: vec![],
+            codebases: vec![],
         },
         opening: x100_core::task::Opening::Delegated(x100_core::task::Assignment {
             delegator: x100_core::party::Party::Builder,
             assignee: s.f.ceo,
             effort: x100_core::effort::Effort::Medium,
+            handed_from: None,
         }),
     };
     let started = ProjectEvent::ReflectionStarted(x100_core::signal::Reflection {
@@ -315,11 +320,15 @@ fn no_work_is_delegated_under_a_reflection() {
             attachments: vec![],
             parent: None,
             serves: None,
+            also_serves: vec![],
+            spec_ids: vec![],
+            codebases: vec![],
         },
         opening: x100_core::task::Opening::Delegated(x100_core::task::Assignment {
             delegator: x100_core::party::Party::Builder,
             assignee: s.f.ceo,
             effort: x100_core::effort::Effort::Medium,
+            handed_from: None,
         }),
     };
     let started = ProjectEvent::ReflectionStarted(x100_core::signal::Reflection {
@@ -353,6 +362,9 @@ fn no_work_is_delegated_under_a_reflection() {
             ask: "Add it.".into(),
             attachments: vec![],
             parent,
+            spec_links: vec![],
+            spec_ids: vec![],
+            codebases: vec![],
         },
         effort: x100_core::effort::Effort::Low,
         priority: Default::default(),

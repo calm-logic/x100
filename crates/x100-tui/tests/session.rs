@@ -38,7 +38,7 @@ fn the_first_message_makes_the_project_and_the_next_run_reopens_it() {
     assert_eq!(run.client.state().projects.len(), 1);
     // Leave on another tab: the next run opens there.
     first.press(KeyCode::Tab);
-    first.press(KeyCode::Char('7'));
+    first.press(KeyCode::Char('6'));
     assert_eq!(first.tui.app.project_ui().unwrap().tab, Tab::Budget);
     drop(first);
 

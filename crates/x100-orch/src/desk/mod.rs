@@ -140,6 +140,11 @@ impl Desk {
         let _ = self.integrations.set(integrations);
     }
 
+    /// The daemon's integrations handle, once attached.
+    pub(crate) fn integrations(&self) -> Option<Arc<Integrations>> {
+        self.integrations.get().cloned()
+    }
+
     /// Gives `record_evidence` its browser. Set once.
     pub fn attach_recorder(&self, recorder: Arc<dyn x100_recorder::Record>) {
         let _ = self.recorder.set(recorder);
@@ -163,6 +168,7 @@ impl Desk {
                 .get()
                 .map(|s| s.private().clone())
                 .unwrap_or_default(),
+            suppress_comment_wake: false,
         }
     }
 
@@ -248,10 +254,12 @@ impl Desk {
         let fenced = blocking(move || {
             ctx.store.log.with_state(|s| {
                 let agent = fence(s, driver)?;
-                let ceo = s.project().is_some_and(|p| p.team.ceo() == agent);
+                let pos = s.project().and_then(|p| p.team.position(agent));
+                let ceo = matches!(pos, Some(x100_core::agent::Position::Ceo { .. }));
+                let manager = pos.is_some_and(x100_core::agent::Position::is_manager);
                 Ok(Tool::ALL
                     .into_iter()
-                    .filter(|t| ceo || !t.ceo_only())
+                    .filter(|t| (ceo || !t.ceo_only()) && (manager || !t.manager_only()))
                     .collect())
             })
         })
@@ -285,9 +293,68 @@ impl Desk {
         if let Some(lab) = ticket.lab.clone() {
             return blocking(move || lab.answer(&call)).await;
         }
-        let using = self.using(&call).await;
+        let mut using = self.using(&call).await;
+        if let ToolCall::Comment {
+            on,
+            body,
+            mentions,
+            evidence,
+            request_review,
+            ..
+        } = &call
+            && mentions.is_empty()
+            && evidence.is_empty()
+            && !*request_review
+            && !body.contains('@')
+            && let Some(shared) = using.shared.as_ref()
+        {
+            let ctx = Arc::clone(&ticket.ctx);
+            let author =
+                blocking(move || ctx.store.log.with_state(|s| fence(s, driver).ok())).await;
+            if let Some(author) = author {
+                using.suppress_comment_wake = crate::triage::should_suppress_comment_wake(
+                    shared,
+                    &ticket.ctx,
+                    author,
+                    on,
+                    body,
+                )
+                .await;
+            }
+        }
+        if matches!(
+            call,
+            ToolCall::Report {
+                outcome: x100_core::tool::AgentOutcome::Completed,
+                ..
+            } | ToolCall::Comment {
+                request_review: true,
+                ..
+            }
+        ) {
+            let ctx = Arc::clone(&ticket.ctx);
+            let is_ceo = blocking(move || {
+                ctx.store.log.with_state(|s| {
+                    let agent = fence(s, driver).ok()?;
+                    Some(s.project()?.team.ceo() == agent)
+                })
+            })
+            .await
+            .unwrap_or(false);
+            if is_ceo {
+                crate::integrate::maybe_auto_pull(
+                    &ticket.ctx,
+                    using.integrations.as_deref(),
+                    &using.settings,
+                )
+                .await;
+            }
+        }
         let call = filled(&ticket.ctx, &using, call).await;
         let recorder = using.recorder.clone();
+        let integrations = using.integrations.clone();
+        let settings = using.settings.clone();
+        let shared = using.shared.clone();
         let ctx = Arc::clone(&ticket.ctx);
         let (action, done) = blocking(move || carry_out(&ctx, &using, driver, call)).await;
         if let Some(action) = action
@@ -302,6 +369,27 @@ impl Desk {
             // The ticket is held until it is done, so a driver that ends meanwhile waits for it.
             Ok(Done::Recording(pending)) => {
                 crate::evidence::finish(Arc::clone(&ticket.ctx), recorder, pending).await
+            }
+            Ok(Done::RemoteRepo(pending)) => {
+                crate::integrate::finish_remote_repo(
+                    Arc::clone(&ticket.ctx),
+                    integrations,
+                    settings,
+                    pending,
+                )
+                .await
+            }
+            Ok(Done::UpsertHomebox(pending)) => {
+                crate::integrate::finish_upsert_homebox(
+                    Arc::clone(&ticket.ctx),
+                    integrations,
+                    settings,
+                    pending,
+                )
+                .await
+            }
+            Ok(Done::ClassifyBatch(pending)) => {
+                crate::triage::finish_classify_batch(Arc::clone(&ticket.ctx), shared, pending).await
             }
         }
     }
@@ -391,6 +479,9 @@ impl Desk {
         // Homebox is asked only for a read held at "Every decision", which takes seconds at most.
         let using = tokio::runtime::Handle::current().block_on(self.using(call));
         let recorder = using.recorder.clone();
+        let integrations = using.integrations.clone();
+        let settings = using.settings.clone();
+        let shared = using.shared.clone();
         let planned = plan(ctx, w, &using, action);
         match execute(ctx, w, &using, action, head, planned, true) {
             Ok(Done::Reply(reply)) => Ok(reply),
@@ -398,6 +489,32 @@ impl Desk {
             Ok(Done::Recording(pending)) => {
                 tokio::spawn(crate::evidence::finish(Arc::clone(ctx), recorder, pending));
                 Ok(crate::evidence::UNDER_WAY.into())
+            }
+            Ok(Done::RemoteRepo(pending)) => {
+                tokio::spawn(crate::integrate::finish_remote_repo(
+                    Arc::clone(ctx),
+                    integrations,
+                    settings,
+                    pending,
+                ));
+                Ok("Enabling the remote repository is under way.".into())
+            }
+            Ok(Done::UpsertHomebox(pending)) => {
+                tokio::spawn(crate::integrate::finish_upsert_homebox(
+                    Arc::clone(ctx),
+                    integrations,
+                    settings,
+                    pending,
+                ));
+                Ok("Upserting the project in Homebox is under way.".into())
+            }
+            Ok(Done::ClassifyBatch(pending)) => {
+                tokio::spawn(crate::triage::finish_classify_batch(
+                    Arc::clone(ctx),
+                    shared,
+                    pending,
+                ));
+                Ok("Batch classification is under way.".into())
             }
             Err(Outcome::Fenced(why) | Outcome::Refused(why)) => Err(why),
         }
@@ -478,12 +595,15 @@ fn fence(state: &ProjectState, driver: DriverId) -> Result<AgentId, String> {
             "the builder stopped {agent}'s work, so {driver}'s calls are refused"
         ));
     }
-    match state.acting_driver(agent) {
-        Some(d) if d == driver => Ok(agent),
-        Some(d) => Err(format!(
+    let acting = state.acting_drivers(agent);
+    if acting.contains(&driver) {
+        Ok(agent)
+    } else if let Some(d) = acting.first() {
+        Err(format!(
             "{driver} no longer acts for {agent}: {d} does, and its calls are refused"
-        )),
-        None => Err(format!("{driver} does not act for {agent}")),
+        ))
+    } else {
+        Err(format!("{driver} does not act for {agent}"))
     }
 }
 

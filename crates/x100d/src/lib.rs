@@ -178,6 +178,7 @@ impl Daemon {
         // Before any driver starts: until then the proxy lets nothing out.
         opened.proxy.admit_with(orch.admission());
         let reports = vault::drain(opened.reports, orch.clone());
+        let (stop, _) = watch::channel(false);
         let hub = Arc::new(Hub::new(
             config.clone(),
             log,
@@ -187,6 +188,7 @@ impl Daemon {
             opened.vault,
             integrations,
             no_sandbox,
+            stop.clone(),
         ));
         hub.keep(reports);
 
@@ -214,7 +216,6 @@ impl Daemon {
         let listener = UnixListener::bind(&socket)?;
         let pid_file = config.data_dir.join("x100d.pid");
         std::fs::write(&pid_file, std::process::id().to_string())?;
-        let (stop, _) = watch::channel(false);
         Ok(Daemon {
             hub,
             tools,
@@ -265,6 +266,9 @@ impl Daemon {
                 Some(_) = conns.join_next(), if !conns.is_empty() => {}
             }
         }
+        // Stop accepting new clients immediately so a replacement client retries until the new
+        // daemon binds instead of racing into this dying process.
+        drop(self.listener);
         let _ = tokio::time::timeout(Duration::from_secs(3), async {
             while conns.join_next().await.is_some() {}
         })

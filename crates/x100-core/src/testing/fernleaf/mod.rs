@@ -228,6 +228,9 @@ pub fn fernleaf() -> Fernleaf {
             attachments: vec![screenshot],
             parent: site,
             serves: None,
+            spec_links: vec![],
+            spec_ids: vec![],
+            codebases: vec![],
         };
         let task = Task {
             id: bug,
@@ -238,6 +241,9 @@ pub fn fernleaf() -> Fernleaf {
             attachments: vec![screenshot],
             parent: site,
             serves: None,
+            also_serves: vec![],
+            spec_ids: vec![],
+            codebases: vec![],
         };
         b.tool(df, call, |b| {
             let opening = TaskOpening::Raised;

@@ -3,20 +3,45 @@
 //! nested lists, code, tables, quotes, rules, links, emphasis and strikethrough.
 
 use std::ops::Range;
+use std::rc::Rc;
 
 use gpui::{
-    AnyElement, ElementId, FontStyle, FontWeight, HighlightStyle, InteractiveText, SharedString,
-    StrikethroughStyle, StyledText, UnderlineStyle, div, prelude::*, px,
+    AnyElement, App, ElementId, FontStyle, FontWeight, HighlightStyle, Hsla, SharedString,
+    StrikethroughStyle, UnderlineStyle, Window, div, prelude::*, px,
 };
 use pulldown_cmark::{Event, HeadingLevel, Options, Parser, Tag, TagEnd};
+use x100_core::id::{AgentId, TaskId};
 
-use crate::theme;
+use crate::{select, theme};
 
 #[derive(Debug, Default, Clone, PartialEq)]
 pub struct Inline {
     pub text: String,
     highlights: Vec<(Range<usize>, HighlightStyle)>,
-    links: Vec<(Range<usize>, String)>,
+    links: Vec<(Range<usize>, Link)>,
+}
+
+/// Something of the project's own that a message names by its id.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Ref {
+    Task(TaskId),
+    Agent(AgentId),
+}
+
+/// How a [`Ref`] is drawn in place of its id: by name, in its own colour.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Named {
+    pub name: String,
+    pub color: Hsla,
+}
+
+/// What clicking a [`Ref`] does.
+pub type OnRef = Rc<dyn Fn(Ref, &mut Window, &mut App)>;
+
+#[derive(Debug, Clone, PartialEq)]
+enum Link {
+    Url(String),
+    Ref(Ref),
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -51,7 +76,9 @@ enum Open {
     Link(usize, String),
 }
 
-struct Builder {
+struct Builder<'a> {
+    /// Names the ids a message mentions; `None` leaves every id as written.
+    name: Option<&'a dyn Fn(Ref) -> Option<Named>>,
     blocks: Vec<Block>,
     cur: Inline,
     open: Vec<Open>,
@@ -65,7 +92,7 @@ struct Builder {
     quote: usize,
 }
 
-impl Builder {
+impl Builder<'_> {
     fn flush_item(&mut self) {
         if let Some(marker) = self.item.take() {
             self.blocks.push(Block::Item {
@@ -101,7 +128,7 @@ impl Builder {
                 },
             ),
             Open::Link(s, url) => {
-                self.cur.links.push((s..end, url));
+                self.cur.links.push((s..end, Link::Url(url)));
                 (
                     s,
                     HighlightStyle {
@@ -117,6 +144,55 @@ impl Builder {
             }
         };
         self.cur.highlights.push((style.0..end, style.1));
+    }
+
+    /// The ref an id names and how to draw it, when `token` is a whole id the project knows.
+    fn named(&self, token: &str) -> Option<(Ref, Named)> {
+        let name = self.name?;
+        let found = if token.starts_with(TaskId::PREFIX) {
+            Ref::Task(token.parse().ok()?)
+        } else if token.starts_with(AgentId::PREFIX) {
+            Ref::Agent(token.parse().ok()?)
+        } else {
+            return None;
+        };
+        Some((found, name(found)?))
+    }
+
+    /// Adds text outside any link, putting each id the project knows by its name.
+    fn text(&mut self, text: &str) {
+        if self.name.is_none() || self.open.iter().any(|o| matches!(o, Open::Link(..))) {
+            self.cur.text.push_str(text);
+            return;
+        }
+        let mut rest = text;
+        while let Some((before, token, after)) = next_id(rest) {
+            self.cur.text.push_str(before);
+            match self.named(token) {
+                Some((found, named)) => {
+                    let s = self.cur.text.len();
+                    self.cur.text.push_str(&named.name);
+                    let end = self.cur.text.len();
+                    self.cur.links.push((s..end, Link::Ref(found)));
+                    self.cur.highlights.push((
+                        s..end,
+                        HighlightStyle {
+                            color: Some(named.color),
+                            font_weight: Some(FontWeight::MEDIUM),
+                            underline: Some(UnderlineStyle {
+                                thickness: px(1.),
+                                color: Some(named.color.opacity(0.45)),
+                                wavy: false,
+                            }),
+                            ..Default::default()
+                        },
+                    ));
+                }
+                None => self.cur.text.push_str(token),
+            }
+            rest = after;
+        }
+        self.cur.text.push_str(rest);
     }
 
     fn event(&mut self, event: Event) {
@@ -209,6 +285,7 @@ impl Builder {
                 .open
                 .push(Open::Link(self.cur.text.len(), dest_url.to_string())),
             Event::End(TagEnd::Link) => self.close(|o| matches!(o, Open::Link(..))),
+            Event::Code(t) if self.named(&t).is_some() => self.text(&t),
             Event::Code(t) => {
                 let s = self.cur.text.len();
                 self.cur.text.push_str(&t);
@@ -221,7 +298,7 @@ impl Builder {
                     },
                 ));
             }
-            Event::Text(t) => self.cur.text.push_str(&t),
+            Event::Text(t) => self.text(&t),
             Event::SoftBreak => self.cur.text.push(' '),
             Event::HardBreak => self.cur.text.push('\n'),
             Event::Rule => self.blocks.push(Block::Rule),
@@ -230,9 +307,47 @@ impl Builder {
     }
 }
 
+/// The first id in `text` with a prefix a [`Ref`] can have, as the text before it, the id and the
+/// text after it. An id is the prefix, `_` and a 26-letter ULID, standing as a word of its own.
+fn next_id(text: &str) -> Option<(&str, &str, &str)> {
+    const ULID: usize = 26;
+    let bytes = text.as_bytes();
+    let word = |b: u8| b.is_ascii_alphanumeric() || b == b'_';
+    let mut from = 0;
+    while let Some(at) = text[from..].find('_').map(|i| from + i) {
+        from = at + 1;
+        let Some(start) = at.checked_sub(3) else {
+            continue;
+        };
+        let prefix = &text[start..at];
+        let end = at + 1 + ULID;
+        if !(prefix == TaskId::PREFIX || prefix == AgentId::PREFIX)
+            || (start > 0 && word(bytes[start - 1]))
+            || end > text.len()
+            || !bytes[at + 1..end].iter().all(u8::is_ascii_alphanumeric)
+            || (end < text.len() && word(bytes[end]))
+        {
+            continue;
+        }
+        return Some((&text[..start], &text[start..end], &text[end..]));
+    }
+    None
+}
+
 impl Markdown {
     pub fn parse(source: &str) -> Self {
+        Self::build(source, None)
+    }
+
+    /// Parses `source`, drawing each task and agent id it mentions by the name `name` gives it,
+    /// as a link. An id `name` does not know stays as written.
+    pub fn parse_naming(source: &str, name: &dyn Fn(Ref) -> Option<Named>) -> Self {
+        Self::build(source, Some(name))
+    }
+
+    fn build(source: &str, name: Option<&dyn Fn(Ref) -> Option<Named>>) -> Self {
         let mut b = Builder {
+            name,
             blocks: Vec::new(),
             cur: Inline::default(),
             open: Vec::new(),
@@ -262,7 +377,32 @@ impl Markdown {
 
     /// Draws the document. `id` must be unique in the window: links need ids of their own.
     pub fn render(&self, id: &SharedString) -> AnyElement {
+        self.draw(id, None, list_item)
+    }
+
+    /// Draws the document, with `on_ref` called when a named id is clicked.
+    pub fn render_with_refs(&self, id: &SharedString, on_ref: OnRef) -> AnyElement {
+        self.draw(id, Some(on_ref), list_item)
+    }
+
+    /// Draws the document, letting the caller wrap or decorate each Markdown list item
+    /// (for example, to make spec items clickable inline with unread indicators).
+    pub fn render_with_items(
+        &self,
+        id: &SharedString,
+        render_item: impl FnMut(usize, usize, &str, &Inline, AnyElement) -> AnyElement,
+    ) -> AnyElement {
+        self.draw(id, None, render_item)
+    }
+
+    fn draw(
+        &self,
+        id: &SharedString,
+        on_ref: Option<OnRef>,
+        mut render_item: impl FnMut(usize, usize, &str, &Inline, AnyElement) -> AnyElement,
+    ) -> AnyElement {
         let mut n = 0u64;
+        let mut item_idx = 0usize;
         let mut next = || {
             n += 1;
             ElementId::NamedInteger(id.clone(), n)
@@ -276,72 +416,66 @@ impl Markdown {
                     Block::Heading(level, body) => div()
                         .mt(px(4.))
                         .text_size(px(match level {
-                            1 => 18.,
-                            2 => 16.,
-                            _ => 14.,
+                            1 => 20.,
+                            2 => 17.5,
+                            _ => 15.5,
                         }))
                         .font_weight(FontWeight::BOLD)
                         .text_color(theme::text())
-                        .child(inline(next(), body))
+                        .child(inline(next(), body, on_ref.as_ref()))
                         .into_any_element(),
-                    Block::Paragraph(body) => div().child(inline(next(), body)).into_any_element(),
+                    Block::Paragraph(body) => div()
+                        .child(inline(next(), body, on_ref.as_ref()))
+                        .into_any_element(),
                     Block::Quote(body) => div()
                         .pl(px(10.))
-                        .border_l_2()
-                        .border_color(theme::line())
                         .text_color(theme::muted())
-                        .child(inline(next(), body))
+                        .child(inline(next(), body, on_ref.as_ref()))
                         .into_any_element(),
                     Block::Item {
                         depth,
                         marker,
                         body,
-                    } => div()
-                        .flex()
-                        .pl(px(14. * *depth as f32))
-                        .gap(px(6.))
-                        .child(
-                            div()
-                                .flex_none()
-                                .min_w(px(14.))
-                                .text_color(theme::muted())
-                                .child(marker.clone()),
-                        )
-                        .child(div().flex_1().min_w_0().child(inline(next(), body)))
-                        .into_any_element(),
+                    } => {
+                        let idx = item_idx;
+                        item_idx += 1;
+                        let body_el = inline(next(), body, on_ref.as_ref());
+                        render_item(idx, *depth, marker, body, body_el)
+                    }
                     Block::Code(text) => div()
                         .p(px(8.))
                         .rounded(px(8.))
                         .bg(theme::raised())
-                        .border_1()
-                        .border_color(theme::line())
                         .font_family(theme::MONO)
                         .text_size(px(theme::SMALL))
                         .text_color(theme::text())
-                        .child(text.clone())
+                        .child(select::text(text.clone()))
                         .into_any_element(),
                     Block::Table { head, rows } => {
                         let row = |cells: Vec<AnyElement>, header: bool| {
                             div()
                                 .flex()
-                                .border_b_1()
-                                .border_color(theme::line())
                                 .when(header, |d| d.font_weight(FontWeight::BOLD))
                                 .children(cells.into_iter().map(|c| {
                                     div().flex_1().min_w_0().px(px(8.)).py(px(4.)).child(c)
                                 }))
                         };
-                        let head = head.iter().map(|c| inline(next(), c)).collect();
+                        let head = head
+                            .iter()
+                            .map(|c| inline(next(), c, on_ref.as_ref()))
+                            .collect();
                         let mut table = div()
                             .flex()
                             .flex_col()
-                            .border_1()
-                            .border_color(theme::line())
+                            .bg(theme::raised())
                             .rounded(px(6.))
                             .child(row(head, true));
                         for cells in rows {
                             table = table.child(row(
-                                cells.iter().map(|c| inline(next(), c)).collect(),
+                                cells
+                                    .iter()
+                                    .map(|c| inline(next(), c, on_ref.as_ref()))
+                                    .collect(),
                                 false,
                             ));
                         }
@@ -352,6 +486,22 @@ impl Markdown {
             }))
             .into_any_element()
     }
+}
+
+fn list_item(_: usize, depth: usize, marker: &str, _: &Inline, body: AnyElement) -> AnyElement {
+    div()
+        .flex()
+        .pl(px(14. * depth as f32))
+        .gap(px(6.))
+        .child(
+            div()
+                .flex_none()
+                .min_w(px(14.))
+                .text_color(theme::muted())
+                .child(select::text(marker.to_owned())),
+        )
+        .child(div().flex_1().min_w_0().child(body))
+        .into_any_element()
 }
 
 fn bold() -> HighlightStyle {
@@ -383,16 +533,23 @@ fn flatten(highlights: &[(Range<usize>, HighlightStyle)]) -> Vec<(Range<usize>, 
         .collect()
 }
 
-fn inline(id: ElementId, body: &Inline) -> AnyElement {
-    let styled = StyledText::new(body.text.clone()).with_highlights(flatten(&body.highlights));
+fn inline(id: ElementId, body: &Inline, on_ref: Option<&OnRef>) -> AnyElement {
+    let text = select::styled(body.text.clone(), flatten(&body.highlights));
     if body.links.is_empty() {
-        return styled.into_any_element();
+        return text.into_any_element();
     }
     let ranges: Vec<_> = body.links.iter().map(|(r, _)| r.clone()).collect();
-    let urls: Vec<_> = body.links.iter().map(|(_, u)| u.clone()).collect();
-    InteractiveText::new(id, styled)
-        .on_click(ranges, move |ix, _, cx| cx.open_url(&urls[ix]))
-        .into_any_element()
+    let links: Vec<_> = body.links.iter().map(|(_, l)| l.clone()).collect();
+    let on_ref = on_ref.cloned();
+    text.on_click(id, ranges, move |ix, window, cx| match &links[ix] {
+        Link::Url(url) => cx.open_url(url),
+        Link::Ref(found) => {
+            if let Some(on_ref) = &on_ref {
+                on_ref(*found, window, cx);
+            }
+        }
+    })
+    .into_any_element()
 }
 
 #[cfg(test)]
@@ -440,6 +597,48 @@ mod tests {
         assert_eq!(style.font_weight, Some(FontWeight::BOLD));
         assert_eq!(style.font_style, Some(FontStyle::Italic));
         assert_eq!(p.links.len(), 1);
+    }
+
+    #[test]
+    fn task_and_agent_ids_are_put_by_name_as_links() {
+        let task: TaskId = "tsk_01JC6Q4ZB0Q1V7XK4N5W1D8M3E".parse().unwrap();
+        let agent: AgentId = "agt_01JC6Q4ZB0Q1V7XK4N5W1D8M3F".parse().unwrap();
+        let name = |r: Ref| -> Option<Named> {
+            let name = match r {
+                Ref::Task(t) if t == task => "Fix the login",
+                Ref::Agent(a) if a == agent => "Tech lead",
+                _ => return None,
+            };
+            Some(Named {
+                name: name.into(),
+                color: theme::link().into(),
+            })
+        };
+        let md = Markdown::parse_naming(
+            "Gave tsk_01JC6Q4ZB0Q1V7XK4N5W1D8M3E to `agt_01JC6Q4ZB0Q1V7XK4N5W1D8M3F`; \
+             tsk_01JC6Q4ZB0Q1V7XK4N5W1D8M3G is unknown and xtsk_01JC6Q4ZB0Q1V7XK4N5W1D8M3E is no id.",
+            &name,
+        );
+        let Block::Paragraph(p) = &md.blocks()[0] else {
+            panic!("a paragraph")
+        };
+        assert_eq!(
+            p.text,
+            "Gave Fix the login to Tech lead; tsk_01JC6Q4ZB0Q1V7XK4N5W1D8M3G is unknown and \
+             xtsk_01JC6Q4ZB0Q1V7XK4N5W1D8M3E is no id."
+        );
+        let linked: Vec<_> = p
+            .links
+            .iter()
+            .map(|(r, l)| (&p.text[r.clone()], l.clone()))
+            .collect();
+        assert_eq!(
+            linked,
+            [
+                ("Fix the login", Link::Ref(Ref::Task(task))),
+                ("Tech lead", Link::Ref(Ref::Agent(agent))),
+            ]
+        );
     }
 
     #[test]

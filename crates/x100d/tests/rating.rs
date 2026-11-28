@@ -41,7 +41,7 @@ use x100_core::driver::{DriverWait, Incompatible};
 use x100_core::effort::{Effort, EffortRange};
 use x100_core::event::{Envelope, ProjectEvent};
 use x100_core::fold::{Key, ProjectState, Stuck, WaitingKind};
-use x100_core::harness::{Blocked, HarnessKind, HarnessModel, ModelName, OneOffPurpose, Tier};
+use x100_core::harness::{Blocked, HarnessKind, OneOffPurpose, Tier};
 use x100_core::id::{AgentId, DriverId, HarnessId, ProjectId};
 use x100_core::ledger::{ChargeSource, Payer};
 use x100_core::message::Route;
@@ -180,11 +180,11 @@ fn harness_of(r: &Rig, name: &str) -> HarnessId {
     })
 }
 
-/// A new project that allows only `harness`'s models.
+/// A new project that allows only `harness`.
 async fn project_on(r: &Rig, name: &str, harness: &str) -> ProjectId {
     let id = create_project(&r.client, &r.env, name).await;
     let keep = harness_of(r, harness);
-    let others: Vec<HarnessModel> = r
+    let others: Vec<HarnessId> = r
         .client
         .project(id)
         .unwrap()
@@ -193,15 +193,15 @@ async fn project_on(r: &Rig, name: &str, harness: &str) -> ProjectId {
         .settings
         .allowed
         .iter()
-        .filter(|m| m.harness != keep)
-        .cloned()
+        .copied()
+        .filter(|h| *h != keep)
         .collect();
-    for what in others {
+    for harness in others {
         r.client
             .change_setting(
                 id,
                 SettingChange::Allow {
-                    what,
+                    harness,
                     allowed: false,
                 },
             )
@@ -443,13 +443,13 @@ async fn without_an_answer_the_chief_gets_the_mid_tier_at_its_range_and_starts()
         return;
     }
     let mut r = rig().await;
-    let new_range = EffortRange::new(Low, Medium).unwrap();
+    let new_range = EffortRange::new(Medium, High).unwrap();
 
     // No decision model: nothing is asked.
     let id = project_on(&r, "unrated", ANTHROPIC.0).await;
     assert_eq!(
         first_message(&r, id, "Build me a thing").await,
-        ("fake-sonnet".to_owned(), Low)
+        ("fake-sonnet".to_owned(), Medium)
     );
     let state = r.client.project(id).unwrap();
     assert_eq!(rated(&state), Rated::NotConnected);
@@ -459,7 +459,7 @@ async fn without_an_answer_the_chief_gets_the_mid_tier_at_its_range_and_starts()
     assert_eq!(
         words,
         "Chose the mid tier, as the first message was not rated: fake-anthropic \u{b7} \
-         fake-sonnet at low effort for Chief to wake it"
+         fake-sonnet at medium effort for Chief to wake it"
     );
 
     // A call that fails, and one slower than the daemon waits.
@@ -477,7 +477,7 @@ async fn without_an_answer_the_chief_gets_the_mid_tier_at_its_range_and_starts()
         let sent = Instant::now();
         assert_eq!(
             first_message(&r, id, "Build me a thing").await,
-            ("fake-sol".to_owned(), Low),
+            ("fake-sol".to_owned(), Medium),
             "{name}"
         );
         assert!(
@@ -516,11 +516,11 @@ async fn a_range_the_builder_set_before_the_first_message_stays() {
     });
     let id = project_on(&r, "chosen", ANTHROPIC.0).await;
     let ceo = r.client.project(id).unwrap().project().unwrap().ceo;
-    let chosen = EffortRange::new(Medium, High).unwrap();
+    let chosen = EffortRange::new(Low, High).unwrap();
     r.client.set_effort_range(id, ceo, chosen).await.unwrap();
     assert_eq!(
         first_message(&r, id, "Build an operating system").await,
-        ("fake-opus".to_owned(), Medium)
+        ("fake-opus".to_owned(), Low)
     );
     let state = r.client.project(id).unwrap();
     assert_eq!(chief_range(&state), chosen);
@@ -604,43 +604,6 @@ async fn until_rated(r: &Rig, id: ProjectId) {
         .expect("the rating is recorded");
 }
 
-/// A new project that allows only `allowed`, each a harness's name and one of its models.
-async fn project_allowing(r: &Rig, name: &str, allowed: &[(&str, &str)]) -> ProjectId {
-    let id = create_project(&r.client, &r.env, name).await;
-    let keep: Vec<HarnessModel> = allowed
-        .iter()
-        .map(|(h, m)| HarnessModel {
-            harness: harness_of(r, h),
-            model: ModelName((*m).into()),
-        })
-        .collect();
-    let now = r
-        .client
-        .project(id)
-        .unwrap()
-        .project()
-        .unwrap()
-        .settings
-        .allowed
-        .clone();
-    let changes = now
-        .iter()
-        .filter(|m| !keep.contains(m))
-        .map(|m| (m.clone(), false))
-        .chain(
-            keep.iter()
-                .filter(|m| !now.contains(m))
-                .map(|m| (m.clone(), true)),
-        );
-    for (what, allowed) in changes {
-        r.client
-            .change_setting(id, SettingChange::Allow { what, allowed })
-            .await
-            .unwrap();
-    }
-    id
-}
-
 /// `script` with every turn replaced by the provider refusing its key.
 fn refusing(name: &str, small: &str, mid: &str, top: &str) -> String {
     let s = script(name, small, mid, top);
@@ -653,18 +616,26 @@ async fn a_chief_rated_hard_whose_only_top_tier_harness_is_blocked_waits_for_it_
     if common::available::skip_without_sandbox() {
         return;
     }
-    let mut r = rig().await;
+    // The top tier on one harness; the other offers nothing above the mid tier.
+    let mut r = rig_on(|(name, [small, mid, top])| {
+        let s = script(name, small, mid, top);
+        if name != OPENAI.0 {
+            return s;
+        }
+        let at = s.find(&format!("[[model]]\nmodel = \"{top}\"")).unwrap();
+        let end = s.find("[[turn]]").unwrap();
+        format!("{}{}", &s[..at], &s[end..])
+    })
+    .await;
     connect(&r, DecisionProvider::Gemini).await;
     r.standin.rate(Says::Rating {
         difficulty: "hard",
         confidence: 0.9,
     });
     let (anthropic, [a_small, a_mid, a_top]) = ANTHROPIC;
-    let (openai, [_, o_mid, _]) = OPENAI;
     let file = r.env.scripts.join(format!("{anthropic}.toml"));
     std::fs::write(&file, refusing(anthropic, a_small, a_mid, a_top)).unwrap();
-    // The top tier on one harness, the mid tier on the other.
-    let id = project_allowing(&r, "blocked-top", &[(anthropic, a_top), (openai, o_mid)]).await;
+    let id = create_project(&r.client, &r.env, "blocked-top").await;
     let ceo = chief_of(&r, id);
     let blocked = harness_of(&r, anthropic);
     r.client

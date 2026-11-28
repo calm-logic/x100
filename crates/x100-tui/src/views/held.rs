@@ -27,6 +27,7 @@ pub fn page(c: &Ctx) -> Page {
     for a in held {
         let who = super::role(c.p, a.action.agent);
         let what = wording::request(&names, &a.action.request);
+        let details = wording::request_details(&names, &a.action.request);
         let kind = a
             .classification
             .as_ref()
@@ -52,6 +53,9 @@ pub fn page(c: &Ctx) -> Page {
             ));
         }
         page.row(spans(line), Target::Action(a.action.id));
+        for detail in details {
+            page.paragraph(&detail, "    ", c.width);
+        }
         if !kind.is_empty() || !why.is_empty() {
             page.paragraph(&format!("{kind}: {why}"), "    ", c.width);
         }

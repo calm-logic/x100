@@ -61,8 +61,8 @@ fn endpoint(w: &World, driver: DriverId) -> ToolEndpoint {
     w.endpoints.lock().unwrap()[&driver].clone()
 }
 
-/// The tools a later milestone builds, which do nothing yet.
-const CEO_ONLY: [&str; 11] = [
+/// Tools offered to the chief alone.
+const CEO_ONLY: [&str; 19] = [
     "read_log",
     "start_task",
     "propose_change",
@@ -71,8 +71,16 @@ const CEO_ONLY: [&str; 11] = [
     "set_effort",
     "set_budget",
     "set_up_project",
+    "write_spec",
+    "write_spec_doc",
+    "delete_spec_doc",
+    "upsert_spec",
+    "delete_spec",
+    "reorder_specs",
+    "message",
     "list_integrations",
     "link_project",
+    "upsert_homebox",
     "deploy",
 ];
 
@@ -191,7 +199,7 @@ async fn two_drivers_reach_their_own_tools_over_http_at_once() {
     expected.sort();
     got.sort();
     assert_eq!(got, expected, "a lead gets every other tool the CEO gets");
-    assert_eq!(ceo_names.len(), 33, "every tool is offered to the CEO");
+    assert_eq!(ceo_names.len(), 52, "every tool is offered to the CEO");
 
     assert_eq!(parsed(&spec)["revision"], 1);
     assert_eq!(parsed(&update)["task"], json!(tech_task));

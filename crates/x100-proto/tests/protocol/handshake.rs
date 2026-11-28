@@ -42,6 +42,7 @@ fn the_handshake_is_the_shape_its_version_names() {
         client: "x100".into(),
         protocol: PROTOCOL_VERSION,
         build: BUILD.into(),
+        replace_if_idle: false,
     };
     let shapes = (
         PROTOCOL_VERSION,
@@ -54,9 +55,19 @@ fn the_handshake_is_the_shape_its_version_names() {
     assert_eq!(
         shapes,
         (
-            2,
-            vec!["build".into(), "client".into(), "protocol".into()],
-            vec!["build".into(), "pid".into(), "protocol".into()],
+            3,
+            vec![
+                "build".into(),
+                "client".into(),
+                "protocol".into(),
+                "replace_if_idle".into(),
+            ],
+            vec![
+                "build".into(),
+                "pid".into(),
+                "protocol".into(),
+                "replacing".into(),
+            ],
         )
     );
 }
@@ -112,6 +123,20 @@ fn a_client_names_both_builds_and_what_to_do() {
             && text.contains("stop the daemon (kill 4242)")
             && text.contains("or use the x100 built with the daemon"),
         "{text}"
+    );
+
+    let busy = Mismatch::of_daemon(&json!({
+        "protocol": PROTOCOL_VERSION,
+        "build": "000000000000",
+        "pid": 4242,
+        "busy": "1 other client connected"
+    }))
+    .unwrap();
+    assert_eq!(busy.busy.as_deref(), Some("1 other client connected"));
+    assert!(
+        busy.to_string()
+            .contains("not restarted automatically because 1 other client connected"),
+        "{busy}"
     );
 
     let newer = Mismatch::of_daemon(&json!({"protocol": PROTOCOL_VERSION + 1, "build": "x"}));

@@ -106,15 +106,15 @@ fn hints(app: &App) -> String {
                     None if ui.drivers => "s stop · r replace driver · d agents",
                     None => "Enter opens · d drivers · S stop or start again · P pause",
                 },
-                Tab::Specs => "←/→ switch document · ↑/↓ scroll",
+                Tab::Specs if ui.open_thread().is_some() => {
+                    "c comment · ↑/↓ PgUp/PgDn scroll · Esc back"
+                }
+                Tab::Specs => "←/→ switch document · Enter thread · c comment · ↑/↓ scroll",
                 Tab::Tasks if let Some(keys) = &review => keys,
-                Tab::Tasks | Tab::Files if ui.open_thread().is_some() => {
+                Tab::Tasks if ui.open_thread().is_some() => {
                     "c comment · r review a merge waiting for you · ↑/↓ PgUp/PgDn scroll · Esc back"
                 }
-                Tab::Tasks => {
-                    "Enter thread · c comment · Space fold · f finished · n raise · S stop"
-                }
-                Tab::Files => "Enter comments · c comment · u add · x remove",
+                Tab::Tasks => "Enter thread · c comment · Space fold · f finished · S stop",
                 Tab::Budget => "b project budget · e lead budget",
                 Tab::Log => "↑/↓ PgUp/PgDn scroll",
                 Tab::Preview => "",

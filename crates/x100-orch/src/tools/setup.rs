@@ -39,13 +39,17 @@ pub(super) fn set_up(
             ..Plan::default()
         });
     }
-    let brief = brief.map(str::trim).filter(|b| !b.is_empty()).ok_or(
-        "the first call sets the project up and opens your task, so it needs `brief`: what the \
-         builder asks for, as you understand it",
-    )?;
+    let brief = brief.map(str::trim).filter(|b| !b.is_empty());
     let code_dir = match &at.project.code_dir {
         Some(_) => None,
         None => {
+            if brief.is_none() {
+                return Err(
+                    "the first call sets the project up and opens your task, so it needs `brief`: \
+                     what the builder asks for, as you understand it"
+                        .into(),
+                );
+            }
             let root = at.ctx.settings.projects_root.clone().ok_or(
                 "x100 has no projects root set, so the project has nowhere to keep its code",
             )?;
@@ -55,33 +59,35 @@ pub(super) fn set_up(
             })
         }
     };
-    let ceo = at.id();
-    let named = builders_words(at).unwrap_or_else(|| identity.name.clone());
-    // The first task comes before any spec, so it names the BRD whole: the chief starts it by
-    // writing the BRD, and later work names the BRD's sections.
-    let brd = SpecPart {
-        spec: SpecKind::Brd,
-        section: None,
-    };
-    let (task, opened) = builder_task(
-        at.state,
-        at.ctx.clock,
-        ceo,
-        named,
-        brief,
-        attachments(at),
-        Some(brd),
-    );
+    let mut events = vec![(me, ProjectEvent::SetUp(identity.clone()))];
+    if let Some(brief) = brief {
+        let ceo = at.id();
+        let named = builders_words(at).unwrap_or_else(|| identity.name.clone());
+        // The first task comes before any spec, so it names the BRD whole: the chief starts it by
+        // writing the BRD, and later work names the BRD's sections or line items.
+        let brd = SpecPart {
+            spec: SpecKind::Brd,
+            section: None,
+            item: None,
+        };
+        let (task, opened) = builder_task(
+            at.state,
+            at.ctx.clock,
+            ceo,
+            named,
+            brief,
+            attachments(at),
+            Some(brd),
+        );
+        events.push((me, opened.1));
+        events.push(deliver(
+            at.ctx.clock,
+            ceo,
+            x100_core::inbox::InboxItem::Task { task },
+        ));
+    }
     Ok(Plan {
-        events: vec![
-            (me, ProjectEvent::SetUp(identity)),
-            (me, opened.1),
-            deliver(
-                at.ctx.clock,
-                ceo,
-                x100_core::inbox::InboxItem::Task { task },
-            ),
-        ],
+        events,
         code_dir,
         ..Plan::default()
     })

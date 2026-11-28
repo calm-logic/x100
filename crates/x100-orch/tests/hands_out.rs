@@ -69,55 +69,25 @@ steps = [
   { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "The page is made." } } },
 ]
 
-# The chief tries to start a worker itself and is refused. It forms a Tech lead and hands it the
-# list; Tech starts an API worker, then a UI worker against that API.
+# The chief can create and delegate directly to a non-manager worker; that non-manager worker is
+# refused if it tries to delegate further.
 [[turn]]
 when = { start_pack_contains = "ROLE: Chief\n", input_contains = "Make the list" }
 steps = [
-  { call = { delegate = { to = { new_worker = { role = "List", charter = "Writes the list." } }, task = { new = { title = "Write the list", ask = "One list.", attachments = [] } }, effort = "low" } } },
-  { call = { form_team = { leads = [{ role = "Tech", charter = "Builds the list.", effort = { min = "low", max = "high" }, budget = 5000000 }] } }, save = "team" },
-  { call = { delegate = { to = { child = "{{team.Tech}}" }, task = { new = { title = "Build the list", ask = "An API and a UI.", attachments = [] } }, effort = "low" } }, save = "list" },
-  { call = { wait = { on = { report = "{{list.task}}" }, task = "{{input:Current task}}", progress = { note = "The list is with Tech.", done = 20 } } } },
+  { call = { delegate = { to = { new_worker = { role = "List", charter = "Writes the list." } }, task = { new = { title = "Write the list", ask = "One list.", attachments = [] } }, effort = "low" } }, save = "list" },
+  { call = { wait = { on = { report = "{{list.task}}" }, task = "{{input:Current task}}", progress = { note = "The list is with List.", done = 20 } } } },
 ]
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Tech\n", input_contains = "A task for you: Build the list" }
+when = { start_pack_contains = "ROLE: List\n", input_contains = "A task for you: Write the list" }
 steps = [
-  { call = { delegate = { to = { new_worker = { role = "API", charter = "Writes the API." } }, task = { new = { title = "Write the list's API", ask = "api.js.", attachments = [] } }, effort = "low" } }, save = "api" },
-  { call = { wait = { on = { report = "{{api.task}}" }, task = "{{input:Current task}}", progress = { note = "The API is with its worker.", done = 20 } } } },
+  { call = { delegate = { to = { new_worker = { role = "Helper", charter = "Helps." } }, task = { new = { title = "Help write the list", ask = "Help.", attachments = [] } }, effort = "low" } } },
+  { write = "list.js", content = "export const items = [];" },
+  { call = { report = { task = "{{input:Task}}", outcome = "completed", summary = "The list is written." } } },
 ]
 
 [[turn]]
-when = { start_pack_contains = "ROLE: API\n" }
-steps = [
-  { write = "api.js", content = "export const items = [];" },
-  { call = { report = { task = "{{input:Task}}", outcome = "completed", summary = "The list's API is written." } } },
-]
-
-[[turn]]
-when = { start_pack_contains = "ROLE: Tech\n", input_contains = "The list's API is written." }
-steps = [
-  { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
-  { call = { delegate = { to = { new_worker = { role = "UI", charter = "Writes the UI." } }, task = { new = { title = "Write the list's UI", ask = "ui.js against api.js.", attachments = [] } }, effort = "low" } }, save = "ui" },
-  { call = { wait = { on = { report = "{{ui.task}}" }, task = "{{input:Current task}}", progress = { note = "The API is in; the UI is with its worker.", done = 50 } } } },
-]
-
-[[turn]]
-when = { start_pack_contains = "ROLE: UI\n" }
-steps = [
-  { write = "ui.js", content = "import { items } from './api.js';" },
-  { call = { report = { task = "{{input:Task}}", outcome = "completed", summary = "The list's UI is written." } } },
-]
-
-[[turn]]
-when = { start_pack_contains = "ROLE: Tech\n", input_contains = "The list's UI is written." }
-steps = [
-  { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
-  { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "The list is built." } } },
-]
-
-[[turn]]
-when = { start_pack_contains = "ROLE: Chief\n", input_contains = "The list is built." }
+when = { start_pack_contains = "ROLE: Chief\n", input_contains = "The list is written." }
 steps = [
   { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
   { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "The list is in." } } },
@@ -148,13 +118,10 @@ steps = [
   { call = { report = { task = "{{input:Task}}", outcome = "completed", summary = "Routes written." } } },
 ]
 
-# The lead's accept and report are refused until it undoes its own file.
+# Non-chief managers are encouraged to delegate but not hard-blocked from editing code themselves.
 [[turn]]
 when = { input_contains = "Routes written." }
 steps = [
-  { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
-  { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "Too soon." } } },
-  { run = "git reset -q --hard refs/x100/settled/{{pack:Your id}} && git clean -qfd" },
   { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
   { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "The API is built." } } },
 ]
@@ -256,72 +223,207 @@ async fn a_chief_that_writes_files_itself_cannot_report_them() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_lead_that_writes_files_itself_cannot_accept_or_report_until_it_undoes_them() {
+async fn a_lead_can_edit_files_itself_while_chief_stays_delegate_only() {
     let w = World::new(Setup::new(SCRIPT)).await;
     let task = w.send("Build the API").await;
-    first_ruling(&w, Some("Tech"), "report").await;
-    let tech = w.agent("Tech");
-    for tool in ["review", "report"] {
-        let refused = refusals(&w, tech, tool)[0].clone();
-        let refused = refused.unwrap_or_else(|| panic!("the first {tool} is refused"));
-        assert!(
-            refused.contains("you changed these files yourself: lead.txt"),
-            "{refused}"
-        );
-    }
     w.settle().await;
     let s = w.state();
+    let tech = agent(&s, "Tech");
 
     let reviews = refusals(&w, tech, "review");
     let reports = refusals(&w, tech, "report");
-    assert_eq!(reviews.len(), 2, "{reviews:?}");
-    assert_eq!(reports.len(), 2, "{reports:?}");
-    assert_eq!((&reviews[1], &reports[1]), (&None, &None));
+    assert_eq!(reviews, vec![None], "{reviews:?}");
+    assert_eq!(reports, vec![None], "{reports:?}");
 
     assert!(matches!(s.task(task).unwrap().state, TaskState::Done(..)));
     assert!(read(&w.project_dir().join("routes.ts")).is_some());
-    assert!(read(&w.project_dir().join("lead.txt")).is_none());
+    assert!(read(&w.project_dir().join("lead.txt")).is_some());
+    w.finish().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_chief_can_start_workers_directly_and_non_managers_cannot_delegate() {
+    let w = World::new(Setup::new(SCRIPT)).await;
+    let task = w.send("Make the list").await;
+    w.settle().await;
+    let s = w.state();
+    let chief = s.project().unwrap().ceo;
+    let list = agent(&s, "List");
+
+    let chief_delegates = refusals(&w, chief, "delegate");
     assert_eq!(
-        written_by_itself(&w.project_dir(), &s, tech),
-        Vec::<String>::new()
+        chief_delegates,
+        vec![None],
+        "the chief can create a worker directly"
+    );
+    let worker_delegates = refusals(&w, list, "delegate");
+    assert_eq!(worker_delegates.len(), 1, "{worker_delegates:?}");
+    let refused = worker_delegates[0]
+        .as_deref()
+        .expect("a non-manager worker's delegate is refused");
+    assert!(refused.contains("only managers"), "{refused}");
+    assert!(
+        s.agents().all(|a| a.role != "Helper"),
+        "the non-manager worker started no sub-worker"
+    );
+
+    assert_eq!(s.children(chief), vec![list]);
+    assert!(matches!(s.task(task).unwrap().state, TaskState::Done(..)));
+    assert_eq!(
+        read(&w.project_dir().join("list.js")).as_deref(),
+        Some("export const items = [];")
     );
     w.finish().await;
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_chief_that_starts_a_worker_itself_is_told_to_form_a_lead_and_the_work_goes_through_it() {
-    let w = World::new(Setup::new(SCRIPT)).await;
-    let task = w.send("Make the list").await;
-    first_ruling(&w, None, "delegate").await;
-    let chief = w.state().project().unwrap().ceo;
-    let refused = refusals(&w, chief, "delegate")[0]
-        .clone()
-        .expect("the chief's own worker is refused");
-    assert!(
-        refused.contains("you hand work only to your leads"),
-        "{refused}"
-    );
-    assert!(refused.contains("form one with `form_team`"), "{refused}");
+async fn a_lead_with_a_legacy_settled_ref_is_not_blocked_after_another_leads_merge() {
+    // Reproduces a lead created under an earlier build (which left `refs/x100/settled/<lead>` in
+    // git) receiving a sibling lead's merged files when refreshed from Chief: Tech must not have
+    // Design's accepted logo files flagged as Tech's own edits when accepting or reporting work.
+    const SIBLING_SCRIPT: &str = r#"
+[harness]
+name = "fake-sibling-settled"
+
+[[model]]
+model = "fake-one"
+context_window = 200000
+cache_lifetime_secs = 604800
+efforts = ["low", "medium", "high", "max"]
+price = { input = 1.0, output = 5.0 }
+
+[[turn]]
+when = { start_pack_contains = "ROLE: Chief\n", input_contains = "Init team" }
+steps = [
+  { call = { form_team = { leads = [
+      { role = "Tech", charter = "Builds features.", effort = { min = "low", max = "high" }, budget = 5000000 },
+      { role = "Design", charter = "Designs brand assets.", effort = { min = "low", max = "high" }, budget = 5000000 },
+    ] } }, save = "team" },
+  { call = { delegate = { to = { child = "{{team.Tech}}" }, task = { new = { title = "Scaffold app", ask = "Init.", attachments = [] } }, effort = "low" } }, save = "init" },
+  { call = { wait = { on = { report = "{{init.task}}" }, task = "{{input:Current task}}", progress = { note = "Scaffolding.", done = 20 } } } },
+]
+
+[[turn]]
+when = { start_pack_contains = "ROLE: Tech\n", input_contains = "A task for you: Scaffold app" }
+steps = [
+  { write = "app.ts", content = "export const app = true;\n" },
+  { call = { report = { task = "{{input:Task}}", outcome = "completed", summary = "Scaffolded." } } },
+]
+
+[[turn]]
+when = { start_pack_contains = "ROLE: Chief\n", input_contains = "Scaffolded." }
+steps = [
+  { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
+  { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "Team ready." } } },
+]
+
+[[turn]]
+when = { start_pack_contains = "ROLE: Chief\n", input_contains = "Ship logo" }
+steps = [
+  { call = { delegate = { to = { child = "{{pack:Lead Design}}" }, task = { new = { title = "Create logo", ask = "Add logo.svg.", attachments = [] } }, effort = "low" } }, save = "logo" },
+  { call = { wait = { on = { report = "{{logo.task}}" }, task = "{{input:Current task}}", progress = { note = "Logo with Design.", done = 20 } } } },
+]
+
+[[turn]]
+when = { start_pack_contains = "ROLE: Design\n", input_contains = "A task for you: Create logo" }
+steps = [
+  { write = "logo.svg", content = "<svg></svg>\n" },
+  { call = { report = { task = "{{input:Task}}", outcome = "completed", summary = "Logo created." } } },
+]
+
+[[turn]]
+when = { start_pack_contains = "ROLE: Chief\n", input_contains = "Logo created." }
+steps = [
+  { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
+  { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "Logo merged." } } },
+]
+
+[[turn]]
+when = { start_pack_contains = "ROLE: Chief\n", input_contains = "Build challenge questions" }
+steps = [
+  { call = { delegate = { to = { child = "{{pack:Lead Tech}}" }, task = { new = { title = "Challenge questions", ask = "Write questions.", attachments = [] } }, effort = "low" } }, save = "q" },
+  { call = { wait = { on = { report = "{{q.task}}" }, task = "{{input:Current task}}", progress = { note = "With Tech.", done = 20 } } } },
+]
+
+[[turn]]
+when = { start_pack_contains = "ROLE: Tech\n", input_contains = "A task for you: Challenge questions" }
+steps = [
+  { call = { delegate = { to = { new_worker = { role = "Writer", charter = "Writes questions." } }, task = { new = { title = "Write questions", ask = "Draft questions.ts.", attachments = [] } }, effort = "low" } }, save = "w" },
+  { call = { wait = { on = { report = "{{w.task}}" }, task = "{{input:Current task}}", progress = { note = "With Writer.", done = 20 } } } },
+]
+
+[[turn]]
+when = { start_pack_contains = "ROLE: Writer\n", input_contains = "A task for you: Write questions" }
+steps = [
+  { write = "questions.ts", content = "export const questions = ['Q1'];\n" },
+  { call = { report = { task = "{{input:Task}}", outcome = "completed", summary = "Questions written." } } },
+]
+
+[[turn]]
+when = { start_pack_contains = "ROLE: Tech\n", input_contains = "Questions written." }
+steps = [
+  { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
+  { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "Challenge questions ready." } } },
+]
+
+[[turn]]
+when = { start_pack_contains = "ROLE: Chief\n", input_contains = "Challenge questions ready." }
+steps = [
+  { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
+  { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "Challenge questions shipped." } } },
+]
+"#;
+
+    let w = World::new(Setup::new(SIBLING_SCRIPT)).await;
+    let init = w.send("Init team").await;
+    w.until("init task done", |s| {
+        matches!(s.task(init).map(|t| &t.state), Some(TaskState::Done(..)))
+    })
+    .await;
     w.settle().await;
-    let s = w.state();
 
-    let delegates = refusals(&w, chief, "delegate");
-    assert_eq!(delegates.len(), 2, "{delegates:?}");
-    assert_eq!(delegates[1], None, "the task for the lead goes through");
+    // Plant a legacy settled ref on Tech (as an earlier build where leads were `hands_out` did).
+    let tech = agent(&w.state(), "Tech");
+    let git = x100_store::Git::new(w.project_dir());
+    let tech_head = git.resolve(&format!("x100/{tech}")).unwrap();
+    let legacy_ref = format!("refs/x100/settled/{tech}");
+    git.set_ref(&legacy_ref, &tech_head).unwrap();
+    assert!(git.resolve(&legacy_ref).is_ok());
+
+    // Design lands logo.svg into Chief and main while Tech still has the legacy settled ref.
+    let logo = w.send("Ship logo").await;
+    w.until("logo task done", |s| {
+        matches!(s.task(logo).map(|t| &t.state), Some(TaskState::Done(..)))
+    })
+    .await;
+    w.settle().await;
+    assert!(read(&w.project_dir().join("logo.svg")).is_some());
+
+    // Chief delegates new work to Tech: Tech's branch refreshes from Chief (pulling logo.svg),
+    // clears its stale settled ref, accepts Writer's work, and ships cleanly without refusal.
+    let questions = w.send("Build challenge questions").await;
+    w.until("challenge questions task done", |s| {
+        matches!(
+            s.task(questions).map(|t| &t.state),
+            Some(TaskState::Done(..))
+        )
+    })
+    .await;
+    w.settle().await;
+
     assert!(
-        s.agents().all(|a| a.role != "List"),
-        "no worker was started"
+        git.resolve(&legacy_ref).is_err(),
+        "stale settled ref on lead was cleared"
     );
-
-    // The chief over Tech, and Tech over both workers.
-    let team = &s.project().unwrap().team;
-    let tech = agent(&s, "Tech");
-    assert_eq!(s.children(chief), vec![tech]);
-    for role in ["API", "UI"] {
-        assert_eq!(team.parent(agent(&s, role)), Some(tech), "{role}");
-    }
-    assert!(matches!(s.task(task).unwrap().state, TaskState::Done(..)));
-    assert!(read(&w.project_dir().join("api.js")).is_some());
-    assert!(read(&w.project_dir().join("ui.js")).is_some());
+    assert_eq!(refusals(&w, tech, "review"), vec![None]);
+    assert_eq!(refusals(&w, tech, "report"), vec![None, None]);
+    assert_eq!(
+        read(&w.project_dir().join("logo.svg")).as_deref(),
+        Some("<svg></svg>\n")
+    );
+    assert_eq!(
+        read(&w.project_dir().join("questions.ts")).as_deref(),
+        Some("export const questions = ['Q1'];\n")
+    );
     w.finish().await;
 }

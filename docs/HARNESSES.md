@@ -1,4 +1,4 @@
-# How Claude Code and Codex are run
+# How Claude Code, Codex and Antigravity are run
 
 Research notes for anyone working on the harness drivers (`crates/x100-drivers`): how each program is started,
 what it reports, and what running it showed. The first part covers the structured interfaces M3 drives. The
@@ -25,6 +25,12 @@ M3's real runs settle the unknowns; delete each from this file once it is settle
 - **Control.** `control_request` and `control_response` lines in both directions: `initialize`, `interrupt`,
   `get_context_usage`, `list_models`, `can_use_tool`, hook callbacks.
 - **Further turns.** Write another `user` line. (docs)
+- **Session resume and prompt caching (R17, installed 2.1.322).** `--resume <session-id>` resumes a saved
+  conversation on disk; `--session-id <uuid>` names one at start; `--no-session-persistence` disables disk
+  storage (used only for throwaway runs such as lab trials). `--exclude-dynamic-system-prompt-sections` moves
+  per-machine sections (cwd, environment, memory paths, git status) out of the default system prompt into the
+  first user message so workers share a cached prefix. `--betas <betas...>` passes Anthropic beta headers on
+  API-key requests. (installed)
 - **Cost and context.** `total_cost_usd` is a running total at list price, so a turn's cost is the difference.
   Context fill comes from `get_context_usage` or `modelUsage[model].contextWindow`.
 - **Compaction.** Send `/compact` as a user message. It auto-compacts unless `DISABLE_AUTO_COMPACT=1`. (docs)
@@ -66,6 +72,9 @@ M3's real runs settle the unknowns; delete each from this file once it is settle
   calls; `thread/tokenUsage/updated`; `turn/completed` with a status and `codexErrorInfo`. The schema is
   generated for the exact installed version.
 - **Further turns.** `turn/start` again on the thread. `turn/interrupt` cancels.
+- **Session resume (R17, installed 0.167.1).** `thread/resume` (params `threadId`, `cwd`, `approvalPolicy`,
+  `sandbox`, `excludeTurns: true`) resumes a stored non-ephemeral thread in a fresh app-server process without
+  rewriting history. (installed)
 - **Cost and context.** Tokens only, no cost, so x100 prices them. `modelContextWindow` gives the window.
 - **Compaction.** `thread/compact/start`. `model_auto_compact_token_limit` sets auto-compaction.
 - **Permission hook.** `item/commandExecution/requestApproval` and `item/fileChange/requestApproval`. With
@@ -85,11 +94,59 @@ M3's real runs settle the unknowns; delete each from this file once it is settle
 - **Proxy.** `CODEX_CA_CERTIFICATE` for the authority. It honours `HTTPS_PROXY`. With its optional features
   on it reaches for chatgpt.com and github.com; with x100's list turned off it reaches for nothing else.
 - **Isolation.** A per-driver `CODEX_HOME` with a config x100 writes: `project_doc_max_bytes=0`,
-  `sandbox_mode="danger-full-access"`, `approval_policy="never"`, `check_for_update_on_startup=false`.
+  `sandbox_mode="danger-full-access"`, `approval_policy="never"`, `check_for_update_on_startup=false`, and
+  `[agents] enabled=false`, without which Codex 0.171 offers the model `spawn_agent` and its other sub-agent
+  tools even with the deprecated `[features] multi_agent=false`.
 - **Prices per million tokens** (docs). astra: 10 in, 50 out. 6.1-sol: 2 and 10. 6.1-terra: 1 and 5. luna:
   0.10 and 0.50. About double above 272K tokens of input.
 - **Tiers** (R5, x100's own reading, from the prices against Claude's). astra is the top tier, 6.1-sol the mid
   tier at Sonnet's price, 6.1-terra and luna below it. No benchmark was run to place them.
+
+### Antigravity
+
+Researched and verified against `agy 1.5.14` on the local fake provider (no model was called).
+
+- **Run.** `agy acp --stdio --disable-telemetry --include-default-customizations=false` (plus
+  `--dangerously-skip-permissions` when permissions are `AllowAll`). Speaks the Agent Client Protocol (ACP)
+  as JSON-RPC 2.0 lines on stdin and stdout.
+- **Handshake.** `initialize` (`protocolVersion: 1`, returns `agentInfo.version`), `authenticate`
+  (`methodId: "gemini-api-key"`, API-key harness only), `session/new` (with `cwd`, `mcpServers`, and
+  `_meta.antigravity.systemPrompt.append` for the start pack) or `session/resume` (with `sessionId`), then
+  `session/set_config_option` for `model` and `thought_level` (`low`, `medium`, `high`, or `xhigh` when the
+  model offers it; `Max` clamps to `high` on models that do not list `xhigh`).
+- **Stream.** `session/update` notifications carry `agent_message_chunk` (text), `tool_call`, `tool_call_update`
+  (completed/failed results for built-in tools), and `usage_update` (`used` and `size` for context fill).
+  `session/prompt` finishes with `stopReason` (`end_turn` or `cancelled`) and `usage` (`inputTokens`,
+  `outputTokens`, `thoughtTokens`, `cachedReadTokens`, `cachedWriteTokens`). `inputTokens` already excludes
+  cached reads, and `thoughtTokens` are billed as output.
+- **Further turns and stop.** Another `session/prompt` continues the session. `session/cancel` notification
+  interrupts a running turn (`stopReason: "cancelled"`). Closing stdin or stopping kills the process group.
+- **Session resume.** Persisting `conversations` and `brain` under a per-agent `session_dir` (symlinked into
+  `$HOME/.gemini/antigravity-cli/`) lets a fresh `agy acp` process call `session/resume` and continue the
+  conversation.
+- **Compaction.** `session/prompt` with `/compact` compacts the conversation.
+- **Permission hook.** Without `--dangerously-skip-permissions`, `agy` sends `session/request_permission`
+  JSON-RPC requests with `toolCall` and `options` (`allow_once` / `reject_once`). The driver forwards them to
+  the daemon and auto-allows `mcp_x100_*` calls since the daemon gates its own tools.
+- **MCP for one run.** Passed in `session/new` and `session/resume` as an HTTP MCP server (`name: "x100"`,
+  `url`, `Authorization: Bearer <token>`). Tools are declared to the model as `mcp_x100_<tool>` (with a
+  required `toolSummary` argument injected by `agy`).
+- **Provider failures.** When Gemini returns an HTTP error (401, 403, 500, or exhausted 429 retries), `agy`
+  emits an `agent_message_chunk` prefixed with `agent executor error:` carrying the HTTP status and RPC status
+  (`UNAUTHENTICATED`, `PERMISSION_DENIED`, `RESOURCE_EXHAUSTED`, `INTERNAL`) before finishing `session/prompt`.
+  The driver detects that chunk and emits `DriverOutput::Failed` with `classify_antigravity`. In 1.5.14, 401,
+  403 and 500 fail promptly, while 429 uses internal backoff before giving up.
+- **Two harnesses.**
+  - `Antigravity` (`HarnessKind::Antigravity`): uses `GEMINI_API_KEY` (sent as `X-Goog-Api-Key` to
+    `generativelanguage.googleapis.com`, overridable via `GOOGLE_GEMINI_BASE_URL` for tests). Offers Gemini
+    models (`gemini-4-neon` top, `gemini-4-hydrogen` mid, `gemini-3.8-flash` small).
+  - `AntigravityLogin` (`HarnessKind::AntigravityLogin`): uses the builder's local Google login at
+    `~/.gemini/antigravity-cli` (overridable via `--antigravity-login` or `X100_ANTIGRAVITY_LOGIN`). Each
+    driver gets its own `HOME` and symlinks `antigravity-oauth-token` without x100 ever reading it. Also offers
+    `gemini-4-argon` and hosted Claude models (`claude-opus-5-5`, `claude-sonnet-5-5`).
+- **Isolation.** Each driver runs with `HOME=<driver_dir>/home` so `~/.gemini/GEMINI.md` and personal settings
+  are never loaded, with telemetry and built-in customizations disabled. `agy` sends a background title request
+  to `flash-lite`; `FakeProvider` answers it without consuming the test queue.
 
 ### Settled by M3 against a local fake provider
 
@@ -106,6 +163,14 @@ The real binaries, run with a dummy key and their base URL on localhost. No prov
   Haiku 5.5.
 - Codex on gpt-6-luna gives the model one free-form `exec` tool that runs JavaScript, through which it reaches
   commands, patches and MCP tools. It reports a window of 258,400 tokens.
+- The model a turn runs on decides how Codex offers tools, so a fake provider's script is written for one model.
+  Codex 0.171 on gpt-5.5 offers `exec_command`, `apply_patch` and a `tool_search` behind which the MCP tools
+  wait, and refuses a free-form `exec` call. The daemon's real-program tests pick gpt-6-luna for the chief in
+  the chat, since a project may run every model a harness reports.
+- Asking a program for its models (`model/list`, `initialize`, `agy models`) makes its home directory where it
+  runs: `~/.codex`, `~/.claude`, `~/.gemini/antigravity-cli`. The daemon takes such a directory for a login, so
+  it looks for each login first and asks a program with none in a home of its own under the data directory.
+  `agy models` lists nothing without a login.
 
 Still unknown: the certificate-authority settings (they need M11's proxy), reaping of stdio MCP children (x100
 uses HTTP MCP), and everything on the paid list below.
@@ -116,9 +181,10 @@ Claude Code 2.1.322 speaks MCP `2026-07-28`, the version without `initialize`: i
 `tools/list` and `tools/call`. Codex 0.167.1 speaks `2025-06-18` with `initialize`. Both send the bearer token
 and accept plain JSON answers. The daemon serves both with the `rmcp` crate.
 
-### Neither speaks ACP
+### ACP support
 
-Adapters exist for both. Not needed for v1.
+Claude Code and Codex do not speak ACP natively; adapters exist for both, not needed for v1. Antigravity
+speaks ACP directly via `agy acp`.
 
 ### What only a real run settles
 

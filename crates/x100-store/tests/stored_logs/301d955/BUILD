@@ -1,1 +1,0 @@
-301d9555545d67cba1a6bd5e9a0b3ef9f332a905 2026-11-19 The review's screenshots retaken on a private display: the page's long line wraps in full under itself, and the diff holds a fifth file of one line too long to show at once

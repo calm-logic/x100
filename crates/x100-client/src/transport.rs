@@ -126,9 +126,18 @@ impl Transport {
         }
     }
 
+    /// Whether this transport can start a replacement daemon if the current one shuts down.
+    pub(crate) fn can_restart(&self) -> bool {
+        match self {
+            #[cfg(unix)]
+            Transport::Socket { launch, .. } => launch.is_some(),
+            Transport::Relay(_) => true,
+        }
+    }
+
     /// Starts the daemon, if this client was told how, after nothing answered. A relay starts it
     /// itself, so here it is `None`.
-    pub(crate) fn start_daemon(&self) -> Option<Result<(), String>> {
+    pub(crate) fn start_daemon(&self) -> Option<Result<Child, String>> {
         match self {
             // A process group of its own, so the client's Ctrl-C and exit leave it be.
             #[cfg(unix)]
@@ -143,7 +152,6 @@ impl Transport {
                     .stderr(Stdio::null())
                     .process_group(0)
                     .spawn()
-                    .map(drop)
                     .map_err(|e| format!("could not start {}: {e}", launch.program.display())),
             ),
             #[cfg(unix)]

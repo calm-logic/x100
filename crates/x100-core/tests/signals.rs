@@ -55,6 +55,7 @@ fn project() -> P {
                 review: Default::default(),
                 sandbox: Default::default(),
                 trial_before_commit: false,
+                remote_repo: false,
                 reflection: Default::default(),
                 allowed: Default::default(),
             },
@@ -85,6 +86,8 @@ fn project() -> P {
                 budget: Money::from_dollars(50),
             },
             appearance: Appearance::default(),
+            driver: None,
+            max_concurrency: 1,
         }),
     );
     let dc = b.start_driver(ceo, opus(), Effort::High, StartReason::Wake);
@@ -747,6 +750,8 @@ fn comment(p: &mut P, id: u128, on: Target, by: Party, reply: Option<u128>, body
             body: body.into(),
             in_reply_to: reply.map(CommentId::from_u128),
             at: None,
+            mentions: vec![],
+            evidence: vec![],
         }),
     );
 }
@@ -925,11 +930,15 @@ fn the_builders_comment_on_an_upload_a_task_holds_steers_that_task() {
                 attachments: vec![sketch],
                 parent: None,
                 serves: None,
+                also_serves: vec![],
+                spec_ids: vec![],
+                codebases: vec![],
             },
             opening: Opening::Delegated(Assignment {
                 delegator: Party::Builder,
                 assignee: ceo,
                 effort: Effort::High,
+                handed_from: None,
             }),
         },
     );

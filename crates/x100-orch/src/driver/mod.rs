@@ -75,11 +75,16 @@ pub(crate) enum How {
 pub(crate) struct Start {
     pub agent: AgentId,
     pub driver: DriverId,
+    /// Task this driver is pinned to when running on a `max_concurrency > 1` worker (`None` for
+    /// single-concurrency workers).
+    pub task: Option<TaskId>,
     pub choice: Choice,
     pub first: Vec<InboxItemId>,
     pub carried: BTreeSet<TaskId>,
     /// The handoff it takes the agent's work over in, if it does.
     pub handoff: Option<Handoff>,
+    /// Prior driver and provider session id to resume before its prompt cache expires.
+    pub resume: Option<(DriverId, String)>,
 }
 
 /// How often a planned handoff's last turn is checked against its time limit, which is on the
@@ -91,6 +96,9 @@ struct Turn {
     given: Vec<InboxItemId>,
     /// [`turns::waits_opened`] as it began.
     waits_before: usize,
+    /// Last non-empty redacted text emitted during this turn, included if the task fails for
+    /// ending without reporting or waiting so the delegator sees why the agent was stuck.
+    last_text: Option<String>,
 }
 
 /// A tool call the driver began in its turn and has not had the result of.
@@ -105,6 +113,8 @@ struct Actor_ {
     ctx: Arc<ProjectCtx>,
     agent: AgentId,
     driver: DriverId,
+    /// Task pinned to this driver when running under `max_concurrency > 1`.
+    task: Option<TaskId>,
     /// Its record, once it is in the log.
     record: Option<Driver>,
     carried: BTreeSet<TaskId>,
@@ -120,6 +130,8 @@ struct Actor_ {
     open: Vec<Open>,
     /// It is handing off, and its last turn began then.
     handing_off: Option<(PlannedReason, Timestamp)>,
+    /// Observed extended prompt cache TTL (set to 1h once any request reports `cache_write_long`).
+    observed_cache_ttl: Option<Duration>,
 }
 
 /// Reports how the driver ended, so the loop can count failures in a row and tell the next driver
@@ -131,13 +143,14 @@ pub(crate) async fn run(
     mut cmds: mpsc::UnboundedReceiver<Cmd>,
     msgs: mpsc::UnboundedSender<Msg>,
 ) {
-    let (agent, driver) = (start.agent, start.driver);
+    let (agent, driver, task) = (start.agent, start.driver, start.task);
     let actor_redactor = shared.redactor.clone();
     let mut actor = Actor_ {
         shared,
         ctx,
         agent,
         driver,
+        task,
         record: None,
         carried: start.carried.clone(),
         ended: false,
@@ -147,6 +160,7 @@ pub(crate) async fn run(
         screen: redact::Screen::new(&actor_redactor),
         open: Vec::new(),
         handing_off: None,
+        observed_cache_ttl: None,
     };
     let exit = actor.drive(start, &mut cmds, &msgs).await;
     if let Some(rest) = actor.screen.finish(actor.ctx.clock.now()) {
@@ -161,6 +175,7 @@ pub(crate) async fn run(
     let _ = msgs.send(Msg::Exited {
         agent,
         driver,
+        task,
         exit,
     });
 }
@@ -176,6 +191,7 @@ impl Actor_ {
             choice,
             first,
             handoff,
+            resume,
             ..
         } = start;
         let (agent, driver) = (self.agent, self.driver);
@@ -184,7 +200,8 @@ impl Actor_ {
             .as_ref()
             .and_then(|h| h.models().into_iter().find(|m| m.model == choice.model));
         let given = first.clone();
-        let (why, previous) = self
+        let resumed_from = resume.as_ref().map(|(from, _)| *from);
+        let (why, previous, long_cache) = self
             .read(move |s| {
                 let task = given
                     .iter()
@@ -192,11 +209,27 @@ impl Actor_ {
                         InboxItem::Task { task } => Some(*task),
                         _ => None,
                     });
-                let why = match handoff {
-                    Some(h) => StartReason::Handoff(h),
-                    None => task.map_or(StartReason::Wake, |task| StartReason::NewTask { task }),
+                let why = match (handoff, resumed_from) {
+                    (Some(h), _) => StartReason::Handoff(h),
+                    (None, Some(from)) => StartReason::Resumed { from },
+                    (None, None) => {
+                        task.map_or(StartReason::Wake, |task| StartReason::NewTask { task })
+                    }
                 };
-                (why, s.agent(agent).and_then(|a| a.drivers.last().copied()))
+                // Chief and leads have bursty turns separated by worker waits, so they request
+                // extended (one-hour) prompt cache TTL where their harness supports it.
+                let long_cache = matches!(
+                    s.project().and_then(|p| p.team.position(agent)),
+                    Some(
+                        x100_core::agent::Position::Ceo { .. }
+                            | x100_core::agent::Position::Lead { .. }
+                    )
+                );
+                (
+                    why,
+                    s.agent(agent).and_then(|a| a.drivers.last().copied()),
+                    long_cache,
+                )
             })
             .await;
         let record = Driver {
@@ -209,6 +242,7 @@ impl Actor_ {
             purpose: Purpose::Work,
             view: harness.as_ref().map_or(View::Headless, |h| h.view()),
             why: why.clone(),
+            task: self.task,
         };
         self.record = Some(record.clone());
         if let Err(e) = self
@@ -229,44 +263,107 @@ impl Actor_ {
             Ok(r) => r,
             Err(detail) => return self.fail(error(detail)).await,
         };
+        let task = self.task;
         let (dir, hands_out) = self
             .read(move |s| {
-                let dir = git_of(s).map(|g| g.worktree_path(agent));
+                let dir = git_of(s).map(|g| branches::worktree_dir(&g, agent, task));
                 (dir, branches::hands_out(s, agent))
             })
             .await;
         self.scratch = dir.is_none();
         let dir = dir.unwrap_or_else(|| self.ctx.store.scratch());
         // Held to the end of the driver: it holds the driver's way out.
-        let placed =
-            match spec::place(&self.shared, &self.ctx, agent, driver, &*harness, &dir).await {
-                Ok(p) => p,
-                Err(detail) => return self.fail(error(detail)).await,
-            };
+        let placed = match spec::place(
+            &self.shared,
+            &self.ctx,
+            agent,
+            driver,
+            self.task,
+            &*harness,
+            &dir,
+        )
+        .await
+        {
+            Ok(p) => p,
+            Err(detail) => return self.fail(error(detail)).await,
+        };
         let workspace = spec::workspace(self.scratch, hands_out, placed.contained);
-        let start_pack = self.start_pack(why, workspace).await;
-        // The pack is the driver's first entry, so it is on record before the driver can act.
-        self.transcript(Item::StartPack {
-            text: start_pack.clone(),
-        })
-        .await;
+        let split = self.start_pack(why, workspace).await;
+        // The full pack is recorded in the transcript for the builder; only the static system
+        // half goes in the harness's system prompt, and volatile state is prepended to turn 1.
+        self.transcript(Item::StartPack { text: split.full() })
+            .await;
         self.transcript(Item::DriverChanged { from: previous })
             .await;
+        let session_dir = placed
+            .state
+            .parent()
+            .map(|home| home.join("x100-sessions").join(choice.harness.to_string()));
+        let resume_id = resume.map(|(_, id)| id);
+        let tools = self.shared.desk.issue(driver, Arc::clone(&self.ctx));
         let spec = spec::build(
             &self.shared,
             &self.ctx,
             &*harness,
             driver,
             &choice,
-            dir,
-            start_pack,
+            dir.clone(),
+            split.system.clone(),
             &placed,
-            self.shared.desk.issue(driver, Arc::clone(&self.ctx)),
+            tools.clone(),
+            spec::SessionOpts {
+                // Resumed sessions already hold their conversation history; fresh drivers get
+                // volatile runtime state prepended to turn 1.
+                initial_context: if resume_id.is_some() {
+                    String::new()
+                } else {
+                    split.initial.clone()
+                },
+                resume: resume_id.clone(),
+                session_dir: session_dir.clone(),
+                long_cache,
+            },
         );
         let mut handle = match harness.start(spec).await {
             Ok(h) => h,
+            Err(e) if resume_id.is_some() => {
+                // Fall back to a fresh cold start so an unreadable or expired provider session
+                // never blocks an agent's work.
+                eprintln!(
+                    "x100: driver {driver} could not resume prior session ({e}); starting fresh"
+                );
+                let fresh = spec::build(
+                    &self.shared,
+                    &self.ctx,
+                    &*harness,
+                    driver,
+                    &choice,
+                    dir,
+                    split.system,
+                    &placed,
+                    tools,
+                    spec::SessionOpts {
+                        initial_context: split.initial,
+                        resume: None,
+                        session_dir,
+                        long_cache,
+                    },
+                );
+                match harness.start(fresh).await {
+                    Ok(h) => h,
+                    Err(e) => return self.fail(start_failure(e)).await,
+                }
+            }
             Err(e) => return self.fail(start_failure(e)).await,
         };
+        if let Some(session) = handle.info().session.clone() {
+            let _ = msgs.send(Msg::Session {
+                agent,
+                driver,
+                task: self.task,
+                session,
+            });
+        }
         let control = handle.control();
         if let Err(detail) = self.begin_turn(&control, first, ready).await {
             return self.abort(&control, detail).await;
@@ -356,21 +453,36 @@ impl Actor_ {
     /// among `items`, between turns and never mid-turn. Before the project has code, the scratch
     /// directory instead.
     async fn ready(&self, items: &[InboxItemId]) -> Result<Ready, String> {
-        let (ctx, agent, items) = (Arc::clone(&self.ctx), self.agent, items.to_vec());
+        let (ctx, agent, task, items) =
+            (Arc::clone(&self.ctx), self.agent, self.task, items.to_vec());
         blocking(move || {
-            let (git, hands_out, home, delegators) = ctx.store.log.with_state(|s| {
+            let (git, hands_out, home, delegators, task_from) = ctx.store.log.with_state(|s| {
                 let home = match s.project().and_then(|p| p.team.parent(agent)) {
                     Some(parent) => Party::Agent(parent),
                     None => Party::Builder,
                 };
                 let hands_out = branches::hands_out(s, agent);
+                let task_from = task
+                    .and_then(|t| s.task(t)?.state.assignment().map(|a| a.delegator))
+                    .unwrap_or(home);
                 (
                     git_of(s),
                     hands_out,
                     home,
                     branches::delegators(s, agent, &items),
+                    task_from,
                 )
             });
+            if let Some(t) = task {
+                return branches::ready_task(
+                    git.as_ref(),
+                    &ctx.store.scratch(),
+                    agent,
+                    t,
+                    task_from,
+                    &*ctx.clock,
+                );
+            }
             branches::ready(
                 git.as_ref(),
                 &ctx.store.scratch(),
@@ -383,19 +495,21 @@ impl Actor_ {
         .await
     }
 
-    async fn start_pack(&self, why: StartReason, workspace: String) -> String {
-        let (ctx, agent) = (Arc::clone(&self.ctx), self.agent);
+    async fn start_pack(&self, why: StartReason, workspace: String) -> pack::Split {
+        let (ctx, agent, shared) = (Arc::clone(&self.ctx), self.agent, Arc::clone(&self.shared));
         let window = self.offer.as_ref().map_or(200_000, |o| o.context_window);
         let share = (self.shared.settings)().start_pack_share.value();
-        let pack = pack::Pack {
-            why,
-            workspace,
-            window_tokens: window,
-            share_percent: share,
-        };
         blocking(move || {
+            let allowed_drivers = format_allowed_drivers(&ctx, &shared);
+            let pack = pack::Pack {
+                why,
+                workspace,
+                window_tokens: window,
+                share_percent: share,
+                allowed_drivers,
+            };
             crate::recall::ensure_shared(&ctx);
-            pack::build(&ctx.store, ctx.git().as_ref(), agent, &pack)
+            pack::build_split(&ctx.store, ctx.git().as_ref(), agent, &pack)
         })
         .await
     }
@@ -460,6 +574,7 @@ impl Actor_ {
         self.turn = Some(Turn {
             given: items.clone(),
             waits_before,
+            last_text: None,
         });
         self.transcript(Item::TurnStarted).await;
         let (ctx, driver, refreshed) = (Arc::clone(&self.ctx), self.driver, ready.events);
@@ -480,7 +595,14 @@ impl Actor_ {
         match out {
             // Recorded for its transcript and nothing else: what the CEO tells the builder it
             // sends with `message`, so a program's running narration never reaches the chat.
-            DriverOutput::Text(text) => self.transcript(Item::Text { text }).await,
+            DriverOutput::Text(text) => {
+                if !text.trim().is_empty()
+                    && let Some(turn) = &mut self.turn
+                {
+                    turn.last_text = Some(self.shared.redactor.redact_str(&text));
+                }
+                self.transcript(Item::Text { text }).await;
+            }
             DriverOutput::ToolCall { id, name, input } => {
                 self.open.push(Open {
                     id: id.clone(),
@@ -539,6 +661,7 @@ impl Actor_ {
                 let _ = msgs.send(Msg::Compacted {
                     agent: self.agent,
                     driver: self.driver,
+                    task: self.task,
                 });
             }
             DriverOutput::Terminal(chunk) => {
@@ -558,7 +681,10 @@ impl Actor_ {
         Ok(None)
     }
 
-    async fn charge(&self, spent: Spent) {
+    async fn charge(&mut self, spent: Spent) {
+        if spent.usage.cache_write_long > 0 {
+            self.observed_cache_ttl = Some(x100_router::LONG_CACHE_LIFETIME);
+        }
         self.transcript(Item::Usage { usage: spent.usage }).await;
         let Some(record) = self.record.clone() else {
             return;
@@ -610,9 +736,11 @@ impl Actor_ {
             carried: self.carried.clone(),
             given: turn.given,
             waits_before: turn.waits_before,
+            last_text: turn.last_text,
             checkpoint: None,
             limit: (self.shared.settings)().turns_without_progress,
             scratch: self.scratch,
+            observed_cache_ttl: self.observed_cache_ttl,
         };
         let after = blocking(move || {
             close.checkpoint = end::checkpoint(&ctx, agent);
@@ -624,6 +752,7 @@ impl Actor_ {
         let _ = msgs.send(Msg::TurnEnded {
             agent,
             driver,
+            task: self.task,
             after,
         });
         if let turns::After::HandOff(reason) = after {
@@ -653,6 +782,41 @@ fn start_failure(e: StartError) -> Failure {
         StartError::Failed { failure, .. } => failure,
         other => error(other.to_string()),
     }
+}
+
+/// Formats the harnesses allowed in this project, each with the models it offers, for the chief's
+/// and leads' start packs.
+fn format_allowed_drivers(ctx: &ProjectCtx, shared: &Shared) -> String {
+    let allowed = ctx
+        .store
+        .log
+        .with_state(|s| s.project().map(|p| p.settings.allowed.clone()))
+        .unwrap_or_default();
+    if allowed.is_empty() {
+        return String::new();
+    }
+    shared.daemon.with_state(|d| {
+        let mut lines = Vec::new();
+        for h in d.harnesses().filter(|h| allowed.contains(&h.id)) {
+            let models: Vec<&str> = h.models.iter().map(|m| m.model.0.as_str()).collect();
+            let provider = h
+                .kind
+                .provider()
+                .and_then(|p| serde_json::to_value(p).ok())
+                .and_then(|v| v.as_str().map(str::to_owned))
+                .unwrap_or_else(|| h.kind.name().to_owned());
+            let label = match &h.label {
+                Some(l) => format!("{}, {l}", h.kind.name()),
+                None => h.kind.name().to_owned(),
+            };
+            lines.push(format!(
+                "- provider `{provider}` ({label}, harness `{}`): {}",
+                h.id,
+                models.join(", ")
+            ));
+        }
+        lines.join("\n")
+    })
 }
 
 #[cfg(test)]

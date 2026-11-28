@@ -108,8 +108,9 @@ async fn kill_test(first: Program, second: Program) {
         review: Default::default(),
         sandbox: Default::default(),
         trial_before_commit: false,
+        remote_repo: false,
         reflection: Default::default(),
-        allowed: BTreeSet::from([model(first)]),
+        allowed: BTreeSet::from([model(first).harness]),
     };
     let project = client
         .request(CreateProject {
@@ -140,7 +141,7 @@ async fn kill_test(first: Program, second: Program) {
         .change_setting(
             project,
             SettingChange::Allow {
-                what: model(second),
+                harness: model(second).harness,
                 allowed: true,
             },
         )

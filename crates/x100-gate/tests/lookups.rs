@@ -142,8 +142,12 @@ impl Run {
                 position: Position::Worker {
                     parent: f.tech,
                     effort: None,
+                    manager: false,
+                    budget: None,
                 },
                 appearance: Appearance::default(),
+                driver: None,
+                max_concurrency: 1,
             }),
         );
         run.agents.push(newcomer);
@@ -250,11 +254,15 @@ impl Run {
             attachments: Vec::new(),
             parent: None,
             serves: None,
+            also_serves: Vec::new(),
+            spec_ids: Vec::new(),
+            codebases: Vec::new(),
         };
         let opening = Opening::Delegated(Assignment {
             delegator: Party::Builder,
             assignee: agent,
             effort: Effort::Medium,
+            handed_from: None,
         });
         self.push(Actor::Builder, ProjectEvent::TaskOpened { task, opening });
         id

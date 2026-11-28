@@ -325,6 +325,12 @@ fn own_projects_root(args: &[std::ffi::OsString]) {
 }
 
 impl DaemonProc {
+    pub fn try_wait(&mut self) -> Option<std::process::ExitStatus> {
+        self.child
+            .as_mut()
+            .and_then(|c| c.try_wait().ok().flatten())
+    }
+
     pub fn spawn(args: Vec<std::ffi::OsString>) -> DaemonProc {
         own_projects_root(&args);
         let child = Command::new(env!("CARGO_BIN_EXE_x100d"))

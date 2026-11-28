@@ -328,6 +328,16 @@ impl HomeboxStandIn {
                 Some(id) => add(&mut s, id, &remotes),
                 None => (404, json!({"detail": "Project not found"})),
             },
+            ("POST", ["projects", id, "release"]) => match find(&s, id) {
+                Some(id) => {
+                    if let Some(p) = s.projects.iter_mut().find(|p| p.id == id) {
+                        p.managed = false;
+                        p.envs.clear();
+                    }
+                    (200, json!({"ok": true, "id": id}))
+                }
+                None => (404, json!({"detail": "Project not found"})),
+            },
             ("POST", ["projects", id, "environments", env, "deploy"]) => {
                 let Some(id) = find(&s, id) else {
                     return (404, json!({"detail": "Project not found"}));
@@ -616,6 +626,7 @@ pub fn gh_program(logged_in: bool, remotes: &Path, bin: &Path) -> String {
          'auth status') exit 0;;\n\
          'api user') echo {ACCOUNT}; exit 0;;\n\
          'repo create') mkdir -p '{remotes}/'\"$(dirname \"$3\")\" && git init -q --bare -b main '{remotes}/'\"$3\".git; exit $?;;\n\
+         'repo delete') rm -rf '{remotes}/'\"$3\".git; exit 0;;\n\
          'auth git-credential') exit 0;;\n\
          esac\nexit 1\n",
         log = bin.join("gh.log").display(),

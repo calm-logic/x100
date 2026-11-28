@@ -92,7 +92,29 @@ pub(crate) fn decide(
                 )
             }));
             w.append(events)?;
-            let (_, next) = crate::merging::advance(ctx, &w, task, crate::merging::Tell::Inbox);
+            let into_main = w.read(|s| {
+                crate::tools::MergePlan::of(s, task)
+                    .is_some_and(|m| m.into == crate::branches::Target::Main)
+            });
+            let (merged, next) =
+                crate::merging::advance(ctx, &w, task, crate::merging::Tell::Inbox);
+            if into_main
+                && merged.iter().any(|(_, e)| {
+                    matches!(
+                        e,
+                        ProjectEvent::Task {
+                            event: x100_core::task::TaskEvent::Merged { .. },
+                            ..
+                        }
+                    )
+                })
+            {
+                crate::integrate::spawn_auto_push(
+                    std::sync::Arc::clone(ctx),
+                    shared.desk.integrations(),
+                    (shared.settings)(),
+                );
+            }
             if let crate::merging::Next::Check(job) = next {
                 drop(w);
                 crate::check::spawn(

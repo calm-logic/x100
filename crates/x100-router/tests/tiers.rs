@@ -1,7 +1,7 @@
 //! The chief's model and effort from the rating of the builder's first message, on the real
 //! Claude Code and Codex catalogues: each rating gives the tier and effort the table states, on
 //! either harness, whatever it calls its models; no rating gives the mid tier at the chief's
-//! range; what the builder allows bounds the tier and never stops the chief; nobody else's driver
+//! range; what the allowed harnesses offer bounds the tier and never stops the chief; nobody else's driver
 //! is chosen by tier; and a log from before ratings chooses as it did.
 
 mod common;
@@ -39,10 +39,17 @@ fn harness(id: HarnessId, kind: HarnessKind, models: Vec<ModelOffer>) -> Harness
         support: Support::default(),
         models,
         login: None,
+        label: None,
+        credential: None,
     }
 }
 
 fn daemon() -> DaemonState {
+    daemon_offering(x100_drivers::claude::models())
+}
+
+/// Claude Code reporting only `claude`, and Codex its whole catalogue.
+fn daemon_offering(claude: Vec<ModelOffer>) -> DaemonState {
     fold_daemon(vec![
         DaemonEvent::MachineAdded(Machine {
             id: MACHINE,
@@ -51,11 +58,7 @@ fn daemon() -> DaemonState {
             cap: 8,
             passed_over: Vec::new(),
         }),
-        DaemonEvent::HarnessAdded(harness(
-            CLAUDE,
-            HarnessKind::ClaudeCode,
-            x100_drivers::claude::models(),
-        )),
+        DaemonEvent::HarnessAdded(harness(CLAUDE, HarnessKind::ClaudeCode, claude)),
         DaemonEvent::HarnessAdded(harness(
             CODEX,
             HarnessKind::Codex,
@@ -71,20 +74,9 @@ fn on(harness: HarnessId, model: &str) -> HarnessModel {
     }
 }
 
-/// Every model of `harness`.
-fn all_of(daemon: &DaemonState, harness: HarnessId) -> Vec<HarnessModel> {
-    daemon
-        .harness(harness)
-        .unwrap()
-        .models
-        .iter()
-        .map(|m| on(harness, &m.model.0))
-        .collect()
-}
-
 /// A new project allowing `allowed`, its chief at the range a new project's chief has, with a
 /// lead, and the builder's first message.
-fn project(allowed: &[HarnessModel]) -> LogBuilder {
+fn project(allowed: &[HarnessId]) -> LogBuilder {
     let mut b = LogBuilder::new(START);
     b.push(
         Actor::Builder,
@@ -99,8 +91,9 @@ fn project(allowed: &[HarnessModel]) -> LogBuilder {
                 review: Default::default(),
                 sandbox: Default::default(),
                 trial_before_commit: false,
+                remote_repo: false,
                 reflection: Default::default(),
-                allowed: allowed.iter().cloned().collect(),
+                allowed: allowed.iter().copied().collect(),
             },
         },
     );
@@ -115,6 +108,8 @@ fn project(allowed: &[HarnessModel]) -> LogBuilder {
                 budget: Money::from_dollars(10),
             },
             appearance: Default::default(),
+            driver: None,
+            max_concurrency: 1,
         }),
     );
     b.push(
@@ -125,6 +120,8 @@ fn project(allowed: &[HarnessModel]) -> LogBuilder {
             body: "build it".into(),
             attachments: Vec::new(),
             in_reply_to: None,
+            model: None,
+            effort: None,
         }),
     );
     b
@@ -172,6 +169,8 @@ fn chosen(daemon: &DaemonState, project: &ProjectState, agent: AgentId) -> (Stri
         warm: None,
         avoid: Default::default(),
         in_flight: false,
+        model: None,
+        effort: None,
     };
     match choose(&w, &need) {
         Ok(Decision::Start { choice, .. }) => (choice.model.0, choice.effort),
@@ -179,16 +178,31 @@ fn chosen(daemon: &DaemonState, project: &ProjectState, agent: AgentId) -> (Stri
     }
 }
 
-fn rated_on(allowed: &[HarnessModel], rated: Option<Difficulty>) -> (String, Effort) {
-    let daemon = daemon();
-    let mut b = project(allowed);
+fn rated_on(harness: HarnessId, rated: Option<Difficulty>) -> (String, Effort) {
+    rated_with(&daemon(), harness, rated)
+}
+
+/// The chief's choice when Claude Code, the one harness allowed, reports only `models`.
+fn rated_offering(models: &[&str], rated: Option<Difficulty>) -> (String, Effort) {
+    let offered = x100_drivers::claude::models()
+        .into_iter()
+        .filter(|m| models.contains(&m.model.0.as_str()))
+        .collect();
+    rated_with(&daemon_offering(offered), CLAUDE, rated)
+}
+
+fn rated_with(
+    daemon: &DaemonState,
+    harness: HarnessId,
+    rated: Option<Difficulty>,
+) -> (String, Effort) {
+    let mut b = project(&[harness]);
     rate(&mut b, rated);
-    chosen(&daemon, b.state(), CEO)
+    chosen(daemon, b.state(), CEO)
 }
 
 #[test]
 fn each_rating_gives_the_stated_tier_and_effort_on_either_harness() {
-    let d = daemon();
     let table = [
         (Easy, ("claude-sonnet-5-5", "gpt-6.1-sol"), Low),
         (
@@ -201,12 +215,12 @@ fn each_rating_gives_the_stated_tier_and_effort_on_either_harness() {
     ];
     for (rating, (claude, codex), effort) in table {
         assert_eq!(
-            rated_on(&all_of(&d, CLAUDE), Some(rating)),
+            rated_on(CLAUDE, Some(rating)),
             (claude.to_owned(), effort),
             "{rating:?} on Claude Code"
         );
         assert_eq!(
-            rated_on(&all_of(&d, CODEX), Some(rating)),
+            rated_on(CODEX, Some(rating)),
             (codex.to_owned(), effort),
             "{rating:?} on Codex"
         );
@@ -215,41 +229,37 @@ fn each_rating_gives_the_stated_tier_and_effort_on_either_harness() {
 
 #[test]
 fn with_no_rating_the_chief_gets_the_mid_tier_at_the_effort_of_its_range() {
-    let d = daemon();
     // A new project's chief runs from Low to Medium, and a turn with no task needs the bottom.
     assert_eq!(
-        rated_on(&all_of(&d, CLAUDE), None),
+        rated_on(CLAUDE, None),
         ("claude-sonnet-5-5".to_owned(), Low)
     );
-    assert_eq!(
-        rated_on(&all_of(&d, CODEX), None),
-        ("gpt-6.1-sol".to_owned(), Low)
-    );
+    assert_eq!(rated_on(CODEX, None), ("gpt-6.1-sol".to_owned(), Low));
 }
 
 #[test]
-fn what_the_builder_allows_bounds_the_tier_and_never_stops_the_chief() {
-    let haiku = on(CLAUDE, "claude-haiku-5-5");
-    let sonnet = on(CLAUDE, "claude-sonnet-5-5");
-    let opus = on(CLAUDE, "claude-opus-5-5");
-    // Nothing on the top tier: hard work goes to the highest tier allowed, at its effort.
+fn what_the_allowed_harness_offers_bounds_the_tier_and_never_stops_the_chief() {
+    let haiku = "claude-haiku-5-5";
+    let sonnet = "claude-sonnet-5-5";
+    let opus = "claude-opus-5-5";
+    // Nothing on the top tier: hard work goes to the highest tier offered, at its effort.
     assert_eq!(
-        rated_on(&[haiku.clone(), sonnet.clone()], Some(Hard)),
+        rated_offering(&[haiku, sonnet], Some(Hard)),
         ("claude-sonnet-5-5".to_owned(), High)
     );
     // Only a model below the mid tier: the chief still starts, on it.
     assert_eq!(
-        rated_on(std::slice::from_ref(&haiku), Some(VeryHard)),
+        rated_offering(&[haiku], Some(VeryHard)),
         ("claude-haiku-5-5".to_owned(), Max)
     );
     // Nothing on the mid tier but the top tier and one below: easy work goes up, never down.
     assert_eq!(
-        rated_on(&[haiku.clone(), opus.clone()], Some(Easy)),
+        rated_offering(&[haiku, opus], Some(Easy)),
         ("claude-opus-5-5".to_owned(), Low)
     );
-    // One model allowed is the chief's whatever the rating.
+    // One model offered is the chief's whatever the rating.
     assert_eq!(
-        rated_on(std::slice::from_ref(&opus), Some(Easy)),
+        rated_offering(&[opus], Some(Easy)),
         ("claude-opus-5-5".to_owned(), Low)
     );
 }
@@ -257,7 +267,7 @@ fn what_the_builder_allows_bounds_the_tier_and_never_stops_the_chief() {
 #[test]
 fn a_range_set_before_the_rating_stays_and_the_tier_still_holds() {
     let d = daemon();
-    let mut b = project(&all_of(&d, CLAUDE));
+    let mut b = project(&[CLAUDE]);
     b.push(
         Actor::Builder,
         ProjectEvent::Agent {
@@ -279,7 +289,7 @@ fn a_range_set_before_the_rating_stays_and_the_tier_still_holds() {
 #[test]
 fn only_the_chiefs_drivers_are_chosen_by_tier() {
     let d = daemon();
-    let mut b = project(&all_of(&d, CLAUDE));
+    let mut b = project(&[CLAUDE]);
     rate(&mut b, Some(VeryHard));
     assert_eq!(
         chosen(&d, b.state(), LEAD),
@@ -290,7 +300,7 @@ fn only_the_chiefs_drivers_are_chosen_by_tier() {
 #[test]
 fn a_log_from_before_ratings_chooses_as_it_did() {
     let d = daemon();
-    let mut b = project(&all_of(&d, CLAUDE));
+    let mut b = project(&[CLAUDE]);
     // The chief's driver answered the first message with no rating, as every chief did then.
     b.start_driver(
         CEO,

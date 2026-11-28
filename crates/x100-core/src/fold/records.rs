@@ -13,9 +13,13 @@ use crate::comment::ThreadEntry;
 use crate::driver::{ContextFill, Driver, DriverState};
 use crate::effort::Effort;
 use crate::event::Seq;
+use crate::evidence::EvidenceItem;
 use crate::file::FileRef;
 use crate::git::CommitId;
-use crate::id::{ActionId, AgentId, DriverId, InboxItemId, MessageId, TaskId, TrialId, WaitId};
+use crate::harness::DriverPin;
+use crate::id::{
+    ActionId, AgentId, DriverId, InboxItemId, MessageId, SpecId, TaskId, TrialId, WaitId,
+};
 use crate::inbox::{Inbox, InboxItem};
 use crate::job::{Job, JobState};
 use crate::memory::{NoteName, SkillRef, SkillVersion};
@@ -24,7 +28,7 @@ use crate::money::{Money, Usage};
 use crate::party::Actor;
 use crate::process::{Exposed, ProcessName};
 use crate::signal::Reflection;
-use crate::spec::SpecRevision;
+use crate::spec::{SpecDocument, SpecRevision, Specification};
 use crate::task::{Progress, Report, Task, TaskState};
 use crate::time::Timestamp;
 use crate::trial::{RunScore, Trial, TrialState};
@@ -42,6 +46,14 @@ impl Spent {
         self.cost += cost;
         self.usage += usage;
     }
+}
+
+fn default_one() -> u32 {
+    1
+}
+
+fn is_one(n: &u32) -> bool {
+    *n == 1
 }
 
 /// A member of the team. Its place in the tree, effort range and budget are in the project's
@@ -71,6 +83,13 @@ pub struct AgentRecord {
     pub processes: BTreeMap<ProcessName, RunningProcess>,
     /// What its work drivers cost. Lab runs are on the lab's line, not here.
     pub spent: Spent,
+    /// Optional harness, provider, and/or model pinned to this agent (`None` = automatic).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub driver: Option<DriverPin>,
+    /// Maximum number of concurrent tasks (and parallel driving agents/sandboxes) this worker
+    /// may run at once. Defaults to 1.
+    #[serde(default = "default_one", skip_serializing_if = "is_one")]
+    pub max_concurrency: u32,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -149,6 +168,33 @@ pub struct TaskRecord {
     /// An approval an earlier build recorded holds none.
     #[serde(default)]
     pub approved: Option<Approved>,
+    /// Current spec links when updated after opening via [`crate::task::TaskEvent::SpecLinksSet`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub spec_links_override: Option<Vec<crate::spec::SpecPart>>,
+    /// Reason the task was discarded without merging, if reviewed with [`crate::task::Verdict::Discard`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub discarded: Option<String>,
+    /// Current first-class specification ids when updated after opening.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub spec_ids_override: Option<Vec<SpecId>>,
+}
+
+impl TaskRecord {
+    /// All spec sections and line items this task currently serves, deduplicated in order.
+    pub fn spec_links(&self) -> Vec<crate::spec::SpecPart> {
+        match &self.spec_links_override {
+            Some(links) => links.clone(),
+            None => self.task.spec_links(),
+        }
+    }
+
+    /// All first-class specification ids this task currently serves.
+    pub fn spec_ids(&self) -> &[SpecId] {
+        match &self.spec_ids_override {
+            Some(ids) => ids.as_slice(),
+            None => self.task.spec_ids.as_slice(),
+        }
+    }
 }
 
 /// An approval as the fold holds it: what the builder approved, and the candidate it speaks for
@@ -252,10 +298,36 @@ pub struct ActionRecord {
     pub error: Option<String>,
 }
 
-/// The latest revision of one spec.
+/// The latest revision of one legacy Markdown spec, along with comment threads keyed by spec item.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SpecRecord {
     pub spec: SpecRevision,
+    pub at: Timestamp,
+    /// Comment threads on individual numbered, lettered, or bulleted items of this spec.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub threads: BTreeMap<String, Vec<ThreadEntry>>,
+}
+
+/// A first-class specification document in folded project state.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SpecDocRecord {
+    pub doc: SpecDocument,
+    pub at: Timestamp,
+}
+
+/// A first-class specification item in folded project state, with its own comment thread.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SpecItemRecord {
+    pub spec: Specification,
+    pub at: Timestamp,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub thread: Vec<ThreadEntry>,
+}
+
+/// A first-class evidence item in folded project state.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EvidenceEntry {
+    pub item: EvidenceItem,
     pub at: Timestamp,
 }
 

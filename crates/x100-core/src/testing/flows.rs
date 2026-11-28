@@ -32,6 +32,8 @@ impl LogBuilder {
             task,
             progress: progress.clone(),
             effort: None,
+            spec_links: None,
+            spec_ids: None,
         };
         self.tool(driver, call, |b| {
             b.task_event(
@@ -70,6 +72,8 @@ impl LogBuilder {
                 body: body.into(),
                 attachments: vec![],
                 in_reply_to,
+                model: None,
+                effort: None,
             };
             b.push(Actor::Agent(from), ProjectEvent::MessageSent(m));
         });
@@ -97,6 +101,8 @@ impl LogBuilder {
             body: body.into(),
             attachments: vec![],
             in_reply_to,
+            model: None,
+            effort: None,
         };
         self.push(Actor::Builder, ProjectEvent::MessageSent(m));
         let ceo = self.state.project().expect("created").ceo;
@@ -154,6 +160,9 @@ impl LogBuilder {
             role: role.into(),
             charter: charter.clone(),
             effort: None,
+            driver: None,
+            manager: false,
+            max_concurrency: None,
         };
         let worker = self.id(AgentId::new);
         let mut task = None;
@@ -165,8 +174,12 @@ impl LogBuilder {
                 position: Position::Worker {
                     parent: from,
                     effort: None,
+                    manager: false,
+                    budget: None,
                 },
                 appearance: b.child_look(from, worker),
+                driver: None,
+                max_concurrency: 1,
             };
             b.push(Actor::Agent(from), ProjectEvent::AgentAdded(agent));
             task = Some(b.open_delegated(Party::Agent(from), worker, title, ask, effort));
@@ -210,11 +223,15 @@ impl LogBuilder {
             attachments: vec![],
             parent,
             serves: None,
+            also_serves: vec![],
+            spec_ids: vec![],
+            codebases: vec![],
         };
         let opening = TaskOpening::Delegated(Assignment {
             delegator: from,
             assignee: to,
             effort,
+            handed_from: None,
         });
         self.push(from.into(), ProjectEvent::TaskOpened { task, opening });
         self.deliver(to, InboxItem::Task { task: id });
@@ -229,6 +246,7 @@ impl LogBuilder {
             outcome: crate::tool::AgentOutcome::Completed,
             summary: summary.into(),
             no_evidence: None,
+            evidence: Vec::new(),
         };
         let report = Report {
             outcome: Outcome::Completed,
@@ -391,6 +409,9 @@ fn delegate_call(to: Delegatee, title: &str, ask: &str, effort: Effort) -> ToolC
             ask: ask.into(),
             attachments: vec![],
             parent: None,
+            spec_links: vec![],
+            spec_ids: vec![],
+            codebases: vec![],
         },
         effort,
         priority: Default::default(),

@@ -81,6 +81,7 @@ impl Kind {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Field {
     RetireAtContext,
+    CompactAtContext,
     RetireAfterTasks,
     RetireAfterAge,
     StallTimeout,
@@ -108,8 +109,9 @@ const DAEMON_ROOT: &str = "~/x100, or the folder the daemon was started with";
 
 impl Field {
     /// Every one, in the order they are shown: group by group, as [`Group::ALL`] orders them.
-    pub const ALL: [Field; 21] = [
+    pub const ALL: [Field; 22] = [
         Field::RetireAtContext,
+        Field::CompactAtContext,
         Field::RetireAfterTasks,
         Field::RetireAfterAge,
         Field::StallTimeout,
@@ -136,6 +138,7 @@ impl Field {
         use Field as F;
         match self {
             F::RetireAtContext
+            | F::CompactAtContext
             | F::RetireAfterTasks
             | F::RetireAfterAge
             | F::StallTimeout
@@ -157,6 +160,7 @@ impl Field {
         use Field as F;
         match self {
             F::RetireAtContext
+            | F::CompactAtContext
             | F::StartPackShare
             | F::NewWorkBelow
             | F::ChiefAndLeadsBelow
@@ -182,6 +186,7 @@ impl Field {
         use Field as F;
         match self {
             F::RetireAtContext => "Retire a driver at context",
+            F::CompactAtContext => "Compact a driver at context",
             F::RetireAfterTasks => "Retire a driver after tasks",
             F::RetireAfterAge => "Retire a driver at age",
             F::StallTimeout => "Stall timeout",
@@ -212,6 +217,10 @@ impl Field {
             F::RetireAtContext => {
                 "A driver is replaced between tasks, or handed off mid-task, once its context \
                  passes this share of its model's window."
+            }
+            F::CompactAtContext => {
+                "Between accepted tasks, a warm driver compacts its context only once it passes \
+                 this share of its model's window. At 0, it compacts after every accepted task."
             }
             F::RetireAfterTasks => "A driver is replaced once it has carried this many tasks.",
             F::RetireAfterAge => "A driver is replaced once it has been alive this long.",
@@ -294,6 +303,7 @@ impl Field {
         let on = |b: bool| if b { "On" } else { "Off" }.to_owned();
         match self {
             F::RetireAtContext => share(s.retire_at_context),
+            F::CompactAtContext => share(s.compact_at_context),
             F::RetireAfterTasks => s.retire_after_tasks.to_string(),
             F::RetireAfterAge => words::duration(s.retire_after_age),
             F::StallTimeout => words::duration(s.stall_timeout),
@@ -335,6 +345,7 @@ impl Field {
         use Field as F;
         match self {
             F::RetireAtContext => "retire_at_context",
+            F::CompactAtContext => "compact_at_context",
             F::RetireAfterTasks => "retire_after_tasks",
             F::RetireAfterAge => "retire_after_age",
             F::StallTimeout => "stall_timeout",
@@ -383,6 +394,7 @@ impl Field {
         use Field as F;
         Some(match self {
             F::RetireAtContext => S::RetireAtContext(s.retire_at_context),
+            F::CompactAtContext => S::CompactAtContext(s.compact_at_context),
             F::RetireAfterTasks => S::RetireAfterTasks(s.retire_after_tasks),
             F::RetireAfterAge => S::RetireAfterAge(s.retire_after_age),
             F::StallTimeout => S::StallTimeout(s.stall_timeout),
@@ -425,6 +437,7 @@ impl Field {
         let text = text.trim();
         Ok(match self {
             F::RetireAtContext => S::RetireAtContext(share(text)?),
+            F::CompactAtContext => S::CompactAtContext(share(text)?),
             F::RetireAfterTasks => S::RetireAfterTasks(count(text)?),
             F::RetireAfterAge => S::RetireAfterAge(time(text)?),
             F::StallTimeout => S::StallTimeout(time(text)?),
@@ -592,6 +605,7 @@ mod tests {
     fn changed() -> DaemonSettings {
         DaemonSettings {
             retire_at_context: Percent::new(60).unwrap(),
+            compact_at_context: Percent::new(35).unwrap(),
             retire_after_tasks: 7,
             retire_after_age: Duration::from_secs(3600),
             stall_timeout: Duration::from_secs(600),
@@ -610,12 +624,14 @@ mod tests {
             projects_root: Some("/srv/x100".into()),
             run_without_sandbox: true,
             sandbox_programs: vec!["/opt/tool".into()],
-            // Each of these three has a method of its own, so no field here sets it.
+            // Each of these has a method of its own, so no field here sets it.
             decision_model: None,
+            decision_models: Vec::new(),
             homebox: None,
             github: None,
             decision_threshold: Percent::new(80).unwrap(),
             desktop_notifications: false,
+            accounts: Vec::new(),
         }
     }
 

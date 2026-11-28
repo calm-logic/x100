@@ -138,7 +138,7 @@ const FEATURES_OFF: &[&str] = &[
     "remote_plugin",
     "plugin_discovery_prefetch",
     "plugin_sharing",
-    "multi_agent",
+    "multi_agent_v2",
     "browser_use",
     "computer_use",
     "image_generation",
@@ -192,6 +192,9 @@ pub(crate) fn config_toml(provider: &Provider, spec: &DriverSpec) -> String {
     for feature in FEATURES_OFF {
         toml.push_str(&format!("{feature} = false\n"));
     }
+    // Codex's own sub-agents. Since 0.171 the `multi_agent` feature is deprecated and no longer
+    // takes their tools away; this does.
+    toml.push_str("\n[agents]\nenabled = false\n");
     toml.push_str("\n[analytics]\nenabled = false\n");
     if let Provider::Keyed {
         base_url,
@@ -268,6 +271,7 @@ impl Harness for Codex {
             compaction: true,
             context_fill: true,
             permission_hook: true,
+            session_resume: true,
         }
     }
 
@@ -291,6 +295,12 @@ impl Harness for Codex {
         let driver_dir = spec.state.clone();
         let home = driver_dir.join("codex-home");
         std::fs::create_dir_all(&home).map_err(StartError::Prepare)?;
+        if let Some(session_dir) = &spec.session_dir {
+            let sessions = session_dir.join("sessions");
+            std::fs::create_dir_all(&sessions).map_err(StartError::Prepare)?;
+            std::os::unix::fs::symlink(&sessions, home.join("sessions"))
+                .map_err(StartError::Prepare)?;
+        }
         let provider = Provider::Keyed {
             base_url: &self.config.base_url,
             key_env: &self.config.key_env,

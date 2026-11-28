@@ -252,6 +252,12 @@ fn step(ctx: &ProjectCtx, w: &Writer, task: TaskId, tell: Tell) -> Step {
                     return prepare(ctx, w, &git, &plan, Some(&action), tell);
                 }
             };
+            if let branches::Target::Agent(a) = plan.into
+                && !w.read(|s| branches::hands_out(s, a))
+                && let Err(why) = branches::clear_stale_settled(&git, a)
+            {
+                return Step::Last(w.read(|s| back(s, clock, &plan, Some(&action), why, tell)));
+            }
             match branches::land(&git, plan.into, &commit, &base) {
                 Ok(Landed::Landed | Landed::Already) => {
                     let idle = w.read(|s| {
@@ -357,7 +363,24 @@ fn prepare(
     tell: Tell,
 ) -> Step {
     let clock = w.clock();
-    let made = branches::prepare(git, plan.from, plan.into, &scratch(ctx, plan.task));
+    if !w.read(|s| branches::hands_out(s, plan.from))
+        && let Err(why) = branches::clear_stale_settled(git, plan.from)
+    {
+        return Step::Last(w.read(|s| back(s, clock, plan, action, why, tell)));
+    }
+    if let branches::Target::Agent(a) = plan.into
+        && !w.read(|s| branches::hands_out(s, a))
+        && let Err(why) = branches::clear_stale_settled(git, a)
+    {
+        return Step::Last(w.read(|s| back(s, clock, plan, action, why, tell)));
+    }
+    let made = branches::prepare(
+        git,
+        plan.from,
+        Some(plan.task),
+        plan.into,
+        &scratch(ctx, plan.task),
+    );
     match made {
         Ok(Prepared::Ready { commit, .. }) => Step::Append(vec![(
             Actor::Daemon,

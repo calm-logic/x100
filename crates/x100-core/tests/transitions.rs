@@ -357,6 +357,7 @@ fn task_transitions() {
         delegator: Party::Builder,
         assignee: AgentId::from_u128(1),
         effort: Effort::Medium,
+        handed_from: None,
     };
     let higher = Assignment {
         effort: Effort::High,
@@ -388,10 +389,12 @@ fn task_transitions() {
     let conflict = E::MergeFailed {
         conflict: "src/lib.rs".into(),
     };
+    let links = E::SpecLinksSet(vec![]);
     let events = [
         E::Delegated(a.clone()),
         progress.clone(),
         E::EffortChanged(Effort::High),
+        links.clone(),
         E::Reported(done.clone()),
         E::Reviewed(Verdict::Accept),
         send_back.clone(),
@@ -404,12 +407,14 @@ fn task_transitions() {
             E::Delegated(a.clone()),
             S::InProgress(a.clone()),
         ),
+        (S::NewIdea, links.clone(), S::NewIdea),
         (S::InProgress(a.clone()), progress, S::InProgress(a.clone())),
         (
             S::InProgress(a.clone()),
             E::EffortChanged(Effort::High),
             S::InProgress(higher),
         ),
+        (S::InProgress(a.clone()), links, S::InProgress(a.clone())),
         (
             S::InProgress(a.clone()),
             E::Reported(done.clone()),
@@ -440,6 +445,54 @@ fn task_transitions() {
         &events,
         &accepted,
     );
+}
+
+/// A task its assignee hands on goes to the new assignee with the old assignment kept, and the
+/// work coming back, merged or discarded, puts it back with the agent that handed it, not Done.
+#[test]
+fn a_task_handed_on_comes_back_to_whoever_handed_it() {
+    use TaskEvent as E;
+    use TaskState as S;
+    let (chief, lead, worker) = (
+        AgentId::from_u128(1),
+        AgentId::from_u128(2),
+        AgentId::from_u128(3),
+    );
+    let held = Assignment::new(Party::Agent(chief), lead, Effort::Medium);
+    let given = Assignment::new(Party::Agent(lead), worker, Effort::Low);
+    let handed = Assignment {
+        handed_from: Some(Box::new(held.clone())),
+        ..given.clone()
+    };
+    let done = Report {
+        outcome: Outcome::Completed,
+        summary: "done".into(),
+        shown: x100_core::evidence::Shown::Nothing,
+    };
+    let in_progress = S::InProgress(held.clone());
+    assert_eq!(
+        task::next(&in_progress, &E::Delegated(given.clone())),
+        Ok(S::InProgress(handed.clone()))
+    );
+    // Only its assignee hands a task on: a delegation by anyone else is no event of this task.
+    let by_other = Assignment::new(Party::Agent(chief), worker, Effort::Low);
+    assert!(task::next(&in_progress, &E::Delegated(by_other)).is_err());
+    // The worker's report goes to the lead, and its merge puts the task back with the lead.
+    let reported = task::next(&S::InProgress(handed.clone()), &E::Reported(done.clone())).unwrap();
+    assert_eq!(reported, S::InReview(handed.clone(), done.clone()));
+    let promoting = task::next(&reported, &E::Reviewed(Verdict::Accept)).unwrap();
+    let merged = E::Merged {
+        commit: CommitId("abc".into()),
+    };
+    assert_eq!(task::next(&promoting, &merged), Ok(in_progress.clone()));
+    let discard = E::Reviewed(Verdict::Discard {
+        reason: "Not this way.".into(),
+    });
+    assert_eq!(task::next(&reported, &discard), Ok(in_progress.clone()));
+    // Back with the lead, its own report goes to the chief, and its merge ends the task.
+    let reported = task::next(&in_progress, &E::Reported(done.clone())).unwrap();
+    let promoting = task::next(&reported, &E::Reviewed(Verdict::Accept)).unwrap();
+    assert_eq!(task::next(&promoting, &merged), Ok(S::Done(held, done)));
 }
 
 #[test]

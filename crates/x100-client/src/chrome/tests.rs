@@ -176,6 +176,8 @@ fn only_the_known_terminal_harnesses_have_a_box_to_hide() {
     for kind in [
         HarnessKind::ClaudeCode,
         HarnessKind::Codex,
+        HarnessKind::Antigravity,
+        HarnessKind::AntigravityLogin,
         HarnessKind::Custom {
             name: "my-harness".into(),
         },

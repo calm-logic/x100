@@ -176,13 +176,16 @@ fn invalid(setting: &DaemonSetting) -> Option<&'static str> {
             Some("the confidence threshold must be from 50 to 95 percent")
         }
         // Its key goes into the vault with it, scoped to its host, so it has methods of its own.
-        DaemonSetting::DecisionModel(_) => Some(
-            "connect or disconnect a decision model with decision_model.connect or .disconnect",
+        DaemonSetting::DecisionModel(_) | DaemonSetting::DecisionModels(_) => Some(
+            "configure a decision model with decision_model.connect, .disconnect or .set_enabled",
         ),
         DaemonSetting::Homebox(_) | DaemonSetting::GitHub(_) => Some(
             "connect or disconnect an integration with integrations.connect_homebox, \
              .connect_github or .disconnect",
         ),
+        DaemonSetting::HarnessAccounts(_) => {
+            Some("connect or disconnect a provider account with harnesses.connect or .disconnect")
+        }
         _ => None,
     }
 }
@@ -298,13 +301,14 @@ pub async fn try_again(hub: &Hub, p: TryHarnessAgain) -> Result<Done, RpcError> 
     Ok(Done {})
 }
 
-async fn rediscover(hub: &Hub) -> Result<Vec<x100_core::id::HarnessId>, RpcError> {
+pub(super) async fn rediscover(hub: &Hub) -> Result<Vec<x100_core::id::HarnessId>, RpcError> {
     let (config, log, desk) = (hub.config.clone(), hub.log.clone(), hub.desk.clone());
     let no_sandbox = hub.no_sandbox.clone();
-    let found =
-        blocking(move || crate::discover::discover(&config, &log, desk, no_sandbox.as_deref()))
-            .await
-            .map_err(|e| RpcError::new(ErrorCode::Internal, e.to_string()))?;
+    let found = blocking(move || {
+        crate::discover::discover_with_refresh(&config, &log, desk, no_sandbox.as_deref(), true)
+    })
+    .await
+    .map_err(|e| RpcError::new(ErrorCode::Internal, e.to_string()))?;
     let mut harnesses: Vec<_> = found.harnesses.keys().copied().collect();
     harnesses.sort();
     hub.orch.set_harnesses(found.harnesses, found.programs);

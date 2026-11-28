@@ -46,12 +46,13 @@ when = { start_pack_contains = "PROJECT: not set up yet" }
 repeat = true
 steps = [{ call = { message = { to = "builder", body = "Hello! What would you like to build?", attachments = [], in_reply_to = "{{input:Message}}" } } }]
 
-# The CEO answers, writes the BRD, forms the team, delegates to two leads and asks the builder.
+# The CEO answers, writes the BRD and initial PRD, forms the team, delegates to two leads and asks the builder.
 [[turn]]
 when = { start_pack_contains = "ROLE: Chief\n", input_contains = "Launch Fernleaf" }
 steps = [
   { text = "Reading the brief: the BRD first, then a team." },
-  { call = { write_spec = { spec = "brd", status = "draft", body = "# BRD\nA waitlist page for Fernleaf, a plant shop." } } },
+  { call = { write_spec = { spec = "brd", status = "draft", body = "# BRD\n- BRD-1: A waitlist page for Fernleaf, a plant shop." } } },
+  { call = { write_spec = { spec = "prd", status = "draft", body = "# PRD\n- PRD-1: Waitlist signup form and plant showcase." } } },
   { call = { form_team = { leads = [
       { role = "Tech", charter = "Tech for Fernleaf.", effort = { min = "medium", max = "max" }, budget = 15000000 },
       { role = "Product", charter = "Product for Fernleaf.", effort = { min = "low", max = "high" }, budget = 8000000 },
@@ -64,26 +65,35 @@ steps = [
   { usage = { input = 4200, output = 900, cost_micros = 42000 } },
 ]
 
-# Tech sets the architecture and starts two workers, then waits on the landing page.
+# Tech starts two workers (Backend as a manager so it can run Migrations) and waits on the landing
+# page (and will propose the ADD to the chief).
 [[turn]]
 when = { start_pack_contains = "ROLE: Tech\n", input_contains = "Build the site" }
 steps = [
-  { call = { write_spec = { spec = "add", status = "draft", body = "# ADD\nAstro, Tailwind, Workers." } } },
-  { call = { delegate = { to = { new_worker = { role = "Backend", charter = "Backend for the site." } }, task = { new = { title = "Build the API", ask = "The waitlist API.", attachments = [] } }, effort = "medium" } }, save = "api" },
+  { call = { delegate = { to = { new_worker = { role = "Backend", charter = "Backend for the site.", manager = true } }, task = { new = { title = "Build the API", ask = "The waitlist API.", attachments = [] } }, effort = "medium" } }, save = "api" },
   { call = { delegate = { to = { new_worker = { role = "Frontend", charter = "Frontend for the site." } }, task = { new = { title = "Build the landing page", ask = "From the sketch.", attachments = [] } }, effort = "high" } }, save = "landing" },
   { call = { wait = { on = { report = "{{landing.task}}" }, task = "{{input:Current task}}", progress = { note = "API and landing page delegated.", done = 10 } } } },
   { usage = { input = 3100, output = 700, cost_micros = 31000 } },
 ]
 
-# Product starts Research and asks Tech directly. Delegating to another lead is refused first.
+# Product starts Research and asks Tech via a task comment (@Tech). Delegating to another lead is
+# refused first.
 [[turn]]
 when = { start_pack_contains = "ROLE: Product\n", input_contains = "Write the PRD" }
 steps = [
   { call = { delegate = { to = { child = "{{pack:Lead Tech}}" }, task = { new = { title = "Pick the stack", ask = "For the PRD.", attachments = [] } }, effort = "low" } } },
   { call = { delegate = { to = { new_worker = { role = "Research", charter = "Research for the PRD." } }, task = { new = { title = "Research competitors", ask = "Three plant shops.", attachments = [] } }, effort = "low" } }, save = "competitors" },
-  { call = { message = { to = { agent = "{{pack:Lead Tech}}" }, body = "Which framework is the site on?", attachments = [] } }, save = "question" },
-  { call = { wait = { on = { reply = { message = "{{question.message}}", from = { agent = "{{pack:Lead Tech}}" } } }, task = "{{input:Current task}}", progress = { note = "Outline done; waiting on Tech for the stack.", done = 20 } } } },
+  { call = { comment = { on = "{{input:Current task}}", body = "@Tech Which framework is the site on?" } } },
+  { call = { wait = { on = { report = "{{competitors.task}}" }, task = "{{input:Current task}}", progress = { note = "Outline done; asked Tech for the stack.", done = 20 } } } },
   { usage = { input = 1200, output = 300, cost_micros = 12000 } },
+]
+
+# Supervisor alert when Product comments on its task: the chief notes it without ping-ponging.
+[[turn]]
+when = { start_pack_contains = "ROLE: Chief\n", input_contains = "Which framework is the site on?" }
+steps = [
+  { text = "Noted Product's question to Tech." },
+  { usage = { input = 300, output = 40, cost_micros = 1500 } },
 ]
 
 # Backend writes routes and starts a worker of its own.
@@ -96,13 +106,12 @@ steps = [
   { usage = { input = 1500, output = 400, cost_micros = 15000 } },
 ]
 
-# Frontend builds the page, raises an idea, and reports.
+# Frontend builds the page and reports a mobile layout bug to Tech.
 [[turn]]
 when = { start_pack_contains = "ROLE: Frontend\n", input_contains = "Build the landing page" }
 steps = [
   { write = "site/index.html", content = "<h1>Fernleaf</h1>\n" },
-  { call = { raise_task = { title = "Check the mobile layout", ask = "The grid breaks under 400px.", attachments = [], parent = "{{input:Under}}" } }, save = "idea" },
-  { call = { report = { task = "{{input:Task}}", outcome = "completed", summary = "Landing page built.\nRaised: {{idea.task}}", no_evidence = "The scenario has no browser." } } },
+  { call = { report = { task = "{{input:Task}}", outcome = "completed", summary = "Landing page built. Found a mobile layout bug under 400px.", no_evidence = "The scenario has no browser." } } },
   { usage = { input = 2000, output = 600, cost_micros = 20000 } },
 ]
 
@@ -115,24 +124,24 @@ steps = [
   { usage = { input = 900, output = 200, cost_micros = 4000 } },
 ]
 
-# Tech answers Product, accepts the landing page, gives Frontend the raised idea, and waits on the
-# API.
+# Tech answers Product in the task thread, accepts the landing page, raises the mobile layout bug
+# under its story and delegates it to Frontend, then waits on the API.
 [[turn]]
 when = { start_pack_contains = "ROLE: Tech\n", input_contains = "Which framework is the site on?" }
 steps = [
-  { call = { message = { to = { agent = "{{pack:Lead Product}}" }, body = "Astro with Tailwind.", attachments = [], in_reply_to = "{{input:Message}}" } } },
+  { call = { comment = { on = "{{input:On}}", body = "Astro with Tailwind.", in_reply_to = "{{input:Comment}}" } } },
   { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
-  { call = { delegate = { to = { child = "{{landing.agent}}" }, task = { raised = "{{input:Raised}}" }, effort = "medium" } }, save = "mobile" },
+  { call = { raise_task = { title = "Check the mobile layout", ask = "The grid breaks under 400px.", attachments = [], parent = "{{input:Current task}}" } }, save = "idea" },
+  { call = { delegate = { to = { child = "{{landing.agent}}" }, task = { raised = "{{idea.task}}" }, effort = "medium" } }, save = "mobile" },
   { call = { wait = { on = { report = "{{api.task}}" }, task = "{{input:Current task}}", progress = { note = "Landing page in; waiting on the API.", done = 50 } } } },
   { usage = { input = 1800, output = 400, cost_micros = 18000 } },
 ]
 
-# Product has its answer, drafts the PRD, and waits on Research.
+# Product has its answer and waits on Research before proposing the final PRD to the chief.
 [[turn]]
 when = { start_pack_contains = "ROLE: Product\n", input_contains = "Astro with Tailwind." }
 steps = [
-  { call = { write_spec = { spec = "prd", status = "draft", body = "# PRD\nWaitlist, plant grid." } } },
-  { call = { wait = { on = { report = "{{competitors.task}}" }, task = "{{input:Current task}}", progress = { note = "PRD drafted; waiting on research.", done = 50 } } } },
+  { call = { wait = { on = { report = "{{competitors.task}}" }, task = "{{input:Current task}}", progress = { note = "PRD outline drafted; waiting on research.", done = 50 } } } },
   { usage = { input = 1100, output = 300, cost_micros = 9000 } },
 ]
 
@@ -170,11 +179,13 @@ steps = [
   { usage = { input = 1600, output = 300, cost_micros = 16000 } },
 ]
 
-# The CEO accepts the site while its question to the builder is still open.
+# The CEO accepts the site while its question to the builder is still open, and records Tech's
+# proposed architecture in the ADD.
 [[turn]]
 when = { start_pack_contains = "ROLE: Chief\n", input_contains = "The site is built." }
 steps = [
   { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
+  { call = { write_spec = { spec = "add", status = "draft", body = "# ADD\n- ADD-1: Astro, Tailwind, Workers." } } },
   { usage = { input = 1000, output = 100, cost_micros = 10000 } },
 ]
 
@@ -235,16 +246,17 @@ steps = [
 when = { start_pack_contains = "ROLE: Product\n", input_contains = "Two of three price per seat." }
 steps = [
   { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
-  { call = { write_spec = { spec = "prd", status = "approved", body = "# PRD\nApproved." } } },
-  { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "PRD approved." } } },
+  { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "PRD proposed for approval: waitlist and plant grid." } } },
   { usage = { input = 1000, output = 250, cost_micros = 8000 } },
 ]
 
-# The final report, which merges the CEO's branch into the project's main branch.
+# The final report, which updates the PRD with Product's proposal and merges the CEO's branch into
+# the project's main branch.
 [[turn]]
-when = { start_pack_contains = "ROLE: Chief\n", input_contains = "PRD approved." }
+when = { start_pack_contains = "ROLE: Chief\n", input_contains = "PRD proposed for approval" }
 steps = [
   { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
+  { call = { write_spec = { spec = "prd", status = "approved", body = "# PRD\n- PRD-1: Waitlist signup form and plant grid." } } },
   { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "Fernleaf is ready: the site, the copy and the PRD are in." } } },
   { usage = { input = 1200, output = 200, cost_micros = 12000 } },
 ]

@@ -192,13 +192,18 @@ async fn a_page_is_reported_only_with_its_recording_which_is_a_file_of_its_task(
         .iter()
         .position(|e| matches!(&e.event, ProjectEvent::FileAdded(f) if f.evidence.is_some()))
         .unwrap();
+    let recorded = log
+        .iter()
+        .position(|e| matches!(&e.event, ProjectEvent::EvidenceRecorded(ev) if ev.file == Some(file.file.id)))
+        .unwrap();
     let ended = log
         .iter()
         .position(|e| {
             matches!(&e.event, ProjectEvent::Action { action, event: ActionEvent::CarriedOut } if *action == recording.action.id)
         })
         .unwrap();
-    assert_eq!(ended, added + 1);
+    assert_eq!(recorded, added + 1);
+    assert_eq!(ended, recorded + 1);
     w.assert_log_folds();
     w.finish().await;
 }
@@ -307,5 +312,140 @@ steps = [{ text = "noted" }]
             other => panic!("{other:?}"),
         }
     }
+    w.finish().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn atomic_comment_with_evidence_and_review_request_sends_one_notification() {
+    use x100_core::agent::AgentEvent;
+    use x100_core::inbox::InboxItem;
+    use x100_core::party::Party;
+
+    const ATOMIC_SCRIPT: &str = r##"
+[harness]
+name = "fake-atomic-evidence"
+
+[[model]]
+model = "fake-long"
+context_window = 200000
+cache_lifetime_secs = 604800
+efforts = ["low", "medium", "high", "max"]
+price = { input = 1.0, output = 5.0 }
+
+[[turn]]
+when = { start_pack_contains = "ROLE: Chief\n", input_contains = "Run atomic check" }
+steps = [
+  { call = { form_team = { leads = [{ role = "Tech", charter = "Builds the app.", effort = { min = "low", max = "high" }, budget = 5000000 }] } }, save = "team" },
+  { call = { delegate = { to = { child = "{{team.Tech}}" }, task = { new = { title = "Atomic feature", ask = "Run tests and post evidence.", attachments = [] } }, effort = "low" } }, save = "job" },
+  { call = { wait = { on = { report = "{{job.task}}" }, task = "{{input:Current task}}", progress = { note = "With Tech.", done = 10 } } } },
+]
+
+[[turn]]
+when = { start_pack_contains = "ROLE: Tech\n", input_contains = "A task for you: Atomic feature" }
+steps = [
+  { call = { delegate = { to = { new_worker = { role = "Runner", charter = "Runs checks." } }, task = { new = { title = "Run suite", ask = "Run cargo test.", attachments = [] } }, effort = "low" } }, save = "job" },
+  { call = { wait = { on = { report = "{{job.task}}" }, task = "{{input:Current task}}", progress = { note = "Delegated.", done = 10 } } } },
+]
+
+[[turn]]
+when = { start_pack_contains = "ROLE: Runner\n", input_contains = "Run suite" }
+steps = [
+  { call = { comment = { on = "{{input:Task}}", body = "Verified unit tests pass.", evidence = [{ kind = { command_log = { command = "cargo test", exit_code = 0 } }, summary = "All 42 unit tests passed." }], request_review = true } } },
+]
+
+# Tech accepts only when the single report notification already carries both the comment body and the evidence summary.
+[[turn]]
+when = { start_pack_contains = "ROLE: Tech\n", input_contains = "Verified unit tests pass." }
+steps = [
+  { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
+  { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "Atomic feature verified." } } },
+]
+
+[[turn]]
+when = { start_pack_contains = "ROLE: Chief\n", input_contains = "Atomic feature verified." }
+steps = [
+  { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
+  { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "Done." } } },
+]
+
+[[turn]]
+repeat = true
+steps = [{ text = "noted" }]
+"##;
+
+    let w = World::new(Setup::new(ATOMIC_SCRIPT)).await;
+    let brief = w.send("Run atomic check").await;
+    w.until("the builder's task is done", |s| {
+        matches!(s.task(brief).map(|t| &t.state), Some(TaskState::Done(..)))
+    })
+    .await;
+    w.settle().await;
+
+    let s = w.state();
+    let tech = agent(&s, "Tech");
+    let runner = agent(&s, "Runner");
+    let worker_task = s
+        .tasks()
+        .find(|t| t.task.title == "Run suite")
+        .expect("worker task")
+        .task
+        .id;
+
+    // Comment and evidence were created together and cross-linked.
+    let ev: Vec<_> = s.task_evidences(worker_task).collect();
+    assert_eq!(ev.len(), 1, "one evidence item recorded: {ev:?}");
+    let ev = &ev[0].item;
+    assert_eq!(ev.summary, "All 42 unit tests passed.");
+    assert_eq!(ev.by, Party::Agent(runner));
+    let comment_id = ev.comment.expect("evidence linked directly to its comment");
+    let comment = s
+        .thread(x100_core::comment::Target::Task(worker_task))
+        .expect("task thread")
+        .iter()
+        .filter_map(|e| e.comment())
+        .find(|c| c.id == comment_id)
+        .expect("linked comment exists");
+    assert_eq!(comment.body, "Verified unit tests pass.");
+    assert_eq!(comment.evidence, vec![ev.id]);
+
+    // Tech received exactly 1 notification (the Report) and 0 separate Comment notifications.
+    let log = w.log();
+    let tech_reports = log
+        .iter()
+        .filter(|e| {
+            matches!(
+                &e.event,
+                ProjectEvent::Agent {
+                    agent,
+                    event: AgentEvent::Delivered {
+                        what: InboxItem::Report { task, .. },
+                        ..
+                    }
+                } if *agent == tech && *task == worker_task
+            )
+        })
+        .count();
+    let tech_comments = log
+        .iter()
+        .filter(|e| {
+            matches!(
+                &e.event,
+                ProjectEvent::Agent {
+                    agent,
+                    event: AgentEvent::Delivered {
+                        what: InboxItem::Comment { .. },
+                        ..
+                    }
+                } if *agent == tech
+            )
+        })
+        .count();
+    assert_eq!(tech_reports, 1, "exactly one report notification to Tech");
+    assert_eq!(
+        tech_comments, 0,
+        "no separate comment notification when requesting review atomically"
+    );
+
+    w.assert_log_folds();
     w.finish().await;
 }

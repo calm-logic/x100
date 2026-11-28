@@ -21,7 +21,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
 use alacritty_terminal::event::{Event, EventListener};
-use alacritty_terminal::grid::{Dimensions, Scroll};
+use alacritty_terminal::grid::Dimensions;
 use alacritty_terminal::index::{Column, Line, Point, Side};
 use alacritty_terminal::selection::{Selection, SelectionType};
 use alacritty_terminal::term::cell::Flags;
@@ -199,18 +199,6 @@ impl TermGrid {
         screen_text(&self.term)
     }
 
-    /// The lines on view, which are the screen's unless the scrollback is scrolled.
-    pub fn visible_text(&self) -> Vec<String> {
-        let offset = self.display_offset() as i32;
-        (0..self.term.screen_lines() as i32)
-            .map(|l| {
-                line_text(&self.term, Line(l - offset))
-                    .trim_end()
-                    .to_owned()
-            })
-            .collect()
-    }
-
     /// Everything still held, the scrollback first, as text: a line the terminal wrapped is one
     /// line here.
     pub fn all_text(&self) -> String {
@@ -229,27 +217,21 @@ impl TermGrid {
         out
     }
 
-    /// Scrolls the scrollback by `lines`, up for positive. Returns whether the view moved.
-    pub fn scroll(&mut self, lines: i32) -> bool {
-        let before = self.term.grid().display_offset();
-        self.term.scroll_display(Scroll::Delta(lines));
-        let moved = self.term.grid().display_offset() != before;
-        if moved {
-            self.dirty = Dirty::All;
-        }
-        moved
+    /// How many lines the scrollback holds above the screen.
+    pub fn history(&self) -> usize {
+        self.term.grid().history_size()
     }
 
-    /// How far up the scrollback the view is.
-    pub fn display_offset(&self) -> usize {
-        self.term.grid().display_offset()
+    /// The cursor's screen line and column.
+    pub fn cursor(&self) -> (usize, usize) {
+        let at = self.term.grid().cursor.point;
+        (usize::try_from(at.line.0).unwrap_or(0), at.column.0)
     }
 
-    /// The grid point under screen line `row` and column `col`.
-    pub fn point(&self, row: usize, col: usize) -> Point {
-        let offset = self.display_offset() as i32;
+    /// The grid point at `line`, negative in the scrollback, and column `col`.
+    pub fn point(&self, line: i32, col: usize) -> Point {
         let col = col.min(self.term.columns().saturating_sub(1));
-        Point::new(Line(row as i32 - offset), Column(col))
+        Point::new(Line(line), Column(col))
     }
 
     pub fn select_from(&mut self, point: Point, side: Side) {

@@ -12,7 +12,7 @@ use x100_core::driver::{
 };
 use x100_core::event::ProjectEvent;
 use x100_core::harness::HarnessModel;
-use x100_core::id::{AgentId, DriverId};
+use x100_core::id::{AgentId, DriverId, TaskId};
 use x100_core::party::Actor;
 use x100_core::task::TaskFailure;
 
@@ -25,19 +25,35 @@ impl Loop {
     /// A driver ended. If its agent is mid-task, its next driver takes the task over: the cause,
     /// and what was in flight, go in that driver's record. A failure is held against its harness
     /// and model for the task, and counts toward giving the task up.
-    pub(super) async fn exited(&mut self, agent: AgentId, driver: DriverId, exit: Exit) {
+    pub(super) async fn exited(
+        &mut self,
+        agent: AgentId,
+        slot_task: Option<TaskId>,
+        driver: DriverId,
+        exit: Exit,
+    ) {
+        let slot = (agent, slot_task);
         let failed_at = self.failed_at.remove(&driver);
         let (cause, in_flight) = match &exit {
             Exit::Quiet => return,
-            Exit::Failed { failure, in_flight } => (
-                HandoffCause::Takeover(TakeoverCause::Failed(failure.clone())),
-                in_flight.clone(),
-            ),
-            Exit::Stopped { why, in_flight } => (
-                HandoffCause::Takeover(TakeoverCause::Stopped(*why)),
-                in_flight.clone(),
-            ),
-            Exit::HandedOff(reason) => (HandoffCause::Planned(*reason), InFlight::Nothing),
+            Exit::Failed { failure, in_flight } => {
+                self.resumable.remove(&slot);
+                (
+                    HandoffCause::Takeover(TakeoverCause::Failed(failure.clone())),
+                    in_flight.clone(),
+                )
+            }
+            Exit::Stopped { why, in_flight } => {
+                self.resumable.remove(&slot);
+                (
+                    HandoffCause::Takeover(TakeoverCause::Stopped(*why)),
+                    in_flight.clone(),
+                )
+            }
+            Exit::HandedOff(reason) => {
+                self.resumable.remove(&slot);
+                (HandoffCause::Planned(*reason), InFlight::Nothing)
+            }
         };
         let ctx = Arc::clone(&self.ctx);
         let (task, of) = blocking(move || {

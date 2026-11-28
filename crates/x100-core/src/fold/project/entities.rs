@@ -1,0 +1,522 @@
+//! Fold handlers and queries for first-class entities: specification documents and
+//! specifications, codebases, per-task branches and commits, environments (local and Homebox),
+//! and first-class evidence items.
+
+use std::path::Path;
+
+use super::{Ch, ProjectPart, ProjectState, Stamp};
+use crate::codebase::{Branch, BranchStatus, Codebase, CommitRecord};
+use crate::comment::{Said, ThreadEntry};
+use crate::environment::{Environment, EnvironmentKind, EnvironmentPurpose, EnvironmentStatus};
+use crate::evidence::{EvidenceItem, EvidenceKind};
+use crate::file::FileRef;
+use crate::fold::records::{EvidenceEntry, SpecDocRecord, SpecItemRecord};
+use crate::fold::{Corrupt, Fail, Record, unknown};
+use crate::git::CommitId;
+use crate::id::{BranchId, CodebaseId, EnvironmentId, EvidenceId, SpecDocId, SpecId, TaskId};
+use crate::integration::HomeboxLink;
+use crate::spec::{SpecDocument, SpecKind, SpecRevision, Specification};
+
+impl ProjectState {
+    // --- SpecDocument & Specification ---
+
+    pub(super) fn spec_document_written(
+        &mut self,
+        s: Stamp,
+        doc: &SpecDocument,
+        ch: &mut Ch,
+    ) -> Result<(), Fail> {
+        self.agent_mut(doc.author)?;
+        self.spec_docs.insert(
+            doc.id,
+            SpecDocRecord {
+                doc: doc.clone(),
+                at: s.at,
+            },
+        );
+        ch.part(ProjectPart::Specs).record(Record::SpecDoc(doc.id));
+        Ok(())
+    }
+
+    pub(super) fn spec_document_removed(
+        &mut self,
+        doc: SpecDocId,
+        ch: &mut Ch,
+    ) -> Result<(), Fail> {
+        self.spec_docs
+            .remove(&doc)
+            .ok_or(unknown(Record::SpecDoc(doc)))?;
+        self.spec_items.retain(|_, r| r.spec.doc != doc);
+        ch.part(ProjectPart::Specs).record(Record::SpecDoc(doc));
+        Ok(())
+    }
+
+    pub(super) fn specification_written(
+        &mut self,
+        s: Stamp,
+        spec: &Specification,
+        ch: &mut Ch,
+    ) -> Result<(), Fail> {
+        self.agent_mut(spec.author)?;
+        if !self.spec_docs.contains_key(&spec.doc) {
+            return Err(unknown(Record::SpecDoc(spec.doc)));
+        }
+        let thread = self
+            .spec_items
+            .get(&spec.id)
+            .map(|r| r.thread.clone())
+            .unwrap_or_default();
+        self.spec_items.insert(
+            spec.id,
+            SpecItemRecord {
+                spec: spec.clone(),
+                at: s.at,
+                thread,
+            },
+        );
+        ch.part(ProjectPart::Specs)
+            .record(Record::SpecDoc(spec.doc))
+            .record(Record::SpecEntity(spec.id));
+        Ok(())
+    }
+
+    pub(super) fn specification_removed(&mut self, spec: SpecId, ch: &mut Ch) -> Result<(), Fail> {
+        let removed = self
+            .spec_items
+            .remove(&spec)
+            .ok_or(unknown(Record::SpecEntity(spec)))?;
+        ch.part(ProjectPart::Specs)
+            .record(Record::SpecDoc(removed.spec.doc))
+            .record(Record::SpecEntity(spec));
+        Ok(())
+    }
+
+    pub(super) fn specification_reordered(
+        &mut self,
+        doc: SpecDocId,
+        order: &[SpecId],
+        ch: &mut Ch,
+    ) -> Result<(), Fail> {
+        if !self.spec_docs.contains_key(&doc) {
+            return Err(unknown(Record::SpecDoc(doc)));
+        }
+        for (idx, id) in order.iter().enumerate() {
+            let rec = self
+                .spec_items
+                .get_mut(id)
+                .ok_or(unknown(Record::SpecEntity(*id)))?;
+            if rec.spec.doc != doc {
+                return Err(unknown(Record::SpecEntity(*id)));
+            }
+            rec.spec.order = idx as u32;
+        }
+        ch.part(ProjectPart::Specs).record(Record::SpecDoc(doc));
+        Ok(())
+    }
+
+    /// Synthesizes or updates a first-class [`SpecDocument`] and its [`Specification`] items when
+    /// folding a legacy [`ProjectEvent::SpecWritten`] event so old logs and `write_spec` callers
+    /// appear seamlessly in the unified spec model.
+    pub(super) fn sync_legacy_spec(&mut self, s: Stamp, rev: &SpecRevision) {
+        let doc_id = SpecDocId::legacy(rev.kind);
+        let (title, description) = match rev.kind {
+            SpecKind::Brd => (
+                "Business Requirements (BRD)".to_owned(),
+                "Business purpose, goals, scope, and constraints.".to_owned(),
+            ),
+            SpecKind::Prd => (
+                "Product Requirements (PRD)".to_owned(),
+                "User-facing features, workflows, and functional requirements.".to_owned(),
+            ),
+            SpecKind::Add => (
+                "Architecture Design (ADD)".to_owned(),
+                "System architecture, components, data model, and technical decisions.".to_owned(),
+            ),
+        };
+        self.spec_docs.insert(
+            doc_id,
+            SpecDocRecord {
+                doc: SpecDocument {
+                    id: doc_id,
+                    title,
+                    description,
+                    status: rev.status,
+                    author: rev.author,
+                    revision: rev.revision,
+                },
+                at: s.at,
+            },
+        );
+        for (idx, item) in rev.items().into_iter().enumerate() {
+            let key = item.key();
+            let id = Specification::legacy_id(doc_id, &key);
+            let thread = self
+                .spec_items
+                .get(&id)
+                .map(|r| r.thread.clone())
+                .unwrap_or_default();
+            let category = item.section.unwrap_or("General").to_owned();
+            let title = item.code.unwrap_or(item.text).to_owned();
+            self.spec_items.insert(
+                id,
+                SpecItemRecord {
+                    spec: Specification {
+                        id,
+                        doc: doc_id,
+                        code: item.code.map(str::to_owned),
+                        title,
+                        body: item.text.to_owned(),
+                        category,
+                        subcategory: None,
+                        order: idx as u32,
+                        status: rev.status,
+                        author: rev.author,
+                        revision: rev.revision,
+                    },
+                    at: s.at,
+                    thread,
+                },
+            );
+        }
+    }
+
+    // --- Codebases, Branches, Commits ---
+
+    pub(super) fn codebase_added(&mut self, c: &Codebase, ch: &mut Ch) -> Result<(), Fail> {
+        if self.codebases.contains_key(&c.id) {
+            return Err((Some(Record::Codebase(c.id)), Corrupt::Duplicate));
+        }
+        self.codebases.insert(c.id, c.clone());
+        ch.part(ProjectPart::Settings)
+            .part(ProjectPart::Files)
+            .record(Record::Codebase(c.id));
+        Ok(())
+    }
+
+    pub(super) fn codebase_removed(&mut self, id: CodebaseId, ch: &mut Ch) -> Result<(), Fail> {
+        self.codebases
+            .remove(&id)
+            .ok_or(unknown(Record::Codebase(id)))?;
+        ch.part(ProjectPart::Settings)
+            .part(ProjectPart::Files)
+            .record(Record::Codebase(id));
+        Ok(())
+    }
+
+    pub(super) fn sync_primary_codebase(&mut self, dir: &Path) {
+        let id = CodebaseId::primary();
+        let name = dir
+            .file_name()
+            .and_then(|n| n.to_str())
+            .filter(|s| !s.is_empty())
+            .unwrap_or("primary")
+            .to_owned();
+        let repo = self.project.as_ref().and_then(|p| p.repository.clone());
+        self.codebases.entry(id).or_insert_with(|| Codebase {
+            id,
+            name,
+            path: dir.to_path_buf(),
+            default_branch: "main".to_owned(),
+            repository: repo,
+        });
+    }
+
+    pub(super) fn branch_created(&mut self, b: &Branch, ch: &mut Ch) -> Result<(), Fail> {
+        if self.branches.contains_key(&b.id) {
+            return Err((Some(Record::Branch(b.id)), Corrupt::Duplicate));
+        }
+        self.branches.insert(b.id, b.clone());
+        ch.part(ProjectPart::Tasks).record(Record::Branch(b.id));
+        Ok(())
+    }
+
+    pub(super) fn branch_updated(
+        &mut self,
+        branch: BranchId,
+        head: &CommitId,
+        status: Option<BranchStatus>,
+        ch: &mut Ch,
+    ) -> Result<(), Fail> {
+        let rec = self
+            .branches
+            .get_mut(&branch)
+            .ok_or(unknown(Record::Branch(branch)))?;
+        rec.head = head.clone();
+        if let Some(st) = status {
+            rec.status = st;
+        }
+        ch.part(ProjectPart::Tasks).record(Record::Branch(branch));
+        Ok(())
+    }
+
+    pub(super) fn commit_recorded(&mut self, c: &CommitRecord, ch: &mut Ch) -> Result<(), Fail> {
+        self.commits.push(c.clone());
+        if let Some(bid) = c.branch
+            && let Some(b) = self.branches.get_mut(&bid)
+        {
+            b.head = c.hash.clone();
+            ch.record(Record::Branch(bid));
+        }
+        ch.part(ProjectPart::Tasks);
+        Ok(())
+    }
+
+    // --- Environments ---
+
+    pub(super) fn environment_added(&mut self, env: &Environment, ch: &mut Ch) -> Result<(), Fail> {
+        if self.environments.contains_key(&env.id) {
+            return Err((Some(Record::Environment(env.id)), Corrupt::Duplicate));
+        }
+        self.environments.insert(env.id, env.clone());
+        ch.part(ProjectPart::Settings)
+            .part(ProjectPart::Preview)
+            .record(Record::Environment(env.id));
+        Ok(())
+    }
+
+    pub(super) fn environment_updated(
+        &mut self,
+        env: &Environment,
+        ch: &mut Ch,
+    ) -> Result<(), Fail> {
+        self.environments.insert(env.id, env.clone());
+        ch.part(ProjectPart::Settings)
+            .part(ProjectPart::Preview)
+            .record(Record::Environment(env.id));
+        Ok(())
+    }
+
+    pub(super) fn environment_removed(
+        &mut self,
+        id: EnvironmentId,
+        ch: &mut Ch,
+    ) -> Result<(), Fail> {
+        self.environments
+            .remove(&id)
+            .ok_or(unknown(Record::Environment(id)))?;
+        ch.part(ProjectPart::Settings)
+            .part(ProjectPart::Preview)
+            .record(Record::Environment(id));
+        Ok(())
+    }
+
+    pub(super) fn ensure_local_environment(&mut self) {
+        let id = EnvironmentId::local();
+        self.environments.entry(id).or_insert_with(|| Environment {
+            id,
+            name: "Local".to_owned(),
+            kind: EnvironmentKind::Local {
+                machine: None,
+                workdir: None,
+            },
+            purpose: EnvironmentPurpose::Compute,
+            url: None,
+            status: EnvironmentStatus::Active,
+        });
+    }
+
+    pub(super) fn sync_local_preview(&mut self, url: &str) {
+        self.ensure_local_environment();
+        if let Some(env) = self.environments.get_mut(&EnvironmentId::local()) {
+            env.url = Some(url.to_owned());
+        }
+    }
+
+    pub(super) fn sync_homebox_environment(&mut self, link: Option<&HomeboxLink>) {
+        if let Some(l) = link {
+            let id = EnvironmentId::homebox(&l.project_id, &l.environment);
+            let purpose = match l.environment.to_ascii_lowercase().as_str() {
+                "prod" | "production" => EnvironmentPurpose::Production,
+                "staging" | "stage" => EnvironmentPurpose::Staging,
+                "preview" => EnvironmentPurpose::Preview,
+                _ => EnvironmentPurpose::Development,
+            };
+            let existing = self.environments.get(&id);
+            let url = existing.and_then(|e| e.url.clone());
+            let status = existing
+                .map(|e| e.status.clone())
+                .unwrap_or(EnvironmentStatus::Active);
+            self.environments.insert(
+                id,
+                Environment {
+                    id,
+                    name: format!("Homebox ({})", l.environment),
+                    kind: EnvironmentKind::Homebox {
+                        instance: l.instance.clone(),
+                        project_id: l.project_id.clone(),
+                        project_name: l.project_name.clone(),
+                        environment: l.environment.clone(),
+                    },
+                    purpose,
+                    url,
+                    status,
+                },
+            );
+        }
+    }
+
+    // --- First-class Evidence ---
+
+    pub(super) fn evidence_item_recorded(
+        &mut self,
+        s: Stamp,
+        item: &EvidenceItem,
+        ch: &mut Ch,
+    ) -> Result<(), Fail> {
+        if self.evidences.contains_key(&item.id) {
+            return Err((Some(Record::Evidence(item.id)), Corrupt::Duplicate));
+        }
+        self.evidences.insert(
+            item.id,
+            EvidenceEntry {
+                item: item.clone(),
+                at: s.at,
+            },
+        );
+        if let Some(rec) = self.tasks.get_mut(&item.task) {
+            if item.comment.is_none() {
+                rec.thread.push(ThreadEntry {
+                    seq: s.seq,
+                    at: s.at,
+                    said: Said::EvidenceItem {
+                        evidence: item.id,
+                        by: item.by,
+                    },
+                });
+            }
+            ch.part(ProjectPart::Tasks).record(Record::Task(item.task));
+        }
+        ch.part(ProjectPart::Files)
+            .record(Record::Evidence(item.id));
+        Ok(())
+    }
+
+    pub(super) fn evidence_item_removed(
+        &mut self,
+        evidence: EvidenceId,
+        ch: &mut Ch,
+    ) -> Result<(), Fail> {
+        let removed = self
+            .evidences
+            .remove(&evidence)
+            .ok_or(unknown(Record::Evidence(evidence)))?;
+        if let Some(rec) = self.tasks.get_mut(&removed.item.task) {
+            rec.thread.retain(
+                |e| !matches!(e.said, Said::EvidenceItem { evidence: id, .. } if id == evidence),
+            );
+            ch.part(ProjectPart::Tasks)
+                .record(Record::Task(removed.item.task));
+        }
+        ch.part(ProjectPart::Files)
+            .record(Record::Evidence(evidence));
+        Ok(())
+    }
+
+    pub(super) fn sync_legacy_file_evidence(&mut self, s: Stamp, f: &FileRef) {
+        if let Some(ev) = &f.evidence {
+            let id = EvidenceId::from_file(f.id);
+            self.evidences.entry(id).or_insert_with(|| EvidenceEntry {
+                item: EvidenceItem {
+                    id,
+                    task: ev.task,
+                    comment: None,
+                    captured_on: EnvironmentId::local(),
+                    by: f.added_by,
+                    kind: EvidenceKind::BrowserRecording {
+                        of: ev.of.clone(),
+                        steps: ev.steps.clone(),
+                    },
+                    file: Some(f.id),
+                    summary: format!("Recording {} of {}", f.name, ev.of),
+                },
+                at: s.at,
+            });
+        }
+    }
+
+    // --- Public Read Queries ---
+
+    pub fn spec_docs(&self) -> impl Iterator<Item = &SpecDocRecord> {
+        self.spec_docs.values()
+    }
+
+    pub fn spec_doc(&self, id: SpecDocId) -> Option<&SpecDocRecord> {
+        self.spec_docs.get(&id)
+    }
+
+    pub fn spec_entities(&self) -> impl Iterator<Item = &SpecItemRecord> {
+        self.spec_items.values()
+    }
+
+    pub fn spec_entity(&self, id: SpecId) -> Option<&SpecItemRecord> {
+        self.spec_items.get(&id)
+    }
+
+    /// Specifications belonging to `doc`, sorted by `(order, category, subcategory, id)`.
+    pub fn specs_in_doc(&self, doc: SpecDocId) -> Vec<&SpecItemRecord> {
+        let mut items: Vec<_> = self
+            .spec_items
+            .values()
+            .filter(|r| r.spec.doc == doc)
+            .collect();
+        items.sort_by(|a, b| {
+            (
+                a.spec.order,
+                a.spec.category.as_str(),
+                a.spec.subcategory.as_deref(),
+                a.spec.id,
+            )
+                .cmp(&(
+                    b.spec.order,
+                    b.spec.category.as_str(),
+                    b.spec.subcategory.as_deref(),
+                    b.spec.id,
+                ))
+        });
+        items
+    }
+
+    pub fn codebases(&self) -> impl Iterator<Item = &Codebase> {
+        self.codebases.values()
+    }
+
+    pub fn codebase(&self, id: CodebaseId) -> Option<&Codebase> {
+        self.codebases.get(&id)
+    }
+
+    pub fn branches(&self) -> impl Iterator<Item = &Branch> {
+        self.branches.values()
+    }
+
+    pub fn branch(&self, id: BranchId) -> Option<&Branch> {
+        self.branches.get(&id)
+    }
+
+    pub fn task_branches(&self, task: TaskId) -> impl Iterator<Item = &Branch> {
+        self.branches.values().filter(move |b| b.task == task)
+    }
+
+    pub fn commits(&self) -> &[CommitRecord] {
+        &self.commits
+    }
+
+    pub fn environments(&self) -> impl Iterator<Item = &Environment> {
+        self.environments.values()
+    }
+
+    pub fn environment(&self, id: EnvironmentId) -> Option<&Environment> {
+        self.environments.get(&id)
+    }
+
+    pub fn evidences(&self) -> impl Iterator<Item = &EvidenceEntry> {
+        self.evidences.values()
+    }
+
+    pub fn evidence(&self, id: EvidenceId) -> Option<&EvidenceEntry> {
+        self.evidences.get(&id)
+    }
+
+    pub fn task_evidences(&self, task: TaskId) -> impl Iterator<Item = &EvidenceEntry> {
+        self.evidences.values().filter(move |e| e.item.task == task)
+    }
+}

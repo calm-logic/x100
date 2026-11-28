@@ -33,10 +33,41 @@ pub fn turn_input(
         }
     }
     parts.extend(notes.iter().cloned());
+    // A warm driver's start pack may predate workers it started later, so remind leads and
+    // workers of their existing child agents on each turn to encourage reuse.
+    let is_chief = state.project().is_some_and(|p| p.ceo == agent);
+    if !is_chief {
+        let existing: Vec<String> = state
+            .children(agent)
+            .into_iter()
+            .filter_map(|c| {
+                let r = state.agent(c)?;
+                Some(format!("{} ({c}, {:?})", r.role, r.state))
+            })
+            .collect();
+        if !existing.is_empty() {
+            parts.push(format!(
+                "Your existing agents (prefer reusing with `delegate` `to: {{ child }}` for \
+                 continuity): {}",
+                existing.join(", ")
+            ));
+        }
+    }
     // A warm driver's start pack may name a task that is over, so each turn says which is current.
     // Its id only: the title would read as if the task had just arrived.
-    if let Some(t) = state.current_task(agent) {
-        parts.push(format!("Current task: {}", t.task.id));
+    let given_task = items.iter().find_map(|id| match a.items.get(id)? {
+        InboxItem::Task { task } | InboxItem::Nudge { task, .. } => Some(*task),
+        InboxItem::Comment {
+            on: Target::Task(task),
+            ..
+        } => Some(*task),
+        _ => None,
+    });
+    if let Some(task_id) = given_task
+        .filter(|t| a.open_tasks.contains(t) && state.reflection_of(*t).is_none())
+        .or_else(|| state.current_task(agent).map(|t| t.task.id))
+    {
+        parts.push(format!("Current task: {task_id}"));
     }
     parts.join("\n\n---\n\n")
 }
@@ -73,6 +104,21 @@ pub fn describe(state: &ProjectState, item: &InboxItem) -> String {
                 if let Some(conflict) = &t.conflict {
                     text.push_str(&format!(
                         "\nIts merge failed, so it is back with you: {conflict}"
+                    ));
+                }
+                // Only a task handed on has a report by someone other than whoever holds it now.
+                let reported_by = t.thread.iter().rev().find_map(|e| match &e.said {
+                    Said::Report { by, .. } => Some(*by),
+                    _ => None,
+                });
+                if let (TaskState::InProgress(a), Some(by)) = (&t.state, reported_by)
+                    && by != a.assignee
+                {
+                    text.push_str(&format!(
+                        "\nYou handed it to {}, who reported on it, and it is back with you: \
+                         when it is done, `report` it to {}.",
+                        party(state, Party::Agent(by)),
+                        party(state, a.delegator)
                     ));
                 }
                 text
@@ -140,7 +186,22 @@ pub fn describe(state: &ProjectState, item: &InboxItem) -> String {
                 if let Some(r) = report {
                     text.push_str(&shown(state, &r.shown));
                 }
-                text.push_str("\nAccept it or send it back with `review`.");
+                let attached_items: Vec<String> = state
+                    .task_evidences(*task)
+                    .map(|e| format_evidence(state, &e.item))
+                    .collect();
+                if !attached_items.is_empty() {
+                    text.push_str(&format!("\nEvidence items:\n{}", attached_items.join("\n")));
+                }
+                if report.is_some_and(|r| matches!(r.outcome, Outcome::Failed(_))) {
+                    text.push_str(
+                        "\nSend it back with `review` (`send_back`, clarifying what is needed or \
+                         raising `effort`) to have the assignee fix or finish it, or accept the \
+                         failure only if the task truly cannot be done.",
+                    );
+                } else {
+                    text.push_str("\nAccept it or send it back with `review`.");
+                }
                 text
             }
             None => format!("A report on a task that is not in the log.\nReport on: {task}"),
@@ -166,7 +227,7 @@ pub fn describe(state: &ProjectState, item: &InboxItem) -> String {
             }
             None => format!("A raised task that is not in the log.\nTask: {task}"),
         },
-        InboxItem::Comment { on, comment } => comment_text(state, *on, *comment),
+        InboxItem::Comment { on, comment } => comment_text(state, on, *comment),
         InboxItem::Decision {
             action,
             decision,
@@ -277,9 +338,9 @@ pub fn describe(state: &ProjectState, item: &InboxItem) -> String {
 
 /// A comment that reached the owner of what it is on, with the thread before it, so the owner
 /// can act on it and answer.
-fn comment_text(state: &ProjectState, on: Target, id: CommentId) -> String {
+fn comment_text(state: &ProjectState, on: &Target, id: CommentId) -> String {
     // Only a file goes away: the builder may remove one before its owner reads the comment.
-    let Some(thread) = state.thread(on) else {
+    let Some(thread) = state.thread(on.clone()) else {
         return format!(
             "A comment on {on}, which has since been removed. There is nothing left to act on or \
              answer.\nComment: {id}"
@@ -295,12 +356,48 @@ fn comment_text(state: &ProjectState, on: Target, id: CommentId) -> String {
         return format!("A comment that is not in the log.\nComment: {id}");
     };
     let what = match on {
-        Target::Task(t) => state.task(t).map_or(format!("task {t}"), |r| {
+        Target::Task(t) => state.task(*t).map_or(format!("task {t}"), |r| {
             format!("the task \"{}\"", r.task.title)
         }),
         Target::File(f) => state
-            .file(f)
+            .file(*f)
             .map_or(format!("file {f}"), |r| format!("the file {}", r.file.name)),
+        Target::SpecItem { spec, item } => {
+            let name = match spec {
+                x100_core::spec::SpecKind::Brd => "BRD",
+                x100_core::spec::SpecKind::Prd => "PRD",
+                x100_core::spec::SpecKind::Add => "ADD",
+            };
+            match state
+                .spec(*spec)
+                .and_then(|s| s.spec.find_item_by_key(item))
+            {
+                Some(found) => match found.section {
+                    Some(sec) => format!("the {name} item \"{}\" (under \"{sec}\")", found.text),
+                    None => format!("the {name} item \"{}\"", found.text),
+                },
+                None => format!("the {name} item \"{item}\""),
+            }
+        }
+        Target::Spec(s) => match state.spec_entity(*s) {
+            Some(rec) => {
+                let doc_title = state
+                    .spec_doc(rec.spec.doc)
+                    .map(|d| d.doc.title.as_str())
+                    .unwrap_or("Spec");
+                match &rec.spec.subcategory {
+                    Some(sub) => format!(
+                        "specification \"{}\" ({doc_title} / {} / {sub})",
+                        rec.spec.title, rec.spec.category
+                    ),
+                    None => format!(
+                        "specification \"{}\" ({doc_title} / {})",
+                        rec.spec.title, rec.spec.category
+                    ),
+                }
+            }
+            None => format!("specification {s}"),
+        },
     };
     if let Some(line) = &c.at {
         return line_comment_text(state, on, c, line, &thread[..at]);
@@ -314,24 +411,41 @@ fn comment_text(state: &ProjectState, on: Target, id: CommentId) -> String {
         text.push_str(&format!("\nIn reply to: {r}"));
     }
     text.push_str(&format!("\n{}", c.body));
+    if !c.evidence.is_empty() {
+        let attached: Vec<String> = c
+            .evidence
+            .iter()
+            .filter_map(|eid| state.evidence(*eid))
+            .map(|e| format_evidence(state, &e.item))
+            .collect();
+        if !attached.is_empty() {
+            text.push_str(&format!("\nAttached evidence:\n{}", attached.join("\n")));
+        }
+    }
     let earlier = thread_lines(state, &thread[..at], THREAD_BEFORE);
     if !earlier.is_empty() {
         text.push_str(&format!("\nEarlier in its thread:\n{earlier}"));
     }
     let finished = matches!(on, Target::Task(t)
-        if state.task(t).is_some_and(|r| matches!(r.state, TaskState::Done(..))));
+        if state.task(*t).is_some_and(|r| matches!(r.state, TaskState::Done(..))));
     let chief = state.project().map(|p| p.ceo);
-    text.push_str(if finished && state.comment_route(on) == chief {
-        "\nThat work is finished. Answer in its thread with `comment` and `in_reply_to`. If the \
-         comment asks for a change, the change is new work: raise it with `raise_task` under that \
-         task, take it up with `start_task` and hand it to a lead, and say so in your answer."
+    text.push_str(if matches!(on, Target::SpecItem { .. } | Target::Spec(_)) {
+        "\nReview this comment on the specification. If it changes the requirement, update the \
+         spec (with `upsert_spec` or `write_spec` as chief) and update any affected tasks or notify \
+         the relevant worker via task comments, then reply in this thread with `comment` and \
+         `in_reply_to` if a response is needed."
+    } else if finished && state.comment_route(on.clone()) == chief {
+        "\nThat work is finished. Reply in its thread with `comment` and `in_reply_to` if a \
+         response is needed. If the comment asks for a change, raise it with `raise_task` under \
+         that task, take it up with `start_task` and delegate it, and say so in your reply."
     } else if finished {
-        "\nThat work is finished. Answer in its thread with `comment` and `in_reply_to`. If the \
-         comment asks for a change, the change is new work: raise it with `raise_task` under that \
-         task, which reaches the chief to take up, and say so in your answer."
+        "\nThat work is finished. Reply in its thread with `comment` and `in_reply_to` if a \
+         response is needed. If the comment asks for a change, raise a follow-up (if you are a \
+         manager) or mention your manager on the thread."
     } else {
-        "\nAct on it in your work, then answer in its thread with `comment` and `in_reply_to`, \
-         saying what you did. Hand a change on to whoever does the work, as you hand out any."
+        "\nAct on it in your work, and reply in its thread with `comment` and `in_reply_to` if a \
+         response or clarification is needed (no need to post an acknowledgment-only reply if \
+         nothing further is required)."
     });
     text
 }
@@ -340,23 +454,24 @@ fn comment_text(state: &ProjectState, on: Target, id: CommentId) -> String {
 /// line: the line and those around it, the comment, and what happens next.
 fn line_comment_text(
     state: &ProjectState,
-    on: Target,
+    on: &Target,
     c: &x100_core::comment::Comment,
     line: &x100_core::comment::Line,
     before: &[ThreadEntry],
 ) -> String {
     let merged = match on {
-        Target::Task(t) => state.task(t).map_or(format!("task {t}"), |r| {
+        Target::Task(t) => state.task(*t).map_or(format!("task {t}"), |r| {
             format!("the task \"{}\"", r.task.title)
         }),
         Target::File(f) => format!("file {f}"),
+        Target::SpecItem { .. } | Target::Spec(_) => on.to_string(),
     };
     let into = match on {
-        Target::Task(t) => match state.merge_of(t).map(|v| v.into) {
+        Target::Task(t) => match state.merge_of(*t).map(|v| v.into) {
             Some(x100_core::review::MergeInto::Branch) => "its delegator's branch",
             _ => "the project's main branch",
         },
-        Target::File(_) => "the project's main branch",
+        Target::File(_) | Target::SpecItem { .. } | Target::Spec(_) => "the project's main branch",
     };
     let (which, did) = match &line.removed {
         Some(_) => ("the removed line", "removed"),
@@ -403,10 +518,27 @@ pub(crate) fn thread_lines(state: &ProjectState, thread: &[ThreadEntry], n: usiz
     thread[skip..]
         .iter()
         .filter_map(|e| match &e.said {
-            Said::Comment(c) => Some(format!("- {} ({}): {}", who(state, c.by), c.id, c.body)),
+            Said::Comment(c) => {
+                let mut line = format!("- {} ({}): {}", who(state, c.by), c.id, c.body);
+                if !c.evidence.is_empty() {
+                    let summaries: Vec<String> = c
+                        .evidence
+                        .iter()
+                        .filter_map(|eid| state.evidence(*eid))
+                        .map(|ev| format!("{} ({})", ev.item.summary, ev.item.id))
+                        .collect();
+                    if !summaries.is_empty() {
+                        line.push_str(&format!(" [Evidence: {}]", summaries.join("; ")));
+                    }
+                }
+                Some(line)
+            }
             Said::Evidence { file, .. } => state
                 .file(*file)
                 .map(|f| format!("- Recording {} ({file})", f.file.name)),
+            Said::EvidenceItem { evidence, .. } => state
+                .evidence(*evidence)
+                .map(|e| format!("- Evidence ({evidence}): {}", e.item.summary)),
             Said::Report { by, report } => Some(format!(
                 "- Report by {}: {}",
                 who(state, Party::Agent(*by)),
@@ -480,6 +612,16 @@ fn shown(state: &ProjectState, shown: &Shown) -> String {
             pages.join(", ")
         ),
     }
+}
+
+fn format_evidence(state: &ProjectState, item: &x100_core::evidence::EvidenceItem) -> String {
+    let mut line = format!("- {} ({})", item.summary, item.id);
+    if let Some(f) = item.file
+        && let Some(rec) = state.file(f)
+    {
+        line.push_str(&format!(" [file: {} ({f})]", rec.file.name));
+    }
+    line
 }
 
 fn attachments(state: &ProjectState, files: &[FileId]) -> String {

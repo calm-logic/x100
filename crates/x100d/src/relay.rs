@@ -53,6 +53,7 @@ fn not_root() -> Result<(), String> {
 async fn reach(socket: &Path, args: &[OsString]) -> Result<UnixStream, String> {
     let give_up = Instant::now() + WAIT;
     let mut started: Option<Instant> = None;
+    let mut spawned: Option<std::process::Child> = None;
     loop {
         match UnixStream::connect(socket).await {
             Ok(stream) => return Ok(stream),
@@ -64,10 +65,19 @@ async fn reach(socket: &Path, args: &[OsString]) -> Result<UnixStream, String> {
                 if Instant::now() > give_up {
                     return Err(format!("no daemon answered on {}: {e}", socket.display()));
                 }
+                // If an earlier spawn exited immediately (e.g. while an idle old daemon was still
+                // finishing shutdown and releasing its lock), retry right away instead of waiting.
+                if spawned
+                    .as_mut()
+                    .is_some_and(|c| c.try_wait().ok().flatten().is_some())
+                {
+                    started = None;
+                    spawned = None;
+                }
                 // A daemon still opening its data directory has not made its socket yet.
                 if started.is_none_or(|t| t.elapsed() > Duration::from_secs(3)) {
                     started = Some(Instant::now());
-                    start_daemon(args)?;
+                    spawned = Some(start_daemon(args)?);
                 }
             }
         }
@@ -76,7 +86,7 @@ async fn reach(socket: &Path, args: &[OsString]) -> Result<UnixStream, String> {
 }
 
 /// This program as the daemon, in a process group of its own so that it outlives the relay.
-fn start_daemon(args: &[OsString]) -> Result<(), String> {
+fn start_daemon(args: &[OsString]) -> Result<std::process::Child, String> {
     let program = std::env::current_exe().map_err(|e| format!("could not find x100d: {e}"))?;
     std::process::Command::new(&program)
         .args(args)
@@ -85,6 +95,5 @@ fn start_daemon(args: &[OsString]) -> Result<(), String> {
         .stderr(Stdio::null())
         .process_group(0)
         .spawn()
-        .map(drop)
         .map_err(|e| format!("could not start {}: {e}", program.display()))
 }

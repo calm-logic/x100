@@ -19,6 +19,7 @@ pub(crate) enum Tool {
     StartTask,
     Comment,
     UpdateTask,
+    ReadSpec,
     WriteSpec,
     AddFile,
     SetPreview,
@@ -33,21 +34,45 @@ pub(crate) enum Tool {
     FormTeam,
     SetEffort,
     SetBudget,
+    SetDriver,
     ReadLog,
     ReadMemories,
     ProposeChange,
     SetUpProject,
     ListIntegrations,
     LinkProject,
+    UpsertHomebox,
     Deploy,
     RequestAccess,
+    CreateWorker,
+    ListSecrets,
+    UpdateProjectSettings,
+    ListSpecDocs,
+    ReadSpecDoc,
+    WriteSpecDoc,
+    DeleteSpecDoc,
+    UpsertSpec,
+    DeleteSpec,
+    ReorderSpecs,
+    ListCodebases,
+    AddCodebase,
+    ListEnvironments,
+    UpsertEnvironment,
+    AddEvidence,
+    ClassifyBatch,
 }
 
-/// What the CEO is told once its call has set the project up.
+/// What the CEO is told once its call has set the project up and opened a task.
 pub(crate) const SET_UP: &str = "The project is set up and the builder's task is open. Your work \
      on it continues in the project's own working directory, starting with your next turn, where \
      the task reaches you. End this turn now, with at most a short line to the builder and no \
      further tool calls.";
+
+/// What the CEO is told once its call has set up an imported project without opening a task yet.
+pub(crate) const SET_UP_IMPORTED: &str = "The imported project is set up with its name and intent \
+     and no task was opened yet. You are already in its working directory: write or update the \
+     project-level specs (BRD, and PRD/ADD as appropriate) describing the project itself based on \
+     the repository, form your initial team if appropriate, and answer the builder with `message`.";
 
 /// What the model is told after a call that ends its part in the turn.
 pub(crate) const END_THE_TURN: &str = "Your part in this turn is done: end the turn now, with at \
@@ -62,7 +87,7 @@ pub(crate) const ON_MAIN: &str = "Your work is on the project's main branch now.
      inbox.";
 
 impl Tool {
-    pub const ALL: [Tool; 33] = [
+    pub const ALL: [Tool; 52] = [
         Tool::Delegate,
         Tool::Review,
         Tool::Report,
@@ -74,6 +99,7 @@ impl Tool {
         Tool::StartTask,
         Tool::Comment,
         Tool::UpdateTask,
+        Tool::ReadSpec,
         Tool::WriteSpec,
         Tool::AddFile,
         Tool::SetPreview,
@@ -88,14 +114,32 @@ impl Tool {
         Tool::FormTeam,
         Tool::SetEffort,
         Tool::SetBudget,
+        Tool::SetDriver,
         Tool::ReadLog,
         Tool::ReadMemories,
         Tool::ProposeChange,
         Tool::SetUpProject,
         Tool::ListIntegrations,
         Tool::LinkProject,
+        Tool::UpsertHomebox,
         Tool::Deploy,
         Tool::RequestAccess,
+        Tool::CreateWorker,
+        Tool::ListSecrets,
+        Tool::UpdateProjectSettings,
+        Tool::ListSpecDocs,
+        Tool::ReadSpecDoc,
+        Tool::WriteSpecDoc,
+        Tool::DeleteSpecDoc,
+        Tool::UpsertSpec,
+        Tool::DeleteSpec,
+        Tool::ReorderSpecs,
+        Tool::ListCodebases,
+        Tool::AddCodebase,
+        Tool::ListEnvironments,
+        Tool::UpsertEnvironment,
+        Tool::AddEvidence,
+        Tool::ClassifyBatch,
     ];
 
     pub fn of(call: &ToolCall) -> Tool {
@@ -111,6 +155,7 @@ impl Tool {
             ToolCall::StartTask { .. } => Tool::StartTask,
             ToolCall::Comment { .. } => Tool::Comment,
             ToolCall::UpdateTask { .. } => Tool::UpdateTask,
+            ToolCall::ReadSpec { .. } => Tool::ReadSpec,
             ToolCall::WriteSpec { .. } => Tool::WriteSpec,
             ToolCall::AddFile { .. } => Tool::AddFile,
             ToolCall::SetPreview { .. } => Tool::SetPreview,
@@ -125,14 +170,32 @@ impl Tool {
             ToolCall::FormTeam { .. } => Tool::FormTeam,
             ToolCall::SetEffort { .. } => Tool::SetEffort,
             ToolCall::SetBudget { .. } => Tool::SetBudget,
+            ToolCall::SetDriver { .. } => Tool::SetDriver,
             ToolCall::ReadLog { .. } => Tool::ReadLog,
             ToolCall::ReadMemories { .. } => Tool::ReadMemories,
             ToolCall::ProposeChange(_) => Tool::ProposeChange,
             ToolCall::SetUpProject { .. } => Tool::SetUpProject,
             ToolCall::ListIntegrations {} => Tool::ListIntegrations,
             ToolCall::LinkProject { .. } => Tool::LinkProject,
+            ToolCall::UpsertHomebox { .. } => Tool::UpsertHomebox,
             ToolCall::Deploy { .. } => Tool::Deploy,
             ToolCall::RequestAccess { .. } => Tool::RequestAccess,
+            ToolCall::CreateWorker { .. } => Tool::CreateWorker,
+            ToolCall::ListSecrets {} => Tool::ListSecrets,
+            ToolCall::UpdateProjectSettings { .. } => Tool::UpdateProjectSettings,
+            ToolCall::ListSpecDocs {} => Tool::ListSpecDocs,
+            ToolCall::ReadSpecDoc { .. } => Tool::ReadSpecDoc,
+            ToolCall::WriteSpecDoc { .. } => Tool::WriteSpecDoc,
+            ToolCall::DeleteSpecDoc { .. } => Tool::DeleteSpecDoc,
+            ToolCall::UpsertSpec { .. } => Tool::UpsertSpec,
+            ToolCall::DeleteSpec { .. } => Tool::DeleteSpec,
+            ToolCall::ReorderSpecs { .. } => Tool::ReorderSpecs,
+            ToolCall::ListCodebases {} => Tool::ListCodebases,
+            ToolCall::AddCodebase { .. } => Tool::AddCodebase,
+            ToolCall::ListEnvironments {} => Tool::ListEnvironments,
+            ToolCall::UpsertEnvironment { .. } => Tool::UpsertEnvironment,
+            ToolCall::AddEvidence { .. } => Tool::AddEvidence,
+            ToolCall::ClassifyBatch { .. } => Tool::ClassifyBatch,
         }
     }
 
@@ -154,6 +217,7 @@ impl Tool {
             Tool::StartTask => "start_task",
             Tool::Comment => "comment",
             Tool::UpdateTask => "update_task",
+            Tool::ReadSpec => "read_spec",
             Tool::WriteSpec => "write_spec",
             Tool::AddFile => "add_file",
             Tool::SetPreview => "set_preview",
@@ -168,23 +232,48 @@ impl Tool {
             Tool::FormTeam => "form_team",
             Tool::SetEffort => "set_effort",
             Tool::SetBudget => "set_budget",
+            Tool::SetDriver => "set_driver",
             Tool::ReadLog => "read_log",
             Tool::ReadMemories => "read_memories",
             Tool::ProposeChange => "propose_change",
             Tool::SetUpProject => "set_up_project",
             Tool::ListIntegrations => "list_integrations",
             Tool::LinkProject => "link_project",
+            Tool::UpsertHomebox => "upsert_homebox",
             Tool::Deploy => "deploy",
             Tool::RequestAccess => "request_access",
+            Tool::CreateWorker => "create_worker",
+            Tool::ListSecrets => "list_secrets",
+            Tool::UpdateProjectSettings => "update_project_settings",
+            Tool::ListSpecDocs => "list_spec_docs",
+            Tool::ReadSpecDoc => "read_spec_doc",
+            Tool::WriteSpecDoc => "write_spec_doc",
+            Tool::DeleteSpecDoc => "delete_spec_doc",
+            Tool::UpsertSpec => "upsert_spec",
+            Tool::DeleteSpec => "delete_spec",
+            Tool::ReorderSpecs => "reorder_specs",
+            Tool::ListCodebases => "list_codebases",
+            Tool::AddCodebase => "add_codebase",
+            Tool::ListEnvironments => "list_environments",
+            Tool::UpsertEnvironment => "upsert_environment",
+            Tool::AddEvidence => "add_evidence",
+            Tool::ClassifyBatch => "classify_batch",
         }
     }
 
-    /// Offered to the CEO's drivers alone, and refused to anyone else.
+    /// Offered to the chief's agents alone, and refused to anyone else.
     pub fn ceo_only(self) -> bool {
         matches!(
             self,
-            Tool::FormTeam
+            Tool::Message
+                | Tool::FormTeam
                 | Tool::StartTask
+                | Tool::WriteSpec
+                | Tool::WriteSpecDoc
+                | Tool::DeleteSpecDoc
+                | Tool::UpsertSpec
+                | Tool::DeleteSpec
+                | Tool::ReorderSpecs
                 | Tool::SetEffort
                 | Tool::SetBudget
                 | Tool::ReadLog
@@ -193,7 +282,24 @@ impl Tool {
                 | Tool::SetUpProject
                 | Tool::ListIntegrations
                 | Tool::LinkProject
+                | Tool::UpsertHomebox
                 | Tool::Deploy
+        )
+    }
+
+    /// Offered to managers (chief, leads, and manager workers) only, and refused to non-manager
+    /// workers (Rule 7).
+    pub fn manager_only(self) -> bool {
+        matches!(
+            self,
+            Tool::RaiseTask
+                | Tool::Delegate
+                | Tool::Review
+                | Tool::CreateWorker
+                | Tool::SetDriver
+                | Tool::UpdateProjectSettings
+                | Tool::AddCodebase
+                | Tool::UpsertEnvironment
         )
     }
 
@@ -203,11 +309,18 @@ impl Tool {
         matches!(
             self,
             Tool::LoadSkill
+                | Tool::ReadSpec
                 | Tool::ReadNote
                 | Tool::SearchNotes
                 | Tool::SearchLog
                 | Tool::ReadMemories
                 | Tool::ReadLog
+                | Tool::ListSecrets
+                | Tool::ListSpecDocs
+                | Tool::ClassifyBatch
+                | Tool::ReadSpecDoc
+                | Tool::ListCodebases
+                | Tool::ListEnvironments
         )
     }
 
@@ -234,24 +347,40 @@ impl Tool {
     pub fn description(self) -> &'static str {
         match self {
             Tool::Delegate => {
-                "Give a task to one of your own agents, or start a new worker to take it. The \
-                 chief hands its work only to its leads, never to a worker: with no lead for the \
-                 work, it forms one first. A lead hands out all of its work to workers it starts \
-                 this way; a worker uses it for work that should go on beside its own or needs \
-                 another role. Leads ask each other for help with `message`, not with this. The \
-                 task's effort is clamped into the assignee's range. When the logins' usage or \
-                 the machine runs short, work is queued, and `priority` orders the queue: mark \
-                 what the builder is waiting on urgent and background work later. Returns the \
-                 task's id and the assignee's id. The task goes under the one you hold, as a part \
-                 of it; holding more than one, name it as `parent`. The report comes to your \
-                 inbox; `wait` on it when you have nothing else to do."
+                "Give a task to one of your own agents (`child`), or start a new worker \
+                 (`new_worker`) to take it. The chief hands its work only to its leads, never to \
+                 a worker: with no lead for the work, it forms one first. A lead hands out all of \
+                 its work to workers: prefer team permanence by forming a small, durable team of \
+                 general-purpose workers (for example Backend worker, Frontend worker, Evaluator) \
+                 and reusing existing idle workers (`to: { child }`) across turns, follow-ups, \
+                 and fixes for continuity; start a `new_worker` only for a new enduring role, \
+                 parallel work none of your existing workers can take, or a one-off specialist. A \
+                 worker uses this only for work that should go on beside its own or needs another \
+                 role, reusing existing child workers when possible. Leads ask each other for \
+                 help with `message`, not with this. The task's effort is clamped into the \
+                 assignee's range. When the logins' usage or the machine runs short, work is \
+                 queued, and `priority` orders the queue: mark what the builder is waiting on \
+                 urgent and background work later. Link new delegated tasks to specific BRD, PRD \
+                 or ADD line items with `spec_links` when applicable. Returns the task's id and \
+                 the assignee's id. The task goes under the one you hold, as a part of it; \
+                 holding more than one, name it as `parent`. When the whole of a task you hold \
+                 is one worker's job and you have put no tasks under it, hand that task on \
+                 instead with `task: { held }` rather than opening a single task under it: it \
+                 goes to one of your own agents, never anyone else's. The report comes to your \
+                 inbox; `wait` on it when you have nothing else to do. Once you accept a held \
+                 task's report (or discard it), the task is back with you to `report` to whoever \
+                 gave it to you."
             }
             Tool::Review => {
                 "Accept the report on a task you delegated, or send the task back with a note \
-                 saying what is missing. Accepting merges the assignee's work into your branch; \
-                 for the chief or a lead it is refused while your working directory holds \
-                 changes of your own. Returns the task's id, and the merge's commit or the \
-                 conflict that stopped it, in which case the task goes back to the assignee."
+                 saying what is missing or wrong (and optionally a higher `effort`). You can send \
+                 a task back across as many internal rounds as needed until the work is complete: \
+                 do not accept incomplete or failing work, and for the chief, do not push code or \
+                 test fixes onto the builder when a lead should resolve them. Accepting merges \
+                 the assignee's work into your branch; for the chief or a lead it is refused \
+                 while your working directory holds changes of your own. Returns the task's id, \
+                 and the merge's commit or the conflict that stopped it, in which case the task \
+                 goes back to the assignee."
             }
             Tool::Report => {
                 "End a task you were given, as completed or failed, with a summary for whoever \
@@ -261,14 +390,18 @@ impl Tool {
                  worker that did it, or by an agent under you; if it truly cannot be recorded, \
                  the worker gives `no_evidence` saying why, and its delegator is told. For the \
                  builder's task, the summary goes to the builder and your work is merged into \
-                 the project's main branch. The chief's and a lead's work is what they accepted \
-                 from their agents: while their working directory holds changes of their own, \
-                 this is refused. This ends your part in the turn. Returns the task's id."
+                 the project's main branch; if a top-level builder task failed into `InReview`, \
+                 the chief can also call `report` on it directly once the work is ready. The \
+                 chief's and a lead's work is what they accepted from their agents: while their \
+                 working directory holds changes of their own, this is refused. This ends your \
+                 part in the turn. Returns the task's id."
             }
             Tool::Message => {
                 "Send a message to another agent, or, for the chief alone, to the builder. Use it to \
-                 ask or to tell; to hand work over use `delegate`. Returns the message's id. To \
-                 stop until the answer comes, `wait` on a reply to it."
+                 ask or to tell; to hand work over use `delegate`. Sending a message does not keep \
+                 you running after the turn ends: if you promised to check or do something, finish \
+                 it in the same turn or open a task and `wait` before ending the turn. Returns \
+                 the message's id. To stop until the answer comes, `wait` on a reply to it."
             }
             Tool::Wait => {
                 "Stop working until something happens: the report on a task you delegated, a \
@@ -291,37 +424,58 @@ impl Tool {
                  ends. Returns the job's id."
             }
             Tool::RaiseTask => {
-                "Write down a task nobody holds yet, to delegate later: a part of the work you \
-                 plan to hand out, or a bug or an idea outside your own task. Put it under the \
-                 task it belongs to with `parent`, such as the story or the epic a bug is in. \
-                 Only the chief puts work at the top of the tree, naming in `serves` the part of \
-                 a spec it is for. Never raise the steps of your own work: they are progress on \
-                 your task, for `update_task`. Returns the new task's id."
+                "Chief and leads only. Write down a planned task nobody holds yet, to delegate \
+                 later: a part of the work you plan to hand out, or a follow-up under an existing \
+                 epic or story. Put it under the task it belongs to with `parent`. Only the chief \
+                 puts work at the top of the tree, linking it to one or more specific sections or \
+                 line items of the project's specs via `spec_links` (or `serves`); subtasks may \
+                 also link to specific spec line items. Workers do not raise tasks. Returns the \
+                 new task's id."
             }
             Tool::StartTask => {
                 "Chief only. Take up a planned task as the builder's work: one at the top of the \
-                 tree that you raised, or a follow-up you raised under finished work. You hold \
-                 it from then on, delegate its parts to your leads, and its report goes to the \
-                 builder and merges into the project's main branch. Returns the task's id."
+                 tree that you raised, a follow-up you raised under finished work, or a failed \
+                 builder task left in `InReview` that you want to resume. You hold it from then \
+                 on, delegate its parts to your leads, and its report goes to the builder and \
+                 merges into the project's main branch. Returns the task's id."
             }
             Tool::Comment => {
-                "Say something in the thread of a task or a file, which its owner and the \
-                 builder read. Answer a comment there with `in_reply_to`, saying what you did \
-                 about it; a comment that reaches you asks you to act and to answer. On a task \
-                 or a file you do not own, your comment reaches its owner. Returns the \
-                 comment's id."
+                "Say something in the thread of a task (evidence shares its task's thread) or a \
+                 specification (`spc_...` or `spec:<brd|prd|add>:<item>`), which its owner and the \
+                 builder read. Pass `evidence` on a task comment to create and link evidence items \
+                 directly to the comment in one atomic call. Set `request_review: true` on your \
+                 task comment to atomically post the comment, attach its evidence, and report the \
+                 task completed for review in one call so the task owner gets a single \
+                 notification with everything ready. Answer a comment there with `in_reply_to`. \
+                 Returns the comment's id (and any created evidence ids)."
             }
             Tool::UpdateTask => {
                 "Bring the progress note of a task you hold up to date: what is done, what is \
                  next, what was decided, and the share done if you can say. Do it after each real \
                  step: a driver that takes over after a failure starts from this note. Set \
-                 `effort` if the task needs a different effort. Returns the task's id."
+                 `effort` if the task needs a different effort. Set `spec_links` to link or \
+                 update the specific BRD, PRD or ADD sections and line items this task serves. \
+                 Returns the task's id."
+            }
+            Tool::ReadSpec => {
+                "Read the latest revision of one of the project's living specs (brd, prd or add), \
+                 returning its revision, status, author, full Markdown body, headings and \
+                 linkable/commentable line items. The chief calls this before revising a spec \
+                 with `write_spec`; leads call it before proposing spec additions or updates to \
+                 the chief or when linking tasks to specific spec line items."
             }
             Tool::WriteSpec => {
-                "Write a new revision of one of the project's specs, the whole document in \
-                 Markdown: the BRD (business requirements, the chief's), the PRD (product \
-                 requirements) or the ADD (architecture design, a lead's or the chief's). Returns \
-                 the revision's number."
+                "Chief only. Write a new revision of one of the project's living specs (BRD, PRD \
+                 or ADD), the whole document in Markdown. Only the chief updates the specs so the \
+                 entire project roadmap stays coherent as the project evolves; leads propose new \
+                 specs or spec updates per their function via `message` or `report`. Every spec \
+                 describes the project itself (its business purpose, product capabilities, or \
+                 architecture), never a single task or project import/setup. Read the latest \
+                 revision with `read_spec` before revising so nothing is lost. Organize \
+                 requirements under clear Markdown headings with numbered, lettered, or bulleted \
+                 line items (optionally prefixed with stable codes such as BRD-1, PRD-1, ADD-1) \
+                 so tasks can link to them and the builder can comment on individual points. \
+                 Returns the revision's number."
             }
             Tool::AddFile => {
                 "Record a file whose bytes are already in the project's file store, by name and \
@@ -402,6 +556,13 @@ impl Tool {
                 "Chief only. Set a lead's budget in millionths of a dollar. The leads' budgets \
                  together must fit the project's. Returns the lead's id."
             }
+            Tool::SetDriver => {
+                "Chief and leads only. Pin an agent to a specific allowed harness, provider \
+                 (`claude_code`, `codex`, `antigravity`), and/or model, or pass `driver: null` to \
+                 return it to automatic selection. The chief may configure any live agent; a lead \
+                 may configure workers under it. Use only when the builder asks or a specialist \
+                 role needs a specific harness or model from ALLOWED HARNESSES & MODELS."
+            }
             Tool::ReadLog => {
                 "Chief only, for reflection. Read the project's log from event `from` (its number, \
                  as `search_log` shows it) to `to` or the end, at most 200 events a call: \
@@ -431,36 +592,48 @@ impl Tool {
                  prompted it, so the builder can see why."
             }
             Tool::SetUpProject => {
-                "Chief only. Name a new project and say what it is for, once the builder has told \
-                 you enough to know. The first call sets the project up: it records the name and \
-                 the intent, makes the project's code directory, and opens the builder's first \
-                 task with `brief` as what is asked, carrying the files the builder attached; \
-                 it serves the BRD, which you write first. Your \
-                 work then continues on your next turn, in the project's working directory. \
-                 Until this is called there is no task: do not plan, write specs or form a team \
-                 before it. Call it again later only to change the name or the intent; that \
-                 changes nothing else. Returns the task's id the first time."
+                "Chief only. Name a project and say what it is for, once you know enough from the \
+                 builder or, on an imported existing folder, from inspecting the repository. On a \
+                 brand-new project with no code yet, pass `brief` (what the builder asks for) so \
+                 the first call creates the code directory and opens the builder's first task; \
+                 your work then continues on your next turn in the project's working directory. \
+                 On an imported existing folder, pass `brief` only if the builder asked for \
+                 specific work to execute right away; leave `brief` out when they only asked to \
+                 import or set up the project so no bogus setup task is created, then write the \
+                 project-level specs describing the project itself. Call it again later only to \
+                 change the name or the intent; that changes nothing else. Returns the project's \
+                 name and, when opened, the task's id."
             }
             Tool::ListIntegrations => {
                 "Chief only. What the builder connected (Homebox, where projects are deployed, and \
-                 GitHub, where their code is hosted), what this project is linked to, and the \
-                 Homebox projects it could be linked to, by name and repository."
+                 GitHub, where their code is hosted), whether `remote_repo` is enabled for this \
+                 project, what Homebox project it is linked to, and the Homebox projects with \
+                 their environments and URLs."
             }
             Tool::LinkProject => {
                 "Chief only. Link this project to a Homebox project that already exists, and only \
                  when the builder named one: by that name or by its repository, owner/name, so \
-                 `deploy` deploys there. If the name fits none or several, the answer lists the \
-                 choices; ask the builder which. A project the builder did not name an existing \
-                 Homebox project for needs no link: `deploy` makes a new one. Returns the link."
+                 `deploy` deploys there. Records that Homebox project's remote environments and \
+                 URLs. If the name fits none or several, the answer lists the choices; ask the \
+                 builder which. Returns the link and discovered environments."
+            }
+            Tool::UpsertHomebox => {
+                "Chief only. Upsert this project in Homebox: syncs Homebox's GitHub integration, \
+                 adds the repository as a managed Homebox project if it is not managed yet, links \
+                 it, and reads back all remote environments and app URLs (recording them as \
+                 project Environments). Requires `remote_repo` to be enabled first via \
+                 `update_project_settings`."
             }
             Tool::Deploy => {
                 "Chief only. Deploy the project's main branch through Homebox, to its linked \
-                 project and environment (production unless named). A project not linked yet is \
-                 put in a new private GitHub repository, added to Homebox and linked first, all \
-                 in this one call. Main has your work only once you report your task, so report \
-                 first and deploy right after, in the same turn. It usually waits for the \
-                 builder's approval. The daemon does it in the background, and the deployed \
-                 address, or why it failed, comes to your inbox: tell the builder."
+                 project and environment (production unless named). Requires `remote_repo` to be \
+                 enabled first via `update_project_settings` (which creates a private GitHub \
+                 repository on first enable and turns on auto-pull-and-push). If not yet linked \
+                 to Homebox, adds and links the repository first. Main has your work only once you \
+                 report your task, so report first and deploy right after, in the same turn. It \
+                 usually waits for the builder's approval. The daemon does it in the background, \
+                 records the synced Homebox environment URLs, and sends the deployed address, or \
+                 why it failed, to your inbox."
             }
             Tool::RequestAccess => {
                 "Ask the builder to show you a file or folder of theirs outside the project, such \
@@ -471,6 +644,86 @@ impl Tool {
                  project from each agent's next turn. A path that is or holds credentials, or \
                  x100's own data, is refused at once; ask for a folder inside it instead. A path \
                  the builder denied is not asked for again unless they name it again."
+            }
+            Tool::CreateWorker => {
+                "Managers only (chief, leads, and manager workers). Create a new worker under you \
+                 without delegating a task right away. Set `manager: true` if this worker may \
+                 create its own workers, raise tasks, delegate, and review reports; leave it \
+                 false for a non-manager worker. Set `max_concurrency` above 1 for a worker that \
+                 should run multiple parallel tasks in separate branches and sandboxes (for \
+                 example, an Optimizer running competing strategies in parallel). Returns the new \
+                 worker's id."
+            }
+            Tool::ListSecrets => {
+                "List the placeholder secret references available to this project (global and \
+                 project-scoped vaults), with each secret's name, placeholder reference \
+                 (`ref_...`), allowed hosts, and allowed commands. Never returns raw secret \
+                 values; pass the placeholder reference in HTTP requests or wrapped commands and \
+                 the vault injects the real value at the boundary."
+            }
+            Tool::UpdateProjectSettings => {
+                "Managers only. Update operational project settings: `name`, `intent`, `preview`, \
+                 or `remote_repo`. Turning `remote_repo` on creates a private GitHub repository \
+                 via the connected GitHub integration on first enable and turns on auto-pull and \
+                 auto-push on main (required before deploying to Homebox or other cloud targets). \
+                 Turning it off pauses auto-pull-and-push while keeping the repository recorded. \
+                 Guardrail and security settings (budget, approval policy, allowed models, sandbox \
+                 rules, merge review, and hidden objective) remain builder-only."
+            }
+            Tool::ListSpecDocs => {
+                "List all specification documents in this project, with each document's id, \
+                 title, status, revision, and specification count."
+            }
+            Tool::ReadSpecDoc => {
+                "Read a specification document and all of its specifications in display order, \
+                 including each specification's id, code, title, body, category, optional \
+                 subcategory, order, and status."
+            }
+            Tool::WriteSpecDoc => {
+                "Chief only. Create or update a specification document (`id` omitted creates a \
+                 new document; `id` provided updates it). Documents are free-form (not restricted \
+                 to BRD/PRD/ADD)."
+            }
+            Tool::DeleteSpecDoc => {
+                "Chief only. Delete a specification document and all specifications inside it."
+            }
+            Tool::UpsertSpec => {
+                "Chief only. Create or update an individual specification inside a specification \
+                 document, with a free-form `category`, optional `subcategory` (up to 2-tier \
+                 taxonomy), optional short `code`, and `order`."
+            }
+            Tool::DeleteSpec => "Chief only. Delete an individual specification from its document.",
+            Tool::ReorderSpecs => {
+                "Chief only. Set the explicit display order of specifications inside a \
+                 specification document."
+            }
+            Tool::ListCodebases => {
+                "List all git codebases attached to this project along with their active and \
+                 finished per-task branches."
+            }
+            Tool::AddCodebase => {
+                "Managers only. Attach an additional git codebase to this project by name and \
+                 path, with optional default branch and hosted repository slug."
+            }
+            Tool::ListEnvironments => {
+                "List all local and Homebox remote environments configured for this project \
+                 (sandbox compute, preview, development, staging, and production)."
+            }
+            Tool::UpsertEnvironment => {
+                "Managers only. Register or update a local or Homebox remote environment for \
+                 sandbox compute, preview, or deployment."
+            }
+            Tool::AddEvidence => {
+                "Attach first-class evidence (command log, metric, screenshot, artifact, or \
+                 browser recording) to a task, naming the environment it was captured on \
+                 (defaults to the local environment)."
+            }
+            Tool::ClassifyBatch => {
+                "Classify up to 64 independent text items in parallel using the daemon's fast \
+                 connected decision model (Jev, Gemini Decision 1, or OpenAI Decisions) without \
+                 filling your context window. Provide a `question`, 2-32 `options` (each with \
+                 `name` and `description`), and `items`. Best for bulk triage of logs, files, \
+                 issues, or eval outputs rather than single next-step decisions."
             }
         }
     }

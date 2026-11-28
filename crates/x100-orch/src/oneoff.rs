@@ -19,7 +19,7 @@ use x100_core::id::{AgentId, DriverId, OneOffCallId};
 use x100_core::ledger::{Charge, ChargeSource, CostBasis, Payer};
 use x100_core::money::Usage;
 use x100_core::party::Actor;
-use x100_gate::decision::{self, Asking, DecisionModel, Picked};
+use x100_gate::decision::{self, Asking, DecisionModel, DynamicAsking, DynamicPicked, Picked};
 use x100_gate::{Asked, Question};
 use x100_vault::{CallMethod, DaemonCall, Scheme};
 
@@ -100,7 +100,7 @@ pub(crate) async fn call(
     ctx: &Arc<ProjectCtx>,
     one: OneOff<'_>,
 ) -> (Called, Events) {
-    let Some(connected) = (shared.settings)().decision_model else {
+    let Some(connected) = (shared.settings)().active_decision_model() else {
         return (Called::NotConnected, Vec::new());
     };
     let agent = one.agent;
@@ -236,6 +236,138 @@ async fn ask(
                         why: no.why,
                     };
                     return (called, tokens, uses);
+                }
+            },
+        }
+    }
+}
+
+/// One dynamic choice question for the decision model, on an agent's behalf.
+pub(crate) struct OneOffDynamic<'a> {
+    pub agent: AgentId,
+    pub driver: Option<DriverId>,
+    pub purpose: OneOffPurpose,
+    pub asking: DynamicAsking,
+    pub within: Duration,
+    pub again_after: &'a [Duration],
+}
+
+/// What came of a dynamic one-off call.
+pub(crate) enum CalledDynamic {
+    NotConnected,
+    NoAnswer { why: String },
+    Answered { picks: Vec<DynamicPicked> },
+}
+
+/// Asks the connected decision model with a dynamic choice question, recording the call, charge,
+/// and credential use in the returned events.
+pub(crate) async fn call_dynamic(
+    shared: &Arc<Shared>,
+    ctx: &Arc<ProjectCtx>,
+    one: OneOffDynamic<'_>,
+) -> (CalledDynamic, Events) {
+    let Some(connected) = (shared.settings)().active_decision_model() else {
+        return (CalledDynamic::NotConnected, Vec::new());
+    };
+    let agent = one.agent;
+    let payer = match read(ctx, move |s| payer(s, agent)).await {
+        Ok(payer) => payer,
+        Err(why) => return (CalledDynamic::NoAnswer { why }, Vec::new()),
+    };
+    let Some(proxy) = shared.sandboxes.proxy() else {
+        let why = "this daemon has no way out to the decision model".to_owned();
+        return (CalledDynamic::NoAnswer { why }, Vec::new());
+    };
+    let model = decision::model(connected.provider);
+    let call = new_id(&*ctx.clock, OneOffCallId::new);
+    let (called, input_tokens, uses) = ask_dynamic(proxy, model, connected, &one).await;
+    let mut events: Events = vec![(
+        Actor::Daemon,
+        ProjectEvent::OneOffCalled(OneOffCall {
+            id: call,
+            purpose: one.purpose,
+            provider: connected.provider,
+            model: ModelName(model.model().to_owned()),
+        }),
+    )];
+    if let Some(tokens) = input_tokens {
+        let usage = Usage {
+            input: tokens,
+            ..Usage::default()
+        };
+        events.push((
+            Actor::Daemon,
+            ProjectEvent::Charged(Charge {
+                payer,
+                source: ChargeSource::OneOff { call },
+                usage,
+                cost: model.price().cost(&usage),
+                basis: CostBasis::Listed,
+            }),
+        ));
+    }
+    events.extend(uses.into_iter().map(|outcome| {
+        let used = CredentialUse {
+            credential: connected.credential,
+            agent,
+            driver: one.driver,
+            via: Via::Proxy {
+                host: connected.provider.host().to_owned(),
+            },
+            outcome,
+        };
+        (Actor::Daemon, ProjectEvent::CredentialUsed(used))
+    }));
+    (called, events)
+}
+
+async fn ask_dynamic(
+    proxy: &x100_vault::Proxy,
+    model: &'static dyn DecisionModel,
+    connected: Connected,
+    one: &OneOffDynamic<'_>,
+) -> (
+    CalledDynamic,
+    Option<u64>,
+    Vec<x100_core::credential::UseOutcome>,
+) {
+    let (header, value) = model.key_header(&connected.credential.to_string());
+    let request = DaemonCall {
+        method: CallMethod::Post,
+        scheme: Scheme::Https,
+        host: connected.provider.host().to_owned(),
+        port: None,
+        path: model.path().to_owned(),
+        credential: Some(connected.credential),
+        headers: vec![
+            (header.to_owned(), value),
+            ("content-type".into(), "application/json".into()),
+        ],
+        body: model.body_dynamic(&one.asking).to_string().into_bytes(),
+        timeout: one.within,
+    };
+    let mut tokens: Option<u64> = None;
+    let mut uses = Vec::new();
+    let mut waits = one.again_after.iter();
+    loop {
+        let called = proxy.call(request.clone()).await;
+        uses.extend(called.used);
+        let (status, body) = match called.answer {
+            Ok(answer) => answer,
+            Err(why) => {
+                return (CalledDynamic::NoAnswer { why }, tokens, uses);
+            }
+        };
+        let reply = model.read_dynamic(&one.asking, status, &body);
+        if let Some(n) = reply.input_tokens {
+            tokens = Some(tokens.unwrap_or(0).saturating_add(n));
+        }
+        match reply.answer {
+            Ok(picks) => return (CalledDynamic::Answered { picks }, tokens, uses),
+            Err(no) => match waits.next().filter(|_| no.again) {
+                Some(wait) => tokio::time::sleep(*wait).await,
+                None => {
+                    return (CalledDynamic::NoAnswer { why: no.why }, tokens, uses);
                 }
             },
         }

@@ -14,6 +14,8 @@ fn say(project: x100_core::id::ProjectId, body: &str) -> SendChat {
         body: body.into(),
         attachments: vec![],
         in_reply_to: None,
+        model: None,
+        effort: None,
     }
 }
 
@@ -406,7 +408,10 @@ async fn the_transcript_subscription_delivers_a_turns_entries_in_order() {
         .iter()
         .map(|(_, e)| match &e.item {
             Item::StartPack { text } => {
-                assert!(text.starts_with("ROLE: Chief\n"), "{text}");
+                assert!(
+                    text.starts_with("PROJECT:") && text.contains("ROLE: Chief\n"),
+                    "{text}"
+                );
                 "start_pack"
             }
             Item::DriverChanged { from: None } => "driver_changed",

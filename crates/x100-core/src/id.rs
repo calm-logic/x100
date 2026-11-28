@@ -123,6 +123,73 @@ ids! {
     OneOffCallId => "one";
     /// A credential, by reference. The value lives only in the vault.
     CredentialRef => "ref";
+    /// A specification document belonging to a project.
+    SpecDocId => "sdc";
+    /// An individual specification item inside a specification document.
+    SpecId => "spc";
+    /// A git codebase belonging to a project.
+    CodebaseId => "cdb";
+    /// A per-task git branch inside a codebase.
+    BranchId => "brn";
+    /// An execution or deployment environment (local or remote via Homebox).
+    EnvironmentId => "env";
+    /// A first-class piece of evidence captured on an environment for a task.
+    EvidenceId => "evi";
+}
+
+/// Domain alias: durable org-chart worker seat (wire prefix `agt_` preserved for stored logs).
+pub type WorkerId = AgentId;
+
+/// Domain alias: swappable coding-agent runtime instance driving a worker (wire prefix `drv_`
+/// preserved for stored logs).
+pub type AgentRunId = DriverId;
+
+impl SpecDocId {
+    /// Deterministic document id used when folding legacy BRD/PRD/ADD revisions.
+    pub const fn legacy(kind: crate::spec::SpecKind) -> Self {
+        match kind {
+            crate::spec::SpecKind::Brd => Self::from_u128(1),
+            crate::spec::SpecKind::Prd => Self::from_u128(2),
+            crate::spec::SpecKind::Add => Self::from_u128(3),
+        }
+    }
+}
+
+impl CodebaseId {
+    /// Deterministic id for the project's primary codebase derived from `CodeDirSet`.
+    pub const fn primary() -> Self {
+        Self::from_u128(1)
+    }
+}
+
+impl EnvironmentId {
+    /// Deterministic id for the project's default local environment.
+    pub const fn local() -> Self {
+        Self::from_u128(1)
+    }
+
+    /// Deterministic id for a Homebox remote environment derived from project and env name.
+    pub fn homebox(project_id: &str, environment: &str) -> Self {
+        // Simple FNV-1a 128-bit hash so folding is deterministic with zero extra dependencies.
+        let mut h: u128 = 0x6c62_272e_07bb_0142_62b8_2175_6295_c58d;
+        for b in project_id
+            .as_bytes()
+            .iter()
+            .chain(b":")
+            .chain(environment.as_bytes())
+        {
+            h ^= u128::from(*b);
+            h = h.wrapping_mul(0x0000_0000_0100_0000_0000_0000_0000_013b);
+        }
+        Self::from_u128(h.max(2))
+    }
+}
+
+impl EvidenceId {
+    /// Deterministic evidence id derived from a legacy recording file id.
+    pub const fn from_file(file: FileId) -> Self {
+        Self::new(file.ulid())
+    }
 }
 
 #[cfg(test)]

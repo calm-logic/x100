@@ -17,6 +17,7 @@ use x100_proto::{Memories, Skills, Trials};
 
 use crate::markdown::Markdown;
 use crate::notice::{self, Outcome};
+use crate::select;
 use crate::session::{Session, SessionEvent};
 use crate::{theme, words};
 
@@ -270,8 +271,7 @@ fn card(title: String, subtitle: String, body: Option<AnyBody>) -> gpui::Div {
         .gap(px(4.))
         .p(px(10.))
         .rounded(px(10.))
-        .border_1()
-        .border_color(theme::line())
+        .bg(theme::raised())
         .child(
             div()
                 .flex()
@@ -281,13 +281,13 @@ fn card(title: String, subtitle: String, body: Option<AnyBody>) -> gpui::Div {
                     div()
                         .text_size(px(theme::TEXT))
                         .font_weight(FontWeight::MEDIUM)
-                        .child(title),
+                        .child(select::text(title)),
                 )
                 .child(
                     div()
                         .text_size(px(theme::TINY))
                         .text_color(theme::muted())
-                        .child(subtitle),
+                        .child(select::text(subtitle)),
                 ),
         )
         .children(body.map(|b| {
@@ -597,7 +597,7 @@ impl Render for Reflection {
                     .debug_selector(move || format!("trial-{i}"))
                     .flex()
                     .flex_col()
-                    .children(lines.into_iter().flatten().cloned());
+                    .children(lines.into_iter().flatten().cloned().map(select::text));
                 card(
                     t.change.clone(),
                     t.state.clone(),
@@ -617,8 +617,10 @@ impl Render for Reflection {
                     .flex()
                     .flex_col()
                     .gap(px(2.))
-                    .child(div().text_color(colour).child(s.kind.clone()))
-                    .when(!s.words.is_empty(), |d| d.child(s.words.clone()));
+                    .child(div().text_color(colour).child(select::text(s.kind.clone())))
+                    .when(!s.words.is_empty(), |d| {
+                        d.child(select::text(s.words.clone()))
+                    });
                 card(
                     s.subtitle.clone(),
                     String::new(),
@@ -720,6 +722,8 @@ mod tests {
                 body: "The hero image is too tall.".into(),
                 in_reply_to: None,
                 at: None,
+                mentions: vec![],
+                evidence: vec![],
             }),
         })
         .expect("the comment folds");

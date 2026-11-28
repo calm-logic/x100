@@ -25,10 +25,12 @@ pub const SCRIPTS_ENV: &str = "X100_FAKE_SCRIPTS";
 pub const FAKE_PROGRAM_ENV: &str = "X100_FAKE_HARNESS";
 pub const CLAUDE_LOGIN_ENV: &str = "X100_CLAUDE_LOGIN";
 pub const CODEX_LOGIN_ENV: &str = "X100_CODEX_LOGIN";
-/// Where each provider is reached, if not at its own address: the variables the two programs
-/// themselves read, passed on to the drivers that run them in a terminal.
+pub const ANTIGRAVITY_LOGIN_ENV: &str = "X100_ANTIGRAVITY_LOGIN";
+/// Where each provider is reached, if not at its own address: the variables the programs
+/// themselves read, passed on to the drivers.
 pub const CLAUDE_BASE_URL_ENV: &str = "ANTHROPIC_BASE_URL";
 pub const CODEX_BASE_URL_ENV: &str = "OPENAI_BASE_URL";
+pub const ANTIGRAVITY_BASE_URL_ENV: &str = "GOOGLE_GEMINI_BASE_URL";
 pub const SANDBOX_ENV: &str = "X100_SANDBOX";
 pub const SANDBOX_HELPER_ENV: &str = "X100_SANDBOX_HELPER";
 /// Any value: the vault keeps its key in a file and never asks the OS keychain. For tests.
@@ -111,8 +113,11 @@ pub struct Config {
     pub claude_login: Option<PathBuf>,
     /// The builder's Codex login directory, `~/.codex` unless named.
     pub codex_login: Option<PathBuf>,
+    /// The builder's Antigravity login directory, `~/.gemini/antigravity-cli` unless named.
+    pub antigravity_login: Option<PathBuf>,
     pub claude_base_url: Option<String>,
     pub codex_base_url: Option<String>,
+    pub antigravity_base_url: Option<String>,
     pub sandbox: SandboxKind,
     /// The sandbox's helper program. Defaults to `x100d-sandbox` beside this executable.
     pub sandbox_helper: Option<PathBuf>,
@@ -145,8 +150,10 @@ impl Config {
             dice: Arc::new(x100_orch::OsDice),
             claude_login: home_dir(".claude", |k| std::env::var_os(k)),
             codex_login: home_dir(".codex", |k| std::env::var_os(k)),
+            antigravity_login: home_dir(".gemini/antigravity-cli", |k| std::env::var_os(k)),
             claude_base_url: None,
             codex_base_url: None,
+            antigravity_base_url: None,
             sandbox: SandboxKind::default_here(),
             sandbox_helper: None,
             no_keychain: false,
@@ -174,7 +181,7 @@ impl Config {
         env: impl Fn(&str) -> Option<OsString>,
     ) -> Result<Self, String> {
         let (mut data, mut scripts, mut fake, mut clock) = (None, None, None, None);
-        let (mut claude, mut codex, mut root) = (None, None, None);
+        let (mut claude, mut codex, mut antigravity, mut root) = (None, None, None, None);
         let (mut sandbox, mut helper, mut seed) = (None, None, None);
         let mut args = args.into_iter();
         while let Some(arg) = args.next() {
@@ -186,6 +193,7 @@ impl Config {
                 Some("--fake-clock") => &mut clock,
                 Some("--claude-login") => &mut claude,
                 Some("--codex-login") => &mut codex,
+                Some("--antigravity-login") => &mut antigravity,
                 Some("--sandbox") => &mut sandbox,
                 Some("--sandbox-helper") => &mut helper,
                 Some("--seed") => &mut seed,
@@ -220,9 +228,14 @@ impl Config {
             .or_else(|| env(CODEX_LOGIN_ENV))
             .map(PathBuf::from)
             .or_else(|| home_dir(".codex", &env));
+        config.antigravity_login = antigravity
+            .or_else(|| env(ANTIGRAVITY_LOGIN_ENV))
+            .map(PathBuf::from)
+            .or_else(|| home_dir(".gemini/antigravity-cli", &env));
         let text = |k: &str| env(k).and_then(|v| v.into_string().ok());
         config.claude_base_url = text(CLAUDE_BASE_URL_ENV);
         config.codex_base_url = text(CODEX_BASE_URL_ENV);
+        config.antigravity_base_url = text(ANTIGRAVITY_BASE_URL_ENV);
         if let Some(kind) = sandbox.or_else(|| env(SANDBOX_ENV)) {
             config.sandbox = kind
                 .to_str()
@@ -397,15 +410,21 @@ mod tests {
         let c = Config::from_args(["--data-dir".into(), "/d".into()], home).unwrap();
         assert_eq!(c.claude_login, Some(PathBuf::from("/home/b/.claude")));
         assert_eq!(c.codex_login, Some(PathBuf::from("/home/b/.codex")));
+        assert_eq!(
+            c.antigravity_login,
+            Some(PathBuf::from("/home/b/.gemini/antigravity-cli"))
+        );
         let named = |k: &str| match k {
             "HOME" => Some(OsString::from("/home/b")),
             CODEX_LOGIN_ENV => Some(OsString::from("/elsewhere/codex")),
+            ANTIGRAVITY_LOGIN_ENV => Some(OsString::from("/elsewhere/agy")),
             _ => None,
         };
         let args = ["--data-dir", "/d", "--claude-login", "/throwaway/claude"];
         let c = Config::from_args(args.map(OsString::from), named).unwrap();
         assert_eq!(c.claude_login, Some(PathBuf::from("/throwaway/claude")));
         assert_eq!(c.codex_login, Some(PathBuf::from("/elsewhere/codex")));
+        assert_eq!(c.antigravity_login, Some(PathBuf::from("/elsewhere/agy")));
     }
 
     #[test]

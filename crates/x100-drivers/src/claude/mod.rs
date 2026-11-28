@@ -188,6 +188,7 @@ impl Harness for ClaudeCode {
             compaction: true,
             context_fill: true,
             permission_hook: true,
+            session_resume: true,
         }
     }
 
@@ -205,8 +206,19 @@ impl Harness for ClaudeCode {
     async fn start(&self, spec: DriverSpec) -> Result<DriverHandle, StartError> {
         check_offered(self.kind(), &self.config.models, &spec, self.supports())?;
         let driver_dir = spec.state.clone();
-        let config_dir = driver_dir.join("claude-config");
+        // When a persistent session directory is provided, keep Claude's session files there so
+        // a later driver can `--resume` the conversation before the prompt cache expires.
+        let (config_dir, persist) = match &spec.session_dir {
+            Some(dir) => (dir.clone(), true),
+            None => (driver_dir.join("claude-config"), false),
+        };
         std::fs::create_dir_all(&config_dir).map_err(StartError::Prepare)?;
+        std::fs::create_dir_all(&driver_dir).map_err(StartError::Prepare)?;
+
+        let session_id = spec
+            .resume
+            .clone()
+            .unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
 
         let mut args: Vec<String> = [
             "-p",
@@ -216,8 +228,8 @@ impl Harness for ClaudeCode {
             "stream-json",
             "--verbose",
             "--bare",
-            "--no-session-persistence",
             "--strict-mcp-config",
+            "--exclude-dynamic-system-prompt-sections",
             "--model",
             &spec.model.0,
             "--effort",
@@ -226,6 +238,21 @@ impl Harness for ClaudeCode {
         .iter()
         .map(|s| (*s).to_owned())
         .collect();
+        if persist {
+            if spec.resume.is_some() {
+                args.extend(["--resume".to_owned(), session_id.clone()]);
+            } else {
+                args.extend(["--session-id".to_owned(), session_id.clone()]);
+            }
+        } else {
+            args.push("--no-session-persistence".to_owned());
+        }
+        if spec.long_cache {
+            args.extend([
+                "--betas".to_owned(),
+                "extended-cache-ttl-2025-04-11".to_owned(),
+            ]);
+        }
         if let Some(tools) = &spec.tools {
             let mcp = serde_json::json!({
                 "mcpServers": { TOOLS_SERVER: {
@@ -282,7 +309,12 @@ impl Harness for ClaudeCode {
             program: self.config.program.clone(),
             args: args.into_iter().map(Into::into).collect(),
         })?;
-        let protocol = stream::ClaudeStream::new(spec.start_pack.clone(), spec.tools.is_some());
+        let protocol = stream::ClaudeStream::new(
+            spec.start_pack.clone(),
+            spec.initial_context.clone(),
+            spec.tools.is_some(),
+            persist.then_some(session_id),
+        );
         let launch = Launch {
             support: self.supports(),
             stall: spec.stall,

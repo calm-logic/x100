@@ -7,11 +7,13 @@ mod credentials;
 mod daemon;
 mod decision;
 mod files;
+mod harnesses;
 mod integrations;
 mod projects;
 mod shelf;
 
 pub(crate) use daemon::terminal_of;
+pub(crate) use harnesses::without as harness_without;
 pub(crate) use integrations::without as integration_without;
 
 use serde::Serialize;
@@ -68,6 +70,8 @@ pub async fn call(hub: &Hub, call: Call) -> Result<Value, RpcError> {
         Call::CreateProject(p) => out(projects::create(hub, p).await),
         Call::ChangeProjectSetting(p) => out(projects::change_setting(hub, p).await),
         Call::RenameProject(p) => out(projects::rename(hub, p).await),
+        Call::ArchiveProject(p) => out(projects::archive(hub, p).await),
+        Call::DeleteProject(p) => out(projects::delete(hub, p).await),
         Call::RevokeAccess(p) => out(projects::revoke_access(hub, p).await),
         Call::SetObjective(p) => out(projects::set_objective(hub, p).await),
         Call::PauseProject(p) => out(control::pause(hub, p).await),
@@ -76,7 +80,6 @@ pub async fn call(hub: &Hub, call: Call) -> Result<Value, RpcError> {
         Call::StartWorkAgain(p) => out(control::start_again(hub, p).await),
         Call::StopEverything(p) => out(control::stop_everything(hub, p).await),
         Call::SendChat(p) => out(chat::send(hub, p).await),
-        Call::RaiseTask(p) => out(chat::raise(hub, p).await),
         Call::PostComment(p) => out(chat::comment(hub, p).await),
         Call::ReadMergeDiff(p) => out(chat::merge_diff(hub, p).await),
         Call::SendBackMerge(p) => out(chat::send_back(hub, p).await),
@@ -100,12 +103,15 @@ pub async fn call(hub: &Hub, call: Call) -> Result<Value, RpcError> {
         Call::GetRoom(p) => out(Ok(daemon::room(hub, p))),
         Call::RescanHarnesses(p) => out(daemon::rescan(hub, p).await),
         Call::TryHarnessAgain(p) => out(daemon::try_again(hub, p).await),
+        Call::ConnectHarness(p) => out(harnesses::connect(hub, p).await),
+        Call::DisconnectHarness(p) => out(harnesses::disconnect(hub, p).await),
         Call::AddCredential(p) => out(credentials::add(hub, p).await),
         Call::ReplaceCredential(p) => out(credentials::replace(hub, p).await),
         Call::ScopeCredential(p) => out(credentials::set_scope(hub, p).await),
         Call::RemoveCredential(p) => out(credentials::remove(hub, p).await),
         Call::ConnectDecisionModel(p) => out(decision::connect(hub, p).await),
         Call::DisconnectDecisionModel(p) => out(decision::disconnect(hub, p).await),
+        Call::SetDecisionModelEnabled(p) => out(decision::set_enabled(hub, p).await),
         Call::ListIntegrations(_) => out(Ok(integrations::list(hub).await)),
         Call::ConnectHomebox(p) => out(integrations::connect_homebox(hub, p).await),
         Call::ConnectGitHub(p) => out(integrations::connect_github(hub, p).await),
@@ -114,6 +120,8 @@ pub async fn call(hub: &Hub, call: Call) -> Result<Value, RpcError> {
         Call::LinkHomebox(p) => out(integrations::link(hub, p).await),
         Call::UnlinkHomebox(p) => out(integrations::unlink(hub, p).await),
         Call::DeployProject(p) => out(integrations::deploy(hub, p).await),
+        Call::StartPreview(p) => out(projects::start_preview(hub, p).await),
+        Call::StopPreview(p) => out(projects::stop_preview(hub, p).await),
         Call::ListMemories(p) => out(shelf::memories(hub, p).await),
         Call::ListSkills(p) => out(shelf::skills(hub, p).await),
         Call::WriteSkill(p) => out(shelf::write_skill(hub, p).await),

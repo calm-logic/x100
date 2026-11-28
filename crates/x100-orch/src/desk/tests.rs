@@ -57,6 +57,8 @@ async fn a_close_waits_for_a_call_admitted_before_it_which_takes_effect_once() {
             done: Some(Percent::new(90).unwrap()),
         },
         effort: None,
+        spec_links: None,
+        spec_ids: None,
     };
 
     let (locked, is_locked) = mpsc::channel();

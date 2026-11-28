@@ -19,6 +19,10 @@ pub enum Target {
     Driver(DriverId),
     Task(TaskId),
     File(FileId),
+    SpecItem {
+        spec: x100_core::spec::SpecKind,
+        item: String,
+    },
     Action(ActionId),
     Lead(AgentId),
     Setting(Setting),
@@ -52,12 +56,14 @@ pub enum Setting {
     Budget,
     LabShare,
     TrialBeforeCommit,
+    /// Remote GitHub repository sync (auto-pull and push; creates private repo on first enable).
+    RemoteRepo,
     /// Whether the chief applies its reflections' team changes itself.
     ReshapeTeam,
     /// One of the triggers on which the chief reflects by itself.
     Reflect(x100_core::signal::AutoTrigger),
     ReflectEvery,
-    Allow(x100_core::harness::HarnessModel),
+    Allow(x100_core::id::HarnessId),
     DecisionModel,
     ReflectNow,
     HomeboxLocal,

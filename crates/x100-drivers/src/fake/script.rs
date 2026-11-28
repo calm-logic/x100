@@ -96,6 +96,9 @@ pub struct Posing {
     pub version: String,
     #[serde(default)]
     pub supports: Supports,
+    /// When true, starting with `resume = Some(..)` fails so tests can check cold-start fallback.
+    #[serde(default)]
+    pub fail_resume: bool,
 }
 
 fn default_version() -> String {
@@ -109,6 +112,7 @@ pub struct Supports {
     pub compaction: bool,
     pub context_fill: bool,
     pub permission_hook: bool,
+    pub session_resume: bool,
 }
 
 impl Default for Supports {
@@ -118,6 +122,7 @@ impl Default for Supports {
             compaction: true,
             context_fill: true,
             permission_hook: true,
+            session_resume: true,
         }
     }
 }
@@ -171,17 +176,39 @@ pub struct TurnScript {
 pub struct When {
     pub input_contains: Option<String>,
     pub start_pack_contains: Option<String>,
+    /// Match against the static system-prompt half of the start pack only.
+    pub system_pack_contains: Option<String>,
+    /// Match against the volatile initial-turn context only.
+    pub initial_context_contains: Option<String>,
+    /// Match only when the driver resumed (true) or started fresh (false).
+    pub resumed: Option<bool>,
 }
 
 impl When {
-    pub fn matches(&self, start_pack: &str, input: &str) -> bool {
+    pub fn matches(
+        &self,
+        full_pack: &str,
+        system_pack: &str,
+        initial_context: &str,
+        input: &str,
+        resumed: bool,
+    ) -> bool {
         self.input_contains
             .as_deref()
             .is_none_or(|m| input.contains(m))
             && self
                 .start_pack_contains
                 .as_deref()
-                .is_none_or(|m| start_pack.contains(m))
+                .is_none_or(|m| full_pack.contains(m))
+            && self
+                .system_pack_contains
+                .as_deref()
+                .is_none_or(|m| system_pack.contains(m))
+            && self
+                .initial_context_contains
+                .as_deref()
+                .is_none_or(|m| initial_context.contains(m))
+            && self.resumed.is_none_or(|r| r == resumed)
     }
 }
 
@@ -423,6 +450,7 @@ impl Script {
             compaction: s.compaction,
             context_fill: s.context_fill,
             permission_hook: s.permission_hook,
+            session_resume: s.session_resume,
         }
     }
 

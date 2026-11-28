@@ -26,7 +26,7 @@ use x100_client::{Client, Options};
 use x100_core::action::AskMeAbout;
 use x100_core::agent::{AgentState, Waiting};
 use x100_core::driver::DriverState;
-use x100_core::harness::{HarnessKind, HarnessModel, ModelName};
+use x100_core::harness::HarnessKind;
 use x100_core::id::{DriverId, ProjectId};
 use x100_core::money::{Money, Percent};
 use x100_core::project::{SettingChange, Settings};
@@ -173,6 +173,7 @@ fn the_ceos_view_shows_its_terminal_drivers_screen_as_recorded() {
             review: Default::default(),
             sandbox: Default::default(),
             trial_before_commit: false,
+            remote_repo: false,
             reflection: Default::default(),
             allowed: Default::default(),
         };
@@ -223,12 +224,8 @@ fn the_ceos_view_shows_its_terminal_drivers_screen_as_recorded() {
                     .map(|h| h.id)
             })
             .expect("Claude Code's terminal harness is registered");
-        let what = HarnessModel {
-            harness,
-            model: ModelName("claude-haiku-5-5".into()),
-        };
         let allow = SettingChange::Allow {
-            what,
+            harness,
             allowed: true,
         };
         client.change_setting(project, allow).await.unwrap();

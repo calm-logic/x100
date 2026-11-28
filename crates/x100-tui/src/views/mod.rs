@@ -3,7 +3,6 @@
 pub mod agent;
 pub mod budget;
 pub mod chat;
-pub mod files;
 pub mod held;
 pub mod integrations;
 pub mod log;

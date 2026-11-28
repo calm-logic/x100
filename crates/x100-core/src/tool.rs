@@ -6,10 +6,15 @@ use serde::{Deserialize, Serialize};
 use crate::capacity::Priority;
 use crate::comment::Target as CommentTarget;
 use crate::effort::{Effort, EffortRange};
+use crate::environment::{EnvironmentKind, EnvironmentPurpose, EnvironmentStatus};
 use crate::event::Seq;
-use crate::evidence::{Step, Target};
+use crate::evidence::{EvidenceDraft, EvidenceKind, Step, Target};
 use crate::file::ContentHash;
-use crate::id::{AgentId, CommentId, FileId, JobId, MessageId, TaskId};
+use crate::harness::DriverPin;
+use crate::id::{
+    AgentId, CodebaseId, CommentId, EnvironmentId, FileId, JobId, MessageId, SpecDocId, SpecId,
+    TaskId,
+};
 use crate::job::Schedule;
 use crate::memory::{NoteName, SkillRef};
 use crate::money::Money;
@@ -46,6 +51,9 @@ pub enum ToolCall {
         outcome: AgentOutcome,
         summary: String,
         no_evidence: Option<String>,
+        /// Optional evidence items attached atomically with this report.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        evidence: Vec<EvidenceDraft>,
     },
     /// Record a short GIF of the task's work running: the daemon opens `target` in a headless
     /// browser on the builder's machine, plays `steps`, and keeps the recording in the project's
@@ -77,7 +85,7 @@ pub enum ToolCall {
         job: JobId,
     },
     /// Write down a task nobody holds yet, under the task it belongs to, or, for the chief, at
-    /// the top of the tree with the part of a spec it serves.
+    /// the top of the tree with the part(s) of the specs it serves.
     RaiseTask {
         title: String,
         ask: String,
@@ -87,6 +95,15 @@ pub enum ToolCall {
         parent: Option<TaskId>,
         #[serde(default)]
         serves: Option<SpecPart>,
+        /// One or more spec sections or line items this task serves, across BRD, PRD and ADD.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        spec_links: Vec<SpecPart>,
+        /// First-class specification ids this task serves.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        spec_ids: Vec<SpecId>,
+        /// Codebases this task touches (empty defaults to the project's primary codebase).
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        codebases: Vec<CodebaseId>,
     },
     /// The chief only. Take up a planned task as the builder's work: a task at the top of the
     /// tree, or a follow-up under finished work. The chief holds it, and its report goes to the
@@ -94,19 +111,44 @@ pub enum ToolCall {
     StartTask {
         task: TaskId,
     },
-    /// Say something in the thread of a task or a file: answer a comment there, or tell its owner.
+    /// Say something in the thread of a task or a specification: answer a comment there, or
+    /// notify its owner, supervisor, and any `@mentioned` workers. Optionally attaches evidence
+    /// items and/or requests a review (reporting the task completed) in one atomic call.
     Comment {
         on: CommentTarget,
         body: String,
         #[serde(default)]
         in_reply_to: Option<CommentId>,
+        /// Workers explicitly mentioned in this comment, alerted in their inbox.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        mentions: Vec<AgentId>,
+        /// Evidence items created and linked directly to this comment in one atomic call.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        evidence: Vec<EvidenceDraft>,
+        /// When true on a task thread, reports the task as completed for review in the same
+        /// atomic call so the task owner receives one notification with comment and evidence.
+        #[serde(default, skip_serializing_if = "is_false")]
+        request_review: bool,
+        /// When `request_review` is true and the work changed pages without a recording, why.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        no_evidence: Option<String>,
     },
     /// `effort` is set when the assignee says the task needs a different effort. The daemon clamps
     /// it into the agent's range and records it as [`crate::task::TaskEvent::EffortChanged`].
+    /// `spec_links`, when given, updates the spec sections or line items the task serves.
     UpdateTask {
         task: TaskId,
         progress: Progress,
         effort: Option<Effort>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        spec_links: Option<Vec<SpecPart>>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        spec_ids: Option<Vec<SpecId>>,
+    },
+    /// Read the latest revision of one of the project's specs (BRD, PRD or ADD) and its linkable
+    /// headings and line items.
+    ReadSpec {
+        spec: SpecKind,
     },
     WriteSpec {
         spec: SpecKind,
@@ -174,6 +216,13 @@ pub enum ToolCall {
         lead: AgentId,
         budget: Money,
     },
+    /// Chief or lead. Pin an agent to a specific allowed harness, provider, and/or model, or pass
+    /// `None` to return it to automatic routing.
+    SetDriver {
+        agent: AgentId,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        driver: Option<DriverPin>,
+    },
     /// The CEO only, for reflection: the project's log between two points.
     ReadLog {
         from: Seq,
@@ -203,9 +252,17 @@ pub enum ToolCall {
         homebox_project: String,
         environment: Option<String>,
     },
-    /// The CEO only. Deploys the project's main branch through Homebox. A project not yet on
-    /// GitHub is published first, added to Homebox and linked. The daemon does it in the
-    /// background, and the address or why it failed reaches the agent's inbox.
+    /// The CEO only. Upserts this project into Homebox (syncing Homebox's GitHub integration,
+    /// adding the repository if it is not yet managed, linking it, and reading back all remote
+    /// environments and app URLs). Requires `remote_repo` to be enabled first.
+    UpsertHomebox {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        environment: Option<String>,
+    },
+    /// The CEO only. Deploys the project's main branch through Homebox. Requires `remote_repo`
+    /// to be enabled first. If not yet linked to Homebox, adds and links the repository first.
+    /// The daemon does it in the background, and the address (along with synced environment URLs)
+    /// or why it failed reaches the agent's inbox.
     Deploy {
         environment: Option<String>,
     },
@@ -221,17 +278,154 @@ pub enum ToolCall {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         found: Option<crate::access::Found>,
     },
+    /// Chief or any manager. Create a new worker (manager or non-manager) under you.
+    CreateWorker {
+        role: String,
+        charter: String,
+        #[serde(default, skip_serializing_if = "is_false")]
+        manager: bool,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        effort: Option<EffortRange>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        budget: Option<Money>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        max_concurrency: Option<u32>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        driver: Option<Box<DriverPin>>,
+    },
+    /// List placeholder secret references available to this project (never raw values).
+    ListSecrets {},
+    /// Chief or any manager. Update operational (Tier 1) project settings (name, intent, preview,
+    /// remote_repo). Guardrail and security settings remain builder-only.
+    UpdateProjectSettings {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        name: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        intent: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        preview: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        remote_repo: Option<bool>,
+    },
+    /// List all specification documents in the project.
+    ListSpecDocs {},
+    /// Read a specification document and its ordered specifications.
+    ReadSpecDoc {
+        doc: SpecDocId,
+    },
+    /// Chief only. Create or update a specification document.
+    WriteSpecDoc {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        id: Option<SpecDocId>,
+        title: String,
+        #[serde(default)]
+        description: String,
+        status: SpecStatus,
+    },
+    /// Chief only. Delete a specification document and its specifications.
+    DeleteSpecDoc {
+        doc: SpecDocId,
+    },
+    /// Chief only. Create or update an individual specification inside a document.
+    UpsertSpec {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        id: Option<SpecId>,
+        doc: SpecDocId,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        code: Option<String>,
+        title: String,
+        body: String,
+        category: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        subcategory: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        order: Option<u32>,
+        status: SpecStatus,
+    },
+    /// Chief only. Delete an individual specification.
+    DeleteSpec {
+        spec: SpecId,
+    },
+    /// Chief only. Reorder specifications within a document.
+    ReorderSpecs {
+        doc: SpecDocId,
+        order: Vec<SpecId>,
+    },
+    /// List all git codebases attached to this project.
+    ListCodebases {},
+    /// Managers only. Attach an additional git codebase to this project.
+    AddCodebase {
+        name: String,
+        path: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        default_branch: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        repository: Option<String>,
+    },
+    /// List all execution and deployment environments (local and Homebox remote) of this project.
+    ListEnvironments {},
+    /// Managers only. Register or update a local or Homebox environment for this project.
+    UpsertEnvironment {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        id: Option<EnvironmentId>,
+        name: String,
+        kind: EnvironmentKind,
+        purpose: EnvironmentPurpose,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        url: Option<String>,
+        status: EnvironmentStatus,
+    },
+    /// Attach first-class evidence (command log, metric, screenshot, artifact, or browser
+    /// recording) to a task, naming the environment it was captured on.
+    AddEvidence {
+        task: TaskId,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        captured_on: Option<EnvironmentId>,
+        kind: EvidenceKind,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        file: Option<FileId>,
+        summary: String,
+    },
+    /// Classify a batch of independent text items in parallel using the daemon's connected
+    /// decision model (Jev, Gemini Decision 1, or OpenAI Decisions) without consuming the
+    /// worker's context window.
+    ClassifyBatch {
+        question: String,
+        options: Vec<ClassifyOption>,
+        items: Vec<String>,
+    },
+}
+
+/// One labelled option in a `classify_batch` request.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct ClassifyOption {
+    pub name: String,
+    pub description: String,
+}
+
+fn is_false(b: &bool) -> bool {
+    !*b
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Delegatee {
     Child(AgentId),
-    /// Delegating to a new worker starts it. There is no separate tool to start a worker.
+    /// Delegating to a new worker starts it.
     NewWorker {
         role: String,
         charter: String,
         effort: Option<EffortRange>,
+        /// Optional harness, provider, and/or model pinned to this worker (`None` = automatic).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        driver: Option<Box<DriverPin>>,
+        /// Whether this new worker is a manager who may create workers, raise tasks, delegate, and
+        /// review reports.
+        #[serde(default, skip_serializing_if = "is_false")]
+        manager: bool,
+        /// Maximum number of concurrent tasks this worker may run in parallel (defaults to 1).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        max_concurrency: Option<u32>,
     },
 }
 
@@ -246,9 +440,23 @@ pub enum Delegated {
         /// it is the one task the delegator holds.
         #[serde(default)]
         parent: Option<TaskId>,
+        /// Specific spec sections or line items this delegated task serves, across BRD, PRD and
+        /// ADD.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        spec_links: Vec<SpecPart>,
+        /// First-class specification ids this delegated task serves.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        spec_ids: Vec<SpecId>,
+        /// Codebases this delegated task touches (empty defaults to the primary codebase).
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        codebases: Vec<CodebaseId>,
     },
     /// A task raised earlier as a new idea.
     Raised(TaskId),
+    /// A task the delegator holds, with no tasks under it, handed on whole to one of its own
+    /// agents. Its report comes back to the delegator, and once accepted the task is the
+    /// delegator's again, to report to whoever gave it.
+    Held(TaskId),
 }
 
 /// How an agent ends its own task. Failures the daemon reports for it are not the agent's to claim.

@@ -5,27 +5,39 @@ edition.workspace = true
 license.workspace = true
 repository.workspace = true
 
-[lints]
-workspace = true
+# The Windows WebView2 helper calls Win32 and COM APIs directly; `lib.rs` forbids unsafe code and
+# `main.rs` allows it only on the isolated `windows` module.
+[lints.rust]
+unsafe_code = "warn"
+
+[lints.clippy]
+all = "warn"
 
 [lib]
 name = "x100_preview"
 path = "src/lib.rs"
 
-# The helper links WebKitGTK, whose development package is not part of the workspace's build
-# requirements, so it builds only when asked: `cargo build -p x100-preview --features webkit`.
+# The helper binary embeds the OS web view (WebKitGTK on Linux, Edge WebView2 on Windows).
+# On Linux, WebKitGTK's development package is not part of the default workspace build, so the
+# binary builds only when its platform feature is enabled:
+#   Linux:   cargo build -p x100-preview --features webkit
+#   Windows: cargo build -p x100-preview --features webview2
 [[bin]]
 name = "x100-preview"
 path = "src/main.rs"
-required-features = ["webkit"]
+required-features = ["helper"]
 
 [features]
-webkit = ["dep:webkit2gtk", "dep:gtk", "dep:gdk", "dep:gdkx11", "dep:glib", "dep:x11rb", "dep:async-channel"]
+helper = []
+webkit = ["helper", "dep:webkit2gtk", "dep:gtk", "dep:gdk", "dep:gdkx11", "dep:glib", "dep:x11rb", "dep:async-channel"]
+webview2 = ["helper", "dep:webview2-com", "dep:windows", "dep:windows-core"]
 
 [dependencies]
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 log = "0.4"
+
+[target.'cfg(unix)'.dependencies]
 # WebKitGTK 4.1 and GTK 3, through gtk-rs (MIT).
 webkit2gtk = { version = "2", features = ["v2_40"], optional = true }
 gtk = { version = "0.18", optional = true }
@@ -34,6 +46,20 @@ gdkx11 = { version = "0.18", optional = true }
 glib = { version = "0.18", optional = true }
 x11rb = { version = "0.13", optional = true }
 async-channel = { version = "2", optional = true }
+
+[target.'cfg(windows)'.dependencies]
+# Microsoft Edge WebView2 COM bindings and Win32 APIs (MIT/Apache-2.0).
+webview2-com = { version = "0.39", optional = true }
+windows-core = { version = "0.62", optional = true }
+windows = { version = "0.62", optional = true, features = [
+    "Win32_Foundation",
+    "Win32_Graphics_Gdi",
+    "Win32_System_Com",
+    "Win32_System_LibraryLoader",
+    "Win32_UI_HiDpi",
+    "Win32_UI_Input_KeyboardAndMouse",
+    "Win32_UI_WindowsAndMessaging",
+] }
 
 [dev-dependencies]
 tempfile = "3"

@@ -206,6 +206,7 @@ mod tests {
                     review: Default::default(),
                     sandbox: Default::default(),
                     trial_before_commit: false,
+                    remote_repo: false,
                     reflection: Default::default(),
                     allowed: Default::default(),
                 },
@@ -235,11 +236,15 @@ mod tests {
                 attachments: Vec::new(),
                 parent: None,
                 serves: None,
+                also_serves: Vec::new(),
+                spec_ids: Vec::new(),
+                codebases: Vec::new(),
             };
             let opening = Opening::Delegated(Assignment {
                 delegator: Party::Builder,
                 assignee: CEO,
                 effort: Effort::Medium,
+                handed_from: None,
             });
             push(&mut state, ProjectEvent::TaskOpened { task, opening });
         }

@@ -96,6 +96,62 @@ pub fn classify_codex(info: &Value, detail: &str) -> Option<ProviderFailure> {
     }
 }
 
+/// Antigravity's error reporting: either an HTTP status code or a Gemini/ACP error message
+/// containing an HTTP status (`Error 401`, `Error 429`, `Error 500`) or Google RPC status
+/// (`UNAUTHENTICATED`, `PERMISSION_DENIED`, `RESOURCE_EXHAUSTED`, `UNAVAILABLE`, `INTERNAL`,
+/// `DEADLINE_EXCEEDED`).
+pub fn classify_antigravity(status: Option<u16>, detail: &str) -> Option<ProviderFailure> {
+    if looks_like_usage_limit(detail) {
+        return Some(ProviderFailure::UsageLimit {
+            said: detail.trim().to_owned(),
+            resets_at: None,
+        });
+    }
+    if let Some(code) = status.or_else(|| status_from_detail(detail)) {
+        return by_status(code, detail);
+    }
+    let upper = detail.to_ascii_uppercase();
+    if upper.contains("UNAUTHENTICATED")
+        || upper.contains("PERMISSION_DENIED")
+        || upper.contains("API_KEY_INVALID")
+        || upper.contains("API KEY NOT VALID")
+    {
+        return Some(ProviderFailure::KeyRefused);
+    }
+    if upper.contains("RESOURCE_EXHAUSTED") || upper.contains("RATE_LIMIT") {
+        return Some(ProviderFailure::RateLimited { retry_after: None });
+    }
+    if upper.contains("UNAVAILABLE")
+        || upper.contains("INTERNAL")
+        || upper.contains("DEADLINE_EXCEEDED")
+        || upper.contains("OVERLOADED")
+    {
+        return Some(ProviderFailure::Outage {
+            detail: detail.to_owned(),
+        });
+    }
+    None
+}
+
+/// Pulls an HTTP status code from error text such as `Error 401, Message: ...` or `HTTP 503`.
+fn status_from_detail(detail: &str) -> Option<u16> {
+    for prefix in ["Error ", "error ", "HTTP ", "status ", "Status: ", "code "] {
+        let mut rest = detail;
+        while let Some(at) = rest.find(prefix) {
+            let after = &rest[at + prefix.len()..];
+            let digits: String = after.chars().take_while(|c| c.is_ascii_digit()).collect();
+            if digits.len() == 3
+                && let Ok(code) = digits.parse::<u16>()
+                && (400..600).contains(&code)
+            {
+                return Some(code);
+            }
+            rest = after;
+        }
+    }
+    None
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -182,6 +238,38 @@ mod tests {
                 "d"
             ),
             outage("d")
+        );
+    }
+
+    #[test]
+    fn antigravity_errors_seen_against_the_fake_provider() {
+        let auth =
+            "\n⚠ agent executor error: Error 401, Message: fake error 401, Status: UNAUTHENTICATED";
+        assert_eq!(
+            classify_antigravity(None, auth),
+            Some(ProviderFailure::KeyRefused)
+        );
+        let rate = "\n⚠ agent executor error: Error 429, Message: fake error 429, Status: RESOURCE_EXHAUSTED";
+        assert_eq!(
+            classify_antigravity(None, rate),
+            Some(ProviderFailure::RateLimited { retry_after: None })
+        );
+        let server =
+            "\n⚠ agent executor error: Error 500, Message: fake error 500, Status: INTERNAL";
+        assert_eq!(classify_antigravity(None, server), outage(server));
+        assert_eq!(
+            classify_antigravity(Some(503), "service unavailable"),
+            outage("service unavailable")
+        );
+        let bad = "Error 400, Message: invalid argument, Status: INVALID_ARGUMENT";
+        assert_eq!(classify_antigravity(None, bad), None);
+        let limit = "You've hit your usage limit. Resets in 2 hours.";
+        assert_eq!(
+            classify_antigravity(Some(429), limit),
+            Some(ProviderFailure::UsageLimit {
+                said: limit.into(),
+                resets_at: None,
+            })
         );
     }
 }

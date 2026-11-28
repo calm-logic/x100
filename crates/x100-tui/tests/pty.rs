@@ -183,15 +183,15 @@ fn the_full_screen_runs_in_a_terminal_and_the_next_run_opens_the_same_project() 
         s.contains("finished tasks: f shows them")
     });
     capture("tasks", &text);
-    x.send("7");
+    x.send("6");
     let text = x.wait_for("the Budget tab", |s| {
-        s.contains("spent of this project's $50.00 budget")
+        s.contains("spent of this project's $100.00 budget")
     });
     capture("budget", &text);
-    x.send("8");
+    x.send("7");
     let text = x.wait_for("the Log tab", |s| s.contains("Charged"));
     capture("log", &text);
-    x.send("0");
+    x.send("9");
     let text = x.wait_for("the Settings tab", |s| s.contains("Ask me about"));
     capture("settings", &text);
 

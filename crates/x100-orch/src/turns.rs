@@ -80,17 +80,21 @@ pub(crate) struct Close {
     pub given: Vec<InboxItemId>,
     /// [`waits_opened`] for the driver as the turn began.
     pub waits_before: usize,
+    /// Last non-empty redacted text from the turn, for a failure summary if the task gives up.
+    pub last_text: Option<String>,
     pub checkpoint: Option<CommitId>,
     pub limit: u32,
     /// The driver works in the scratch directory, from before the project had code.
     pub scratch: bool,
+    /// Longer cache TTL observed from provider usage (for example 1h when `cache_write_long > 0`).
+    pub observed_cache_ttl: Option<std::time::Duration>,
 }
 
 /// What becomes of a driver whose turn completed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum After {
-    /// It is warm, for its agent's next turn.
-    Warm,
+    /// It is warm, for its agent's next turn, until its prompt cache expires.
+    Warm { until: Timestamp },
     /// The router ended it with the turn.
     Retired,
     /// Its agent is mid-task and it should not go on: it is handing off, and its last turn
@@ -115,7 +119,7 @@ pub(crate) fn close(
     };
     let set_up = state.project().is_some_and(|p| p.code_dir.is_some());
     let waited = waits_opened(state, c.driver) > c.waits_before;
-    let carries_on = carries_on(state, c.agent, &c.given, waited, c.limit);
+    let carries_on = carries_on(state, c.agent, c.driver, &c.given, waited, c.limit);
     let hand_off = carries_on
         .then(|| route::hand_off_in(shared, state, c.driver, clock.now()))
         .flatten();
@@ -126,20 +130,25 @@ pub(crate) fn close(
         Upkeep::End(why) => Some(why),
         Upkeep::Keep => None,
     };
-    let warm_until = match (end.is_some() || hand_off.is_some(), &c.record) {
-        (true, _) => None,
-        (false, Some(r)) => Some(
-            shared
-                .daemon
-                .with_state(|d| x100_router::warm_until(d, r, clock.now())),
-        ),
-        (false, None) => Some(clock.now() + x100_router::DEFAULT_WARM),
-    };
+    let warm_until =
+        match (end.is_some() || hand_off.is_some(), &c.record) {
+            (true, _) => None,
+            (false, Some(r)) => Some(shared.daemon.with_state(|d| {
+                x100_router::warm_until_with(d, r, clock.now(), c.observed_cache_ttl)
+            })),
+            (false, None) => {
+                let lifetime = c.observed_cache_ttl.map_or(x100_router::DEFAULT_WARM, |o| {
+                    x100_router::DEFAULT_WARM.max(o)
+                });
+                Some(clock.now() + lifetime)
+            }
+        };
     let ending = Ending {
         agent: c.agent,
         driver: c.driver,
         given: c.given,
         waited,
+        last_text: c.last_text,
         checkpoint: c.checkpoint,
         warm_until,
         limit: c.limit,
@@ -157,7 +166,9 @@ pub(crate) fn close(
             events.push((Actor::Daemon, ProjectEvent::Driver { driver, event }));
             After::HandOff(reason)
         }
-        (None, None) => After::Warm,
+        (None, None) => After::Warm {
+            until: warm_until.expect("warm_until is set when keeping warm"),
+        },
     };
     (events, after)
 }
@@ -194,11 +205,12 @@ pub(crate) fn last_turn_ended(
 fn carries_on(
     state: &ProjectState,
     agent: AgentId,
+    driver: DriverId,
     given: &[InboxItemId],
     waited: bool,
     limit: u32,
 ) -> bool {
-    unfinished(state, agent, waited)
+    unfinished(state, agent, driver, waited)
         .is_some_and(|task| nudged(state, agent, given, task) + 1 < limit)
 }
 
@@ -206,10 +218,20 @@ fn carries_on(
 /// task that has not reached the agent yet, such as the one setting the project up just opened,
 /// brings its own turn, so it is not one of these. A turn that `waited` did wait, even if its wait
 /// is closed by now: what it waited for came before the turn ended, and is in the inbox for the
-/// next one.
-fn unfinished(state: &ProjectState, agent: AgentId, waited: bool) -> Option<TaskId> {
+/// next one. For a driver pinned to a specific task (under `max_concurrency > 1`), only that task
+/// is checked so another concurrent task does not get nudged by mistake.
+fn unfinished(
+    state: &ProjectState,
+    agent: AgentId,
+    driver: DriverId,
+    waited: bool,
+) -> Option<TaskId> {
     let a = state.agent(agent)?;
-    let task = state.current_task(agent)?.task.id;
+    let pinned = state.driver(driver).and_then(|d| d.driver.task);
+    let task = match pinned {
+        Some(t) => a.open_tasks.contains(&t).then_some(t)?,
+        None => state.current_task(agent)?.task.id,
+    };
     let to_come = a
         .inbox
         .waiting()
@@ -238,6 +260,8 @@ pub(crate) struct Ending {
     pub given: Vec<InboxItemId>,
     /// The turn opened a wait.
     pub waited: bool,
+    /// Last non-empty redacted text from the turn, included when the task fails for no progress.
+    pub last_text: Option<String>,
     pub checkpoint: Option<CommitId>,
     /// When the driver's warm period ends: its model's cache lifetime from now. `None` when it
     /// ends with this turn.
@@ -266,12 +290,18 @@ pub(crate) fn ended(state: &ProjectState, clock: &dyn Clock, e: Ending) -> Event
     ));
     if let Some(a) = state.agent(e.agent) {
         let mut closed: Option<TaskId> = None;
-        if let Some(task) = unfinished(state, e.agent, e.waited) {
+        if let Some(task) = unfinished(state, e.agent, e.driver, e.waited) {
             let turns = nudged(state, e.agent, &e.given, task) + 1;
             if turns >= e.limit {
-                let summary = format!(
+                let mut summary = format!(
                     "{turns} turns in a row ended with the task neither reported nor waited on."
                 );
+                if let Some(text) = e.last_text.as_deref() {
+                    let snippet = clip_output(text);
+                    if !snippet.is_empty() {
+                        summary.push_str(&format!(" Last output: {snippet}"));
+                    }
+                }
                 let failure = TaskFailure::NoProgress { turns };
                 out.extend(report_failed(state, clock, task, failure, summary));
                 closed = Some(task);
@@ -394,6 +424,17 @@ fn clip(body: &str) -> String {
     }
 }
 
+/// The agent's last text collapsed to one line and bounded, so a delegator sees why a worker
+/// stalled without flooding the report.
+fn clip_output(body: &str) -> String {
+    const CHARS: usize = 400;
+    let flat = body.split_whitespace().collect::<Vec<_>>().join(" ");
+    match flat.char_indices().nth(CHARS) {
+        Some((end, _)) => format!("{}…", flat[..end].trim_end()),
+        None => flat,
+    }
+}
+
 /// How many turns in a row had already ended without progress on `task`, as the nudge this turn
 /// was given says.
 fn nudged(state: &ProjectState, agent: AgentId, given: &[InboxItemId], task: TaskId) -> u32 {
@@ -408,4 +449,79 @@ fn nudged(state: &ProjectState, agent: AgentId, given: &[InboxItemId], task: Tas
         })
         .max()
         .unwrap_or(0)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use x100_core::event::{Envelope, Seq};
+    use x100_core::task::{Outcome, TaskEvent};
+    use x100_core::testing::fernleaf;
+    use x100_core::time::FakeClock;
+
+    #[test]
+    fn no_progress_failure_report_carries_the_agents_last_output() {
+        let f = fernleaf();
+        let mut state = ProjectState::fold(&f.log).expect("fernleaf folds");
+        let clock = FakeClock::new(f.log.last().unwrap().at);
+        let agent = f.backend;
+        let task = f.api;
+        let driver = state
+            .agent(agent)
+            .and_then(|a| a.drivers.last().copied())
+            .expect("backend has a driver");
+        // Put a nudge(turns = 2) into the agent's inbox so the next ended turn hits limit = 3.
+        let nudge_id = InboxItemId::from_u128(0xdead_beef);
+        let seq = Seq(state.seq().unwrap().0 + 1);
+        state
+            .apply(&Envelope {
+                seq,
+                at: clock.now(),
+                by: Actor::Daemon,
+                event: ProjectEvent::Agent {
+                    agent,
+                    event: AgentEvent::Delivered {
+                        item: nudge_id,
+                        what: InboxItem::Nudge { task, turns: 2 },
+                    },
+                },
+            })
+            .expect("deliver nudge");
+        let events = ended(
+            &state,
+            &clock,
+            Ending {
+                agent,
+                driver,
+                given: vec![nudge_id],
+                waited: false,
+                last_text: Some(
+                    "Command host failed:\n  /home/ant/.local/bin/codex-code-mode-host is missing."
+                        .into(),
+                ),
+                checkpoint: None,
+                warm_until: None,
+                limit: 3,
+            },
+        );
+        let report = events
+            .iter()
+            .find_map(|(_, ev)| match ev {
+                ProjectEvent::Task {
+                    task: t,
+                    event: TaskEvent::Reported(r),
+                } if *t == task => Some(r),
+                _ => None,
+            })
+            .expect("task reported failed");
+        assert!(matches!(
+            report.outcome,
+            Outcome::Failed(TaskFailure::NoProgress { turns: 3 })
+        ));
+        assert!(
+            report.summary.contains("codex-code-mode-host is missing."),
+            "failure summary should carry last output: {}",
+            report.summary
+        );
+    }
 }

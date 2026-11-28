@@ -210,7 +210,7 @@ fn an_agent_that_runs_agents_shows_its_own_output_one_switch_away() {
         s.contains("Driver 1 started") && s.contains("turn ended")
     });
     assert!(
-        text.contains("▸ write_spec") && text.contains("▸ message"),
+        text.contains("▸ delegate") && text.contains("▸ comment"),
         "{text}"
     );
     // Waits and jobs, from the same state.

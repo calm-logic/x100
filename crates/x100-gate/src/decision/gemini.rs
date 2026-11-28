@@ -13,7 +13,8 @@ use x100_core::decision::DecisionProvider;
 use x100_core::money::Price;
 
 use super::{
-    Asking, ChoiceAnswer, DecisionModel, Reply, Unanswered, criteria, failed, json, picks,
+    Asking, ChoiceAnswer, DecisionModel, DynamicAsking, DynamicReply, Reply, Unanswered, criteria,
+    criteria_dynamic, failed, json, picks, picks_dynamic,
 };
 
 const NAME: &str = "Gemini";
@@ -125,6 +126,65 @@ impl DecisionModel for Gemini {
         let mut answers = answer.answers;
         Reply {
             answer: picks(NAME, asking, |key| answers.remove(key)),
+            input_tokens,
+        }
+    }
+
+    fn body_dynamic(&self, asking: &DynamicAsking) -> Value {
+        let questions: Map<String, Value> = asking
+            .questions
+            .iter()
+            .map(|q| {
+                let asked = json!({
+                    "type": "choice",
+                    "instructions": q.instructions,
+                    "criteria": criteria_dynamic(q),
+                });
+                (q.key.clone(), asked)
+            })
+            .collect();
+        json!({
+            "model": self.model(),
+            "input": asking.input,
+            "questions": questions,
+        })
+    }
+
+    fn read_dynamic(&self, asking: &DynamicAsking, status: u16, body: &[u8]) -> DynamicReply {
+        if status != 200 {
+            let said = serde_json::from_slice::<Failure>(body).ok().map(|f| {
+                match (f.error.status, f.error.message) {
+                    (Some(s), Some(m)) => format!("{s}: {m}"),
+                    (s, m) => s.or(m).unwrap_or_default(),
+                }
+            });
+            return DynamicReply {
+                answer: Err(failed(NAME, status, said)),
+                input_tokens: None,
+            };
+        }
+        let answer: Answer = match json(NAME, body) {
+            Ok(a) => a,
+            Err(e) => {
+                return DynamicReply {
+                    answer: Err(e),
+                    input_tokens: None,
+                };
+            }
+        };
+        let input_tokens = answer.usage.and_then(|u| u.total_input_tokens);
+        if let Some(reason) = answer.prompt_feedback.and_then(|f| f.block_reason) {
+            return DynamicReply {
+                answer: Err(Unanswered::new(format!(
+                    "{NAME} blocked the input ({})",
+                    super::short(&reason)
+                ))),
+                input_tokens,
+            };
+        }
+        let mut answers = answer.answers;
+        DynamicReply {
+            answer: picks_dynamic(NAME, asking, |key| answers.remove(key)),
             input_tokens,
         }
     }

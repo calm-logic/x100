@@ -5,15 +5,21 @@ use serde::{Deserialize, Serialize};
 use crate::access::Grant;
 use crate::action::{Action, ActionEvent, RoutineEgress};
 use crate::agent::{Agent, AgentEvent};
+use crate::codebase::{Branch, BranchStatus, Codebase, CommitRecord};
 use crate::comment::Comment;
 use crate::control::{Stop, StopTarget};
 use crate::credential::CredentialUse;
 use crate::driver::{Driver, DriverEvent};
 use crate::effort::EffortRange;
+use crate::environment::Environment;
+use crate::evidence::EvidenceItem;
 use crate::file::FileRef;
 use crate::git::CommitId;
 use crate::harness::OneOffCall;
-use crate::id::{ActionId, AgentId, DriverId, FileId, JobId, TaskId, TrialId};
+use crate::id::{
+    ActionId, AgentId, BranchId, CodebaseId, DriverId, EnvironmentId, EvidenceId, FileId, JobId,
+    SpecDocId, SpecId, TaskId, TrialId,
+};
 use crate::job::{Job, JobEvent, ProjectJob};
 use crate::ledger::{BudgetReached, Charge};
 use crate::memory::{NoteName, SkillRef, SkillVersion};
@@ -25,7 +31,7 @@ use crate::project::{Identity, Opened, SettingChange, Settings};
 use crate::rating::ChiefRating;
 use crate::review::{Approval, CheckRun, Remade};
 use crate::signal::Reflection;
-use crate::spec::SpecRevision;
+use crate::spec::{SpecDocument, SpecRevision, Specification};
 use crate::task::{Opening, Task, TaskEvent};
 use crate::team::TeamChanged;
 use crate::trial::{Trial, TrialEvent};
@@ -256,5 +262,50 @@ pub enum ProjectEvent {
     /// The builder took a grant back. Every sandbox of the project stops showing it.
     AccessRevoked {
         path: PathBuf,
+    },
+
+    /// A first-class specification document created or updated by the chief.
+    SpecDocumentWritten(SpecDocument),
+    SpecDocumentRemoved {
+        doc: SpecDocId,
+    },
+    /// A first-class specification created or updated by the chief.
+    SpecificationWritten(Specification),
+    SpecificationRemoved {
+        spec: SpecId,
+    },
+    /// Explicit ordering of specifications within a document.
+    SpecificationReordered {
+        doc: SpecDocId,
+        order: Vec<SpecId>,
+    },
+
+    /// A git codebase added to the project.
+    CodebaseAdded(Codebase),
+    CodebaseRemoved {
+        codebase: CodebaseId,
+    },
+    /// A per-task branch created in a codebase.
+    BranchCreated(Branch),
+    BranchUpdated {
+        branch: BranchId,
+        head: CommitId,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        status: Option<BranchStatus>,
+    },
+    /// A commit recorded on a codebase branch for a task.
+    CommitRecorded(CommitRecord),
+
+    /// A local or Homebox remote environment added, updated, or removed.
+    EnvironmentAdded(Environment),
+    EnvironmentUpdated(Environment),
+    EnvironmentRemoved {
+        environment: EnvironmentId,
+    },
+
+    /// A first-class piece of evidence captured on an environment for a task.
+    EvidenceRecorded(EvidenceItem),
+    EvidenceRemoved {
+        evidence: EvidenceId,
     },
 }

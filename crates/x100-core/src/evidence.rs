@@ -4,7 +4,61 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::id::{FileId, TaskId};
+use crate::id::{CommentId, EnvironmentId, EvidenceId, FileId, TaskId};
+use crate::party::Party;
+
+/// Kind of first-class evidence attached to a task and captured on an environment.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum EvidenceKind {
+    /// Headless browser interaction recording (GIF).
+    BrowserRecording { of: String, steps: Vec<Step> },
+    /// Static screenshot of a page or UI state.
+    Screenshot { of: String },
+    /// Output log of a verification command or test run.
+    CommandLog {
+        command: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        exit_code: Option<i32>,
+    },
+    /// Benchmark or evaluation metric (for example, optimization latency or throughput).
+    Metric {
+        name: String,
+        value: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        unit: Option<String>,
+    },
+    /// General file artifact attached as evidence.
+    Artifact { media_type: String },
+}
+
+/// First-class evidence entity linked to a task, optionally to a comment, and to the environment
+/// it was captured on.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct EvidenceItem {
+    pub id: EvidenceId,
+    pub task: TaskId,
+    /// The comment this evidence was posted with, if created atomically alongside one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub comment: Option<CommentId>,
+    pub captured_on: EnvironmentId,
+    pub by: Party,
+    pub kind: EvidenceKind,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub file: Option<FileId>,
+    pub summary: String,
+}
+
+/// Evidence attached atomically when posting a comment or reporting a task.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct EvidenceDraft {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub captured_on: Option<EnvironmentId>,
+    pub kind: EvidenceKind,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub file: Option<FileId>,
+    pub summary: String,
+}
 
 /// The most steps one recording plays.
 pub const MAX_STEPS: usize = 30;

@@ -59,7 +59,7 @@ steps = [
 ]
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Chief\n", input_contains = "The waitlist form is in." }
+when = { start_pack_contains = "ROLE: Chief\n", input_contains = "A report on Waitlist form" }
 steps = [
   { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
   { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "The waitlist is live." } } },
@@ -81,6 +81,13 @@ steps = [
   { call = { start_task = { task = "{{input:Task}}" } } },
   { call = { delegate = { to = { child = "{{pack:Lead Tech}}" }, task = { new = { title = "Make the form email-only", ask = "Drop the name field.", attachments = [], parent = "{{input:Task}}" } }, effort = "low" } }, save = "fix" },
   { call = { wait = { on = { report = "{{fix.task}}" }, task = "{{input:Task}}", progress = { note = "With Tech.", done = 10 } } } },
+]
+
+# Supervisor alert when Tech replies on the story thread: noted without ping-ponging.
+[[turn]]
+when = { start_pack_contains = "ROLE: Chief\n", input_contains = "That form is finished, so this is new work" }
+steps = [
+  { text = "Noted Tech's reply." },
 ]
 
 [[turn]]
@@ -111,9 +118,9 @@ steps = [
   { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "The form asks for the email only." } } },
 ]
 
-# A comment on a file reaches the worker that added it, which answers in the file's thread.
+# A comment on a specification reaches the chief, which answers in the spec's thread.
 [[turn]]
-when = { start_pack_contains = "ROLE: UI\n", input_contains = "Is this the final copy?" }
+when = { start_pack_contains = "ROLE: Chief\n", input_contains = "Is this the final copy?" }
 steps = [
   { call = { comment = { on = "{{input:On}}", body = "Yes, that is the final copy.", in_reply_to = "{{input:Comment}}" } } },
 ]
@@ -240,7 +247,8 @@ async fn a_comment_on_a_story_and_one_on_a_file_each_wake_the_owner_who_answers_
     );
     assert_eq!(s.rollup(epic).unwrap().phase, Phase::Done);
 
-    // A comment on a file reaches the worker that added it, which answers in the file's thread.
+    // Standalone file comments are refused under Rule 1, while specification comments reach the
+    // chief and are answered in the spec's thread.
     let file = FileId::from_u128(91);
     w.store
         .log
@@ -258,7 +266,7 @@ async fn a_comment_on_a_story_and_one_on_a_file_each_wake_the_owner_who_answers_
             }),
         )
         .unwrap();
-    let on_file = w
+    let refused = w
         .orch
         .comment(
             w.project,
@@ -268,17 +276,67 @@ async fn a_comment_on_a_story_and_one_on_a_file_each_wake_the_owner_who_answers_
             None,
         )
         .await
+        .expect_err("standalone file comments are refused");
+    assert!(
+        refused.to_string().contains("tasks and specifications"),
+        "{refused}"
+    );
+
+    let doc = x100_core::id::SpecDocId::from_u128(92);
+    let spec = x100_core::id::SpecId::from_u128(93);
+    w.store
+        .log
+        .append_all(vec![
+            (
+                Actor::Agent(w.ceo),
+                ProjectEvent::SpecDocumentWritten(x100_core::spec::SpecDocument {
+                    id: doc,
+                    title: "Copy".into(),
+                    description: "Launch copy.".into(),
+                    author: w.ceo,
+                    revision: 1,
+                    status: x100_core::spec::SpecStatus::Draft,
+                }),
+            ),
+            (
+                Actor::Agent(w.ceo),
+                ProjectEvent::SpecificationWritten(x100_core::spec::Specification {
+                    id: spec,
+                    doc,
+                    code: None,
+                    title: "Hero copy".into(),
+                    body: "Grow something.".into(),
+                    category: "Copy".into(),
+                    subcategory: None,
+                    order: 0,
+                    author: w.ceo,
+                    revision: 1,
+                    status: x100_core::spec::SpecStatus::Draft,
+                }),
+            ),
+        ])
+        .unwrap();
+    let on_spec = w
+        .orch
+        .comment(
+            w.project,
+            Target::Spec(spec),
+            "Is this the final copy?".into(),
+            None,
+            None,
+        )
+        .await
         .unwrap();
     w.settle().await;
     let s = w.state();
-    assert_eq!(comment_reached(&w.log(), on_file), [ui]);
+    assert_eq!(comment_reached(&w.log(), on_spec), [w.ceo]);
     assert_eq!(
-        comments(&s, Target::File(file)),
+        comments(&s, Target::Spec(spec)),
         [
             (Party::Builder, None, "Is this the final copy?".to_owned()),
             (
-                Party::Agent(ui),
-                Some(on_file),
+                Party::Agent(w.ceo),
+                Some(on_spec),
                 "Yes, that is the final copy.".to_owned()
             ),
         ]

@@ -10,7 +10,10 @@ use x100_core::credential::{UseOutcome, Via};
 use x100_core::driver::{DriverWait, Purpose, StartReason};
 use x100_core::event::{Envelope, ProjectEvent};
 use x100_core::fold::{DaemonState, ProjectState};
-use x100_core::id::{ActionId, AgentId, DriverId, FileId, JobId, TaskId, TrialId};
+use x100_core::id::{
+    ActionId, AgentId, BranchId, CodebaseId, DriverId, EnvironmentId, EvidenceId, FileId, JobId,
+    SpecDocId, SpecId, TaskId, TrialId,
+};
 use x100_core::inbox::InboxItem;
 use x100_core::job::{JobEvent, ProjectJob, ProjectRoutine, Schedule};
 use x100_core::ledger::{BudgetReached, ChargeSource, Payer};
@@ -26,7 +29,7 @@ use x100_core::wait::{WaitEnd, WaitOn};
 mod actions;
 mod drivers;
 
-pub use actions::{kind, request};
+pub use actions::{kind, request, request_details};
 
 use crate::words;
 use actions::{action_event, routine_egress};
@@ -125,6 +128,43 @@ impl Names<'_> {
             .action(id)
             .map_or_else(|| "an action".into(), |a| request(self, &a.action.request))
     }
+
+    pub(crate) fn spec_doc(&self, id: SpecDocId) -> String {
+        self.project.spec_doc(id).map_or_else(
+            || "a specification document".into(),
+            |d| quote(&d.doc.title),
+        )
+    }
+
+    pub(crate) fn spec_entity(&self, id: SpecId) -> String {
+        self.project
+            .spec_entity(id)
+            .map_or_else(|| "a specification".into(), |s| quote(&s.spec.title))
+    }
+
+    fn codebase(&self, id: CodebaseId) -> String {
+        self.project
+            .codebase(id)
+            .map_or_else(|| "a codebase".into(), |c| quote(&c.name))
+    }
+
+    fn branch(&self, id: BranchId) -> String {
+        self.project
+            .branch(id)
+            .map_or_else(|| "a branch".into(), |b| b.name.clone())
+    }
+
+    fn environment(&self, id: EnvironmentId) -> String {
+        self.project
+            .environment(id)
+            .map_or_else(|| "an environment".into(), |e| quote(&e.name))
+    }
+
+    fn evidence(&self, id: EvidenceId) -> String {
+        self.project
+            .evidence(id)
+            .map_or_else(|| "an evidence item".into(), |e| snippet(&e.item.summary))
+    }
 }
 
 /// The line for a run of `count` requests out of the sandbox by `agent`, the same method to the
@@ -189,6 +229,9 @@ fn text(event: &ProjectEvent, n: &Names) -> String {
                 StartReason::NewTask { task } => format!(" to work on {}", n.task(*task)),
                 StartReason::Wake => " to wake it".into(),
                 StartReason::Handoff(h) => format!(", {}", handoff(n, h)),
+                StartReason::Resumed { from } => {
+                    format!(", resuming {}'s session", n.driver(*from))
+                }
             };
             match d.purpose {
                 Purpose::Work => match rated_choice(n, d) {
@@ -253,10 +296,19 @@ fn text(event: &ProjectEvent, n: &Names) -> String {
             BudgetReached::Lab => "The lab reached its cap".into(),
         },
         P::TaskOpened { task, opening } => {
-            let place = match (task.parent, &task.serves) {
-                (Some(p), _) => format!(" under {}", n.task(p)),
-                (None, Some(part)) => format!(", for the {part}"),
-                (None, None) => String::new(),
+            let links = task.spec_links();
+            let for_specs = || {
+                links
+                    .iter()
+                    .map(|part| format!("the {part}"))
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            };
+            let place = match (task.parent, links.is_empty()) {
+                (Some(p), true) => format!(" under {}", n.task(p)),
+                (Some(p), false) => format!(" under {}, for {}", n.task(p), for_specs()),
+                (None, false) => format!(", for {}", for_specs()),
+                (None, true) => String::new(),
             };
             match opening {
                 Opening::Raised => format!("Raised the task {}{place}", quote(&task.title)),
@@ -268,9 +320,13 @@ fn text(event: &ProjectEvent, n: &Names) -> String {
             }
         }
         P::Commented(c) => {
-            let on = match c.on {
-                Target::Task(t) => n.task(t),
-                Target::File(f) => n.file(f),
+            let on = match &c.on {
+                Target::Task(t) => n.task(*t),
+                Target::File(f) => n.file(*f),
+                Target::SpecItem { spec, item } => {
+                    format!("{} item {}", words::spec_abbreviation(*spec), quote(item))
+                }
+                Target::Spec(s) => format!("specification {}", n.spec_entity(*s)),
             };
             let verb = if c.in_reply_to.is_some() {
                 "Answered a comment on"
@@ -458,6 +514,66 @@ fn text(event: &ProjectEvent, n: &Names) -> String {
             "Took back {}: no sandbox of the project shows it any more",
             path.display()
         ),
+        P::SpecDocumentWritten(doc) => format!(
+            "{} specification document {} (revision {})",
+            if doc.revision > 1 {
+                "Updated"
+            } else {
+                "Created"
+            },
+            quote(&doc.title),
+            doc.revision
+        ),
+        P::SpecDocumentRemoved { doc } => {
+            format!("Removed specification document {}", n.spec_doc(*doc))
+        }
+        P::SpecificationWritten(spec) => format!(
+            "{} specification {} in {}",
+            if spec.revision > 1 {
+                "Updated"
+            } else {
+                "Created"
+            },
+            quote(&spec.title),
+            quote(&spec.category)
+        ),
+        P::SpecificationRemoved { spec } => {
+            format!("Removed specification {}", n.spec_entity(*spec))
+        }
+        P::SpecificationReordered { doc, .. } => {
+            format!("Reordered specifications in {}", n.spec_doc(*doc))
+        }
+        P::CodebaseAdded(c) => {
+            format!("Added codebase {} at {}", quote(&c.name), c.path.display())
+        }
+        P::CodebaseRemoved { codebase } => format!("Removed codebase {}", n.codebase(*codebase)),
+        P::BranchCreated(b) => format!("Created branch {} for {}", b.name, n.task(b.task)),
+        P::BranchUpdated { branch, status, .. } => match status {
+            Some(x100_core::codebase::BranchStatus::Merged) => {
+                format!("Merged branch {}", n.branch(*branch))
+            }
+            Some(x100_core::codebase::BranchStatus::Discarded) => {
+                format!("Discarded branch {}", n.branch(*branch))
+            }
+            _ => format!("Updated branch {}", n.branch(*branch)),
+        },
+        P::CommitRecorded(c) => format!(
+            "Recorded commit {} in {}: {}",
+            &c.hash.0[..c.hash.0.len().min(10)],
+            n.codebase(c.codebase),
+            snippet(&c.message)
+        ),
+        P::EnvironmentAdded(e) => format!("Added environment {}", quote(&e.name)),
+        P::EnvironmentUpdated(e) => format!("Updated environment {}", quote(&e.name)),
+        P::EnvironmentRemoved { environment } => {
+            format!("Removed environment {}", n.environment(*environment))
+        }
+        P::EvidenceRecorded(ev) => format!(
+            "Recorded evidence on {}: {}",
+            n.task(ev.task),
+            snippet(&ev.summary)
+        ),
+        P::EvidenceRemoved { evidence } => format!("Removed evidence {}", n.evidence(*evidence)),
         P::CredentialUsed(u) => {
             let name = n
                 .daemon
@@ -567,15 +683,14 @@ fn setting(n: &Names, change: &SettingChange) -> String {
         SettingChange::TrialBeforeCommit(false) => {
             "Turned off trial before commit: reflection's changes are committed directly".into()
         }
-        SettingChange::Allow { what, allowed } => format!(
-            "{} {} \u{b7} {}",
+        SettingChange::Allow { harness, allowed } => format!(
+            "{} {}",
             if *allowed {
                 "Allowed"
             } else {
                 "Stopped allowing"
             },
-            words::harness(n.daemon, what.harness),
-            what.model.0
+            words::harness(n.daemon, *harness)
         ),
         SettingChange::Homebox(Some(link)) => format!(
             "Linked the project to the Homebox project {} ({}), {}",
@@ -584,6 +699,12 @@ fn setting(n: &Names, change: &SettingChange) -> String {
         SettingChange::Homebox(None) => "Unlinked the project from Homebox".into(),
         SettingChange::Repository(full) => {
             format!("Published the project to the GitHub repository {full}")
+        }
+        SettingChange::RemoteRepo(true) => {
+            "Turned on remote repository sync (auto-pull and auto-push on main)".into()
+        }
+        SettingChange::RemoteRepo(false) => {
+            "Turned off remote repository sync (auto-pull and auto-push paused)".into()
         }
         SettingChange::ReshapeTeam(true) => {
             "Let the chief change the team itself from its reflections".into()
@@ -776,6 +897,13 @@ fn agent_event(n: &Names, agent: AgentId, event: &AgentEvent) -> String {
             words::money(*budget)
         ),
         AgentEvent::AppearanceSet(look) => format!("Made {who} {}", words::look(*look)),
+        AgentEvent::DriverSet(pin) => match pin.as_ref().filter(|d| !d.is_empty()) {
+            Some(pin) => format!("Assigned {who} to {}", words::driver_pin(n.daemon, pin)),
+            None => format!("Reset {who} to automatic harness selection"),
+        },
+        AgentEvent::MaxConcurrencySet(limit) => {
+            format!("Set {who}'s max concurrency to {limit}")
+        }
         AgentEvent::Reinstated => format!("Brought {who} back"),
         AgentEvent::Demoted { parent, .. } => {
             format!("Made {who} a worker under {} again", n.agent(*parent))
@@ -822,6 +950,12 @@ pub fn inbox(n: &Names, item: &InboxItem) -> String {
         InboxItem::Comment { on, .. } => match on {
             Target::Task(t) => format!("a comment on {}", n.task(*t)),
             Target::File(f) => format!("a comment on {}", n.file(*f)),
+            Target::SpecItem { spec, item } => format!(
+                "a comment on {} item {}",
+                words::spec_abbreviation(*spec),
+                quote(item)
+            ),
+            Target::Spec(s) => format!("a comment on specification {}", n.spec_entity(*s)),
         },
     }
 }
@@ -854,6 +988,30 @@ fn task_event(n: &Names, task: TaskId, event: &TaskEvent) -> String {
         TaskEvent::PrioritySet(p) => {
             format!("Marked {title} {} in the queue", words::priority(*p))
         }
+        TaskEvent::SpecLinksSet(links) => {
+            if links.is_empty() {
+                format!("Cleared the spec links on {title}")
+            } else {
+                let listed = links
+                    .iter()
+                    .map(ToString::to_string)
+                    .collect::<Vec<_>>()
+                    .join(", ");
+                format!("Linked {title} to {listed}")
+            }
+        }
+        TaskEvent::SpecIdsSet(ids) => {
+            if ids.is_empty() {
+                format!("Cleared linked specifications on {title}")
+            } else {
+                let listed = ids
+                    .iter()
+                    .map(|id| n.spec_entity(*id))
+                    .collect::<Vec<_>>()
+                    .join(", ");
+                format!("Linked {title} to {listed}")
+            }
+        }
         TaskEvent::Reported(r) => format!(
             "Reported on {title}, {}: {}",
             match r.outcome {
@@ -865,6 +1023,9 @@ fn task_event(n: &Names, task: TaskId, event: &TaskEvent) -> String {
         TaskEvent::Reviewed(Verdict::Accept) => format!("Accepted the work on {title}"),
         TaskEvent::Reviewed(Verdict::SendBack { note, .. }) => {
             format!("Sent {title} back: {}", snippet(note))
+        }
+        TaskEvent::Reviewed(Verdict::Discard { reason }) => {
+            format!("Discarded {title} without merging: {}", snippet(reason))
         }
         TaskEvent::Merged { .. } => format!("Merged the work on {title}"),
         TaskEvent::MergeFailed { conflict } => {

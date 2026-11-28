@@ -76,6 +76,7 @@ pub(crate) fn carry_out_process(
     ctx: &Arc<ProjectCtx>,
     sandboxes: Option<&Arc<Sandboxes>>,
     requester: Requester,
+    task: Option<x100_core::id::TaskId>,
     process: &ProcessPlan,
 ) -> Result<Carried, String> {
     let sandboxes = sandboxes.ok_or("this daemon runs no sandboxes")?;
@@ -89,6 +90,7 @@ pub(crate) fn carry_out_process(
         } => {
             let started = runtime.block_on(sandboxes.start_process(
                 requester,
+                task,
                 name,
                 command,
                 *port,
@@ -98,6 +100,7 @@ pub(crate) fn carry_out_process(
                 Arc::clone(ctx),
                 Arc::clone(sandboxes),
                 agent,
+                task,
                 name.clone(),
                 started.id,
                 started.exit,
@@ -131,7 +134,7 @@ pub(crate) fn carry_out_process(
             })
         }
         ProcessPlan::Stop { name } => {
-            runtime.block_on(sandboxes.stop_process(agent, name))?;
+            runtime.block_on(sandboxes.stop_process(agent, task, name))?;
             Ok(Carried {
                 reply: None,
                 events: Vec::new(),
@@ -147,12 +150,13 @@ async fn record_exit(
     ctx: Arc<ProjectCtx>,
     sandboxes: Arc<Sandboxes>,
     agent: AgentId,
+    task: Option<x100_core::id::TaskId>,
     name: ProcessName,
     id: ProcessId,
     exit: Exit,
 ) {
     let code = exit.wait().await;
-    if !sandboxes.exited(agent, &name, id).await {
+    if !sandboxes.exited(agent, task, &name, id).await {
         return;
     }
     let recorded = blocking(move || {

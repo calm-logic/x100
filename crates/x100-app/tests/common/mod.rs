@@ -28,7 +28,7 @@ use x100_client::{Client, Options};
 use x100_core::action::AskMeAbout;
 use x100_core::driver::DriverState;
 use x100_core::fold::ProjectState;
-use x100_core::harness::{HarnessKind, HarnessModel, ModelName};
+use x100_core::harness::HarnessKind;
 use x100_core::id::ProjectId;
 use x100_core::money::{Money, Percent};
 use x100_core::project::Settings;
@@ -267,13 +267,9 @@ impl Run {
                 review: Default::default(),
                 sandbox: Default::default(),
                 trial_before_commit: false,
+                remote_repo: false,
                 reflection: Default::default(),
-                allowed: [HarnessModel {
-                    harness,
-                    model: ModelName("fake-brief".into()),
-                }]
-                .into_iter()
-                .collect(),
+                allowed: [harness].into(),
             };
             let project = client
                 .request(CreateProject {

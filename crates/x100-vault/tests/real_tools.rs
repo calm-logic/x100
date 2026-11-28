@@ -211,6 +211,7 @@ fn spec(dir: &std::path::Path, model: &str, env: Vec<(String, String)>) -> Drive
         expose: Expose::nothing(),
         tmp: None,
         start_pack: "You are a test agent.".into(),
+        initial_context: String::new(),
         tools: None,
         env,
         stall: StallPolicy {
@@ -221,6 +222,9 @@ fn spec(dir: &std::path::Path, model: &str, env: Vec<(String, String)>) -> Drive
         permissions: Permissions::AllowAll,
         on_spawn: SpawnHook::ignore(),
         login: None,
+        resume: None,
+        session_dir: None,
+        long_cache: false,
     }
 }
 

@@ -15,11 +15,12 @@ use x100_client::Change;
 use x100_client::capacity::CapacityView;
 use x100_client::objective::{self, Rounds};
 use x100_core::fold::DaemonPart;
-use x100_core::fold::{BudgetLine, BudgetView, ProjectPart, ProjectState};
+use x100_core::fold::{BudgetLine, BudgetView, CacheSummary, ProjectPart, ProjectState};
 use x100_core::id::{AgentId, ProjectId};
 use x100_core::money::Money;
 use x100_proto::MachineRoom;
 
+use crate::select;
 use crate::session::{Session, SessionEvent};
 use crate::{face, widgets};
 use crate::{theme, words};
@@ -155,7 +156,7 @@ fn section(title: &'static str) -> impl IntoElement {
         .text_size(px(theme::TINY))
         .font_weight(FontWeight::MEDIUM)
         .text_color(theme::dim())
-        .child(title.to_uppercase())
+        .child(select::text(title.to_uppercase()))
 }
 
 /// A name, a meter, and what the line has spent, with a note when it is stopped.
@@ -174,14 +175,14 @@ fn line(
         .py(px(6.))
         .text_size(px(theme::TEXT))
         .child(look.map_or_else(|| face::blank(22.), |l| face::face(22., l)))
-        .child(div().flex_none().w(px(120.)).child(name))
+        .child(div().flex_none().w(px(120.)).child(select::text(name)))
         .child(div().flex_1().child(widgets::meter(meter)))
         .children(stopped.map(|note| {
             div()
                 .flex_none()
                 .text_size(px(theme::TINY))
                 .text_color(theme::error())
-                .child(note)
+                .child(select::text(note))
         }))
         .child(
             div()
@@ -190,7 +191,7 @@ fn line(
                 .flex()
                 .justify_end()
                 .text_color(theme::body())
-                .child(amount),
+                .child(select::text(amount)),
         )
 }
 
@@ -202,7 +203,7 @@ fn gauge(name: String, meter: u8, words: String, warn: bool) -> impl IntoElement
         .gap(px(12.))
         .py(px(4.))
         .text_size(px(theme::TEXT))
-        .child(div().flex_none().w(px(120.)).child(name))
+        .child(div().flex_none().w(px(120.)).child(select::text(name)))
         .child(div().flex_1().child(widgets::meter(meter)))
         .child(
             div()
@@ -212,7 +213,7 @@ fn gauge(name: String, meter: u8, words: String, warn: bool) -> impl IntoElement
                 .justify_end()
                 .text_size(px(theme::SMALL))
                 .text_color(if warn { theme::error() } else { theme::body() })
-                .child(words),
+                .child(select::text(words)),
         )
 }
 
@@ -220,7 +221,48 @@ fn note(text: String) -> impl IntoElement {
     div()
         .text_size(px(theme::SMALL))
         .text_color(theme::dim())
-        .child(text)
+        .child(select::text(text))
+}
+
+/// Prompt cache hit rate, session reuse and per-role breakdown.
+fn prompt_cache(c: &CacheSummary) -> impl IntoElement {
+    let headline = match c.hit_rate {
+        Some(rate) => format!(
+            "{}% of input tokens read from cache · {} of {} turns warm · {} cold, {} resumed starts",
+            rate.value(),
+            c.warm_turns,
+            c.turns,
+            c.cold_starts,
+            c.resumed_starts
+        ),
+        None => "No input tokens yet.".into(),
+    };
+    let mut out = div()
+        .flex()
+        .flex_col()
+        .child(section("Prompt cache"))
+        .child(note(headline));
+    for r in &c.by_role {
+        if r.drivers == 0 && r.usage.all_input() == 0 {
+            continue;
+        }
+        let pct = r.hit_rate.map_or(0, |p| p.value());
+        let rate = r.hit_rate.map_or_else(
+            || "no input".into(),
+            |p| format!("{}% cache hit", p.value()),
+        );
+        let starts = if r.resumed > 0 {
+            format!("{} drivers ({} resumed)", r.drivers, r.resumed)
+        } else {
+            format!("{} drivers", r.drivers)
+        };
+        let detail = format!(
+            "{rate} · {}/{} turns warm · {starts}",
+            r.warm_turns, r.turns
+        );
+        out = out.child(gauge(r.role.label().into(), pct, detail, false));
+    }
+    out
 }
 
 /// Usage windows by login, the queue, and the machine's room.
@@ -407,8 +449,6 @@ fn curve(r: &Rounds) -> AnyElement {
             .mt(px(-DOT / 2.))
             .size(px(DOT))
             .rounded_full()
-            .border_2()
-            .border_color(theme::bg())
             .bg(theme::live())
     });
     let axis = |text: String| {
@@ -445,9 +485,8 @@ fn curve(r: &Rounds) -> AnyElement {
                     div()
                         .relative()
                         .h(px(CURVE_HEIGHT))
-                        .border_l_1()
-                        .border_b_1()
-                        .border_color(theme::line())
+                        .rounded(px(8.))
+                        .bg(theme::raised())
                         .child(
                             div()
                                 .absolute()
@@ -494,8 +533,6 @@ fn table(r: &Rounds) -> impl IntoElement {
         .flex()
         .gap(px(8.))
         .py(px(4.))
-        .border_b_1()
-        .border_color(theme::line())
         .text_size(px(theme::TINY))
         .text_color(theme::dim())
         .child(cells(
@@ -510,8 +547,6 @@ fn table(r: &Rounds) -> impl IntoElement {
             .flex()
             .gap(px(8.))
             .py(px(6.))
-            .border_b_1()
-            .border_color(theme::line())
             .text_size(px(theme::SMALL))
             .child(cells(
                 [
@@ -587,17 +622,17 @@ impl Render for BudgetTab {
                 .child(
                     div()
                         .text_size(px(30.))
-                        .child(words::money(v.project.spent)),
+                        .child(select::text(words::money(v.project.spent))),
                 )
                 .child(
                     div()
                         .pb(px(5.))
                         .text_size(px(15.))
                         .text_color(theme::muted())
-                        .child(format!(
+                        .child(select::text(format!(
                             "spent of this project's {} budget",
                             words::money(v.project.budget)
-                        )),
+                        ))),
                 ),
         )
         .child(widgets::meter(share(v.project.spent, v.project.budget)).h(px(5.)))
@@ -606,7 +641,9 @@ impl Render for BudgetTab {
                 div()
                     .text_size(px(theme::SMALL))
                     .text_color(theme::error())
-                    .child("The project has reached its budget. No new turns start until it is raised."),
+                    .child(select::text(
+                        "The project has reached its budget. No new turns start until it is raised.",
+                    )),
             )
         })
         .child(
@@ -614,16 +651,17 @@ impl Render for BudgetTab {
                 .mt(px(6.))
                 .text_size(px(theme::TINY))
                 .text_color(theme::dim())
-                .child(format!(
+                .child(select::text(format!(
                     "The budget is the most the team may spend on models for this whole project, a one-off total. {} tokens so far: {} in, {} out, {} read from cache, {} written to cache.",
                     words::tokens(u.all_input() + u.output),
                     words::tokens(u.input),
                     words::tokens(u.output),
                     words::tokens(u.cache_read),
                     words::tokens(u.cache_write_short + u.cache_write_long),
-                )),
+                ))),
         )
         .children(m.rounds.as_ref().map(rounds))
+        .child(prompt_cache(&v.cache))
         .child(capacity(&m.capacity))
         .child(section("Leads"))
         .children(v.leads.iter().map(|(id, l)| {

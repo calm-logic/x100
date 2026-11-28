@@ -81,6 +81,7 @@ pub fn harnesses(compaction: bool) -> Vec<Harness> {
         compaction,
         context_fill: true,
         permission_hook: false,
+        session_resume: true,
     };
     vec![
         Harness {
@@ -94,6 +95,8 @@ pub fn harnesses(compaction: bool) -> Vec<Harness> {
                 offer("mid", Tier::Mid, &[Medium, High], 2, 10),
             ],
             login: None,
+            label: None,
+            credential: None,
         },
         Harness {
             id: DEAR,
@@ -103,6 +106,8 @@ pub fn harnesses(compaction: bool) -> Vec<Harness> {
             support,
             models: vec![offer("large", Tier::Top, &Effort::ALL, 5, 25)],
             login: None,
+            label: None,
+            credential: None,
         },
     ]
 }
@@ -193,7 +198,7 @@ pub struct Project {
 }
 
 impl Project {
-    pub fn new(allowed: &[HarnessModel], range: EffortRange, budget: Money, total: Money) -> Self {
+    pub fn new(allowed: &[HarnessId], range: EffortRange, budget: Money, total: Money) -> Self {
         let mut b = LogBuilder::new(START);
         let ceo = AgentId::from_u128(1);
         let lead = AgentId::from_u128(2);
@@ -210,8 +215,9 @@ impl Project {
                     review: Default::default(),
                     sandbox: Default::default(),
                     trial_before_commit: false,
+                    remote_repo: false,
                     reflection: Default::default(),
-                    allowed: allowed.iter().cloned().collect(),
+                    allowed: allowed.iter().copied().collect(),
                 },
             },
         );
@@ -226,6 +232,8 @@ impl Project {
                     budget,
                 },
                 appearance: Default::default(),
+                driver: None,
+                max_concurrency: 1,
             }),
         );
         Project { b, ceo, lead }

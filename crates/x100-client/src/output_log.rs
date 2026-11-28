@@ -16,7 +16,9 @@ use crate::words;
 
 const DIM: &str = "\x1b[2m";
 const BOLD: &str = "\x1b[1m";
+const WHITE: &str = "\x1b[37m";
 const CYAN: &str = "\x1b[36m";
+const MAGENTA: &str = "\x1b[35m";
 const GREEN: &str = "\x1b[32m";
 const RED: &str = "\x1b[31m";
 const YELLOW: &str = "\x1b[33m";
@@ -57,6 +59,7 @@ fn retired(r: RetireReason) -> &'static str {
         RetireReason::Unfit(why) => crate::wording::unfit(why),
         RetireReason::ProjectSetUp => "the project was set up",
         RetireReason::SandboxChanged => "what its sandbox shows changed",
+        RetireReason::SlotNeeded => "another agent needed its slot",
     }
 }
 
@@ -109,6 +112,7 @@ pub fn started_for(p: &ProjectState, why: &StartReason) -> String {
         },
         StartReason::Wake => "woken by its inbox".into(),
         StartReason::Handoff(_) => "to carry on the work".into(),
+        StartReason::Resumed { .. } => "resuming its prior session".into(),
     }
 }
 
@@ -134,6 +138,47 @@ impl Change {
                 "Driver {} took over: {}, {}. Driver {n} ended: {why}.",
                 self.number, self.label, self.started_for
             ),
+        }
+    }
+
+    /// Parts of the compact inline indicator: `(harness_and_model, effort_lower, short_reason)`.
+    pub fn inline_parts(&self) -> (String, String, String) {
+        let parts: Vec<&str> = self.label.split(" · ").collect();
+        let (head, effort) = match parts.as_slice() {
+            [harness, model, effort] => (format!("{harness} · {model}"), effort.to_lowercase()),
+            _ => (self.label.clone(), String::new()),
+        };
+        let reason = match self.started_for.as_str() {
+            "woken by its inbox" => "woken by inbox".to_owned(),
+            "to carry on the work" => "carrying on".to_owned(),
+            "resuming its prior session" => "resumed session".to_owned(),
+            other => other.to_owned(),
+        };
+        (head, effort, reason)
+    }
+
+    /// Compact inline indicator shown between stitched driver sessions:
+    /// `"New Driver: Claude Code · haiku-5.5 low - woken by inbox"`.
+    pub fn inline_text(&self) -> String {
+        let (head, effort, reason) = self.inline_parts();
+        if effort.is_empty() {
+            format!("New Driver: {head} - {reason}")
+        } else {
+            format!("New Driver: {head} {effort} - {reason}")
+        }
+    }
+
+    /// Color-coded ANSI inline indicator for stitched terminal logs.
+    pub fn inline_ansi(&self) -> String {
+        let (head, effort, reason) = self.inline_parts();
+        if effort.is_empty() {
+            format!(
+                "{CYAN}{BOLD}── New Driver:{RESET} {BOLD}{WHITE}{head}{RESET} {DIM}- {reason}{RESET} {CYAN}──{RESET}\r\n"
+            )
+        } else {
+            format!(
+                "{CYAN}{BOLD}── New Driver:{RESET} {BOLD}{WHITE}{head}{RESET} {MAGENTA}{effort}{RESET} {DIM}- {reason}{RESET} {CYAN}──{RESET}\r\n"
+            )
         }
     }
 

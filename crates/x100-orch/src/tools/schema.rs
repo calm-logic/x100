@@ -11,7 +11,12 @@ use serde_json::{Map, Value, json};
 use x100_core::access::Access;
 use x100_core::capacity::Priority;
 use x100_core::effort::Effort;
-use x100_core::id::{ActionId, AgentId, CommentId, FileId, JobId, MessageId, TaskId};
+use x100_core::environment::EnvironmentPurpose;
+use x100_core::harness::HarnessProvider;
+use x100_core::id::{
+    ActionId, AgentId, CodebaseId, CommentId, EnvironmentId, FileId, HarnessId, JobId, MachineId,
+    MessageId, SpecDocId, SpecId, TaskId,
+};
 use x100_core::spec::{SpecKind, SpecStatus};
 
 use super::Tool;
@@ -54,13 +59,23 @@ pub(crate) fn schema(tool: Tool) -> Value {
                     text("What was done, for whoever delegated the task."),
                 ),
             ],
-            &[(
-                "no_evidence",
-                text(
-                    "Only when completed work that changed pages cannot be recorded: why, in a \
-                     sentence. Whoever reviews the task is told.",
+            &[
+                (
+                    "no_evidence",
+                    text(
+                        "Only when completed work that changed pages cannot be recorded: why, in a \
+                         sentence. Whoever reviews the task is told.",
+                    ),
                 ),
-            )],
+                (
+                    "evidence",
+                    array(
+                        evidence_draft(),
+                        "Optional evidence items created and linked to a comment on this task \
+                         atomically with the report.",
+                    ),
+                ),
+            ],
         ),
         Tool::Message => object(
             &[
@@ -109,6 +124,30 @@ pub(crate) fn schema(tool: Tool) -> Value {
                     ),
                 ),
                 ("serves", spec_part()),
+                (
+                    "spec_links",
+                    spec_links(
+                        "One or more spec sections or line items this task serves, across BRD, \
+                         PRD and ADD. Combined with `serves` if both are given.",
+                    ),
+                ),
+                (
+                    "spec_ids",
+                    array(
+                        id(
+                            SpecId::PREFIX,
+                            "A first-class specification this task serves.",
+                        ),
+                        "First-class specification ids this task serves.",
+                    ),
+                ),
+                (
+                    "codebases",
+                    array(
+                        id(CodebaseId::PREFIX, "A codebase this task touches."),
+                        "Codebases this task touches. Leave empty for the primary codebase.",
+                    ),
+                ),
             ],
         ),
         Tool::StartTask => object(
@@ -128,31 +167,99 @@ pub(crate) fn schema(tool: Tool) -> Value {
                     json!({
                         "type": "string",
                         "pattern": format!(
-                            "^({}|{})_[0-9A-HJKMNP-TV-Z]{{26}}$",
+                            "^({}|{}|{})_[0-9A-HJKMNP-TV-Z]{{26}}$|^spec:(brd|prd|add):.+$",
                             TaskId::PREFIX,
-                            FileId::PREFIX
+                            FileId::PREFIX,
+                            SpecId::PREFIX
                         ),
-                        "description": "The task or the file whose thread it goes in: its id, \
-                                        `tsk_` or `fil_` and 26 letters and digits, as you \
-                                        were given it.",
+                        "description": "What the comment is on: a task id (`tsk_...`, evidence \
+                                        files share their task's thread), a first-class \
+                                        specification id (`spc_...`), or a legacy spec item \
+                                        (`spec:<brd|prd|add>:<item>`).",
                     }),
                 ),
-                ("body", text("What you say.")),
+                (
+                    "body",
+                    text("What you say. You may @mention workers by @Role or @agt_... id."),
+                ),
             ],
-            &[(
-                "in_reply_to",
-                id(CommentId::PREFIX, "The comment in that thread you answer."),
-            )],
+            &[
+                (
+                    "in_reply_to",
+                    id(CommentId::PREFIX, "The comment in that thread you answer."),
+                ),
+                (
+                    "mentions",
+                    array(
+                        id(AgentId::PREFIX, "A worker to alert about this comment."),
+                        "Optional explicit list of worker ids to alert in addition to any \
+                         @mentions in `body`.",
+                    ),
+                ),
+                (
+                    "evidence",
+                    array(
+                        evidence_draft(),
+                        "Optional evidence items created and linked directly to this comment in \
+                         one atomic call (task threads only).",
+                    ),
+                ),
+                (
+                    "request_review",
+                    json!({
+                        "type": "boolean",
+                        "description": "When true on a task thread, also reports the task as \
+                                        completed for review in the same atomic call so the task \
+                                        owner receives one notification with comment and evidence \
+                                        already attached.",
+                    }),
+                ),
+                (
+                    "no_evidence",
+                    text(
+                        "Only when `request_review` is true and completed work that changed pages \
+                         cannot be recorded: why, in a sentence.",
+                    ),
+                ),
+            ],
         ),
         Tool::UpdateTask => object(
             &[
                 ("task", id(TaskId::PREFIX, "A task you hold.")),
                 ("progress", progress()),
             ],
+            &[
+                (
+                    "effort",
+                    effort("Set only if the task needs a different effort."),
+                ),
+                (
+                    "spec_links",
+                    spec_links(
+                        "Replaces the spec sections or line items this task serves when provided.",
+                    ),
+                ),
+                (
+                    "spec_ids",
+                    array(
+                        id(
+                            SpecId::PREFIX,
+                            "A first-class specification this task serves.",
+                        ),
+                        "Replaces the first-class specification ids this task serves when provided.",
+                    ),
+                ),
+            ],
+        ),
+        Tool::ReadSpec => object(
             &[(
-                "effort",
-                effort("Set only if the task needs a different effort."),
+                "spec",
+                one_of_values(
+                    [SpecKind::Brd, SpecKind::Prd, SpecKind::Add],
+                    "Which spec to read: brd, prd or add.",
+                ),
             )],
+            &[],
         ),
         Tool::WriteSpec => object(
             &[
@@ -195,8 +302,11 @@ pub(crate) fn schema(tool: Tool) -> Value {
             &[(
                 "brief",
                 text(
-                    "The first time only: what the builder asks for, as you understand it from \
-                     the conversation, written as the task you will work from.",
+                    "For a new project with no code yet: required, what the builder asks for as \
+                     you understand it, written as your first task. For an imported existing \
+                     folder: pass it only when the builder asked for specific work to execute \
+                     right away, and leave it out when they only asked to import or set up the \
+                     project.",
                 ),
             )],
         ),
@@ -284,6 +394,23 @@ pub(crate) fn schema(tool: Tool) -> Value {
             ],
             &[],
         ),
+        Tool::SetDriver => object(
+            &[(
+                "agent",
+                id(
+                    AgentId::PREFIX,
+                    "The agent to configure (any live agent for the chief, or a worker under you \
+                     for a lead).",
+                ),
+            )],
+            &[(
+                "driver",
+                driver_pin(
+                    "Pin to a specific allowed provider, harness id, and/or model. Pass null or \
+                     leave it out to return to automatic selection.",
+                ),
+            )],
+        ),
         Tool::ReadLog => object(
             &[("from", count("The first event's place in the log."))],
             &[(
@@ -292,11 +419,7 @@ pub(crate) fn schema(tool: Tool) -> Value {
             )],
         ),
         Tool::ReadMemories => object(&[("agent", id(AgentId::PREFIX, "The agent."))], &[]),
-        Tool::ProposeChange => {
-            let mut s = proposal();
-            s["type"] = json!("object");
-            s
-        }
+        Tool::ProposeChange => proposal(),
         Tool::ListIntegrations => object(&[], &[]),
         Tool::LinkProject => object(
             &[(
@@ -308,6 +431,7 @@ pub(crate) fn schema(tool: Tool) -> Value {
             )],
             &[("environment", environment())],
         ),
+        Tool::UpsertHomebox => object(&[], &[("environment", environment())]),
         Tool::Deploy => object(&[], &[("environment", environment())]),
         Tool::RequestAccess => object(
             &[
@@ -332,7 +456,404 @@ pub(crate) fn schema(tool: Tool) -> Value {
             ],
             &[],
         ),
+        Tool::CreateWorker => object(
+            &[
+                (
+                    "role",
+                    text(
+                        "A short name for the worker's role, such as Tech, Backend, or Optimizer.",
+                    ),
+                ),
+                ("charter", text("What this worker owns and how it works.")),
+            ],
+            &[
+                (
+                    "manager",
+                    json!({
+                        "type": "boolean",
+                        "description": "Set true to grant this worker management authority \
+                                        (creating workers, raising tasks, delegating, and \
+                                        reviewing reports). Defaults to false.",
+                    }),
+                ),
+                (
+                    "effort",
+                    effort_range("Effort range for this worker (chief only; otherwise inherited)."),
+                ),
+                (
+                    "budget",
+                    money("Optional spending budget for a manager worker (chief only)."),
+                ),
+                (
+                    "max_concurrency",
+                    json!({
+                        "type": "integer",
+                        "minimum": 1,
+                        "description": "Maximum number of parallel tasks this worker may run at \
+                                        once in separate sandboxes and branches. Defaults to 1.",
+                    }),
+                ),
+                (
+                    "driver",
+                    driver_pin(
+                        "Optional harness/provider/model pin. Leave out for automatic selection.",
+                    ),
+                ),
+            ],
+        ),
+        Tool::ListSecrets => object(&[], &[]),
+        Tool::UpdateProjectSettings => object(
+            &[],
+            &[
+                ("name", text("Updated project name.")),
+                ("intent", text("Updated one-line project intent.")),
+                ("preview", text("Updated preview address.")),
+                (
+                    "remote_repo",
+                    json!({
+                        "type": "boolean",
+                        "description": "Enable or disable the remote GitHub repository \
+                                        (auto-pull and auto-push on main). Turning it on for the \
+                                        first time creates a private GitHub repository using the \
+                                        connected GitHub integration. Required before deploying \
+                                        to Homebox or other cloud targets.",
+                    }),
+                ),
+            ],
+        ),
+        Tool::ListSpecDocs => object(&[], &[]),
+        Tool::ReadSpecDoc => object(
+            &[(
+                "doc",
+                id(SpecDocId::PREFIX, "The specification document to read."),
+            )],
+            &[],
+        ),
+        Tool::WriteSpecDoc => object(
+            &[
+                ("title", text("Title of the specification document.")),
+                (
+                    "status",
+                    one_of_values(
+                        [SpecStatus::Draft, SpecStatus::Approved],
+                        "Whether this document is a draft or approved.",
+                    ),
+                ),
+            ],
+            &[
+                (
+                    "id",
+                    id(
+                        SpecDocId::PREFIX,
+                        "Existing document id to update. Leave out to create a new document.",
+                    ),
+                ),
+                (
+                    "description",
+                    text("Short summary of what this specification document covers."),
+                ),
+            ],
+        ),
+        Tool::DeleteSpecDoc => object(
+            &[(
+                "doc",
+                id(SpecDocId::PREFIX, "The specification document to delete."),
+            )],
+            &[],
+        ),
+        Tool::UpsertSpec => object(
+            &[
+                (
+                    "doc",
+                    id(
+                        SpecDocId::PREFIX,
+                        "The specification document this specification belongs to.",
+                    ),
+                ),
+                ("title", text("Short title of the specification.")),
+                ("body", text("Full requirement or design details.")),
+                (
+                    "category",
+                    text("Free-form tier-1 category within the document."),
+                ),
+                (
+                    "status",
+                    one_of_values(
+                        [SpecStatus::Draft, SpecStatus::Approved],
+                        "Whether this specification is a draft or approved.",
+                    ),
+                ),
+            ],
+            &[
+                (
+                    "id",
+                    id(
+                        SpecId::PREFIX,
+                        "Existing specification id to update. Leave out to create a new one.",
+                    ),
+                ),
+                ("code", text("Optional short code such as REQ-1 or AUTH-2.")),
+                (
+                    "subcategory",
+                    text("Optional free-form tier-2 subcategory within `category`."),
+                ),
+                (
+                    "order",
+                    count("Optional explicit sort order within the document."),
+                ),
+            ],
+        ),
+        Tool::DeleteSpec => object(
+            &[("spec", id(SpecId::PREFIX, "The specification to delete."))],
+            &[],
+        ),
+        Tool::ReorderSpecs => object(
+            &[
+                (
+                    "doc",
+                    id(SpecDocId::PREFIX, "The specification document to reorder."),
+                ),
+                (
+                    "order",
+                    array(
+                        id(SpecId::PREFIX, "Specification id in the desired order."),
+                        "Ordered list of specification ids belonging to `doc`.",
+                    ),
+                ),
+            ],
+            &[],
+        ),
+        Tool::ListCodebases => object(&[], &[]),
+        Tool::AddCodebase => object(
+            &[
+                (
+                    "name",
+                    text("Short name for the codebase, such as backend or web."),
+                ),
+                ("path", text("Local filesystem path to the git repository.")),
+            ],
+            &[
+                (
+                    "default_branch",
+                    text("Default branch name (defaults to main)."),
+                ),
+                (
+                    "repository",
+                    text("Optional hosted repository slug such as owner/repo."),
+                ),
+            ],
+        ),
+        Tool::ListEnvironments => object(&[], &[]),
+        Tool::UpsertEnvironment => object(
+            &[
+                (
+                    "name",
+                    text("Human name for the environment, such as local or production."),
+                ),
+                ("kind", environment_kind()),
+                (
+                    "purpose",
+                    one_of_values(
+                        [
+                            EnvironmentPurpose::Compute,
+                            EnvironmentPurpose::Preview,
+                            EnvironmentPurpose::Development,
+                            EnvironmentPurpose::Staging,
+                            EnvironmentPurpose::Production,
+                        ],
+                        "Role this environment serves.",
+                    ),
+                ),
+                ("status", environment_status()),
+            ],
+            &[
+                (
+                    "id",
+                    id(
+                        EnvironmentId::PREFIX,
+                        "Existing environment id to update. Leave out to create a new one.",
+                    ),
+                ),
+                ("url", text("Optional preview or deployment URL.")),
+            ],
+        ),
+        Tool::AddEvidence => object(
+            &[
+                (
+                    "task",
+                    id(TaskId::PREFIX, "The task this evidence belongs to."),
+                ),
+                ("kind", evidence_kind()),
+                (
+                    "summary",
+                    text("Short description of what this evidence shows."),
+                ),
+            ],
+            &[
+                (
+                    "captured_on",
+                    id(
+                        EnvironmentId::PREFIX,
+                        "Environment where this evidence was captured. Defaults to local.",
+                    ),
+                ),
+                (
+                    "file",
+                    id(
+                        FileId::PREFIX,
+                        "Optional stored project file associated with this evidence.",
+                    ),
+                ),
+            ],
+        ),
+        Tool::ClassifyBatch => object(
+            &[
+                (
+                    "question",
+                    text("The classification question applied independently to each item."),
+                ),
+                (
+                    "options",
+                    json!({
+                        "type": "array",
+                        "minItems": 2,
+                        "maxItems": 32,
+                        "description": "Between 2 and 32 labelled choices.",
+                        "items": object(
+                            &[
+                                ("name", text("Short option identifier returned as the pick.")),
+                                ("description", text("Clear criteria for choosing this option.")),
+                            ],
+                            &[],
+                        ),
+                    }),
+                ),
+                (
+                    "items",
+                    json!({
+                        "type": "array",
+                        "minItems": 1,
+                        "maxItems": 64,
+                        "description": "Between 1 and 64 text items to classify in parallel.",
+                        "items": text("One item to classify."),
+                    }),
+                ),
+            ],
+            &[],
+        ),
     }
+}
+
+fn environment_kind() -> Value {
+    one_of(
+        vec![
+            variant(
+                "local",
+                object(
+                    &[],
+                    &[
+                        (
+                            "machine",
+                            id(MachineId::PREFIX, "Optional local machine id."),
+                        ),
+                        ("workdir", text("Optional working directory path.")),
+                    ],
+                ),
+            ),
+            variant(
+                "homebox",
+                object(
+                    &[
+                        ("instance", text("Homebox instance base URL.")),
+                        ("project_id", text("Homebox project id.")),
+                        ("project_name", text("Homebox project name.")),
+                        (
+                            "environment",
+                            text("Homebox environment name such as dev, staging, or production."),
+                        ),
+                    ],
+                    &[],
+                ),
+            ),
+        ],
+        "Whether the environment is local or hosted through Homebox.",
+    )
+}
+
+fn environment_status() -> Value {
+    one_of(
+        vec![
+            unit("active", "Environment is active and ready."),
+            unit("deploying", "Environment is currently deploying."),
+            unit("stopped", "Environment is stopped."),
+            variant(
+                "failed",
+                object(&[("reason", text("Why the environment failed."))], &[]),
+            ),
+        ],
+        "Operational status of the environment.",
+    )
+}
+
+fn evidence_kind() -> Value {
+    one_of(
+        vec![
+            variant(
+                "browser_recording",
+                object(
+                    &[
+                        ("of", text("URL or page that was recorded.")),
+                        (
+                            "steps",
+                            array(
+                                evidence_step(),
+                                "Interaction steps recorded in the browser.",
+                            ),
+                        ),
+                    ],
+                    &[],
+                ),
+            ),
+            variant(
+                "screenshot",
+                object(&[("of", text("URL or page shown in the screenshot."))], &[]),
+            ),
+            variant(
+                "command_log",
+                object(
+                    &[("command", text("Command that was executed."))],
+                    &[(
+                        "exit_code",
+                        json!({
+                            "type": "integer",
+                            "description": "Optional process exit code.",
+                        }),
+                    )],
+                ),
+            ),
+            variant(
+                "metric",
+                object(
+                    &[
+                        ("name", text("Metric name, such as p99_ms or throughput.")),
+                        ("value", text("Measured value as text.")),
+                    ],
+                    &[("unit", text("Optional unit, such as ms, req/s, or %."))],
+                ),
+            ),
+            variant(
+                "artifact",
+                object(
+                    &[(
+                        "media_type",
+                        text("MIME media type of the attached artifact."),
+                    )],
+                    &[],
+                ),
+            ),
+        ],
+        "Kind of evidence being attached to the task.",
+    )
 }
 
 fn evidence_target() -> Value {
@@ -554,24 +1075,67 @@ fn recipient() -> Value {
 fn delegatee() -> Value {
     one_of(
         vec![
-            variant("child", id(AgentId::PREFIX, "An agent under you.")),
+            variant(
+                "child",
+                id(
+                    AgentId::PREFIX,
+                    "An existing agent under you. Prefer reusing an existing worker for \
+                     continuity across turns, follow-ups, and fixes.",
+                ),
+            ),
             variant(
                 "new_worker",
                 object(
                     &[
-                        ("role", text("The new worker's role.")),
+                        (
+                            "role",
+                            text(
+                                "The new worker's role. Prefer durable general-purpose roles \
+                                 (such as Backend worker, Frontend worker, Evaluator) over \
+                                 one-off task names unless a true specialist is needed.",
+                            ),
+                        ),
                         ("charter", text("What it is for and how it works.")),
                     ],
-                    &[(
-                        "effort",
-                        effort_range(
-                            "Leave it out: a new worker has your range, and the chief changes it with `set_effort`.",
+                    &[
+                        (
+                            "effort",
+                            effort_range(
+                                "Leave it out: a new worker has your range, and the chief changes it with `set_effort`.",
+                            ),
                         ),
-                    )],
+                        (
+                            "driver",
+                            driver_pin(
+                                "Leave it out for automatic harness selection. Set only when the \
+                                 builder or supervisor asked for a specific allowed provider, \
+                                 harness, or model.",
+                            ),
+                        ),
+                        (
+                            "manager",
+                            json!({
+                                "type": "boolean",
+                                "description": "Set true if this new worker should be a manager \
+                                                (able to create workers, raise tasks, delegate, \
+                                                and review reports). Defaults to false.",
+                            }),
+                        ),
+                        (
+                            "max_concurrency",
+                            json!({
+                                "type": "integer",
+                                "minimum": 1,
+                                "description": "Maximum number of concurrent tasks this worker \
+                                                may run in parallel. Defaults to 1.",
+                            }),
+                        ),
+                    ],
                 ),
             ),
         ],
-        "Who takes the task: one of your agents, or a new worker you start. The chief gives tasks only to its leads.",
+        "Who takes the task: prefer an existing `child` worker for continuity, or start a \
+         `new_worker` for a new enduring role, parallel work, or a specialist.",
     )
 }
 
@@ -586,22 +1150,56 @@ fn delegated() -> Value {
                         ("ask", text("What the task asks for, in full.")),
                         ("attachments", files()),
                     ],
-                    &[(
-                        "parent",
-                        id(
-                            TaskId::PREFIX,
-                            "The task it is part of: one you hold, or a planned one under it. \
-                             Leave it out when you hold one task, which it then goes under.",
+                    &[
+                        (
+                            "parent",
+                            id(
+                                TaskId::PREFIX,
+                                "The task it is part of: one you hold, or a planned one under it. \
+                                 Leave it out when you hold one task, which it then goes under.",
+                            ),
                         ),
-                    )],
+                        (
+                            "spec_links",
+                            spec_links(
+                                "Specific spec sections or line items this delegated task serves, \
+                                 across BRD, PRD and ADD.",
+                            ),
+                        ),
+                        (
+                            "spec_ids",
+                            array(
+                                id(
+                                    SpecId::PREFIX,
+                                    "A first-class specification this task serves.",
+                                ),
+                                "First-class specification ids this task serves.",
+                            ),
+                        ),
+                        (
+                            "codebases",
+                            array(
+                                id(CodebaseId::PREFIX, "A codebase this task touches."),
+                                "Codebases this task touches. Leave empty for the primary codebase.",
+                            ),
+                        ),
+                    ],
                 ),
             ),
             variant(
                 "raised",
                 id(TaskId::PREFIX, "A task raised earlier that nobody holds."),
             ),
+            variant(
+                "held",
+                id(
+                    TaskId::PREFIX,
+                    "A task you hold with no tasks under it, handed on whole to one of your own \
+                     agents instead of opening a task under it for them.",
+                ),
+            ),
         ],
-        "The task: a new one, or one raised earlier.",
+        "The task: a new one, one raised earlier, or one you hold and hand on.",
     )
 }
 
@@ -611,19 +1209,33 @@ fn spec_part() -> Value {
             "spec",
             one_of_values([SpecKind::Brd, SpecKind::Prd, SpecKind::Add], "Which spec."),
         )],
-        &[(
-            "section",
-            text(
-                "A heading of that spec, as it is written there. Leave it out only for a spec with \
-                 no headings.",
+        &[
+            (
+                "section",
+                text(
+                    "A heading of that spec, as it is written there. Leave it out if linking by \
+                     a unique `item` code or text, or for a spec with no headings.",
+                ),
             ),
-        )],
+            (
+                "item",
+                text(
+                    "A specific bullet or numbered line item in that spec (by its requirement \
+                     code such as BRD-1 or by its text). Leave it out only to link to a whole \
+                     section.",
+                ),
+            ),
+        ],
     );
     part["description"] = json!(
-        "The part of a spec it serves. The chief's work at the top of the tree names one, after \
-         the spec is written; a task under another may name one too."
+        "A section or specific line item of a spec this task serves. The chief's work at the top \
+         of the tree links to at least one, and any subtask may link to specific line items too."
     );
     part
+}
+
+fn spec_links(description: &str) -> Value {
+    array(spec_part(), description)
 }
 
 fn verdict() -> Value {
@@ -637,8 +1249,18 @@ fn verdict() -> Value {
                     &[("effort", effort("Set only to ask for more effort."))],
                 ),
             ),
+            variant(
+                "discard",
+                object(
+                    &[(
+                        "reason",
+                        text("Why this task is closed without merging its branch."),
+                    )],
+                    &[],
+                ),
+            ),
         ],
-        "Accept, or send the task back.",
+        "Accept, send back, or discard without merging.",
     )
 }
 
@@ -751,6 +1373,35 @@ fn job_request() -> Value {
     )
 }
 
+fn driver_pin(description: &str) -> Value {
+    let mut s = object(
+        &[],
+        &[
+            (
+                "provider",
+                one_of_values(
+                    HarnessProvider::ALL,
+                    "A provider family (`claude_code`, `codex`, `antigravity`) allowed in this \
+                     project.",
+                ),
+            ),
+            (
+                "harness",
+                id(
+                    HarnessId::PREFIX,
+                    "A specific allowed harness instance id from ALLOWED HARNESSES & MODELS.",
+                ),
+            ),
+            (
+                "model",
+                text("A specific allowed model name from ALLOWED HARNESSES & MODELS."),
+            ),
+        ],
+    );
+    s["description"] = json!(description);
+    s
+}
+
 fn lead_spec() -> Value {
     object(
         &[
@@ -759,7 +1410,13 @@ fn lead_spec() -> Value {
             ("effort", effort_range("The range its drivers may run at.")),
             ("budget", money("Its budget.")),
         ],
-        &[],
+        &[(
+            "driver",
+            driver_pin(
+                "Leave it out for automatic harness selection. Set only when the builder asked \
+                 for a specific allowed provider, harness, or model for this lead.",
+            ),
+        )],
     )
 }
 
@@ -779,6 +1436,34 @@ fn skill_ref() -> Value {
             ("name", text("The skill's name.")),
         ],
         &[],
+    )
+}
+
+fn evidence_draft() -> Value {
+    object(
+        &[
+            ("kind", evidence_kind()),
+            (
+                "summary",
+                text("Short description of what this evidence shows."),
+            ),
+        ],
+        &[
+            (
+                "captured_on",
+                id(
+                    EnvironmentId::PREFIX,
+                    "Environment where this evidence was captured. Defaults to local.",
+                ),
+            ),
+            (
+                "file",
+                id(
+                    FileId::PREFIX,
+                    "Optional stored project file associated with this evidence.",
+                ),
+            ),
+        ],
     )
 }
 

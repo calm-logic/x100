@@ -11,6 +11,8 @@ use super::script::{FailKind, UsageSpec, WindowSpec};
 pub(crate) enum FromFake {
     Ready {
         version: String,
+        #[serde(default)]
+        session: Option<String>,
     },
     Text {
         text: String,
@@ -54,11 +56,19 @@ pub(crate) enum FromFake {
 pub(crate) enum ToFake {
     Start {
         start_pack: String,
+        #[serde(default)]
+        initial_context: String,
         model: String,
         effort: Effort,
         /// Where and with what token the driver reaches the daemon's tools over MCP, as a real
         /// harness is told. The fake calls them through its driver; a script can read these.
         tools: Option<(String, String)>,
+        /// Driver id, used to form a stable provider session id on fresh starts.
+        driver: String,
+        /// Provider session id to resume, if continuing an earlier driver.
+        resume: Option<String>,
+        /// Whether the caller requested extended prompt cache TTL.
+        long_cache: bool,
     },
     Turn {
         input: String,

@@ -184,6 +184,15 @@ async fn codex_edits_a_file_reports_usage_and_keeps_context_on_a_second_turn() {
         Some(format!("Bearer {KEY}").as_str())
     );
     assert_eq!(requests[0].body["reasoning"]["effort"], "low");
+    // Codex 0.171 still offered its sub-agent tools with `[features].multi_agent` off; only
+    // `[agents].enabled = false` takes them away.
+    assert!(
+        !requests[0]
+            .body
+            .to_string()
+            .contains(r#""name":"spawn_agent""#),
+        "Codex offered the model a tool that starts agents of its own"
+    );
     assert!(
         requests[0].body["input"]
             .to_string()

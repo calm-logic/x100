@@ -23,6 +23,7 @@ fn credential(n: u128, hosts: &[&str]) -> Credential {
         reference: CredentialRef::from_u128(n),
         name: format!("cred {n}"),
         scope: scope(hosts, Projects::All),
+        vault: None,
     }
 }
 

@@ -8,22 +8,52 @@ use x100_core::credential::CredentialScope;
 use x100_core::decision::DecisionProvider;
 use x100_core::effort::EffortRange;
 use x100_core::event::{Envelope, ProjectEvent, Seq};
+use x100_core::evidence::EvidenceDraft;
 use x100_core::id::{
-    ActionId, AgentId, CommentId, CredentialRef, DriverId, FileId, ProjectId, TaskId,
+    ActionId, AgentId, CommentId, CredentialRef, DriverId, EvidenceId, FileId, ProjectId, TaskId,
 };
 use x100_core::money::Money;
 use x100_core::project::SettingChange;
 use x100_proto::{
-    AddCredential, ChangeProjectSetting, ConnectDecisionModel, DecideAction,
-    DisconnectDecisionModel, ListMemories, ListSkills, ListTrials, LogId, LogPage, Memories, Page,
-    PostComment, RaiseTask, ReadLog, Reflect, RemoveCredential, RemoveFile, RenameProject,
+    AddCredential, ArchiveProject, ChangeProjectSetting, ConnectDecisionModel, DecideAction,
+    DeleteProject, DisconnectDecisionModel, ListMemories, ListSkills, ListTrials, LogId, LogPage,
+    Memories, Page, PostComment, ReadLog, Reflect, RemoveCredential, RemoveFile, RenameProject,
     ReplaceCredential, ResizeTerminal, RevertTeamChange, ScopeCredential, Secret, SetAppearance,
-    SetEffortRange, SetLeadBudget, SetObjective, SkillWritten, Skills, Trials, WriteSkill,
+    SetDecisionModelEnabled, SetEffortRange, SetLeadBudget, SetObjective, SkillWritten, Skills,
+    Trials, WriteSkill,
 };
 
 use crate::{Client, ClientError};
 
 impl Client {
+    /// Connects a provider account (Claude Code, Codex or Antigravity) with a local login
+    /// directory or API key.
+    pub async fn connect_harness(
+        &self,
+        provider: x100_core::harness::HarnessProvider,
+        label: Option<String>,
+        auth: x100_proto::ConnectAuth,
+    ) -> Result<x100_core::id::HarnessId, ClientError> {
+        let connected = self
+            .request(x100_proto::ConnectHarness {
+                provider,
+                label,
+                auth,
+            })
+            .await?;
+        Ok(connected.harness)
+    }
+
+    /// Disconnects a builder-connected harness account and removes its vault key if it used one.
+    pub async fn disconnect_harness(
+        &self,
+        harness: x100_core::id::HarnessId,
+    ) -> Result<(), ClientError> {
+        self.request(x100_proto::DisconnectHarness { harness })
+            .await?;
+        Ok(())
+    }
+
     /// Renames a project its CEO has set up.
     pub async fn rename_project(
         &self,
@@ -33,6 +63,34 @@ impl Client {
         self.request(RenameProject {
             project,
             name: name.into(),
+        })
+        .await
+        .map(drop)
+    }
+
+    /// Archives or unarchives a project in the sidebar.
+    pub async fn archive_project(
+        &self,
+        project: ProjectId,
+        archived: bool,
+    ) -> Result<(), ClientError> {
+        self.request(ArchiveProject { project, archived })
+            .await
+            .map(drop)
+    }
+
+    /// Permanently deletes a project and its local x100 data. Remote infrastructure and the remote
+    /// GitHub repository are preserved unless explicitly requested.
+    pub async fn delete_project(
+        &self,
+        project: ProjectId,
+        delete_remote_infra: bool,
+        delete_remote_repo: bool,
+    ) -> Result<(), ClientError> {
+        self.request(DeleteProject {
+            project,
+            delete_remote_infra,
+            delete_remote_repo,
         })
         .await
         .map(drop)
@@ -110,34 +168,13 @@ impl Client {
             .await
     }
 
-    /// Raises a task as a new idea under `parent`, the task it belongs to.
-    pub async fn raise_task(
-        &self,
-        project: ProjectId,
-        title: impl Into<String>,
-        ask: impl Into<String>,
-        parent: TaskId,
-    ) -> Result<TaskId, ClientError> {
-        let raised = self
-            .request(RaiseTask {
-                project,
-                title: title.into(),
-                ask: ask.into(),
-                part: None,
-                attachments: Vec::new(),
-                parent: Some(parent),
-                serves: None,
-            })
-            .await?;
-        Ok(raised.task)
-    }
-
     /// The machine's free memory and disk now, and its live drivers.
     pub async fn machine_room(&self) -> Result<x100_proto::MachineRoom, ClientError> {
         self.request(x100_proto::GetRoom {}).await
     }
 
-    /// Comments on a task or a file, or answers a comment in its thread. Its owner is woken.
+    /// Comments on a spec item, a task or a file (evidence files share their task's thread), or
+    /// answers a comment in its thread. Its owner is woken.
     pub async fn comment(
         &self,
         project: ProjectId,
@@ -145,6 +182,20 @@ impl Client {
         body: impl Into<String>,
         in_reply_to: Option<CommentId>,
     ) -> Result<CommentId, ClientError> {
+        self.comment_with_evidence(project, on, body, in_reply_to, Vec::new())
+            .await
+            .map(|(id, _)| id)
+    }
+
+    /// Comments on a task with one or more evidence items created and linked atomically.
+    pub async fn comment_with_evidence(
+        &self,
+        project: ProjectId,
+        on: Target,
+        body: impl Into<String>,
+        in_reply_to: Option<CommentId>,
+        evidence: Vec<EvidenceDraft>,
+    ) -> Result<(CommentId, Vec<EvidenceId>), ClientError> {
         let posted = self
             .request(PostComment {
                 project,
@@ -152,9 +203,10 @@ impl Client {
                 body: body.into(),
                 in_reply_to,
                 at: None,
+                evidence,
             })
             .await?;
-        Ok(posted.comment)
+        Ok((posted.comment, posted.evidence))
     }
 
     /// Comments on a line of a task's merge, as its diff showed it. The agent that wrote the line
@@ -173,6 +225,7 @@ impl Client {
                 body: body.into(),
                 in_reply_to: None,
                 at: Some(at),
+                evidence: Vec::new(),
             })
             .await?;
         Ok(posted.comment)
@@ -322,11 +375,23 @@ impl Client {
         value: impl Into<String>,
         scope: CredentialScope,
     ) -> Result<CredentialRef, ClientError> {
+        self.add_credential_in_vault(name, value, scope, None).await
+    }
+
+    /// Adds a credential scoped explicitly to the global vault or a specific project vault.
+    pub async fn add_credential_in_vault(
+        &self,
+        name: impl Into<String>,
+        value: impl Into<String>,
+        scope: CredentialScope,
+        vault: Option<x100_core::credential::VaultScope>,
+    ) -> Result<CredentialRef, ClientError> {
         let added = self
             .request(AddCredential {
                 name: name.into(),
                 value: Secret::new(value),
                 scope,
+                vault,
             })
             .await?;
         Ok(added.credential)
@@ -376,7 +441,29 @@ impl Client {
     }
 
     pub async fn disconnect_decision_model(&self) -> Result<(), ClientError> {
-        self.request(DisconnectDecisionModel {}).await?;
+        self.request(DisconnectDecisionModel { provider: None })
+            .await?;
+        Ok(())
+    }
+
+    pub async fn disconnect_decision_provider(
+        &self,
+        provider: DecisionProvider,
+    ) -> Result<(), ClientError> {
+        self.request(DisconnectDecisionModel {
+            provider: Some(provider),
+        })
+        .await?;
+        Ok(())
+    }
+
+    pub async fn set_decision_model_enabled(
+        &self,
+        provider: DecisionProvider,
+        enabled: bool,
+    ) -> Result<(), ClientError> {
+        self.request(SetDecisionModelEnabled { provider, enabled })
+            .await?;
         Ok(())
     }
 

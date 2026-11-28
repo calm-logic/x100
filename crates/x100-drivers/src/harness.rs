@@ -69,8 +69,13 @@ pub struct DriverSpec {
     /// Where the driver's `/tmp` is on the daemon's side, when it runs with a `/tmp` of its own,
     /// as in a sandbox. `None` when its `/tmp` is the daemon's.
     pub tmp: Option<PathBuf>,
-    /// The driver's instructions, built by the daemon from its records.
+    /// Static instructions for the harness's system/developer prompt, ordered from project-wide
+    /// static sections to agent-static sections for prompt cache reuse.
     pub start_pack: String,
+    /// Volatile runtime context (memory index, current task, open business, inbox, handoff notes,
+    /// diff, transcript tail) prepended once to the driver's first user turn. Empty when resuming
+    /// a prior provider session or when there is no volatile context.
+    pub initial_context: String,
     /// Where this driver reaches the daemon's tools. `None` for a driver with no tools.
     pub tools: Option<ToolEndpoint>,
     /// Added to the child's clean environment, after everything the harness sets.
@@ -85,6 +90,15 @@ pub struct DriverSpec {
     /// in (`~/.claude`, `~/.codex`). Terminal harnesses run on it; headless ones take a key in
     /// [`DriverSpec::env`] and ignore it. x100 passes the path on and never opens the login.
     pub login: Option<PathBuf>,
+    /// Provider session or thread id to resume in this driver, when continuing a prior driver's
+    /// conversation before its prompt cache expires. `None` starts a fresh conversation.
+    pub resume: Option<String>,
+    /// Persistent per-agent directory where the harness may store resumable session files across
+    /// driver restarts. `None` for throwaway drivers (such as lab runs), which stay ephemeral.
+    pub session_dir: Option<PathBuf>,
+    /// Request an extended (one-hour) prompt cache lifetime where the harness supports it. Set
+    /// for roles whose turns are separated by long waits (the chief and leads).
+    pub long_cache: bool,
 }
 
 /// This driver's own address for the daemon's tools over MCP (streamable HTTP), and the token

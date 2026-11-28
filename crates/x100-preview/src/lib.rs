@@ -1,3 +1,5 @@
+#![forbid(unsafe_code)]
+
 //! The Preview tab's page, shown by a helper process inside the app's window.
 //!
 //! No browser engine renders the app's own interface, so the page is a separate program: the
@@ -70,21 +72,28 @@ pub struct Helper {
 }
 
 impl Helper {
-    /// Starts `program` to show pages inside the window `parent` (an X11 window id). Each event
-    /// it sends is passed to `heard` on a thread of its own, then `None` once it has ended,
-    /// however that happened.
+    /// Starts `program` to show pages inside the window `parent` (an X11 window id on Linux, or an
+    /// HWND on Windows). Each event it sends is passed to `heard` on a thread of its own, then
+    /// `None` once it has ended, however that happened.
     pub fn start(
         program: &Path,
         parent: u64,
         mut heard: impl FnMut(Option<Event>) + Send + 'static,
     ) -> io::Result<Helper> {
-        let mut child = Process::new(program)
+        let mut command = Process::new(program);
+        command
             .arg("--parent")
             .arg(parent.to_string())
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
-            .stderr(Stdio::inherit())
-            .spawn()?;
+            .stderr(Stdio::inherit());
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            // Avoid flashing a console window when embedding the helper inside the desktop app.
+            command.creation_flags(0x0800_0000 /* CREATE_NO_WINDOW */);
+        }
+        let mut child = command.spawn()?;
         let stdin = child.stdin.take();
         let stdout = child.stdout.take().expect("the helper's stdout is piped");
         std::thread::Builder::new()

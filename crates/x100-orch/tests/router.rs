@@ -104,6 +104,14 @@ repeat = true
 steps = [{ text = "Noted." }]
 
 [[turn]]
+when = { input_contains = "mid-" }
+repeat = true
+steps = [
+  { context = 110000 },
+  { call = { report = { task = "{{input:Task}}", outcome = "completed", summary = "Half full." } } },
+]
+
+[[turn]]
 when = { input_contains = "big-" }
 repeat = true
 steps = [
@@ -144,12 +152,12 @@ fn on(w: &World, provider: usize, model: &str) -> HarnessModel {
     }
 }
 
-async fn world(allowed: Option<&[(usize, &str)]>, budget: Money) -> World {
+async fn world(allowed: Option<&[usize]>, budget: Money) -> World {
     world_on(allowed, budget, &[], DaemonSettings::default()).await
 }
 
 async fn world_on(
-    allowed: Option<&[(usize, &str)]>,
+    allowed: Option<&[usize]>,
     budget: Money,
     logins: &[(usize, &str)],
     settings: DaemonSettings,
@@ -209,31 +217,49 @@ async fn a_task_arriving_while_a_compatible_driver_is_warm_reuses_it() {
     w.until("the first task is done", |s| done(s, "first"))
         .await;
     w.settle().await;
-    say(&w, "Next: second\nLevel: low").await;
-    w.until("the second task is done", |s| done(s, "second"))
+    say(&w, "Next: mid-second\nLevel: low").await;
+    w.until("the second task is done", |s| done(s, "mid-second"))
         .await;
+    w.settle().await;
     let s = w.state();
     let dev = agent(&s, "Dev");
     let ds = drivers(&s, dev);
     assert_eq!(ds.len(), 1, "one driver did both tasks");
     assert_eq!(of(ds[0]), (on(&w, 0, "cheap"), Effort::Low), "the cheapest");
     assert_eq!(ds[0].turns, 2);
-    // Its first task was accepted, so it compacted before it took the second.
+    // Its first task stayed below compact_at_context (50%), so it reused without compacting.
     let id = ds[0].driver.id;
+    let log = w.log();
+    let compacted_early = log.iter().any(|e| {
+        matches!(&e.event, ProjectEvent::Driver { driver, event: DriverEvent::Compacted } if *driver == id)
+    });
+    assert!(
+        !compacted_early,
+        "below compact_at_context, a warm driver reuses without compacting"
+    );
+    // Its second task filled context to 55% (past 50% compact_at_context, under 70% retire), so
+    // it compacts before taking the third task on the same warm driver.
+    say(&w, "Next: third\nLevel: low").await;
+    w.until("the third task is done", |s| done(s, "third"))
+        .await;
+    let s = w.state();
+    let ds = drivers(&s, dev);
+    assert_eq!(ds.len(), 1, "still the same warm driver");
+    assert_eq!(ds[0].turns, 3);
     let log = w.log();
     let compacted = log.iter().position(|e| {
         matches!(&e.event, ProjectEvent::Driver { driver, event: DriverEvent::Compacted } if *driver == id)
     });
-    let second_turn = log
+    let third_turn = log
         .iter()
         .filter(|e| {
             matches!(&e.event, ProjectEvent::Driver { driver, event: DriverEvent::TurnStarted { .. } } if *driver == id)
         })
-        .nth(1)
+        .nth(2)
         .map(|e| e.seq.0 as usize - 1);
     assert!(
-        compacted.is_some() && compacted < second_turn,
-        "compacted before"
+        compacted.is_some() && compacted < third_turn,
+        "compacted before the third turn once context passed compact_at_context"
     );
     w.finish().await;
 }
@@ -325,9 +351,9 @@ async fn a_driver_past_the_context_threshold_between_tasks_is_retired_and_its_su
     w.finish().await;
 }
 
-/// Only the cheap model is allowed, and it does not run at Max.
+/// Only the cheap provider is allowed, and its model does not run at Max.
 async fn waiting_for_max() -> (World, AgentId) {
-    let allowed: &[(usize, &str)] = &[(0, "cheap")];
+    let allowed: &[usize] = &[0];
     let w = world(Some(allowed), Money::from_dollars(50)).await;
     w.send("Start: first\nLevel: max").await;
     let dev = |s: &ProjectState| s.agents().find(|a| a.role == "Dev").map(|a| a.id);
@@ -364,7 +390,7 @@ async fn nothing_compatible_the_agent_waits_its_parent_is_told_and_it_starts_whe
  {
     let (w, dev) = waiting_for_max().await;
     let allow = SettingChange::Allow {
-        what: on(&w, 1, "dear"),
+        harness: w.harnesses[1],
         allowed: true,
     };
     w.store
@@ -389,52 +415,43 @@ async fn nothing_compatible_the_agent_waits_its_parent_is_told_and_it_starts_whe
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_login_at_its_cap_makes_the_next_agent_wait_until_a_driver_on_it_ends() {
+async fn a_login_at_its_cap_evicts_a_warm_driver_and_resumes_it_within_the_cap() {
     const LOGIN: &str = "/home/builder/.cheap";
-    let allowed: &[(usize, &str)] = &[(0, "cheap")];
+    let allowed: &[usize] = &[0];
     let one = DaemonSettings {
         terminal_drivers_per_login: 1,
         ..DaemonSettings::default()
     };
     let w = world_on(Some(allowed), Money::from_dollars(50), &[(0, LOGIN)], one).await;
     w.send("Start: first\nLevel: low").await;
-    let dev = |s: &ProjectState| s.agents().find(|a| a.role == "Dev").map(|a| a.id);
-    w.until("Dev waits for a driver", |s| {
-        dev(s).is_some_and(|d| waiting_for_driver(s, d).is_some())
-    })
-    .await;
+    // The CEO finishes its turn and sits warm on the login's one slot. Dev needs that slot, so
+    // the CEO's warm driver is retired with SlotNeeded; when Dev finishes and reports, Dev's
+    // warm driver yields back and the CEO resumes its session before the cache expires.
+    w.until("the task is done", |s| done(s, "first")).await;
     w.settle().await;
     let s = w.state();
-    let dev = dev(&s).unwrap();
-    let full = Incompatible::LoginFull {
-        login: x100_core::harness::Login(LOGIN.into()),
-    };
-    // The dear provider is not allowed, and the cheap one's login is full.
-    assert_eq!(
-        waiting_for_driver(&s, dev).unwrap(),
-        vec![Incompatible::NothingAllowed, full]
-    );
-    assert!(drivers(&s, dev).is_empty());
     let ceo = s.project().unwrap().ceo;
-    assert!(
-        drivers(&s, ceo)[0].state.is_live(),
-        "the CEO's warm driver holds the login's one place"
-    );
-    // The CEO's driver ends with its warm period, and its place goes to Dev.
-    w.clock_to(START + Duration::from_secs(600)).await;
-    w.until("Dev reports and the chief waits for the place", |s| {
-        waiting_for_driver(s, ceo).is_some()
-    })
-    .await;
-    let s = w.state();
+    let dev = agent(&s, "Dev");
+    let ceo_ds = drivers(&s, ceo);
+    let dev_ds = drivers(&s, dev);
     assert_eq!(
-        drivers(&s, ceo)[0].state,
-        DriverState::Ended(EndReason::Retired(RetireReason::WarmTooLong))
+        ceo_ds[0].state,
+        DriverState::Ended(EndReason::Retired(RetireReason::SlotNeeded)),
+        "the CEO's warm driver yielded its slot to Dev"
     );
-    assert_eq!(of(drivers(&s, dev)[0]), (on(&w, 0, "cheap"), Effort::Low));
-    // And back to the CEO once Dev's driver ends, to accept the report.
-    w.clock_to(START + Duration::from_secs(1200)).await;
-    w.until("the task is done", |s| done(s, "first")).await;
+    assert_eq!(of(dev_ds[0]), (on(&w, 0, "cheap"), Effort::Low));
+    assert_eq!(
+        dev_ds[0].state,
+        DriverState::Ended(EndReason::Retired(RetireReason::SlotNeeded)),
+        "Dev's warm driver yielded its slot back to the CEO"
+    );
+    assert_eq!(
+        ceo_ds[1].driver.why,
+        x100_core::driver::StartReason::Resumed {
+            from: ceo_ds[0].driver.id
+        },
+        "the CEO resumed its evicted session before the prompt cache expired"
+    );
     let lives = |s: &ProjectState| s.drivers().filter(|d| d.state.is_live()).count();
     let mut most = 0;
     let mut replay = ProjectState::default();

@@ -1,222 +1,3 @@
-# x100 client protocol
-
-How a client (the desktop app, the terminal interface, a command) talks to the daemon. The types are in this
-crate; this document is the reference for the wire, for anyone writing a client or changing a method.
-
-A test (`tests/protocol/document.rs`) fails if a method or notification is here and not in the types or the
-other way round, if a method's listed errors differ from the types, or if an example is not accepted by its
-type. The Methods, Notifications and Worked example sections are printed from the types; regenerate them
-after a change with `X100_REFERENCE=<file> cargo test -p x100-proto print_reference -- --ignored` and paste
-them in, rather than editing by hand.
-
-## Transport and framing
-
-- The transport is a Unix domain socket whose path the daemon owns (M5). A client that cannot reach the socket,
-  such as a Windows program with the daemon inside WSL, runs `x100d relay`, which carries the same bytes between
-  its standard input and output and the socket. The same messages go over a network transport later.
-- The wire is JSON-RPC 2.0, **one JSON object per line**: UTF-8, ended by `\n`, with no newline inside it
-  (JSON escapes the newlines in strings). JSON-RPC batches (arrays) are not used and are refused with
-  `invalid_request`.
-- A request has `id` and `method`. A response has the same `id` and either `result` or `error`, never both.
-  A notification has `method` and no `id` and is never answered. A `result` is never `null`; a method that
-  only does something returns `{}`. An `id` is a number or a string and is the client's to choose.
-- A line is at most 64 MiB. The daemon refuses a larger one with `too_large` and closes the connection,
-  since it cannot find the next line. A file's bytes are base64 in one request, so this is also the largest
-  upload; the daemon may set a lower limit and answer `too_large`.
-- A line that is not JSON gets `parse_error` with a `null` id. A request that cannot be read gets an error
-  carrying its `id` whenever the id could be read.
-- Requests on one connection may be sent without waiting. Responses may arrive in any order, and notifications
-  are interleaved with them. The `id` pairs a response with its request.
-
-## Values
-
-- Ids are a kind prefix and a ULID: `prj_01JC6Q4ZB0Q1V7XK4N5W1D8M3E`. An id of the wrong kind for its field is
-  `invalid_params`.
-- A time is milliseconds since the Unix epoch, as an integer. Money is an integer count of millionths of a US
-  dollar. A duration is `{"secs": n, "nanos": n}`.
-- Every record and event is the type of `x100-core` serialised as it is there, and the examples below are
-  produced from the types. Enums are snake_case: a unit variant is a string, a variant with a value is an
-  object with one key.
-- Bytes are standard base64 text.
-- A credential's value appears in exactly four requests: `credentials.add` and `credentials.replace`
-  (`value`), `decision_model.connect` (`key`), and `integrations.connect_homebox` with `address` (`key`). A key
-  minted by a local Homebox never crosses the wire. No response, event or notification has a field that can
-  hold one, and the type that carries it in cannot be serialised by accident (see `secret.rs`).
-
-## Connecting
-
-The first request is `hello`. The wire carries no promise between builds: a client and a daemon talk only when
-they are the same build, and anything else is refused, never bridged. So a hello carries two things besides
-the client's name:
-
-- `protocol`, the version of the handshake itself: the shape of `hello` and `welcome`. This document describes
-  version 2. It is raised whenever either changes shape, and a test (`tests/protocol/handshake.rs`) fails
-  until it is.
-- `build`, the client's build id: 12 hex digits of a hash of the sources that decide what crosses the wire,
-  which are this crate's and `x100-core`'s (see `build_id.rs`). `build.rs` makes it, a test checks it against
-  the sources, and line endings do not count, so a Windows checkout of a commit has the WSL checkout's id.
-
-Each side reads only `protocol` and `build` from the other's hello or welcome before anything else, so a build
-whose handshake is shaped otherwise is still told apart. If both match, the daemon answers with its `welcome`:
-its own `protocol`, `build` and process id. If not, it answers `unsupported_protocol` with that welcome as the
-error's `data`, and the client ends the connection and names both builds: "this x100 is build 3f9a1c2e5d4b and
-the daemon is build 77b0e1d40c2a, and they must be the same build: stop the daemon (kill 4242) and start x100
-again, which starts the daemon built with it, or use the x100 built with the daemon". A daemon from before
-builds were compared answers protocol 1 with no build, and the client names it so.
-
-## Following the logs
-
-There is one log for the daemon and one for each project. Each counts its events from 1 on its own: a
-sequence number is only meaningful with the log it belongs to, and nothing is promised about the order in
-which events of different logs arrive.
-
-One subscription, `events.subscribe`, follows all of them.
-
-- **Without `resume`**, the result carries a **snapshot**: the `DaemonState` and the `ProjectState` of every
-  project, each as of a sequence number (`seq()` on the state, or `Snapshot.cursor()`). The subscription is
-  registered in the same step as the snapshot is taken, so the notifications that follow are exactly the
-  events after it: no gap and no repeat, in order within each log, however many events are being appended
-  while the client connects.
-- **With `resume`**, the client says how far it had read each log. The daemon notifies every later event of
-  each log first, then new ones as they come, and the result carries no snapshot. A log the cursor lacks is
-  read from its first event. A cursor ahead of a log is `rejected`.
-- **Order of result and notices.** The result of `events.subscribe` always arrives before the first
-  `events.event` of that subscription, even when the daemon has events ready to send. The same holds for
-  `transcript.subscribe` and `transcript.entry`. A client may therefore learn the subscription id from the
-  result and treat any notice carrying it as belonging to a subscription it knows.
-- **One events subscription per connection.** A connection has at most one live `events.subscribe`. A second
-  one is `rejected` until the first is ended with `unsubscribe` or by `subscription.closed`. Transcript
-  subscriptions are not limited this way: a connection may follow several agents.
-- A project created after the subscription is followed from its first event (`Created`), so a client that
-  gets an event for a project it has no state for starts that project's state empty and applies it.
-- A new project has no name, intent or code directory. Its log gains `code_dir_set` when it gets one (at
-  creation for an existing folder, otherwise when it is set up), `set_up` when the chief names it with
-  `set_up_project`, and `renamed` for a later change, so a client shows the name the state holds.
-- Each notification is `events.event`, naming the log. The client applies it to the state with the same
-  functions the daemon uses (`ProjectState::apply`, `DaemonState::apply`), and a fold error means the client
-  missed or repeated an event and must subscribe again.
-- A client that reads too slowly is cut off rather than allowed to grow the daemon's memory. It gets
-  `subscription.closed` with `lagged` and subscribes again with a cursor.
-
-The Log tab is a project's part of the stream, rendered. It opens at the newest events with `events.read`
-(`newest_first`, `before` the last one it has) and then follows the subscription.
-
-An agent's **transcript** is too large for the event log and has a subscription of its own,
-`transcript.subscribe`, opened when the agent's view is. The entries after `after` come first, then new ones
-as they are written, with none missed or repeated. Positions count from 1 per agent. `unsubscribe` ends
-any kind of subscription, and closing the connection ends all of them.
-
-An entry has `at`, the `driver` it came from, and an `item` whose `type` is one of `start_pack`,
-`turn_started`, `text`, `tool_call`, `tool_output`, `tool_result`, `usage`, `turn_ended` and `driver_changed`.
-Each driver's first entry is its `start_pack`, the `text` it was started from, followed by `driver_changed`.
-A `tool_output` is a piece of a running tool's terminal output, `chunk`, paired by `call` with its
-`tool_call`. It is how the Team tab shows a tool live; the `tool_result` that follows carries the whole
-output. The types are `x100_core::transcript::Entry` and `Item`.
-
-A **terminal driver** runs its harness's own program in a pseudo-terminal, and the daemon records that
-terminal per driver. `Driver.view` says which view to open: `terminal` for a driver with a terminal of its
-own, `headless` for one without, whose `terminal.read` and `terminal.subscribe` are `not_found`.
-`terminal.subscribe` follows a driver's terminal the way `transcript.subscribe` follows an agent's: the
-chunks after `after` first, then new ones as they are written, none missed or repeated, positions counting
-from 1 per driver, and the result arriving before the first `terminal.chunk`. `terminal.read` pages the same
-chunks. A chunk has `at` and a `what` whose `type` is `output`, with `bytes` as standard base64 text since
-terminal output is not text and may split a character, or `resize`, with `cols` and `rows`. The first chunk
-of every terminal is a `resize`: its starting size. The types are `x100_core::terminal::Chunk` and
-`ChunkKind`.
-
-A machine's record in the daemon's state lists the harnesses the last scan registered, and under
-`passed_over` those it found and could not register, each with why: a terminal harness whose login
-directory does not exist, for one. A scan that changes either appends `machine_harnesses_set`. A
-terminal harness's record names the `login` its drivers run on, a directory path the daemon never
-opens, and the daemon's `terminal_drivers_per_login` setting caps how many run at once on one login.
-
-A client **replays chunks from the start** into its own terminal emulator, at the size the recorded resizes
-give, since both programs draw on the alternate screen with absolute positions and only come out right at
-the size they drew at. It resizes its emulator where a `resize` chunk says so, and it must not answer the
-program's terminal queries (cursor position, device attributes and the like) while replaying or following:
-the daemon's own emulator answered them live, and a second answer would reach no one or confuse the program.
-
-A client **draws a terminal at its own font size and never scales it**. A viewer of a live driver tells
-the daemon how many cells its pane holds with `terminal.resize`, and the program redraws itself at that
-size, which reaches every follower as a `resize` chunk and the output after it. The rules:
-
-- A terminal driver starts at 100 by 40, which the app's terminal pane holds whole in its usual window,
-  before any viewer has said anything.
-- A viewer sends a size only when its pane's size in cells changes, and only once that size has held for
-  a moment, so dragging a window's edge sends one request, not one per frame.
-- With two viewers of different sizes, the last to send wins. The other draws the terminal at that size,
-  unscaled: with room to spare, or cut off and scrolled when its pane is smaller. It sends again only when
-  its own pane changes.
-- A driver that has ended cannot redraw. A viewer shows its terminal at the last recorded size, unscaled,
-  scrolled to its bottom, and sends nothing.
-- Resizing is the only thing a viewer sends a terminal. No key, click or focus change reaches the program.
-
-## Worked example
-
-The client says hello with its protocol version and build. The daemon is the same build, so it welcomes it with its own.
-
-```json client
-{"jsonrpc":"2.0","id":1,"method":"hello","params":{"build":"3f9a1c2e5d4b","client":"x100-app","protocol":2}}
-```
-
-```json daemon
-{"jsonrpc":"2.0","id":1,"result":{"build":"3f9a1c2e5d4b","pid":4242,"protocol":2}}
-```
-
-The client subscribes with no cursor. The result carries the snapshot: the daemon's state and each project's, here a project at its first event.
-
-```json client
-{"jsonrpc":"2.0","id":2,"method":"events.subscribe","params":{"resume":null}}
-```
-
-```json daemon
-{"jsonrpc":"2.0","id":2,"result":{"snapshot":{"daemon":{"allowances":[],"blocked":{},"cool_offs":[],"credentials":{},"harnesses":{},"jobs":{},"machines":{},"projects":{},"seq":null,"settings":{"chief_and_leads_below":97,"cool_off":{"nanos":0,"secs":600},"decision_model":null,"decision_threshold":70,"default_wait_deadline":{"nanos":0,"secs":86400},"desktop_notifications":true,"disk_floor":53687091200,"github":null,"homebox":null,"last_turn_limit":{"nanos":0,"secs":180},"limit_fallback":{"nanos":0,"secs":3600},"memory_floor":2147483648,"minimum_repeat":{"nanos":0,"secs":300},"new_work_below":90,"projects_root":null,"retire_after_age":{"nanos":0,"secs":14400},"retire_after_tasks":10,"retire_at_context":70,"run_without_sandbox":false,"sandbox_programs":[],"stall_timeout":{"nanos":0,"secs":300},"start_pack_share":50,"terminal_drivers_per_login":4,"turns_without_progress":3}},"projects":{"prj_01M74XBRM00000000000000001":{"access":{"denied":{},"grants":{}},"actions":{},"agents":{"agt_01M74XBRM00000000000000001":{"appearance":{"hue":null,"outline":"circle"},"charter":"Own Fernleaf's launch, from brief to a live site.","drivers":[],"id":"agt_01M74XBRM00000000000000001","inbox":{"items":{}},"items":{},"joined":1794387601000,"memories":{},"open_tasks":[],"processes":{},"role":"Chief","skills":[],"spent":{"cost":0,"usage":{"cache_read":0,"cache_write_long":0,"cache_write_short":0,"input":0,"output":0}},"state":"planned","waits":{}}},"budgets_reached":[],"chat":[],"chief_range_set":false,"driver_wait_ran_out":{},"driver_wait_since":{},"drivers":{},"failures_in_row":{},"files":{},"first_message":"awaited","jobs":{},"messages":{},"project":{"ceo":"agt_01M74XBRM00000000000000001","code_dir":null,"created":1794387601000,"homebox":null,"identity":null,"objective":null,"paused":null,"preview":null,"repository":null,"settings":{"allowed":[{"harness":"hns_00000000000000000000000002","model":"claude-opus"},{"harness":"hns_00000000000000000000000002","model":"claude-sonnet"},{"harness":"hns_00000000000000000000000003","model":"gpt-codex"}],"ask_me_about":"high_risk_only","budget":50000000,"lab_share":10,"reflection":{"after_accepted":false,"at_round_end":false,"every":"off","reshape_team":false,"when_stalled":false},"review":{"check":null,"merges":null},"sandbox":{"build_room":null,"env":{},"show":[]},"trial_before_commit":false},"team":{"ceo":"agt_01M74XBRM00000000000000001","members":{"agt_01M74XBRM00000000000000001":{"position":{"ceo":{"effort":{"max":"max","min":"low"}}},"retired":false}}}},"reflections":[],"reminded":[],"rounds":{},"seq":1,"signals":[],"skills":[],"specs":{},"spend":{"lab":0,"leads":{},"project":0},"stops":[],"tasks":{},"team_history":[],"trials":{},"usage":{"cache_read":0,"cache_write_long":0,"cache_write_short":0,"input":0,"output":0}}}},"subscription":1}}
-```
-
-Every event after the snapshot follows as a notification, in order, once. The next two events of the project's log are 2 and 3.
-
-```json daemon
-{"jsonrpc":"2.0","method":"events.event","params":{"envelope":{"at":1794387602000,"by":"builder","event":{"file_added":{"added_by":"builder","attached_to":"msg_01M74XBSK80000000000000002","evidence":null,"hash":"sha256:sketch","id":"fil_01M74XBSK80000000000000003","media_type":"image/png","name":"sketch.png","size":48213}},"seq":2},"log":"project","project":"prj_01M74XBRM00000000000000001","subscription":1}}
-```
-
-```json daemon
-{"jsonrpc":"2.0","method":"events.event","params":{"envelope":{"at":1794387603000,"by":"builder","event":{"message_sent":{"attachments":["fil_01M74XBSK80000000000000003"],"body":"A landing page for Fernleaf, a plant shop, with a waitlist. Sketch attached.","id":"msg_01M74XBSK80000000000000002","in_reply_to":null,"route":"builder_to_ceo"}},"seq":3},"log":"project","project":"prj_01M74XBRM00000000000000001","subscription":1}}
-```
-
-The builder opens an agent. The client follows its transcript from the start. The same connection carries both subscriptions.
-
-```json client
-{"jsonrpc":"2.0","id":3,"method":"transcript.subscribe","params":{"after":null,"agent":"agt_01M74XBRM00000000000000001","project":"prj_01M74XBRM00000000000000001"}}
-```
-
-```json daemon
-{"jsonrpc":"2.0","id":3,"result":{"subscription":2}}
-```
-
-```json daemon
-{"jsonrpc":"2.0","method":"transcript.entry","params":{"entry":{"at":1794387630000,"driver":"drv_01M74XBRM00000000000000004","item":{"call":"toolu_01","input":{"command":"cargo test"},"name":"bash","type":"tool_call"}},"position":42,"subscription":2}}
-```
-
-The builder denies an action that was already decided. The daemon answers with a typed error.
-
-```json client
-{"jsonrpc":"2.0","id":4,"method":"actions.decide","params":{"action":"act_01M74XBRM0000000000000000A","decision":"denied","project":"prj_01M74XBRM00000000000000001"}}
-```
-
-```json daemon
-{"jsonrpc":"2.0","id":4,"error":{"code":-32002,"message":"action act_01KA... is not held"}}
-```
-
-The view closes, and the client ends the transcript subscription.
-
-```json client
-{"jsonrpc":"2.0","id":5,"method":"unsubscribe","params":{"subscription":2}}
-```
-
-```json daemon
-{"jsonrpc":"2.0","id":5,"result":{}}
-```
-
 ## Methods
 
 ### `hello`
@@ -231,7 +12,8 @@ Errors: unsupported_protocol
 {
   "build": "3f9a1c2e5d4b",
   "client": "x100-app",
-  "protocol": 2
+  "protocol": 3,
+  "replace_if_idle": false
 }
 ```
 
@@ -239,7 +21,8 @@ Errors: unsupported_protocol
 {
   "build": "3f9a1c2e5d4b",
   "pid": 4242,
-  "protocol": 2
+  "protocol": 3,
+  "replacing": false
 }
 ```
 
@@ -271,7 +54,9 @@ Errors: rejected
       "projects": {},
       "seq": null,
       "settings": {
+        "accounts": [],
         "chief_and_leads_below": 97,
+        "compact_at_context": 50,
         "cool_off": {
           "nanos": 0,
           "secs": 600
@@ -364,6 +149,17 @@ Errors: rejected
         "driver_wait_ran_out": {},
         "driver_wait_since": {},
         "drivers": {},
+        "environments": {
+          "env_00000000000000000000000001": {
+            "id": "env_00000000000000000000000001",
+            "kind": {
+              "local": {}
+            },
+            "name": "Local",
+            "purpose": "compute",
+            "status": "active"
+          }
+        },
         "failures_in_row": {},
         "files": {},
         "first_message": "awaited",
@@ -381,18 +177,8 @@ Errors: rejected
           "repository": null,
           "settings": {
             "allowed": [
-              {
-                "harness": "hns_00000000000000000000000002",
-                "model": "claude-opus"
-              },
-              {
-                "harness": "hns_00000000000000000000000002",
-                "model": "claude-sonnet"
-              },
-              {
-                "harness": "hns_00000000000000000000000003",
-                "model": "gpt-codex"
-              }
+              "hns_00000000000000000000000002",
+              "hns_00000000000000000000000003"
             ],
             "ask_me_about": "high_risk_only",
             "budget": 50000000,
@@ -404,6 +190,7 @@ Errors: rejected
               "reshape_team": false,
               "when_stalled": false
             },
+            "remote_repo": false,
             "review": {
               "check": null,
               "merges": null
@@ -517,18 +304,8 @@ Errors: not_found
           },
           "settings": {
             "allowed": [
-              {
-                "harness": "hns_00000000000000000000000002",
-                "model": "claude-opus"
-              },
-              {
-                "harness": "hns_00000000000000000000000002",
-                "model": "claude-sonnet"
-              },
-              {
-                "harness": "hns_00000000000000000000000003",
-                "model": "gpt-codex"
-              }
+              "hns_00000000000000000000000002",
+              "hns_00000000000000000000000003"
             ],
             "ask_me_about": "high_risk_only",
             "budget": 50000000,
@@ -540,6 +317,7 @@ Errors: not_found
               "reshape_team": false,
               "when_stalled": false
             },
+            "remote_repo": false,
             "review": {
               "check": null,
               "merges": null
@@ -746,7 +524,9 @@ Errors: none
   "projects": {},
   "seq": null,
   "settings": {
+    "accounts": [],
     "chief_and_leads_below": 97,
+    "compact_at_context": 50,
     "cool_off": {
       "nanos": 0,
       "secs": 600
@@ -919,6 +699,50 @@ Errors: not_found, wrong_state
 {}
 ```
 
+### `harnesses.connect`
+
+Connects a provider account (Claude Code, Codex or Antigravity) with its own local login directory or API key so multiple accounts per provider can run with seamless handover. An API key goes to the vault scoped to the provider's host and is never returned.
+
+Params type `ConnectHarness`, result type `HarnessConnected`.
+
+Errors: rejected, unavailable
+
+```json params
+{
+  "auth": {
+    "login": {
+      "dir": "/home/ada/.claude-work"
+    }
+  },
+  "label": "Work Max",
+  "provider": "claude_code"
+}
+```
+
+```json result
+{
+  "harness": "hns_01M74XBRM0000000000000000D"
+}
+```
+
+### `harnesses.disconnect`
+
+Disconnects a builder-connected harness account and removes its vault key if it used one.
+
+Params type `DisconnectHarness`, result type `Done`.
+
+Errors: not_found
+
+```json params
+{
+  "harness": "hns_01M74XBRM0000000000000000D"
+}
+```
+
+```json result
+{}
+```
+
 ### `credentials.add`
 
 Adds a credential. The value goes to the vault and is never returned by any method.
@@ -1044,14 +868,35 @@ Errors: rejected
 
 ### `decision_model.disconnect`
 
-Disconnects the decision model and removes its key. With none connected, nothing is classified: an unruled read goes through and an unruled write waits for the builder.
+Disconnects a decision model provider (or all configured providers when `provider` is omitted) and removes its key. With none enabled, nothing is classified: an unruled read goes through and an unruled write waits for the builder.
 
 Params type `DisconnectDecisionModel`, result type `Done`.
 
 Errors: none
 
 ```json params
+{
+  "provider": "jev"
+}
+```
+
+```json result
 {}
+```
+
+### `decision_model.set_enabled`
+
+Enables or disables a configured decision model provider without removing its key.
+
+Params type `SetDecisionModelEnabled`, result type `Done`.
+
+Errors: not_found
+
+```json params
+{
+  "enabled": false,
+  "provider": "jev"
+}
 ```
 
 ```json result
@@ -1214,6 +1059,7 @@ Errors: none
   "projects": [
     {
       "agents": 4,
+      "archived": false,
       "dir": "/home/ada/x100/fernleaf",
       "live": true,
       "name": "Fernleaf",
@@ -1283,6 +1129,17 @@ Errors: not_found
   "driver_wait_ran_out": {},
   "driver_wait_since": {},
   "drivers": {},
+  "environments": {
+    "env_00000000000000000000000001": {
+      "id": "env_00000000000000000000000001",
+      "kind": {
+        "local": {}
+      },
+      "name": "Local",
+      "purpose": "compute",
+      "status": "active"
+    }
+  },
   "failures_in_row": {},
   "files": {},
   "first_message": "awaited",
@@ -1300,18 +1157,8 @@ Errors: not_found
     "repository": null,
     "settings": {
       "allowed": [
-        {
-          "harness": "hns_00000000000000000000000002",
-          "model": "claude-opus"
-        },
-        {
-          "harness": "hns_00000000000000000000000002",
-          "model": "claude-sonnet"
-        },
-        {
-          "harness": "hns_00000000000000000000000003",
-          "model": "gpt-codex"
-        }
+        "hns_00000000000000000000000002",
+        "hns_00000000000000000000000003"
       ],
       "ask_me_about": "high_risk_only",
       "budget": 50000000,
@@ -1323,6 +1170,7 @@ Errors: not_found
         "reshape_team": false,
         "when_stalled": false
       },
+      "remote_repo": false,
       "review": {
         "check": null,
         "merges": null
@@ -1390,10 +1238,7 @@ Errors: rejected, unavailable
   "dir": null,
   "settings": {
     "allowed": [
-      {
-        "harness": "hns_01M74XBRM00000000000000002",
-        "model": "claude-sonnet"
-      }
+      "hns_01M74XBRM00000000000000002"
     ],
     "ask_me_about": "high_risk_only",
     "budget": 50000000,
@@ -1405,6 +1250,7 @@ Errors: rejected, unavailable
       "reshape_team": false,
       "when_stalled": false
     },
+    "remote_repo": false,
     "review": {
       "check": null,
       "merges": null
@@ -1444,9 +1290,48 @@ Errors: not_found, wrong_state, rejected
 {}
 ```
 
+### `projects.archive`
+
+Archives or unarchives a project in the sidebar.
+
+Params type `ArchiveProject`, result type `Done`.
+
+Errors: not_found
+
+```json params
+{
+  "archived": true,
+  "project": "prj_01M74XBRM00000000000000001"
+}
+```
+
+```json result
+{}
+```
+
+### `projects.delete`
+
+Permanently deletes a project and its local x100 data (event log, specs, files, agentic memory, worktrees, and project-scoped credentials). Remote Homebox infrastructure and the remote GitHub repository are preserved unless explicitly requested.
+
+Params type `DeleteProject`, result type `Done`.
+
+Errors: not_found, wrong_state, rejected, unavailable
+
+```json params
+{
+  "delete_remote_infra": false,
+  "delete_remote_repo": false,
+  "project": "prj_01M74XBRM00000000000000001"
+}
+```
+
+```json result
+{}
+```
+
 ### `projects.set`
 
-Changes a project setting: Ask me about, the total budget, the lab's share, whether a harness and model are allowed, which merges wait for the builder's review, or the check command that must pass before a merge, with which merges it gates (`rejected` if it fails its checks). Turning one off hands the work of drivers using it on. The Homebox link is changed with `projects.link_homebox` and `.unlink_homebox`, and the repository is x100's to record: each is `rejected` here.
+Changes a project setting: Ask me about, the total budget, the lab's share, whether a harness account is allowed (and with it every model it offers), which merges wait for the builder's review, or the check command that must pass before a merge, with which merges it gates (`rejected` if it fails its checks). Turning one off hands the work of drivers using it on. The Homebox link is changed with `projects.link_homebox` and `.unlink_homebox`, and the repository is x100's to record: each is `rejected` here.
 
 Params type `ChangeProjectSetting`, result type `Done`.
 
@@ -1564,6 +1449,44 @@ Errors: not_found, wrong_state, rejected
   "address": "https://fernleaf.box.example.com",
   "commit": "4b825dc642cb6eb9a060e54bf8d69288fbee4904"
 }
+```
+
+### `projects.start_preview`
+
+Starts or restarts the project's preview server on its main branch using its recorded preview command and port, and returns the loopback URL where the builder reaches it. `wrong_state` when the project has no code directory or no recorded preview command.
+
+Params type `StartPreview`, result type `PreviewStarted`.
+
+Errors: not_found, wrong_state, unavailable
+
+```json params
+{
+  "project": "prj_01M74XBRM00000000000000001"
+}
+```
+
+```json result
+{
+  "url": "http://127.0.0.1:41234"
+}
+```
+
+### `projects.stop_preview`
+
+Stops the project's daemon-managed preview server, if one is running.
+
+Params type `StopPreview`, result type `Done`.
+
+Errors: not_found
+
+```json params
+{
+  "project": "prj_01M74XBRM00000000000000001"
+}
+```
+
+```json result
+{}
 ```
 
 ### `projects.reflect`
@@ -1725,40 +1648,9 @@ Errors: not_found
 {}
 ```
 
-### `tasks.raise`
-
-Raises a task as a new idea, under the task it belongs to, or at the top of the tree naming the part of a spec it serves. One with neither, or naming a section the spec does not have, is `rejected` with what to do.
-
-Params type `RaiseTask`, result type `TaskRaised`.
-
-Errors: not_found, rejected
-
-```json params
-{
-  "ask": "The footer links 404 on mobile.",
-  "attachments": [
-    "fil_01M74XBRM00000000000000003"
-  ],
-  "parent": "tsk_01M74XBRM00000000000000005",
-  "part": "Website",
-  "project": "prj_01M74XBRM00000000000000001",
-  "serves": {
-    "section": "Footer",
-    "spec": "prd"
-  },
-  "title": "Footer links are broken"
-}
-```
-
-```json result
-{
-  "task": "tsk_01M74XBRM00000000000000005"
-}
-```
-
 ### `comments.post`
 
-Comments on a task at any level, or on a file. The agent that owns it is woken to act on the comment and answer in the same thread. With `at`, the comment is on a line of the task's merge as `merges.diff` showed it, a line it leaves or, with `removed`, one it removes, and goes to the agent the branches' history says wrote the line or removed it. A target that is not in the project is `not_found`; an empty comment, a reply to a comment not in that thread, or a line not in the merge made ready now, `rejected`.
+Comments on a task at any level (evidence shares its task's thread), a specific spec item (`spec:<brd|prd|add>:<item>`), or an uploaded file. The agent that owns it (the chief for spec items) is woken to act on the comment and answer in the same thread. With `at`, the comment is on a line of the task's merge as `merges.diff` showed it, a line it leaves or, with `removed`, one it removes, and goes to the agent the branches' history says wrote the line or removed it. A target that is not in the project is `not_found`; an empty comment, a reply to a comment not in that thread, or a line not in the merge made ready now, `rejected`.
 
 Params type `PostComment`, result type `CommentPosted`.
 
@@ -2407,54 +2299,70 @@ The daemon ended a subscription itself.
 }
 ```
 
-## Errors
+## Worked example
 
-An error is `{"code": n, "message": "...", "data": ...}`. The `message` is for people. `data` is there only where
-a code says what it holds. The codes are:
+The client says hello with its protocol version and build. The daemon is the same build, so it welcomes it with its own.
 
-| Name | Code | Meaning |
-|---|---|---|
-| `parse_error` | -32700 | The line was not JSON. |
-| `invalid_request` | -32600 | The JSON was not a message this protocol uses. |
-| `method_not_found` | -32601 | No such method. |
-| `invalid_params` | -32602 | The params do not fit the method, an id is of the wrong kind, or bytes are not base64. |
-| `internal` | -32603 | A fault in the daemon, not in the request. |
-| `not_found` | -32001 | A project, agent, task, file or other record the request names does not exist. |
-| `wrong_state` | -32002 | The record exists but is in a state that does not allow this: deciding an action that is not held, cancelling a job that has fired. |
-| `rejected` | -32003 | The request is well formed but breaks a rule: a lead's budgets would pass the project's total, a directory is not usable as a project. The message says which. |
-| `too_large` | -32004 | A line or a file over the limit. |
-| `unsupported_protocol` | -32005 | The client is another build than the daemon. `data` is the daemon's welcome. |
-| `unknown_subscription` | -32006 | The subscription id is not open on this connection. |
-| `unavailable` | -32007 | The daemon cannot do it now: it is shutting down, or nothing on this machine can serve the request. |
+```json client
+{"jsonrpc":"2.0","id":1,"method":"hello","params":{"build":"3f9a1c2e5d4b","client":"x100-app","protocol":3,"replace_if_idle":false}}
+```
 
-## Resources
+```json daemon
+{"jsonrpc":"2.0","id":1,"result":{"build":"3f9a1c2e5d4b","pid":4242,"protocol":3,"replacing":false}}
+```
 
-Every resource of the design is reached in one of three ways: read from the snapshot and kept current by the
-event stream, read or changed by a method, or both. A method only changes a resource by asking the daemon,
-which appends events; the client sees the result in the stream, not in the response.
+The client subscribes with no cursor. The result carries the snapshot: the daemon's state and each project's, here a project at its first event.
 
-| Resource | Read | Changed by |
-|---|---|---|
-| `/machines/` | snapshot, `daemon.get` | `machines.set_cap` |
-| `/harnesses/` | snapshot, `daemon.get` | `harnesses.rescan`, `projects.set` (allow or disallow a harness and model) |
-| `/credentials/` | snapshot, `daemon.get` (reference, name, scope: never the value) | `credentials.add`, `.replace`, `.set_scope`, `.remove`, `decision_model.connect`, `.disconnect`, `integrations.connect_homebox`, `.connect_github`, `.disconnect` |
-| daemon settings | snapshot, `daemon.get` | `daemon.set_setting`; the decision model by `decision_model.connect` and `.disconnect`; Homebox and GitHub by `integrations.connect_homebox`, `.connect_github` and `.disconnect` |
-| `/integrations/` | `integrations.list`, `integrations.homebox_projects`; each connection is a daemon setting | `integrations.connect_homebox`, `.connect_github`, `.disconnect` |
-| `/projects/` | snapshot, `projects.list`, `projects.get` | `projects.create`, `projects.rename`, `projects.set`, `projects.reflect`, `projects.link_homebox`, `.unlink_homebox`, `projects.deploy` |
-| `/events` | `events.subscribe`, `events.read` | not changed by clients |
-| `/agents/` | snapshot (team, state, look, current task and driver) | `agents.set_budget`, `agents.set_effort`, `agents.set_appearance`, `agents.replace_driver` |
-| `/agents/{id}/inbox` | `agents.inbox` | by the daemon |
-| `/agents/{id}/waits` | `agents.waits` | by the daemon |
-| `/agents/{id}/transcript` | `transcript.read`, `transcript.subscribe` | by the daemon |
-| `/drivers/{id}/terminal` | `terminal.read`, `terminal.subscribe` | by the daemon |
-| `/drivers/` | snapshot, `drivers.start_pack` | `drivers.stop` |
-| `/tasks/` | snapshot: the tree (`ProjectState::roots`, `subtasks`, `rollup`), each task's thread (`ProjectState::thread`) and its merge (`ProjectState::merge_of`); a merge's diff, `merges.diff` | `tasks.raise`, `comments.post`, `merges.send_back`, `merges.check_again`; the chief opens the builder's work |
-| `/messages/` | snapshot (the chat) | `chat.send` |
-| `/jobs/` | snapshot | `jobs.cancel` |
-| `/actions/` | snapshot | `actions.decide` |
-| `/specs/` | snapshot | by agents |
-| `/files/` | snapshot (each file's thread with `ProjectState::thread`), `files.read` | `files.upload`, `files.remove`, `comments.post` |
-| `/ledger/` | snapshot (spend per project, lead and agent, tokens); each charge is an event, read with `events.read` | by the daemon |
-| `/memories/` | `memories.list` | by agents |
-| `/skills/` | snapshot (loaded skills and committed versions), `skills.list` | by agents and trials |
-| `/trials/` | snapshot, `trials.list` | by the lab |
+```json client
+{"jsonrpc":"2.0","id":2,"method":"events.subscribe","params":{"resume":null}}
+```
+
+```json daemon
+{"jsonrpc":"2.0","id":2,"result":{"snapshot":{"daemon":{"allowances":[],"blocked":{},"cool_offs":[],"credentials":{},"harnesses":{},"jobs":{},"machines":{},"projects":{},"seq":null,"settings":{"accounts":[],"chief_and_leads_below":97,"compact_at_context":50,"cool_off":{"nanos":0,"secs":600},"decision_model":null,"decision_threshold":70,"default_wait_deadline":{"nanos":0,"secs":86400},"desktop_notifications":true,"disk_floor":53687091200,"github":null,"homebox":null,"last_turn_limit":{"nanos":0,"secs":180},"limit_fallback":{"nanos":0,"secs":3600},"memory_floor":2147483648,"minimum_repeat":{"nanos":0,"secs":300},"new_work_below":90,"projects_root":null,"retire_after_age":{"nanos":0,"secs":14400},"retire_after_tasks":10,"retire_at_context":70,"run_without_sandbox":false,"sandbox_programs":[],"stall_timeout":{"nanos":0,"secs":300},"start_pack_share":50,"terminal_drivers_per_login":4,"turns_without_progress":3}},"projects":{"prj_01M74XBRM00000000000000001":{"access":{"denied":{},"grants":{}},"actions":{},"agents":{"agt_01M74XBRM00000000000000001":{"appearance":{"hue":null,"outline":"circle"},"charter":"Own Fernleaf's launch, from brief to a live site.","drivers":[],"id":"agt_01M74XBRM00000000000000001","inbox":{"items":{}},"items":{},"joined":1794387601000,"memories":{},"open_tasks":[],"processes":{},"role":"Chief","skills":[],"spent":{"cost":0,"usage":{"cache_read":0,"cache_write_long":0,"cache_write_short":0,"input":0,"output":0}},"state":"planned","waits":{}}},"budgets_reached":[],"chat":[],"chief_range_set":false,"driver_wait_ran_out":{},"driver_wait_since":{},"drivers":{},"environments":{"env_00000000000000000000000001":{"id":"env_00000000000000000000000001","kind":{"local":{}},"name":"Local","purpose":"compute","status":"active"}},"failures_in_row":{},"files":{},"first_message":"awaited","jobs":{},"messages":{},"project":{"ceo":"agt_01M74XBRM00000000000000001","code_dir":null,"created":1794387601000,"homebox":null,"identity":null,"objective":null,"paused":null,"preview":null,"repository":null,"settings":{"allowed":["hns_00000000000000000000000002","hns_00000000000000000000000003"],"ask_me_about":"high_risk_only","budget":50000000,"lab_share":10,"reflection":{"after_accepted":false,"at_round_end":false,"every":"off","reshape_team":false,"when_stalled":false},"remote_repo":false,"review":{"check":null,"merges":null},"sandbox":{"build_room":null,"env":{},"show":[]},"trial_before_commit":false},"team":{"ceo":"agt_01M74XBRM00000000000000001","members":{"agt_01M74XBRM00000000000000001":{"position":{"ceo":{"effort":{"max":"max","min":"low"}}},"retired":false}}}},"reflections":[],"reminded":[],"rounds":{},"seq":1,"signals":[],"skills":[],"specs":{},"spend":{"lab":0,"leads":{},"project":0},"stops":[],"tasks":{},"team_history":[],"trials":{},"usage":{"cache_read":0,"cache_write_long":0,"cache_write_short":0,"input":0,"output":0}}}},"subscription":1}}
+```
+
+Every event after the snapshot follows as a notification, in order, once. The next two events of the project's log are 2 and 3.
+
+```json daemon
+{"jsonrpc":"2.0","method":"events.event","params":{"envelope":{"at":1794387602000,"by":"builder","event":{"file_added":{"added_by":"builder","attached_to":"msg_01M74XBSK80000000000000002","evidence":null,"hash":"sha256:sketch","id":"fil_01M74XBSK80000000000000003","media_type":"image/png","name":"sketch.png","size":48213}},"seq":2},"log":"project","project":"prj_01M74XBRM00000000000000001","subscription":1}}
+```
+
+```json daemon
+{"jsonrpc":"2.0","method":"events.event","params":{"envelope":{"at":1794387603000,"by":"builder","event":{"message_sent":{"attachments":["fil_01M74XBSK80000000000000003"],"body":"A landing page for Fernleaf, a plant shop, with a waitlist. Sketch attached.","id":"msg_01M74XBSK80000000000000002","in_reply_to":null,"route":"builder_to_ceo"}},"seq":3},"log":"project","project":"prj_01M74XBRM00000000000000001","subscription":1}}
+```
+
+The builder opens an agent. The client follows its transcript from the start. The same connection carries both subscriptions.
+
+```json client
+{"jsonrpc":"2.0","id":3,"method":"transcript.subscribe","params":{"after":null,"agent":"agt_01M74XBRM00000000000000001","project":"prj_01M74XBRM00000000000000001"}}
+```
+
+```json daemon
+{"jsonrpc":"2.0","id":3,"result":{"subscription":2}}
+```
+
+```json daemon
+{"jsonrpc":"2.0","method":"transcript.entry","params":{"entry":{"at":1794387630000,"driver":"drv_01M74XBRM00000000000000004","item":{"call":"toolu_01","input":{"command":"cargo test"},"name":"bash","type":"tool_call"}},"position":42,"subscription":2}}
+```
+
+The builder denies an action that was already decided. The daemon answers with a typed error.
+
+```json client
+{"jsonrpc":"2.0","id":4,"method":"actions.decide","params":{"action":"act_01M74XBRM0000000000000000A","decision":"denied","project":"prj_01M74XBRM00000000000000001"}}
+```
+
+```json daemon
+{"jsonrpc":"2.0","id":4,"error":{"code":-32002,"message":"action act_01KA... is not held"}}
+```
+
+The view closes, and the client ends the transcript subscription.
+
+```json client
+{"jsonrpc":"2.0","id":5,"method":"unsubscribe","params":{"subscription":2}}
+```
+
+```json daemon
+{"jsonrpc":"2.0","id":5,"result":{}}
+```
+
+

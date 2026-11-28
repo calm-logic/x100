@@ -31,6 +31,7 @@ fn created() -> LogBuilder {
                 review: Default::default(),
                 sandbox: Default::default(),
                 trial_before_commit: false,
+                remote_repo: false,
                 reflection: Default::default(),
                 allowed: Default::default(),
             },
@@ -49,6 +50,8 @@ fn message(b: &mut LogBuilder, n: u128) -> MessageId {
             body: "hello".into(),
             attachments: Vec::new(),
             in_reply_to: None,
+            model: None,
+            effort: None,
         }),
     );
     id

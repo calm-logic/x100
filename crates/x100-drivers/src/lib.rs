@@ -1,22 +1,25 @@
 //! Drivers and harnesses.
 //!
-//! A harness is an agent program (Claude Code, Codex, or the scripted fake) and a driver is one
-//! run of it: its processes, with one model at one effort level, working for one agent. This
-//! crate starts drivers, streams what they do, feeds them input, and notices when they fail. It
-//! records nothing: everything a driver emits goes to whoever holds its [`DriverHandle`], which in
-//! x100 is the daemon.
+//! A harness is an agent program (Claude Code, Codex, Antigravity, or the scripted fake) and a
+//! driver is one run of it: its processes, with one model at one effort level, working for one
+//! agent. This crate starts drivers, streams what they do, feeds them input, and notices when they
+//! fail. It records nothing: everything a driver emits goes to whoever holds its [`DriverHandle`],
+//! which in x100 is the daemon.
 //!
 //! - [`Harness`] is the trait every harness implements: the models it offers, what it supports,
 //!   and [`Harness::start`].
 //! - [`DriverHandle`] yields [`DriverOutput`] and, through [`DriverControl`], takes input.
 //! - [`claude::ClaudeCode`] runs Claude Code on stream-json, [`codex::Codex`] runs
-//!   `codex app-server`, and [`fake::FakeHarness`] plays a script file (see [`fake::script`]).
+//!   `codex app-server`, [`antigravity::Antigravity`] and [`antigravity::AntigravityLogin`] run
+//!   `agy acp`, and [`fake::FakeHarness`] plays a script file (see [`fake::script`]).
 //! - [`claude::ClaudeTerminal`] and [`codex::CodexTerminal`] run each harness's own terminal
 //!   program on the builder's local login, in a pseudo-terminal, as harnesses of their own kind.
 //!   They emit [`DriverOutput::Terminal`] chunks besides the outputs every driver emits, and
 //!   [`terminal::Emulator`] replays those chunks into a screen.
 //! - With the `testing` feature, `testing::FakeProvider` stands in for the providers' APIs.
 
+pub mod antigravity;
+pub mod catalog;
 pub mod claude;
 pub mod codex;
 mod failure;
@@ -35,7 +38,7 @@ pub mod testing;
 mod version;
 mod wire;
 
-pub use failure::{classify_claude, classify_codex};
+pub use failure::{classify_antigravity, classify_claude, classify_codex};
 pub use handle::{DriverControl, DriverHandle, DriverInfo, InputError};
 pub use harness::{
     ApiKey, CommandLine, CommandWrapper, DriverSpec, Expose, Harness, Permissions, SpawnHook,

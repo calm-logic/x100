@@ -6,7 +6,7 @@
 //! | # | Rule | Excluded as |
 //! |---|---|---|
 //! | 1 | Its effort is inside the agent's range and at least what the task needs, clamped into it | `NoEffortInRange` |
-//! | 2 | The builder allows its harness and model in the project | `NothingAllowed` |
+//! | 2 | The builder allows its harness in the project | `NothingAllowed` |
 //! | 3 | Its harness is not blocked for a reason only the builder can fix | `HarnessBlocked` |
 //! | 4 | Its harness and model are not cooling off | `CoolingOff` |
 //! | 5 | Every usage window of the account it runs on is below where this work stops, by its [`crate::Rank`] | `Allowance` |
@@ -25,7 +25,7 @@ use x100_core::capacity::Account;
 use x100_core::driver::Incompatible;
 use x100_core::effort::{Effort, EffortRange};
 use x100_core::fold::{Project, ProjectState};
-use x100_core::harness::{HarnessModel, Login, ModelName, ModelOffer, Tier};
+use x100_core::harness::{DriverPin, HarnessModel, Login, ModelName, ModelOffer, Tier};
 use x100_core::id::{AgentId, HarnessId, MachineId};
 use x100_core::ledger::{Budgets, Payer, Spend};
 use x100_core::money::{Percent, Price};
@@ -65,8 +65,28 @@ impl Candidate<'_> {
 
 /// The blended list price of a level, in micro-dollars per four million tokens: three million
 /// input and one million output at its base rates.
-pub fn blended(price: &Price) -> u128 {
+pub(crate) fn blended(price: &Price) -> u128 {
     3 * u128::from(price.rates.input.micros()) + u128::from(price.rates.output.micros())
+}
+
+/// The builder's currently selected model and effort for the chief, from the latest
+/// `BuilderToCeo` message in the chat. A later message sent on Auto (`None`) clears an earlier
+/// explicit selection; otherwise the chosen model and effort stick across all subsequent turns of
+/// the chief until the builder changes the selection.
+pub fn ceo_builder_selection(project: &ProjectState) -> (Option<ModelName>, Option<Effort>) {
+    project
+        .chat()
+        .iter()
+        .rev()
+        .find_map(|item| {
+            let x100_core::fold::ChatItem::Message(id) = item.item else {
+                return None;
+            };
+            let m = project.message(id)?;
+            (m.message.route == x100_core::message::Route::BuilderToCeo)
+                .then(|| (m.message.model.clone(), m.message.effort))
+        })
+        .unwrap_or((None, None))
 }
 
 /// The effort `agent`'s next turn needs: its current task's, which the delegator set and the
@@ -92,6 +112,13 @@ pub(crate) struct Ask<'a> {
     pub stops_at: Percent,
     /// The least tier a new driver may run on: the chief's, from its rating ([`crate::floor`]).
     pub floor: Option<Tier>,
+    /// Optional explicit model requested by the builder for this turn (`None` = Auto).
+    pub model: Option<ModelName>,
+    /// Optional explicit effort requested by the builder for this turn (`None` = Auto).
+    pub effort: Option<Effort>,
+    /// Optional standing harness/provider/model pin on the agent (`None` = Auto). Overridden by a
+    /// per-turn `model` choice from the builder.
+    pub pin: Option<DriverPin>,
 }
 
 impl<'a> Ask<'a> {
@@ -120,6 +147,9 @@ impl<'a> Ask<'a> {
             occupancy: world.occupancy.clone(),
             stops_at,
             floor: None,
+            model: None,
+            effort: None,
+            pin: None,
         }
     }
 
@@ -145,7 +175,13 @@ pub(crate) const RULES: [Rule; 7] = [
 ];
 
 pub(crate) fn effort(ask: &Ask, c: &Candidate) -> Result<(), Incompatible> {
-    if ask.range.admits(c.effort, ask.needs) {
+    if let Some(wanted) = ask.effort {
+        if c.effort == wanted {
+            Ok(())
+        } else {
+            Err(Incompatible::NoEffortInRange)
+        }
+    } else if ask.range.admits(c.effort, ask.needs) {
         Ok(())
     } else {
         Err(Incompatible::NoEffortInRange)
@@ -153,7 +189,7 @@ pub(crate) fn effort(ask: &Ask, c: &Candidate) -> Result<(), Incompatible> {
 }
 
 pub(crate) fn allowed(ask: &Ask, c: &Candidate) -> Result<(), Incompatible> {
-    if ask.project.settings.allowed.contains(&c.of()) {
+    if ask.project.settings.allowed.contains(&c.harness) {
         Ok(())
     } else {
         Err(Incompatible::NothingAllowed)
@@ -260,6 +296,21 @@ pub(crate) fn budget(ask: &Ask, _: &Candidate) -> Result<(), Incompatible> {
     ask.budget()
 }
 
+/// Whether `(harness, model)` satisfies the agent's standing pin, when no per-turn builder model
+/// override is active.
+pub(crate) fn pin_matches(ask: &Ask, harness: HarnessId, model: &ModelName) -> bool {
+    if ask.model.is_some() {
+        return true;
+    }
+    let Some(pin) = &ask.pin else {
+        return true;
+    };
+    ask.world
+        .daemon
+        .harness(harness)
+        .is_some_and(|h| pin.matches(h, model))
+}
+
 /// Every new driver this daemon could start: each level of each model of each harness it can
 /// start, on its machine, of a model at or above the tier floor. A model none of whose levels
 /// passes rule 1 is left out and named by rule 1's reason, the `bool`. One below the floor is
@@ -274,14 +325,18 @@ pub(crate) fn candidates<'a>(ask: &Ask<'a>) -> (Vec<Candidate<'a>>, bool) {
     let harnesses = world
         .daemon
         .harnesses()
-        .filter(|h| on_machine && installed.harnesses.contains(&h.id));
+        .filter(|h| on_machine && installed.harnesses.contains(&h.id))
+        .filter(|h| ask.model.is_some() || ask.pin.as_ref().is_none_or(|p| p.matches_harness(h)));
     for h in harnesses {
         let account = Account::of(h);
-        for offer in h
-            .models
-            .iter()
-            .filter(|m| ask.floor.is_none_or(|f| m.tier >= f))
-        {
+        for offer in h.models.iter().filter(|m| match (&ask.model, &ask.pin) {
+            (Some(wanted), _) => m.model == *wanted,
+            (None, Some(pin)) => match &pin.model {
+                Some(wanted) => m.model == *wanted,
+                None => ask.floor.is_none_or(|f| m.tier >= f),
+            },
+            (None, None) => ask.floor.is_none_or(|f| m.tier >= f),
+        }) {
             let before = out.len();
             out.extend(levels(ask, h.id, h.login.as_ref(), &account, offer));
             no_level |= out.len() == before;

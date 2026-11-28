@@ -74,7 +74,7 @@ pub(crate) fn spawn(shared: Arc<Shared>, ctx: Arc<ProjectCtx>, job: CheckJob) {
             if current {
                 run_and_record(&shared, &ctx, job).await;
             }
-            next = advance(&ctx, task).await;
+            next = advance(&shared, &ctx, task).await;
         }
         drop(slot);
         drop(in_lane);
@@ -97,24 +97,55 @@ async fn room(shared: &Shared, build_room: Option<x100_core::capacity::ByteCount
     }
 }
 
-async fn advance(ctx: &Arc<ProjectCtx>, task: x100_core::id::TaskId) -> Next {
+async fn advance(shared: &Shared, ctx: &Arc<ProjectCtx>, task: x100_core::id::TaskId) -> Next {
     let c = Arc::clone(ctx);
-    blocking(move || {
-        let w = c.writer();
-        merging::advance(&c, &w, task, Tell::Inbox).1
+    let into_main = blocking(move || {
+        c.store.log.with_state(|s| {
+            crate::tools::MergePlan::of(s, task)
+                .is_some_and(|m| m.into == crate::branches::Target::Main)
+        })
     })
-    .await
+    .await;
+    if into_main {
+        let integrations = shared.desk.integrations();
+        let settings = (shared.settings)();
+        crate::integrate::maybe_auto_pull(ctx, integrations.as_deref(), &settings).await;
+    }
+    let c = Arc::clone(ctx);
+    let (merged, next) = blocking(move || {
+        let w = c.writer();
+        merging::advance(&c, &w, task, Tell::Inbox)
+    })
+    .await;
+    if into_main
+        && merged.iter().any(|(_, e)| {
+            matches!(
+                e,
+                ProjectEvent::Task {
+                    event: x100_core::task::TaskEvent::Merged { .. },
+                    ..
+                }
+            )
+        })
+    {
+        crate::integrate::spawn_auto_push(
+            Arc::clone(ctx),
+            shared.desk.integrations(),
+            (shared.settings)(),
+        );
+    }
+    next
 }
 
 /// Carries `task`'s merge on, outside any lock the caller holds, and starts its check if it needs
 /// one.
 pub(crate) async fn drive(shared: Arc<Shared>, ctx: Arc<ProjectCtx>, task: x100_core::id::TaskId) {
-    if let Next::Check(job) = advance(&ctx, task).await {
+    if let Next::Check(job) = advance(&shared, &ctx, task).await {
         spawn(shared, ctx, job);
     }
 }
 
-async fn run_and_record(shared: &Shared, ctx: &Arc<ProjectCtx>, job: CheckJob) {
+async fn run_and_record(shared: &Arc<Shared>, ctx: &Arc<ProjectCtx>, job: CheckJob) {
     let c = Arc::clone(ctx);
     let (task, commit) = (job.task, job.commit.clone());
     let wanted = blocking(move || {
@@ -130,9 +161,34 @@ async fn run_and_record(shared: &Shared, ctx: &Arc<ProjectCtx>, job: CheckJob) {
         return;
     };
     // A run stopped because the check it ran is no longer the project's counts for nothing.
-    let Some((run, whole)) = run(shared, ctx, &dir, &job).await else {
+    let Some((mut run_result, mut whole)) = run(shared, ctx, &dir, &job).await else {
         return;
     };
+    // When a decision model is connected and classifies a failure as a high-confidence transient
+    // flake, retry the check once automatically before failing the merge or waking any agent.
+    let failed_exit = match run_result.outcome {
+        CheckOutcome::Failed { exit } => Some(exit),
+        CheckOutcome::TimedOut => Some(None),
+        _ => None,
+    };
+    if let Some(exit) = failed_exit
+        && crate::triage::should_retry_check_failure(
+            shared,
+            ctx,
+            job.task,
+            &job.command.command,
+            exit,
+            &run_result.output,
+        )
+        .await
+    {
+        let Some((retried, retried_whole)) = run(shared, ctx, &dir, &job).await else {
+            return;
+        };
+        run_result = retried;
+        whole = retried_whole;
+    }
+    let run = run_result;
     let c = Arc::clone(ctx);
     let recorded = blocking(move || {
         let whole = whole.and_then(|bytes| match c.store.files.put(&bytes) {

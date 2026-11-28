@@ -49,9 +49,11 @@ impl Picker {
         cx: &mut Context<Self>,
     ) -> Self {
         let field = cx.new(|cx| TextInput::new("A folder or a file, then Enter", false, cx));
-        let submit = cx.subscribe(&field, |this, field, InputEvent::Submit, cx| {
-            let typed = crate::platform::expand_home(field.read(cx).text().trim());
-            this.go(PathBuf::from(typed), cx);
+        let submit = cx.subscribe(&field, |this, field, event, cx| {
+            if *event == InputEvent::Submit {
+                let typed = crate::platform::expand_home(field.read(cx).text().trim());
+                this.go(PathBuf::from(typed), cx);
+            }
         });
         let start = cx.try_global::<PickFrom>().map_or_else(
             || std::env::home_dir().unwrap_or_else(|| PathBuf::from("/")),
@@ -143,22 +145,17 @@ fn entry_row(
     label: String,
     folder: bool,
 ) -> gpui::Stateful<gpui::Div> {
-    div()
-        .id(id)
+    widgets::clickable(id)
         .flex()
         .items_center()
         .gap(px(6.))
         .px(px(8.))
         .py(px(3.))
         .rounded(px(5.))
-        .cursor_pointer()
         .text_size(px(theme::SMALL))
-        .text_color(if folder { theme::text() } else { theme::body() })
-        .hover(|s| s.bg(theme::hover()))
         .child(
             div()
                 .w(px(14.))
-                .text_color(theme::muted())
                 .child(if folder { "\u{25b8}" } else { "\u{00b7}" }),
         )
         .child(
@@ -206,13 +203,13 @@ impl Render for Picker {
         div()
             .id("picker")
             .debug_selector(|| "picker".into())
+            .max_h(px(360.))
+            .overflow_y_scroll()
             .flex()
             .flex_col()
             .gap(px(6.))
             .p(px(10.))
             .rounded(px(10.))
-            .border_1()
-            .border_color(theme::line())
             .bg(theme::raised())
             .child(
                 div()
@@ -229,12 +226,8 @@ impl Render for Picker {
                             ),
                     )
                     .child(
-                        div()
-                            .id("picker-close")
+                        widgets::clickable("picker-close")
                             .debug_selector(|| "picker-close".into())
-                            .cursor_pointer()
-                            .text_color(theme::muted())
-                            .hover(|s| s.text_color(theme::text()))
                             .on_click(cx.listener(|_, _, _, cx| cx.emit(PickEvent::Closed)))
                             .child("×"),
                     ),
@@ -267,8 +260,7 @@ impl Render for Picker {
                     .px(px(8.))
                     .py(px(5.))
                     .rounded(px(6.))
-                    .border_1()
-                    .border_color(theme::line())
+                    .bg(theme::bg())
                     .child(self.field.clone()),
             )
             .child(

@@ -301,6 +301,8 @@ impl Run {
                 body: body.into(),
                 attachments: vec![],
                 in_reply_to: None,
+                model: None,
+                effort: None,
             })
             .await
             .map_err(|e| e.to_string())
@@ -463,6 +465,7 @@ async fn a_file_and_a_folder_named_with_at_are_every_agents_of_the_project_and_n
             body: "AGAIN, please".into(),
             in_reply_to: None,
             at: None,
+            evidence: vec![],
         })
         .await
         .unwrap();
@@ -877,18 +880,16 @@ steps = [
   { call = { report = { task = "{{input:Task}}", outcome = "completed", summary = "Round two done." } } },
 ]
 
-[[turn]]
-when = { start_pack_contains = "ROLE: Site\n", input_contains = "A comment from the builder" }
-repeat = true
-steps = [
-  { write = "fixed.txt", content = "fixed" },
-  { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "Fixed.", no_evidence = "This test has no browser." } } },
-]
-
+# A merge whose check failed is fixed once the folder is taken back, which stops a turn that
+# still sees it and starts it again, so the next check runs only after the take-back.
 [[turn]]
 when = { input_contains = "Its merge failed" }
 repeat = true
-steps = [{ text = "waiting for the builder" }]
+steps = [
+  { run = "while [ -e %GRANTED%/g.txt ]; do sleep 0.1; done" },
+  { write = "fixed.txt", content = "fixed" },
+  { call = { report = { task = "{{input:Task}}", outcome = "completed", summary = "Fixed.", no_evidence = "This test has no browser." } } },
+]
 
 [[turn]]
 when = { input_contains = "A task for you: Write the site" }
@@ -995,7 +996,8 @@ async fn the_check_command_reads_what_is_granted_and_shown_until_a_grant_is_take
     }
     let env = Env::new();
     let (granted, shown) = granted_and_shown(&env);
-    let run = start(env, CHECKED).await;
+    let script = CHECKED.replace("%GRANTED%", &granted.display().to_string());
+    let run = start(env, &script).await;
     let a = create_project(&run.client, &run.env, "a").await;
     run.show(a, &shown).await;
     run.client
@@ -1032,25 +1034,6 @@ async fn the_check_command_reads_what_is_granted_and_shown_until_a_grant_is_take
     );
 
     run.client.revoke_access(a, granted.clone()).await.unwrap();
-    let task = run
-        .client
-        .project(a)
-        .unwrap()
-        .tasks()
-        .find(|t| t.task.title == "Write the site")
-        .unwrap()
-        .task
-        .id;
-    run.client
-        .request(PostComment {
-            project: a,
-            on: Target::Task(task),
-            body: "Try again.".into(),
-            in_reply_to: None,
-            at: None,
-        })
-        .await
-        .unwrap();
     let second = run
         .client
         .wait_for(WAIT * 4, |s| check_runs(s, a)?.into_iter().nth(1))

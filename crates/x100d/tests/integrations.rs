@@ -327,6 +327,23 @@ async fn a_deploy_from_the_chat_waits_for_approve_and_the_ceo_is_told_the_addres
     let page = commit(&p, "<h1>hello</h1>");
     r.client.link_homebox(p.id, "foobar", None).await.unwrap();
 
+    // Deploying before remote_repo is turned on is refused with the reason.
+    say(&r, &p, "DEPLOY").await;
+    let refused = ceo_saw(&r, &p, "remote repository is off").await;
+    assert!(refused.contains("update_project_settings"), "{refused}");
+    let (why, msg) = code(r.client.deploy(p.id, None).await.unwrap_err());
+    assert_eq!(why, ErrorCode::WrongState);
+    assert!(msg.contains("remote repository is off"), "{msg}");
+
+    // Turning on remote_repo enables auto-pull-and-push and unlocks deployment.
+    r.client
+        .request(x100_proto::ChangeProjectSetting {
+            project: p.id,
+            change: x100_core::project::SettingChange::RemoteRepo(true),
+        })
+        .await
+        .unwrap();
+
     say(&r, &p, "DEPLOY").await;
     let held = deploy_action(&r, &p, ActionState::Held, &[]).await;
     assert!(
@@ -340,9 +357,10 @@ async fn a_deploy_from_the_chat_waits_for_approve_and_the_ceo_is_told_the_addres
     );
     assert_eq!(
         head(&r.remotes, "builder/foobar"),
-        None,
-        "nothing before Approve"
+        Some(page.clone()),
+        "enabling remote_repo reused the linked Homebox repo and pushed main"
     );
+    assert_eq!(r.hb.deploy_calls("foobar"), 0, "no deploy before Approve");
     approve(&r, &p, held.action.id).await;
     deploy_action(&r, &p, ActionState::CarriedOut, &[]).await;
     let mut before = vec![held.action.id];
@@ -412,20 +430,10 @@ async fn a_project_with_no_repository_is_published_added_linked_and_deployed() {
     let p = project(&r, "fresh").await;
     let page = commit(&p, "<h1>fresh</h1>");
 
-    say(&r, &p, "DEPLOY").await;
-    let held = deploy_action(&r, &p, ActionState::Held, &[]).await;
-    assert!(
-        held.classification
-            .as_ref()
-            .unwrap()
-            .why
-            .contains("tool.deploy.publish_first"),
-        "{:?}",
-        held.classification
-    );
-    approve(&r, &p, held.action.id).await;
-    deploy_action(&r, &p, ActionState::CarriedOut, &[]).await;
-    ceo_saw(&r, &p, "live at https://fresh.box.x100.test").await;
+    // Step 1: Chief enables remote_repo, creating the private GitHub repository and pushing main.
+    say(&r, &p, "ENABLE REMOTE").await;
+    let enabled = ceo_saw(&r, &p, "\"remote_repo\":true").await;
+    assert!(enabled.contains("builder/fresh"), "{enabled}");
     assert!(
         r.ran("gh")
             .contains(&"repo create builder/fresh --private --disable-wiki".to_owned()),
@@ -433,17 +441,205 @@ async fn a_project_with_no_repository_is_published_added_linked_and_deployed() {
         r.ran("gh")
     );
     assert_eq!(head(&r.remotes, "builder/fresh"), Some(page.clone()));
+
+    // Step 2: Chief upserts the project in Homebox and reads its environments.
+    say(&r, &p, "UPSERT HOMEBOX").await;
+    let upserted = ceo_saw(&r, &p, "\"homebox_project\":\"fresh\"").await;
+    assert!(upserted.contains("\"environments\""), "{upserted}");
     assert!(r.hb.managed("fresh"));
-    // Adding queued the first deploy, which was watched, not asked for again.
-    assert_eq!(r.hb.deploy_calls("fresh"), 0);
+
+    // Step 3: Deploy waits for approval, finishes, and syncs Homebox environment URLs into
+    // first-class Environment records.
+    say(&r, &p, "DEPLOY").await;
+    let held = deploy_action(&r, &p, ActionState::Held, &[]).await;
+    assert!(
+        held.classification
+            .as_ref()
+            .unwrap()
+            .why
+            .contains("tool.deploy"),
+        "{:?}",
+        held.classification
+    );
+    approve(&r, &p, held.action.id).await;
+    deploy_action(&r, &p, ActionState::CarriedOut, &[]).await;
+    ceo_saw(&r, &p, "live at https://fresh.box.x100.test").await;
+    assert_eq!(head(&r.remotes, "builder/fresh"), Some(page.clone()));
+    assert!(r.hb.managed("fresh"));
     assert_eq!(r.hb.deployments_of("fresh", &page).len(), 1);
     let s = state(&r, &p);
     let project = s.project().unwrap();
+    assert!(project.settings.remote_repo);
     assert_eq!(project.repository.as_deref(), Some("builder/fresh"));
     assert_eq!(
         project.homebox.as_ref().map(|l| l.repo_full_name.as_str()),
         Some("builder/fresh")
     );
+    let prod_env = s
+        .environments()
+        .find(|e| {
+            matches!(
+                &e.kind,
+                x100_core::environment::EnvironmentKind::Homebox { environment, .. }
+                    if environment == "production"
+            )
+        })
+        .expect("Homebox production environment synced");
+    assert_eq!(
+        prod_env.url.as_deref(),
+        Some("https://fresh.box.x100.test"),
+        "synced Homebox production URL"
+    );
+    r.daemon.terminate();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn remote_repo_toggle_creates_private_repo_once_and_auto_pulls_and_pushes() {
+    let mut r = Rig::start(Has {
+        local: true,
+        gh: true,
+        client_id: false,
+    })
+    .await;
+    r.connect_local().await;
+    r.client
+        .connect_github(GitHubMethod::LocalGh)
+        .await
+        .unwrap();
+    let p = project(&r, "autosync").await;
+    let initial = commit(&p, "<h1>initial</h1>");
+
+    // Upsert Homebox is refused while remote_repo is off.
+    say(&r, &p, "UPSERT HOMEBOX").await;
+    ceo_saw(&r, &p, "remote repository is off").await;
+
+    // Chief turns remote_repo on: creates private GH repo once and pushes main.
+    say(&r, &p, "ENABLE REMOTE").await;
+    ceo_saw(&r, &p, "\"remote_repo\":true").await;
+    let creates = || {
+        r.ran("gh")
+            .into_iter()
+            .filter(|l| l.starts_with("repo create builder/autosync"))
+            .count()
+    };
+    assert_eq!(creates(), 1);
+    assert_eq!(head(&r.remotes, "builder/autosync"), Some(initial.clone()));
+
+    // Turning off via Chief pauses auto-sync while keeping the recorded repository.
+    say(&r, &p, "DISABLE REMOTE").await;
+    r.client
+        .wait_for(WAIT, |s| {
+            let proj = s.projects.get(&p.id)?.project()?;
+            (!proj.settings.remote_repo).then_some(())
+        })
+        .await
+        .unwrap();
+    assert_eq!(
+        state(&r, &p).project().unwrap().repository.as_deref(),
+        Some("builder/autosync")
+    );
+
+    // Turning back on via builder reuses the same repository without creating a duplicate.
+    r.client
+        .request(x100_proto::ChangeProjectSetting {
+            project: p.id,
+            change: x100_core::project::SettingChange::RemoteRepo(true),
+        })
+        .await
+        .unwrap();
+    assert_eq!(creates(), 1, "re-enabling does not recreate the repository");
+
+    // Make a team change that merges into main: auto-pull brings in REMOTE.txt from the remote
+    // before merging, and auto-push pushes the merged main commit back to the remote.
+    let git_in = |dir: &std::path::Path, args: &[&str]| {
+        let out = std::process::Command::new("git")
+            .arg("-C")
+            .arg(dir)
+            .args(["-c", "user.name=other", "-c", "user.email=other@x100.test"])
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "git {args:?}: {out:?}");
+        String::from_utf8_lossy(&out.stdout).trim().to_owned()
+    };
+    let p_sync = project(&r, "autosync2").await;
+    let init2 = commit(&p_sync, "<h1>initial</h1>");
+    r.client
+        .request(x100_proto::ChangeProjectSetting {
+            project: p_sync.id,
+            change: x100_core::project::SettingChange::RemoteRepo(true),
+        })
+        .await
+        .unwrap();
+    r.client
+        .request(x100_proto::ChangeProjectSetting {
+            project: p_sync.id,
+            change: x100_core::project::SettingChange::AskMeAbout(
+                x100_core::action::AskMeAbout::Nothing,
+            ),
+        })
+        .await
+        .unwrap();
+    let clone2 = r.env.dir.path().join("other-clone-2");
+    let bare2 = r.remotes.join("builder/autosync2.git");
+    let out = std::process::Command::new("git")
+        .args([
+            "clone",
+            "-q",
+            &bare2.to_string_lossy(),
+            &clone2.to_string_lossy(),
+        ])
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "clone2 failed: {out:?}");
+    std::fs::write(clone2.join("REMOTE.txt"), "from remote\n").unwrap();
+    git_in(&clone2, &["add", "REMOTE.txt"]);
+    git_in(&clone2, &["commit", "-q", "-m", "remote commit"]);
+    git_in(&clone2, &["push", "-q", "origin", "main"]);
+    let remote_head2 = git_in(&clone2, &["rev-parse", "HEAD"]);
+    assert_ne!(remote_head2, init2);
+
+    say(&r, &p_sync, "ONLY CHANGE").await;
+    // Wait until the bare remote advances past `remote_head2` (auto-pushed after landing on main).
+    let until = std::time::Instant::now() + WAIT;
+    let pushed = loop {
+        if let Some(h) = head(&r.remotes, "builder/autosync2")
+            && h != remote_head2
+            && h != init2
+        {
+            break h;
+        }
+        assert!(
+            std::time::Instant::now() < until,
+            "main was never auto-pushed to builder/autosync2 (remote={:?}, local={:?}, tasks={:?})",
+            head(&r.remotes, "builder/autosync2"),
+            std::process::Command::new("git")
+                .arg("-C")
+                .arg(&p_sync.dir)
+                .args(["rev-parse", "HEAD"])
+                .output()
+                .ok()
+                .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_owned()),
+            state(&r, &p_sync)
+                .tasks()
+                .map(|t| (t.task.title.clone(), t.state.clone()))
+                .collect::<Vec<_>>(),
+        );
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    };
+    // Verify BOTH the pulled remote file and the locally merged file exist on the pushed commit!
+    let show = |file: &str| {
+        let out = std::process::Command::new("git")
+            .arg("--git-dir")
+            .arg(&bare2)
+            .args(["show", &format!("{pushed}:{file}")])
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "git show {pushed}:{file}: {out:?}");
+        String::from_utf8_lossy(&out.stdout).into_owned()
+    };
+    assert_eq!(show("REMOTE.txt"), "from remote\n");
+    assert_eq!(show("index.html"), "<h1>changed</h1>");
     r.daemon.terminate();
 }
 
@@ -462,6 +658,13 @@ async fn a_change_asked_with_its_deploy_is_deployed_only_once_it_is_on_main() {
         .unwrap();
     let p = project(&r, "changed").await;
     commit(&p, "<h1>before</h1>");
+    r.client
+        .request(x100_proto::ChangeProjectSetting {
+            project: p.id,
+            change: x100_core::project::SettingChange::RemoteRepo(true),
+        })
+        .await
+        .unwrap();
 
     say(&r, &p, "CHANGE AND DEPLOY").await;
     let refused = ceo_saw(&r, &p, "not on the project's main branch yet").await;
@@ -511,6 +714,13 @@ async fn both_auto_deploy_settings_follow_the_rule_and_never_deploy_twice() {
 
     // On: the push deploys by webhook, and x100 waits for that deployment.
     let first = commit(&p, "<h1>one</h1>");
+    r.client
+        .request(x100_proto::ChangeProjectSetting {
+            project: p.id,
+            change: x100_core::project::SettingChange::RemoteRepo(true),
+        })
+        .await
+        .unwrap();
     r.client.link_homebox(p.id, "auto", None).await.unwrap();
     let done = r.client.deploy(p.id, None).await.unwrap();
     assert_eq!(done.address.as_deref(), Some("https://auto.box.x100.test"));
@@ -551,6 +761,13 @@ async fn a_deploy_cut_off_by_the_daemon_stopping_fails_when_it_starts_again() {
         .unwrap();
     let p = project(&r, "cut-off").await;
     commit(&p, "<h1>slow</h1>");
+    r.client
+        .request(x100_proto::ChangeProjectSetting {
+            project: p.id,
+            change: x100_core::project::SettingChange::RemoteRepo(true),
+        })
+        .await
+        .unwrap();
     r.client.link_homebox(p.id, "slow", None).await.unwrap();
     r.client
         .request(x100_proto::ChangeProjectSetting {
@@ -577,5 +794,159 @@ async fn a_deploy_cut_off_by_the_daemon_stopping_fails_when_it_starts_again() {
     assert_eq!(ended.action.id, going.action.id);
     assert!(ended.error.unwrap().contains("the daemon stopped"));
     ceo_saw(&r, &p, "the daemon stopped before").await;
+    r.daemon.terminate();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn archive_unarchive_and_delete_project_respects_remote_cleanup_scope() {
+    let mut r = Rig::start(Has {
+        local: true,
+        gh: true,
+        client_id: false,
+    })
+    .await;
+    r.hb.project(Spec::managed("keep-remote", false));
+    r.hb.project(Spec::managed("drop-remote", false));
+    r.connect_local().await;
+    r.client
+        .connect_github(GitHubMethod::LocalGh)
+        .await
+        .unwrap();
+
+    // Two projects, both with local .x100 metadata, a remote GitHub repo, and a Homebox link.
+    let p_keep = project(&r, "keep-remote").await;
+    commit(&p_keep, "<h1>keep</h1>");
+    r.client
+        .request(x100_proto::ChangeProjectSetting {
+            project: p_keep.id,
+            change: x100_core::project::SettingChange::RemoteRepo(true),
+        })
+        .await
+        .unwrap();
+    r.client
+        .link_homebox(p_keep.id, "keep-remote", None)
+        .await
+        .unwrap();
+    std::fs::create_dir_all(p_keep.dir.join(".x100")).unwrap();
+    std::fs::write(p_keep.dir.join(".x100/meta"), "x100").unwrap();
+
+    let p_drop = project(&r, "drop-remote").await;
+    commit(&p_drop, "<h1>drop</h1>");
+    r.client
+        .request(x100_proto::ChangeProjectSetting {
+            project: p_drop.id,
+            change: x100_core::project::SettingChange::RemoteRepo(true),
+        })
+        .await
+        .unwrap();
+    r.client
+        .link_homebox(p_drop.id, "drop-remote", None)
+        .await
+        .unwrap();
+    std::fs::create_dir_all(p_drop.dir.join(".x100")).unwrap();
+    std::fs::write(p_drop.dir.join(".x100/meta"), "x100").unwrap();
+
+    // Archive hides the project and persists across a daemon restart; unarchive restores it.
+    r.client.archive_project(p_keep.id, true).await.unwrap();
+    r.client
+        .wait_for(WAIT, |s| {
+            s.daemon.project(p_keep.id)?.archived.then_some(())
+        })
+        .await
+        .expect("project archived in daemon state");
+    let listed = r
+        .client
+        .request(x100_proto::ListProjects {})
+        .await
+        .unwrap()
+        .projects;
+    assert!(
+        listed
+            .iter()
+            .find(|p| p.project == p_keep.id)
+            .is_some_and(|p| p.archived)
+    );
+    r.restart().await;
+    assert!(
+        r.client
+            .with_state(|s| s.daemon.project(p_keep.id).is_some_and(|p| p.archived)),
+        "archived state survives restart"
+    );
+    r.client.archive_project(p_keep.id, false).await.unwrap();
+    r.client
+        .wait_for(WAIT, |s| {
+            (!s.daemon.project(p_keep.id)?.archived).then_some(())
+        })
+        .await
+        .expect("project unarchived in daemon state");
+
+    // Default deletion removes daemon data and .x100, while keeping the remote Homebox project,
+    // remote GitHub repo, and the user's source files intact.
+    let keep_data = r.env.data.join("projects").join(p_keep.id.to_string());
+    assert!(keep_data.exists());
+    r.client
+        .delete_project(p_keep.id, false, false)
+        .await
+        .unwrap();
+    assert!(!keep_data.exists(), "local daemon project store removed");
+    assert!(!p_keep.dir.join(".x100").exists(), "local .x100 removed");
+    assert!(
+        p_keep.dir.join("index.html").exists(),
+        "user source files preserved"
+    );
+    assert!(
+        r.client.project(p_keep.id).is_none(),
+        "deleted project removed from daemon state"
+    );
+    assert!(
+        !r.hb
+            .received()
+            .iter()
+            .any(|q| q.path.contains("/release") && q.path.contains("keep-remote")),
+        "default delete does not release Homebox infrastructure"
+    );
+    assert!(
+        !r.ran("gh")
+            .iter()
+            .any(|l| l.starts_with("repo delete") && l.contains("keep-remote")),
+        "default delete does not delete remote GitHub repo"
+    );
+
+    // Scoped deletion with both checkboxes checked releases Homebox infra and deletes the remote
+    // GitHub repo, then cleans local x100 state.
+    let drop_hb_id = r
+        .client
+        .project(p_drop.id)
+        .unwrap()
+        .project()
+        .unwrap()
+        .homebox
+        .as_ref()
+        .unwrap()
+        .project_id
+        .clone();
+    let drop_data = r.env.data.join("projects").join(p_drop.id.to_string());
+    assert!(drop_data.exists());
+    r.client
+        .delete_project(p_drop.id, true, true)
+        .await
+        .unwrap();
+    assert!(!drop_data.exists(), "local daemon project store removed");
+    assert!(!p_drop.dir.join(".x100").exists(), "local .x100 removed");
+    let expected_release = format!("/api/projects/{drop_hb_id}/release");
+    assert!(
+        r.hb.received()
+            .iter()
+            .any(|q| q.method == "POST" && q.path == expected_release),
+        "checked remote infra calls Homebox release ({expected_release}): {:?}",
+        r.hb.received()
+    );
+    assert!(
+        r.ran("gh")
+            .iter()
+            .any(|l| l.starts_with("repo delete") && l.contains("drop-remote")),
+        "checked remote repo calls gh repo delete: {:?}",
+        r.ran("gh")
+    );
     r.daemon.terminate();
 }

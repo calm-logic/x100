@@ -186,10 +186,10 @@ pub struct RowPaint {
     strokes: Vec<(Span, Hsla, Stroke)>,
 }
 
-/// Builds screen line `row` as the grid holds it now.
+/// Builds grid line `line`, negative in the scrollback, as the grid holds it now.
 pub fn build_row<T>(
     term: &Term<T>,
-    row: usize,
+    line: Line,
     metrics: &Metrics,
     fonts: &Fonts,
     shapes: &mut Shapes,
@@ -197,7 +197,6 @@ pub fn build_row<T>(
 ) -> RowPaint {
     let colors = term.colors();
     let default_bg = resolve(Color::Named(NamedColor::Background), colors);
-    let line = Line(row as i32 - term.grid().display_offset() as i32);
     let cells = &term.grid()[line];
     let mut out = RowPaint::default();
     for col in 0..term.columns() {
@@ -286,10 +285,11 @@ pub struct Frame {
     /// The part of it inside the padding, which cells are drawn in.
     pub content: Bounds<Pixels>,
     pub metrics: Metrics,
-    pub rows: Vec<Rc<RowPaint>>,
+    /// The lines on view, each with its place counted from the top of the scrollback.
+    pub rows: Vec<(usize, Rc<RowPaint>)>,
     pub background: Hsla,
     pub cursor: Option<Cursor>,
-    /// Per screen line, the selected columns.
+    /// Per line on view, the selected columns.
     pub selected: Vec<(usize, Cols)>,
 }
 
@@ -308,14 +308,14 @@ pub struct Cursor {
     pub color: Hsla,
 }
 
-/// The cursor, when it is shown on screen: the scrollback hides it, and so does the program.
+/// The cursor, unless the program hid it, with its line counted from the top of the scrollback.
 pub fn cursor<T: EventListener>(term: &Term<T>) -> Option<Cursor> {
     let content = term.renderable_content();
     let c = content.cursor;
-    if c.shape == CursorShape::Hidden || content.display_offset != 0 {
+    if c.shape == CursorShape::Hidden {
         return None;
     }
-    let row = usize::try_from(c.point.line.0).ok()?;
+    let row = usize::try_from(c.point.line.0 + term.grid().history_size() as i32).ok()?;
     let wide = term.grid()[c.point.line][c.point.column]
         .flags
         .contains(Flags::WIDE_CHAR);
@@ -328,37 +328,40 @@ pub fn cursor<T: EventListener>(term: &Term<T>) -> Option<Cursor> {
     })
 }
 
-/// The selected columns of each screen line.
-pub fn selection<T>(term: &Term<T>, range: Option<SelectionRange>) -> Vec<(usize, Cols)> {
+/// The selected columns of each of `rows`, counted from the top of the scrollback.
+pub fn selection<T>(
+    term: &Term<T>,
+    range: Option<SelectionRange>,
+    rows: std::ops::Range<usize>,
+) -> Vec<(usize, Cols)> {
     let Some(range) = range else {
         return Vec::new();
     };
-    let offset = term.grid().display_offset() as i32;
+    let top = -(term.grid().history_size() as i32);
     let cols = term.columns();
-    (0..term.screen_lines())
-        .filter_map(|row| {
-            let line = Line(row as i32 - offset);
-            if line < range.start.line || line > range.end.line {
-                return None;
-            }
-            let (from, to) = if range.is_block {
-                (range.start.column.0, range.end.column.0)
+    rows.filter_map(|row| {
+        let line = Line(top + row as i32);
+        if line < range.start.line || line > range.end.line {
+            return None;
+        }
+        let (from, to) = if range.is_block {
+            (range.start.column.0, range.end.column.0)
+        } else {
+            let from = if line == range.start.line {
+                range.start.column.0
             } else {
-                let from = if line == range.start.line {
-                    range.start.column.0
-                } else {
-                    0
-                };
-                let to = if line == range.end.line {
-                    range.end.column.0
-                } else {
-                    cols - 1
-                };
-                (from, to)
+                0
             };
-            (from <= to).then_some((row, Cols { from, to }))
-        })
-        .collect()
+            let to = if line == range.end.line {
+                range.end.column.0
+            } else {
+                cols - 1
+            };
+            (from, to)
+        };
+        (from <= to).then_some((row, Cols { from, to }))
+    })
+    .collect()
 }
 
 const SELECTION: Hsla = Hsla {
@@ -386,7 +389,8 @@ pub fn paint(frame: &Frame, window: &mut Window) {
             bounds: frame.content,
         }),
         |window| {
-            for (i, row) in frame.rows.iter().enumerate() {
+            for (i, row) in &frame.rows {
+                let i = *i;
                 for (span, color) in &row.backgrounds {
                     window.paint_quad(fill(
                         cell(i, usize::from(span.col), usize::from(span.len)),
@@ -410,7 +414,8 @@ pub fn paint(frame: &Frame, window: &mut Window) {
                     c.color,
                 ));
             }
-            for (i, row) in frame.rows.iter().enumerate() {
+            for (i, row) in &frame.rows {
+                let i = *i;
                 let top = frame.origin.y + m.line_height * i as f32;
                 for g in &row.glyphs {
                     let col = usize::from(g.col);

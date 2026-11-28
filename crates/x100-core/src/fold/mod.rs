@@ -34,17 +34,18 @@ pub use project::{
 };
 pub use records::{
     ActionRecord, AgentRecord, Answer, Approved, Candidate, ChatEntry, ChatItem, DriverRecord,
-    FileRecord, JobRecord, LoadedSkill, MessageRecord, ReflectionRecord, RunningProcess,
-    SkillRecord, SpecRecord, Spent, TaskRecord, TrialRecord,
+    EvidenceEntry, FileRecord, JobRecord, LoadedSkill, MessageRecord, ReflectionRecord,
+    RunningProcess, SkillRecord, SpecDocRecord, SpecItemRecord, SpecRecord, Spent, TaskRecord,
+    TrialRecord,
 };
-pub use views::{BudgetLine, BudgetView, TeamRow};
+pub use views::{BudgetLine, BudgetView, CacheSummary, RoleCache, RoleGroup, TeamRow};
 
 use crate::Rejected;
 use crate::effort::{Effort, EffortRange};
 use crate::event::Seq;
 use crate::id::{
-    ActionId, AgentId, CredentialRef, DriverId, FileId, HarnessId, JobId, MachineId, MessageId,
-    ProjectId, TaskId, TrialId,
+    ActionId, AgentId, BranchId, CodebaseId, CredentialRef, DriverId, EnvironmentId, EvidenceId,
+    FileId, HarnessId, JobId, MachineId, MessageId, ProjectId, SpecDocId, SpecId, TaskId, TrialId,
 };
 use crate::inbox::InboxError;
 use crate::ledger::LeadsOverTotal;
@@ -62,6 +63,12 @@ pub enum Record {
     Job(JobId),
     Action(ActionId),
     Spec(SpecKind),
+    SpecDoc(SpecDocId),
+    SpecEntity(SpecId),
+    Codebase(CodebaseId),
+    Branch(BranchId),
+    Environment(EnvironmentId),
+    Evidence(EvidenceId),
     File(FileId),
     Trial(TrialId),
     Machine(MachineId),
@@ -73,13 +80,19 @@ pub enum Record {
 impl fmt::Display for Record {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Record::Agent(id) => write!(f, "agent {id}"),
-            Record::Driver(id) => write!(f, "driver {id}"),
+            Record::Agent(id) => write!(f, "worker {id}"),
+            Record::Driver(id) => write!(f, "agent {id}"),
             Record::Task(id) => write!(f, "task {id}"),
             Record::Message(id) => write!(f, "message {id}"),
             Record::Job(id) => write!(f, "job {id}"),
             Record::Action(id) => write!(f, "action {id}"),
             Record::Spec(kind) => write!(f, "spec {kind:?}"),
+            Record::SpecDoc(id) => write!(f, "spec document {id}"),
+            Record::SpecEntity(id) => write!(f, "specification {id}"),
+            Record::Codebase(id) => write!(f, "codebase {id}"),
+            Record::Branch(id) => write!(f, "branch {id}"),
+            Record::Environment(id) => write!(f, "environment {id}"),
+            Record::Evidence(id) => write!(f, "evidence {id}"),
             Record::File(id) => write!(f, "file {id}"),
             Record::Trial(id) => write!(f, "trial {id}"),
             Record::Machine(id) => write!(f, "machine {id}"),

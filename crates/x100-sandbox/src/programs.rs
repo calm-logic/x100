@@ -15,11 +15,17 @@ pub fn program_paths(program: &Path) -> Vec<PathBuf> {
     };
     if let Some(root) = bin.parent()
         && bin.file_name().is_some_and(|n| n == "bin")
+        // Never mount the whole of `~/.local` (which holds unrelated user data and symlinks for
+        // other CLIs); mount only the program binary itself when installed under `~/.local/bin`.
+        && root.file_name().is_none_or(|n| n != ".local")
         // Compared resolved, since the search path itself may run through a link (macOS's /var).
         && let Ok(real_root) = root.canonicalize()
         && (real_dir == real_root.join("bin") || real.starts_with(real_root.join("lib")))
     {
         return vec![root.to_path_buf()];
+    }
+    if real == program {
+        return vec![program.to_path_buf()];
     }
     let mut paths = vec![program.to_path_buf(), real_dir.to_path_buf()];
     paths.dedup();

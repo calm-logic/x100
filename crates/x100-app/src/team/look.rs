@@ -112,23 +112,14 @@ impl LookPicker {
         on: bool,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
-        div()
-            .id(gpui::SharedString::from(selector.clone()))
+        widgets::clickable_active(gpui::SharedString::from(selector.clone()), on)
             .debug_selector(move || selector.clone())
             .size(px(42.))
             .flex()
             .items_center()
             .justify_center()
             .rounded(px(10.))
-            .border_1()
-            .border_color(if on {
-                gpui::rgba(0xffffffa0)
-            } else {
-                gpui::rgba(0x00000000)
-            })
             .when(on, |d| d.bg(theme::selected()))
-            .cursor_pointer()
-            .hover(|s| s.bg(theme::hover()))
             .on_click(cx.listener(move |this, _, _, cx| this.apply(look, cx)))
             .child(face::face(26., look))
     }
@@ -186,8 +177,6 @@ impl Render for LookPicker {
             .flex_col()
             .gap(px(10.))
             .rounded(px(14.))
-            .border_1()
-            .border_color(theme::line())
             .bg(theme::raised())
             .shadow(vec![gpui::BoxShadow {
                 color: gpui::hsla(0., 0., 0., 0.6),

@@ -27,6 +27,7 @@ fn lead(budget: Money) -> LeadSpec {
         charter: "Finds out why the score is flat.".into(),
         effort: EffortRange::new(Effort::Low, Effort::High).unwrap(),
         budget,
+        driver: None,
     }
 }
 
@@ -66,11 +67,15 @@ fn reflect_on(state: &mut ProjectState, f: &Fernleaf, task: TaskId) -> Seq {
                 attachments: vec![],
                 parent: None,
                 serves: None,
+                also_serves: vec![],
+                spec_ids: vec![],
+                codebases: vec![],
             },
             opening: Opening::Delegated(Assignment {
                 delegator: Party::Builder,
                 assignee: f.ceo,
                 effort: Effort::Medium,
+                handed_from: None,
             }),
         },
     );
@@ -225,6 +230,8 @@ fn outside_its_bounds_a_change_is_held_and_says_why() {
             budget: Money::from_dollars(1),
         },
         appearance: Default::default(),
+        driver: None,
+        max_concurrency: 1,
     });
     push(
         &mut state,
@@ -406,6 +413,8 @@ fn a_change_past_the_chiefs_bounds_is_held_for_the_builder() {
                     budget: Money::from_dollars(1),
                 },
                 appearance: Default::default(),
+                driver: None,
+                max_concurrency: 1,
             }),
         );
     }
@@ -437,6 +446,8 @@ fn a_change_past_the_chiefs_bounds_is_held_for_the_builder() {
                 budget: Money::from_dollars(1),
             },
             appearance: Default::default(),
+            driver: None,
+            max_concurrency: 1,
         }),
     );
     assert_eq!(leads(&state), CHIEF_LEADS + 1);

@@ -406,7 +406,7 @@ fn specs_settings_preview_and_the_sidebar() {
         Some(std::path::Path::new("/home/builder/x100/fernleaf"))
     );
     assert_eq!(project.settings.ask_me_about, AskMeAbout::MediumAndUp);
-    assert_eq!(project.settings.allowed.len(), 3);
+    assert_eq!(project.settings.allowed.len(), 2);
     assert_eq!(project.preview.as_deref(), Some("http://localhost:4321"));
 
     assert!(s.is_live());

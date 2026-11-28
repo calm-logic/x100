@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 use x100_core::git::CommitId;
-use x100_core::id::AgentId;
+use x100_core::id::{AgentId, TaskId};
 
 use super::{Git, name_ok, out, run, run_raw};
 use crate::error::{Error, Result, io};
@@ -45,6 +45,32 @@ impl Git {
     /// Removes an agent's worktree, with whatever is uncommitted in it. The branch stays.
     pub fn remove_worktree(&self, agent: AgentId) -> Result<()> {
         let path = self.worktree_path(agent);
+        let p = path.to_string_lossy();
+        run(&self.project, ["worktree", "remove", "--force", &p], &[]).map(drop)
+    }
+
+    /// Creates `.x100/worktrees/<task>/` on a new branch `branch` starting at `from`.
+    pub fn create_task_worktree(&self, task: TaskId, branch: &str, from: &str) -> Result<PathBuf> {
+        name_ok(branch)?;
+        name_ok(from)?;
+        let path = self.task_worktree_path(task);
+        if path.exists() {
+            return Err(Error::WorktreeExists(path));
+        }
+        let parent = path.parent().expect("a worktree path has a parent");
+        std::fs::create_dir_all(parent).map_err(io(parent))?;
+        let p = path.to_string_lossy();
+        run(
+            &self.project,
+            ["worktree", "add", "-q", "-b", branch, &p, from],
+            &[],
+        )?;
+        Ok(path)
+    }
+
+    /// Removes a task's worktree, with whatever is uncommitted in it. The branch stays.
+    pub fn remove_task_worktree(&self, task: TaskId) -> Result<()> {
+        let path = self.task_worktree_path(task);
         let p = path.to_string_lossy();
         run(&self.project, ["worktree", "remove", "--force", &p], &[]).map(drop)
     }
@@ -110,6 +136,12 @@ impl Git {
         name_ok(name)?;
         name_ok(&commit.0)?;
         run(&self.project, ["update-ref", name, &commit.0], &[]).map(drop)
+    }
+
+    /// Deletes the ref `name` if it exists.
+    pub fn delete_ref(&self, name: &str) -> Result<()> {
+        name_ok(name)?;
+        run(&self.project, ["update-ref", "-d", name], &[]).map(drop)
     }
 
     /// Merges branch `from` into whatever branch `into` (a worktree, or the project directory) has

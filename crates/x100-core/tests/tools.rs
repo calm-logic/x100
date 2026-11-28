@@ -67,6 +67,7 @@ fn every_tool_call_round_trips_inside_an_action() {
             },
             summary: "s".into(),
             no_evidence: None,
+            evidence: vec![],
         },
         ToolCall::Message {
             to: Recipient::Builder,
@@ -102,7 +103,15 @@ fn every_tool_call_round_trips_inside_an_action() {
             serves: Some(SpecPart {
                 spec: SpecKind::Prd,
                 section: Some("Checkout".into()),
+                item: Some("PRD-1: Payment button".into()),
             }),
+            spec_links: vec![SpecPart {
+                spec: SpecKind::Add,
+                section: Some("UI".into()),
+                item: None,
+            }],
+            spec_ids: vec![],
+            codebases: vec![],
         },
         ToolCall::StartTask {
             task: TaskId::from_u128(1),
@@ -111,11 +120,24 @@ fn every_tool_call_round_trips_inside_an_action() {
             on: Target::File(FileId::from_u128(2)),
             body: "Replaced the screenshot.".into(),
             in_reply_to: Some(CommentId::from_u128(1)),
+            mentions: vec![],
+            evidence: vec![],
+            request_review: false,
+            no_evidence: None,
         },
         ToolCall::UpdateTask {
             task: TaskId::from_u128(1),
             progress,
             effort: Some(Effort::Max),
+            spec_links: Some(vec![SpecPart {
+                spec: SpecKind::Brd,
+                section: Some("Goals".into()),
+                item: Some("BRD-1".into()),
+            }]),
+            spec_ids: None,
+        },
+        ToolCall::ReadSpec {
+            spec: SpecKind::Prd,
         },
         ToolCall::WriteSpec {
             spec: SpecKind::Add,
@@ -161,11 +183,20 @@ fn every_tool_call_round_trips_inside_an_action() {
                 charter: "c".into(),
                 effort: range,
                 budget: Money::from_dollars(5),
+                driver: None,
             }],
         },
         ToolCall::SetEffort {
             agent: agent(1),
             range,
+        },
+        ToolCall::SetDriver {
+            agent: agent(1),
+            driver: Some(x100_core::harness::DriverPin {
+                provider: Some(x100_core::harness::HarnessProvider::Codex),
+                harness: None,
+                model: Some(x100_core::harness::ModelName("gpt-5.4".into())),
+            }),
         },
         ToolCall::SetBudget {
             lead: agent(1),

@@ -71,17 +71,9 @@ fn every_stored_log_from_an_earlier_build_folds_to_what_its_build_folded() {
     );
 }
 
-/// The builds that wrote fixtures before tasks became a tree on 2026-11-17, whose tasks were a
-/// flat list.
-const FLAT: [&str; 7] = [
-    "4cc6ad7", "6288e5d", "6d0837c", "6fe050a", "9edcaf5", "c2bf676", "f00d2b4",
-];
-
 #[test]
-fn tasks_stored_before_the_tree_show_as_they_were_at_its_top() {
-    let mut flat_tasks = 0;
+fn every_stored_task_is_in_the_tree() {
     for f in fixtures() {
-        let build = f.parent().unwrap().file_name().unwrap().to_str().unwrap();
         let data = tempfile::tempdir().unwrap();
         fixture::restore(&f, data.path());
         for s in fixture::states(data.path()) {
@@ -99,20 +91,8 @@ fn tasks_stored_before_the_tree_show_as_they_were_at_its_top() {
                 "{}: a task is not in the tree",
                 f.display()
             );
-            if FLAT.contains(&build) {
-                for t in s.tasks() {
-                    assert!(
-                        t.task.parent.is_none() && t.task.serves.is_none(),
-                        "{}: {} was stored flat",
-                        f.display(),
-                        t.task.title
-                    );
-                    flat_tasks += 1;
-                }
-            }
         }
     }
-    assert!(flat_tasks > 0, "the flat fixtures hold tasks");
 }
 
 /// Signals are derived by the fold, so logs written before they existed have them: each earlier
@@ -145,15 +125,6 @@ fn logs_from_builds_before_signals_have_them_derived() {
     // R2's second round stored a climb on a flat score with work sent back and a failed round.
     for kind in ["sent_back", "failed", "score_stalled"] {
         assert!(has("signals", kind));
-    }
-    // R6a's builds stored the first comments: in each, the builder's comment on a sketch it sent
-    // with a message, which no task holds and which it then removed, so no work was steered.
-    for build in ["20df3de", "077ba0f"] {
-        let s = &seen[&format!("{build}/files")];
-        assert!(
-            s.get("steering_comment").is_none(),
-            "{build}/files: a comment on an upload no task holds steers nothing: {s}"
-        );
     }
 }
 

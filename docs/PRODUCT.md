@@ -50,23 +50,29 @@ Every client is a view onto the same daemon, so each shows the same projects, ch
 |---|---|
 | Builder | The person using x100. Say "builder", not "developer". |
 | Project | One body of work with one chief. Projects are separate from each other. |
-| Agent | A member of a project's team: the chief, a lead or a worker. It keeps its role, memories and work while drivers come and go. |
-| Chief | The project lead: the single agent a builder talks to in a project. It owns the outcome, curates the tasks and hands them to its leads. Not "CEO". |
-| Lead | An agent directly under the chief, named for an area of the work: for example Tech for a web app or another technical project, Marketing, or Data for a data analysis. Every project has at least one once work is handed out. |
-| Worker | An agent started by a lead or another worker, never by the chief. Workers do the work. The tree can be any depth. |
-| Team | The chief, its leads and all their workers. The chief "forms" or "chooses" a team. It does not "hire". |
-| Effort | How much capability a task needs, and a driver gives: Low, Medium, High or Max. |
-| Driver | What does an agent's work right now: a harness running one model at one effort level on one machine. When a driver fails, another takes over. |
-| Harness | An agent program x100 runs as a driver: Claude Code, Codex, or a custom harness around an LLM. |
+| Worker | A durable member of a project's team: the chief, a lead, a manager worker, or a leaf worker. It keeps its role, memories, skills, sandbox ownership, and work while agents (drivers) come and go. Stored logs preserve the wire id `agt_` and field name `agent`. |
+| Chief | The project manager-type worker: the single worker a builder talks to in main chat. It owns the outcome, exclusively edits specification documents and specifications, curates tasks, and delegates work. Not "CEO". |
+| Manager | A worker allowed to create workers under it, raise tasks, delegate, review reports, and update operational project settings, codebases, and environments: the chief, leads, and workers created with `manager: true`. |
+| Leaf worker | A non-manager worker (`manager: false`) that executes assigned tasks and reports back. It cannot create workers, raise tasks, delegate, or review reports in x100, though the coding agent driving it may use internal subagents inside its sandbox. |
+| Agent (Driver) | The swappable harness and model runtime driving a worker's turn on a local or remote environment. Not pinned 1:1 to a worker: when an agent fails or hands off, another takes over. Stored logs preserve the wire id `drv_` and field name `driver`. |
+| Swarm | One durable worker with `max_concurrency > 1` running multiple tasks concurrently, each on its own agent (driver), `(Worker, Task)` sandbox, and per-task branch (`x100/<task>`), sharing the worker's memories and skills. |
+| Team | The chief and all workers beneath it. |
+| Effort | How much capability a task needs, and an agent (driver) gives: Low, Medium, High or Max. |
+| Harness | An agent program x100 runs: Claude Code, Codex, Antigravity, or a custom harness around an LLM. |
 | Model | A provider's LLM that a harness runs, for example a Claude model. |
-| Machine | A computer or VM that runs drivers. In v1, the builder's own. |
-| Handoff | An agent's work moving from one driver to another, mid-task included. The agent and its work carry on. |
-| Delegate | Give a task to an agent below you. It reports back to you. |
-| Job | Something x100 does at a set time or on a repeat: wake an agent, or delegate a task to it. |
-| Skill | A reusable, versioned instruction set an agent can load. |
+| Environment | A first-class local or Homebox remote environment attached to a project for sandbox compute, live preview, dev/staging/production deployment, and evidence capture. |
+| Codebase / Branch / Commit | First-class git repositories (`0..*` per project), per-task branches (`x100/<task>`), and commit records linked to `(Codebase, Branch, Task, Worker)`. |
+| SpecDocument / Specification | Chief-owned living specification documents (`0..*` per project) containing free-form categorized, subcategorized, and ordered specifications, each with its own comment thread. |
+| Evidence | First-class verification artifacts (`BrowserRecording`, `Screenshot`, `CommandLog`, `Metric`, `Artifact`) linked to a task and the environment they were captured on. |
+| Vault / Secret | Global vault (shared across projects) and per-project vaults storing encrypted secrets. Workers read only placeholder references via `list_secrets`, never raw values. |
+| Machine | A computer or VM that runs drivers. In v1, the builder's own plus Homebox remote environments. |
+| Handoff | A worker's work moving from one agent (driver) to another, mid-task included. The worker and its work carry on. |
+| Delegate | Give a task to a worker below you. It reports back to you. A task you hold with nothing under it can be handed on whole, with no new task opened: once you accept the work, the task is back with you to report. |
+| Job | Something x100 does at a set time or on a repeat: wake a worker, or delegate a task to it. |
+| Skill | A reusable, versioned instruction set a worker can load. |
 | Trial | A test the chief runs before changing how the team works: the same tasks done with and without the change, compared. |
 | Lab | The chief's private space for running trials. Nothing in it touches the project. |
-| Memory | A note an agent keeps between tasks. |
+| Memory | A note a worker keeps between tasks. |
 | Objective | A number the builder wants raised or lowered: a command x100 runs on the project's main branch, in a sandbox of its own, which prints a score. |
 | Round | A stretch of work under an objective, with a budget of its own, that ends in a score. |
 
@@ -82,20 +88,28 @@ These are the product's behaviour, not suggestions. Other documents cite them by
 2. The builder talks to the chief. The chief answers first, then delegates.
 3. The chief works out the team early, while it talks to the builder about the goal. The builder can direct who is
    on it. There is no fixed roster.
-4. The chief manages the tasks and never executes them: it plans, routes, delegates and checks, and talks to
-   the builder. It hands work only to leads, and forms at least one before it hands out any, named for the
-   work's area: Tech for a web app or another technical project, Marketing, Data for a data analysis project,
-   and so on. One lead is enough for a small project; more come as the project grows. The chief still answers
-   the builder's questions itself, and may read the code, run it and use its own coding harness to look into
-   something it has to decide. x100 enforces this: the chief cannot start a worker, and what it writes
-   itself is never merged.
-5. A lead is not started until there is work for it.
-6. Each lead is autonomous inside its budget and effort range, and has its own drivers.
-7. Leads never do the work themselves either: they hand it to workers of their own, starting them as needed,
-   and what a lead writes itself is never merged. Workers do the work, and may start workers of their own
-   for parts that can go on beside theirs.
-8. Work reports up: worker to its parent, lead to chief, chief to builder.
-9. Leads message each other directly. The chief is not a relay for work between leads.
+4. The chief is a manager-type worker that manages the project and never merges code of its own: it plans,
+   maintains specification documents and specifications, routes, delegates and checks, and talks to the builder in
+   main chat. The chief may create both manager workers (including leads) and non-manager workers directly under
+   it. When a worker's report is incomplete or fails checks, its manager sends it back across as many internal
+   rounds as needed until it is finished, or discards a losing competing strategy (`Discard`) without merging. The
+   chief still answers the builder's questions itself, and may read the code and run it to decide. x100 enforces
+   that what the chief writes itself is never merged.
+5. A lead or worker is not started until there is work for it.
+6. Each manager is autonomous inside its budget and effort range, can create manager and non-manager workers under
+   it, and can run parallel copies of a single durable worker (`max_concurrency > 1`) across competing tasks in
+   separate per-task branches and sandboxes.
+7. Non-chief managers are encouraged to delegate and reuse a durable team of workers, though x100 does not hard
+   block them from editing code themselves. Non-manager workers (`manager: false`) cannot create workers, raise
+   tasks, delegate, or review reports in x100 (their driving coding agent may still use internal subagents inside
+   its sandbox).
+8. Work reports up: worker to its manager, manager to chief, chief to builder.
+9. Direct worker-to-worker messages are disallowed: `message` is between the builder and the chief in main chat
+   only. All worker-to-worker communication happens through comments on task or specification threads (alerting
+   assignees, the task's supervisor when the assignee comments, the chief on spec comments, and any `@mentioned`
+   workers) or via the initial prompt of a delegated task. The builder interacts only via main chat or comments on
+   tasks and specifications; standalone file comment threads are not created (evidence files share their task's
+   thread).
 10. No agent is tied to a driver or a provider. The chief gives each agent a minimum and a maximum effort. Each
     task runs on the cheapest driver the builder allows that meets the effort the task needs. The same lead may
     be driven by Claude Code for one task and Codex for the next. If its driver fails mid-task, another one,
@@ -135,19 +149,38 @@ Each item is tagged:
   app runs inside WSL, the system's own on macOS, and the desktop portal's on Linux. Files dragged onto the message
   box from a file manager are attached too, and the box lights up while they are over it. Only where no dialog
   opens does "+" show a field to type a file's path instead.
-- **v1** The main panel has tabs, in this order: Team, Specs, Tasks, Files, Budget, Log, Preview, Infra,
-  Settings. A tab shows a dot when something in it changed while it was not open.
-- **v1** Multiple projects, listed in the sidebar with a live indicator and an agent count. The website's demo
-  shows one project only because it is scripted.
+- **v1** The main panel has tabs, in this order: Team, Specs, Tasks, Budget, Log, Preview, Infra,
+  Settings. The Infra tab is hidden while the project has no Homebox link or non-local environments. Evidence and
+  attachments live inline inside task comment threads rather than a separate Files tab. A tab shows a dot when
+  something in it changed while it was not open.
+- **v1** Multiple projects, listed in the sidebar with a live indicator and an agent count. Projects can be archived
+  (hidden into a collapsible Archived section at the bottom of the sidebar, with one-click Restore) or permanently
+  deleted from project Settings. The website's demo shows one project only because it is scripted.
 - **later** Theming: accent colour, corner radius, sidebar side, density.
 
 ### Chat
 
 - **v1** Free-form messages to the chief. The website's canned prompts are a demo device.
+- **v1** A model and effort picker sits to the left of the Send button, defaulting to Auto. Opening it shows a
+  dynamic three-pane selector built from the project's enabled harnesses and the models discovered at runtime from
+  the installed agent CLIs (cached on disk and refreshed on rescan or binary update): provider icons on the left,
+  searchable model choices for the chosen provider in the center, and that model's supported effort levels on the
+  right. Selecting a specific model or effort keeps the chief running on that choice across subsequent turns
+  (including follow-up reports, comments and handoffs) until the builder switches back to Auto.
 - **v1** The chief's messages to the builder are an executive summary: what it did and what it needs, with more
   only when asked or when the builder would clearly need it. This governs its messages to the builder only,
-  never its own work or its driver's output. The chat shows what the chief sends the builder and its reports,
-  not everything its driver writes.
+  never its own work or its driver's output. While the chief is working, the chat shows "Working for 3m 0s",
+  with the tasks opened since the builder last wrote (done of total) and how many agents have worked on them, the
+  chief included. Under it one line names what the chief is doing now ("Read src/foo.rs", "Run tests",
+  "Thinking"), with light running across it. Clicking that line lists every step of the turn, each with an icon
+  for its kind, and clicking a step shows its full thought text, arguments, and output. Completed turns that
+  performed work stay inline as a clickable summary line. A report that is simply done reads as the chief's
+  answer, with no label over it; a failed report or one that asks something says so above it. A task or agent id
+  in the chief's message is shown as the task's title or the agent's role, in colour, and clicking it opens it.
+- **v1** The box the builder writes in is made taller by the button at its top right, which maximizes it and
+  brings it back, or by dragging its top edge.
+- **v1** The app opens on a liquid glass circle, held for at least 0.25s and for as long as it takes to reach the
+  daemon, which then spreads out to the window's edges and becomes the app.
 - **v1** The chief can ask the builder a question and wait for the answer without stopping other work.
 - **v1 (owner, 2026-11-20, R16)** The builder gives the agents a file or folder of theirs outside the project by
   naming it with `@` in a message: `@~/photos/cat.png`, `@/home/projects/foo`. It is granted as the message
@@ -174,20 +207,29 @@ Each item is tagged:
 
 ### Team
 
-- **v1** Shows the chief with its status, and each lead as a row: name, current task, progress, the driver its
-  task is running on (harness, model and effort), and the lead's effort range.
+- **v1** Unified agent detail view focused on one agent at a time, starting on the chief. The focused agent's face
+  and status sit centered in the middle, with its direct subagents listed as rows below: name, current task,
+  progress, current driver (harness, model and effort), and effort range. When focused on a sub-worker, clickable
+  parent breadcrumbs starting with Chief sit at the top so the builder can move smoothly up and down the org tree.
+  While an agent is actively working, its face perimeter animates with a physics-simulated rippling wave grounded
+  to its natural outline.
 - **v1** Rows update in place. Nothing blinks when unrelated state changes.
-- **v1** Clicking an agent opens it. The view shows that agent, a trail back to the chief, and either the agents
-  it runs or, if it has none, what it is working in right now.
-- **v1** What it is working in is the live output of the agent's driver: its terminal and tool output. It fills
-  the view at a readable size, with the agent's head and name small in the top-left corner. A terminal driver's
-  screen leaves out the program's own input box and the hint lines under it, such as "bypass permissions on
+- **v1** Clicking any subagent focuses the detail view on that agent; clicking any breadcrumb returns to that parent.
+  The Team view has no Stop button.
+- **v1** Below the focused agent (expanded by default when the agent has no subagents, or toggled and resized from
+  the bottom thought strip) is the live output of the agent's driver: its terminal and tool output. A terminal
+  driver's screen leaves out the program's own input box and the hint lines under it, such as "bypass permissions on
   (shift+tab to cycle)", since nobody types there: the daemon starts every turn. A "working" line above the box
-  stays, and a program whose box is not recognised shows its whole screen. (The owner's decision of 2026-11-14.) When the agent
-  changes driver, the output carries on in the same view, marked where each driver took over. Only the current
-  driver's session is shown whole: each earlier driver is folded to its marker line, and a click opens its session
-  and folds it again. Under the output, the agent's memories, skills and trials are folded to a row each, with a
-  count, until opened. The agent's waits and jobs show in the Log. (The owner removed the table of drivers, waits, jobs and inbox from this view on
+  stays, and a program whose box is not recognised shows its whole screen. (The owner's decision of 2026-11-14.)
+  Across driver handoffs and restarts, the work log reads as one continuous stream that scrolls as a whole, the way a
+  chat does, with a color-coded indicator where one session hands over to the next (for example, `New Driver:
+  Claude Code · haiku-5.5 low - woken by inbox`). Each session, a log or a terminal's screen with its scrollback, is
+  as tall as what it holds and has no scroll of its own. The two most recent sessions are put in first; scrolling up
+  to the seam at the top puts the next older ones in above it without moving what is on view. While scrolled to the
+  bottom the stream follows the newest output; scrolled up, it stays put, and a round button brings back the
+  newest output and follows it again. Under the output, the
+  agent's memories, skills and trials are folded to a row each, with a count, until opened. The agent's waits and
+  jobs show in the Log. (The owner removed the table of drivers, waits, jobs and inbox from this view on
   2026-11-12.)
 - **v1** Every agent has a look: an outline and a colour. The chief starts as a plain circle. An agent created by
   the chief or a lead takes its creator's colour and a different outline. The builder changes any look, the chief's
@@ -218,10 +260,23 @@ Each item is tagged:
 
 ### Specs
 
-- **v1** Three documents per project: BRD (business requirements, written by the chief), PRD (product
-  requirements, by the Product lead or the chief) and ADD (architecture design, by the Tech lead or the chief).
-- **v1** Each has an author, a revision number and a status of Draft or Approved. Agents revise them as
-  decisions change. They are stored as Markdown in the project.
+- **v1** First-class specification documents (`SpecDocument`, `0..*` per project) and specifications
+  (`Specification`, `0..*` per document). Each specification has a free-form `category`, an optional `subcategory`
+  (up-to-2-tier taxonomy), an explicit `order` for reordering, a revision number, a status of Draft or Approved,
+  and its own comment thread (`Target::Spec`). Only the chief creates, updates, reorders, or deletes spec
+  documents and specifications; all other workers can list, read, and comment on them (using `@mentions` when
+  needed). Legacy BRD, PRD, and ADD Markdown documents fold seamlessly into the same model and remain available
+  for stored logs and existing workflows.
+- **v1** Specs always describe the project itself (its business goals, product capabilities and architecture),
+  never a single task or the act of importing or setting up the project. When importing an existing folder, the
+  chief inspects the repository and writes project-level specs from what the software does and aims to do,
+  without opening a setup task unless the builder asked for immediate work.
+- **v1** The builder can comment directly on individual specifications (and legacy spec line items) by clicking the
+  spec items inline inside the document rather than in separate lists underneath. Spec items with comments unread
+  by the builder show an inline green dot on their bullet or item marker. Opening a spec item shows its thread and
+  any active tasks linked to it, each clickable to open that task's detail. A spec comment routes to the chief
+  (plus any `@mentioned` workers) and wakes it to revise the spec or update the roadmap and reply in that spec's
+  thread.
 - **later** The builder edits a spec directly and agents pick up the change.
 
 ### Tasks
@@ -229,10 +284,11 @@ Each item is tagged:
 - **v1** Tasks form a tree tied to the specs. **Decided (owner, 2026-11-14 and 2026-11-17).** In the owner's
   words: "high-level epic size task like new product surfaces consisting of multiple story/flow size tasks",
   and "I want tasks to represent meaningful work that is either directly related to a spec or is a subtask or
-  descendant of a task that is related to specs". A task at the top of the tree is an epic and names the part
-  of a spec it serves, a section of the BRD, PRD or ADD by its heading. Under an epic are stories, a flow or a
-  surface each, and under a story the tasks its lead gives workers. Only the top two levels have names; the
-  tree is as deep as the work. A task that names no spec and has no parent is refused, with words that say
+  descendant of a task that is related to specs". Tasks track work, and any task at any level (epic, story or
+  subtask) can link to one or more specific line items or sections across the BRD, PRD and ADD. A task at the top
+  of the tree is an epic and must link to at least one spec line item or section. Under an epic are stories, a
+  flow or a surface each, and under a story the tasks its lead gives workers. Only the top two levels have names;
+  the tree is as deep as the work. A task that names no spec and has no parent is refused, with words that say
   what to do. Tasks from before the tree (2026-11-17) stay as they were, at the top, naming no spec.
 - **v1** Small steps of an agent's own work are progress on its task, not tasks. A short answer to the builder
   opens no task: the chief decides, for each message, whether it is answered in the chat, joins work under
@@ -242,10 +298,12 @@ Each item is tagged:
   builder's is dropped. A chief that ends its turn without answering it or taking it up as work is woken again
   with a reminder, as many times as a stalled task is nudged; then the chat tells the builder that the chief
   ended its turns without answering, so they can ask again or read the Log.
-- **v1** Every task has a thread: the comments on it, from the builder and from agents, the recordings agents
-  made of its work, and the reports on it, in order. A file has a thread of comments too. A comment on a task
-  at any level, or on a file, reaches the agent that owns it and wakes it; the agent acts on it and answers in
-  the same thread. The owner calls these steering comments.
+- **v1** The builder communicates with the team in four modes: comments directly on spec items (routed to the
+  chief), comments on work items (epics, stories or tasks, routed to the owner), comments on evidence (which
+  share the thread with their task), and the project chat with the chief. Every task has a thread holding its
+  comments (from the builder and from agents), the recordings agents made of its work, and the reports on it, in
+  order. A non-evidence file has a thread of comments too. A comment wakes the agent that owns what it is on; the
+  agent acts on it and answers in the same thread. The owner calls these steering comments.
 - **v1** Status rolls up the tree: a branch is in progress while anything in it is, planned while nothing is
   and something is a new idea, and done once all of it is. A task whose failed report was accepted is
   finished but not done: the roll-up counts it as failed ("2 of 6 done, 1 failed").
@@ -254,20 +312,24 @@ Each item is tagged:
   not be done, and Failed once such a report is accepted.
 - **v1** The Tasks tab is a living roadmap. **Decided (owner, 2026-11-17).** In the owner's words: "old /
   fully completed tasks are out of sight while currently-working and next-planning status tasks are visible,
-  collapsable, and drillable (to see the thread/leave comments)". The tab draws the tree and opens on what is
-  in progress and what is planned. A task whose whole branch is finished is folded away behind one control
-  that says how many there are ("2 finished, folded away"); opening it shows them in place in the tree, and
-  a finished task with a follow-up open under it stays in sight with it. Any branch collapses and opens, and
-  a collapsed one keeps its roll-up and says when something under it needs the builder. A click on a task
-  opens its thread beside the tree: what it asks, then its comments, recordings and reports in the order
-  they happened, and a box to leave a comment, which reaches the task's owner. The terminal interface shows
-  the same with keys. How each status shows, and the rest of the how, is in `ARCHITECTURE.md`, "The
-  roadmap", and is **proposed**.
-- **v1** Agents raise tasks. A QA worker can raise a bug with a screenshot, under the story or epic it belongs
-  to, and whoever holds that task hears of it. The builder asks the chief, which organises the work into
-  tasks; the desktop app has no button to raise one (the owner's decision of 2026-11-14). The terminal
-  interface still raises one with `n`, under the task selected.
-- **v1** Finished work comes with evidence. **Decided (owner, 2026-11-14).** When a worker reports a new app or a
+  collapsable, and drillable (to see the thread/leave comments)". The tab draws the tree with Task, Workers (face
+  icons of workers working on each task) and Status columns, and opens on what is in progress and what is planned.
+  A task whose whole branch is finished is folded away behind a filter icon button to the left of the "Task" column
+  header; toggling it shows finished tasks in place in the tree, and a finished task with a follow-up open under it
+  stays in sight with it. Task rows do not have Stop buttons. Any branch collapses and opens, and a collapsed one
+  keeps its roll-up and says when something under it needs the builder. Clicking a task opens its detail view
+  covering the entire panel: what it asks, clickable links to its related specs (jumping straight to the Specs tab),
+  its comments with inline attached evidence, recordings and reports in order, and a box to leave a comment. The
+  terminal interface shows the same with keys. How each status shows, and the rest of the how, is in
+  `ARCHITECTURE.md`, "The roadmap", and is **proposed**.
+- **v1** Only the chief and leads raise tasks (`raise_task`). The builder does not raise tasks directly in the
+  desktop app, terminal interface or protocol; the builder communicates through the project chat or comments, and
+  the chief or leads organise the work into tasks. Workers do not raise tasks either: their own steps go to
+  `update_task`, and bugs or follow-ups they discover go to their lead via `message`, `comment` or their `report`.
+- **v1** Finished work comes with evidence. **Decided (owner, 2026-11-14).** Evidence items link directly to their
+  task and optionally to the comment that posted them. A worker can post a comment with attached evidence and
+  `request_review: true` (or attach evidence directly to `report`) in one atomic call so the task owner receives a
+  single notification carrying both the comment description and the evidence. When a worker reports a new app or a
   feature for one as done, x100 has a short recording of it working on the builder's machine, made with a headless
   browser, and keeps it with the task. A report on work that changed what a person sees is refused until it has
   one, unless the agent says why it cannot be recorded. The chief or the lead that reviews the report is told which
@@ -301,27 +363,18 @@ Each item is tagged:
 - **v1** The builder's first task is titled in the builder's own words, shortened to fit.
 - **later** Board view, filters, and linking tasks to a map of the product's parts.
 
-### Files
+### Evidence (folded from Files)
 
-- **v1** Every file the project holds outside the code: what the builder attached, reference images agents made
-  or found, bug screenshots, generated assets. Each shows a preview, its kind, who added it and its size.
-- **v1** Evidence comes first. **Decided (owner, 2026-11-14).** Each recording plays in its card as a looping
-  GIF, tagged "Evidence" with the title of the task it shows and what was done on the page. Its first frame
-  shows at once, while the rest is still being decoded (**decided**, owner, 2026-11-17, as part of R6b).
-- **later** Evidence is deleted after a number of days the builder picks (the page's mock offers 7, 30 or 90).
-  Until then it is kept like any file and removed by hand.
-- **v1** The builder can remove a file to save space. Removal is logged, and a removed recording leaves its
+- **v1** Files and evidence are folded into task threads rather than shown in a separate Files tab. Recordings play
+  inline as looping GIF cards inside their task thread (with their first frame decoded and shown immediately while
+  remaining frames decode, **decided**, owner, 2026-11-17, as part of R6b), and commenting on evidence shares the
   task's thread.
-- **v1** The builder comments on a file, and the comment reaches the agent that added it, or for one the
-  builder added, the owner of the task it is attached to. A recording's comments show in its file's thread;
-  the recording itself is in its task's thread. Each card says how many comments its file has, and opens its
-  thread beside the cards, where the builder reads them and leaves one; a recording in a task's thread opens
-  its file's thread the same way.
+- **later** Automatic retention for old recordings (7, 30 or 90 days).
 
 ### Budget
 
 - **v1** A budget is a total for one project, not a monthly fee: the most the chief may spend on models for the
-  whole project.
+  whole project. A new project starts at $100.
 - **v1** Shows spend against the project budget, spend per agent, and tokens used.
 - **v1** Nothing new starts once the project budget is reached, and the chief tells the builder.
 - **v1** Every lead has a budget of its own, taken out of the project's total. The chief sets it, and the builder
@@ -361,37 +414,72 @@ Each item is tagged:
 ### Preview
 
 - **v1** An agent that starts a server for the builder makes it reachable on the builder's machine, at an address
-  on 127.0.0.1 that nothing beyond the machine can reach. The address goes when the server stops.
+  on 127.0.0.1 that nothing beyond the machine can reach, and records the command and port as the project's
+  preview launcher. When the server stops (for example after a daemon restart), opening the Preview tab starts it
+  again on the project's main branch automatically, and the toolbar offers Restart.
 - **v1 (owner, 2026-11-14)** The development build shows inside the Preview tab, and the builder can click,
-  type and scroll in it. Above it are Back, Reload, the page's address and "Open in your browser". Another tab
-  or another project hides it. This needs the preview helper, which on Linux needs WebKitGTK. Without the
-  helper, or on a system it does not run on yet, the tab is a link that opens the build in the builder's own
-  browser and says why. The helper's build waits on the owner (see `docs/STATUS.md`).
-- **v1** With no server, a static build in the project's folder (`index.html` at its root, or in `dist`,
-  `build` or `out`) is offered, and opens in the tab.
+  type and scroll in it. Above it are Back, Reload, Restart (when a preview command is known), the page's address
+  and "Open in your browser". Another tab or another project hides it. This needs the preview helper, which uses
+  WebView2 on Windows and WebKitGTK on Linux (X11). Without the helper, or on a system it does not run on yet,
+  the tab is a link that opens the build in the builder's own browser and says why.
+- **v1** With no server or recorded preview command, a static build in the project's folder (`index.html` at its
+  root, or in `dist`, `build` or `out`) is offered, and opens in the tab.
 - **later** A view of the running app the project is building, with two selectors: which app (a project may
   hold several, for example a website and a dashboard) and which version (In development, Staging,
   Production). Versions not deployed yet are disabled.
 
 ### Infra
 
+- **v1** Hidden from the tab bar when the project has no Homebox link or non-local environments. When linked or
+  provisioned, shows the project's remote environments and deployment state.
 - **later** A live map of the infrastructure the project uses: providers as regions, services as tiles,
   connections between them, and a live metric per service. The website shows Cloudflare, Neon, AWS and Stripe
   as an example. Agents do the provisioning through the builder's own cloud accounts.
 
 ### Settings (per project)
 
+- **v1** All toggle switches across Settings use monochrome white when turned on.
+- **v1** Project name (Intent is no longer shown in Settings), Archive project, and Delete project. Archiving hides
+  the project under the sidebar's collapsible Archived section with a Restore button. Deleting asks for
+  confirmation and lets the builder select the scope of deletion: local x100 state (memories, specs, linked files,
+  worktrees, and project-only vault credentials) is removed while the source folder stays; optional checkboxes
+  (unchecked by default) clean up remote Homebox infrastructure and delete the remote GitHub repository first.
 - **v1** Ask me about: Nothing, High risk only, Medium and up, Every decision.
 - **v1** Project budget, in total, and a budget for each lead.
-- **v1** Harnesses and models x100 may use: a list the builder turns on and off. Turning one off hands the work
-  of any driver using it to another driver.
-- **v1** An effort range per lead, set by the chief and adjustable by the builder.
-- **v1** Credentials: add one, limit the hosts it may reach and the commands that may receive it, and choose
-  which projects may use it. A value can be entered and replaced, never read back.
-- **v1** Decision model: connect Gemini Decision 1, OpenAI's Decisions API or TypeSafe AI's Jev with an API
-  key. It rates the risk of actions no rule covers, and how hard the builder's first message is (see
-  [Drivers and handoff](#drivers-and-handoff)). With none connected, such a read goes through and such a
-  write is held, and the first message is not rated.
+- **v1** Harnesses x100 may use: lists only configured harnesses, one row per harness and account rather than per
+  model, with a toggle to allow or turn off each account. An allowed account brings every model its harness
+  reports it offers, so no setting names a model. A new project allows every local login x100 finds, and no API
+  key until the builder allows it. Turning one off hands the work of any driver using it to another driver. A `+` button connects additional Claude Code, Codex or Antigravity accounts, each with its own
+  local login directory or vault API key, so multiple subscriptions or keys can run with seamless handover.
+- **v1** Each agent's effort range is the chief's to manage. Settings does not show it, and the builder does
+  not set it there.
+- **v1** Credentials and vaults: one global vault (shared across projects) and per-project vaults. Add a secret to
+  the global vault or a project's vault, limit the hosts it may reach and the commands that may receive it, and
+  replace or remove it. Values are never read back; workers inspect available placeholder references (`ref_...`),
+  names, vault scope, allowed hosts, and allowed commands via `list_secrets`.
+- **v1** Two-tier project settings: operational Tier 1 settings (`name`, `intent`, `preview`, `remote_repo`) can be
+  updated by the chief or managers via `update_project_settings`; security, approval, budget, sandbox, and review
+  guardrails remain builder-only.
+- **v1** Remote repository: a per-project toggle (`remote_repo`, off by default), controllable by the builder in
+  Settings and by managers or the chief through `update_project_settings`. Turning it on for the first time creates
+  a private GitHub repository through the connected `gh` integration and pushes `main`; turning it off pauses
+  synchronisation while keeping the recorded repository, and turning it back on reuses that repository. While on,
+  x100 automatically fast-forward pulls `main` on project open and before merges into `main`, and automatically
+  pushes `main` after a merge lands. Homebox and other cloud deployments require `remote_repo` to be on; to deploy
+  to Homebox, the chief enables `remote_repo`, calls `upsert_homebox` (or `deploy`) to register or update the
+  project in Homebox and read back its environments and URLs into the project's `Environment` entities, and then
+  deploys.
+- **v1** Decision models: a Harnesses-style list of configured decision model providers (Gemini Decision 1, OpenAI's
+  Decisions API, or TypeSafe AI's Jev). One or more providers can be added with `+`, toggled on or off
+  independently, and configured via a settings cog shown on hover to the left of the toggle (to adjust confidence
+  threshold, replace the API key, or remove the provider). The active enabled provider rates the risk of actions no
+  rule covers, rates how hard the builder's first message is (see [Drivers and handoff](#drivers-and-handoff)),
+  routes cold follow-up turns within a lead's effort range, suppresses wakes on FYI-only worker comments that
+  mention no one, auto-retries flaky merge checks once before failing the merge, and backs the `classify_batch`
+  tool so agents can classify batches of items in parallel without burning frontier tokens. With none enabled,
+  unruled reads go through, unruled writes are held, triage defaults safely (no effort override, comments wake,
+  failed checks do not auto-retry), and `classify_batch` returns an error explaining that no decision model is
+  connected.
   - **proposed (R5)** The rating has no switch of its own: it is one call per project, whose input is cut to
     4,000 characters of the message, under a fiftieth of a cent at the listed prices, and disconnecting the
     decision model stops it.
@@ -454,10 +542,14 @@ Each item is tagged:
   in the app and in the terminal interface, in a place of their own apart from any project's Settings tab, so the
   builder never takes one for the other. The owner asked for it after the stall timeout could be set only through
   the protocol.
-  - **proposed (2026-11-20)** In the app, "Settings for every project" at the foot of the sidebar opens a page in
-    place of the project, as "Needs you" does, and it opens with no project at all. In the terminal interface,
-    Ctrl-G opens it from anywhere but a question being answered, the first message's box included, and Esc goes
-    back to where the builder was.
+  - **decided (owner, 2026-11-22)** In the app, "Settings for every project" at the foot of the sidebar opens a
+    modal over the window with a side panel of categories and live search, using the same compact field components
+    as a project's Settings tab (single-line rows, values floating on the right, plain buttons, dropdown selects,
+    toggle switches, file/folder pickers instead of naked path text inputs, and `(?)` tooltip icons instead of
+    inline subtext). Setting changes save automatically in real time (on blur, Enter, or after a short debounce
+    for text fields; immediately on selection for dropdowns, toggles, and file/folder pickers) with no "Set"
+    button beside field values. In the terminal interface, Ctrl-G opens it from anywhere but a question being
+    answered, the first message's box included, and Esc goes back to where the builder was.
   - **proposed** It shows every setting `daemon.set_setting` takes, under Agents and drivers, Usage windows, The
     machine's room, Scheduling, Sandbox, Decision model and The desktop app. Each has a label, a sentence on what
     it does, its value as the daemon holds it, and its default.
@@ -520,7 +612,7 @@ say whether its teams climb better than a lone agent or a team that never change
 
 - **v1** x100 runs the agent harnesses the builder already has as drivers, on the builder's existing logins,
   subscriptions included. Each such driver runs in a terminal of its own, which the builder sees by opening the
-  agent in the Team tab. First targets are Claude Code and Codex. Others, including a custom harness around any
+  agent in the Team tab. First targets are Claude Code, Codex and Antigravity. Others, including a custom harness around any
   LLM, plug in through one harness interface.
 - **v1** Agents use the builder's own tools and accounts: git hosting, cloud, databases.
 - **v1** Runs on the builder's operating system. `ARCHITECTURE.md` says which come first.
@@ -532,15 +624,15 @@ say whether its teams climb better than a lone agent or a team that never change
   the work needs. Neither the builder nor the chief picks one by hand.
 - **v1 (owner, 2026-11-17, asked 2026-11-14)** The chief's model and effort fit what the builder asked for.
   Before the chief's first turn, the decision model rates the builder's first message for difficulty, and the
-  chief's model is chosen from those the builder allows: the mid tier (Sonnet's class) at least, the top tier
+  chief's model is chosen from those the harnesses the builder allows offer: the mid tier (Sonnet's class) at least, the top tier
   (Opus's or Fable's class) only for hard and very hard work. The rating also sets the chief's effort. With no
   decision model connected, the chief gets the mid tier at its default effort.
   - **proposed (R5)** The scale is easy, medium, hard and very hard: easy is the mid tier at Low, medium the
     mid tier at Medium, hard the top tier at High, very hard the top tier at Max. The chief's effort range
     becomes that one level, unless the builder set the chief's range first, which stays. A rating that cannot
     be had (no decision model, an error, a refusal, or no answer within five seconds) gives the mid tier and
-    leaves the chief's range as it was, Low to Medium for a new project. If the builder allows nothing on the
-    rated tier, the chief runs on the highest tier the builder does allow, so it always starts. Each harness
+    leaves the chief's range as it was, Medium to High for a new project. If no allowed harness offers a
+    model on the rated tier, the chief runs on the highest tier one does offer, so it always starts. Each harness
     says which tier each of its models is in, so a harness with other model names maps onto the same tiers.
     The Log has the rating and its reason, and the line for the chief's first driver names its model, effort
     and tier and the rating that chose them. Only the first message is rated.
@@ -581,17 +673,18 @@ say whether its teams climb better than a lone agent or a team that never change
   open, except for the project the builder is looking at; a switch at the top of the list turns notifications
   off. The terminal interface shows the count and a mark in its title line, opens the list with Ctrl-W, and has
   `x100 waiting`.
-- **v1** The builder pauses and resumes a project, from the bar of its tabs (P in the terminal interface,
-  `x100 pause` and `x100 resume`). While paused, no turn starts and nothing that would start one fires; a turn
-  already running ends by itself. The builder can still read, comment and answer, and what is said waits for the
-  resume. Resuming carries on where the project was, with nothing failed or nudged for the time it was paused.
-  No reflection starts in a pause: a scheduled one comes once after the resume, and what another trigger would
-  have reflected on waits for the next reflection. Reflect now says the project is paused.
-- **v1** The builder stops a task, from its row in Tasks, or an agent, from its view in Team (S in the terminal
-  interface, `x100 stop`). Every driver working under it ends at once, its work stays on its branch and in its
-  worktree, its delegator is told, and it waits until the builder starts it again, which the same agents do.
-  Stop everything, at the top of the list, pauses every project and ends every driver at once; resuming a project
-  starts it again.
+- **v1** The builder pauses and resumes a project, from the pause/resume icon button at the top right of its tab bar
+  (P in the terminal interface, `x100 pause` and `x100 resume`). While paused, no turn starts and nothing that
+  would start one fires; a turn already running ends by itself. The builder can still read, comment and answer,
+  and what is said waits for the resume. Resuming carries on where the project was, with nothing failed or nudged
+  for the time it was paused. No reflection starts in a pause: a scheduled one comes once after the resume, and
+  what another trigger would have reflected on waits for the next reflection. Reflect now says the project is
+  paused.
+- **v1** The builder stops a task or agent via the terminal interface (S) or CLI (`x100 stop`); in the desktop app,
+  Stop buttons are omitted from the Team and Tasks views. Every driver working under a stopped target ends at
+  once, its work stays on its branch and in its worktree, its delegator is told, and it waits until the builder
+  starts it again, which the same agents do. Stop everything, at the top of the list, pauses every project and
+  ends every driver at once; resuming a project starts it again.
 
 ### Strict security
 

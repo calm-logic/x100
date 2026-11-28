@@ -28,6 +28,7 @@ pub mod glass;
 pub mod held;
 pub mod infra;
 pub mod input;
+pub mod loading;
 pub mod log;
 pub mod markdown;
 pub mod needs;
@@ -37,6 +38,7 @@ pub mod platform;
 pub mod preview;
 pub mod reflection;
 pub mod review;
+pub mod select;
 pub mod session;
 pub mod settings;
 pub mod shell;
@@ -61,16 +63,25 @@ use crate::shell::Shell;
 
 /// What the app sets up once, before any window.
 pub fn init(cx: &mut App) {
+    // Inter is bundled so the app reads the same on every platform, whatever fonts it has.
+    let fonts = [
+        &include_bytes!("../assets/fonts/Inter-Regular.ttf")[..],
+        include_bytes!("../assets/fonts/Inter-Medium.ttf"),
+        include_bytes!("../assets/fonts/Inter-SemiBold.ttf"),
+        include_bytes!("../assets/fonts/Inter-Bold.ttf"),
+        include_bytes!("../assets/fonts/Inter-Italic.ttf"),
+    ];
+    if let Err(e) = cx
+        .text_system()
+        .add_fonts(fonts.into_iter().map(std::borrow::Cow::Borrowed).collect())
+    {
+        ::log::warn!("could not load the bundled Inter font: {e}");
+    }
     input::bind_keys(cx);
     cx.set_global(platform::FileDialog::here());
     if let Some(helper) = preview::PageHelper::here() {
         cx.set_global(helper);
     }
-}
-
-/// Opens the main window on a connected client, notifying the desktop of what needs the builder.
-pub fn open_window(cx: &mut App, client: Client) -> gpui::Result<WindowHandle<Shell>> {
-    open_window_with(cx, client, session::desktop())
 }
 
 /// Opens the main window with `notifier` in place of the desktop's notifications, as tests do so
@@ -80,21 +91,34 @@ pub fn open_window_with(
     client: Client,
     notifier: session::Notifier,
 ) -> gpui::Result<WindowHandle<Shell>> {
+    cx.open_window(window_options(cx), |_, cx| {
+        let session = cx.new(|cx| Session::with_notifier(client, notifier, cx));
+        cx.new(|cx| Shell::new(session, cx))
+    })
+}
+
+/// Opens the main window before the client has connected, notifying the desktop of what needs the
+/// builder. It shows the liquid circle until `connect` answers, then grows it into the app.
+pub fn open_window(
+    cx: &mut App,
+    connect: tokio::sync::oneshot::Receiver<Result<Client, x100_client::ClientError>>,
+    failed: std::rc::Rc<std::cell::Cell<bool>>,
+) -> gpui::Result<WindowHandle<loading::BootView>> {
+    cx.open_window(window_options(cx), |_, cx| {
+        cx.new(|cx| loading::BootView::new(connect, session::desktop(), failed, cx))
+    })
+}
+
+fn window_options(cx: &App) -> WindowOptions {
     let bounds = Bounds::centered(None, size(px(1400.), px(900.)), cx);
-    cx.open_window(
-        WindowOptions {
-            window_bounds: Some(WindowBounds::Windowed(bounds)),
-            titlebar: Some(TitlebarOptions {
-                title: Some("x100".into()),
-                ..Default::default()
-            }),
-            app_id: Some("x100".into()),
-            window_min_size: Some(size(px(900.), px(560.))),
+    WindowOptions {
+        window_bounds: Some(WindowBounds::Windowed(bounds)),
+        titlebar: Some(TitlebarOptions {
+            title: Some("x100".into()),
             ..Default::default()
-        },
-        |_, cx| {
-            let session = cx.new(|cx| Session::with_notifier(client, notifier, cx));
-            cx.new(|cx| Shell::new(session, cx))
-        },
-    )
+        }),
+        app_id: Some("x100".into()),
+        window_min_size: Some(size(px(900.), px(560.))),
+        ..Default::default()
+    }
 }

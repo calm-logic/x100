@@ -13,6 +13,151 @@ for the session that orchestrates it. The full running log, run by run, is in `g
 - **Latest whole-workspace runs recorded:** after R16, the orchestrator's run on 2026-11-20 with browser, sandbox and
   session-bus tests forced on: 1,200 passed, 1 failed (a merge-order test, passing 20 of 20 alone, being traced) and
   16 ignored, clippy and fmt clean. Earlier runs are in each milestone's entry below.
+- **Start pack sections are capped (2026-11-27).** One pack had reached 2.4 million characters, nearly all of it the
+  diff of vendored files, and the providers refused it. The tool-call section now shows the latest 20 calls clipped
+  and counts the rest by tool, the diff section lists every file with line counts and shows hunks only for source
+  files within a quarter of the budget, and a hard ceiling holds the whole volatile part to the pack's budget.
+  Checked on Linux with `cargo test -p x100-orch` pack tests (a 2 MB vendored file beside a small change, 500
+  long calls, the whole-pack ceiling), clippy and rustfmt on the changed files. Not verified on macOS.
+- **The workspace's last five failing test targets pass (2026-11-27).** Each was traced to where it first went
+  wrong:
+  - Asking an installed program for its models made the program's home directory in the daemon's home
+    (`~/.codex`, `~/.claude`, `~/.gemini/antigravity-cli`), and discovery then took that directory for a login. A
+    machine with `agy` and no Antigravity login got an Antigravity login harness, a new project allowed it, and
+    the chief's driver failed to start on it three times and waited for good (`x100-app --test real_e2e`).
+    Logins are now looked for first, and a program with none is asked in `probe-home` under the data directory.
+  - Codex 0.171 deprecates `[features].multi_agent`, warns about it on every start, and offered the model
+    `spawn_agent` and its other sub-agent tools with it off. The driver writes `[agents] enabled = false` and
+    `multi_agent_v2 = false` instead, and `x100-drivers --test codex` asserts that no request offers
+    `spawn_agent`; it failed on the old configuration.
+  - With every model a harness reports open to a project, the chief in the daemon's real-program tests ran on
+    gpt-5.5, which Codex gives `tool_search` and no free-form `exec`, so the scripted `exec` call was refused
+    (`x100d --test sandbox_real`, `--test terminal`). The tests now pick gpt-6-luna in the chat, as a builder
+    would, after the harness is allowed.
+  - `x100d --test access`'s check-command test raced: the worker's turn on its failed merge could end before the
+    take-back and the builder's comment, and with one turn allowed without progress its task failed. It failed 5
+    of 12 runs at the last commit too. The worker now waits until the folder is taken back, as the objective's
+    test does, and passed 12 of 12.
+  - Observed, not changed: a turn can start on a warm driver between the take-back's commit and the project
+    loop stopping its drivers, so it sees the path for that turn until it is stopped.
+  - Verified on Linux (WSL2; not verified on macOS) with Codex 0.171.0: each of the five targets passes alone,
+    `cargo clippy --workspace --all-targets -- -D warnings` and `cargo fmt --check` pass, and `cargo test
+    --workspace --no-fail-fast` gave 1,293 passed, 2 failed and 16 ignored. The two failures, `x100-tui --test
+    reshape` and `x100d --test memory`'s skill-on-main test, passed in the run before this change and passed 10 of
+    10 each alone afterwards; they run on the scripted harness this change does not reach, and were not traced.
+- **A project allows harness accounts, not models (2026-11-27).** `Settings.allowed` is a set of `HarnessId`, and
+  `SettingChange::Allow` names a harness. Every model an allowed harness reports it offers is open to the router,
+  the chief's tier floor, pins and start packs, so no setting names a model. A new project allows every login
+  harness found (every harness with `scripted`), and still no API-key harness. Settings in the app and the
+  terminal interface shows one toggle per harness account. By the builder's word nothing reads the old per-model
+  shape: the 25 fixture builds that held it are deleted and one set, `allow-harness`, was saved from this build
+  with `scripts/save-stored-log.sh`'s steps on an uncommitted tree, so it should be saved again from the commit.
+  Verified on Linux (WSL2; not verified on macOS): `cargo build --workspace --all-targets`, `cargo clippy
+  --workspace --all-targets -- -D warnings`, `cargo fmt --check` and `cargo test -p x100-store --test stored_logs`
+  (8/8) pass, and the 35 daemon scenarios the fixtures come from passed; the whole workspace's tests were not run.
+- **Project archive/delete, atomic comment+evidence, Settings/Team/Tasks/Specs UI updates, Chief model stickiness & permanence, and stitched work log (2026-11-27).**
+  - Project lifecycle: added `ProjectArchived`, `ProjectUnarchived`, and `ProjectDeleted` daemon events and
+    `projects.archive` / `projects.delete` RPCs. Archived projects hide into a collapsible Archived section in the
+    sidebar with a Restore button. Project deletion in Settings requires confirmation and exposes optional remote
+    cleanup checkboxes (unchecked by default) for releasing Homebox infrastructure (`POST /api/projects/{id}/release`)
+    and deleting the remote GitHub repository (`gh repo delete`) before removing local x100 state (memories, specs,
+    linked files, worktrees, and project-only vault credentials) while preserving the user's source folder.
+  - Atomic Comment + Evidence + Review Request: linked `EvidenceItem.comment` and `Comment.evidence`, added
+    `EvidenceDraft` to `ToolCall::Comment`, `ToolCall::Report`, and `comments.post`, and added `request_review` on
+    `ToolCall::Comment` so a worker can post a comment with evidence and request review in one atomic call, delivering
+    one `InboxItem::Report` notification to its delegator instead of separate comment and report notifications.
+  - Settings, Tabs, and Controls: removed Intent from Project Settings; replaced Decision model Status/Provider rows
+    with a Harnesses-style multi-provider list (`decision_model.set_enabled`) with hover settings cogs and monochrome
+    white toggles across Settings; switched the top-right Pause button to an icon button; hid the Infra tab when no
+    Homebox link or non-local environment exists; removed the Files tab across the desktop app and TUI (folded into
+    inline task-thread evidence).
+  - Team tab and stitched work log: unified Chief and sub-worker views into one centered agent detail layout with
+    clickable parent breadcrumbs starting at Chief, added a perimeter wave animation grounded to the agent's outline
+    while working (`face_working`), removed the Stop button from the Team view, and stitched driver transcripts into
+    one continuous log with color-coded inline `"New Driver: <harness> · <model> <effort> - <reason>"` markers.
+  - The work log as one scrolling stream: each driver session is an item of a tail-following GPUI `list`, and the
+    terminal view is as tall as its scrollback and lines with no scroll of its own, building only the lines on
+    view. Scrolling up to the top seam splices the next older sessions in above without moving what is on view,
+    and a round button returns to the newest output. The list measures every item, those spliced in included, so
+    a scroll up reaches the oldest session put in rather than stopping at the last one measured. `tests/output.rs`
+    (4, the seam test run six times), `tests/terminal.rs` (11) and `tests/agent_terminal.rs` (3) pass on Linux.
+    Not verified on macOS.
+  - Tasks and Specs follow-ups: removed `"A comment reaches ..."` from thread views and Stop buttons from task rows;
+    replaced the top `"X finished, folded away"` row with a funnel filter icon left of `"Task"` and replaced `"Under
+    it"` with a `"Workers"` face-icon column; expanded task details to cover the full panel with clickable links to
+    Specs; removed separate spec-items and linked-tasks lists under spec documents in favor of directly clickable
+    inline spec items with green unread-comment dots and clickable active-task chips inside spec detail threads.
+  - Chief model stickiness and session permanence: pinned the Chief's subsequent turns (including reports, comments,
+    and handoffs) to the builder's chosen model and effort until switched back to Auto; protected the Chief's warm
+    session from `WarmTooLong`, `TooManyTasks`, and `TooOld` while project tasks are active (and deprioritized it for
+    LRU eviction), instructed the Chief to delegate inbox processing to a dedicated subagent, and let its session
+    close cleanly on warm expiry once all tasks are idle.
+  - Verified on Linux (WSL2; not verified on macOS): `cargo build --workspace`, `cargo clippy --workspace
+    --all-targets -- -D warnings`, `cargo fmt --check`, `x100-store` unit/integration tests (35/35) plus
+    `stored_logs::every_stored_log_from_an_earlier_build_folds_to_what_its_build_folded`, and full workspace
+    `TMPDIR=/tmp cargo test --workspace --exclude x100-store --no-fail-fast` (1,221 passed in the bulk pass, followed
+    by clean targeted re-runs after fixes: `x100-orch --test evidence` 3/3, `--test prompt_cache` 6/6, `--test
+    reflection` 19/19; `x100d --test decision` 3/3, `--test needs_drivers` 4/4, `--test protocol` 11/11, `--test
+    rating` 8/8, `--test terminal` 4/4, `--test integrations` archive/delete; `x100-app --test agent_terminal` 3/3,
+    `--test looks` 3/3, `--test objective` 2/2, `--test output` 4/4, `--test reflection` 1/1, `--test roadmap` 7/7,
+    `--test window` 3/3; `x100-tui --test objective --test pty --test session` 4/4). Observed pre-existing local CLI
+    failure outside this change: `x100-drivers --test codex` (`[features].multi_agent` deprecation warning from local
+    `codex` CLI).
+- **Remote repository toggle, Homebox upsert, and JEV decision-model addins (2026-11-26).**
+  - Added per-project `remote_repo: bool` setting (default `false` for stored-log compatibility), controllable by
+    both the builder (Desktop Settings, TUI Settings, `projects.change_setting`) and managers or the chief via
+    `update_project_settings`. Enabling for the first time creates a private GitHub repository via connected `gh`
+    (or reuses an already-linked Homebox repository), records `SettingChange::Repository`, pushes `main`, and
+    enables automatic fast-forward pulls on project open and before `main` merges plus automatic pushes after
+    `main` merges land. Cloud deployments (`deploy`, `upsert_homebox`, `projects.deploy`) require `remote_repo` to
+    be enabled (`NO_REMOTE_REPO` refusal when off). Added `upsert_homebox` and Homebox environment URL syncing into
+    first-class `EnvironmentKind::Homebox` records across `upsert_homebox`, `link_homebox`, and `deploy`.
+  - Extended the connected decision model (Jev `jev-1.14.0`, Gemini Decision 1, OpenAI Decisions) with four
+    orchestrator addins in `x100-gate::triage` and `x100-orch::triage`: cold-turn effort routing
+    (`OneOffPurpose::RouteTurn`), worker FYI comment wake suppression at confidence >= 0.75
+    (`OneOffPurpose::TriageComment`), single automatic retry of transient flaky merge checks at confidence >= 0.75
+    (`OneOffPurpose::TriageFailure`), and the parallel read-only `classify_batch` tool backed by `DynamicAsking`
+    (`OneOffPurpose::ClassifyBatch`, 1 to 64 items, bounded concurrency 8).
+  - Verified on Linux (WSL2; not verified on macOS): `cargo fmt --check`, `cargo build --workspace`,
+    `cargo clippy --workspace --all-targets -- -D warnings`, `x100-store --test stored_logs` (8/8),
+    `x100-integrations`, `x100-gate`, `x100-tui --test integrations`, `x100d --test integrations` (10/10),
+    `x100d --test triage` (3/3), `x100d --test decision` (3/3), `x100d --test rating` (8/8), and full workspace
+    `TMPDIR=/tmp cargo test --workspace --no-fail-fast` (1,265 passed in the full pass plus individual re-runs of
+    the 3 timing-sensitive tests `x100-app --test window`, `x100-orch --test reflection`, and `x100d --test
+    access`, and `x100-tui --test integrations` after fixing the test for the `remote_repo` prerequisite). Observed
+    pre-existing local CLI failures outside this change: `x100-drivers --test codex` (`[features].multi_agent`
+    deprecation warning from local `codex` CLI) and `x100-drivers --test antigravity` (missing `ToolResult` event
+    for `write_file` from local `antigravity` CLI).
+- **Architecture alignment (20 entities, 8 rules, 2026-11-26).** Aligned the workspace with the 20-entity
+  organisation model and its 8 rules:
+  - Worker vs Agent domain model (preserving stored wire names `agent`/`agt_` and `driver`/`drv_`), explicit
+    manager capability (`Position::Worker { manager, budget }`), Chief allowed to create both managers and
+    non-managers directly while remaining delegate-only (`branches::hands_out` for Chief only), non-chief
+    managers encouraged to delegate without a hard code-edit block, and non-manager workers restricted from
+    creating workers, raising tasks, delegating, or reviewing reports (Rule 7).
+  - Swarm concurrency (`max_concurrency > 1` on one durable worker): `Slot = (AgentId, Option<TaskId>)`,
+    `Driver.task`, per-`(Worker, Task)` sandboxes, per-task branches (`x100/<task>`), first-class
+    `CommitRecord`s, and `Verdict::Discard` to close losing strategies without merging. Verified end-to-end in
+    `crates/x100-orch/tests/swarm.rs` with 3 concurrent strategies on one `Optimizer` worker (`serial = false`).
+  - Communication rules (Rules 1, 2, 5, 6): worker-to-worker DMs (`Recipient::Agent`) disallowed; `message` is
+    Chief-to-Builder only; standalone `Target::File` comments refused (evidence redirects to its task thread);
+    comment alerting fans out to assignees, supervisor/delegator on assignee comment, Chief on spec comments,
+    and `@mentioned` workers without ping-pong replies.
+  - First-class entities: Chief-only `SpecDocument` and `Specification` (free-form 2-tier `category` /
+    `subcategory` taxonomy, explicit `order`, `Target::Spec` threads, seamless legacy BRD/PRD/ADD folding),
+    multi-`Codebase` (`cdb_`), per-task `Branch` (`brn_`), `CommitRecord`, Local and Homebox remote
+    `Environment` (`env_`), first-class `EvidenceItem` (`evi_` across 5 kinds linked to `EnvironmentId`),
+    explicit Global vs Project `VaultScope` with read-only `list_secrets`, and Tier-1 operational
+    `update_project_settings`.
+  - UI and protocol: `crates/x100-proto/PROTOCOL.md` synced; `x100-app` and `x100-tui` updated for Manager and
+    `xN` concurrency badges, first-class `SpecDocument`/`Specification` views, Global/Project vault badges, and
+    Local/Homebox environments in Preview.
+  - Verified on Linux (WSL2; not verified on macOS): `cargo build --workspace`, `cargo clippy --workspace
+    --all-targets -- -D warnings`, `cargo fmt --check`, `cargo test -p x100-store --test stored_logs`, and full
+    workspace test suite. Observed outside this change: `x100-drivers --test codex` fails against the locally
+    installed `codex` CLI due to its `[features].multi_agent` deprecation warning, and `x100-bench --test suite`
+    passes with `TMPDIR=/tmp` (long sandbox `TMPDIR` exceeds Linux `UNIX_PATH_MAX` for Chromium's singleton
+    socket).
 - **In progress:** the roadmap to the mission in `docs/V1_PLAN.md`, by the owner's decision of 2026-11-17, run as a
   loop of Opus builders and Sonnet verifiers. R0, R9, R1, R6a, R2, R5, R8, R6b, R3, R7, R4 and R12's first part are
   landed. R12's second part (one milestone built in x100 on a real provider, `docs/DOGFOOD.md`) is next, approved by
@@ -24,13 +169,12 @@ for the session that orchestrates it. The full running log, run by run, is in `g
   traced on 2026-11-18, two of them to real faults, now fixed (see [Resolved incidents](#resolved-incidents)); one is
   traced and not fixed, and the rest are in [Known flaky tests](#known-flaky-tests-not-traced).
 - **Waiting on the owner:** two decisions on the Preview tab's page inside the panel, whether to keep the rule for a
-  builder's message the chief leaves unanswered, six defaults of how reflection starts and what it may spend, which
-  models a new project allows its chief, since by default the rating can only choose among the cheapest, R8's choices
-  on pause, stop and the list, R3's bounds on what the chief may change by itself, how the roadmap folds, R7's (when
-  an approval carries over a moved target, and whether a wait on something that has already happened should be
-  answered and not refused), and R4's (the pilot itself, whether it runs with a decision model connected, and whether
-  a round's reporting turn may finish past the round's budget) (see [Open questions](#open-questions)). Nothing
-  blocks.
+  builder's message the chief leaves unanswered, six defaults of how reflection starts and what it may spend, R8's
+  choices on pause, stop and the list, R3's bounds on what the chief may change by itself, how the roadmap folds,
+  R7's (when an approval carries over a moved target, and whether a wait on something that has already happened
+  should be answered and not refused), and R4's (the pilot itself, whether it runs with a decision model connected,
+  and whether a round's reporting turn may finish past the round's budget) (see [Open questions](#open-questions)).
+  Nothing blocks.
 
 ## How a milestone is accepted
 
@@ -2530,7 +2674,9 @@ The marketing site at `https://x100.dev` is deployed by hand through Homebox, no
   the fall-back with the real catalogues: a default project's chief runs on the cheapest model at the rated
   effort, so a hard first message means Max on Haiku for the whole project. The coordinator's recommendation of
   2026-11-18: allow each terminal harness's mid and top models by default, since the plan's words are "the mid
-  tier at least"; it left the default alone because it changes what a new project may spend.
+  tier at least"; it left the default alone because it changes what a new project may spend. Settled by the
+  builder on 2026-11-27: a project allows harness accounts, not models, and a new one allows every login harness
+  found, so the rating chooses among every model each offers.
 - **Pending, the owner's: how the chief's rating works.** The plan fixes the rule (the mid tier at least, the
   top tier only for hard and very hard work, the mid tier at a default effort with no decision model). These
   are R5's builder's choices of 2026-11-18, each **proposed**: the scale has a fourth level, medium, which gives

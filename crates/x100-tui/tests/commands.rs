@@ -8,7 +8,6 @@ use std::process::{Command, Output, Stdio};
 
 use common::*;
 use x100_core::action::{ActionState, AskMeAbout};
-use x100_core::harness::{HarnessKind, HarnessModel, ModelName};
 use x100_core::project::SettingChange;
 use x100_proto::{ChangeProjectSetting, ListProjects};
 
@@ -57,45 +56,11 @@ fn code(o: &Output) -> i32 {
 fn a_pipeline_makes_a_project_talks_to_its_ceo_and_reads_the_log() {
     let run = Run::start();
     run.long_waits();
-    // The project is made by a command, and the script's long-lived model is turned off by the
-    // test so the run is the one the daemon's own Fernleaf test settles.
+    // The project is made by a command.
     let made = x100(&run, &["new"]);
     assert_eq!(code(&made), 0, "{}", err(&made));
     let id = out(&made).trim().to_owned();
     let project: x100_core::id::ProjectId = id.parse().expect("a project id on stdout");
-    let long = run.client.with_state(|s| {
-        let harness = s
-            .daemon
-            .harnesses()
-            .find(|h| {
-                h.kind
-                    == HarnessKind::Custom {
-                        name: "fake-fernleaf".into(),
-                    }
-            })
-            .map(|h| h.id)
-            .unwrap();
-        HarnessModel {
-            harness,
-            model: ModelName("fake-long".into()),
-        }
-    });
-    run.rt
-        .block_on(
-            run.client
-                .wait_for(WAIT, |s| s.projects.get(&project).map(|_| ())),
-        )
-        .unwrap();
-    run.rt
-        .block_on(run.client.change_setting(
-            project,
-            SettingChange::Allow {
-                what: long,
-                allowed: false,
-            },
-        ))
-        .unwrap();
-
     // The brief comes from stdin, and the chat is followed until the CEO asks its question.
     let o = pipeline(
         &run,
@@ -221,7 +186,7 @@ fn a_pipeline_makes_a_project_talks_to_its_ceo_and_reads_the_log() {
     assert_eq!(m.message.body, "Forest greens");
     assert!(m.message.in_reply_to.is_some(), "it answered the question");
 
-    // Following prints what happens after it started: tasks raised while it runs are its lines.
+    // Following prints what happens after it started: comments posted while it runs are its lines.
     let mut follower = Command::new(X100)
         .arg("--socket")
         .arg(run.daemon.socket())
@@ -245,10 +210,12 @@ fn a_pipeline_makes_a_project_talks_to_its_ceo_and_reads_the_log() {
     let under = run.client.project(project).unwrap().roots()[0].task.id;
     let status = loop {
         run.rt
-            .block_on(
-                run.client
-                    .raise_task(project, "Follow me", "From the test", under),
-            )
+            .block_on(run.client.comment(
+                project,
+                x100_core::comment::Target::Task(under),
+                "Follow me",
+                None,
+            ))
             .unwrap();
         std::thread::sleep(std::time::Duration::from_millis(300));
         if let Some(status) = follower.try_wait().unwrap() {

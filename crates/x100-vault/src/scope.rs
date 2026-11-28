@@ -1,6 +1,6 @@
 //! Who is asking for a credential, and whether they may have it.
 
-use x100_core::credential::{Credential, Projects, Refusal, Via};
+use x100_core::credential::{Credential, Refusal, Via};
 use x100_core::driver::Purpose;
 use x100_core::id::{AgentId, DriverId, ProjectId};
 
@@ -26,12 +26,10 @@ pub(crate) fn check(
     if matches!(requester.purpose, Purpose::Lab { .. }) {
         return Err(Refusal::LabDriver);
     }
-    let scope = &credential.scope;
-    if let Projects::Only(projects) = &scope.projects
-        && !projects.contains(&requester.project)
-    {
+    if !credential.visible_to(requester.project) {
         return Err(Refusal::ProjectNotAllowed);
     }
+    let scope = &credential.scope;
     match via {
         Via::Proxy { host } => {
             if scope.hosts.iter().any(|h| host_matches(h, host)) {
@@ -73,7 +71,7 @@ fn host_matches(allowed: &str, host: &str) -> bool {
 mod tests {
     use std::collections::BTreeSet;
 
-    use x100_core::credential::CredentialScope;
+    use x100_core::credential::{CredentialScope, Projects};
     use x100_core::id::{CredentialRef, TrialId};
     use x100_core::trial::Arm;
 
@@ -88,6 +86,7 @@ mod tests {
                 commands: BTreeSet::from(["homebox".to_owned()]),
                 projects,
             },
+            vault: None,
         }
     }
 

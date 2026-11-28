@@ -36,6 +36,7 @@ fn rig(ca: &TestCa, port: u16) -> Rig {
         reference,
         name: "decider".into(),
         scope: scope(&[DECIDER], Projects::Only(Default::default())),
+        vault: None,
     };
     vault.add(credential, SecretValue::from(VALUE)).unwrap();
     let at = Resolved {

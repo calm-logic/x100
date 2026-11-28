@@ -9,6 +9,7 @@
 
 mod access;
 mod catalogue;
+mod entities;
 mod evidence;
 mod integrate;
 mod memory;
@@ -25,7 +26,7 @@ use x100_core::agent::{AgentEvent, AgentState};
 use x100_core::appearance::{Appearance, Outline};
 use x100_core::dice::Dice;
 use x100_core::event::ProjectEvent;
-use x100_core::fold::{AgentRecord, Project, ProjectState};
+use x100_core::fold::{AgentRecord, DaemonState, Project, ProjectState};
 use x100_core::id::{ActionId, AgentId, FileId, TaskId};
 use x100_core::party::Party;
 use x100_core::settings::DaemonSettings;
@@ -36,7 +37,7 @@ use x100_core::tool::ToolCall;
 use crate::branches::Target;
 use crate::ctx::Events;
 
-pub(crate) use catalogue::{END_THE_TURN, ON_MAIN, SET_UP, Tool};
+pub(crate) use catalogue::{END_THE_TURN, ON_MAIN, SET_UP, SET_UP_IMPORTED, Tool};
 pub(crate) use evidence::RecordJob;
 pub(crate) use memory::{MemoryPlan, QUERY_WORDS};
 pub(crate) use process::ProcessPlan;
@@ -46,6 +47,7 @@ pub(crate) use work::{merged, report_failed};
 
 /// Who is calling, and what the call may assume about the world outside the log.
 pub(crate) struct Ctx<'a> {
+    pub project_id: Option<x100_core::id::ProjectId>,
     pub agent: AgentId,
     /// The action the call is carried out as, which a team change names.
     pub action: ActionId,
@@ -68,6 +70,11 @@ pub(crate) struct Ctx<'a> {
     pub pages: &'a [String],
     /// For `request_access`: what the daemon finds at the path now, or why it cannot be granted.
     pub found: Option<&'a Result<x100_core::access::Found, String>>,
+    /// The daemon's state when available, used to validate pinned harnesses and models.
+    pub daemon: Option<&'a DaemonState>,
+    /// For `comment`: whether the decision model judged this worker comment as FYI-only so its
+    /// recipients do not need to be woken.
+    pub suppress_comment_wake: bool,
 }
 
 pub(crate) use x100_integrations::homebox::Project as HomeboxProject;
@@ -92,16 +99,44 @@ pub(crate) struct Plan {
     /// A deploy, which the daemon does after the call returns, since it takes minutes; its result
     /// reaches the agent's inbox.
     pub deploy: Option<DeployJob>,
+    /// Enabling the remote GitHub repository (private repo creation + initial push), run outside
+    /// the project's writer lock.
+    pub remote_repo: Option<RemoteRepoJob>,
+    /// Upserting the project in Homebox and reading its remote environments and URLs, run outside
+    /// the project's writer lock.
+    pub upsert_homebox: Option<UpsertHomeboxJob>,
     /// A change to try in the lab, which also runs after the call returns; its verdict reaches the
     /// agent's inbox.
     pub trial: Option<TrialPlan>,
     /// A recording to make outside the project's lock, whose file is appended when it is done.
     pub record: Option<RecordJob>,
+    /// A batch classification to run in parallel against the connected decision model outside the
+    /// project's writer lock.
+    pub classify_batch: Option<ClassifyBatchJob>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct ClassifyBatchJob {
+    pub question: String,
+    pub options: Vec<(String, String)>,
+    pub items: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct DeployJob {
     /// `None` for the linked one.
+    pub environment: Option<String>,
+}
+
+#[derive(Debug)]
+pub(crate) struct RemoteRepoJob {
+    /// Any additional operational setting events (`Renamed`, `PreviewSet`) from the same call.
+    pub extra_events: Events,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct UpsertHomeboxJob {
+    /// `None` for production (or the linked environment).
     pub environment: Option<String>,
 }
 
@@ -165,7 +200,39 @@ pub(crate) fn plan(state: &ProjectState, ctx: &Ctx, call: &ToolCall) -> Result<P
         ctx,
     };
     if tool.ceo_only() && !at.is_ceo() {
+        if tool == Tool::WriteSpec {
+            return Err(
+                "only the chief updates the specs with `write_spec`: propose new specs or spec \
+                 updates to the chief by commenting on a task or spec thread (`comment`) or in \
+                 your `report`"
+                    .into(),
+            );
+        }
+        if tool == Tool::Message {
+            return Err(
+                "direct worker-to-worker messages are not allowed: only the chief uses `message` \
+                 to talk to the builder; communicate with other workers via `comment` on a task \
+                 or spec thread (using @mentions if needed)"
+                    .into(),
+            );
+        }
         return Err(format!("only the chief calls `{}`", tool.name()));
+    }
+    if tool.manager_only() && !at.is_manager() {
+        if tool == Tool::RaiseTask {
+            return Err(
+                "only managers (chief, leads, and manager workers) raise tasks: note steps of \
+                 your own work with `update_task`, or comment on your task thread (or report) so \
+                 your manager can raise a follow-up"
+                    .into(),
+            );
+        }
+        return Err(format!(
+            "only managers (chief, leads, and manager workers) call `{}`: non-manager workers \
+             cannot create workers, raise tasks, delegate, or review reports (though your driving \
+             agent may still use its own internal subagents inside your sandbox)",
+            tool.name()
+        ));
     }
     match call {
         ToolCall::Delegate {
@@ -180,7 +247,15 @@ pub(crate) fn plan(state: &ProjectState, ctx: &Ctx, call: &ToolCall) -> Result<P
             outcome,
             summary,
             no_evidence,
-        } => work::report(&at, *task, outcome, summary, no_evidence.as_deref()),
+            evidence,
+        } => work::report(
+            &at,
+            *task,
+            outcome,
+            summary,
+            no_evidence.as_deref(),
+            evidence,
+        ),
         ToolCall::RecordEvidence {
             task,
             target,
@@ -193,30 +268,77 @@ pub(crate) fn plan(state: &ProjectState, ctx: &Ctx, call: &ToolCall) -> Result<P
             attachments,
             parent,
             serves,
-        } => work::raise(&at, title, ask, part, attachments, *parent, serves.as_ref()),
+            spec_links,
+            spec_ids,
+            codebases,
+        } => {
+            let links = crate::tree::combine_links(serves.as_ref(), spec_links);
+            work::raise(
+                &at,
+                title,
+                ask,
+                part,
+                attachments,
+                *parent,
+                &links,
+                spec_ids,
+                codebases,
+            )
+        }
         ToolCall::StartTask { task } => work::start(&at, *task),
         ToolCall::Comment {
             on,
             body,
             in_reply_to,
-        } => crate::comments::post(
-            state,
-            ctx.clock,
-            Party::Agent(ctx.agent),
-            *on,
-            body,
-            *in_reply_to,
-            None,
-        )
-        .map(|(_, events)| Plan {
-            events,
-            ..Plan::default()
-        }),
+            mentions,
+            evidence,
+            request_review,
+            no_evidence,
+        } => {
+            if *request_review {
+                work::comment_and_request_review(
+                    &at,
+                    on,
+                    body,
+                    *in_reply_to,
+                    mentions,
+                    evidence,
+                    no_evidence.as_deref(),
+                )
+            } else {
+                crate::comments::post_with_options(
+                    state,
+                    ctx.clock,
+                    Party::Agent(ctx.agent),
+                    on.clone(),
+                    body,
+                    *in_reply_to,
+                    None,
+                    mentions,
+                    evidence,
+                    ctx.suppress_comment_wake,
+                    None,
+                )
+                .map(|(_, _, events)| Plan {
+                    events,
+                    ..Plan::default()
+                })
+            }
+        }
         ToolCall::UpdateTask {
             task,
             progress,
             effort,
-        } => work::update(&at, *task, progress, *effort),
+            spec_links,
+            spec_ids,
+        } => work::update(
+            &at,
+            *task,
+            progress,
+            *effort,
+            spec_links.as_deref(),
+            spec_ids.as_deref(),
+        ),
         ToolCall::Message {
             to,
             body,
@@ -234,6 +356,8 @@ pub(crate) fn plan(state: &ProjectState, ctx: &Ctx, call: &ToolCall) -> Result<P
         ToolCall::FormTeam { leads } => team::form(&at, leads),
         ToolCall::SetEffort { agent, range } => team::set_effort(&at, *agent, *range),
         ToolCall::SetBudget { lead, budget } => team::set_budget(&at, *lead, *budget),
+        ToolCall::SetDriver { agent, driver } => team::set_driver(&at, *agent, driver.clone()),
+        ToolCall::ReadSpec { spec } => team::read_spec(&at, *spec),
         ToolCall::WriteSpec { spec, status, body } => team::write_spec(&at, *spec, *status, body),
         ToolCall::AddFile {
             name,
@@ -258,10 +382,111 @@ pub(crate) fn plan(state: &ProjectState, ctx: &Ctx, call: &ToolCall) -> Result<P
             homebox_project,
             environment,
         } => integrate::link(&at, homebox_project, environment.as_deref()),
+        ToolCall::UpsertHomebox { environment } => {
+            integrate::upsert_homebox(&at, environment.clone())
+        }
         ToolCall::Deploy { environment } => integrate::deploy(&at, environment.clone()),
         ToolCall::RequestAccess { access, found, .. } => {
             access::request(&at, *access, found.as_ref())
         }
+        ToolCall::CreateWorker {
+            role,
+            charter,
+            manager,
+            effort,
+            budget,
+            max_concurrency,
+            driver,
+        } => team::create_worker(
+            &at,
+            role,
+            charter,
+            *manager,
+            *effort,
+            *budget,
+            *max_concurrency,
+            driver.as_deref(),
+        ),
+        ToolCall::ListSecrets {} => team::list_secrets(&at),
+        ToolCall::UpdateProjectSettings {
+            name,
+            intent,
+            preview,
+            remote_repo,
+        } => team::update_project_settings(
+            &at,
+            name.as_deref(),
+            intent.as_deref(),
+            preview.as_deref(),
+            *remote_repo,
+        ),
+        ToolCall::ListSpecDocs {} => entities::list_spec_docs(&at),
+        ToolCall::ReadSpecDoc { doc } => entities::read_spec_doc(&at, *doc),
+        ToolCall::WriteSpecDoc {
+            id,
+            title,
+            description,
+            status,
+        } => entities::write_spec_doc(&at, *id, title, description, *status),
+        ToolCall::DeleteSpecDoc { doc } => entities::delete_spec_doc(&at, *doc),
+        ToolCall::UpsertSpec {
+            id,
+            doc,
+            code,
+            title,
+            body,
+            category,
+            subcategory,
+            order,
+            status,
+        } => entities::upsert_spec(
+            &at,
+            *id,
+            *doc,
+            code.as_deref(),
+            title,
+            body,
+            category,
+            subcategory.as_deref(),
+            *order,
+            *status,
+        ),
+        ToolCall::DeleteSpec { spec } => entities::delete_spec(&at, *spec),
+        ToolCall::ReorderSpecs { doc, order } => entities::reorder_specs(&at, *doc, order),
+        ToolCall::ListCodebases {} => entities::list_codebases(&at),
+        ToolCall::AddCodebase {
+            name,
+            path,
+            default_branch,
+            repository,
+        } => entities::add_codebase(
+            &at,
+            name,
+            path,
+            default_branch.as_deref(),
+            repository.as_deref(),
+        ),
+        ToolCall::ListEnvironments {} => entities::list_environments(&at),
+        ToolCall::UpsertEnvironment {
+            id,
+            name,
+            kind,
+            purpose,
+            url,
+            status,
+        } => entities::upsert_environment(&at, *id, name, kind, *purpose, url.as_deref(), status),
+        ToolCall::AddEvidence {
+            task,
+            captured_on,
+            kind,
+            file,
+            summary,
+        } => entities::add_evidence(&at, *task, *captured_on, kind, *file, summary),
+        ToolCall::ClassifyBatch {
+            question,
+            options,
+            items,
+        } => classify_batch(&at, question, options, items),
         ToolCall::Remember {
             note,
             body,
@@ -292,6 +517,67 @@ impl At<'_> {
 
     pub fn is_ceo(&self) -> bool {
         self.project.team.ceo() == self.me.id
+    }
+}
+
+fn classify_batch(
+    at: &At,
+    question: &str,
+    options: &[x100_core::tool::ClassifyOption],
+    items: &[String],
+) -> Result<Plan, Refusal> {
+    if at.ctx.settings.active_decision_model().is_none() {
+        return Err(
+            "no decision model is connected: connect Jev, Gemini Decision 1, or OpenAI Decisions \
+             in Settings first"
+                .into(),
+        );
+    }
+    let question = question.trim();
+    if question.is_empty() {
+        return Err("`question` cannot be empty".into());
+    }
+    if items.is_empty() || items.len() > x100_gate::triage::MAX_BATCH_ITEMS {
+        return Err(format!(
+            "`items` must contain between 1 and {} entries",
+            x100_gate::triage::MAX_BATCH_ITEMS
+        ));
+    }
+    if options.len() < x100_gate::triage::MIN_BATCH_OPTIONS
+        || options.len() > x100_gate::triage::MAX_BATCH_OPTIONS
+    {
+        return Err(format!(
+            "`options` must contain between {} and {} choices",
+            x100_gate::triage::MIN_BATCH_OPTIONS,
+            x100_gate::triage::MAX_BATCH_OPTIONS
+        ));
+    }
+    let mut seen = std::collections::BTreeSet::new();
+    let mut parsed = Vec::with_capacity(options.len());
+    for opt in options {
+        let name = opt.name.trim();
+        let desc = opt.description.trim();
+        if name.is_empty() || desc.is_empty() {
+            return Err("each option needs a non-empty `name` and `description`".into());
+        }
+        if !seen.insert(name.to_owned()) {
+            return Err(format!("duplicate option name `{name}`"));
+        }
+        parsed.push((name.to_owned(), desc.to_owned()));
+    }
+    Ok(Plan {
+        classify_batch: Some(ClassifyBatchJob {
+            question: question.to_owned(),
+            options: parsed,
+            items: items.to_vec(),
+        }),
+        ..Plan::default()
+    })
+}
+
+impl At<'_> {
+    pub fn is_manager(&self) -> bool {
+        self.project.team.is_manager(self.me.id)
     }
 
     /// The agent, if it is on the team and not retired.
@@ -337,6 +623,11 @@ impl At<'_> {
             TaskState::InProgress(_) => Err(format!(
                 "task {task} is not yours: only the agent it was delegated to can do that"
             )),
+            other if work::failed_builder_task(self, task).is_some() => Err(format!(
+                "task {task} is {} (failed), not in progress: call `start_task` to resume it, or \
+                 `report` to submit a new report directly",
+                other.name()
+            )),
             other => Err(format!("task {task} is {}, not in progress", other.name())),
         }
     }
@@ -376,15 +667,56 @@ pub(crate) fn reply(call: &ToolCall, events: &[ProjectEvent]) -> String {
             });
             json!({ "task": task(), "agent": agent })
         }
-        ToolCall::Review { task, .. } | ToolCall::Report { task, .. } => json!({ "task": task }),
-        ToolCall::RaiseTask { .. } => json!({ "task": task() }),
-        ToolCall::StartTask { task } => json!({ "task": task }),
-        ToolCall::Comment { .. } => json!({
-            "comment": events.iter().find_map(|e| match e {
+        ToolCall::Review { task, .. } => json!({ "task": task }),
+        ToolCall::Report { task, .. } => {
+            let comment = events.iter().find_map(|e| match e {
                 ProjectEvent::Commented(c) => Some(c.id),
                 _ => None,
-            })
-        }),
+            });
+            let evidence: Vec<_> = events
+                .iter()
+                .filter_map(|e| match e {
+                    ProjectEvent::EvidenceRecorded(item) => Some(item.id),
+                    _ => None,
+                })
+                .collect();
+            let mut m = serde_json::Map::new();
+            m.insert("task".into(), json!(task));
+            if let Some(c) = comment {
+                m.insert("comment".into(), json!(c));
+            }
+            if !evidence.is_empty() {
+                m.insert("evidence".into(), json!(evidence));
+            }
+            Value::Object(m)
+        }
+        ToolCall::RaiseTask { .. } => json!({ "task": task() }),
+        ToolCall::StartTask { task } => json!({ "task": task }),
+        ToolCall::Comment { request_review, .. } => {
+            let comment = events.iter().find_map(|e| match e {
+                ProjectEvent::Commented(c) => Some(c.id),
+                _ => None,
+            });
+            let evidence: Vec<_> = events
+                .iter()
+                .filter_map(|e| match e {
+                    ProjectEvent::EvidenceRecorded(item) => Some(item.id),
+                    _ => None,
+                })
+                .collect();
+            let mut m = serde_json::Map::new();
+            m.insert("comment".into(), json!(comment));
+            if !evidence.is_empty() {
+                m.insert("evidence".into(), json!(evidence));
+            }
+            if *request_review {
+                if let Some(t) = task() {
+                    m.insert("task".into(), json!(t));
+                }
+                m.insert("review_requested".into(), json!(true));
+            }
+            Value::Object(m)
+        }
         ToolCall::UpdateTask { task, .. } => json!({ "task": task }),
         ToolCall::Message { .. } => json!({
             "message": events.iter().find_map(|e| match e {
@@ -435,12 +767,109 @@ pub(crate) fn reply(call: &ToolCall, events: &[ProjectEvent]) -> String {
         }
         ToolCall::SetEffort { agent, .. } => json!({ "agent": agent }),
         ToolCall::SetBudget { lead, .. } => json!({ "agent": lead }),
+        ToolCall::SetDriver { agent, driver } => json!({ "agent": agent, "driver": driver }),
+        ToolCall::CreateWorker { .. } => {
+            let added = events.iter().find_map(|e| match e {
+                ProjectEvent::AgentAdded(a) => Some(json!({
+                    "agent": a.id,
+                    "role": a.role,
+                    "manager": a.position.is_manager(),
+                    "max_concurrency": a.max_concurrency,
+                })),
+                _ => None,
+            });
+            added.unwrap_or_else(|| json!({}))
+        }
+        ToolCall::UpdateProjectSettings { .. } => {
+            let mut out = serde_json::Map::new();
+            for e in events {
+                match e {
+                    ProjectEvent::Renamed(i) => {
+                        out.insert("name".into(), json!(i.name));
+                        out.insert("intent".into(), json!(i.intent));
+                    }
+                    ProjectEvent::PreviewSet { url } => {
+                        out.insert("preview".into(), json!(url));
+                    }
+                    ProjectEvent::SettingChanged(
+                        x100_core::project::SettingChange::RemoteRepo(on),
+                    ) => {
+                        out.insert("remote_repo".into(), json!(on));
+                        out.insert("auto_sync".into(), json!(on));
+                    }
+                    ProjectEvent::SettingChanged(
+                        x100_core::project::SettingChange::Repository(full),
+                    ) => {
+                        out.insert("repository".into(), json!(full));
+                    }
+                    _ => {}
+                }
+            }
+            Value::Object(out)
+        }
         ToolCall::WriteSpec { .. } => json!({
             "revision": events.iter().find_map(|e| match e {
                 ProjectEvent::SpecWritten(s) => Some(s.revision),
                 _ => None,
             })
         }),
+        ToolCall::WriteSpecDoc { .. } => events
+            .iter()
+            .find_map(|e| match e {
+                ProjectEvent::SpecDocumentWritten(d) => Some(json!({
+                    "doc": d.id,
+                    "revision": d.revision,
+                })),
+                _ => None,
+            })
+            .unwrap_or_else(|| json!({})),
+        ToolCall::DeleteSpecDoc { doc } => json!({ "doc": doc, "deleted": true }),
+        ToolCall::UpsertSpec { .. } => events
+            .iter()
+            .find_map(|e| match e {
+                ProjectEvent::SpecificationWritten(s) => Some(json!({
+                    "spec": s.id,
+                    "doc": s.doc,
+                    "revision": s.revision,
+                })),
+                _ => None,
+            })
+            .unwrap_or_else(|| json!({})),
+        ToolCall::DeleteSpec { spec } => json!({ "spec": spec, "deleted": true }),
+        ToolCall::ReorderSpecs { doc, order } => json!({ "doc": doc, "count": order.len() }),
+        ToolCall::AddCodebase { .. } => events
+            .iter()
+            .find_map(|e| match e {
+                ProjectEvent::CodebaseAdded(c) => Some(json!({
+                    "codebase": c.id,
+                    "name": c.name,
+                })),
+                _ => None,
+            })
+            .unwrap_or_else(|| json!({})),
+        ToolCall::UpsertEnvironment { .. } => events
+            .iter()
+            .find_map(|e| match e {
+                ProjectEvent::EnvironmentAdded(env) | ProjectEvent::EnvironmentUpdated(env) => {
+                    Some(json!({
+                        "environment": env.id,
+                        "name": env.name,
+                    }))
+                }
+                _ => None,
+            })
+            .unwrap_or_else(|| json!({})),
+        ToolCall::AddEvidence { .. } => events
+            .iter()
+            .find_map(|e| match e {
+                ProjectEvent::EvidenceRecorded(item) => Some(json!({
+                    "evidence": item.id,
+                    "task": item.task,
+                    "captured_on": item.captured_on,
+                })),
+                _ => None,
+            })
+            .unwrap_or_else(|| json!({})),
         ToolCall::AddFile { .. } => json!({
             "file": events.iter().find_map(|e| match e {
                 ProjectEvent::FileAdded(f) => Some(f.id),

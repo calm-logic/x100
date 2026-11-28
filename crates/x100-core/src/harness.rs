@@ -7,14 +7,151 @@ use serde::{Deserialize, Serialize};
 
 use crate::decision::DecisionProvider;
 use crate::effort::Effort;
-use crate::id::{ActionId, HarnessId, MachineId, MessageId, OneOffCallId, TrialId};
+use crate::id::{
+    ActionId, AgentId, CredentialRef, HarnessId, MachineId, MessageId, OneOffCallId, TaskId,
+    TrialId,
+};
 use crate::money::Price;
 use crate::time::Timestamp;
+
+/// Which model provider / agent program a connected harness account runs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum HarnessProvider {
+    ClaudeCode,
+    Codex,
+    Antigravity,
+}
+
+impl HarnessProvider {
+    pub const ALL: [HarnessProvider; 3] = [
+        HarnessProvider::ClaudeCode,
+        HarnessProvider::Codex,
+        HarnessProvider::Antigravity,
+    ];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            HarnessProvider::ClaudeCode => "Claude Code",
+            HarnessProvider::Codex => "Codex",
+            HarnessProvider::Antigravity => "Antigravity",
+        }
+    }
+
+    /// The harness kind used for this provider, depending on whether it runs on a local login or
+    /// an API key.
+    pub fn kind(self, login: bool) -> HarnessKind {
+        match (self, login) {
+            (HarnessProvider::ClaudeCode, true) => HarnessKind::ClaudeCodeTerminal,
+            (HarnessProvider::ClaudeCode, false) => HarnessKind::ClaudeCode,
+            (HarnessProvider::Codex, true) => HarnessKind::CodexTerminal,
+            (HarnessProvider::Codex, false) => HarnessKind::Codex,
+            (HarnessProvider::Antigravity, true) => HarnessKind::AntigravityLogin,
+            (HarnessProvider::Antigravity, false) => HarnessKind::Antigravity,
+        }
+    }
+
+    /// The provider host an API key for this provider is scoped to.
+    pub fn api_host(self) -> &'static str {
+        match self {
+            HarnessProvider::ClaudeCode => "api.anthropic.com",
+            HarnessProvider::Codex => "api.openai.com",
+            HarnessProvider::Antigravity => "generativelanguage.googleapis.com",
+        }
+    }
+
+    /// Default login directory hint for this provider.
+    pub fn default_login_hint(self) -> &'static str {
+        match self {
+            HarnessProvider::ClaudeCode => "~/.claude",
+            HarnessProvider::Codex => "~/.codex",
+            HarnessProvider::Antigravity => "~/.gemini/antigravity-cli",
+        }
+    }
+}
+
+/// How a builder-connected harness account authenticates with its provider.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum HarnessAuth {
+    /// Local subscription login directory (e.g. `~/.claude`, `~/.codex`, `~/.gemini/antigravity-cli`).
+    Login(Login),
+    /// An API key stored in x100's vault and injected by the egress proxy.
+    ApiKey(CredentialRef),
+}
+
+/// A provider account connected by the builder so multiple distinct accounts per provider can run
+/// with seamless handover.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct HarnessAccount {
+    pub id: HarnessId,
+    pub provider: HarnessProvider,
+    /// Optional display label chosen by the builder to distinguish accounts (e.g. "Work Max").
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub label: Option<String>,
+    pub auth: HarnessAuth,
+}
 
 /// A provider's model, by the name its harness passes to the provider.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(transparent)]
 pub struct ModelName(pub String);
+
+/// An explicit harness, provider family, and/or model pinned to an agent so the router runs it on
+/// that selection instead of auto-assigning the cheapest compatible harness. Any omitted field
+/// remains automatic.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct DriverPin {
+    /// A specific connected harness instance (for example a particular account), by id.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub harness: Option<HarnessId>,
+    /// A provider family (`claude_code`, `codex`, `antigravity`), matching any allowed harness of
+    /// that provider (local login or API key).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub provider: Option<HarnessProvider>,
+    /// A specific model name (for example `gpt-5.4` or `claude-sonnet-4-6`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model: Option<ModelName>,
+}
+
+impl DriverPin {
+    pub fn is_empty(&self) -> bool {
+        self.harness.is_none() && self.provider.is_none() && self.model.is_none()
+    }
+
+    /// Drops an empty pin so "all fields omitted" is stored the same as `None` (automatic).
+    pub fn normalized(self) -> Option<Self> {
+        (!self.is_empty()).then_some(self)
+    }
+
+    /// Whether `harness` satisfies this pin's harness and provider constraints.
+    pub fn matches_harness(&self, harness: &Harness) -> bool {
+        if let Some(id) = self.harness
+            && harness.id != id
+        {
+            return false;
+        }
+        if let Some(provider) = self.provider
+            && harness.kind.provider() != Some(provider)
+        {
+            return false;
+        }
+        true
+    }
+
+    /// Whether running `model` on `harness` satisfies this pin.
+    pub fn matches(&self, harness: &Harness, model: &ModelName) -> bool {
+        if !self.matches_harness(harness) {
+            return false;
+        }
+        if let Some(wanted) = &self.model
+            && model != wanted
+        {
+            return false;
+        }
+        true
+    }
+}
 
 /// Which agent program a harness is.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -28,6 +165,10 @@ pub enum HarnessKind {
     ClaudeCodeTerminal,
     /// Codex's own terminal program attached to its app-server, on the builder's local login.
     CodexTerminal,
+    /// Antigravity run headless as `agy acp`, on a Gemini API key.
+    Antigravity,
+    /// Antigravity run headless as `agy acp`, on the builder's local Google login.
+    AntigravityLogin,
     /// A harness around an LLM, built to the same interface.
     Custom { name: String },
 }
@@ -40,7 +181,23 @@ impl HarnessKind {
             HarnessKind::Codex => "Codex",
             HarnessKind::ClaudeCodeTerminal => "Claude Code, terminal",
             HarnessKind::CodexTerminal => "Codex, terminal",
+            HarnessKind::Antigravity => "Antigravity",
+            HarnessKind::AntigravityLogin => "Antigravity, login",
             HarnessKind::Custom { name } => name,
+        }
+    }
+
+    /// The provider family, or `None` for a custom harness.
+    pub fn provider(&self) -> Option<HarnessProvider> {
+        match self {
+            HarnessKind::ClaudeCode | HarnessKind::ClaudeCodeTerminal => {
+                Some(HarnessProvider::ClaudeCode)
+            }
+            HarnessKind::Codex | HarnessKind::CodexTerminal => Some(HarnessProvider::Codex),
+            HarnessKind::Antigravity | HarnessKind::AntigravityLogin => {
+                Some(HarnessProvider::Antigravity)
+            }
+            HarnessKind::Custom { .. } => None,
         }
     }
 }
@@ -55,6 +212,9 @@ pub struct Support {
     pub compaction: bool,
     pub context_fill: bool,
     pub permission_hook: bool,
+    /// Can resume a prior provider session in a fresh process before its prompt cache expires.
+    #[serde(default)]
+    pub session_resume: bool,
 }
 
 /// How capable a model is, in classes every provider's catalogue maps onto, so a choice made by
@@ -107,9 +267,25 @@ pub struct Harness {
     pub kind: HarnessKind,
     pub support: Support,
     pub models: Vec<ModelOffer>,
-    /// The builder's login its drivers run on, for a harness run as its own terminal program.
-    /// Every harness on one login shares that login's cap. A headless harness has none.
+    /// The builder's login its drivers run on, for a harness run on a local subscription login.
+    /// Every harness on one login shares that login's cap. A headless API-key harness has none.
     pub login: Option<Login>,
+    /// Optional user-facing label distinguishing multiple accounts of the same provider.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub label: Option<String>,
+    /// Specific vault credential for an explicitly connected API-key account.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub credential: Option<CredentialRef>,
+}
+
+impl Harness {
+    /// Whether this harness has an authentication source configured (a local login, a vault API
+    /// key, or a custom harness that requires neither).
+    pub fn is_configured(&self) -> bool {
+        self.login.is_some()
+            || self.credential.is_some()
+            || matches!(self.kind, HarnessKind::Custom { .. })
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -192,6 +368,14 @@ pub enum OneOffPurpose {
     /// Rating the builder's first message for difficulty, which picks the chief's tier and
     /// effort. Charged to the project.
     Rate { message: MessageId },
+    /// Routing a follow-up turn's effort tier before starting a driver.
+    RouteTurn { agent: AgentId },
+    /// Deciding whether a worker comment requires waking its recipients or is FYI-only.
+    TriageComment { agent: AgentId },
+    /// Classifying a failing merge check to detect transient flakes worth auto-retrying.
+    TriageFailure { task: TaskId },
+    /// Running a batch classification requested by a worker through `classify_batch`.
+    ClassifyBatch { agent: AgentId },
 }
 
 /// One request to a decision model, made by the daemon over HTTPS with the key's reference. It

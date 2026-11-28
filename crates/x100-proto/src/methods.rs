@@ -174,6 +174,14 @@ methods! {
     /// the same way.
     TryHarnessAgain, "harnesses.try_again", TryHarnessAgain => Done, [NotFound, WrongState];
 
+    /// Connects a provider account (Claude Code, Codex or Antigravity) with its own local login
+    /// directory or API key so multiple accounts per provider can run with seamless handover. An
+    /// API key goes to the vault scoped to the provider's host and is never returned.
+    ConnectHarness, "harnesses.connect", ConnectHarness => HarnessConnected, [Rejected, Unavailable];
+
+    /// Disconnects a builder-connected harness account and removes its vault key if it used one.
+    DisconnectHarness, "harnesses.disconnect", DisconnectHarness => Done, [NotFound];
+
     /// Adds a credential. The value goes to the vault and is never returned by any method.
     AddCredential, "credentials.add", AddCredential => CredentialAdded, [Rejected];
 
@@ -192,9 +200,13 @@ methods! {
     /// key removed. A key too short to tell apart in output is `rejected`.
     ConnectDecisionModel, "decision_model.connect", ConnectDecisionModel => DecisionModelConnected, [Rejected];
 
-    /// Disconnects the decision model and removes its key. With none connected, nothing is
-    /// classified: an unruled read goes through and an unruled write waits for the builder.
+    /// Disconnects a decision model provider (or all configured providers when `provider` is
+    /// omitted) and removes its key. With none enabled, nothing is classified: an unruled read
+    /// goes through and an unruled write waits for the builder.
     DisconnectDecisionModel, "decision_model.disconnect", DisconnectDecisionModel => Done, [];
+
+    /// Enables or disables a configured decision model provider without removing its key.
+    SetDecisionModelEnabled, "decision_model.set_enabled", SetDecisionModelEnabled => Done, [NotFound];
 
     /// Lists the integrations x100 supports, Homebox and GitHub, each with its connection if it
     /// has one and the ways it can be connected on this machine now. Finding a local Homebox and
@@ -240,6 +252,14 @@ methods! {
     /// Renames a project that is set up. Its intent and its code directory stay.
     RenameProject, "projects.rename", RenameProject => Done, [NotFound, WrongState, Rejected];
 
+    /// Archives or unarchives a project in the sidebar.
+    ArchiveProject, "projects.archive", ArchiveProject => Done, [NotFound];
+
+    /// Permanently deletes a project and its local x100 data (event log, specs, files, agentic
+    /// memory, worktrees, and project-scoped credentials). Remote Homebox infrastructure and the
+    /// remote GitHub repository are preserved unless explicitly requested.
+    DeleteProject, "projects.delete", DeleteProject => Done, [NotFound, WrongState, Rejected, Unavailable];
+
     /// Changes a project setting: Ask me about, the total budget, the lab's share, whether a
     /// harness and model are allowed, which merges wait for the builder's review, or the check
     /// command that must pass before a merge, with which merges it gates (`rejected` if it fails
@@ -270,6 +290,14 @@ methods! {
     /// added to Homebox and linked. Without Homebox and GitHub connected it is `wrong_state`, and
     /// a deploy that fails is `rejected` with why.
     DeployProject, "projects.deploy", DeployProject => ProjectDeployed, [NotFound, WrongState, Rejected];
+
+    /// Starts or restarts the project's preview server on its main branch using its recorded
+    /// preview command and port, and returns the loopback URL where the builder reaches it.
+    /// `wrong_state` when the project has no code directory or no recorded preview command.
+    StartPreview, "projects.start_preview", StartPreview => PreviewStarted, [NotFound, WrongState, Unavailable];
+
+    /// Stops the project's daemon-managed preview server, if one is running.
+    StopPreview, "projects.stop_preview", StopPreview => Done, [NotFound];
 
     /// Reflect now: delegates a reflection task to the chief over the signals since the last one.
     /// It runs beside the chief's other work. `wrong_state` before the project is set up, and
@@ -314,17 +342,14 @@ methods! {
     /// granted is `not_found`.
     RevokeAccess, "projects.revoke_access", RevokeAccess => Done, [NotFound];
 
-    /// Raises a task as a new idea, under the task it belongs to, or at the top of the tree naming
-    /// the part of a spec it serves. One with neither, or naming a section the spec does not
-    /// have, is `rejected` with what to do.
-    RaiseTask, "tasks.raise", RaiseTask => TaskRaised, [NotFound, Rejected];
-
-    /// Comments on a task at any level, or on a file. The agent that owns it is woken to act on
-    /// the comment and answer in the same thread. With `at`, the comment is on a line of the
-    /// task's merge as `merges.diff` showed it, a line it leaves or, with `removed`, one it
-    /// removes, and goes to the agent the branches' history says wrote the line or removed it. A
-    /// target that is not in the project is `not_found`; an empty comment, a reply to a comment
-    /// not in that thread, or a line not in the merge made ready now, `rejected`.
+    /// Comments on a task at any level (evidence shares its task's thread), a specific spec item
+    /// (`spec:<brd|prd|add>:<item>`), or an uploaded file. The agent that owns it (the chief for
+    /// spec items) is woken to act on the comment and answer in the same thread. With `at`, the
+    /// comment is on a line of the task's merge as `merges.diff` showed it, a line it leaves or,
+    /// with `removed`, one it removes, and goes to the agent the branches' history says wrote the
+    /// line or removed it. A target that is not in the project is `not_found`; an empty comment,
+    /// a reply to a comment not in that thread, or a line not in the merge made ready now,
+    /// `rejected`.
     PostComment, "comments.post", PostComment => CommentPosted, [NotFound, Rejected, WrongState];
 
     /// One page of a task's merge, made ready and not landed: every file it changes with its
@@ -424,6 +449,9 @@ macro_rules! notices {
         $variant:ident, $name:literal, $body:ty;
     )*) => {
         /// A message the daemon sends without being asked.
+        // `Event` is the hot-path notification carrying every streamed log event; boxing it to
+        // shrink the rarely sent `Closed` variant would add a heap allocation per event.
+        #[allow(clippy::large_enum_variant)]
         #[derive(Debug, Clone, PartialEq)]
         pub enum Notice {
             $($variant($body),)*

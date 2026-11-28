@@ -202,8 +202,9 @@ fn homebox_and_github_connect_from_settings_and_a_project_is_linked() {
         (GitHubWay::LocalGh, ACCOUNT)
     );
 
-    // The project's Homebox project: a click on one of the instance's managed projects links
-    // it, and Unlink.
+    // The project's Homebox project: pick one of the instance's managed projects from the
+    // dropdown to link it, then Unlink.
+    press(&mut vcx, "homebox-projects");
     press(&mut vcx, "homebox-project-shop");
     let link = pump_for(&mut vcx, &client, ("the project is linked", WAIT), |s| {
         s.projects.get(&project)?.project()?.homebox.clone()
@@ -237,6 +238,7 @@ fn homebox_and_github_connect_from_settings_and_a_project_is_linked() {
                 .any(|c| c.credential.reference == connected.credential)
         })
     });
+    press(&mut vcx, "homebox-ways");
     press(&mut vcx, "homebox-way-address");
     press(&mut vcx, "homebox-address");
     vcx.simulate_input(&hb.address());

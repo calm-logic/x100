@@ -320,10 +320,10 @@ fn the_view_asks_for_its_panes_size_in_cells_once_and_again_only_when_it_changes
 }
 
 #[gpui::test]
-fn a_recorded_screen_bigger_than_its_pane_is_shown_unshrunk_from_its_bottom(
+fn a_recorded_screen_is_shown_whole_and_moved_sideways_when_wider_than_the_room(
     cx: &mut TestAppContext,
 ) {
-    // A driver that has ended cannot redraw at the pane's size: its screen stays as recorded.
+    // A driver that has ended cannot redraw at the room's size: its screen stays as recorded.
     let (view, mut vcx) = window(cx, Sizing::Recorded(None));
     let rec = recordings().remove(0);
     replay(&view, &mut vcx, &rec.bytes, &rec.reads);
@@ -337,47 +337,47 @@ fn a_recorded_screen_bigger_than_its_pane_is_shown_unshrunk_from_its_bottom(
             rows: 40
         }
     );
-    // Its bottom row is in view, at the normal size; its top is above the pane.
-    let pane = vcx.update(|window, _| window.viewport_size());
-    let last = vcx.read(|cx| view.read(cx).cell_center(39, 0)).unwrap();
+    // Unshrunk and uncut: the view is as tall as its scrollback and screen, from its top, and
+    // the stream around it scrolls over what the room does not hold.
+    let lines = vcx.read(|cx| view.read(cx).lines());
+    let history = vcx.read(|cx| view.read(cx).grid().history());
+    assert_eq!(lines, history + 40);
     let first = vcx.read(|cx| view.read(cx).cell_center(0, 0)).unwrap();
-    assert!(
-        last.y < pane.height && last.y > pane.height - px(40.),
-        "{last:?}"
-    );
-    assert!(first.y < px(0.), "{first:?}");
-    let bottom = vcx.read(|cx| view.read(cx).panned()).unwrap();
-    assert!(bottom.y > px(0.) && bottom.x == px(0.), "{bottom:?}");
+    let second = vcx.read(|cx| view.read(cx).cell_center(1, 0)).unwrap();
+    let cell = second.y - first.y;
+    assert_eq!(first.y, px(8.) + cell / 2.);
+    let height = vcx.update(|window, cx| view.update(cx, |v, _| v.height(window)));
+    assert_eq!(height, cell * lines as f32 + px(16.));
+    assert_eq!(vcx.read(|cx| view.read(cx).panned()), Some(px(0.)));
 
-    // The wheel moves the pane over the screen, up and to the right, and no further than its edges.
+    // The wheel up and down is the stream's: the screen does not move under it.
     vcx.simulate_event(ScrollEvent {
-        position: last,
+        position: first,
         delta: ScrollDelta::Lines(point(0., 5.)),
         ..Default::default()
     });
     vcx.run_until_parked();
-    let up = vcx.read(|cx| view.read(cx).panned()).unwrap();
-    assert!(up.y < bottom.y, "{up:?} {bottom:?}");
+    assert_eq!(vcx.read(|cx| view.read(cx).cell_center(0, 0)), Some(first));
+
+    // Sideways it moves the room over the screen, no further than its right edge.
     vcx.simulate_event(ScrollEvent {
-        position: last,
-        delta: ScrollDelta::Pixels(point(px(-10_000.), px(10_000.))),
+        position: first,
+        delta: ScrollDelta::Pixels(point(px(-10_000.), px(0.))),
         ..Default::default()
     });
     vcx.run_until_parked();
-    let corner = vcx.read(|cx| view.read(cx).panned()).unwrap();
-    assert_eq!(corner.y, px(0.));
-    assert!(corner.x > px(0.));
+    let moved = vcx.read(|cx| view.read(cx).panned()).unwrap();
+    assert!(moved > px(0.), "{moved:?}");
+    let pane = vcx.update(|window, _| window.viewport_size());
     let right = vcx.read(|cx| view.read(cx).cell_center(0, 119)).unwrap();
     assert!(
-        right.x < pane.width,
+        right.x < pane.width && right.x > pane.width - px(20.),
         "the last column is in view: {right:?}"
     );
-    // Nothing of the screen's own scrollback moved: the screen is all there is.
-    assert_eq!(vcx.read(|cx| view.read(cx).grid().display_offset()), 0);
 }
 
 #[gpui::test]
-fn the_wheel_scrolls_back_and_a_selection_is_copied(cx: &mut TestAppContext) {
+fn every_line_of_a_log_is_shown_and_one_in_its_scrollback_is_copied(cx: &mut TestAppContext) {
     let (view, mut vcx) = window(cx, Sizing::Fit);
     let text: String = (0..200)
         .map(|i| format!("line {i} of the log\r\n"))
@@ -386,27 +386,13 @@ fn the_wheel_scrolls_back_and_a_selection_is_copied(cx: &mut TestAppContext) {
     let rows = vcx.read(|cx| view.read(cx).grid().size().rows);
     let last = vcx.read(|cx| view.read(cx).grid().screen_text());
     assert_eq!(last[rows - 2], "line 199 of the log");
+    // The scrollback and the screen down to the last line written, and nothing under it.
+    assert_eq!(vcx.read(|cx| view.read(cx).lines()), 200);
 
-    let middle = vcx.read(|cx| view.read(cx).cell_center(2, 2)).unwrap();
-    vcx.simulate_event(ScrollEvent {
-        position: middle,
-        delta: ScrollDelta::Lines(point(0., 3.)),
-        ..Default::default()
-    });
-    vcx.run_until_parked();
-    assert_eq!(vcx.read(|cx| view.read(cx).grid().display_offset()), 3);
-    let shown = vcx.read(|cx| view.read(cx).grid().visible_text());
-    assert_eq!(shown[rows - 2], "line 196 of the log");
-
-    // "line 194" on screen line 1 now: select "194 of" and copy it.
+    // "line 12" is in the scrollback: select "12 of" and copy it.
     // A press on a cell's left half starts the selection with that cell.
-    let from = vcx
-        .read(|cx| view.read(cx).cell_center(rows - 4, 5))
-        .unwrap()
-        - point(px(2.), px(0.));
-    let to = vcx
-        .read(|cx| view.read(cx).cell_center(rows - 4, 10))
-        .unwrap();
+    let from = vcx.read(|cx| view.read(cx).cell_center(12, 5)).unwrap() - point(px(2.), px(0.));
+    let to = vcx.read(|cx| view.read(cx).cell_center(12, 9)).unwrap();
     vcx.simulate_mouse_down(from, MouseButton::Left, Modifiers::none());
     vcx.simulate_mouse_move(to, Some(MouseButton::Left), Modifiers::none());
     vcx.simulate_mouse_up(to, MouseButton::Left, Modifiers::none());
@@ -417,7 +403,32 @@ fn the_wheel_scrolls_back_and_a_selection_is_copied(cx: &mut TestAppContext) {
         "ctrl-c"
     });
     let copied = vcx.read_from_clipboard().and_then(|c| c.text());
-    assert_eq!(copied.as_deref(), Some("194 of"));
+    assert_eq!(copied.as_deref(), Some("12 of"));
+}
+
+#[gpui::test]
+fn only_the_lines_the_room_shows_are_built(cx: &mut TestAppContext) {
+    let (view, mut vcx) = window(cx, Sizing::Fit);
+    vcx.simulate_resize(size(px(800.), px(300.)));
+    let text: String = (0..2_000).map(|i| format!("line {i}\r\n")).collect();
+    replay(&view, &mut vcx, text.as_bytes(), &[4096]);
+    vcx.update(|window, _| window.refresh());
+    vcx.run_until_parked();
+    let cell = vcx.read(|cx| {
+        let v = view.read(cx);
+        v.cell_center(1, 0).unwrap().y - v.cell_center(0, 0).unwrap().y
+    });
+    let room = (px(300.) / cell).ceil() as usize + 1;
+    let before = vcx.read(|cx| view.read(cx).stats());
+    assert_eq!(vcx.read(|cx| view.read(cx).lines()), 2_000);
+    // A frame after the log was written builds what is on view, not the two thousand lines.
+    replay(&view, &mut vcx, b"one more\r\n", &[64]);
+    let after = vcx.read(|cx| view.read(cx).stats());
+    assert!(after.rows_built > before.rows_built, "{before:?} {after:?}");
+    assert!(
+        after.rows_built - before.rows_built <= room,
+        "{before:?} {after:?} room {room}"
+    );
 }
 
 #[gpui::test]
@@ -429,8 +440,9 @@ fn a_log_rewraps_to_the_pane_and_keeps_its_top(cx: &mut TestAppContext) {
     for width in [700., 400., 900.] {
         vcx.simulate_resize(size(px(width), px(500.)));
         vcx.run_until_parked();
-        let shown = vcx.read(|cx| view.read(cx).grid().visible_text());
+        let shown = vcx.read(|cx| view.read(cx).grid().screen_text());
         assert_eq!(shown[0], "first line", "at {width}px: {shown:?}");
+        assert_eq!(vcx.read(|cx| view.read(cx).grid().history()), 0);
         let all = vcx.read(|cx| view.read(cx).grid().all_text());
         assert!(
             all.contains(long.trim_end()) && all.contains("last"),
@@ -499,24 +511,30 @@ fn a_programs_input_box_is_not_drawn_and_its_rows_are_asked_for_on_top_of_the_pa
         assert_eq!(pane.rows, (px(500. - 16.) / cell).floor() as u16 + 5);
         assert_eq!(*seen.borrow(), [pane], "{program}");
 
-        // In a pane shorter than the screen, the row above the box is the bottom one in view.
-        vcx.simulate_resize(size(px(800.), px(160.)));
-        vcx.run_until_parked();
-        let height = vcx.update(|window, _| window.viewport_size()).height;
-        let last = vcx.read(|cx| view.read(cx).cell_center(14, 0)).unwrap();
-        let first_hidden = vcx.read(|cx| view.read(cx).cell_center(15, 0)).unwrap();
-        assert!(
-            last.y < height && last.y > height - px(16.) - cell,
-            "{program}: {last:?} in {height:?}"
+        // The view ends under the row above the box, its scrollback above the screen.
+        let history = vcx.read(|cx| view.read(cx).grid().history());
+        assert_eq!(
+            vcx.read(|cx| view.read(cx).lines()),
+            history + 15,
+            "{program}"
         );
+        let height = vcx.update(|window, cx| view.update(cx, |v, _| v.height(window)));
+        vcx.simulate_resize(size(px(800.), height + px(40.)));
+        vcx.run_until_parked();
+        let last = vcx
+            .read(|cx| view.read(cx).cell_center(history + 14, 0))
+            .unwrap();
         assert!(
-            first_hidden.y > height - px(8.),
-            "{program}: {first_hidden:?}"
+            last.y < height && last.y > height - px(8.) - cell,
+            "{program}: {last:?} in {height:?}"
         );
 
         // A selection dragged into the padding under the last row, where the box's first row
         // would be, stops at that row: the box is never copied.
-        let from = vcx.read(|cx| view.read(cx).cell_center(13, 0)).unwrap() - point(px(2.), px(0.));
+        let from = vcx
+            .read(|cx| view.read(cx).cell_center(history + 13, 0))
+            .unwrap()
+            - point(px(2.), px(0.));
         let below = point(px(400.), height - px(1.));
         assert!(
             below.y > last.y + cell / 2.,

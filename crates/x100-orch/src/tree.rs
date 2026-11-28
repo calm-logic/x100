@@ -1,80 +1,190 @@
-//! Where a new task may go in the tree, the rules the builder's requests and the agents' tools
-//! share. Every task at the top of the tree names the part of a spec it serves, and every other
-//! task sits under one, so nothing in the list is detached from what the project is for. The
-//! steps of a worker's own work are progress on its task, never tasks of their own.
+//! Where a new task may go in the tree, the rules `raise_task`, `delegate` and `update_task`
+//! share. Only the chief and leads raise tasks: every task at the top of the tree (chief only)
+//! names one or more parts or line items of the project's specs it serves, and every other task
+//! sits under one (and may also link to specific spec line items), so nothing in the list is
+//! detached from what the project is for.
 
-use x100_core::agent::Position;
 use x100_core::fold::ProjectState;
-use x100_core::id::TaskId;
-use x100_core::party::Party;
-use x100_core::spec::{SpecKind, SpecPart};
+use x100_core::id::{AgentId, TaskId};
+use x100_core::spec::{ItemLookupError, SpecKind, SpecPart};
 
-/// Where a raised task goes: its parent, or the spec part it serves at the top, or both.
+/// Combines a single optional `serves` and a list of `spec_links` into one ordered list.
+pub(crate) fn combine_links(serves: Option<&SpecPart>, extra: &[SpecPart]) -> Vec<SpecPart> {
+    let mut out = Vec::with_capacity(usize::from(serves.is_some()) + extra.len());
+    if let Some(p) = serves {
+        out.push(p.clone());
+    }
+    out.extend(extra.iter().cloned());
+    out
+}
+
+/// Where a raised task goes: its parent, and the validated spec parts/line items it serves.
 pub(crate) fn raised(
     state: &ProjectState,
-    by: Party,
+    by: AgentId,
     parent: Option<TaskId>,
-    serves: Option<&SpecPart>,
-) -> Result<(Option<TaskId>, Option<SpecPart>), String> {
-    let serves = serves.map(|p| spec_part(state, p)).transpose()?;
+    links: &[SpecPart],
+) -> Result<(Option<TaskId>, Vec<SpecPart>), String> {
+    if is_worker(state, by) {
+        return Err(ONLY_MANAGERS_RAISE.into());
+    }
+    let links = spec_parts(state, links)?;
     let Some(parent) = parent else {
-        return match (by, serves) {
-            (Party::Agent(a), _) if !is_chief(state, a) => Err(not_at_the_top(state, a)),
-            (_, None) => Err(TOP_NEEDS_A_SPEC.into()),
-            (_, Some(part)) => Ok((None, Some(part))),
+        return match (is_chief(state, by), links.is_empty()) {
+            (false, _) => Err(not_at_the_top(state, by)),
+            (true, true) => Err(TOP_NEEDS_A_SPEC.into()),
+            (true, false) => Ok((None, links)),
         };
     };
     if state.task(parent).is_none() {
         return Err(format!("there is no task {parent} to put it under"));
     }
-    if let Party::Agent(a) = by
-        && is_worker(state, a)
-        && state.holds_branch(a, parent)
-    {
-        return Err(OWN_STEPS.into());
-    }
-    Ok((Some(parent), serves))
+    Ok((Some(parent), links))
 }
 
-/// The part of a spec as it is written now, or why it cannot be named.
+/// Validates and canonicalizes every spec link in `parts`, deduplicating in order.
+pub(crate) fn spec_parts(
+    state: &ProjectState,
+    parts: &[SpecPart],
+) -> Result<Vec<SpecPart>, String> {
+    let mut out = Vec::with_capacity(parts.len());
+    for part in parts {
+        let canonical = spec_part(state, part)?;
+        if !out.contains(&canonical) {
+            out.push(canonical);
+        }
+    }
+    Ok(out)
+}
+
+/// The part or line item of a spec as it is written now, or why it cannot be named.
 pub(crate) fn spec_part(state: &ProjectState, part: &SpecPart) -> Result<SpecPart, String> {
     let name = spec_name(part.spec);
     let Some(spec) = state.spec(part.spec) else {
         return Err(format!(
             "The {name} is not written yet, so no work can serve a part of it. Write it with \
-             `write_spec` first, then name the heading of the part this work is for."
+             `write_spec` first, then name the section or line item this work is for."
         ));
     };
     let headings = spec.spec.headings();
-    match part.section.as_deref() {
+    let section = match part
+        .section
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
         Some(s) => match spec.spec.section(s) {
-            Some(found) => Ok(SpecPart {
-                spec: part.spec,
-                section: Some(found.to_owned()),
-            }),
-            None => Err(format!(
-                "The {name} has no section \"{s}\". Its headings are: {}. Name one of them, or \
-                 revise the {name} with `write_spec` to add the part this work is for.",
-                quoted(&headings)
-            )),
+            Some(found) => Some(found.to_owned()),
+            None => {
+                return Err(format!(
+                    "The {name} has no section \"{s}\". Its headings are: {}. Name one of them, \
+                     or revise the {name} with `write_spec` to add the part this work is for.",
+                    quoted(&headings)
+                ));
+            }
         },
-        None if headings.is_empty() => Ok(part.clone()),
+        None => None,
+    };
+
+    if let Some(raw_item) = part
+        .item
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        match spec.spec.resolve_item(section.as_deref(), raw_item) {
+            Ok(found) => {
+                return Ok(SpecPart {
+                    spec: part.spec,
+                    section: section.or_else(|| found.section.map(str::to_owned)),
+                    item: Some(found.text.to_owned()),
+                });
+            }
+            Err(ItemLookupError::Ambiguous(matches)) => {
+                let choices: Vec<String> = matches
+                    .iter()
+                    .take(6)
+                    .map(|m| match m.section {
+                        Some(h) => format!("\"{}\" (under \"{}\")", clip_item(m.text), h),
+                        None => format!("\"{}\"", clip_item(m.text)),
+                    })
+                    .collect();
+                return Err(format!(
+                    "\"{raw_item}\" matches more than one line item in the {name}: {}. Give the \
+                     section heading or a more specific item code or text.",
+                    choices.join(", ")
+                ));
+            }
+            Err(ItemLookupError::NotFound) => {
+                let available: Vec<String> = spec
+                    .spec
+                    .items()
+                    .into_iter()
+                    .filter(|i| match section.as_deref() {
+                        Some(sec) => i.section == Some(sec),
+                        None => true,
+                    })
+                    .take(8)
+                    .map(|i| match i.code {
+                        Some(c) => format!("\"{c}\" ({})", clip_item(i.text)),
+                        None => format!("\"{}\"", clip_item(i.text)),
+                    })
+                    .collect();
+                let where_in = match &section {
+                    Some(sec) => format!("section \"{sec}\" of the {name}"),
+                    None => format!("the {name}"),
+                };
+                if available.is_empty() {
+                    return Err(format!(
+                        "{where_in} has no bullet or numbered line items matching \"{raw_item}\". \
+                         Omit `item` to link to the section, or revise the {name} with \
+                         `write_spec` to add concrete line items."
+                    ));
+                }
+                return Err(format!(
+                    "{where_in} has no line item matching \"{raw_item}\". Available items: {}. \
+                     Use `read_spec` to inspect the full {name}, or revise it with `write_spec`.",
+                    available.join(", ")
+                ));
+            }
+        }
+    }
+
+    match section {
+        Some(found) => Ok(SpecPart {
+            spec: part.spec,
+            section: Some(found),
+            item: None,
+        }),
+        None if headings.is_empty() => Ok(SpecPart {
+            spec: part.spec,
+            section: None,
+            item: None,
+        }),
         None => Err(format!(
-            "Name the section of the {name} this work serves in `section`, by its heading: {}.",
+            "Name the section (or a specific line item in `item`) of the {name} this work serves. \
+             Its headings are: {}.",
             quoted(&headings)
         )),
     }
 }
 
-const TOP_NEEDS_A_SPEC: &str = "A task at the top of the tree names the part of a spec it \
-     serves, so nothing in the list is detached from what the project is for. Give `serves`: \
-     the spec, and the heading of its section. Work that is part of another task goes under \
-     that task with `parent` instead.";
+fn clip_item(text: &str) -> String {
+    match text.char_indices().nth(60) {
+        Some((end, _)) => format!("{}…", text[..end].trim_end()),
+        None => text.to_owned(),
+    }
+}
 
-const OWN_STEPS: &str = "That task is part of your own work, and the steps of your own work \
-     are progress on your task, not tasks: note them with `update_task`. To hand a part of \
-     your task to another worker, `delegate` it. Raise a task only for work outside yours, such \
-     as a bug you found elsewhere, under the task it belongs to.";
+const TOP_NEEDS_A_SPEC: &str = "A task at the top of the tree names the part(s) or line item(s) \
+     of the project's specs it serves, so nothing in the list is detached from what the project \
+     is for. Give `spec_links` (or `serves`): the spec, and its section heading and/or specific \
+     line item. Work that is part of another task goes under that task with `parent` instead.";
+
+const ONLY_MANAGERS_RAISE: &str = "Only managers (chief, leads, and manager workers) raise \
+     tasks. The steps of your own work are progress on your task: note them with `update_task`. \
+     If you find a bug or follow-up outside your task, comment on your task thread (or include it \
+     in your `report`) so your manager can raise a task if needed.";
 
 /// Why an agent other than the chief cannot open work at the top, with the task its own work is
 /// part of, which is where an idea of its usually belongs.
@@ -99,10 +209,7 @@ fn is_chief(state: &ProjectState, agent: x100_core::id::AgentId) -> bool {
 }
 
 fn is_worker(state: &ProjectState, agent: x100_core::id::AgentId) -> bool {
-    matches!(
-        state.project().and_then(|p| p.team.position(agent)),
-        Some(Position::Worker { .. })
-    )
+    !state.project().is_some_and(|p| p.team.is_manager(agent))
 }
 
 fn spec_name(kind: SpecKind) -> &'static str {

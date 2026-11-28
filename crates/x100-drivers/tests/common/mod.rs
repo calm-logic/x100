@@ -41,12 +41,16 @@ pub fn spec(n: u128, dir: &Path, model: &str, effort: Effort) -> DriverSpec {
         expose: Expose::nothing(),
         tmp: None,
         start_pack: "You are a test agent.".into(),
+        initial_context: String::new(),
         tools: None,
         env: Vec::new(),
         stall: stall_policy(),
         permissions: Permissions::AllowAll,
         on_spawn: SpawnHook::ignore(),
         login: None,
+        resume: None,
+        session_dir: None,
+        long_cache: false,
     }
 }
 

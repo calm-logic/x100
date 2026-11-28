@@ -60,6 +60,7 @@ fn scene() -> Scene {
 impl Scene {
     fn call(&self, agent: AgentId, call: &ToolCall) -> Result<Plan, String> {
         let ctx = Ctx {
+            project_id: None,
             agent,
             action: self.action(),
             now: self.clock.now(),
@@ -72,6 +73,8 @@ impl Scene {
             own_changes: &self.own_changes,
             pages: &self.pages,
             found: None,
+            daemon: None,
+            suppress_comment_wake: false,
         };
         plan(&self.state, &ctx, call)
     }
@@ -154,6 +157,9 @@ fn new_task(title: &str) -> Delegated {
         ask: "Do it.".into(),
         attachments: vec![],
         parent: None,
+        spec_links: vec![],
+        spec_ids: vec![],
+        codebases: vec![],
     }
 }
 
@@ -182,6 +188,7 @@ fn only_the_ceo_forms_the_team_and_only_the_first_time() {
             charter: "Ops.".into(),
             effort: EffortRange::FULL,
             budget: Money::from_dollars(1),
+            driver: None,
         }],
     };
     assert!(
@@ -217,6 +224,7 @@ fn a_new_agent_takes_its_creators_colour_and_an_outline_no_sibling_has() {
         charter: format!("{role}."),
         effort: EffortRange::FULL,
         budget: Money::from_dollars(1),
+        driver: None,
     })
     .to_vec();
     let after = s.folds(s.f.ceo, &ToolCall::FormTeam { leads });
@@ -253,6 +261,9 @@ fn a_new_agent_takes_its_creators_colour_and_an_outline_no_sibling_has() {
         role: "QA".into(),
         charter: "Test it.".into(),
         effort: None,
+        driver: None,
+        manager: false,
+        max_concurrency: None,
     };
     let after = s.folds(s.f.tech, &delegate(worker, Effort::Low));
     let qa = after.agents().find(|a| a.role == "QA").unwrap().appearance;
@@ -293,7 +304,7 @@ fn only_the_ceo_sets_effort_and_budgets_and_budgets_stay_inside_the_total() {
 }
 
 #[test]
-fn only_the_ceo_messages_the_builder() {
+fn only_the_ceo_messages_the_builder_and_worker_dms_are_disallowed() {
     let s = scene();
     let to_builder = ToolCall::Message {
         to: Recipient::Builder,
@@ -303,96 +314,97 @@ fn only_the_ceo_messages_the_builder() {
     };
     assert!(
         s.refused(s.f.tech, &to_builder)
-            .contains("only the chief messages the builder")
+            .contains("direct worker-to-worker messages are not allowed")
     );
     assert!(
         s.refused(s.f.research, &to_builder)
             .contains("only the chief")
     );
     s.folds(s.f.ceo, &to_builder);
-    // Leads message each other directly.
+    // Worker-to-worker DMs are disallowed (Rule 6), even from the chief.
+    let chief_to_lead = ToolCall::Message {
+        to: Recipient::Agent(s.f.product),
+        body: "Which framework?".into(),
+        attachments: vec![],
+        in_reply_to: None,
+    };
+    assert!(
+        s.refused(s.f.ceo, &chief_to_lead)
+            .contains("direct worker-to-worker messages are not allowed")
+    );
     let lead_to_lead = ToolCall::Message {
         to: Recipient::Agent(s.f.product),
         body: "Which framework?".into(),
         attachments: vec![],
         in_reply_to: None,
     };
-    let after = s.folds(s.f.tech, &lead_to_lead);
-    assert!(!after.agent(s.f.product).unwrap().inbox.is_empty());
+    assert!(
+        s.refused(s.f.tech, &lead_to_lead)
+            .contains("direct worker-to-worker messages are not allowed")
+    );
 }
 
 #[test]
-fn an_agent_delegates_only_to_its_own_agents_or_a_new_worker() {
+fn managers_delegate_to_own_workers_and_non_managers_cannot_delegate() {
     let s = scene();
     let research = Delegatee::Child(s.f.research);
     assert!(
         s.refused(s.f.tech, &delegate(research, Effort::Low))
-            .contains("not one of your agents")
+            .contains("not one of your workers")
     );
     let lead = s.refused(
         s.f.tech,
         &delegate(Delegatee::Child(s.f.product), Effort::Low),
     );
-    assert!(lead.contains("by message"), "{lead}");
+    assert!(lead.contains("comments on a task thread"), "{lead}");
     assert!(
         s.refused(s.f.tech, &delegate(Delegatee::Child(s.f.tech), Effort::Low))
             .contains("itself")
     );
-    // Down the tree, the task's effort is clamped into the assignee's range.
+    // Non-manager workers are refused `delegate` (Rule 7).
+    assert!(
+        s.refused(
+            s.f.backend,
+            &delegate(Delegatee::Child(s.f.migrations), Effort::Low)
+        )
+        .contains("only managers")
+    );
+    // Down the tree from a manager, the task's effort is clamped into the assignee's range.
     let after = s.folds(
-        s.f.backend,
-        &delegate(Delegatee::Child(s.f.migrations), Effort::Max),
+        s.f.tech,
+        &delegate(Delegatee::Child(s.f.backend), Effort::Max),
     );
     let opened = after
         .tasks()
         .find(|t| t.task.title == "A task")
         .expect("opened");
-    let range = after
-        .project()
-        .unwrap()
-        .team
-        .effort(s.f.migrations)
-        .unwrap();
+    let range = after.project().unwrap().team.effort(s.f.backend).unwrap();
     assert_eq!(opened.state.assignment().unwrap().effort, range.max());
-    // A new worker is started under the delegator, with the delegator's range.
+    // A new worker is started under the manager, with the manager's range.
     let worker = |effort| Delegatee::NewWorker {
         role: "QA".into(),
         charter: "Test it.".into(),
         effort,
+        driver: None,
+        manager: false,
+        max_concurrency: None,
     };
-    let after = s.folds(s.f.backend, &delegate(worker(None), Effort::Low));
+    let after = s.folds(s.f.tech, &delegate(worker(None), Effort::Low));
     let qa = after.agents().find(|a| a.role == "QA").expect("started").id;
-    assert_eq!(after.project().unwrap().team.parent(qa), Some(s.f.backend));
+    assert_eq!(after.project().unwrap().team.parent(qa), Some(s.f.tech));
     let ranged = s.refused(
-        s.f.backend,
+        s.f.tech,
         &delegate(worker(Some(EffortRange::FULL)), Effort::Low),
     );
     assert!(ranged.contains("leave `effort` out"), "{ranged}");
 }
 
-/// The chief hands work to its leads alone: a new worker or a lead's worker is refused, with the
-/// leads it could hand the work to named, and a chief with no lead yet is told to form one.
+/// The chief can create both manager and non-manager workers directly (Rule 3) and delegate to
+/// its direct children, without being blocked by `form_team` or `through_a_lead`.
 #[test]
-fn the_chief_delegates_only_to_its_leads() {
+fn the_chief_can_create_and_delegate_to_managers_and_non_managers() {
     let s = scene();
-    for to in [
-        Delegatee::NewWorker {
-            role: "QA".into(),
-            charter: "Test it.".into(),
-            effort: None,
-        },
-        Delegatee::Child(s.f.backend),
-    ] {
-        let refused = s.refused(s.f.ceo, &delegate(to, Effort::Low));
-        assert!(
-            refused.contains("you hand work only to your leads"),
-            "{refused}"
-        );
-        assert!(
-            refused.contains(&format!("Tech ({})", s.f.tech)),
-            "{refused}"
-        );
-    }
+    // Chief can still delegate to an existing lead.
     let after = s.folds(s.f.ceo, &delegate(Delegatee::Child(s.f.tech), Effort::Low));
     let opened = after
         .tasks()
@@ -400,26 +412,60 @@ fn the_chief_delegates_only_to_its_leads() {
         .expect("opened");
     assert_eq!(opened.state.assignment().unwrap().assignee, s.f.tech);
 
-    let mut s = scene();
-    let first_lead =
-        s.f.log
-            .iter()
-            .position(|e| matches!(e.event, x100_core::event::ProjectEvent::AgentAdded(_)))
-            .unwrap();
-    s.state = ProjectState::fold(&s.f.log[..first_lead]).unwrap();
-    let worker = Delegatee::NewWorker {
-        role: "Page".into(),
-        charter: "Writes the page.".into(),
-        effort: None,
-    };
-    let refused = s.refused(s.f.ceo, &delegate(worker, Effort::Low));
-    assert!(
-        refused.contains("You have no lead yet: form one with `form_team`"),
-        "{refused}"
+    // Chief cannot delegate directly to another manager's child (`backend` reports to `tech`).
+    let not_child = s.refused(
+        s.f.ceo,
+        &delegate(Delegatee::Child(s.f.backend), Effort::Low),
     );
-    let empty = s.refused(s.f.ceo, &ToolCall::FormTeam { leads: vec![] });
+    assert!(not_child.contains("not one of your workers"), "{not_child}");
+
+    // Chief can directly create and delegate to a new non-manager or manager worker.
+    let direct = Delegatee::NewWorker {
+        role: "Optimizer".into(),
+        charter: "Runs parallel strategies.".into(),
+        effort: None,
+        driver: None,
+        manager: false,
+        max_concurrency: Some(3),
+    };
+    let after = s.folds(s.f.ceo, &delegate(direct, Effort::Medium));
+    let opt = after
+        .agents()
+        .find(|a| a.role == "Optimizer")
+        .expect("created");
+    assert_eq!(opt.max_concurrency, 3);
+    assert_eq!(after.project().unwrap().team.parent(opt.id), Some(s.f.ceo));
+    assert!(!after.project().unwrap().team.is_manager(opt.id));
+
+    // Chief can also create a manager worker via `create_worker` even before `form_team`.
+    let after = s.folds(
+        s.f.ceo,
+        &ToolCall::CreateWorker {
+            role: "Platform".into(),
+            charter: "Owns platform.".into(),
+            manager: true,
+            effort: Some(EffortRange::FULL),
+            budget: Some(Money::from_dollars(5)),
+            max_concurrency: None,
+            driver: None,
+        },
+    );
+    let plat = after
+        .agents()
+        .find(|a| a.role == "Platform")
+        .expect("created");
+    assert!(after.project().unwrap().team.is_manager(plat.id));
+
+    let mut s_pre = scene();
+    let first_lead = s_pre
+        .f
+        .log
+        .iter()
+        .position(|e| matches!(e.event, x100_core::event::ProjectEvent::AgentAdded(_)))
+        .unwrap();
+    s_pre.state = ProjectState::fold(&s_pre.f.log[..first_lead]).unwrap();
+    let empty = s_pre.refused(s_pre.f.ceo, &ToolCall::FormTeam { leads: vec![] });
     assert!(empty.contains("at least one lead"), "{empty}");
-    assert!(!empty.contains("start workers"), "{empty}");
 }
 
 #[test]
@@ -567,6 +613,7 @@ fn changes_of_its_own_stop_a_report_and_an_accept_but_not_a_send_back() {
         outcome: AgentOutcome::Completed,
         summary: "Done.".into(),
         no_evidence: None,
+        evidence: vec![],
     };
     let refusal = s.refused(s.f.ceo, &report);
     assert!(refusal.contains("you changed these files yourself: index.html"));
@@ -606,6 +653,7 @@ fn only_the_assignee_reports_updates_or_waits_on_its_task() {
         outcome: AgentOutcome::Completed,
         summary: "Done.".into(),
         no_evidence: None,
+        evidence: vec![],
     };
     assert!(
         s.refused(s.f.product, &report(s.f.api))
@@ -624,6 +672,8 @@ fn only_the_assignee_reports_updates_or_waits_on_its_task() {
         task: s.f.api,
         progress: progress(),
         effort: None,
+        spec_links: None,
+        spec_ids: None,
     };
     assert!(s.refused(s.f.tech, &update).contains("not yours"));
     let wait = |agent_task: TaskId, on| ToolCall::Wait {
@@ -659,13 +709,17 @@ fn specs_files_and_previews_follow_their_rules() {
     };
     assert!(
         s.refused(s.f.tech, &spec(SpecKind::Brd))
-            .contains("only the chief writes the BRD")
+            .contains("only the chief updates the specs")
+    );
+    assert!(
+        s.refused(s.f.tech, &spec(SpecKind::Add))
+            .contains("only the chief updates the specs")
     );
     assert!(
         s.refused(s.f.backend, &spec(SpecKind::Prd))
-            .contains("the chief or a lead")
+            .contains("only the chief updates the specs")
     );
-    let after = s.folds(s.f.tech, &spec(SpecKind::Add));
+    let after = s.folds(s.f.ceo, &spec(SpecKind::Add));
     let before = s.state.spec(SpecKind::Add).map_or(0, |r| r.spec.revision);
     assert_eq!(after.spec(SpecKind::Add).unwrap().spec.revision, before + 1);
     let file = ToolCall::AddFile {
@@ -684,13 +738,17 @@ fn specs_files_and_previews_follow_their_rules() {
         attachments,
         parent: Some(s.f.brief),
         serves: None,
+        spec_links: vec![],
+        spec_ids: vec![],
+        codebases: vec![],
     };
-    let ghost = x100_core::id::FileId::from_u128(404);
     assert!(
-        s.refused(s.f.research, &raise(vec![ghost]))
-            .contains("no file")
+        s.refused(s.f.research, &raise(vec![]))
+            .contains("only managers")
     );
-    let after = s.folds(s.f.research, &raise(vec![s.f.sketch]));
+    let ghost = x100_core::id::FileId::from_u128(404);
+    assert!(s.refused(s.f.tech, &raise(vec![ghost])).contains("no file"));
+    let after = s.folds(s.f.tech, &raise(vec![s.f.sketch]));
     assert!(
         after
             .tasks()
@@ -939,4 +997,538 @@ fn a_wait_on_a_merge_that_ended_is_over_at_once_and_one_on_no_merge_is_refused()
         s.refused(delegator, &wait(working))
             .contains("is with its assignee and has no merge")
     );
+}
+
+#[test]
+fn chief_can_resume_or_report_a_failed_builder_task_from_in_review() {
+    use x100_core::event::ProjectEvent;
+    use x100_core::evidence::Shown;
+    use x100_core::party::Actor;
+    use x100_core::signal::SignalKind;
+    use x100_core::task::{Outcome, Report, TaskEvent, TaskFailure};
+
+    let mut s = scene();
+    let epic = s.f.brief;
+    let ceo = s.f.ceo;
+
+    // Put the chief's top-level builder task into InReview(Failed), as a daemon failure does.
+    let seq = s.state.seq().unwrap().0 + 1;
+    s.state
+        .apply(&Envelope {
+            seq: Seq(seq),
+            at: s.clock.now(),
+            by: Actor::Daemon,
+            event: ProjectEvent::Task {
+                task: epic,
+                event: TaskEvent::Reported(Report {
+                    outcome: Outcome::Failed(TaskFailure::NoProgress { turns: 3 }),
+                    summary: "stopped without progress".into(),
+                    shown: Shown::Nothing,
+                }),
+            },
+        })
+        .expect("failed report folds");
+    assert!(matches!(
+        s.state.task(epic).unwrap().state,
+        TaskState::InReview(_, _)
+    ));
+    assert!(!s.state.agent(ceo).unwrap().open_tasks.contains(&epic));
+
+    let sent_back_before = s
+        .state
+        .signals()
+        .iter()
+        .filter(|sig| sig.kind == SignalKind::SentBack)
+        .count();
+
+    // Tools that strictly need InProgress point the chief at start_task or report.
+    let refusal = s.refused(
+        ceo,
+        &ToolCall::UpdateTask {
+            task: epic,
+            progress: progress(),
+            effort: None,
+            spec_links: None,
+            spec_ids: None,
+        },
+    );
+    assert!(
+        refusal.contains("not in progress")
+            && refusal.contains("start_task")
+            && refusal.contains("report"),
+        "{refusal}"
+    );
+
+    // Path 1: start_task resumes the failed builder task back into InProgress without a
+    // spurious SentBack signal.
+    let resumed = s.folds(ceo, &ToolCall::StartTask { task: epic });
+    assert!(matches!(
+        resumed.task(epic).unwrap().state,
+        TaskState::InProgress(_)
+    ));
+    assert!(resumed.agent(ceo).unwrap().open_tasks.contains(&epic));
+    let sent_back_after_resume = resumed
+        .signals()
+        .iter()
+        .filter(|sig| sig.kind == SignalKind::SentBack)
+        .count();
+    assert_eq!(sent_back_after_resume, sent_back_before);
+
+    // Path 2: report submits a completed report directly from InReview(Failed) and plans a
+    // merge to main without emitting a SentBack signal.
+    let report = ToolCall::Report {
+        task: epic,
+        outcome: AgentOutcome::Completed,
+        summary: "All tests pass and the work is ready.".into(),
+        no_evidence: None,
+        evidence: vec![],
+    };
+    let plan = s.call(ceo, &report).expect("direct report allowed");
+    assert_eq!(
+        plan.merge.as_ref().map(|m| m.into),
+        Some(crate::branches::Target::Main)
+    );
+    let after = s.folds(ceo, &report);
+    assert!(matches!(
+        &after.task(epic).unwrap().state,
+        TaskState::Done(_, r) if r.outcome == Outcome::Completed
+    ));
+    assert!(after.task(epic).unwrap().merged.is_some());
+    let sent_back_after_report = after
+        .signals()
+        .iter()
+        .filter(|sig| sig.kind == SignalKind::SentBack)
+        .count();
+    assert_eq!(sent_back_after_report, sent_back_before);
+
+    // A non-builder task in InReview (delegated by an agent) is still refused by start_task
+    // and by report from its assignee.
+    let child_in_review = s
+        .state
+        .tasks()
+        .find(|t| {
+            matches!(
+                &t.state,
+                TaskState::InReview(a, _) if a.delegator != x100_core::party::Party::Builder
+            )
+        })
+        .expect("a child task in review");
+    let child_id = child_in_review.task.id;
+    let child_assignee = child_in_review.state.assignment().unwrap().assignee;
+    assert!(
+        s.refused(ceo, &ToolCall::StartTask { task: child_id })
+            .contains("failed builder task in review")
+    );
+    assert!(
+        s.refused(
+            child_assignee,
+            &ToolCall::Report {
+                task: child_id,
+                outcome: AgentOutcome::Completed,
+                summary: "retry".into(),
+                no_evidence: None,
+                evidence: vec![],
+            }
+        )
+        .contains("not in progress")
+    );
+}
+
+#[test]
+fn chief_and_leads_can_pin_agent_harness_and_model() {
+    use x100_core::harness::{DriverPin, HarnessProvider, ModelName};
+
+    let s = scene();
+    let daemon = x100_core::fold::DaemonState::fold(&x100_core::testing::daemon_log(
+        x100_core::testing::START,
+    ))
+    .unwrap();
+    let codex_pin = DriverPin {
+        provider: Some(HarnessProvider::Codex),
+        harness: None,
+        model: None,
+    };
+
+    // Chief can pin any live agent (lead or worker) to an allowed provider.
+    let call_with_daemon = |agent, call: &ToolCall| {
+        let ctx = Ctx {
+            project_id: None,
+            agent,
+            action: s.action(),
+            now: s.clock.now(),
+            settings: &s.settings,
+            clock: &s.clock,
+            dice: &s.dice,
+            file_stored: false,
+            homebox: None,
+            unmerged: false,
+            own_changes: &s.own_changes,
+            pages: &s.pages,
+            found: None,
+            daemon: Some(&daemon),
+            suppress_comment_wake: false,
+        };
+        plan(&s.state, &ctx, call)
+    };
+
+    let pin_tech = ToolCall::SetDriver {
+        agent: s.f.tech,
+        driver: Some(codex_pin.clone()),
+    };
+    assert!(call_with_daemon(s.f.ceo, &pin_tech).is_ok());
+    let after = s.folds(s.f.ceo, &pin_tech);
+    assert_eq!(
+        after.agent(s.f.tech).unwrap().driver,
+        Some(codex_pin.clone())
+    );
+
+    // Lead can pin its own worker, but not another lead or the chief.
+    let pin_backend = ToolCall::SetDriver {
+        agent: s.f.backend,
+        driver: Some(codex_pin.clone()),
+    };
+    assert!(call_with_daemon(s.f.tech, &pin_backend).is_ok());
+    let refused_other_lead = call_with_daemon(
+        s.f.tech,
+        &ToolCall::SetDriver {
+            agent: s.f.product,
+            driver: Some(codex_pin.clone()),
+        },
+    )
+    .unwrap_err();
+    assert!(
+        refused_other_lead.contains("workers under it"),
+        "{refused_other_lead}"
+    );
+
+    // Workers cannot call set_driver.
+    let refused_worker = call_with_daemon(s.f.backend, &pin_backend).unwrap_err();
+    assert!(
+        refused_worker.contains("only managers") && refused_worker.contains("`set_driver`"),
+        "{refused_worker}"
+    );
+
+    // Disallowed provider/model is refused with the project's allowed list.
+    let bad_model = ToolCall::SetDriver {
+        agent: s.f.backend,
+        driver: Some(DriverPin {
+            provider: Some(HarnessProvider::Antigravity),
+            harness: None,
+            model: Some(ModelName("nonexistent-model".into())),
+        }),
+    };
+    let refused_bad = call_with_daemon(s.f.ceo, &bad_model).unwrap_err();
+    assert!(refused_bad.contains("not allowed"), "{refused_bad}");
+    assert!(refused_bad.contains("codex"), "{refused_bad}");
+
+    // Delegating to a new_worker with a driver pin persists it onto the new worker.
+    let worker = Delegatee::NewWorker {
+        role: "Design".into(),
+        charter: "Generates mockups.".into(),
+        effort: None,
+        driver: Some(Box::new(codex_pin.clone())),
+        manager: false,
+        max_concurrency: None,
+    };
+    let after = s.folds(s.f.tech, &delegate(worker, Effort::Medium));
+    let design = after
+        .agents()
+        .find(|a| a.role == "Design")
+        .expect("created");
+    assert_eq!(design.driver, Some(codex_pin));
+
+    // Passing driver: None clears the pin back to automatic.
+    let cleared = s.folds(
+        s.f.ceo,
+        &ToolCall::SetDriver {
+            agent: s.f.tech,
+            driver: None,
+        },
+    );
+    assert_eq!(cleared.agent(s.f.tech).unwrap().driver, None);
+}
+
+#[test]
+fn first_class_spec_docs_specs_codebases_environments_evidence_and_vault_scopes() {
+    use x100_core::credential::{Credential, CredentialScope, Projects, VaultScope};
+    use x100_core::environment::{EnvironmentKind, EnvironmentPurpose, EnvironmentStatus};
+    use x100_core::event::DaemonEvent;
+    use x100_core::evidence::EvidenceKind;
+    use x100_core::fold::DaemonState;
+    use x100_core::id::{CredentialRef, ProjectId};
+
+    let mut s = scene();
+    let project_a = ProjectId::from_u128(0xAA);
+    let project_b = ProjectId::from_u128(0xBB);
+
+    // 1. Chief-only SpecDocument & Specification writes, ordering, and non-chief refusal.
+    let write_doc = ToolCall::WriteSpecDoc {
+        id: None,
+        title: "Architecture".into(),
+        description: "Core architecture specs".into(),
+        status: SpecStatus::Draft,
+    };
+    let err = s.refused(s.f.tech, &write_doc);
+    assert!(err.contains("only the chief"), "{err}");
+    let err = s.refused(s.f.backend, &write_doc);
+    assert!(err.contains("only the chief"), "{err}");
+
+    s.state = s.folds(s.f.ceo, &write_doc);
+    let doc_id = s
+        .state
+        .spec_docs()
+        .find(|d| d.doc.title == "Architecture")
+        .expect("doc created")
+        .doc
+        .id;
+
+    let upsert_a = ToolCall::UpsertSpec {
+        id: None,
+        doc: doc_id,
+        code: Some("ARCH-1".into()),
+        title: "Event log".into(),
+        body: "All state derives from append-only events.".into(),
+        category: "Storage".into(),
+        subcategory: Some("Durability".into()),
+        order: Some(0),
+        status: SpecStatus::Approved,
+    };
+    let upsert_b = ToolCall::UpsertSpec {
+        id: None,
+        doc: doc_id,
+        code: Some("ARCH-2".into()),
+        title: "Sandbox".into(),
+        body: "Workers run inside isolated sandboxes.".into(),
+        category: "Security".into(),
+        subcategory: None,
+        order: Some(1),
+        status: SpecStatus::Draft,
+    };
+    s.state = s.folds(s.f.ceo, &upsert_a);
+    s.state = s.folds(s.f.ceo, &upsert_b);
+    let specs = s.state.specs_in_doc(doc_id);
+    assert_eq!(specs.len(), 2);
+    let (spec_a, spec_b) = (specs[0].spec.id, specs[1].spec.id);
+
+    // Reorder specs (Chief only).
+    let reorder = ToolCall::ReorderSpecs {
+        doc: doc_id,
+        order: vec![spec_b, spec_a],
+    };
+    assert!(s.refused(s.f.tech, &reorder).contains("only the chief"));
+    s.state = s.folds(s.f.ceo, &reorder);
+    let reordered: Vec<_> = s
+        .state
+        .specs_in_doc(doc_id)
+        .into_iter()
+        .map(|r| r.spec.id)
+        .collect();
+    assert_eq!(reordered, vec![spec_b, spec_a]);
+
+    // All workers can read spec docs.
+    let list_plan = s
+        .call(s.f.backend, &ToolCall::ListSpecDocs {})
+        .expect("worker can list spec docs");
+    let list_val: serde_json::Value =
+        serde_json::from_str(list_plan.reply.as_deref().unwrap()).unwrap();
+    assert_eq!(list_val["spec_docs"].as_array().unwrap().len(), 4);
+    let read_plan = s
+        .call(s.f.backend, &ToolCall::ReadSpecDoc { doc: doc_id })
+        .expect("worker can read spec doc");
+    let read_val: serde_json::Value =
+        serde_json::from_str(read_plan.reply.as_deref().unwrap()).unwrap();
+    assert_eq!(read_val["specs"].as_array().unwrap().len(), 2);
+
+    // Comment on Target::Spec routes to Chief + @mentioned worker.
+    let comment_plan = s
+        .call(
+            s.f.backend,
+            &ToolCall::Comment {
+                on: x100_core::comment::Target::Spec(spec_a),
+                body: "@Tech should we compress snapshots?".into(),
+                in_reply_to: None,
+                mentions: vec![],
+                evidence: vec![],
+                request_review: false,
+                no_evidence: None,
+            },
+        )
+        .expect("worker can comment on spec");
+    let delivered: Vec<_> = comment_plan
+        .events
+        .iter()
+        .filter_map(|(_, e)| match e {
+            x100_core::event::ProjectEvent::Agent {
+                agent,
+                event: x100_core::agent::AgentEvent::Delivered { .. },
+            } => Some(*agent),
+            _ => None,
+        })
+        .collect();
+    assert!(
+        delivered.contains(&s.f.ceo),
+        "Chief alerted on spec comment"
+    );
+    assert!(
+        delivered.contains(&s.f.tech),
+        "@Tech alerted on spec comment"
+    );
+
+    // 2. Manager-only add_codebase and upsert_environment; non-managers refused.
+    let add_cb = ToolCall::AddCodebase {
+        name: "mobile-app".into(),
+        path: "/tmp/mobile-app".into(),
+        default_branch: Some("main".into()),
+        repository: Some("org/mobile-app".into()),
+    };
+    assert!(s.refused(s.f.backend, &add_cb).contains("only managers"));
+    s.state = s.folds(s.f.tech, &add_cb);
+    assert!(s.state.codebases().any(|c| c.name == "mobile-app"));
+
+    let add_env = ToolCall::UpsertEnvironment {
+        id: None,
+        name: "prod-homebox".into(),
+        kind: EnvironmentKind::Homebox {
+            instance: "https://hb.example".into(),
+            project_id: "hb_prod".into(),
+            project_name: "fernleaf".into(),
+            environment: "production".into(),
+        },
+        purpose: EnvironmentPurpose::Production,
+        url: Some("https://fernleaf.hb.example".into()),
+        status: EnvironmentStatus::Active,
+    };
+    assert!(s.refused(s.f.backend, &add_env).contains("only managers"));
+    s.state = s.folds(s.f.tech, &add_env);
+    let env_id = s
+        .state
+        .environments()
+        .find(|e| e.name == "prod-homebox")
+        .expect("env recorded")
+        .id;
+
+    // 3. First-class EvidenceItem across all 5 EvidenceKind variants linked to EnvironmentId.
+    let kinds = [
+        EvidenceKind::BrowserRecording {
+            of: "http://127.0.0.1:3000".into(),
+            steps: vec![],
+        },
+        EvidenceKind::Screenshot {
+            of: "http://127.0.0.1:3000/home".into(),
+        },
+        EvidenceKind::CommandLog {
+            command: "cargo test".into(),
+            exit_code: Some(0),
+        },
+        EvidenceKind::Metric {
+            name: "throughput".into(),
+            value: "12500".into(),
+            unit: Some("req/s".into()),
+        },
+        EvidenceKind::Artifact {
+            media_type: "application/pdf".into(),
+        },
+    ];
+    for (i, kind) in kinds.into_iter().enumerate() {
+        let ev_call = ToolCall::AddEvidence {
+            task: s.f.api,
+            captured_on: Some(env_id),
+            kind,
+            file: None,
+            summary: format!("Evidence item #{i}"),
+        };
+        s.state = s.folds(s.f.backend, &ev_call);
+    }
+    assert_eq!(s.state.task_evidences(s.f.api).count(), 5);
+    assert!(
+        s.state
+            .task_evidences(s.f.api)
+            .all(|e| e.item.captured_on == env_id)
+    );
+
+    // 4. Global Vault vs Project Vault visibility in list_secrets.
+    let mut daemon = DaemonState::default();
+    let now = s.clock.now();
+    for (seq, cred) in [
+        Credential {
+            reference: CredentialRef::from_u128(1),
+            name: "Global OpenAI".into(),
+            vault: Some(VaultScope::Global),
+            scope: CredentialScope {
+                hosts: ["api.openai.com".into()].into(),
+                commands: Default::default(),
+                projects: Projects::All,
+            },
+        },
+        Credential {
+            reference: CredentialRef::from_u128(2),
+            name: "Project A Stripe".into(),
+            vault: Some(VaultScope::Project(project_a)),
+            scope: CredentialScope {
+                hosts: ["api.stripe.com".into()].into(),
+                commands: Default::default(),
+                projects: Projects::Only([project_a].into()),
+            },
+        },
+        Credential {
+            reference: CredentialRef::from_u128(3),
+            name: "Project B Secret".into(),
+            vault: Some(VaultScope::Project(project_b)),
+            scope: CredentialScope {
+                hosts: ["api.secret-b.example".into()].into(),
+                commands: Default::default(),
+                projects: Projects::Only([project_b].into()),
+            },
+        },
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        daemon
+            .apply(&Envelope {
+                seq: Seq(seq as u64 + 1),
+                at: now,
+                by: x100_core::party::Actor::Builder,
+                event: DaemonEvent::CredentialAdded(cred),
+            })
+            .unwrap();
+    }
+    let ctx = Ctx {
+        project_id: Some(project_a),
+        agent: s.f.backend,
+        action: s.action(),
+        now,
+        settings: &s.settings,
+        clock: &s.clock,
+        dice: &s.dice,
+        file_stored: false,
+        homebox: None,
+        unmerged: false,
+        own_changes: &[],
+        pages: &[],
+        found: None,
+        daemon: Some(&daemon),
+        suppress_comment_wake: false,
+    };
+    let listed = plan(&s.state, &ctx, &ToolCall::ListSecrets {}).expect("worker can list secrets");
+    let listed_val: serde_json::Value =
+        serde_json::from_str(listed.reply.as_deref().unwrap()).unwrap();
+    let secrets = listed_val["secrets"].as_array().unwrap();
+    let names: Vec<&str> = secrets
+        .iter()
+        .map(|v| v["name"].as_str().unwrap())
+        .collect();
+    assert_eq!(names, vec!["Global OpenAI", "Project A Stripe"]);
+    assert_eq!(secrets[0]["vault"], "global");
+    assert_eq!(secrets[1]["vault"], "project");
+
+    // 5. DeleteSpec and DeleteSpecDoc (Chief only).
+    let del_spec = ToolCall::DeleteSpec { spec: spec_a };
+    assert!(s.refused(s.f.tech, &del_spec).contains("only the chief"));
+    s.state = s.folds(s.f.ceo, &del_spec);
+    assert_eq!(s.state.specs_in_doc(doc_id).len(), 1);
+    let del_doc = ToolCall::DeleteSpecDoc { doc: doc_id };
+    assert!(s.refused(s.f.tech, &del_doc).contains("only the chief"));
+    s.state = s.folds(s.f.ceo, &del_doc);
+    assert!(s.state.spec_doc(doc_id).is_none());
 }

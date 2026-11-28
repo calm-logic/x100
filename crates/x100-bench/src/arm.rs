@@ -7,7 +7,7 @@ use std::fmt;
 use std::str::FromStr;
 
 use serde::{Deserialize, Serialize};
-use x100_core::harness::HarnessModel;
+use x100_core::id::HarnessId;
 use x100_core::money::{Money, Percent};
 use x100_core::project::Settings;
 use x100_core::review::{MergeReview, Review};
@@ -75,14 +75,15 @@ impl Arm {
         self,
         setup: &Setup,
         operator: &Operator,
-        model: HarnessModel,
+        harness: HarnessId,
     ) -> Option<Settings> {
         Some(Settings {
             ask_me_about: operator.ask_me_about,
             budget: setup.budget,
             lab_share: lab_share(),
             trial_before_commit: false,
-            allowed: BTreeSet::from([model]),
+            remote_repo: false,
+            allowed: BTreeSet::from([harness]),
             reflection: self.reflection()?,
             review: review(),
             sandbox: Default::default(),
@@ -193,11 +194,8 @@ mod tests {
             "/../../bench/tasks/product-build"
         )))
         .unwrap();
-        let model = HarnessModel {
-            harness: x100_core::id::HarnessId::from_u128(1),
-            model: x100_core::harness::ModelName(task.fake.model.clone()),
-        };
-        let settings = |arm: Arm| arm.project_settings(&task.fake, &task.operator, model.clone());
+        let harness = HarnessId::from_u128(1);
+        let settings = |arm: Arm| arm.project_settings(&task.fake, &task.operator, harness);
         assert_eq!(settings(Arm::Solo), None, "solo has no project");
         let stated = Review {
             merges: Some(MergeReview::None),

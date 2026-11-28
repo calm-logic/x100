@@ -11,7 +11,10 @@ use serde_json::{Value, json};
 use x100_core::decision::DecisionProvider;
 use x100_core::money::Price;
 
-use super::{Asking, ChoiceAnswer, DecisionModel, Picked, Reply, Unanswered, failed, json, picks};
+use super::{
+    Asking, ChoiceAnswer, DecisionModel, DynamicAsking, DynamicPicked, DynamicReply, Picked, Reply,
+    Unanswered, failed, json, picks, picks_dynamic,
+};
 
 const NAME: &str = "OpenAI";
 
@@ -114,6 +117,93 @@ impl DecisionModel for OpenAi {
             input_tokens,
         }
     }
+
+    fn body_dynamic(&self, asking: &DynamicAsking) -> Value {
+        let questions: Vec<Value> = asking
+            .questions
+            .iter()
+            .map(|q| {
+                let choices: Vec<Value> = q
+                    .options
+                    .iter()
+                    .map(|(o, d)| json!({ "value": o, "description": d }))
+                    .collect();
+                json!({
+                    "type": "choice",
+                    "name": q.key,
+                    "instructions": q.instructions,
+                    "choices": choices,
+                })
+            })
+            .collect();
+        json!({
+            "model": self.model(),
+            "input": asking.input,
+            "questions": questions,
+        })
+    }
+
+    fn read_dynamic(&self, asking: &DynamicAsking, status: u16, body: &[u8]) -> DynamicReply {
+        if status != 200 {
+            let said = serde_json::from_slice::<Failure>(body)
+                .ok()
+                .and_then(|f| f.error.message)
+                .or_else(|| {
+                    let text = String::from_utf8_lossy(body).trim().to_owned();
+                    (!text.is_empty()).then_some(text)
+                });
+            return DynamicReply {
+                answer: Err(failed(NAME, status, said)),
+                input_tokens: None,
+            };
+        }
+        let answer: Answer = match json(NAME, body) {
+            Ok(a) => a,
+            Err(e) => {
+                return DynamicReply {
+                    answer: Err(e),
+                    input_tokens: None,
+                };
+            }
+        };
+        let input_tokens = answer.usage.and_then(|u| u.input_tokens);
+        DynamicReply {
+            answer: read_dynamic_answers(asking, answer.answers),
+            input_tokens,
+        }
+    }
+}
+
+fn read_dynamic_answers(
+    asking: &DynamicAsking,
+    answers: Vec<Value>,
+) -> Result<Vec<DynamicPicked>, Unanswered> {
+    let mut found: Vec<Option<ChoiceAnswer>> = asking.questions.iter().map(|_| None).collect();
+    for answer in answers {
+        let name = answer
+            .get("name")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_owned();
+        let Some(at) = asking.questions.iter().position(|q| q.key == name) else {
+            continue;
+        };
+        if answer.get("type").and_then(Value::as_str) == Some("refusal") {
+            return Err(Unanswered::new(format!(
+                "{NAME} refused to answer the {name} question"
+            )));
+        }
+        let parsed = serde_json::from_value::<ChoiceAnswer>(answer).map_err(|_| {
+            Unanswered::new(format!(
+                "{NAME}'s answer to the {name} question is not one it documents"
+            ))
+        })?;
+        found[at] = Some(parsed);
+    }
+    picks_dynamic(NAME, asking, |key| {
+        let at = asking.questions.iter().position(|q| q.key == key)?;
+        found[at].take()
+    })
 }
 
 /// Finds each question's answer by its name. A refusal of any is no answer.

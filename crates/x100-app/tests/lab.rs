@@ -363,6 +363,7 @@ fn trial_before_commit_and_reflect_now_reach_the_daemon_and_the_trials_show_on_t
         ("reflect-every-0", ReflectEvery::Off),
     ] {
         want.every = every;
+        click(&mut o.vcx, "reflect-every");
         set(&mut o, control, want);
     }
 
@@ -407,10 +408,10 @@ fn trial_before_commit_and_reflect_now_reach_the_daemon_and_the_trials_show_on_t
         bounds(vcx, "head").is_some()
     });
     click(&mut o.vcx, "head");
-    pump_until(&mut o.vcx, "the chief's page offers its output", |vcx| {
-        bounds(vcx, "shown-Output").is_some()
+    pump_until(&mut o.vcx, "the chief's terminal strip is shown", |vcx| {
+        bounds(vcx, "terminal-strip").is_some()
     });
-    click(&mut o.vcx, "shown-Output");
+    click(&mut o.vcx, "terminal-strip");
     let team = o.vcx.read(|cx| o.main().read(cx).team().clone());
     let reflection: Entity<Reflection> = o
         .vcx

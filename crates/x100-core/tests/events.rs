@@ -86,13 +86,15 @@ fn project_events() -> Vec<ProjectEvent> {
         review: Default::default(),
         sandbox: Default::default(),
         trial_before_commit: false,
+        remote_repo: false,
         reflection: Default::default(),
-        allowed: BTreeSet::from([hm()]),
+        allowed: BTreeSet::from([hm().harness]),
     };
     let assignment = Assignment {
         delegator: Party::Builder,
         assignee: agent(0),
         effort: Effort::High,
+        handed_from: None,
     };
     let wait = Wait {
         id: WaitId::from_u128(1),
@@ -133,9 +135,10 @@ fn project_events() -> Vec<ProjectEvent> {
             intent: "A waitlist page for a plant shop.".into(),
         }),
         P::SettingChanged(SettingChange::Allow {
-            what: hm(),
+            harness: hm().harness,
             allowed: false,
         }),
+        P::SettingChanged(SettingChange::RemoteRepo(true)),
         P::SettingChanged(SettingChange::Reflect {
             when: x100_core::signal::AutoTrigger::Stalled,
             on: false,
@@ -158,6 +161,8 @@ fn project_events() -> Vec<ProjectEvent> {
                 outline: Outline::Hexagon,
                 hue: Some(Hue::Teal),
             },
+            driver: None,
+            max_concurrency: 1,
         }),
         P::Agent {
             agent: agent(1),
@@ -165,6 +170,14 @@ fn project_events() -> Vec<ProjectEvent> {
                 outline: Outline::Shield,
                 hue: None,
             }),
+        },
+        P::Agent {
+            agent: agent(1),
+            event: AgentEvent::DriverSet(Some(x100_core::harness::DriverPin {
+                provider: Some(x100_core::harness::HarnessProvider::Codex),
+                harness: None,
+                model: Some(x100_core::harness::ModelName("gpt-5.4".into())),
+            })),
         },
         P::Agent {
             agent: agent(1),
@@ -225,6 +238,7 @@ fn project_events() -> Vec<ProjectEvent> {
                     command: "cargo test".into(),
                 },
             }),
+            task: None,
         }),
         P::Driver {
             driver: DriverId::from_u128(2),
@@ -294,6 +308,32 @@ fn project_events() -> Vec<ProjectEvent> {
             provider: DecisionProvider::Gemini,
             model: ModelName("gemini-decision-1".into()),
         }),
+        P::OneOffCalled(OneOffCall {
+            id: OneOffCallId::from_u128(3),
+            purpose: OneOffPurpose::RouteTurn { agent: agent(1) },
+            provider: DecisionProvider::Jev,
+            model: ModelName("jev-1.14.0".into()),
+        }),
+        P::OneOffCalled(OneOffCall {
+            id: OneOffCallId::from_u128(4),
+            purpose: OneOffPurpose::TriageComment { agent: agent(1) },
+            provider: DecisionProvider::Jev,
+            model: ModelName("jev-1.14.0".into()),
+        }),
+        P::OneOffCalled(OneOffCall {
+            id: OneOffCallId::from_u128(5),
+            purpose: OneOffPurpose::TriageFailure {
+                task: TaskId::from_u128(1),
+            },
+            provider: DecisionProvider::Jev,
+            model: ModelName("jev-1.14.0".into()),
+        }),
+        P::OneOffCalled(OneOffCall {
+            id: OneOffCallId::from_u128(6),
+            purpose: OneOffPurpose::ClassifyBatch { agent: agent(1) },
+            provider: DecisionProvider::Jev,
+            model: ModelName("jev-1.14.0".into()),
+        }),
         P::ChiefRated(ChiefRating::new(
             MessageId::from_u128(1),
             Rated::Answered {
@@ -329,6 +369,9 @@ fn project_events() -> Vec<ProjectEvent> {
                 attachments: vec![FileId::from_u128(1)],
                 parent: None,
                 serves: None,
+                also_serves: vec![],
+                spec_ids: vec![],
+                codebases: vec![],
             },
             opening: Opening::Delegated(assignment.clone()),
         },
@@ -344,7 +387,11 @@ fn project_events() -> Vec<ProjectEvent> {
                 serves: Some(SpecPart {
                     spec: SpecKind::Brd,
                     section: Some("Waitlist".into()),
+                    item: Some("Email waitlist".into()),
                 }),
+                also_serves: vec![],
+                spec_ids: vec![],
+                codebases: vec![],
             },
             opening: Opening::Raised,
         },
@@ -355,6 +402,8 @@ fn project_events() -> Vec<ProjectEvent> {
             body: "Ask for the email only.".into(),
             in_reply_to: None,
             at: None,
+            mentions: vec![],
+            evidence: vec![],
         }),
         P::Commented(Comment {
             id: CommentId::from_u128(2),
@@ -363,6 +412,8 @@ fn project_events() -> Vec<ProjectEvent> {
             body: "Done: one field now.".into(),
             in_reply_to: Some(CommentId::from_u128(1)),
             at: None,
+            mentions: vec![],
+            evidence: vec![],
         }),
         P::Task {
             task: TaskId::from_u128(1),
@@ -380,6 +431,8 @@ fn project_events() -> Vec<ProjectEvent> {
             body: "Which colour?".into(),
             attachments: vec![],
             in_reply_to: None,
+            model: None,
+            effort: None,
         }),
         P::JobScheduled(Job {
             id: JobId::from_u128(1),
@@ -410,12 +463,18 @@ fn project_events() -> Vec<ProjectEvent> {
                         role: "QA".into(),
                         charter: "Test.".into(),
                         effort: None,
+                        driver: None,
+                        manager: false,
+                        max_concurrency: None,
                     },
                     task: Delegated::New {
                         title: "Test".into(),
                         ask: "Test it.".into(),
                         attachments: vec![],
                         parent: None,
+                        spec_links: vec![],
+                        spec_ids: vec![],
+                        codebases: vec![],
                     },
                     effort: Effort::Medium,
                     priority: Default::default(),
@@ -757,6 +816,8 @@ fn project_events() -> Vec<ProjectEvent> {
             by: Party::Builder,
             body: "Name it for what it holds.".into(),
             in_reply_to: None,
+            mentions: vec![],
+            evidence: vec![],
             at: Some(Box::new(x100_core::comment::Line {
                 file: "src/site.html".into(),
                 line: 12,
@@ -789,6 +850,115 @@ fn project_events() -> Vec<ProjectEvent> {
         }),
         P::AccessRevoked {
             path: "/home/b/photos".into(),
+        },
+        P::SpecDocumentWritten(x100_core::spec::SpecDocument {
+            id: x100_core::id::SpecDocId::from_u128(1),
+            title: "Product Requirements".into(),
+            description: "Core waitlist flow.".into(),
+            status: SpecStatus::Draft,
+            author: agent(0),
+            revision: 1,
+        }),
+        P::SpecDocumentRemoved {
+            doc: x100_core::id::SpecDocId::from_u128(1),
+        },
+        P::SpecificationWritten(x100_core::spec::Specification {
+            id: x100_core::id::SpecId::from_u128(1),
+            doc: x100_core::id::SpecDocId::from_u128(1),
+            code: Some("PRD-1".into()),
+            title: "Waitlist signup".into(),
+            body: "Collect an email address.".into(),
+            category: "Onboarding".into(),
+            subcategory: Some("Waitlist".into()),
+            order: 0,
+            status: SpecStatus::Draft,
+            author: agent(0),
+            revision: 1,
+        }),
+        P::SpecificationRemoved {
+            spec: x100_core::id::SpecId::from_u128(1),
+        },
+        P::SpecificationReordered {
+            doc: x100_core::id::SpecDocId::from_u128(1),
+            order: vec![x100_core::id::SpecId::from_u128(1)],
+        },
+        P::CodebaseAdded(x100_core::codebase::Codebase {
+            id: x100_core::id::CodebaseId::from_u128(1),
+            name: "app".into(),
+            path: "/home/b/fernleaf".into(),
+            default_branch: "main".into(),
+            repository: Some("fernleaf/app".into()),
+        }),
+        P::CodebaseRemoved {
+            codebase: x100_core::id::CodebaseId::from_u128(1),
+        },
+        P::BranchCreated(x100_core::codebase::Branch {
+            id: x100_core::id::BranchId::from_u128(1),
+            codebase: x100_core::id::CodebaseId::from_u128(1),
+            task: TaskId::from_u128(1),
+            worker: agent(1),
+            name: "x100/tsk_1".into(),
+            base: commit(),
+            head: commit(),
+            status: x100_core::codebase::BranchStatus::Active,
+        }),
+        P::BranchUpdated {
+            branch: x100_core::id::BranchId::from_u128(1),
+            head: commit(),
+            status: Some(x100_core::codebase::BranchStatus::Merged),
+        },
+        P::CommitRecorded(x100_core::codebase::CommitRecord {
+            hash: commit(),
+            codebase: x100_core::id::CodebaseId::from_u128(1),
+            branch: Some(x100_core::id::BranchId::from_u128(1)),
+            task: Some(TaskId::from_u128(1)),
+            worker: agent(1),
+            message: "Implement waitlist".into(),
+            at: at(10_000),
+        }),
+        P::EnvironmentAdded(x100_core::environment::Environment {
+            id: x100_core::id::EnvironmentId::from_u128(1),
+            name: "local".into(),
+            kind: x100_core::environment::EnvironmentKind::Local {
+                machine: Some(MachineId::from_u128(1)),
+                workdir: None,
+            },
+            purpose: x100_core::environment::EnvironmentPurpose::Compute,
+            url: None,
+            status: x100_core::environment::EnvironmentStatus::Active,
+        }),
+        P::EnvironmentUpdated(x100_core::environment::Environment {
+            id: x100_core::id::EnvironmentId::from_u128(1),
+            name: "production".into(),
+            kind: x100_core::environment::EnvironmentKind::Homebox {
+                instance: "https://homebox.example".into(),
+                project_id: "proj_1".into(),
+                project_name: "fernleaf".into(),
+                environment: "production".into(),
+            },
+            purpose: x100_core::environment::EnvironmentPurpose::Production,
+            url: Some("https://fernleaf.example".into()),
+            status: x100_core::environment::EnvironmentStatus::Active,
+        }),
+        P::EnvironmentRemoved {
+            environment: x100_core::id::EnvironmentId::from_u128(1),
+        },
+        P::EvidenceRecorded(x100_core::evidence::EvidenceItem {
+            id: x100_core::id::EvidenceId::from_u128(1),
+            task: TaskId::from_u128(1),
+            comment: None,
+            captured_on: x100_core::id::EnvironmentId::from_u128(1),
+            by: Party::Agent(agent(1)),
+            kind: x100_core::evidence::EvidenceKind::Metric {
+                name: "p99_ms".into(),
+                value: "42".into(),
+                unit: Some("ms".into()),
+            },
+            file: None,
+            summary: "p99 latency 42ms".into(),
+        }),
+        P::EvidenceRemoved {
+            evidence: x100_core::id::EvidenceId::from_u128(1),
         },
         P::ActionProposed(Action {
             id: ActionId::from_u128(2),
@@ -913,6 +1083,7 @@ fn daemon_events() -> Vec<DaemonEvent> {
             compaction: false,
             context_fill: true,
             permission_hook: false,
+            session_resume: false,
         },
         models: vec![ModelOffer {
             model: ModelName("model-a".into()),
@@ -922,6 +1093,8 @@ fn daemon_events() -> Vec<DaemonEvent> {
             levels: vec![(Effort::Low, price)],
         }],
         login: Some(Login("/home/b/.claude".into())),
+        label: None,
+        credential: None,
     };
     let scope = CredentialScope {
         hosts: BTreeSet::from(["api.example.com".to_owned()]),
@@ -993,6 +1166,7 @@ fn daemon_events() -> Vec<DaemonEvent> {
             reference: CredentialRef::from_u128(1),
             name: "Stripe".into(),
             scope: scope.clone(),
+            vault: None,
         }),
         D::CredentialReplaced {
             credential: CredentialRef::from_u128(1),
@@ -1005,6 +1179,15 @@ fn daemon_events() -> Vec<DaemonEvent> {
             credential: CredentialRef::from_u128(1),
         },
         D::ProjectAdded {
+            project: ProjectId::from_u128(1),
+        },
+        D::ProjectArchived {
+            project: ProjectId::from_u128(1),
+        },
+        D::ProjectUnarchived {
+            project: ProjectId::from_u128(1),
+        },
+        D::ProjectDeleted {
             project: ProjectId::from_u128(1),
         },
         D::SettingChanged(DaemonSetting::StallTimeout(Duration::from_secs(600))),
@@ -1090,6 +1273,21 @@ fn project_variant(e: &ProjectEvent) -> &'static str {
         P::TeamChanged(_) => "TeamChanged",
         P::AccessGranted(_) => "AccessGranted",
         P::AccessRevoked { .. } => "AccessRevoked",
+        P::SpecDocumentWritten(_) => "SpecDocumentWritten",
+        P::SpecDocumentRemoved { .. } => "SpecDocumentRemoved",
+        P::SpecificationWritten(_) => "SpecificationWritten",
+        P::SpecificationRemoved { .. } => "SpecificationRemoved",
+        P::SpecificationReordered { .. } => "SpecificationReordered",
+        P::CodebaseAdded(_) => "CodebaseAdded",
+        P::CodebaseRemoved { .. } => "CodebaseRemoved",
+        P::BranchCreated(_) => "BranchCreated",
+        P::BranchUpdated { .. } => "BranchUpdated",
+        P::CommitRecorded(_) => "CommitRecorded",
+        P::EnvironmentAdded(_) => "EnvironmentAdded",
+        P::EnvironmentUpdated(_) => "EnvironmentUpdated",
+        P::EnvironmentRemoved { .. } => "EnvironmentRemoved",
+        P::EvidenceRecorded(_) => "EvidenceRecorded",
+        P::EvidenceRemoved { .. } => "EvidenceRemoved",
     }
 }
 
@@ -1112,6 +1310,9 @@ fn daemon_variant(e: &DaemonEvent) -> &'static str {
         D::CredentialScopeSet { .. } => "CredentialScopeSet",
         D::CredentialRemoved { .. } => "CredentialRemoved",
         D::ProjectAdded { .. } => "ProjectAdded",
+        D::ProjectArchived { .. } => "ProjectArchived",
+        D::ProjectUnarchived { .. } => "ProjectUnarchived",
+        D::ProjectDeleted { .. } => "ProjectDeleted",
         D::SettingChanged(_) => "SettingChanged",
         D::JobScheduled(_) => "JobScheduled",
         D::Job { .. } => "Job",
@@ -1139,12 +1340,12 @@ where
 
 #[test]
 fn every_project_event_round_trips() {
-    round_trip(&project_events(), project_variant, 56);
+    round_trip(&project_events(), project_variant, 71);
 }
 
 #[test]
 fn every_daemon_event_round_trips() {
-    round_trip(&daemon_events(), daemon_variant, 19);
+    round_trip(&daemon_events(), daemon_variant, 22);
 }
 
 /// A project's log outlives the build that wrote it: a report recorded before recordings existed

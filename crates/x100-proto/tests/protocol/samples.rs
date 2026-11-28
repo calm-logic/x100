@@ -16,7 +16,6 @@ use x100_core::event::{Envelope, Seq};
 use x100_core::file::{ContentHash, FileRef};
 use x100_core::fold::{DaemonState, ProjectState};
 use x100_core::git::CommitId;
-use x100_core::harness::{HarnessModel, ModelName};
 use x100_core::id::*;
 use x100_core::inbox::InboxItem;
 use x100_core::integration::{
@@ -27,7 +26,6 @@ use x100_core::money::{Money, Percent};
 use x100_core::party::Party;
 use x100_core::project::{SettingChange, Settings};
 use x100_core::settings::DaemonSetting;
-use x100_core::spec::{SpecKind, SpecPart};
 use x100_core::terminal::{Chunk, ChunkKind, TermPos};
 use x100_core::testing::fernleaf;
 use x100_core::time::Timestamp;
@@ -120,11 +118,9 @@ pub fn settings() -> Settings {
         review: Default::default(),
         sandbox: Default::default(),
         trial_before_commit: false,
+        remote_repo: false,
         reflection: Default::default(),
-        allowed: BTreeSet::from([HarnessModel {
-            harness: id(HarnessId::new, 2),
-            model: ModelName("claude-sonnet".into()),
-        }]),
+        allowed: BTreeSet::from([id(HarnessId::new, 2)]),
     }
 }
 
@@ -179,13 +175,16 @@ pub fn samples() -> Vec<Sample> {
         s(
             Hello {
                 client: "x100-app".into(),
-                protocol: 2,
+                protocol: 3,
                 build: "3f9a1c2e5d4b".into(),
+                replace_if_idle: false,
             },
             Welcome {
-                protocol: 2,
+                protocol: 3,
                 build: "3f9a1c2e5d4b".into(),
                 pid: 4242,
+                replacing: false,
+                busy: None,
             },
         ),
         s(
@@ -342,10 +341,29 @@ pub fn samples() -> Vec<Sample> {
             Done {},
         ),
         s(
+            ConnectHarness {
+                provider: x100_core::harness::HarnessProvider::ClaudeCode,
+                label: Some("Work Max".into()),
+                auth: ConnectAuth::Login {
+                    dir: "/home/ada/.claude-work".into(),
+                },
+            },
+            HarnessConnected {
+                harness: id(HarnessId::new, 13),
+            },
+        ),
+        s(
+            DisconnectHarness {
+                harness: id(HarnessId::new, 13),
+            },
+            Done {},
+        ),
+        s(
             AddCredential {
                 name: "Stripe test key".into(),
                 value: Secret::new("sk_test_not_a_real_key"),
                 scope: scope(),
+                vault: None,
             },
             CredentialAdded {
                 credential: reference,
@@ -380,7 +398,19 @@ pub fn samples() -> Vec<Sample> {
                 credential: reference,
             },
         ),
-        s(DisconnectDecisionModel {}, Done {}),
+        s(
+            DisconnectDecisionModel {
+                provider: Some(x100_core::decision::DecisionProvider::Jev),
+            },
+            Done {},
+        ),
+        s(
+            SetDecisionModelEnabled {
+                provider: x100_core::decision::DecisionProvider::Jev,
+                enabled: false,
+            },
+            Done {},
+        ),
         s(
             ListIntegrations {},
             IntegrationList {
@@ -447,6 +477,7 @@ pub fn samples() -> Vec<Sample> {
                     dir: Some("/home/ada/x100/fernleaf".into()),
                     live: true,
                     agents: 4,
+                    archived: false,
                 }],
             },
         ),
@@ -462,6 +493,21 @@ pub fn samples() -> Vec<Sample> {
             RenameProject {
                 project: prj,
                 name: "Fernleaf Shop".into(),
+            },
+            Done {},
+        ),
+        s(
+            ArchiveProject {
+                project: prj,
+                archived: true,
+            },
+            Done {},
+        ),
+        s(
+            DeleteProject {
+                project: prj,
+                delete_remote_infra: false,
+                delete_remote_repo: false,
             },
             Done {},
         ),
@@ -506,6 +552,13 @@ pub fn samples() -> Vec<Sample> {
                 commit: "4b825dc642cb6eb9a060e54bf8d69288fbee4904".into(),
             },
         ),
+        s(
+            StartPreview { project: prj },
+            PreviewStarted {
+                url: "http://127.0.0.1:41234".into(),
+            },
+        ),
+        s(StopPreview { project: prj }, Done {}),
         s(Reflect { project: prj }, Reflecting { task: tsk }),
         s(PauseProject { project: prj }, Done {}),
         s(ResumeProject { project: prj }, Done {}),
@@ -530,6 +583,8 @@ pub fn samples() -> Vec<Sample> {
                 body: "Use the green from the sketch.".into(),
                 attachments: vec![],
                 in_reply_to: Some(msg),
+                model: None,
+                effort: None,
             },
             ChatSent {
                 message: msg,
@@ -544,21 +599,6 @@ pub fn samples() -> Vec<Sample> {
             Done {},
         ),
         s(
-            RaiseTask {
-                project: prj,
-                title: "Footer links are broken".into(),
-                ask: "The footer links 404 on mobile.".into(),
-                part: Some("Website".into()),
-                attachments: vec![fil],
-                parent: Some(tsk),
-                serves: Some(SpecPart {
-                    spec: SpecKind::Prd,
-                    section: Some("Footer".into()),
-                }),
-            },
-            TaskRaised { task: tsk },
-        ),
-        s(
             PostComment {
                 project: prj,
                 on: Target::Task(tsk),
@@ -570,9 +610,11 @@ pub fn samples() -> Vec<Sample> {
                     commit: CommitId("9f2c4e1a7b3d5f6091a2b3c4d5e6f708192a3b4c".into()),
                     removed: true,
                 }),
+                evidence: Vec::new(),
             },
             CommentPosted {
                 comment: CommentId::from_u128(2),
+                evidence: Vec::new(),
             },
         ),
         s(

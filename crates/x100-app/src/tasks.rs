@@ -1,38 +1,40 @@
 //! The Tasks tab: the task tree as a living roadmap. It opens on what is being worked on now and
-//! what is planned next; finished work is folded away behind one control that says how much
-//! there is, and shows in place in the tree when opened. Any branch collapses and opens, and a
-//! collapsed one keeps its roll-up and says what under it needs the builder. A click on a task
-//! opens its thread beside the tree.
+//! what is planned next; finished work can be toggled in place from the filter icon in the Task
+//! header cell. Any branch collapses and opens, and a collapsed one says what under it needs the
+//! builder. Clicking a task opens its detail view across the full panel.
 //!
 //! The rows are worked out by `x100_client::roadmap`. Each is a cached view of its own, so one
 //! task changing redraws that row alone, and the list lays out only the rows in view.
 
 use std::collections::HashMap;
+use std::time::Duration;
 
 use gpui::{
-    Context, Entity, EventEmitter, FontWeight, Rgba, StyleRefinement, Subscription,
-    UniformListScrollHandle, Window, div, prelude::*, px, uniform_list,
+    Bounds, BoxShadow, Context, Entity, EventEmitter, FontWeight, PathBuilder, Pixels, Rgba,
+    SharedString, StyleRefinement, Subscription, UniformListScrollHandle, Window, canvas, div,
+    point, prelude::*, px, uniform_list,
 };
 use x100_client::Change;
 use x100_client::roadmap::{Folding, Roadmap, Row, Status};
 use x100_core::comment::Target;
-use x100_core::control::StopTarget;
 use x100_core::fold::{ProjectPart, Record};
 use x100_core::id::{ProjectId, TaskId};
+use x100_core::spec::SpecKind;
 use x100_core::task::Phase;
 
 use crate::review::{ReviewEvent, ReviewView};
+use crate::select;
 use crate::session::{Session, SessionEvent};
 use crate::thread::{ThreadEvent, ThreadView};
-use crate::{theme, widgets};
+use crate::{face, theme, widgets};
 
 pub const ROW_HEIGHT: f32 = 52.;
 /// How far each level of the tree is set in.
 const INDENT: f32 = 18.;
-const BELOW_W: f32 = 200.;
+const WORKERS_W: f32 = 140.;
 const STATUS_W: f32 = 130.;
 
-fn colour(status: Status) -> Rgba {
+pub(crate) fn status_colour(status: Status) -> Rgba {
     match status {
         Status::NewIdea => theme::muted(),
         Status::InProgress => theme::ask(),
@@ -44,35 +46,89 @@ fn colour(status: Status) -> Rgba {
     }
 }
 
+/// Events the Tasks tab emits to [`crate::tabs::MainPanel`].
+pub enum TasksEvent {
+    OpenSpec {
+        spec: SpecKind,
+        section: Option<String>,
+        item: Option<String>,
+    },
+}
+
 /// What a row asks of the tab.
 pub enum RowEvent {
     /// Collapse its branch, or open it.
     Toggle(TaskId),
-    /// Open its thread.
+    /// Open its detail view.
     Open(TaskId),
+}
+
+struct HoverTip(SharedString);
+
+impl Render for HoverTip {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        div()
+            .px(px(9.))
+            .py(px(5.))
+            .rounded(px(7.))
+            .bg(theme::raised())
+            .shadow(vec![BoxShadow {
+                color: gpui::hsla(0., 0., 0., 0.55),
+                offset: point(px(0.), px(4.)),
+                blur_radius: px(14.),
+                spread_radius: px(0.),
+                inset: false,
+            }])
+            .text_size(px(theme::TINY))
+            .text_color(theme::body())
+            .child(self.0.clone())
+    }
+}
+
+/// Crisp funnel filter icon drawn with vector paths.
+fn filter_icon(active: bool) -> impl IntoElement {
+    let colour = if active { theme::text() } else { theme::dim() };
+    div().flex_none().size(px(13.)).child(
+        canvas(
+            |_, _, _| (),
+            move |bounds: Bounds<Pixels>, (), window, _| {
+                let s = f32::from(bounds.size.width.min(bounds.size.height));
+                let o = bounds.origin;
+                let pts = [
+                    point(o.x + px(s * 0.12), o.y + px(s * 0.18)),
+                    point(o.x + px(s * 0.88), o.y + px(s * 0.18)),
+                    point(o.x + px(s * 0.58), o.y + px(s * 0.54)),
+                    point(o.x + px(s * 0.58), o.y + px(s * 0.86)),
+                    point(o.x + px(s * 0.42), o.y + px(s * 0.78)),
+                    point(o.x + px(s * 0.42), o.y + px(s * 0.54)),
+                ];
+                let mut builder = PathBuilder::stroke(px(1.2));
+                builder.add_polygon(&pts, true);
+                if let Ok(path) = builder.build() {
+                    window.paint_path(path, colour);
+                }
+            },
+        )
+        .size_full(),
+    )
 }
 
 /// One task. Redraws only when what it shows has changed.
 pub struct TaskRow {
-    session: Entity<Session>,
-    project: ProjectId,
     id: TaskId,
     renders: usize,
     model: Option<Row>,
-    /// Its thread is open.
+    /// Its detail thread is open.
     open: bool,
-    /// A thread is open beside the tree, so what is under it goes in its second line.
-    narrow: bool,
-    stopping: Option<crate::notice::Outcome>,
 }
 
 impl EventEmitter<RowEvent> for TaskRow {}
 
 impl TaskRow {
-    fn set(&mut self, row: Row, open: bool, narrow: bool, cx: &mut Context<Self>) {
-        if self.model.as_ref() != Some(&row) || (self.open, self.narrow) != (open, narrow) {
+    fn set(&mut self, row: Row, open: bool, cx: &mut Context<Self>) {
+        if self.model.as_ref() != Some(&row) || self.open != open {
             self.model = Some(row);
-            (self.open, self.narrow) = (open, narrow);
+            self.open = open;
             cx.notify();
         }
     }
@@ -88,28 +144,12 @@ impl TaskRow {
     pub fn shown(&self) -> Option<&Row> {
         self.model.as_ref()
     }
-
-    /// Stops the task with its branch, or starts it again.
-    pub fn stop_or_start(&mut self, cx: &mut Context<Self>) {
-        self.stopping = Some(crate::notice::Outcome::Working);
-        cx.notify();
-        crate::needs::stop_or_start(
-            &self.session.clone(),
-            self.project,
-            StopTarget::Task(self.id),
-            cx,
-            |this, result, cx| {
-                this.stopping = result.err();
-                cx.notify();
-            },
-        );
-    }
 }
 
-/// The task, what is under it unless a thread beside the tree leaves no room, and its status.
+/// The task, its assigned workers, and its status.
 fn columns(
     task: impl IntoElement,
-    below: Option<impl IntoElement>,
+    workers: impl IntoElement,
     status: impl IntoElement,
 ) -> gpui::Div {
     div()
@@ -119,7 +159,7 @@ fn columns(
         .gap(px(12.))
         .px(px(16.))
         .child(div().flex_1().min_w_0().child(task))
-        .children(below.map(|b| div().flex_none().w(px(BELOW_W)).child(b)))
+        .child(div().flex_none().w(px(WORKERS_W)).child(workers))
         .child(div().flex_none().w(px(STATUS_W)).child(status))
 }
 
@@ -131,28 +171,23 @@ impl Render for TaskRow {
         };
         let (id, number) = (m.id, m.number);
         let finished = m.branch == Phase::Done;
-        let chevron = div()
-            .flex_none()
-            .w(px(14.))
-            .text_size(px(theme::TEXT))
-            .text_color(theme::muted());
         let chevron = match m.below {
-            Some(_) => chevron
-                .id(("task-fold", number))
+            Some(_) => widgets::clickable(("task-fold", number))
+                .flex_none()
+                .w(px(14.))
+                .text_size(px(theme::TEXT))
                 .debug_selector(move || format!("task-fold-{number}"))
-                .cursor_pointer()
-                .hover(|s| s.text_color(theme::text()))
                 .on_click(cx.listener(move |_, _, _, cx| {
                     cx.stop_propagation();
                     cx.emit(RowEvent::Toggle(id));
                 }))
                 .child(if m.collapsed { "\u{25b8}" } else { "\u{25be}" })
                 .into_any_element(),
-            None => chevron.into_any_element(),
+            None => div().flex_none().w(px(14.)).into_any_element(),
         };
         let mut about = vec![m.code(), m.level.label().to_owned()];
-        if let (true, Some(b)) = (self.narrow, m.below) {
-            about.push(b.words());
+        if !m.serves.is_empty() {
+            about.push(m.serves.join(", "));
         }
         if m.raised_by != "-" {
             about.push(format!("raised by {}", m.raised_by));
@@ -198,7 +233,7 @@ impl Render for TaskRow {
                                     .whitespace_nowrap()
                                     .overflow_hidden()
                                     .text_ellipsis()
-                                    .child(m.title.clone()),
+                                    .child(select::label(m.title.clone())),
                             )
                             .children(m.needs_words().map(|w| {
                                 div()
@@ -206,30 +241,11 @@ impl Render for TaskRow {
                                     .debug_selector(move || format!("task-needs-{number}"))
                                     .px(px(7.))
                                     .rounded_full()
-                                    .border_1()
-                                    .border_color(theme::ask())
+                                    .bg(theme::raised())
                                     .text_size(px(theme::TINY))
                                     .text_color(theme::ask())
-                                    .child(w)
-                            }))
-                            .when(m.stoppable, |d| {
-                                d.child(
-                                    widgets::button(
-                                        ("stop-task", number),
-                                        crate::needs::stop_label(m.status == Status::Stopped),
-                                    )
-                                    .debug_selector(move || format!("stop-task-{number}"))
-                                    .py(px(2.))
-                                    .text_size(px(theme::TINY))
-                                    .on_click(cx.listener(
-                                        |this, _, _, cx| {
-                                            cx.stop_propagation();
-                                            this.stop_or_start(cx)
-                                        },
-                                    )),
-                                )
-                            })
-                            .children(self.stopping.as_ref().map(crate::notice::line)),
+                                    .child(select::label(w))
+                            })),
                     )
                     .child(
                         div()
@@ -239,32 +255,45 @@ impl Render for TaskRow {
                             .overflow_hidden()
                             .text_ellipsis()
                             .debug_selector(move || format!("task-signals-{number}"))
-                            .child(about.join(" \u{b7} ")),
+                            .child(select::label(about.join(" \u{b7} "))),
                     ),
             );
-        let below = (!self.narrow).then(|| {
-            div()
-                .text_size(px(theme::TINY))
-                .text_color(theme::muted())
-                .whitespace_nowrap()
-                .overflow_hidden()
-                .text_ellipsis()
-                .children(m.below.map(|b| b.words()))
-        });
+        let max_shown = 4usize;
+        let overflow = m.workers.len().saturating_sub(max_shown);
+        let workers = div()
+            .flex()
+            .items_center()
+            .gap(px(5.))
+            .debug_selector(move || format!("task-workers-{number}"))
+            .children(m.workers.iter().take(max_shown).enumerate().map(|(wi, w)| {
+                let role: SharedString = w.role.clone().into();
+                div()
+                    .id(("task-worker", number * 16 + wi))
+                    .flex_none()
+                    .tooltip_show_delay(Duration::from_millis(160))
+                    .tooltip(move |_, cx| cx.new(|_| HoverTip(role.clone())).into())
+                    .child(face::face(22., w.appearance))
+            }))
+            .when(overflow > 0, |d| {
+                d.child(
+                    div()
+                        .text_size(px(theme::TINY))
+                        .text_color(theme::muted())
+                        .child(format!("+{overflow}")),
+                )
+            });
         let status = div()
             .flex()
             .items_center()
             .gap(px(6.))
             .text_size(px(theme::SMALL))
-            .text_color(colour(m.status))
-            .child(widgets::dot(7., colour(m.status)))
-            .child(m.status.label());
-        columns(task, below, status)
+            .text_color(status_colour(m.status))
+            .child(widgets::dot(7., status_colour(m.status)))
+            .child(select::label(m.status.label()));
+        columns(task, workers, status)
             .id(("task", number))
             .debug_selector(move || format!("task-row-{number}"))
             .h(px(ROW_HEIGHT))
-            .border_b_1()
-            .border_color(theme::line())
             .cursor_pointer()
             .when(self.open, |d| d.bg(theme::selected()))
             .hover(|s| s.bg(theme::hover()))
@@ -292,6 +321,8 @@ pub struct TasksView {
     _subscription: Subscription,
 }
 
+impl EventEmitter<TasksEvent> for TasksView {}
+
 impl TasksView {
     pub fn new(session: Entity<Session>, project: ProjectId, cx: &mut Context<Self>) -> Self {
         let subscription = cx.subscribe(&session, |this, _, event, cx| {
@@ -300,6 +331,7 @@ impl TasksView {
                     *project == this.project
                         && (changes.parts.contains(&ProjectPart::Tasks)
                             || changes.parts.contains(&ProjectPart::Team)
+                            || changes.parts.contains(&ProjectPart::Looks)
                             || changes.parts.contains(&ProjectPart::HeldActions)
                             || changes.parts.contains(&ProjectPart::Chat)
                             || changes.records.iter().any(|r| matches!(r, Record::Task(_))))
@@ -375,9 +407,19 @@ impl TasksView {
         self.refresh(cx);
     }
 
-    /// Opens a task's thread beside the tree, or closes it when it is the one open.
+    /// Opens a task's detail thread across the panel, or closes it when it is already open.
     pub fn open(&mut self, task: TaskId, cx: &mut Context<Self>) {
         self.open_target(Target::Task(task), cx);
+    }
+
+    /// Ensures a specific task's detail thread is open (used when transitioning from a Spec).
+    pub fn open_task(&mut self, task: TaskId, cx: &mut Context<Self>) {
+        let on = Target::Task(task);
+        if self.thread().is_some_and(|t| t.read(cx).on() == on) {
+            return;
+        }
+        self.review = None;
+        self.open_target(on, cx);
     }
 
     fn open_target(&mut self, on: Target, cx: &mut Context<Self>) {
@@ -391,7 +433,17 @@ impl TasksView {
                     this.thread = None;
                     this.refresh(cx);
                 }
-                ThreadEvent::Open(on) => this.open_target(*on, cx),
+                ThreadEvent::Open(on) => this.open_target(on.clone(), cx),
+                ThreadEvent::OpenSpec {
+                    spec,
+                    section,
+                    item,
+                } => cx.emit(TasksEvent::OpenSpec {
+                    spec: *spec,
+                    section: section.clone(),
+                    item: item.clone(),
+                }),
+                ThreadEvent::OpenTask(task) => this.open_task(*task, cx),
                 ThreadEvent::Review(task) => this.open_review(*task, cx),
             });
             self.thread = Some((view, sub));
@@ -407,7 +459,6 @@ impl TasksView {
             .read(cx)
             .project(self.project, |p, _| Roadmap::read(p, &folding))
             .unwrap_or_default();
-        let narrow = self.thread.is_some();
         let open = match self.thread().map(|t| t.read(cx).on()) {
             Some(Target::Task(t)) => Some(t),
             _ => None,
@@ -416,27 +467,22 @@ impl TasksView {
         let finished = map.finished_words();
         for row in map.rows {
             let id = row.id;
-            if !self.rows.contains_key(&id) {
-                let (session, project) = (self.session.clone(), self.project);
+            self.rows.entry(id).or_insert_with(|| {
                 let entity = cx.new(|_| TaskRow {
-                    session,
-                    project,
                     id,
                     renders: 0,
                     model: None,
                     open: false,
-                    narrow: false,
-                    stopping: None,
                 });
                 let sub = cx.subscribe(&entity, |this, _, event, cx| match event {
                     RowEvent::Toggle(t) => this.toggle(*t, cx),
                     RowEvent::Open(t) => this.open(*t, cx),
                 });
-                self.rows.insert(id, (entity, sub));
-            }
+                (entity, sub)
+            });
             self.rows[&id]
                 .0
-                .update(cx, |r, cx| r.set(row, open == Some(id), narrow, cx));
+                .update(cx, |r, cx| r.set(row, open == Some(id), cx));
         }
         if ids != self.listed || finished != self.finished {
             self.listed = ids;
@@ -453,6 +499,9 @@ impl Render for TasksView {
         }
         if let Some(review) = self.review() {
             return div().size_full().child(review.clone()).into_any_element();
+        }
+        if let Some(thread) = self.thread() {
+            return div().size_full().child(thread.clone()).into_any_element();
         }
         let head = |t: &'static str| {
             div()
@@ -496,88 +545,43 @@ impl Render for TasksView {
             .size_full()
             .into_any_element()
         };
+        let tip: SharedString = match (&self.finished, self.folding.finished) {
+            (Some(words), false) => format!("{words}. Click to show finished tasks.").into(),
+            (Some(words), true) => format!("{words}. Click to hide finished tasks.").into(),
+            (None, false) => "Show finished tasks".into(),
+            (None, true) => "Hide finished tasks".into(),
+        };
+        let task_header = div()
+            .flex()
+            .items_center()
+            .gap(px(6.))
+            .child(
+                widgets::clickable_active("finished", self.folding.finished)
+                    .debug_selector(|| "finished".into())
+                    .flex_none()
+                    .size(px(22.))
+                    .rounded(px(6.))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .when(self.folding.finished, |d| d.bg(theme::selected()))
+                    .tooltip_show_delay(Duration::from_millis(160))
+                    .tooltip(move |_, cx| cx.new(|_| HoverTip(tip.clone())).into())
+                    .on_click(cx.listener(|this, _, _, cx| this.toggle_finished(cx)))
+                    .child(filter_icon(self.folding.finished)),
+            )
+            .child(head("Task"));
         div()
+            .id("tasks")
             .size_full()
             .flex()
             .flex_col()
             .child(
-                div()
+                columns(task_header, head("Workers"), head("Status"))
                     .flex_none()
-                    .flex()
-                    .items_center()
-                    .gap(px(10.))
-                    .px(px(16.))
-                    .py(px(8.))
-                    .text_size(px(theme::SMALL))
-                    .text_color(theme::muted())
-                    .child(
-                        div()
-                            .flex_1()
-                            .child("In progress and planned, as the tree of work"),
-                    )
-                    .children(self.finished.clone().map(|words| {
-                        div()
-                            .flex()
-                            .items_center()
-                            .gap(px(8.))
-                            .child(
-                                div()
-                                    .debug_selector(|| "finished-count".into())
-                                    .child(words),
-                            )
-                            .child(
-                                widgets::button(
-                                    "finished",
-                                    if self.folding.finished {
-                                        "Fold away"
-                                    } else {
-                                        "Show"
-                                    },
-                                )
-                                .debug_selector(|| "finished".into())
-                                .py(px(3.))
-                                .text_size(px(theme::TINY))
-                                .on_click(cx.listener(|this, _, _, cx| this.toggle_finished(cx))),
-                            )
-                    })),
+                    .py(px(8.)),
             )
-            .child(
-                div()
-                    .flex_1()
-                    .min_h_0()
-                    .flex()
-                    .border_t_1()
-                    .border_color(theme::line())
-                    .child(
-                        div()
-                            .id("tasks")
-                            .flex_1()
-                            .min_w_0()
-                            .h_full()
-                            .flex()
-                            .flex_col()
-                            .child(
-                                columns(
-                                    head("Task"),
-                                    self.thread.is_none().then(|| head("Under it")),
-                                    head("Status"),
-                                )
-                                .flex_none()
-                                .py(px(8.))
-                                .border_b_1()
-                                .border_color(theme::line()),
-                            )
-                            .child(div().flex_1().min_h_0().child(tree)),
-                    )
-                    .children(self.thread().map(|t| {
-                        div()
-                            .flex_none()
-                            .w(gpui::relative(0.44))
-                            .min_w(px(360.))
-                            .h_full()
-                            .child(t.clone())
-                    })),
-            )
+            .child(div().flex_1().min_h_0().child(tree))
             .into_any_element()
     }
 }

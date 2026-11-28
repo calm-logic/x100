@@ -8,19 +8,24 @@ use x100_core::effort::{Effort, EffortRange};
 use x100_core::fold::{DaemonState, ProjectState};
 use x100_core::id::{AgentId, ProjectId};
 
+use crate::select;
 use crate::session::Session;
 use crate::{face, theme, widgets, words};
 use x100_core::appearance::Appearance;
 
 pub const ROW_HEIGHT: f32 = 64.;
-pub const HEADER_HEIGHT: f32 = 168.;
+pub const HEADER_HEIGHT: f32 = 196.;
 
 /// What a row shows, read from the folded state.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AgentModel {
     pub name: String,
     pub ceo: bool,
+    pub manager: bool,
+    pub max_concurrency: u32,
     pub look: Appearance,
+    /// True while the agent is actively working (drives the perimeter wave animation).
+    pub working: bool,
     /// Retired: its look can no longer change.
     pub retired: bool,
     /// Its current task's title, or what it is doing without one.
@@ -28,6 +33,8 @@ pub struct AgentModel {
     pub progress: Option<u8>,
     /// The driver its task is running on: harness, model and effort.
     pub driver: Option<String>,
+    /// Optional harness/provider/model pinned to this agent.
+    pub pin: Option<String>,
     pub driver_effort: Option<Effort>,
     /// Its effort range: its own, or for a worker without one its parent's.
     pub range: EffortRange,
@@ -50,14 +57,24 @@ impl AgentModel {
                 words::effort(d.driver.effort)
             )
         });
+        let pin = row
+            .agent
+            .driver
+            .as_ref()
+            .filter(|d| !d.is_empty())
+            .map(|d| words::driver_pin(daemon, d));
         Some(AgentModel {
             name: row.agent.role.clone(),
             ceo: matches!(row.position, Position::Ceo { .. }),
+            manager: row.position.is_manager() && !matches!(row.position, Position::Ceo { .. }),
+            max_concurrency: row.agent.max_concurrency,
             look: row.agent.appearance,
+            working: row.agent.state == x100_core::agent::AgentState::Working,
             retired: row.agent.state == x100_core::agent::AgentState::Retired,
             doing,
             progress: row.progress.map(|p| p.value()),
             driver,
+            pin,
             driver_effort: row.driver.map(|d| d.driver.effort),
             range: row.effort,
             agents: p.children(agent).len(),
@@ -67,6 +84,12 @@ impl AgentModel {
 
 pub enum RowEvent {
     Open(AgentId),
+    PickLook,
+}
+
+fn agent_seed(id: AgentId) -> u64 {
+    let raw = id.ulid().0;
+    (raw as u64) ^ ((raw >> 64) as u64)
 }
 
 /// An agent under the one the view is opened on. Clicking it opens it.
@@ -155,12 +178,16 @@ impl Render for AgentRow {
             .gap(px(12.))
             .px(px(12.))
             .rounded(px(12.))
-            .border_1()
-            .border_color(theme::line())
+            .bg(theme::raised())
             .cursor_pointer()
-            .hover(|s| s.border_color(gpui::rgba(0xffffff80)).bg(theme::hover()))
+            .hover(|s| s.bg(theme::hover()))
             .on_click(cx.listener(|this, _, _, cx| cx.emit(RowEvent::Open(this.agent))))
-            .child(face::face(40., m.look))
+            .child(face::face_working(
+                40.,
+                m.look,
+                m.working,
+                agent_seed(self.agent),
+            ))
             .child(
                 div()
                     .flex_1()
@@ -170,10 +197,20 @@ impl Render for AgentRow {
                     .gap(px(2.))
                     .child(
                         div()
-                            .text_size(px(theme::ROW_TEXT))
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .text_color(theme::text())
-                            .child(m.name.clone()),
+                            .flex()
+                            .items_center()
+                            .gap(px(6.))
+                            .child(
+                                div()
+                                    .text_size(px(theme::ROW_TEXT))
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .text_color(theme::text())
+                                    .child(select::label(m.name.clone())),
+                            )
+                            .when(m.manager, |d| d.child(widgets::pill("Manager")))
+                            .when(m.max_concurrency > 1, |d| {
+                                d.child(widgets::pill(format!("x{}", m.max_concurrency)))
+                            }),
                     )
                     .child(
                         div()
@@ -182,7 +219,7 @@ impl Render for AgentRow {
                             .whitespace_nowrap()
                             .overflow_hidden()
                             .text_ellipsis()
-                            .child(detail),
+                            .child(select::label(detail)),
                     )
                     .child(
                         div()
@@ -197,15 +234,18 @@ impl Render for AgentRow {
 
 /// The driver pill over the effort pips, right-aligned.
 fn driver(m: &AgentModel) -> impl IntoElement {
+    let label = m
+        .driver
+        .clone()
+        .or_else(|| m.pin.as_ref().map(|p| format!("Pinned: {p}")))
+        .unwrap_or_else(|| "No driver".into());
     div()
         .flex_none()
         .flex()
         .flex_col()
         .items_end()
         .gap(px(6.))
-        .child(widgets::pill(
-            m.driver.clone().unwrap_or_else(|| "No driver".into()),
-        ))
+        .child(widgets::pill(label))
         .child(widgets::pips(m.range, m.driver_effort))
 }
 
@@ -257,15 +297,21 @@ impl Render for AgentHeader {
         let Some(m) = self.model.clone() else {
             return div().into_any_element();
         };
-        let size = if m.ceo { 76. } else { 52. };
         let head = div()
             .id("head")
             .debug_selector(|| "head".into())
             .mb(px(6.))
             .rounded_full()
-            .cursor_pointer()
-            .on_click(cx.listener(|this, _, _, cx| cx.emit(RowEvent::Open(this.agent))))
-            .child(face::face(size, m.look));
+            .when(!m.retired, |d| {
+                d.cursor_pointer()
+                    .on_click(cx.listener(|_, _, _, cx| cx.emit(RowEvent::PickLook)))
+            })
+            .child(face::face_working(
+                76.,
+                m.look,
+                m.working,
+                agent_seed(self.agent),
+            ));
         div()
             .h(px(HEADER_HEIGHT))
             .w_full()
@@ -278,22 +324,45 @@ impl Render for AgentHeader {
             .child(head)
             .child(
                 div()
+                    .flex()
+                    .items_center()
+                    .gap(px(6.))
+                    .child(
+                        div()
+                            .debug_selector(|| "drill-name".into())
+                            .text_size(px(theme::ROW_TEXT))
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(theme::text())
+                            .child(select::text(m.name.clone())),
+                    )
+                    .when(m.manager, |d| d.child(widgets::pill("Manager")))
+                    .when(m.max_concurrency > 1, |d| {
+                        d.child(widgets::pill(format!("x{}", m.max_concurrency)))
+                    }),
+            )
+            .child(
+                div()
                     .text_size(px(theme::SMALL))
                     .text_color(theme::muted())
-                    .child(m.doing.clone()),
+                    .child(select::text(m.doing.clone())),
             )
-            .when_some(m.driver.clone(), |d, label| {
-                d.child(
-                    div()
-                        .mt(px(8.))
-                        .flex()
-                        .flex_col()
-                        .items_center()
-                        .gap(px(6.))
-                        .child(widgets::pill(label))
-                        .child(widgets::pips(m.range, m.driver_effort)),
-                )
-            })
+            .when_some(
+                m.driver
+                    .clone()
+                    .or_else(|| m.pin.as_ref().map(|p| format!("Pinned: {p}"))),
+                |d, label| {
+                    d.child(
+                        div()
+                            .mt(px(8.))
+                            .flex()
+                            .flex_col()
+                            .items_center()
+                            .gap(px(6.))
+                            .child(widgets::pill(label))
+                            .child(widgets::pips(m.range, m.driver_effort)),
+                    )
+                },
+            )
             .into_any_element()
     }
 }

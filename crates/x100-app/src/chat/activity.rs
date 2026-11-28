@@ -1,0 +1,1374 @@
+//! Live chief activity feed for the chat window: folds the CEO's transcript into per-turn
+//! thoughts and tool calls so the builder sees what the chief is doing in real time.
+//!
+//! Expanding a turn first shows a compact list of single horizontal lines (one per thought or
+//! tool call). Clicking any individual line expands its full contents, formatted for humans:
+//! shell commands show their description on the summary line and reveal the full command and
+//! output on click; general tool inputs and JSON outputs are formatted as YAML instead of JSON.
+
+use std::collections::BTreeSet;
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+
+use gpui::{AnimationExt, AnyElement, FontWeight, SharedString, div, prelude::*, px};
+use x100_core::time::Timestamp;
+use x100_core::transcript::{Entry, Item};
+
+use x100_core::fold::ProjectState;
+use x100_core::id::AgentId;
+use x100_core::party::Party;
+use x100_core::task::TaskState;
+
+use super::icons::{self, StepKind};
+use crate::{select, theme};
+
+/// Maximum bytes of input/output kept per tool call for expanded inspection.
+const MAX_DETAIL_BYTES: usize = 6_000;
+/// One-line summary width cap in characters.
+const SUMMARY_CHARS: usize = 110;
+
+/// One thought or tool call in a turn's activity stream.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ActivityStep {
+    Thought {
+        text: String,
+    },
+    Tool {
+        call: String,
+        verb: String,
+        target: String,
+        /// Shell command text when the tool runs a command.
+        command: Option<String>,
+        /// Human description paired with the command or tool call, when provided.
+        description: Option<String>,
+        /// Formatted input details (YAML for general inputs, or extra YAML fields beside a
+        /// shell command).
+        input: String,
+        /// Tool output, formatted as YAML when it is a JSON object or array, else plain text.
+        output: String,
+        done: bool,
+        is_error: bool,
+    },
+}
+
+/// One turn of the chief's work, from `TurnStarted` to `TurnEnded`.
+#[derive(Debug, Clone)]
+pub struct TurnActivity {
+    pub started_at: Timestamp,
+    pub started_wall: Instant,
+    pub ended_at: Option<Timestamp>,
+    pub steps: Vec<ActivityStep>,
+    /// Whether the turn's list of single-line steps is expanded.
+    pub expanded: bool,
+    /// Indices of individual steps whose full contents are expanded.
+    pub expanded_steps: BTreeSet<usize>,
+}
+
+impl TurnActivity {
+    fn new(started_at: Timestamp) -> Self {
+        Self {
+            started_at,
+            started_wall: Instant::now(),
+            ended_at: None,
+            steps: Vec::new(),
+            expanded: false,
+            expanded_steps: BTreeSet::new(),
+        }
+    }
+
+    /// Elapsed duration of this turn.
+    pub fn elapsed(&self) -> Duration {
+        if let Some(end) = self.ended_at {
+            let ms = end.as_millis().saturating_sub(self.started_at.as_millis());
+            return Duration::from_millis(ms);
+        }
+        // Prefer wall-clock elapsed since we saw the turn start; if reconnecting mid-turn on a
+        // real clock, include time already elapsed before we attached.
+        let wall = self.started_wall.elapsed();
+        let now_ms = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|d| d.as_millis() as u64)
+            .unwrap_or(0);
+        let since_start_ms = now_ms.saturating_sub(self.started_at.as_millis());
+        // Only trust system clock delta when it looks like the same real-time clock (under 24h),
+        // so fake-clock tests fall back cleanly to `started_wall.elapsed()`.
+        if since_start_ms < 86_400_000 {
+            Duration::from_millis(since_start_ms).max(wall)
+        } else {
+            wall
+        }
+    }
+
+    pub fn is_live(&self) -> bool {
+        self.ended_at.is_none()
+    }
+}
+
+/// Accumulates the CEO's transcript entries into turns of thoughts and tool calls.
+#[derive(Debug, Default)]
+pub struct ActivityFeed {
+    pub turns: Vec<TurnActivity>,
+    /// Tracks when the CEO entered `AgentState::Working` even before `TurnStarted` arrives.
+    pub working_since: Option<Instant>,
+    pub live_expanded: bool,
+}
+
+impl ActivityFeed {
+    pub fn set_working(&mut self, working: bool) {
+        if working {
+            if self.working_since.is_none() {
+                self.working_since = Some(Instant::now());
+            }
+        } else {
+            self.working_since = None;
+        }
+    }
+
+    /// Folds one transcript entry into the feed. Returns true if the visible activity changed.
+    pub fn push(&mut self, entry: &Entry) -> bool {
+        match &entry.item {
+            Item::StartPack { .. } | Item::Usage { .. } | Item::DriverChanged { .. } => false,
+            Item::TurnStarted => {
+                // Close any dangling previous turn before starting a fresh one.
+                if let Some(last) = self.turns.last_mut()
+                    && last.ended_at.is_none()
+                {
+                    last.ended_at = Some(entry.at);
+                }
+                let mut turn = TurnActivity::new(entry.at);
+                turn.expanded = self.live_expanded;
+                self.turns.push(turn);
+                true
+            }
+            Item::Text { text } => {
+                if text.trim().is_empty() {
+                    return false;
+                }
+                let turn = self.active_turn(entry.at);
+                if let Some(ActivityStep::Thought { text: prev }) = turn.steps.last_mut() {
+                    append_thought(prev, text);
+                } else {
+                    turn.steps.push(ActivityStep::Thought {
+                        text: text.trim_start().to_owned(),
+                    });
+                }
+                true
+            }
+            Item::ToolCall { call, name, input } => {
+                let turn = self.active_turn(entry.at);
+                let (verb, target, command, description, formatted) =
+                    describe_tool_call(name, input);
+                turn.steps.push(ActivityStep::Tool {
+                    call: call.clone(),
+                    verb,
+                    target,
+                    command,
+                    description,
+                    input: formatted,
+                    output: String::new(),
+                    done: false,
+                    is_error: false,
+                });
+                true
+            }
+            Item::ToolOutput { call, chunk } => {
+                let Some(turn) = self.turns.last_mut() else {
+                    return false;
+                };
+                if let Some(ActivityStep::Tool { output, .. }) = turn
+                    .steps
+                    .iter_mut()
+                    .rev()
+                    .find(|s| matches!(s, ActivityStep::Tool { call: c, .. } if c == call))
+                {
+                    push_capped(output, chunk, MAX_DETAIL_BYTES);
+                    return true;
+                }
+                false
+            }
+            Item::ToolResult {
+                call,
+                output,
+                is_error,
+            } => {
+                let Some(turn) = self.turns.last_mut() else {
+                    return false;
+                };
+                if let Some(ActivityStep::Tool {
+                    output: buf,
+                    done,
+                    is_error: err,
+                    ..
+                }) = turn
+                    .steps
+                    .iter_mut()
+                    .rev()
+                    .find(|s| matches!(s, ActivityStep::Tool { call: c, .. } if c == call))
+                {
+                    *done = true;
+                    *err = *is_error;
+                    if buf.is_empty() && !output.trim().is_empty() {
+                        push_capped(buf, output.trim(), MAX_DETAIL_BYTES);
+                    }
+                    return true;
+                }
+                false
+            }
+            Item::TurnEnded { .. } => {
+                if let Some(last) = self.turns.last_mut()
+                    && last.ended_at.is_none()
+                {
+                    last.ended_at = Some(entry.at);
+                    return true;
+                }
+                false
+            }
+        }
+    }
+
+    /// Toggles whether turn `index` shows its list of single-line steps.
+    pub fn toggle(&mut self, index: usize) {
+        if let Some(turn) = self.turns.get_mut(index) {
+            turn.expanded = !turn.expanded;
+            if turn.is_live() {
+                self.live_expanded = turn.expanded;
+            }
+        }
+    }
+
+    /// Toggles whether step `step_index` inside turn `turn_index` shows its full contents.
+    pub fn toggle_step(&mut self, turn_index: usize, step_index: usize) {
+        if let Some(turn) = self.turns.get_mut(turn_index)
+            && step_index < turn.steps.len()
+            && !turn.expanded_steps.remove(&step_index)
+        {
+            turn.expanded_steps.insert(step_index);
+        }
+    }
+
+    /// Toggles the placeholder live block before any `TurnStarted` entry has arrived.
+    pub fn toggle_live(&mut self) {
+        self.live_expanded = !self.live_expanded;
+        if let Some(last) = self.turns.last_mut()
+            && last.is_live()
+        {
+            last.expanded = self.live_expanded;
+        }
+    }
+
+    /// Index of the currently active (unended) turn, if any.
+    pub fn live_index(&self) -> Option<usize> {
+        self.turns.iter().rposition(|t| t.ended_at.is_none())
+    }
+
+    fn active_turn(&mut self, at: Timestamp) -> &mut TurnActivity {
+        let needs_new = self.turns.last().is_none_or(|t| t.ended_at.is_some());
+        if needs_new {
+            let mut turn = TurnActivity::new(at);
+            turn.expanded = self.live_expanded;
+            self.turns.push(turn);
+        }
+        self.turns.last_mut().expect("turn exists")
+    }
+}
+
+/// What the request being worked on has become: the tasks opened for it, how many are done, and
+/// how many agents have worked on it, the chief included.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct WorkSummary {
+    pub done: usize,
+    pub total: usize,
+    pub agents: usize,
+}
+
+impl WorkSummary {
+    /// The tasks opened since `since`, when the builder last wrote, and who took them.
+    pub fn since(p: &ProjectState, since: Timestamp, ceo: Option<AgentId>) -> WorkSummary {
+        let mut agents: BTreeSet<AgentId> = ceo.into_iter().collect();
+        let (mut done, mut total) = (0, 0);
+        for record in p.tasks().filter(|t| t.opened >= since) {
+            total += 1;
+            if matches!(record.state, TaskState::Done(..)) {
+                done += 1;
+            }
+            if let Some(a) = record.state.assignment() {
+                agents.insert(a.assignee);
+                if let Party::Agent(delegator) = a.delegator {
+                    agents.insert(delegator);
+                }
+            }
+        }
+        WorkSummary {
+            done,
+            total,
+            agents: agents.len(),
+        }
+    }
+}
+
+/// What the chief is doing now, in a few words: the tool it is running, or thinking.
+fn current_action(turn: &TurnActivity) -> (StepKind, String) {
+    match turn.steps.last() {
+        Some(ActivityStep::Tool {
+            verb,
+            target,
+            done: false,
+            ..
+        }) => (
+            StepKind::of_verb(verb),
+            single_line(&format!("{verb} {target}"), SUMMARY_CHARS),
+        ),
+        Some(_) => (StepKind::Think, "Thinking".to_owned()),
+        None => (StepKind::Think, "Starting chief".to_owned()),
+    }
+}
+
+/// The header of a live block: how long the chief has worked, and what the request has become.
+fn working_header(elapsed: Duration, summary: WorkSummary) -> AnyElement {
+    let elapsed = format_elapsed(elapsed);
+    let words = if elapsed.is_empty() {
+        "Working".to_owned()
+    } else {
+        format!("Working for {elapsed}")
+    };
+    div()
+        .flex()
+        .items_center()
+        .gap(px(6.))
+        .text_size(px(theme::SMALL))
+        .child(
+            div()
+                .font_weight(FontWeight::MEDIUM)
+                .text_color(theme::text())
+                .child(select::label(words)),
+        )
+        .when(summary.total > 0, |d| {
+            d.child(
+                div()
+                    .debug_selector(|| "chat-activity-summary".into())
+                    .flex()
+                    .items_center()
+                    .gap(px(4.))
+                    .text_color(theme::muted())
+                    .child(select::label(format!(
+                        "· {} / {} {}, {}",
+                        summary.done,
+                        summary.total,
+                        if summary.total == 1 { "task" } else { "tasks" },
+                        summary.agents
+                    )))
+                    .child(icons::person(13.)),
+            )
+        })
+        .into_any_element()
+}
+
+/// Text with a band of light running across it from left to right, over and over.
+fn shining(id: impl Into<gpui::ElementId>, text: String) -> AnyElement {
+    let chars: Vec<(usize, usize)> = text
+        .char_indices()
+        .map(|(i, c)| (i, i + c.len_utf8()))
+        .collect();
+    let base = gpui::Hsla::from(theme::muted());
+    let lit = gpui::Hsla::from(theme::text());
+    gpui::StyledText::new(text)
+        .with_animation(
+            id,
+            gpui::Animation::new(Duration::from_millis(1800)).repeat(),
+            move |styled, delta| {
+                const BAND: f32 = 7.;
+                let n = chars.len() as f32;
+                let centre = -BAND + delta * (n + 2. * BAND);
+                styled.with_highlights(chars.iter().enumerate().map(|(i, range)| {
+                    let near = (1. - (i as f32 - centre).abs() / BAND).clamp(0f32, 1.);
+                    let shine = near * near * (3. - 2. * near);
+                    let color = gpui::Hsla {
+                        l: base.l + (lit.l - base.l) * shine,
+                        ..base
+                    };
+                    (
+                        range.0..range.1,
+                        gpui::HighlightStyle {
+                            color: Some(color),
+                            ..Default::default()
+                        },
+                    )
+                }))
+            },
+        )
+        .into_any_element()
+}
+
+/// The one line under a live block's header: what the chief is doing now, shining.
+fn current_line(
+    kind: StepKind,
+    text: String,
+    on_click: impl Fn(&gpui::ClickEvent, &mut gpui::Window, &mut gpui::App) + 'static,
+) -> AnyElement {
+    div()
+        .id("chat-activity-current")
+        .debug_selector(|| "chat-activity-current".into())
+        .cursor_pointer()
+        .flex()
+        .items_center()
+        .gap(px(8.))
+        .py(px(1.))
+        .text_size(px(theme::SMALL))
+        .line_height(px(18.))
+        .on_click(on_click)
+        .child(icons::step(kind, 14.))
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .overflow_hidden()
+                .text_ellipsis()
+                .whitespace_nowrap()
+                .child(shining("chat-activity-shine", text)),
+        )
+        .into_any_element()
+}
+
+/// Renders one turn of the chief's work. A live turn shows how long it has run and what the
+/// request has become, with the step it is on under it; clicking that step lists every step. A
+/// finished turn is one line until clicked.
+pub fn render_turn(
+    index: usize,
+    turn: &TurnActivity,
+    live: Option<WorkSummary>,
+    on_toggle_turn: impl Fn(&gpui::ClickEvent, &mut gpui::Window, &mut gpui::App) + Clone + 'static,
+    on_toggle_step: impl Fn(usize, &gpui::ClickEvent, &mut gpui::Window, &mut gpui::App)
+    + Clone
+    + 'static,
+) -> AnyElement {
+    let (selector, header_selector) = if live.is_some() {
+        (
+            "chat-activity-live".to_owned(),
+            "chat-activity-live-header".to_owned(),
+        )
+    } else {
+        (
+            format!("chat-activity-{index}"),
+            format!("chat-activity-{index}-header"),
+        )
+    };
+    let header = match live {
+        Some(summary) => working_header(turn.elapsed(), summary),
+        None => {
+            let elapsed = format_elapsed(turn.elapsed());
+            let steps = match turn.steps.len() {
+                1 => "1 step".to_owned(),
+                n => format!("{n} steps"),
+            };
+            let words = if elapsed.is_empty() {
+                format!("Worked ({steps})")
+            } else {
+                format!("Worked for {elapsed} · {steps}")
+            };
+            div()
+                .text_size(px(theme::SMALL))
+                .child(select::label(words))
+                .into_any_element()
+        }
+    };
+
+    let body = if turn.expanded && !turn.steps.is_empty() {
+        let last = turn.steps.len() - 1;
+        Some(
+            div()
+                .debug_selector(|| "chat-activity-details".into())
+                .pt(px(4.))
+                .flex()
+                .flex_col()
+                .gap(px(4.))
+                .children(turn.steps.iter().enumerate().map(|(i, step)| {
+                    let step_open = turn.expanded_steps.contains(&i);
+                    let toggle = on_toggle_step.clone();
+                    let now = live.is_some() && i == last;
+                    render_step_item(index, i, step, step_open, now, move |ev, window, cx| {
+                        cx.stop_propagation();
+                        toggle(i, ev, window, cx);
+                    })
+                }))
+                .into_any_element(),
+        )
+    } else if live.is_some() {
+        let (kind, text) = current_action(turn);
+        Some(current_line(kind, text, on_toggle_turn.clone()))
+    } else {
+        None
+    };
+
+    div()
+        .id(gpui::ElementId::Name(selector.clone().into()))
+        .debug_selector(move || selector.clone())
+        .w_full()
+        .max_w(gpui::relative(0.96))
+        .self_start()
+        .py(px(4.))
+        .flex()
+        .flex_col()
+        .gap(px(2.))
+        .child(
+            crate::widgets::clickable_active(
+                gpui::ElementId::Name(header_selector.clone().into()),
+                live.is_some(),
+            )
+            .debug_selector(move || header_selector.clone())
+            .py(px(2.))
+            .on_click(on_toggle_turn)
+            .child(header),
+        )
+        .children(body)
+        .into_any_element()
+}
+
+/// Renders the working state before the first `TurnStarted` transcript entry arrives.
+pub fn render_starting(
+    working_since: Instant,
+    summary: WorkSummary,
+    on_toggle: impl Fn(&gpui::ClickEvent, &mut gpui::Window, &mut gpui::App) + Clone + 'static,
+) -> AnyElement {
+    div()
+        .id("chat-activity-live")
+        .debug_selector(|| "chat-activity-live".into())
+        .w_full()
+        .max_w(gpui::relative(0.96))
+        .self_start()
+        .py(px(4.))
+        .flex()
+        .flex_col()
+        .gap(px(2.))
+        .child(
+            crate::widgets::clickable_active("chat-activity-live-header", true)
+                .debug_selector(|| "chat-activity-live-header".into())
+                .py(px(2.))
+                .on_click(on_toggle.clone())
+                .child(working_header(working_since.elapsed(), summary)),
+        )
+        .child(current_line(
+            StepKind::Think,
+            "Starting chief".to_owned(),
+            on_toggle,
+        ))
+        .into_any_element()
+}
+
+/// Whether a step has extra detail worth expanding beyond its single-line summary.
+fn step_has_detail(step: &ActivityStep) -> bool {
+    match step {
+        ActivityStep::Thought { text } => {
+            let trimmed = text.trim();
+            trimmed.contains('\n') || trimmed.chars().count() > SUMMARY_CHARS
+        }
+        ActivityStep::Tool {
+            command,
+            input,
+            output,
+            ..
+        } => {
+            command.as_deref().is_some_and(|c| !c.trim().is_empty())
+                || !input.trim().is_empty()
+                || !output.trim().is_empty()
+        }
+    }
+}
+
+/// Renders one step as a clickable single horizontal line, plus its full formatted contents when
+/// `expanded` is true.
+fn render_step_item(
+    turn_idx: usize,
+    step_idx: usize,
+    step: &ActivityStep,
+    expanded: bool,
+    now: bool,
+    on_toggle: impl Fn(&gpui::ClickEvent, &mut gpui::Window, &mut gpui::App) + 'static,
+) -> AnyElement {
+    let sel = format!("chat-activity-step-{turn_idx}-{step_idx}");
+    let detail_sel = format!("chat-activity-step-detail-{turn_idx}-{step_idx}");
+    let expandable = step_has_detail(step);
+
+    match step {
+        ActivityStep::Thought { text } => {
+            let line = single_line(text, SUMMARY_CHARS);
+            let row = if expandable {
+                crate::widgets::clickable_active(
+                    gpui::ElementId::Name(sel.clone().into()),
+                    expanded,
+                )
+                .on_click(on_toggle)
+            } else {
+                div()
+                    .id(gpui::ElementId::Name(sel.clone().into()))
+                    .text_color(theme::body())
+            }
+            .debug_selector(move || sel.clone())
+            .flex()
+            .items_center()
+            .gap(px(8.))
+            .py(px(1.))
+            .rounded(px(4.))
+            .text_size(px(theme::SMALL))
+            .line_height(px(18.))
+            .child(icons::step(StepKind::Think, 14.))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .overflow_hidden()
+                    .text_ellipsis()
+                    .whitespace_nowrap()
+                    .child(if now {
+                        shining(("chat-activity-shine", step_idx), line)
+                    } else if expandable {
+                        select::label(line).into_any_element()
+                    } else {
+                        select::text(line).into_any_element()
+                    }),
+            )
+            .when(expandable, |d| {
+                d.child(
+                    div()
+                        .flex_none()
+                        .text_size(px(theme::TINY))
+                        .child(if expanded { "▾" } else { "▸" }),
+                )
+            });
+
+            div()
+                .flex()
+                .flex_col()
+                .gap(px(4.))
+                .child(row)
+                .when(expanded && expandable, |d| {
+                    d.child(
+                        div()
+                            .debug_selector(move || detail_sel.clone())
+                            .ml(px(22.))
+                            .px(px(8.))
+                            .py(px(6.))
+                            .rounded(px(6.))
+                            .bg(theme::raised())
+                            .text_size(px(theme::SMALL))
+                            .line_height(px(18.))
+                            .text_color(theme::body())
+                            .child(select::text(SharedString::from(text.trim().to_owned()))),
+                    )
+                })
+                .into_any_element()
+        }
+        ActivityStep::Tool {
+            verb,
+            target,
+            command,
+            input,
+            output,
+            done,
+            is_error,
+            ..
+        } => {
+            let label = if target.is_empty() {
+                verb.clone()
+            } else {
+                format!("{verb} {target}")
+            };
+            let row = if expandable {
+                crate::widgets::clickable_active(
+                    gpui::ElementId::Name(sel.clone().into()),
+                    expanded,
+                )
+                .on_click(on_toggle)
+            } else {
+                div()
+                    .id(gpui::ElementId::Name(sel.clone().into()))
+                    .text_color(theme::body())
+            }
+            .debug_selector(move || sel.clone())
+            .flex()
+            .items_center()
+            .gap(px(8.))
+            .py(px(1.))
+            .rounded(px(4.))
+            .text_size(px(theme::SMALL))
+            .line_height(px(18.))
+            .child(icons::step(StepKind::of_verb(verb), 14.))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .overflow_hidden()
+                    .text_ellipsis()
+                    .whitespace_nowrap()
+                    .font_weight(if expanded {
+                        FontWeight::MEDIUM
+                    } else {
+                        FontWeight::NORMAL
+                    })
+                    .when(*is_error, |d| d.text_color(theme::error()))
+                    .child(if now && !done {
+                        shining(
+                            ("chat-activity-shine", step_idx),
+                            single_line(&label, SUMMARY_CHARS),
+                        )
+                    } else if expandable {
+                        select::label(single_line(&label, SUMMARY_CHARS)).into_any_element()
+                    } else {
+                        select::text(single_line(&label, SUMMARY_CHARS)).into_any_element()
+                    }),
+            )
+            .when(expandable, |d| {
+                d.child(
+                    div()
+                        .flex_none()
+                        .text_size(px(theme::TINY))
+                        .child(if expanded { "▾" } else { "▸" }),
+                )
+            });
+
+            let cmd_text = command
+                .as_deref()
+                .map(str::trim)
+                .filter(|c| !c.is_empty())
+                .map(|c| format!("$ {c}"));
+            let input_text = input.trim().to_owned();
+            let output_text = format_output(output);
+
+            div()
+                .flex()
+                .flex_col()
+                .gap(px(4.))
+                .child(row)
+                .when(expanded && expandable, |d| {
+                    d.child(
+                        div()
+                            .debug_selector(move || detail_sel.clone())
+                            .ml(px(22.))
+                            .px(px(8.))
+                            .py(px(6.))
+                            .rounded(px(6.))
+                            .bg(theme::raised())
+                            .flex()
+                            .flex_col()
+                            .gap(px(6.))
+                            .when_some(cmd_text, |box_div, cmd| {
+                                box_div.child(
+                                    div()
+                                        .font_family(theme::MONO)
+                                        .text_size(px(theme::TINY))
+                                        .line_height(px(16.))
+                                        .text_color(theme::text())
+                                        .child(select::text(cmd)),
+                                )
+                            })
+                            .when(!input_text.is_empty(), |box_div| {
+                                box_div.child(
+                                    div()
+                                        .font_family(theme::MONO)
+                                        .text_size(px(theme::TINY))
+                                        .line_height(px(15.))
+                                        .text_color(theme::muted())
+                                        .child(select::text(input_text)),
+                                )
+                            })
+                            .when(!output_text.is_empty(), |box_div| {
+                                box_div.child(
+                                    div()
+                                        .font_family(theme::MONO)
+                                        .text_size(px(theme::TINY))
+                                        .line_height(px(15.))
+                                        .text_color(if *is_error {
+                                            theme::error()
+                                        } else {
+                                            theme::body()
+                                        })
+                                        .child(select::text(output_text)),
+                                )
+                            }),
+                    )
+                })
+                .into_any_element()
+        }
+    }
+}
+
+/// Formats an elapsed time as `14s`, `1m 24s`, or `1h 2m`; empty when under 1 second.
+pub fn format_elapsed(d: Duration) -> String {
+    match d.as_secs() {
+        0 => String::new(),
+        s @ 1..60 => format!("{s}s"),
+        s @ 60..3_600 => {
+            let (m, r) = (s / 60, s % 60);
+            if r == 0 {
+                format!("{m}m")
+            } else {
+                format!("{m}m {r}s")
+            }
+        }
+        s => {
+            let (h, m) = (s / 3_600, (s % 3_600) / 60);
+            if m == 0 {
+                format!("{h}h")
+            } else {
+                format!("{h}h {m}m")
+            }
+        }
+    }
+}
+
+fn append_thought(prev: &mut String, next: &str) {
+    if prev.len() >= MAX_DETAIL_BYTES {
+        return;
+    }
+    let needs_break = prev
+        .chars()
+        .last()
+        .is_some_and(|c| matches!(c, '.' | '!' | '?' | ':'))
+        && next
+            .chars()
+            .next()
+            .is_some_and(|c| !c.is_whitespace() && c.is_uppercase());
+    if needs_break {
+        prev.push('\n');
+    }
+    push_capped(prev, next, MAX_DETAIL_BYTES);
+}
+
+fn push_capped(buf: &mut String, extra: &str, limit: usize) {
+    if buf.len() >= limit {
+        return;
+    }
+    let left = limit - buf.len();
+    if extra.len() <= left {
+        buf.push_str(extra);
+    } else {
+        let mut cut = left;
+        while cut > 0 && !extra.is_char_boundary(cut) {
+            cut -= 1;
+        }
+        buf.push_str(&extra[..cut]);
+        buf.push('…');
+    }
+}
+
+fn single_line(text: &str, max_chars: usize) -> String {
+    // Use the first non-empty line so multi-line thoughts show their opening sentence.
+    let first = text
+        .lines()
+        .map(str::trim)
+        .find(|l| !l.is_empty())
+        .unwrap_or("");
+    if first.chars().count() > max_chars {
+        let clipped: String = first.chars().take(max_chars).collect();
+        format!("{clipped}…")
+    } else {
+        first.to_owned()
+    }
+}
+
+/// Extracts a human verb, single-line summary target, optional command/description pair, and
+/// YAML-formatted input details from a tool call.
+fn describe_tool_call(
+    name: &str,
+    input: &serde_json::Value,
+) -> (String, String, Option<String>, Option<String>, String) {
+    let raw = name.rsplit("__").next().unwrap_or(name);
+    let verb = match raw.to_ascii_lowercase().as_str() {
+        "read" | "read_file" => "Read".to_owned(),
+        "write" | "write_file" => "Write".to_owned(),
+        "edit" | "edit_file" | "replace" => "Edit".to_owned(),
+        "bash" | "shell" | "run_command" | "command" | "commandexecution" => "Run".to_owned(),
+        "grep" | "glob" | "search" | "find" | "find_by_name" | "grep_search" => "Search".to_owned(),
+        "message" | "send_message" => "Message".to_owned(),
+        "set_up" => "Set up project".to_owned(),
+        "delegate" | "open_task" => "Delegate".to_owned(),
+        "hire" | "add_lead" | "add_worker" => "Hire".to_owned(),
+        "report" => "Report".to_owned(),
+        other => {
+            let spaced = other.replace(['_', '-'], " ");
+            let mut chars = spaced.chars();
+            match chars.next() {
+                Some(first) => format!("{}{}", first.to_uppercase(), chars.as_str()),
+                None => "Tool".to_owned(),
+            }
+        }
+    };
+
+    let (command, description, rest_yaml) = match input {
+        serde_json::Value::Object(map) => {
+            let cmd_key = ["command", "CommandLine"].into_iter().find(|k| {
+                map.get(*k)
+                    .and_then(|v| v.as_str())
+                    .is_some_and(|s| !s.trim().is_empty())
+            });
+            let cmd = cmd_key.and_then(|k| map.get(k)?.as_str().map(|s| s.trim().to_owned()));
+            let desc = map
+                .get("description")
+                .and_then(|v| v.as_str())
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(str::to_owned);
+            if cmd.is_some() {
+                // Keep only extra fields outside command/description so expanded view does not
+                // repeat what is already shown cleanly.
+                let mut rest = serde_json::Map::new();
+                for (k, v) in map {
+                    if Some(k.as_str()) == cmd_key || k == "description" {
+                        continue;
+                    }
+                    rest.insert(k.clone(), v.clone());
+                }
+                let yaml = if rest.is_empty() {
+                    String::new()
+                } else {
+                    format_yaml(&serde_json::Value::Object(rest))
+                };
+                (cmd, desc, yaml)
+            } else {
+                (None, desc, format_yaml(input))
+            }
+        }
+        _ => (None, None, format_yaml(input)),
+    };
+
+    // When a command has a description, show the description on the summary line so the builder
+    // reads the intent first and clicks to inspect the full command.
+    let target = if command.is_some() {
+        description
+            .as_deref()
+            .or(command.as_deref())
+            .unwrap_or_default()
+            .to_owned()
+    } else {
+        description
+            .clone()
+            .or_else(|| telling_arg(input))
+            .unwrap_or_default()
+    };
+
+    (
+        verb,
+        single_line(&target, SUMMARY_CHARS),
+        command,
+        description,
+        rest_yaml,
+    )
+}
+
+const TELLING_KEYS: [&str; 14] = [
+    "description",
+    "file_path",
+    "path",
+    "Path",
+    "task",
+    "command",
+    "CommandLine",
+    "pattern",
+    "query",
+    "title",
+    "summary",
+    "name",
+    "note",
+    "body",
+];
+
+fn telling_arg(value: &serde_json::Value) -> Option<String> {
+    match value {
+        serde_json::Value::String(s) if !s.trim().is_empty() => Some(s.trim().to_owned()),
+        serde_json::Value::Object(map) => TELLING_KEYS
+            .iter()
+            .find_map(|k| {
+                map.get(*k)
+                    .and_then(|v| v.as_str())
+                    .filter(|s| !s.is_empty())
+            })
+            .map(|s| s.trim().to_owned())
+            .or_else(|| {
+                if map.len() == 1 {
+                    map.values()
+                        .next()
+                        .and_then(|v| v.as_str())
+                        .filter(|s| !s.is_empty())
+                        .map(|s| s.trim().to_owned())
+                } else {
+                    map.values().find_map(telling_arg)
+                }
+            }),
+        _ => None,
+    }
+}
+
+/// Formats tool output: JSON objects and arrays become clean YAML; plain text stays readable.
+pub fn format_output(output: &str) -> String {
+    let trimmed = output.trim();
+    if trimmed.is_empty() {
+        return String::new();
+    }
+    let looks_json = (trimmed.starts_with('{') && trimmed.ends_with('}'))
+        || (trimmed.starts_with('[') && trimmed.ends_with(']'));
+    if looks_json
+        && let Ok(val) = serde_json::from_str::<serde_json::Value>(trimmed)
+        && matches!(
+            val,
+            serde_json::Value::Object(_) | serde_json::Value::Array(_)
+        )
+    {
+        return format_yaml(&val);
+    }
+    trimmed.to_owned()
+}
+
+/// Formats a JSON value as human-readable YAML with block scalars for multiline strings.
+pub fn format_yaml(value: &serde_json::Value) -> String {
+    match value {
+        serde_json::Value::Null => String::new(),
+        serde_json::Value::Object(map) if map.is_empty() => String::new(),
+        serde_json::Value::String(s) => s.clone(),
+        other => {
+            let mut out = String::new();
+            write_yaml(other, 0, &mut out);
+            let mut s = out.trim_end().to_owned();
+            if s.len() > MAX_DETAIL_BYTES {
+                let mut cut = MAX_DETAIL_BYTES;
+                while cut > 0 && !s.is_char_boundary(cut) {
+                    cut -= 1;
+                }
+                s.truncate(cut);
+                s.push('…');
+            }
+            s
+        }
+    }
+}
+
+fn write_yaml(value: &serde_json::Value, indent: usize, out: &mut String) {
+    let pad = " ".repeat(indent);
+    match value {
+        serde_json::Value::Null => out.push_str("null"),
+        serde_json::Value::Bool(b) => out.push_str(if *b { "true" } else { "false" }),
+        serde_json::Value::Number(n) => out.push_str(&n.to_string()),
+        serde_json::Value::String(s) => write_yaml_string(s, indent, out),
+        serde_json::Value::Array(items) => {
+            if items.is_empty() {
+                out.push_str("[]");
+                return;
+            }
+            for (i, item) in items.iter().enumerate() {
+                if i > 0 {
+                    out.push('\n');
+                    out.push_str(&pad);
+                }
+                match item {
+                    serde_json::Value::Object(map) if !map.is_empty() => {
+                        out.push_str("- ");
+                        for (j, (k, v)) in map.iter().enumerate() {
+                            if j > 0 {
+                                out.push('\n');
+                                out.push_str(&pad);
+                                out.push_str("  ");
+                            }
+                            write_yaml_kv(k, v, indent + 2, out);
+                        }
+                    }
+                    serde_json::Value::Array(inner) if !inner.is_empty() => {
+                        out.push_str("-\n");
+                        out.push_str(&pad);
+                        out.push_str("  ");
+                        write_yaml(item, indent + 2, out);
+                    }
+                    _ => {
+                        out.push_str("- ");
+                        write_yaml(item, indent + 2, out);
+                    }
+                }
+            }
+        }
+        serde_json::Value::Object(map) => {
+            if map.is_empty() {
+                out.push_str("{}");
+                return;
+            }
+            for (i, (k, v)) in map.iter().enumerate() {
+                if i > 0 {
+                    out.push('\n');
+                    out.push_str(&pad);
+                }
+                write_yaml_kv(k, v, indent, out);
+            }
+        }
+    }
+}
+
+fn write_yaml_kv(key: &str, value: &serde_json::Value, indent: usize, out: &mut String) {
+    out.push_str(key);
+    out.push(':');
+    match value {
+        serde_json::Value::Object(map) if !map.is_empty() => {
+            out.push('\n');
+            out.push_str(&" ".repeat(indent + 2));
+            write_yaml(value, indent + 2, out);
+        }
+        serde_json::Value::Array(items) if !items.is_empty() => {
+            out.push('\n');
+            out.push_str(&" ".repeat(indent + 2));
+            write_yaml(value, indent + 2, out);
+        }
+        serde_json::Value::String(s) if s.contains('\n') => {
+            out.push_str(" |\n");
+            let inner = " ".repeat(indent + 2);
+            for (i, line) in s.lines().enumerate() {
+                if i > 0 {
+                    out.push('\n');
+                }
+                if !line.is_empty() {
+                    out.push_str(&inner);
+                    out.push_str(line);
+                }
+            }
+        }
+        _ => {
+            out.push(' ');
+            write_yaml(value, indent + 2, out);
+        }
+    }
+}
+
+fn write_yaml_string(s: &str, indent: usize, out: &mut String) {
+    if s.contains('\n') {
+        out.push_str("|\n");
+        let inner = " ".repeat(indent + 2);
+        for (i, line) in s.lines().enumerate() {
+            if i > 0 {
+                out.push('\n');
+            }
+            if !line.is_empty() {
+                out.push_str(&inner);
+                out.push_str(line);
+            }
+        }
+        return;
+    }
+    let needs_quotes = s.is_empty()
+        || s.starts_with(char::is_whitespace)
+        || s.ends_with(char::is_whitespace)
+        || matches!(
+            s,
+            "true" | "false" | "null" | "~" | "yes" | "no" | "on" | "off"
+        )
+        || s.starts_with([
+            '-', '?', ':', ',', '[', ']', '{', '}', '#', '&', '*', '!', '|', '>', '\'', '"', '%',
+            '@', '`',
+        ])
+        || s.contains(": ")
+        || s.contains(" #");
+    if needs_quotes {
+        out.push('"');
+        for ch in s.chars() {
+            match ch {
+                '\\' => out.push_str("\\\\"),
+                '"' => out.push_str("\\\""),
+                '\t' => out.push_str("\\t"),
+                '\r' => out.push_str("\\r"),
+                c => out.push(c),
+            }
+        }
+        out.push('"');
+    } else {
+        out.push_str(s);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use x100_core::id::DriverId;
+    use x100_core::time::Timestamp;
+
+    fn entry(ms: u64, item: Item) -> Entry {
+        Entry {
+            at: Timestamp::from_millis(ms),
+            driver: DriverId::from_u128(1),
+            item,
+        }
+    }
+
+    #[test]
+    fn folds_thoughts_and_tool_calls_across_turns() {
+        let mut feed = ActivityFeed::default();
+        assert!(feed.push(&entry(1000, Item::TurnStarted)));
+        assert!(feed.push(&entry(
+            1100,
+            Item::Text {
+                text: "Looking at the files.".into(),
+            }
+        )));
+        assert!(feed.push(&entry(
+            1200,
+            Item::ToolCall {
+                call: "c1".into(),
+                name: "read_file".into(),
+                input: serde_json::json!({ "file_path": "src/main.rs" }),
+            }
+        )));
+        assert!(feed.push(&entry(
+            1300,
+            Item::ToolResult {
+                call: "c1".into(),
+                output: "fn main() {}".into(),
+                is_error: false,
+            }
+        )));
+        assert!(feed.push(&entry(
+            3500,
+            Item::TurnEnded {
+                how: x100_core::transcript::TurnEnd::Completed,
+            }
+        )));
+
+        assert_eq!(feed.turns.len(), 1);
+        let turn = &feed.turns[0];
+        assert!(!turn.is_live());
+        assert_eq!(turn.elapsed(), Duration::from_millis(2500));
+        assert_eq!(turn.steps.len(), 2);
+        assert_eq!(
+            turn.steps[1],
+            ActivityStep::Tool {
+                call: "c1".into(),
+                verb: "Read".into(),
+                target: "src/main.rs".into(),
+                command: None,
+                description: None,
+                input: "file_path: src/main.rs".into(),
+                output: "fn main() {}".into(),
+                done: true,
+                is_error: false,
+            }
+        );
+    }
+
+    #[test]
+    fn command_with_description_uses_description_as_summary_and_keeps_command_separate() {
+        let mut feed = ActivityFeed::default();
+        feed.push(&entry(1000, Item::TurnStarted));
+        feed.push(&entry(
+            1100,
+            Item::ToolCall {
+                call: "c2".into(),
+                name: "Bash".into(),
+                input: serde_json::json!({
+                    "command": "git log --oneline -3 main",
+                    "description": "Check main branch commits and files"
+                }),
+            },
+        ));
+        let ActivityStep::Tool {
+            verb,
+            target,
+            command,
+            description,
+            input,
+            ..
+        } = &feed.turns[0].steps[0]
+        else {
+            panic!("expected tool step");
+        };
+        assert_eq!(verb, "Run");
+        assert_eq!(target, "Check main branch commits and files");
+        assert_eq!(command.as_deref(), Some("git log --oneline -3 main"));
+        assert_eq!(
+            description.as_deref(),
+            Some("Check main branch commits and files")
+        );
+        assert!(input.is_empty(), "extra yaml should be empty: {input}");
+    }
+
+    #[test]
+    fn yaml_formatting_replaces_json_for_inputs_and_outputs() {
+        let input = serde_json::json!({
+            "task": "tsk_01M87690R5CCS2V8FF3MACE9EA",
+            "verdict": "accept",
+            "notes": "line one\nline two"
+        });
+        assert_eq!(
+            format_yaml(&input),
+            "task: tsk_01M87690R5CCS2V8FF3MACE9EA\nverdict: accept\nnotes: |\n  line one\n  line two"
+        );
+        assert_eq!(
+            format_output(r#"{"task":"tsk_1","merged":"abc123"}"#),
+            "task: tsk_1\nmerged: abc123"
+        );
+        assert_eq!(
+            format_output("plain stdout\nline 2"),
+            "plain stdout\nline 2"
+        );
+    }
+
+    #[test]
+    fn the_current_line_names_the_running_tool_and_says_thinking_between_tools() {
+        let mut feed = ActivityFeed::default();
+        feed.push(&entry(1000, Item::TurnStarted));
+        assert_eq!(
+            current_action(&feed.turns[0]),
+            (StepKind::Think, "Starting chief".to_owned())
+        );
+        feed.push(&entry(
+            1100,
+            Item::ToolCall {
+                call: "c1".into(),
+                name: "Read".into(),
+                input: serde_json::json!({ "file_path": "crates/x/src/foo.rs" }),
+            },
+        ));
+        assert_eq!(
+            current_action(&feed.turns[0]),
+            (StepKind::Read, "Read crates/x/src/foo.rs".to_owned())
+        );
+        feed.push(&entry(
+            1200,
+            Item::ToolResult {
+                call: "c1".into(),
+                output: "fn main() {}".into(),
+                is_error: false,
+            },
+        ));
+        assert_eq!(
+            current_action(&feed.turns[0]),
+            (StepKind::Think, "Thinking".to_owned())
+        );
+    }
+
+    #[test]
+    fn toggle_step_expands_only_the_clicked_step() {
+        let mut feed = ActivityFeed::default();
+        feed.push(&entry(1000, Item::TurnStarted));
+        feed.push(&entry(
+            1100,
+            Item::Text {
+                text: "First line\nSecond line".into(),
+            },
+        ));
+        feed.push(&entry(
+            1200,
+            Item::ToolCall {
+                call: "c1".into(),
+                name: "review".into(),
+                input: serde_json::json!({ "task": "tsk_1", "verdict": "accept" }),
+            },
+        ));
+        feed.toggle(0);
+        assert!(feed.turns[0].expanded);
+        assert!(feed.turns[0].expanded_steps.is_empty());
+        feed.toggle_step(0, 1);
+        assert!(feed.turns[0].expanded_steps.contains(&1));
+        assert!(!feed.turns[0].expanded_steps.contains(&0));
+        feed.toggle_step(0, 1);
+        assert!(feed.turns[0].expanded_steps.is_empty());
+    }
+
+    #[test]
+    fn elapsed_formatting() {
+        assert_eq!(format_elapsed(Duration::from_millis(400)), "");
+        assert_eq!(format_elapsed(Duration::from_secs(14)), "14s");
+        assert_eq!(format_elapsed(Duration::from_secs(60)), "1m");
+        assert_eq!(format_elapsed(Duration::from_secs(84)), "1m 24s");
+        assert_eq!(format_elapsed(Duration::from_secs(3660)), "1h 1m");
+    }
+}

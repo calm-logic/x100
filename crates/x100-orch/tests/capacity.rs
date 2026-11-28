@@ -97,7 +97,7 @@ async fn world(limit: &str, key_allowed: bool) -> World {
     let mut setup = Setup::new(&script);
     setup.providers = &providers;
     setup.logins = &[(0, LOGIN)];
-    let only_subscription = [(0, "sub")];
+    let only_subscription = [0];
     if !key_allowed {
         setup.allowed = Some(&only_subscription);
     }
@@ -357,13 +357,23 @@ steps = [{{ fail = "usage_limit", detail = "You've hit your usage limit · try a
 /// project cannot be deleted and a builder cannot withdraw a task, so nothing else can.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_queued_agent_whose_wait_runs_out_reports_its_task_failed_and_leaves_the_queue() {
-    // The chief's driver stays warm all week and holds the machine's one slot.
+    // The chief's driver stays busy mid-turn and holds the machine's one slot (a warm driver would
+    // yield its slot under R17.1, so a running turn is what actually blocks the slot).
     let script = format!(
-        "{}{TURNS}",
-        KEY.replace("efforts", "cache_lifetime_secs = 604800\nefforts")
+        r#"{KEY}
+[[turn]]
+when = {{ start_pack_contains = "ROLE: Chief\n", input_contains = "Start: " }}
+steps = [
+  {{ call = {{ form_team = {{ leads = [{{ role = "Dev", charter = "Does the work.", effort = {{ min = "low", max = "max" }}, budget = 1000000 }}] }} }}, save = "team" }},
+  {{ call = {{ delegate = {{ to = {{ child = "{{{{team.Dev}}}}" }}, task = {{ new = {{ title = "{{{{input:Start}}}}", ask = "As named.", attachments = [] }} }}, effort = "low" }} }} }},
+  {{ stall = true }},
+]
+{TURNS}"#
     );
     let mut setup = Setup::new(&script);
     setup.settings.default_wait_deadline = HOUR;
+    setup.settings.stall_timeout = Duration::from_secs(86_400);
+    setup.serial = false;
     let w = World::new(setup).await;
     w.daemon
         .append(
@@ -383,7 +393,6 @@ async fn a_queued_agent_whose_wait_runs_out_reports_its_task_failed_and_leaves_t
         })
     })
     .await;
-    w.settle().await;
     w.clock_to(START + HOUR).await;
     w.until("Dev's task is reported failed", |s| {
         s.tasks()

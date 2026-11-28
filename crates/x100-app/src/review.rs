@@ -21,6 +21,7 @@ use x100_core::review::{LineKind, MergeDiff};
 
 use crate::input::{InputEvent, TextInput};
 use crate::notice::{self, Outcome};
+use crate::select;
 use crate::session::{Session, SessionEvent};
 use crate::{glass, theme, widgets};
 
@@ -77,7 +78,11 @@ impl ReviewView {
                 SessionEvent::Changed(Change::Reset) => this.refresh(cx),
                 _ => {}
             }),
-            cx.subscribe(&comment, |this, _, InputEvent::Submit, cx| this.post(cx)),
+            cx.subscribe(&comment, |this, _, event, cx| {
+                if *event == InputEvent::Submit {
+                    this.post(cx);
+                }
+            }),
         ];
         let mut view = Self {
             session,
@@ -316,7 +321,13 @@ impl ReviewView {
     }
 
     fn row(&mut self, i: usize, cx: &mut Context<Self>) -> gpui::AnyElement {
-        let text_of = |piece: String| div().flex_1().min_w_0().overflow_hidden().child(piece);
+        let text_of = |piece: String| {
+            div()
+                .flex_1()
+                .min_w_0()
+                .overflow_hidden()
+                .child(select::label(piece))
+        };
         let Some(row) = self.rows.get(i).cloned() else {
             return div().into_any_element();
         };
@@ -350,20 +361,20 @@ impl ReviewView {
                                 .font_weight(FontWeight::SEMIBOLD)
                                 .text_size(px(theme::TEXT))
                                 .text_color(theme::text())
-                                .child(path),
+                                .child(select::text(path)),
                         )
                         .child(
                             div()
                                 .text_size(px(theme::TINY))
                                 .text_color(theme::muted())
-                                .child(format!("{status} \u{b7} {counts}")),
+                                .child(select::text(format!("{status} \u{b7} {counts}"))),
                         ),
                 )
                 .children(note.map(|n| {
                     div()
                         .text_size(px(theme::TINY))
                         .text_color(theme::dim())
-                        .child(n)
+                        .child(select::text(n))
                 }))
                 .into_any_element(),
             Row::Hunk { header } => mono()
@@ -371,7 +382,7 @@ impl ReviewView {
                 .py(px(2.))
                 .text_color(theme::dim())
                 .bg(gpui::rgb(0x141418))
-                .child(header)
+                .child(select::text(header))
                 .into_any_element(),
             Row::Line {
                 path,
@@ -455,17 +466,13 @@ impl ReviewView {
                     .flex_col()
                     .child(line)
                     .child(
-                        div()
-                            .id(("review-show-all", i))
+                        widgets::clickable(("review-show-all", i))
                             .debug_selector(move || more_selector.clone())
                             .w_full()
                             .pl(px(LINE_INSET))
                             .py(px(2.))
                             .bg(bg)
-                            .cursor_pointer()
-                            .hover(|s| s.bg(theme::hover()))
                             .text_size(px(theme::TINY))
-                            .text_color(theme::link())
                             .child(format!("Show all: {hidden} more characters"))
                             .on_click(
                                 cx.listener(move |this, _, _, cx| this.show_all(key.clone(), cx)),
@@ -499,12 +506,12 @@ impl ReviewView {
                             div()
                                 .text_size(px(theme::TINY))
                                 .text_color(theme::muted())
-                                .child(match &moved {
+                                .child(select::text(match &moved {
                                     Some(m) => format!("{who} \u{b7} {m}"),
                                     None => who.clone(),
-                                }),
+                                })),
                         )
-                        .child(body),
+                        .child(select::text(body)),
                 )
                 .into_any_element(),
         }
@@ -535,8 +542,6 @@ fn input_box(id: &'static str, input: &Entity<TextInput>) -> gpui::Stateful<gpui
         .px(px(10.))
         .py(px(7.))
         .rounded(px(10.))
-        .border_1()
-        .border_color(gpui::rgba(0xffffff60))
         .bg(gpui::rgb(0x18181a))
         .cursor_text()
         .child(input.clone())
@@ -587,12 +592,7 @@ impl Render for ReviewView {
                 .px(px(10.))
                 .py(px(8.))
                 .rounded(px(10.))
-                .border_1()
-                .border_color(if c.passed {
-                    theme::line()
-                } else {
-                    theme::error()
-                })
+                .bg(theme::raised())
                 .child(
                     div()
                         .flex()
@@ -611,7 +611,7 @@ impl Render for ReviewView {
                                 .flex_1()
                                 .min_w_0()
                                 .text_color(theme::text())
-                                .child(c.words.clone()),
+                                .child(select::text(c.words.clone())),
                         ),
                 )
                 .when(!tail.is_empty(), |d| {
@@ -624,7 +624,7 @@ impl Render for ReviewView {
                             .font_family(theme::MONO)
                             .text_size(px(theme::TINY))
                             .text_color(theme::muted())
-                            .children(tail.into_iter().rev().map(|l| div().child(l))),
+                            .children(tail.into_iter().rev().map(|l| div().child(select::text(l)))),
                     )
                 })
                 .when_some(c.log.clone(), |d, (_, name)| {
@@ -633,7 +633,9 @@ impl Render for ReviewView {
                             .debug_selector(move || format!("review-check-log-{i}"))
                             .text_size(px(theme::TINY))
                             .text_color(theme::dim())
-                            .child(format!("The whole of it is {name}, in Files.")),
+                            .child(select::text(format!(
+                                "The whole of it is {name}, in Files."
+                            ))),
                     )
                 })
         });
@@ -694,8 +696,6 @@ impl Render for ReviewView {
             .flex_col()
             .gap(px(8.))
             .p(px(14.))
-            .border_r_1()
-            .border_color(theme::line())
             .child(head("Checks"))
             .when(m.checks.is_empty(), |d| {
                 d.child(
@@ -730,7 +730,7 @@ impl Render for ReviewView {
                         div()
                             .text_size(px(theme::SMALL))
                             .text_color(theme::body())
-                            .child(r),
+                            .child(select::text(r)),
                     )
             }))
             .when_some(picked, |d, words| {
@@ -799,8 +799,6 @@ impl Render for ReviewView {
                     .gap(px(12.))
                     .px(px(16.))
                     .py(px(10.))
-                    .border_b_1()
-                    .border_color(theme::line())
                     .child(
                         div()
                             .flex_1()
@@ -834,15 +832,7 @@ impl Render for ReviewView {
                         .h_full()
                         .flex()
                         .flex_col()
-                        .child(
-                            div()
-                                .flex_none()
-                                .px(px(14.))
-                                .py(px(8.))
-                                .border_b_1()
-                                .border_color(theme::line())
-                                .child(page_bar),
-                        )
+                        .child(div().flex_none().px(px(14.)).py(px(8.)).child(page_bar))
                         .child(
                             div()
                                 .flex_1()

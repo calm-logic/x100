@@ -139,11 +139,15 @@ fn a_reflection_reads_with_its_trigger_and_what_it_changed() {
                     attachments: vec![],
                     parent: None,
                     serves: None,
+                    also_serves: vec![],
+                    spec_ids: vec![],
+                    codebases: vec![],
                 },
                 opening: O::Delegated(Assignment {
                     delegator: Party::Builder,
                     assignee: f.ceo,
                     effort: x100_core::effort::Effort::Medium,
+                    handed_from: None,
                 }),
             },
         ),
@@ -263,6 +267,7 @@ fn the_chiefs_first_driver_after_its_rating_says_its_tier_and_why() {
                     review: Default::default(),
                     sandbox: Default::default(),
                     trial_before_commit: false,
+                    remote_repo: false,
                     reflection: Default::default(),
                     allowed: Default::default(),
                 },
@@ -277,6 +282,8 @@ fn the_chiefs_first_driver_after_its_rating_says_its_tier_and_why() {
                 body: "build it".into(),
                 attachments: Vec::new(),
                 in_reply_to: None,
+                model: None,
+                effort: None,
             }),
         );
         b.push(
@@ -340,5 +347,71 @@ fn the_chiefs_first_driver_after_its_rating_says_its_tier_and_why() {
             "Chose the mid tier, as the first message was not rated: Claude Code \u{b7} \
              claude-sonnet at high effort for Chief to wake it",
         ]
+    );
+}
+
+#[test]
+fn held_team_change_names_what_it_changes_and_its_details() {
+    use x100_core::action::Request;
+    use x100_core::effort::{Effort, EffortRange};
+    use x100_core::harness::{DriverPin, HarnessProvider};
+    use x100_core::money::Money;
+    use x100_core::team::{LeadSpec, TeamChange};
+    use x100_core::tool::{Proposal, ToolCall};
+
+    let f = fernleaf();
+    let state = ProjectState::fold(&f.log).unwrap();
+    let daemon = DaemonState::fold(&daemon_log(x100_core::testing::START)).unwrap();
+    let files = HashMap::new();
+    let names = Names {
+        project: &state,
+        daemon: &daemon,
+        files: &files,
+    };
+    let req = Request::Tool {
+        driver: DriverId::from_u128(1),
+        call: ToolCall::ProposeChange(Proposal::Team {
+            changes: vec![TeamChange::AddLead(LeadSpec {
+                role: "Design".into(),
+                charter: "Makes mockups with an image model and hands them to Tech.".into(),
+                effort: EffortRange::new(Effort::Low, Effort::High).unwrap(),
+                budget: Money::from_dollars(5),
+                driver: Some(DriverPin {
+                    provider: Some(HarnessProvider::Codex),
+                    harness: None,
+                    model: None,
+                }),
+            })],
+            telemetry: "Builder requested a Codex Design subagent for mockups.".into(),
+            team_toml: String::new(),
+            signals: Vec::new(),
+        }),
+    };
+    let headline = request(&names, &req);
+    assert!(
+        headline.contains("propose a change to the team")
+            && headline.contains("add lead Design")
+            && headline.contains("$5.00")
+            && headline.contains("Codex"),
+        "{headline}"
+    );
+    let details = request_details(&names, &req);
+    assert!(
+        details
+            .iter()
+            .any(|l| l.contains("Add lead Design") && l.contains("Codex")),
+        "{details:?}"
+    );
+    assert!(
+        details
+            .iter()
+            .any(|l| l.contains("Charter:") && l.contains("mockups")),
+        "{details:?}"
+    );
+    assert!(
+        details
+            .iter()
+            .any(|l| l.contains("Reason:") && l.contains("Codex Design")),
+        "{details:?}"
     );
 }

@@ -15,7 +15,7 @@ use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
 use x100_core::action::{Action, AskMeAbout, Request};
-use x100_core::credential::{Credential, CredentialScope, Projects};
+use x100_core::credential::{Credential, CredentialScope, Projects, VaultScope};
 use x100_core::driver::Purpose;
 use x100_core::fold::ProjectState;
 use x100_core::id::{ActionId, AgentId, CredentialRef, DriverId, ProjectId};
@@ -75,6 +75,7 @@ pub async fn open(dir: &Path, key: Option<Key>, provider: &str, gate: Gate) -> R
         let credential = Credential {
             reference,
             name: "the provider's key".into(),
+            vault: Some(VaultScope::Global),
             scope: CredentialScope {
                 hosts: [key.at.host.clone()].into(),
                 commands: Default::default(),

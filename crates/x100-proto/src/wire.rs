@@ -57,6 +57,8 @@ impl Response {
 }
 
 #[derive(Debug, Clone, PartialEq)]
+// `Notice` carries `EventNotice`, which is larger than `Request` and `Response` on the stack.
+#[allow(clippy::large_enum_variant)]
 pub enum Message {
     Request(Request),
     Response(Response),

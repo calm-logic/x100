@@ -32,6 +32,7 @@ fn lead(budget: Money) -> LeadSpec {
         charter: "c".into(),
         effort: EffortRange::FULL,
         budget,
+        driver: None,
     }
 }
 
@@ -44,6 +45,9 @@ fn every_tool(f: &x100_core::testing::Fernleaf) -> Vec<(ToolCall, &'static str)>
         ask: "a".into(),
         attachments: vec![],
         parent: None,
+        spec_links: vec![],
+        spec_ids: vec![],
+        codebases: vec![],
     };
     vec![
         (
@@ -68,6 +72,7 @@ fn every_tool(f: &x100_core::testing::Fernleaf) -> Vec<(ToolCall, &'static str)>
                 outcome: AgentOutcome::Completed,
                 summary: "s".into(),
                 no_evidence: None,
+                evidence: vec![],
             },
             "tool.routine",
         ),
@@ -115,6 +120,9 @@ fn every_tool(f: &x100_core::testing::Fernleaf) -> Vec<(ToolCall, &'static str)>
                 attachments: vec![],
                 parent: Some(t),
                 serves: None,
+                spec_links: vec![],
+                spec_ids: vec![],
+                codebases: vec![],
             },
             "tool.routine",
         ),
@@ -124,6 +132,10 @@ fn every_tool(f: &x100_core::testing::Fernleaf) -> Vec<(ToolCall, &'static str)>
                 on: x100_core::comment::Target::Task(t),
                 body: "Done.".into(),
                 in_reply_to: None,
+                mentions: vec![],
+                evidence: vec![],
+                request_review: false,
+                no_evidence: None,
             },
             "tool.routine",
         ),
@@ -132,8 +144,16 @@ fn every_tool(f: &x100_core::testing::Fernleaf) -> Vec<(ToolCall, &'static str)>
                 task: t,
                 progress: progress(),
                 effort: None,
+                spec_links: None,
+                spec_ids: None,
             },
             "tool.routine",
+        ),
+        (
+            ToolCall::ReadSpec {
+                spec: SpecKind::Brd,
+            },
+            "tool.recall",
         ),
         (
             ToolCall::WriteSpec {
@@ -237,6 +257,13 @@ fn every_tool(f: &x100_core::testing::Fernleaf) -> Vec<(ToolCall, &'static str)>
             "tool.set_budget.not_raised",
         ),
         (
+            ToolCall::SetDriver {
+                agent: f.backend,
+                driver: None,
+            },
+            "tool.routine",
+        ),
+        (
             ToolCall::ReadLog {
                 from: x100_core::event::Seq(1),
                 to: None,
@@ -294,6 +321,10 @@ fn every_tool(f: &x100_core::testing::Fernleaf) -> Vec<(ToolCall, &'static str)>
             "tool.link_project",
         ),
         (
+            ToolCall::UpsertHomebox { environment: None },
+            "tool.upsert_homebox",
+        ),
+        (
             ToolCall::Deploy { environment: None },
             "tool.deploy.publish_first",
         ),
@@ -305,6 +336,133 @@ fn every_tool(f: &x100_core::testing::Fernleaf) -> Vec<(ToolCall, &'static str)>
                 found: None,
             },
             "tool.request_access",
+        ),
+        (
+            ToolCall::CreateWorker {
+                role: "Optimizer".into(),
+                charter: "Runs competing optimization strategies.".into(),
+                manager: false,
+                effort: None,
+                budget: None,
+                max_concurrency: Some(3),
+                driver: None,
+            },
+            "tool.routine",
+        ),
+        (ToolCall::ListSecrets {}, "tool.recall"),
+        (
+            ToolCall::UpdateProjectSettings {
+                name: Some("Fernleaf".into()),
+                intent: None,
+                preview: None,
+                remote_repo: None,
+            },
+            "tool.routine",
+        ),
+        (ToolCall::ListSpecDocs {}, "tool.recall"),
+        (
+            ToolCall::ReadSpecDoc {
+                doc: x100_core::id::SpecDocId::from_u128(1),
+            },
+            "tool.recall",
+        ),
+        (
+            ToolCall::WriteSpecDoc {
+                id: None,
+                title: "Product Requirements".into(),
+                description: "Core flows".into(),
+                status: SpecStatus::Draft,
+            },
+            "tool.routine",
+        ),
+        (
+            ToolCall::DeleteSpecDoc {
+                doc: x100_core::id::SpecDocId::from_u128(1),
+            },
+            "tool.routine",
+        ),
+        (
+            ToolCall::UpsertSpec {
+                id: None,
+                doc: x100_core::id::SpecDocId::from_u128(1),
+                code: Some("PRD-1".into()),
+                title: "Waitlist signup".into(),
+                body: "Collect email address.".into(),
+                category: "Onboarding".into(),
+                subcategory: Some("Waitlist".into()),
+                order: Some(0),
+                status: SpecStatus::Draft,
+            },
+            "tool.routine",
+        ),
+        (
+            ToolCall::DeleteSpec {
+                spec: x100_core::id::SpecId::from_u128(1),
+            },
+            "tool.routine",
+        ),
+        (
+            ToolCall::ReorderSpecs {
+                doc: x100_core::id::SpecDocId::from_u128(1),
+                order: vec![x100_core::id::SpecId::from_u128(1)],
+            },
+            "tool.routine",
+        ),
+        (ToolCall::ListCodebases {}, "tool.recall"),
+        (
+            ToolCall::AddCodebase {
+                name: "backend".into(),
+                path: "/tmp/backend".into(),
+                default_branch: Some("main".into()),
+                repository: None,
+            },
+            "tool.routine",
+        ),
+        (ToolCall::ListEnvironments {}, "tool.recall"),
+        (
+            ToolCall::UpsertEnvironment {
+                id: None,
+                name: "local".into(),
+                kind: x100_core::environment::EnvironmentKind::Local {
+                    machine: None,
+                    workdir: None,
+                },
+                purpose: x100_core::environment::EnvironmentPurpose::Compute,
+                url: None,
+                status: x100_core::environment::EnvironmentStatus::Active,
+            },
+            "tool.routine",
+        ),
+        (
+            ToolCall::AddEvidence {
+                task: t,
+                captured_on: None,
+                kind: x100_core::evidence::EvidenceKind::Metric {
+                    name: "p99_ms".into(),
+                    value: "42".into(),
+                    unit: Some("ms".into()),
+                },
+                file: None,
+                summary: "p99 latency 42ms".into(),
+            },
+            "tool.routine",
+        ),
+        (
+            ToolCall::ClassifyBatch {
+                question: "Category?".into(),
+                options: vec![
+                    x100_core::tool::ClassifyOption {
+                        name: "a".into(),
+                        description: "Option A".into(),
+                    },
+                    x100_core::tool::ClassifyOption {
+                        name: "b".into(),
+                        description: "Option B".into(),
+                    },
+                ],
+                items: vec!["item 1".into()],
+            },
+            "tool.classify_batch",
         ),
     ]
 }
@@ -350,6 +508,25 @@ fn variant_index(call: &ToolCall) -> usize {
         ToolCall::StartTask { .. } => 33,
         ToolCall::Comment { .. } => 34,
         ToolCall::RequestAccess { .. } => 35,
+        ToolCall::ReadSpec { .. } => 36,
+        ToolCall::SetDriver { .. } => 37,
+        ToolCall::CreateWorker { .. } => 38,
+        ToolCall::ListSecrets {} => 39,
+        ToolCall::UpdateProjectSettings { .. } => 40,
+        ToolCall::ListSpecDocs {} => 41,
+        ToolCall::ReadSpecDoc { .. } => 42,
+        ToolCall::WriteSpecDoc { .. } => 43,
+        ToolCall::DeleteSpecDoc { .. } => 44,
+        ToolCall::UpsertSpec { .. } => 45,
+        ToolCall::DeleteSpec { .. } => 46,
+        ToolCall::ReorderSpecs { .. } => 47,
+        ToolCall::ListCodebases {} => 48,
+        ToolCall::AddCodebase { .. } => 49,
+        ToolCall::ListEnvironments {} => 50,
+        ToolCall::UpsertEnvironment { .. } => 51,
+        ToolCall::AddEvidence { .. } => 52,
+        ToolCall::UpsertHomebox { .. } => 53,
+        ToolCall::ClassifyBatch { .. } => 54,
     }
 }
 
@@ -361,7 +538,7 @@ fn every_tool_variant_has_a_rule() {
     seen.sort_unstable();
     assert_eq!(
         seen,
-        (0..36).collect::<Vec<_>>(),
+        (0..55).collect::<Vec<_>>(),
         "a case per variant and kind of proposal"
     );
     for (call, expected) in calls {
@@ -530,6 +707,9 @@ fn delegating_at_max_effort_is_spend() {
                     ask: "a".into(),
                     attachments: vec![],
                     parent: None,
+                    spec_links: vec![],
+                    spec_ids: vec![],
+                    codebases: vec![],
                 },
                 effort,
                 priority: Default::default(),
@@ -545,12 +725,18 @@ fn delegating_at_max_effort_is_spend() {
                 role: "r".into(),
                 charter: "c".into(),
                 effort: Some(EffortRange::FULL),
+                driver: None,
+                manager: false,
+                max_concurrency: None,
             },
             task: Delegated::New {
                 title: "t".into(),
                 ask: "a".into(),
                 attachments: vec![],
                 parent: None,
+                spec_links: vec![],
+                spec_ids: vec![],
+                codebases: vec![],
             },
             effort: Effort::Low,
             priority: Default::default(),

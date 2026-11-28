@@ -155,6 +155,7 @@ impl Actor_ {
         self.turn = Some(Turn {
             given: Vec::new(),
             waits_before: 0,
+            last_text: None,
         });
         self.transcript(Item::TurnStarted).await;
         let _ = control.turn(pack::last_turn(reason, task)).await;

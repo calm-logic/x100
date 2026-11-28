@@ -44,6 +44,7 @@ impl Log {
                 review: Default::default(),
                 sandbox: Default::default(),
                 trial_before_commit: false,
+                remote_repo: false,
                 reflection: Default::default(),
                 allowed: Default::default(),
             },
@@ -78,6 +79,8 @@ impl Log {
             body: body.into(),
             attachments: Vec::new(),
             in_reply_to: None,
+            model: None,
+            effort: None,
         };
         self.push(by, ProjectEvent::MessageSent(message)).unwrap();
         id

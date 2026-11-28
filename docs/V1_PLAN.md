@@ -482,6 +482,7 @@ a real provider waits for the owner's yes.
 | R13 | Benchmark tracks Operate and Learn | `x100-bench` | R4, R7, R8 |
 | R14 | Hardening and release (M17) | all | everything |
 | R16 | Access to the builder's files | `x100-core`, `x100-orch`, `x100d`, clients | R12's first part |
+| R17 | Continuous driver sessions and prompt caching | `x100-core`, `x100-drivers`, `x100-router`, `x100-orch`, clients, `x100-bench` | R9 |
 
 **R0. Saved logs replay, and builds that differ say so.** Check: a test folds logs saved from earlier builds
 and asserts facts of the folded state, and fails with the default taken off `Report.shown`. A client and a
@@ -634,6 +635,38 @@ once, with no question; a path written plainly gets an agent's request, which wa
 visible inside the sandbox only once approved; an agent can request a path by itself; a grant is listed, survives
 a restart and can be revoked, after which the path is gone from every sandbox; a credential location, or a folder
 that holds one, can never be granted.
+
+**R17. Continuous driver sessions and prompt caching.** The owner's request of 2026-11-22: ensure driver agents
+carry continuous sessions across a period of work so prompt caching pays off to the fullest. Five parts:
+
+1. **Session resume and LRU warm-slot eviction.** Provider session continuity is decoupled from live OS
+   processes. When an idle warm driver must give up its process or login slot for another agent
+   (`RetireReason::SlotNeeded`), or restarts because its sandbox changed, its provider session id is kept until
+   its cache expires and the next compatible turn resumes that session (`claude --resume` or Codex
+   `thread/resume`, with automatic fallback to a fresh start if resume fails).
+2. **Cache-TTL-aware warm and resume lifetimes.** A driver's warm and resumable lifetime honours the actual
+   cache TTL the provider wrote: observing `cache_write_long > 0` extends the lifetime to one hour rather than
+   ending at five minutes. Chief and lead drivers request extended cache TTL where the harness supports it,
+   while workers keep the short sliding cache.
+3. **Context-gated post-task compaction.** Post-task compaction runs only when a warm driver's reported context
+   fill is at or above the daemon setting `compact_at_context` (default 50%), rather than compacting
+   unconditionally after every accepted task and busting the KV cache.
+4. **Static-first start pack split.** `pack::build` splits instructions into a static system prompt ordered
+   from project-wide static sections (project identity, role guide, workspace rules, `AGENTS.md`, skills) to
+   agent-static sections (role, id, charter, team), and a volatile initial-turn context block (memory index,
+   current task, open business, inbox, handoff reason, tool calls, diff, transcript tail) prepended to the
+   driver's first user turn only. Claude Code drivers pass `--exclude-dynamic-system-prompt-sections`.
+5. **Cache-efficiency observability.** `BudgetView` derives project-wide and per-role (Chief, Leads, Workers)
+   prompt cache hit rates, warm vs total turns, and cold vs resumed driver starts directly from the folded log,
+   shown in the Budget tab of both clients and recorded in `x100-bench` reports.
+
+Check: on the fake harness, an idle warm driver evicted to free a login/machine slot or restarted on a sandbox
+change resumes with its prior session id when woken before cache expiry, and falls back to a fresh start after
+expiry or on resume failure; a driver that writes `cache_write_long` stays warm and resumable for an hour; an
+accepted task below `compact_at_context` reuses the warm driver without compacting, and one at or above it
+compacts; two workers on the same project share an identical project-static prefix in their system prompts while
+volatile task/handoff/progress text appears in turn 1 only; and the Budget tab (desktop app and terminal
+interface) and benchmark report display the derived cache hit rate and warm/resumed counts.
 
 ## After v1
 

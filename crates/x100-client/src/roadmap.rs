@@ -11,10 +11,11 @@ use std::collections::{BTreeSet, HashMap};
 
 use x100_core::comment::{Said, Target};
 use x100_core::control::StopTarget;
-use x100_core::evidence::Step;
+use x100_core::evidence::{EvidenceKind, Step};
 use x100_core::fold::{ProjectState, Rollup, Stuck, TaskRecord, Waiting, WaitingKind};
-use x100_core::id::{AgentId, FileId, TaskId};
+use x100_core::id::{AgentId, EvidenceId, FileId, TaskId};
 use x100_core::party::Party;
+use x100_core::spec::{SpecKind, SpecPart};
 use x100_core::task::{Level, Outcome, Phase, TaskState};
 
 use crate::words;
@@ -94,6 +95,15 @@ impl Below {
     }
 }
 
+/// One worker assigned to or actively working on a task.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WorkerBadge {
+    pub id: AgentId,
+    pub role: String,
+    pub appearance: x100_core::appearance::Appearance,
+    pub working: bool,
+}
+
 /// One row of the roadmap.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Row {
@@ -116,6 +126,10 @@ pub struct Row {
     pub signals: Vec<String>,
     pub part: String,
     pub raised_by: String,
+    /// Short labels of the spec sections or line items this task links to.
+    pub serves: Vec<String>,
+    /// Workers assigned to this task (plus active workers on subtasks).
+    pub workers: Vec<WorkerBadge>,
     /// The tasks under it, `None` when it has none.
     pub below: Option<Below>,
     /// The builder collapsed it: nothing under it is shown.
@@ -255,6 +269,35 @@ impl Walk<'_> {
     fn row(&self, t: &TaskRecord, depth: usize, rollup: &Rollup, collapsed: bool) -> Row {
         let p = self.p;
         let id = t.task.id;
+        let mut workers = Vec::new();
+        let mut seen_workers = BTreeSet::new();
+        let mut push_worker = |agent_id: AgentId, working: bool| {
+            if seen_workers.insert(agent_id)
+                && let Some(a) = p.agent(agent_id)
+            {
+                workers.push(WorkerBadge {
+                    id: agent_id,
+                    role: a.role.clone(),
+                    appearance: a.appearance,
+                    working,
+                });
+            }
+        };
+        if let Some(a) = t.state.assignment() {
+            push_worker(a.assignee, p.task_is_live(id));
+        }
+        // Also surface active workers running subtasks under this task.
+        let mut stack: Vec<TaskId> = p.subtasks(id).map(|s| s.task.id).collect();
+        while let Some(sub_id) = stack.pop() {
+            if let Some(sub) = p.task(sub_id) {
+                if !matches!(sub.state, TaskState::Done(..))
+                    && let Some(a) = sub.state.assignment()
+                {
+                    push_worker(a.assignee, p.task_is_live(sub_id));
+                }
+                stack.extend(p.subtasks(sub_id).map(|s| s.task.id));
+            }
+        }
         Row {
             id,
             number: self.numbers.get(&id).copied().unwrap_or(0),
@@ -274,6 +317,8 @@ impl Walk<'_> {
                 .collect(),
             part: t.task.part.clone().unwrap_or_else(|| "-".into()),
             raised_by: party(p, t.task.raised_by),
+            serves: t.spec_links().iter().map(SpecPart::short_label).collect(),
+            workers,
             below: (rollup.below > 0).then_some(Below {
                 tasks: rollup.below,
                 finished: rollup.finished_below,
@@ -334,6 +379,25 @@ impl Who {
     }
 }
 
+/// A file attached to an evidence item.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AttachedFile {
+    pub id: FileId,
+    pub name: String,
+    pub media_type: String,
+}
+
+/// A first-class evidence item attached to a comment or posted on a task thread.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AttachedEvidence {
+    pub id: EvidenceId,
+    pub environment: String,
+    pub kind: String,
+    pub detail: Option<String>,
+    pub summary: String,
+    pub file: Option<AttachedFile>,
+}
+
 /// What one entry of a thread is.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum What {
@@ -345,6 +409,8 @@ pub enum What {
         answers: Option<String>,
         /// The line of the task's merge it is on, in words: "src/site.html, line 12".
         line: Option<String>,
+        /// Evidence items created and linked directly to this comment.
+        evidence: Vec<AttachedEvidence>,
     },
     /// A recording of the work, with the comments on its file.
     Recording {
@@ -381,13 +447,179 @@ pub struct Entry {
     pub what: What,
 }
 
+/// One link from a task to a spec (whole spec, section, or line item).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SpecLink {
+    pub spec: SpecKind,
+    pub section: Option<String>,
+    pub item: Option<String>,
+    pub label: String,
+    /// True when the spec is written and no longer holds the named section or line item.
+    pub missing: bool,
+}
+
+/// A task linked to one or more sections or line items of a spec.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SpecTaskLink {
+    pub id: TaskId,
+    pub code: String,
+    pub title: String,
+    pub status: Status,
+    /// The sections or line items in that spec this task links to.
+    pub targets: Vec<String>,
+}
+
+/// One numbered, lettered or bulleted point in a spec, with its comment count and linked tasks.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SpecItemRow {
+    pub target: Target,
+    pub section: Option<String>,
+    pub marker: Option<String>,
+    pub code: Option<String>,
+    pub text: String,
+    pub comments: usize,
+    /// True when the latest comment on this item came from an agent (not the builder), so it
+    /// starts unread until the builder opens the item.
+    pub latest_comment_from_agent: bool,
+    pub linked_tasks: Vec<String>,
+    /// True when the item was removed from the latest spec revision but still has comments.
+    pub removed: bool,
+}
+
+/// Every commentable item in `kind`, plus any removed items that still have comment threads.
+pub fn spec_items(p: &ProjectState, kind: SpecKind) -> Vec<SpecItemRow> {
+    let Some(rec) = p.spec(kind) else {
+        return Vec::new();
+    };
+    let mut order: Vec<_> = p.tasks().collect();
+    order.sort_by_key(|t| t.seq);
+    let task_links: Vec<(String, Vec<SpecPart>)> = order
+        .into_iter()
+        .enumerate()
+        .map(|(i, t)| (format!("T-{:03}", i + 1), t.spec_links()))
+        .collect();
+
+    let mut seen = BTreeSet::new();
+    let mut rows = Vec::new();
+    for item in rec.spec.items() {
+        let key = item.key();
+        seen.insert(key.clone());
+        let (comments, latest_comment_from_agent) = rec.threads.get(&key).map_or((0, false), |t| {
+            let mut count = 0usize;
+            let mut latest_agent = false;
+            for c in t.iter().filter_map(|e| e.comment()) {
+                count += 1;
+                latest_agent = !matches!(c.by, Party::Builder);
+            }
+            (count, latest_agent)
+        });
+        let linked_tasks: Vec<String> = task_links
+            .iter()
+            .filter(|(_, links)| {
+                links.iter().any(|link| {
+                    link.spec == kind
+                        && match link.item.as_deref() {
+                            Some(raw) => {
+                                raw.eq_ignore_ascii_case(item.text)
+                                    || item.code.is_some_and(|c| raw.eq_ignore_ascii_case(c))
+                                    || raw.eq_ignore_ascii_case(&key)
+                            }
+                            None => false,
+                        }
+                })
+            })
+            .map(|(code, _)| code.clone())
+            .collect();
+        rows.push(SpecItemRow {
+            target: Target::SpecItem {
+                spec: kind,
+                item: key,
+            },
+            section: item.section.map(str::to_owned),
+            marker: item.marker.map(str::to_owned),
+            code: item.code.map(str::to_owned),
+            text: item.text.to_owned(),
+            comments,
+            latest_comment_from_agent,
+            linked_tasks,
+            removed: false,
+        });
+    }
+    for (key, thread) in &rec.threads {
+        if seen.contains(key) {
+            continue;
+        }
+        let mut comments = 0usize;
+        let mut latest_comment_from_agent = false;
+        for c in thread.iter().filter_map(|e| e.comment()) {
+            comments += 1;
+            latest_comment_from_agent = !matches!(c.by, Party::Builder);
+        }
+        if comments == 0 {
+            continue;
+        }
+        rows.push(SpecItemRow {
+            target: Target::SpecItem {
+                spec: kind,
+                item: key.clone(),
+            },
+            section: None,
+            marker: None,
+            code: None,
+            text: key.clone(),
+            comments,
+            latest_comment_from_agent,
+            linked_tasks: Vec::new(),
+            removed: true,
+        });
+    }
+    rows
+}
+
+/// Every task linked to `kind`, in the order tasks were opened.
+pub fn tasks_for_spec(p: &ProjectState, kind: SpecKind) -> Vec<SpecTaskLink> {
+    let mut order: Vec<_> = p.tasks().collect();
+    order.sort_by_key(|t| t.seq);
+    order
+        .into_iter()
+        .enumerate()
+        .filter_map(|(i, t)| {
+            let targets: Vec<String> = t
+                .spec_links()
+                .into_iter()
+                .filter(|link| link.spec == kind)
+                .map(|link| match (link.section, link.item) {
+                    (Some(sec), Some(item)) => format!("{sec} > {item}"),
+                    (None, Some(item)) => item,
+                    (Some(sec), None) => sec,
+                    (None, None) => "Whole spec".into(),
+                })
+                .collect();
+            if targets.is_empty() {
+                return None;
+            }
+            Some(SpecTaskLink {
+                id: t.task.id,
+                code: format!("T-{:03}", i + 1),
+                title: t.task.title.clone(),
+                status: Status::of(p, t),
+                targets,
+            })
+        })
+        .collect()
+}
+
 /// A task's or a file's thread, as the panel or page that opens it shows it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Thread {
     pub on: Target,
     pub title: String,
-    /// What it is and how it stands: "Story · T-004 · In progress · serves the BRD, Waitlist".
+    /// What it is and how it stands: "Story · T-004 · In progress · serves BRD: Waitlist".
     pub about: String,
+    /// Every spec section or line item this task links to.
+    pub spec_links: Vec<SpecLink>,
+    /// Active (not finished) tasks linked to this spec or spec item.
+    pub active_tasks: Vec<SpecTaskLink>,
     /// Who a comment left here reaches.
     pub reaches: String,
     /// The task is finished: a comment reopens nothing.
@@ -401,15 +633,16 @@ pub struct Thread {
 }
 
 impl Thread {
-    /// `None` when the project holds no such task or file.
+    /// `None` when the project holds no such task, file or spec item.
     pub fn read(p: &ProjectState, on: Target) -> Option<Thread> {
-        let said = p.thread(on)?;
+        let said = p.thread(on.clone())?;
         let reaches = p
-            .comment_route(on)
+            .comment_route(on.clone())
             .map_or_else(|| "the chief".to_owned(), |a| role(p, a));
         let mut entries = Vec::with_capacity(said.len() + 1);
-        let (title, about, finished) = match on {
+        let (title, about, spec_links, active_tasks, finished) = match &on {
             Target::Task(id) => {
+                let id = *id;
                 let t = p.task(id)?;
                 entries.push(Entry {
                     at: words::moment(t.opened),
@@ -430,28 +663,128 @@ impl Thread {
                     level.label(),
                     Status::of(p, t).label()
                 );
-                if let Some(s) = &t.task.serves {
-                    about.push_str(&format!(
-                        " \u{b7} serves the {}{}",
-                        words::spec_abbreviation(s.spec),
-                        s.section
-                            .as_ref()
-                            .map(|h| format!(", {h}"))
-                            .unwrap_or_default()
-                    ));
+                let links = t.spec_links();
+                if !links.is_empty() {
+                    let joined = links
+                        .iter()
+                        .map(SpecPart::short_label)
+                        .collect::<Vec<_>>()
+                        .join(", ");
+                    about.push_str(&format!(" \u{b7} serves {joined}"));
                 }
+                let spec_links = links
+                    .iter()
+                    .map(|part| {
+                        let missing = p.spec(part.spec).is_some_and(|s| !part.found_in(&s.spec));
+                        SpecLink {
+                            spec: part.spec,
+                            section: part.section.clone(),
+                            item: part.item.clone(),
+                            label: part.to_string(),
+                            missing,
+                        }
+                    })
+                    .collect();
                 let finished = matches!(t.state, TaskState::Done(..));
-                (t.task.title.clone(), about, finished)
+                (
+                    t.task.title.clone(),
+                    about,
+                    spec_links,
+                    Vec::new(),
+                    finished,
+                )
             }
             Target::File(id) => {
-                let f = p.file(id)?;
+                let f = p.file(*id)?;
                 let about = format!(
                     "{} \u{b7} added by {} \u{b7} {}",
                     words::kind(&f.file.media_type),
                     party(p, f.file.added_by),
                     words::size(f.file.size)
                 );
-                (f.file.name.clone(), about, false)
+                (f.file.name.clone(), about, Vec::new(), Vec::new(), false)
+            }
+            Target::SpecItem { spec, item } => {
+                let abbr = words::spec_abbreviation(*spec);
+                let found = p.spec(*spec).and_then(|s| s.spec.find_item_by_key(item));
+                let (title, about) = match &found {
+                    Some(found) => {
+                        let about = match found.section {
+                            Some(sec) => format!("{abbr} \u{b7} {sec}"),
+                            None => abbr.to_owned(),
+                        };
+                        (found.text.to_owned(), about)
+                    }
+                    None => (
+                        item.clone(),
+                        format!("{abbr} \u{b7} removed from latest revision"),
+                    ),
+                };
+                let mut order: Vec<_> = p.tasks().collect();
+                order.sort_by_key(|t| t.seq);
+                let active_tasks = order
+                    .into_iter()
+                    .enumerate()
+                    .filter(|(_, t)| !matches!(t.state, TaskState::Done(..)))
+                    .filter_map(|(i, t)| {
+                        let matches = t.spec_links().into_iter().any(|link| {
+                            if link.spec != *spec {
+                                return false;
+                            }
+                            match (&link.item, &link.section) {
+                                (Some(raw), _) => {
+                                    raw.eq_ignore_ascii_case(item)
+                                        || found.as_ref().is_some_and(|f| {
+                                            raw.eq_ignore_ascii_case(f.text)
+                                                || f.code
+                                                    .is_some_and(|c| raw.eq_ignore_ascii_case(c))
+                                        })
+                                }
+                                (None, Some(sec)) => found.as_ref().is_some_and(|f| {
+                                    f.section
+                                        .is_some_and(|s| s.eq_ignore_ascii_case(sec.trim()))
+                                }),
+                                (None, None) => true,
+                            }
+                        });
+                        matches.then(|| SpecTaskLink {
+                            id: t.task.id,
+                            code: format!("T-{:03}", i + 1),
+                            title: t.task.title.clone(),
+                            status: Status::of(p, t),
+                            targets: Vec::new(),
+                        })
+                    })
+                    .collect();
+                (title, about, Vec::new(), active_tasks, false)
+            }
+            Target::Spec(id) => {
+                let s = p.spec_entity(*id)?;
+                let doc = p
+                    .spec_doc(s.spec.doc)
+                    .map(|d| d.doc.title.as_str())
+                    .unwrap_or("Spec");
+                let about = match &s.spec.subcategory {
+                    Some(sub) => format!("{doc} \u{b7} {} / {sub}", s.spec.category),
+                    None => format!("{doc} \u{b7} {}", s.spec.category),
+                };
+                let mut order: Vec<_> = p.tasks().collect();
+                order.sort_by_key(|t| t.seq);
+                let active_tasks = order
+                    .into_iter()
+                    .enumerate()
+                    .filter(|(_, t)| {
+                        !matches!(t.state, TaskState::Done(..)) && t.task.spec_ids.contains(id)
+                    })
+                    .map(|(i, t)| SpecTaskLink {
+                        id: t.task.id,
+                        code: format!("T-{:03}", i + 1),
+                        title: t.task.title.clone(),
+                        status: Status::of(p, t),
+                        targets: Vec::new(),
+                    })
+                    .collect();
+                (s.spec.title.clone(), about, Vec::new(), active_tasks, false)
             }
         };
         for e in said {
@@ -474,6 +807,11 @@ impl Thread {
                             };
                             format!("{}, {which} {}", l.file, l.line)
                         }),
+                        evidence: c
+                            .evidence
+                            .iter()
+                            .filter_map(|eid| attached_evidence(p, *eid))
+                            .collect(),
                     },
                 ),
                 Said::Evidence { file, by } => {
@@ -486,6 +824,20 @@ impl Thread {
                             media_type: f.file.media_type.clone(),
                             how: f.file.evidence.as_ref().map(recorded).unwrap_or_default(),
                             comments: f.thread.iter().filter(|e| e.comment().is_some()).count(),
+                        },
+                    )
+                }
+                Said::EvidenceItem { evidence, by } => {
+                    let Some(attached) = attached_evidence(p, *evidence) else {
+                        continue;
+                    };
+                    (
+                        who(p, *by),
+                        What::Comment {
+                            body: String::new(),
+                            answers: None,
+                            line: None,
+                            evidence: vec![attached],
                         },
                     )
                 }
@@ -521,14 +873,16 @@ impl Thread {
                 what,
             });
         }
-        let merge = match on {
-            Target::Task(id) => crate::review::waits(p, id),
-            Target::File(_) => None,
+        let merge = match &on {
+            Target::Task(id) => crate::review::waits(p, *id),
+            Target::File(_) | Target::SpecItem { .. } | Target::Spec(_) => None,
         };
         Some(Thread {
             on,
             title,
             about,
+            spec_links,
+            active_tasks,
             reaches,
             finished,
             entries,
@@ -548,6 +902,57 @@ impl Thread {
             format!("A comment reaches {}, which answers here.", self.reaches)
         }
     }
+}
+
+fn attached_evidence(p: &ProjectState, id: EvidenceId) -> Option<AttachedEvidence> {
+    let ev = p.evidence(id)?;
+    let environment = p
+        .environment(ev.item.captured_on)
+        .map(|e| e.name.clone())
+        .unwrap_or_else(|| "Local".into());
+    let (kind, detail) = match &ev.item.kind {
+        EvidenceKind::BrowserRecording { of, steps } => {
+            let detail = if steps.is_empty() {
+                Some(format!("Opened {of}"))
+            } else {
+                let s: Vec<_> = steps.iter().map(Step::describe).collect();
+                Some(format!("Opened {of}, then {}", s.join(", ")))
+            };
+            ("Recording".into(), detail)
+        }
+        EvidenceKind::Screenshot { of } => ("Screenshot".into(), Some(of.clone())),
+        EvidenceKind::CommandLog { command, exit_code } => {
+            let detail = match exit_code {
+                Some(code) => format!("{command} (exit {code})"),
+                None => command.clone(),
+            };
+            ("Command log".into(), Some(detail))
+        }
+        EvidenceKind::Metric { name, value, unit } => {
+            let detail = match unit {
+                Some(u) if !u.is_empty() => format!("{name}: {value} {u}"),
+                _ => format!("{name}: {value}"),
+            };
+            ("Metric".into(), Some(detail))
+        }
+        EvidenceKind::Artifact { media_type } => ("Artifact".into(), Some(media_type.clone())),
+    };
+    let file = ev.item.file.and_then(|fid| {
+        let f = p.file(fid)?;
+        Some(AttachedFile {
+            id: fid,
+            name: f.file.name.clone(),
+            media_type: f.file.media_type.clone(),
+        })
+    });
+    Some(AttachedEvidence {
+        id,
+        environment,
+        kind,
+        detail,
+        summary: ev.item.summary.clone(),
+        file,
+    })
 }
 
 /// Where a recording was played from and what was done on it, in words.

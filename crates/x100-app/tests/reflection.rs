@@ -194,7 +194,10 @@ fn an_agents_page_lists_its_notes_and_skills_from_the_repositories() {
         std::thread::sleep(Duration::from_millis(5));
         let listed = vcx.read(|cx| view.read(cx).listed(cx));
         let asked_trials = asked.lock().unwrap().contains(&"trials.list".to_owned());
-        if listed.notes.iter().all(|n| n.body.is_some()) && listed.skills.len() == 3 && asked_trials
+        if !listed.notes.is_empty()
+            && listed.notes.iter().all(|n| n.body.is_some())
+            && listed.skills.len() == 3
+            && asked_trials
         {
             break listed;
         }

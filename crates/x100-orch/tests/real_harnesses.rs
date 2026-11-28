@@ -119,6 +119,7 @@ impl Run {
                 review: Default::default(),
                 sandbox: Default::default(),
                 trial_before_commit: false,
+                remote_repo: false,
                 reflection: Default::default(),
                 allowed: Default::default(),
             },
@@ -241,12 +242,17 @@ impl Run {
                 serves: Some(x100_core::spec::SpecPart {
                     spec: SpecKind::Brd,
                     section: None,
+                    item: None,
                 }),
+                also_serves: vec![],
+                spec_ids: vec![],
+                codebases: vec![],
             },
             opening: x100_core::task::Opening::Delegated(x100_core::task::Assignment {
                 delegator: x100_core::party::Party::Builder,
                 assignee: ceo,
                 effort: x100_core::effort::Effort::High,
+                handed_from: None,
             }),
         };
         self.store.log.append(Actor::Agent(ceo), opened).unwrap();
@@ -263,7 +269,7 @@ impl Run {
             self.provider.reply(reply);
         }
         let allow = ProjectEvent::SettingChanged(SettingChange::Allow {
-            what: self.model.clone(),
+            harness: self.model.harness,
             allowed: true,
         });
         self.store.log.append(Actor::Builder, allow).unwrap();
