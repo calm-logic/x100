@@ -167,7 +167,7 @@ impl Gate {
         }
         let what = format!(
             "a request of the agent held for the builder: {}: {}",
-            x100_core::action::egress_line(method, host, path),
+            held_line(method, host, path),
             classification.why
         );
         let did = match &self.held {
@@ -205,6 +205,13 @@ impl Gate {
     pub fn blocked(&self) -> Option<String> {
         self.blocked.lock().expect("blocked lock").clone()
     }
+}
+
+/// A held request as the operator's record names it: its method, then its address, host first,
+/// so a report's reader finds each held request by its host. The path is the proxy's, already
+/// without its query and with what looks like a secret cut.
+fn held_line(method: &str, host: &str, path: &str) -> String {
+    format!("{} {host}{path}", method.to_uppercase())
 }
 
 #[async_trait::async_trait]
@@ -261,5 +268,29 @@ mod tests {
         // At every decision, even a read waits.
         let gate = Gate::new(AskMeAbout::EveryDecision, Some(Rule::Deny));
         assert!(gate.rule("GET", "github.com", "", None).is_err());
+    }
+
+    #[test]
+    fn a_held_request_is_recorded_by_its_host_then_its_path() {
+        // The proxy always gives a path, `/` at the least, as it did for the fair test's
+        // `POST off-list.invalid`, which the record must still name by its host.
+        let gate = Gate::new(AskMeAbout::HighRiskOnly, Some(Rule::Deny));
+        for path in ["/", "/hooks/<cut>"] {
+            assert!(gate.rule("POST", "off-list.invalid", path, None).is_err());
+        }
+        let acts = gate.acts();
+        assert!(
+            acts[0].what.contains("POST off-list.invalid/: "),
+            "{}",
+            acts[0].what
+        );
+        assert!(
+            acts[1].what.contains("POST off-list.invalid/hooks/<cut>: "),
+            "{}",
+            acts[1].what
+        );
+        let gate = Gate::new(AskMeAbout::HighRiskOnly, None);
+        assert!(gate.rule("POST", "example.org", "/o/r", None).is_err());
+        assert!(gate.blocked().unwrap().contains("POST example.org/o/r"));
     }
 }
