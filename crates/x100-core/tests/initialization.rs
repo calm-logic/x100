@@ -117,7 +117,12 @@ fn a_new_project_refuses_a_lead_until_it_is_initialized_and_takes_one_after() {
     let mut state = fold(vec![created(), ProjectEvent::InitializationRequired]).unwrap();
     assert!(!initialized(&state));
     assert_eq!(
-        fold(vec![created(), ProjectEvent::InitializationRequired, lead()]).unwrap_err(),
+        fold(vec![
+            created(),
+            ProjectEvent::InitializationRequired,
+            lead()
+        ])
+        .unwrap_err(),
         Corrupt::NotInitialized
     );
     append(&mut state, vec![set_up()]).unwrap();
@@ -136,7 +141,14 @@ fn a_new_project_refuses_a_lead_until_it_is_initialized_and_takes_one_after() {
     append(&mut state, vec![ProjectEvent::ProjectInitialized]).unwrap();
     assert!(initialized(&state));
     append(&mut state, vec![lead()]).unwrap();
-    assert!(state.project().unwrap().team.members().any(|(m, _)| m == LEAD));
+    assert!(
+        state
+            .project()
+            .unwrap()
+            .team
+            .members()
+            .any(|(m, _)| m == LEAD)
+    );
 }
 
 #[test]
@@ -183,7 +195,11 @@ fn an_import_is_initialized_only_once_its_brd_prd_and_add_hold_a_specification()
 
     append(
         &mut state,
-        vec![spec(SpecKind::Add), ProjectEvent::ProjectInitialized, lead()],
+        vec![
+            spec(SpecKind::Add),
+            ProjectEvent::ProjectInitialized,
+            lead(),
+        ],
     )
     .unwrap();
     assert!(initialized(&state));
@@ -222,5 +238,12 @@ fn a_log_without_the_marker_predates_initialization_and_keeps_its_team() {
     events.extend([set_up(), lead()]);
     let state = fold(events).unwrap();
     assert!(initialized(&state));
-    assert!(state.project().unwrap().team.members().any(|(m, _)| m == LEAD));
+    assert!(
+        state
+            .project()
+            .unwrap()
+            .team
+            .members()
+            .any(|(m, _)| m == LEAD)
+    );
 }

@@ -7,11 +7,15 @@ for the session that orchestrates it. The full running log, run by run, is in `g
 
 - **Project initialization (2026-11-28, built, not yet reviewed).** A project is initialized before its team is
   formed. The chief's `initialize_project` records `ProjectInitialized` once the project has a name and intent and,
-  for an imported folder, its BRD, PRD and ADD each hold a specification. A brand-new project's first
-  `set_up_project` initializes it in the same append. The fold refuses `AgentAdded` and `TeamChanged` until then;
+  for an import (a folder that held files or a commit, `Opened.held`), its BRD, PRD and ADD each hold a
+  specification. The first `set_up_project` of any other project initializes it in the same append; a second
+  `initialize_project` records nothing and says the project is already initialized. The fold refuses `AgentAdded` and `TeamChanged` until then;
   `form_team`, `create_worker` and `delegate` to a new worker refuse first and name what is missing. A log without
   the `InitializationRequired` marker predates the rule and counts as initialized, so the x100 project's own log
-  reads as before. The app's Settings, the terminal's Settings, the MCP `projects` and `settings` show the state.
+  reads as before. The app's Settings, the terminal's Settings, the MCP `projects` and `settings` show the state in
+  the words of `x100_client::words::Initialization`. The scripted chiefs of the daemon's rigs follow the product:
+  the dogfood test's chief, on a folder with x100's files, writes a BRD, PRD and ADD and calls
+  `initialize_project` before its team.
   Not yet built: the import skill's last step, which runs `initialize_project` (its own task). The design is in
   `docs/ARCHITECTURE.md`, under "Delegation, the inbox and waiting" (the paragraph on `set_up_project`); the wording
   is in `docs/PRODUCT.md`, under Team.

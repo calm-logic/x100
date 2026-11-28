@@ -352,15 +352,16 @@ fn head_split(
     let mut mem = Memory::default();
     if let Some(project) = state.project() {
         // 1. Project-wide static sections first: identical across workers of the same role class.
-        let _ = match (&project.identity, &project.code_dir) {
+        // A folder that held nothing when x100 opened it is a new project, with no code to read.
+        let _ = match (&project.identity, project.imported) {
             (Some(i), _) => write!(sys, "PROJECT: {}\n{}\n", i.name, i.intent),
-            (None, Some(_)) => writeln!(
+            (None, true) => writeln!(
                 sys,
                 "PROJECT: not set up yet (imported from an existing folder). Your working \
                  directory already holds the project's codebase; inspect it (README, docs, code) \
                  before naming the project or writing its specs."
             ),
-            (None, None) => writeln!(
+            (None, false) => writeln!(
                 sys,
                 "PROJECT: not set up yet. It has no name, no intent and no code."
             ),

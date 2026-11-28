@@ -20,9 +20,7 @@ use crate::gate;
 use crate::ids::new_id;
 use crate::sandbox::Sandboxes;
 use crate::settle::deliver;
-use crate::tools::{
-    self, Ctx, END_THE_TURN, ON_MAIN, SET_UP, SET_UP_IMPORTED, SET_UP_READY, Tool,
-};
+use crate::tools::{self, Ctx, END_THE_TURN, ON_MAIN, SET_UP, SET_UP_IMPORTED, SET_UP_READY, Tool};
 use crate::{Shared, branches};
 
 /// Why a call came to nothing: its caller may not act, or the call itself was refused, which the

@@ -308,7 +308,10 @@ async fn the_builder_runs_a_project_over_mcp() {
     let listed = call(&mcp, "projects", json!({})).await;
     assert!(listed.contains(" · not initialized · "), "{listed}");
     let settings = call(&mcp, "settings", json!({ "project": project })).await;
-    assert!(settings.contains("Demo (not initialized) · folder"), "{settings}");
+    assert!(
+        settings.contains("Demo (not initialized) · folder"),
+        "{settings}"
+    );
     assert!(
         settings.contains("The team waits for the chief to initialize the project"),
         "{settings}"
