@@ -21,6 +21,19 @@ for the session that orchestrates it. The full running log, run by run, is in `g
   Not yet built: the import skill's last step, which runs `initialize_project` (its own task). The design is in
   `docs/ARCHITECTURE.md`, under "Delegation, the inbox and waiting" (the paragraph on `set_up_project`); the wording
   is in `docs/PRODUCT.md`, under Team.
+- **The benchmark's scripted chief initializes its project (2026-11-28).** Initialization broke four x100-bench
+  tests on main at `cc94ecce`: climb's `the_three_arms_run_to_their_budget_and_the_report_draws_each_curve` and
+  endings' three killed-runner and killed-daemon tests, which the builder saw fail outside any sandbox. A bench run
+  opens its project on a copy of the task's starting state, which holds files, so the project is an import, and
+  the fake chief in `bench/tasks/product-build/fake/team.toml` formed its team without the BRD, PRD and ADD that
+  an import needs, so `form_team` was refused and the arm went idle with money left. The script now writes one
+  specification in each and calls `initialize_project` before `form_team`. Every x100-bench test that runs a
+  task returns at once, printing "SKIPPED", where no sandbox can be made or no browser is found. The agents'
+  sandboxes on this machine have no browser (all seven climb and endings tests print "SKIPPED: no browser that
+  runs in a sandbox was found"), so the whole-workspace runs made there counted them as passed, and this fix was
+  not run there either. Not yet explained: x100d review's
+  `a_wait_on_a_merge_whose_check_passed_before_the_call_is_over_at_once`, which failed outside a sandbox and passes
+  3 of 3 inside one, where the daemon runs drivers and the check uncontained.
 - **Built:** every milestone that runs on the fake harness, M0 to M16 with S1, M3T, M12D and M12I. See [Accepted
   milestones](#accepted-milestones).
 - **Proven on real models:** the end-to-end run passed on 2026-11-13, on Codex. A builder's brief became a todo

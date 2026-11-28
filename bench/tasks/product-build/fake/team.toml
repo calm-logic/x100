@@ -29,6 +29,12 @@ price = { input = 1.0, output = 5.0 }
 when = { input_contains = "A message from the builder." }
 steps = [
   { call = { set_up_project = { name = "Shelf", intent = "A book-lending app for a small office.", brief = "Shelf, a web app with an API that keeps track of the office's shared books." } } },
+  # The task's starting state holds files, so the project is an import: its BRD, PRD and ADD
+  # each hold a specification before `initialize_project`, and the team waits for that.
+  { call = { write_spec = { spec = "brd", status = "draft", body = "- BRD-1: The office keeps track of its shared books." } } },
+  { call = { write_spec = { spec = "prd", status = "draft", body = "- PRD-1: Books are added, lent, returned and searched, on the page and in the API." } } },
+  { call = { write_spec = { spec = "add", status = "draft", body = "- ADD-1: One Python app serves the page and the API." } } },
+  { call = { initialize_project = {} } },
 ]
 
 [[turn]]
