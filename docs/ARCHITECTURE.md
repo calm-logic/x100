@@ -3106,7 +3106,10 @@ Neither interface holds logic of its own beyond drawing and input.
   `InputEvent::Blur` and auto-save on blur, Enter, or a 600ms debounce timer without "Set" confirmation buttons;
   selects, toggles, and pickers save immediately on click. `ChatView` follows the CEO's transcript via
   `Client::follow_transcript` (`chat::activity::ActivityFeed`) to stream live thoughts and tool calls directly
-  into the chat with an elapsed working timer and click-to-expand details. `markdown::Markdown::parse_naming`
+  into the chat with an elapsed working timer and click-to-expand details. An expanded turn's steps are a list
+  of their own, at most `activity::VISIBLE_STEPS` (25) lines high, scrolled by the turn's `ScrollHandle`, which
+  is sent to its foot on each render only while it was there at the last one; a fold button sits under it. A
+  step's line is `x100_client::words::step`, which says a verb once when the target already opens with it. `markdown::Markdown::parse_naming`
   puts each `tsk_` and `agt_` id a message names by the task's title or the agent's role, as a link that
   `ChatView` opens on its project's `MainPanel`. The binary starts the client with
   `Client::start`, which returns at once, and opens the opening first: `loading::Splash` on a see-through
