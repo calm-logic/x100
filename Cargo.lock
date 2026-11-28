@@ -8928,7 +8928,7 @@ checksum = "3ad82d2a33cdc9674dc7465672f271e096168fcdbe0f799d9e6db8c5892679dc"
 
 [[package]]
 name = "x100-app"
-version = "0.0.0"
+version = "0.1.0-dev"
 dependencies = [
  "alacritty_terminal",
  "env_logger",
@@ -8954,7 +8954,7 @@ dependencies = [
 
 [[package]]
 name = "x100-bench"
-version = "0.0.0"
+version = "0.1.0-dev"
 dependencies = [
  "async-trait",
  "chromiumoxide",
@@ -8976,7 +8976,7 @@ dependencies = [
 
 [[package]]
 name = "x100-client"
-version = "0.0.0"
+version = "0.1.0-dev"
 dependencies = [
  "serde_json",
  "tempfile",
@@ -8988,7 +8988,7 @@ dependencies = [
 
 [[package]]
 name = "x100-core"
-version = "0.0.0"
+version = "0.1.0-dev"
 dependencies = [
  "base64 0.22.1",
  "proptest",
@@ -9002,7 +9002,7 @@ dependencies = [
 
 [[package]]
 name = "x100-drivers"
-version = "0.0.0"
+version = "0.1.0-dev"
 dependencies = [
  "alacritty_terminal",
  "async-trait",
@@ -9025,7 +9025,7 @@ dependencies = [
 
 [[package]]
 name = "x100-gate"
-version = "0.0.0"
+version = "0.1.0-dev"
 dependencies = [
  "proptest",
  "serde",
@@ -9035,7 +9035,7 @@ dependencies = [
 
 [[package]]
 name = "x100-integrations"
-version = "0.0.0"
+version = "0.1.0-dev"
 dependencies = [
  "async-trait",
  "serde",
@@ -9047,7 +9047,7 @@ dependencies = [
 
 [[package]]
 name = "x100-jobs"
-version = "0.0.0"
+version = "0.1.0-dev"
 dependencies = [
  "proptest",
  "tempfile",
@@ -9060,14 +9060,14 @@ dependencies = [
 
 [[package]]
 name = "x100-lab"
-version = "0.0.0"
+version = "0.1.0-dev"
 dependencies = [
  "x100-core",
 ]
 
 [[package]]
 name = "x100-mcp"
-version = "0.0.0"
+version = "0.1.0-dev"
 dependencies = [
  "rmcp",
  "serde",
@@ -9081,7 +9081,7 @@ dependencies = [
 
 [[package]]
 name = "x100-memory"
-version = "0.0.0"
+version = "0.1.0-dev"
 dependencies = [
  "tempfile",
  "thiserror 2.0.21",
@@ -9090,7 +9090,7 @@ dependencies = [
 
 [[package]]
 name = "x100-orch"
-version = "0.0.0"
+version = "0.1.0-dev"
 dependencies = [
  "async-trait",
  "bytes",
@@ -9125,7 +9125,7 @@ dependencies = [
 
 [[package]]
 name = "x100-preview"
-version = "0.0.0"
+version = "0.1.0-dev"
 dependencies = [
  "async-channel",
  "gdk",
@@ -9145,7 +9145,7 @@ dependencies = [
 
 [[package]]
 name = "x100-proto"
-version = "0.0.0"
+version = "0.1.0-dev"
 dependencies = [
  "serde",
  "serde_json",
@@ -9156,7 +9156,7 @@ dependencies = [
 
 [[package]]
 name = "x100-recorder"
-version = "0.0.0"
+version = "0.1.0-dev"
 dependencies = [
  "async-trait",
  "bytes",
@@ -9175,7 +9175,7 @@ dependencies = [
 
 [[package]]
 name = "x100-router"
-version = "0.0.0"
+version = "0.1.0-dev"
 dependencies = [
  "proptest",
  "x100-core",
@@ -9184,7 +9184,7 @@ dependencies = [
 
 [[package]]
 name = "x100-sandbox"
-version = "0.0.0"
+version = "0.1.0-dev"
 dependencies = [
  "async-trait",
  "nix 0.29.0",
@@ -9198,7 +9198,7 @@ dependencies = [
 
 [[package]]
 name = "x100-store"
-version = "0.0.0"
+version = "0.1.0-dev"
 dependencies = [
  "rusqlite",
  "serde",
@@ -9212,7 +9212,7 @@ dependencies = [
 
 [[package]]
 name = "x100-tui"
-version = "0.0.0"
+version = "0.1.0-dev"
 dependencies = [
  "portable-pty",
  "ratatui",
@@ -9227,7 +9227,7 @@ dependencies = [
 
 [[package]]
 name = "x100-vault"
-version = "0.0.0"
+version = "0.1.0-dev"
 dependencies = [
  "aho-corasick",
  "apple-native-keyring-store",
@@ -9262,7 +9262,7 @@ dependencies = [
 
 [[package]]
 name = "x100d"
-version = "0.0.0"
+version = "0.1.0-dev"
 dependencies = [
  "async-trait",
  "base64 0.22.1",

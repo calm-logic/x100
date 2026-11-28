@@ -396,6 +396,7 @@ pub fn page(c: &Ctx, ig: &crate::integrations::Integrations) -> Page {
         }
     }
     super::integrations::section(&mut page, c, ig);
+    page.blank().styled(words::version_tag(), DIM);
     page
 }
 
