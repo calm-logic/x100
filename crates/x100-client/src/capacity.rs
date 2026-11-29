@@ -88,7 +88,19 @@ impl CapacityView {
                     .windows(account)
                     .iter()
                     .map(|w| WindowRow {
-                        name: w.window.name.clone(),
+                        // A window that holds back only some models names them.
+                        name: match &w.window.models {
+                            Some(models) => format!(
+                                "{} ({})",
+                                w.window.name,
+                                models
+                                    .iter()
+                                    .map(|m| m.0.as_str())
+                                    .collect::<Vec<_>>()
+                                    .join(", ")
+                            ),
+                            None => w.window.name.clone(),
+                        },
                         used: w.window.used.value(),
                         resets_at: w.window.resets_at,
                         heard: w.heard,

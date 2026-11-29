@@ -408,3 +408,125 @@ async fn codex_reports_each_provider_error_as_the_right_provider_failure() {
         s.assert_nothing_left_the_machine();
     }
 }
+
+/// PRD-84: a Codex install without its `codex-code-mode-host`, as the sandbox once showed it,
+/// offers the model no way to reach x100's tools, and the model answers in its own words in a
+/// turn that ends as completed. Codex's warning makes it a missing program before that.
+#[tokio::test]
+async fn codex_without_its_code_mode_host_fails_as_a_missing_program() {
+    let Some(mut s) = setup().await else { return };
+    // A copy of the install with only the `codex` program in it.
+    let real = std::fs::canonicalize(installed("codex").unwrap()).unwrap();
+    let bin = s.home.parent().unwrap().join("bin");
+    std::fs::create_dir(&bin).unwrap();
+    let copy = bin.join("codex");
+    if std::fs::hard_link(&real, &copy).is_err() {
+        std::fs::copy(&real, &copy).unwrap();
+    }
+    assert!(!bin.join("codex-code-mode-host").exists());
+    let mut config = CodexConfig::new();
+    config.program = copy;
+    config.base_url = format!("{}/v1", s.provider.url());
+    config.inherit_env = vec!["PATH".into()];
+    s.harness = Codex::new(config, Arc::new(FakeClock::new(Timestamp::from_millis(1))));
+    s.provider.reply(Reply::Text(
+        include_str!("../fixtures/failures/codex-code-mode-host-missing-model-text.txt")
+            .trim()
+            .into(),
+    ));
+    let mut spec = s.spec(1);
+    spec.tools = Some(endpoint(&s.provider.mcp_url()));
+    let mut handle = s.start(spec).await;
+    handle.turn("Do the task.").await.unwrap();
+    let out = until_end(&mut handle).await;
+    let failed = out.iter().find_map(|o| match o {
+        DriverOutput::Failed(f) => Some(f.clone()),
+        _ => None,
+    });
+    match failed {
+        Some(Failure::Unusable { why, detail }) => {
+            assert_eq!(why, x100_core::harness::Blocked::ProgramMissing);
+            assert!(
+                detail.contains("codex-code-mode-host") && detail.contains("not found"),
+                "{detail}"
+            );
+        }
+        other => panic!("expected a missing program, got {other:?} in {out:#?}"),
+    }
+    handle.stop().await;
+    s.assert_nothing_left_the_machine();
+}
+
+/// By hand, to choose the daemon's bound on a blocking `wait`: how long Codex keeps a call of one
+/// of the daemon's tools open, through its `exec` tool as the drivers' model reaches them,
+/// measured on the fake provider (no model is paid for). The tool answers after
+/// `X100_HOLD_SECS` seconds (900 by default); the test prints when, and with what, Codex took
+/// the call's result.
+#[tokio::test]
+#[ignore = "by hand: holds a tool call open for many minutes to measure Codex's limit"]
+async fn how_long_codex_keeps_a_tool_call_open() {
+    let Some(s) = setup().await else { return };
+    let hold: u64 = std::env::var("X100_HOLD_SECS")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(900);
+    s.provider.reply(Reply::Freeform {
+        name: "exec".into(),
+        input: format!(
+            "{}const r = await tools.mcp__x100__hold({{ secs: {hold} }}); text(JSON.stringify(r));",
+            // How long `exec` waits before it hands the model a running cell, as its first line
+            // may ask, to see what limits the call behind it.
+            std::env::var("X100_YIELD_MS")
+                .map(|ms| format!("// @exec: {{\"yield_time_ms\": {ms}}}\n"))
+                .unwrap_or_default()
+        ),
+    });
+    s.provider.reply(Reply::Text("Done.".into()));
+    let mut spec = s.spec(1);
+    spec.tools = Some(endpoint(&s.provider.mcp_url()));
+    let mut handle = s.start(spec).await;
+    let began = std::time::Instant::now();
+    handle.turn("Hold.").await.unwrap();
+    let limit = std::time::Duration::from_secs(hold + 300);
+    loop {
+        let Ok(output) = tokio::time::timeout(limit, handle.next()).await else {
+            panic!("MEASURED codex: nothing after {} s", limit.as_secs());
+        };
+        let Some(output) = output else {
+            panic!(
+                "MEASURED codex: the driver ended after {} s",
+                began.elapsed().as_secs()
+            );
+        };
+        eprintln!(
+            "OUTPUT codex at {} s: {}",
+            began.elapsed().as_secs(),
+            format!("{output:?}").chars().take(300).collect::<String>()
+        );
+        if let DriverOutput::ToolResult {
+            is_error, output, ..
+        } = &output
+        {
+            eprintln!(
+                "MEASURED codex: held {hold} s, the result came after {} s, is_error {is_error}: {}",
+                began.elapsed().as_secs(),
+                output.chars().take(300).collect::<String>()
+            );
+        }
+        if matches!(output, DriverOutput::TurnEnded(_)) {
+            break;
+        }
+    }
+    // What Codex gave its model for the call, in the request after it.
+    if let Some(last) = s.provider.requests().last() {
+        let outputs: Vec<_> = last.body["input"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter(|i| i["type"].as_str().is_some_and(|t| t.ends_with("_output")))
+            .map(|i| i.to_string().chars().take(400).collect::<String>())
+            .collect();
+        eprintln!("MEASURED codex: its model was given {outputs:?}");
+    }
+    handle.stop().await;
+}

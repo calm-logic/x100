@@ -1,0 +1,1 @@
+I couldn’t access the workspace or x100 task tools: the execution host failed to start because `/home/ant/.local/bin/codex-code-mode-host` was missing. I couldn’t inspect or change files, run `npm test`, commit, or submit the required task report.

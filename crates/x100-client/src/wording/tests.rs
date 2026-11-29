@@ -441,3 +441,78 @@ fn initialization_reads_as_a_sentence() {
         "Initialized the project: its team can be formed"
     );
 }
+
+/// PRD-84: a driver that stopped on a spent account says which account, why and until when.
+#[test]
+fn a_driver_stopped_on_a_spent_account_names_the_account_why_and_until_when() {
+    use x100_core::driver::{DriverEvent, Failure};
+    use x100_core::effort::{Effort, EffortRange};
+    use x100_core::harness::ProviderFailure;
+    use x100_core::id::AgentId;
+    use x100_core::money::{Money, Percent};
+    use x100_core::project::Settings;
+    use x100_core::testing::{LogBuilder, START, opus};
+
+    let daemon = DaemonState::fold(&daemon_log(START)).expect("folds");
+    let files = HashMap::new();
+    let ceo = AgentId::from_u128(1);
+    let said = "You have exhausted your quota on this model.";
+    let text = |resets_at| -> String {
+        let mut b = LogBuilder::new(START);
+        b.push(
+            Actor::Builder,
+            ProjectEvent::Created {
+                ceo,
+                charter: "c".into(),
+                effort: EffortRange::FULL,
+                settings: Settings {
+                    ask_me_about: x100_core::action::AskMeAbout::HighRiskOnly,
+                    budget: Money::from_dollars(50),
+                    lab_share: Percent::new(10).unwrap(),
+                    review: Default::default(),
+                    sandbox: Default::default(),
+                    trial_before_commit: false,
+                    remote_repo: false,
+                    reflection: Default::default(),
+                    allowed: Default::default(),
+                },
+            },
+        );
+        let driver = b.start_driver(ceo, opus(), Effort::High, StartReason::Wake);
+        b.push(
+            Actor::Daemon,
+            ProjectEvent::Driver {
+                driver,
+                event: DriverEvent::Failed(Failure::Error {
+                    detail: said.into(),
+                    provider: Some(ProviderFailure::UsageLimit {
+                        said: said.into(),
+                        resets_at,
+                    }),
+                }),
+            },
+        );
+        let state = b.state().clone();
+        let names = Names {
+            project: &state,
+            daemon: &daemon,
+            files: &files,
+        };
+        let log = b.finish();
+        line(log.last().unwrap(), &names).text
+    };
+    let until = START + std::time::Duration::from_secs(5 * 3600);
+    assert_eq!(
+        text(Some(until)),
+        format!(
+            "Chief's driver stopped because the Claude Code account is out of usage, and it is \
+             skipped until {}: {said}",
+            crate::words::moment(until)
+        )
+    );
+    assert!(
+        text(None).contains("skipped until it resets, at a time it did not give"),
+        "{}",
+        text(None)
+    );
+}

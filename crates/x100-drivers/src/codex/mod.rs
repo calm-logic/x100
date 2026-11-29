@@ -243,8 +243,11 @@ pub(crate) fn config_toml(provider: &Provider, spec: &DriverSpec) -> String {
     if let Some(tools) = &spec.tools {
         toml.push_str(&format!(
             "\n[mcp_servers.x100]\nurl = {url}\nbearer_token_env_var = \"{TOKEN_VAR}\"\n\
-             default_tools_approval_mode = \"approve\"\n",
+             default_tools_approval_mode = \"approve\"\n\
+             tool_timeout_sec = {secs}\n",
             url = toml_str(&tools.url),
+            // Longer than a held `wait`, so Codex never ends the call before the daemon answers.
+            secs = crate::MCP_TOOL_TIMEOUT_MS / 1000,
         ));
     }
     toml
@@ -278,6 +281,8 @@ impl Harness for Codex {
             context_fill: true,
             permission_hook: true,
             session_resume: true,
+            // Measured: with the timeout x100 sets, a call stays open past the hold.
+            holds_calls: true,
         }
     }
 
