@@ -42,7 +42,9 @@ pub(crate) fn settle(state: &ProjectState, batch: &Events, clock: &dyn Clock) ->
             if ended.contains(&wait.id) {
                 continue;
             }
-            if let Some(end) = wait.ended_by(event) {
+            if let Some(end) = wait.ended_by(event)
+                && reaches(state, agent, event)
+            {
                 ended.insert(wait.id);
                 let deadline_fired = matches!(
                     event,
@@ -60,12 +62,36 @@ pub(crate) fn settle(state: &ProjectState, batch: &Events, clock: &dyn Clock) ->
     out
 }
 
+/// Whether `event` is for `agent`: a report reaches the task's delegator, so a report made below
+/// a hand-on goes to the agent that handed the task on, and the waits of the agents above it go on
+/// until the task is back with the agent they gave it to and that agent reports.
+fn reaches(state: &ProjectState, agent: AgentId, event: &ProjectEvent) -> bool {
+    let ProjectEvent::Task {
+        task,
+        event: x100_core::task::TaskEvent::Reported(_),
+    } = event
+    else {
+        return true;
+    };
+    match state.task(*task).and_then(|t| t.state.assignment()) {
+        Some(a) => !above(a, agent),
+        None => true,
+    }
+}
+
+/// Whether `agent` delegated the task above the assignment `a`, before it was handed on, so that
+/// `a`'s report is not the one that comes to it.
+fn above(a: &x100_core::task::Assignment, agent: AgentId) -> bool {
+    let me = x100_core::party::Party::Agent(agent);
+    a.delegator != me && a.delegated_by(me)
+}
+
 /// Waits whose end is already in the log: what a daemon that stopped between an event and its
 /// reaction left open. Run when a project is attached.
 pub(crate) fn reconcile(state: &ProjectState, clock: &dyn Clock) -> Events {
     let mut out = Vec::new();
     for (agent, wait) in open_waits(state) {
-        if let Some(end) = already_over(state, wait) {
+        if let Some(end) = already_over(state, agent, wait) {
             // What woke it may be what the stopped daemon never wrote, so it is told either way.
             let how = Close {
                 end,
@@ -81,7 +107,7 @@ pub(crate) fn reconcile(state: &ProjectState, clock: &dyn Clock) -> Events {
 /// How a wait would end if it were opened now: `Some` if what it waits for has happened or can no
 /// longer happen. `wait` refuses such a wait rather than open one that nothing will close, except
 /// one on a merge that has ended, which it opens and closes at once ([`over_at_once`]).
-pub(crate) fn already_over(state: &ProjectState, wait: &Wait) -> Option<WaitEnd> {
+pub(crate) fn already_over(state: &ProjectState, agent: AgentId, wait: &Wait) -> Option<WaitEnd> {
     if matches!(
         state.job(wait.deadline_job).map(|j| j.state),
         Some(JobState::Done)
@@ -97,6 +123,8 @@ pub(crate) fn already_over(state: &ProjectState, wait: &Wait) -> Option<WaitEnd>
         WaitOn::Report(task) => match state.task(task).map(|t| &t.state) {
             None => Some(WaitEnd::CannotHappen),
             Some(TaskState::InProgress(_) | TaskState::NewIdea) => None,
+            // Reported below a hand-on, to an agent under the waiter: its own report is to come.
+            Some(TaskState::InReview(a, _) | TaskState::Promoting(a, _)) if above(a, agent) => None,
             Some(_) => Some(WaitEnd::Satisfied),
         },
         WaitOn::Reply { message, .. } => match state.message(message) {

@@ -66,26 +66,19 @@ impl Loop {
             })
         })
         .await;
-        let Some(task) = task else {
-            // An agent with no task, such as the chief between the builder's requests, has no
-            // handoff to make, but its failures still count, so a driver that fails at once is not
-            // started again without end.
-            if let Exit::Failed { failure, .. } = exit
-                && !failure.is_usage_limit()
-                && failure.blocks().is_none()
-            {
-                self.failed(agent, failed_at, failure).await;
-            }
-            return;
-        };
-        self.handoffs.insert(
-            agent,
-            Handoff {
-                replaces: driver,
-                cause,
-                in_flight,
-            },
-        );
+        // An agent with no task, such as the chief between the builder's requests, has no
+        // handoff to make, but its failures still count, so a driver that fails at once is not
+        // started again without end, and its next driver avoids what failed as a task's would.
+        if task.is_some() {
+            self.handoffs.insert(
+                agent,
+                Handoff {
+                    replaces: driver,
+                    cause,
+                    in_flight,
+                },
+            );
+        }
         if let Exit::Failed { failure, .. } = exit {
             // A spent login or a blocked harness is not the driver's failing: the router keeps it
             // out until it resets or the builder acts, and the attempts on a task are for
