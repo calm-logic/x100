@@ -213,6 +213,11 @@ pub fn title(project: Option<&ProjectState>, daemon: &DaemonState, w: &Waiting) 
                 "{}'s drivers failed {failures} times running, and what reached it is unread",
                 n.agent(*agent)
             ),
+            Stuck::NotInitialized => format!(
+                "This project was never initialized, so no lead or worker can join its team: \
+                 {} has been asked to call `initialize_project`",
+                n.agent(*agent)
+            ),
         },
         WaitingKind::Stopped { target } => match target {
             StopTarget::Task(t) => format!("You stopped {}", n.task(*t)),

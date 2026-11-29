@@ -210,6 +210,16 @@ turn and Warm between turns.
 - A start the log refuses, decided on a state that changed before the start was written, is no failure:
   nothing ran, so it does not count toward the three that give a task up and hands nothing on. The agent is
   tried again once one of its drivers ends, something new reaches it, or something that could help happens.
+- An agent waiting for a driver has found one only when the driver's start, or the turn on its warm driver, is
+  written: `DriverFound` and the cancel of its wait's deadline go in that same append. Written earlier, a start
+  the log then refused left the agent reading as working with no driver, its deadline called off, and nothing
+  to bring a turn (tsk_01M8JRAKEYP74HZM6WKJ7KB25K). Now a refused start leaves it waiting, as the builder sees
+  it, until it is tried again or its deadline reports the work failed.
+- A driver that goes warm can be retired for an agent queued on the room it holds, so every agent queued for a
+  driver is put to the router again when one of the project's drivers goes warm, not only when room comes
+  back. The chief's warm driver, kept open while work is under way, gave room back only when it ended, so an
+  agent queued behind it waited until its own deadline. A warm driver of another project is not retired for
+  this one: a queue behind it waits for its warm period to end.
 
 **Task.** New idea → In progress → In review → Promoting → Done.
 
@@ -982,7 +992,11 @@ so a new project needs no second call; a later call, a rename, records none. The
 the fold, so a log written before them, with a team and no `ProjectInitialized`, opens with its team, and that
 team keeps taking turns, delegating to the workers it has and reporting. `Project::is_initialized` is
 `initialized.is_some()`, so such a project reads as not initialized until its chief calls `initialize_project`.
-Clients show the state from the folded project.
+Clients show the state from the folded project. Nothing else would bring such a project up, so when the daemon
+attaches one that has a team and is not initialized, it wakes the chief with a note to call `initialize_project`
+(a wake job scheduled and fired in one append, `tools::setup::remind_to_initialize`), unless such a note still
+waits in its inbox. The builder's list of what needs them shows the project as `Stuck::NotInitialized` for the
+chief, worked out from the fold, until it is initialized.
 
 **proposed** The builder's task is titled in the builder's own words, never the chief's. When the project is set
 up, the title comes from the longest of the builder's messages so far, so a greeting or a short answer does not
