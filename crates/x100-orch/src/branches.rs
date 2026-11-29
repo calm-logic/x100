@@ -194,7 +194,7 @@ fn refuse_undoing(git: &Git, dir: &Path) -> Result<(), String> {
 /// What committing the worktree at `dir` now would undo of the merges into its branch.
 fn undoing(git: &Git, dir: &Path) -> Result<Vec<x100_store::git::Undone>, String> {
     git.undone_merges(dir)
-        .map_err(|e| format!("could not check the commit: {e}"))
+        .map_err(|e| format!("could not read the working directory: {e}"))
 }
 
 /// Commits everything in a task's worktree to its task branch, returning a first-class

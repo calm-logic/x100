@@ -204,13 +204,9 @@ const MERGES_LOOKED_AT: usize = 100;
 impl Git {
     /// What committing `worktree` now would undo of the merges into its branch, file by file: see
     /// [`Undone`]. Each changed file is held to the latest merge on the branch's first-parent line
-    /// that changed it, so a file changed again since that merge is not counted. A sandbox tip the
-    /// daemon refused is an error, as the commit would be, not a comparison. Only reads.
+    /// that changed it, so a file changed again since that merge is not counted. Only reads.
     pub fn undone_merges(&self, worktree: &Path) -> Result<Vec<Undone>> {
-        self.synced(|seen| {
-            // A sandbox tip the daemon refused to take is not the branch: the worktree would be
-            // compared with an older tip that still holds what the sandbox dropped. Say why.
-            self.refused(worktree, seen)?;
+        self.synced(|_| {
             self.take_index(worktree)?;
             self.undone_merges_now(worktree)
         })
