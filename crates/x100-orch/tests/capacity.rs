@@ -405,6 +405,24 @@ async fn antigravitys_third_party_quota_moves_the_work_to_the_same_logins_gemini
         assert_eq!(models, ["claude-sonnet-5-5"]);
         assert!(d.cool_offs().is_empty());
     });
+    // The build reads what it wrote: the stored report, read back from the daemon's log, comes
+    // through serde unchanged, models and all.
+    let stored = w.daemon.read_after(None, usize::MAX >> 1).unwrap();
+    let report = stored
+        .iter()
+        .find(|e| {
+            matches!(&e.event, x100_core::event::DaemonEvent::UsageReported { windows, .. }
+            if windows.iter().any(|w| w.models.is_some()))
+        })
+        .expect("the third-party window is stored");
+    let json = serde_json::to_string(report).unwrap();
+    assert!(
+        json.contains("\"models\":[\"claude-sonnet-5-5\"]"),
+        "{json}"
+    );
+    let back: x100_core::event::Envelope<x100_core::event::DaemonEvent> =
+        serde_json::from_str(&json).unwrap();
+    assert_eq!(&back, report);
     w.finish().await;
 }
 

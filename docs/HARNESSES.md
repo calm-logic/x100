@@ -94,9 +94,12 @@ M3's real runs settle the unknowns; delete each from this file once it is settle
   notification at the first turn, "Code Mode is unavailable because failed to spawn code-mode host
   <path>: host executable was not found. Code mode will fail closed; enable `features.code_mode_host` and
   install `codex-code-mode-host`.", and nothing else: no tool call fails and the turn ends completed, with the
-  model describing the failure in its own words. The driver fails on that warning as a missing program
-  (`Blocked::ProgramMissing`), which keeps the harness out until the builder puts the helper back and tries
-  again. The model's words are not read. Recorded against the fake provider in
+  model describing the failure in its own words. The warning's reason varies (a missing host, the feature
+  off), and so does its ending: "Code mode will fail closed" leaves the model no `exec`, while "Falling back to
+  direct tools" still reaches x100's tools. Any code-mode outage that fails closed, whatever its reason, fails
+  the driver and blocks the harness (`Blocked::ProgramMissing`) until the builder acts, and the Log line says
+  so: "Codex is blocked until you act: its code mode failed closed, so its model cannot reach x100's tools.
+  Codex said: …". A fallback is passed on as a warning only. The model's words are not read. Recorded against the fake provider in
   `crates/x100-drivers/fixtures/failures/` and checked by
   `x100-drivers --test codex codex_without_its_code_mode_host_fails_as_a_missing_program`.
 - **Login.** Cleanest for a placeholder: a custom provider in `config.toml` with `base_url` and `env_key`.
@@ -148,7 +151,9 @@ Researched and verified against `agy 1.5.14` on the local fake provider (no mode
   403 and 500 fail promptly, while 429 uses internal backoff before giving up. A `RESOURCE_EXHAUSTED` that
   reaches the driver is a spent quota: it spends the account, with no reset named, for the daemon's
   `limit_fallback`, since the next cheapest model is often on the same account (T-011). No raw line of a real
-  one has been recorded; its fixture has the shape above and says so.
+  one has been recorded; its fixture has the shape above and says so. That shape carries only the HTTP status,
+  a message and the RPC status, with no quota id or retry delay to tell a per-minute quota from a daily one,
+  so on a Gemini key, whose account is the harness, a per-minute 429 holds the key for the hour too.
 - **Quota notices.** A spent quota on a login is not an error: `agy` sends its own notice as the turn's ordinary
   assistant text, and the turn ends completed. Recorded on 2026-11-27, on claude-sonnet-5-5 and
   claude-opus-5-5: "⚠ Third-party quota reached. Please switch to Gemini models or upgrade your subscription to
