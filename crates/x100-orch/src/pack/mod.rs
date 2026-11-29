@@ -978,17 +978,32 @@ fn open_business(state: &ProjectState, agent: AgentId) -> String {
         let Some(asg) = t.state.assignment() else {
             continue;
         };
-        if asg.delegator != Party::Agent(agent) || matches!(t.state, TaskState::Done(..)) {
+        let me = Party::Agent(agent);
+        if !asg.delegated_by(me) || matches!(t.state, TaskState::Done(..)) {
             continue;
         }
+        // Handed on below the agent it went to: say so, since its report comes only once the task
+        // is back with that agent.
+        let given = asg.chain().find(|a| a.delegator == me).unwrap_or(asg);
+        let below = if given.assignee == asg.assignee {
+            String::new()
+        } else {
+            format!(
+                ", who handed it on to {}",
+                who(state, Party::Agent(asg.assignee))
+            )
+        };
         let _ = writeln!(
             b,
-            "- Task {} \"{}\" delegated to {}: {}",
+            "- Task {} \"{}\" delegated to {}{below}: {}",
             t.task.id,
             t.task.title,
-            who(state, Party::Agent(asg.assignee)),
+            who(state, Party::Agent(given.assignee)),
             t.state.name()
         );
+        if let Some(note) = t.handed_notes.get(&agent) {
+            let _ = writeln!(b, "  Your note on it: {}", note.note);
+        }
     }
     for m in state.messages() {
         let mine = match m.message.route {

@@ -1,6 +1,8 @@
 //! Events about the work: tasks, messages, jobs, actions, specs, files, memories, skills and
 //! trials.
 
+use std::collections::BTreeMap;
+
 use super::{Ch, ProjectPart, ProjectState, Stamp};
 use crate::action::{self, Action, ActionEvent, RoutineEgress};
 use crate::capacity::Priority;
@@ -17,7 +19,7 @@ use crate::job::{self, Job, JobEvent, ProjectJob};
 use crate::memory::{NoteName, SkillRef, SkillScope, SkillVersion};
 use crate::message::Route;
 use crate::money::Money;
-use crate::party::Party;
+use crate::party::{Actor, Party};
 use crate::spec::SpecRevision;
 use crate::task::{self, Opening, Task, TaskEvent, TaskState, Verdict};
 use crate::time::Timestamp;
@@ -332,6 +334,7 @@ impl ProjectState {
                 // Tasks are never removed, so this counts every task opened before it.
                 seq: self.tasks.len(),
                 progress: None,
+                handed_notes: BTreeMap::new(),
                 priority: Priority::Normal,
                 sent_back: None,
                 conflict: None,
@@ -364,6 +367,17 @@ impl ProjectState {
         let record = Record::Task(id);
         let rec = self.tasks.get(&id).ok_or(unknown(record))?;
         let next = task::next(&rec.state, event).map_err(on(record))?;
+        // A note from an agent the task was handed on from is that agent's, not the task's.
+        let noted_above = match (s.by, rec.state.assignment()) {
+            (Actor::Agent(by), Some(a)) if a.assignee != by && a.handed_on_by(by) => Some(by),
+            _ => None,
+        };
+        // Handed on, the note it had is its hander's; back with an agent, that agent's is its own.
+        let (handed_by, back_with) = match (rec.state.assignment(), next.assignment()) {
+            (Some(was), Some(now)) if now.handed_on_by(was.assignee) => (Some(was.assignee), None),
+            (Some(was), Some(now)) if was.assignee != now.assignee => (None, Some(now.assignee)),
+            _ => (None, None),
+        };
         if let Some(a) = next.assignment() {
             self.gate.assigned(a.assignee);
         }
@@ -394,7 +408,12 @@ impl ProjectState {
         let automatic = reflection == Some(true);
         let rec = self.tasks.get_mut(&id).ok_or(unknown(record))?;
         match event {
-            TaskEvent::ProgressNoted(p) => rec.progress = Some(p.clone()),
+            TaskEvent::ProgressNoted(p) => match noted_above {
+                Some(by) => {
+                    rec.handed_notes.insert(by, p.clone());
+                }
+                None => rec.progress = Some(p.clone()),
+            },
             TaskEvent::PrioritySet(p) => rec.priority = *p,
             TaskEvent::SpecLinksSet(links) => rec.spec_links_override = Some(links.clone()),
             TaskEvent::SpecIdsSet(ids) => rec.spec_ids_override = Some(ids.clone()),
@@ -458,6 +477,14 @@ impl ProjectState {
         if !matches!(next, TaskState::Promoting(..)) {
             rec.candidate = None;
             rec.approved = None;
+        }
+        if let Some(hander) = handed_by
+            && let Some(note) = rec.progress.take()
+        {
+            rec.handed_notes.insert(hander, note);
+        }
+        if let Some(note) = back_with.and_then(|agent| rec.handed_notes.remove(&agent)) {
+            rec.progress = Some(note);
         }
         rec.state = next;
         ch.part(ProjectPart::Tasks)

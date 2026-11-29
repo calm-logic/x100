@@ -208,6 +208,18 @@ turn and Warm between turns.
   accepts the work and it is merged, or discards it, the task is In progress again under that earlier
   assignment, so the agent that handed it on reports it to whoever gave it the task. Only that last merge
   ends the task.
+  - **proposed (2026-11-28)** Handing a task on, at any depth, takes no wait from anyone above. Every
+    delegator in the chain may `wait` on its report (`Assignment::delegated_by`), and an agent that handed it
+    on waits in it (`Assignment::handed_on_by`). A report goes to the delegator of the assignment it was made
+    under. So a `wait` on it ends only with the report that reaches the waiter: the worker's ends its hander's
+    wait, and the chief's ends only with the report of the lead it gave the task to, made once the work below
+    is accepted (`settle::reaches`). A send-back ends no wait; a wait opened after a report below is not over
+    until the report that comes to it.
+  - **proposed (2026-11-28)** The task's progress note is its current assignee's, the account a driver that
+    takes the work over resumes from. A note from an agent above, such as the one a delegator's `wait` in the
+    task carries, is kept as that agent's own (`TaskRecord::handed_notes`). Handing the task on keeps the
+    hander's note there, and the note is the task's again when the task comes back to that agent. The start
+    pack lists the task among the agent's open business with its own note.
 
 **Job.** Scheduled → Done when a one-off job fires, or back to Scheduled with its next time when a repeating job
 fires. Scheduled → Cancelled.

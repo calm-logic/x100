@@ -67,7 +67,7 @@ Every client is a view onto the same daemon, so each shows the same projects, ch
 | Vault / Secret | Global vault (shared across projects) and per-project vaults storing encrypted secrets. Workers read only placeholder references via `list_secrets`, never raw values. |
 | Machine | A computer or VM that runs drivers. In v1, the builder's own plus Homebox remote environments. |
 | Handoff | A worker's work moving from one agent (driver) to another, mid-task included. The worker and its work carry on. |
-| Delegate | Give a task to a worker below you. It reports back to you. A task you hold with nothing under it can be handed on whole, with no new task opened: once you accept the work, the task is back with you to report. |
+| Delegate | Give a task to a worker below you. It reports back to you. A task you hold with nothing under it can be handed on whole, with no new task opened: once you accept the work, the task is back with you to report. Handing it on, even further down, takes nobody's wait away: each delegator above waits for the report that comes to it, and keeps its own progress note on the task. |
 | Job | Something x100 does at a set time or on a repeat: wake a worker, or delegate a task to it. |
 | Skill | A reusable, versioned instruction set a worker can load. |
 | Trial | A test the chief runs before changing how the team works: the same tasks done with and without the change, compared. |
