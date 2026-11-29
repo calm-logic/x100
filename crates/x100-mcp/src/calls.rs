@@ -439,8 +439,10 @@ async fn send(c: &Client, a: &Args) -> Result<String, String> {
     let in_reply_to = match a.text("in_reply_to") {
         Some(r) => Some(parse::<MessageId>(r)?),
         None if a.flag("new_thread").unwrap_or(false) => None,
-        // As the terminal does: a message answers the oldest question the chief waits on.
-        None => read(c, a, |p, _| Ok(x100_client::waiting::question_answered(p)))?,
+        // As the app and the terminal do: the chief's newest open question.
+        None => read(c, a, |p, _| {
+            Ok(x100_client::waiting::question_answered(p, None).map(|m| m.message.id))
+        })?,
     };
     let mut attachments = Vec::new();
     for path in a.list("attach") {

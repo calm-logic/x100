@@ -365,11 +365,11 @@ impl App {
         ui.off.insert(Tab::Chat, 0);
         let files: Vec<_> = ui.attachments.drain(..).map(|f| f.id).collect();
         let project = ui.id;
-        // A message answers the question the CEO is waiting on, the oldest first.
+        // A message answers the chief's newest open question, the one on screen.
         let reply = self
             .client
             .project(project)
-            .and_then(|p| x100_client::waiting::question_answered(&p));
+            .and_then(|p| x100_client::waiting::question_answered(&p, None).map(|m| m.message.id));
         let (client, tx) = (self.client.clone(), self.tx.clone());
         self.handle.spawn(async move {
             if let Err(e) = client.send_chat(project, body.clone(), files, reply).await {

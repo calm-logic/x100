@@ -200,6 +200,10 @@ Each item is tagged:
   connecting until the daemon answers, and its projects fill in when it does. A connection that fails is said in
   the app, where the projects would be.
 - **v1** The chief can ask the builder a question and wait for the answer without stopping other work.
+  - **proposed (chief, 2026-11-28)** Which open question a builder's message answers is one rule in the app, the
+    terminal interface and the builder's MCP server: a message sent as a reply answers the question it replies to;
+    one sent with none answers the chief's newest open question, the one on screen as the builder types. The
+    builder can still send a message that answers nothing.
 - **v1 (owner, 2026-11-20, R16)** The builder gives the agents a file or folder of theirs outside the project by
   naming it with `@` in a message: `@~/photos/cat.png`, `@/home/projects/foo`. It is granted as the message
   arrives, before the chief reads it, and from then on every agent of the project can read and write it, at the

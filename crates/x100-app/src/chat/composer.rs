@@ -385,12 +385,10 @@ impl Composer {
         self.session
             .read(cx)
             .project(self.project()?, |p, _| {
-                let mut open: Vec<_> = p.open_questions().collect();
-                open.sort_by_key(|m| m.at);
                 let question = match reply {
                     Reply::Nothing => None,
-                    Reply::Latest => open.last(),
-                    Reply::To(id) => open.iter().find(|m| m.message.id == id),
+                    Reply::Latest => x100_client::waiting::question_answered(p, None),
+                    Reply::To(id) => x100_client::waiting::question_answered(p, Some(id)),
                 }?;
                 Some((question.message.id, question.message.body.clone()))
             })

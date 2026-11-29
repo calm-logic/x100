@@ -25,7 +25,8 @@ longer for it. The server answers its client at once and reaches the daemon on t
 
 1. `new_project` with `dir` imports an existing folder, and with `message` sends the first message. Change
    what matters first with `settings` and `change_setting`.
-2. `send` talks to the chief. A message answers the chief's open question unless it says otherwise.
+2. `send` talks to the chief. A message answers the chief's newest open question unless `in_reply_to` names
+   another or `new_thread` is set, as the app and the terminal do (**proposed (chief, 2026-11-28)**).
 3. `wait` returns when something new happens: any event, a chat line that is not yours (`until=chat`),
    something new waiting for you (`until=inbox`), or the team going idle (`until=idle`). It reports the new chat
    and log lines and what waits, and ends with the `after=` to pass next time.
