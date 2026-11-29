@@ -1163,6 +1163,7 @@ fn daemon_events() -> Vec<DaemonEvent> {
                 name: "5-hour".into(),
                 used: Percent::ALL,
                 resets_at: Some(at(3_600_000)),
+                models: None,
             }],
             limit: Some("You've hit your 5-hour limit \u{b7} resets 11pm".into()),
         },

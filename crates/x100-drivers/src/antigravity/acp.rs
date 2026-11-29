@@ -13,6 +13,7 @@ use super::VERSIONS;
 use crate::failure::{classify_antigravity, login_not_saved};
 use crate::handle::InputError;
 use crate::harness::{DriverSpec, ToolEndpoint};
+use crate::limits::quota_notice;
 use crate::output::{Decision, DriverOutput, PermissionId, PermissionRequest, Spent, TurnEnd};
 use crate::protocol::{Effects, Input, Protocol, Ready};
 
@@ -79,6 +80,8 @@ pub(crate) struct AntigravityAcp {
     phase: Option<Phase>,
     last_context: Option<ContextFill>,
     turn_error: Option<String>,
+    /// What the agent said this turn, which is `agy`'s own notice when a quota is spent.
+    turn_text: String,
     seen_tools: HashSet<String>,
     emitted_results: HashSet<String>,
     approvals: HashMap<String, PendingApproval>,
@@ -106,6 +109,7 @@ impl AntigravityAcp {
             phase: None,
             last_context: None,
             turn_error: None,
+            turn_text: String::new(),
             seen_tools: HashSet::new(),
             emitted_results: HashSet::new(),
             approvals: HashMap::new(),
@@ -327,6 +331,20 @@ impl AntigravityAcp {
             fx.emit(DriverOutput::Failed(failed(detail)));
             return;
         }
+        // A spent quota comes as the turn's ordinary text, and the turn then ends as completed:
+        // it is the account's failure, not the agent's answer. The reset is read from the words.
+        let said = std::mem::take(&mut self.turn_text);
+        if quota_notice(&said) {
+            let said = said.trim().to_owned();
+            fx.emit(DriverOutput::Failed(Failure::Error {
+                detail: said.clone(),
+                provider: Some(x100_core::harness::ProviderFailure::UsageLimit {
+                    said,
+                    resets_at: None,
+                }),
+            }));
+            return;
+        }
         match result["stopReason"].as_str() {
             Some("cancelled") => fx.emit(DriverOutput::TurnEnded(TurnEnd::Interrupted)),
             _ if phase == Some(Phase::Compaction) => {
@@ -350,7 +368,7 @@ impl AntigravityAcp {
         }
         let update = &message["params"]["update"];
         match update["sessionUpdate"].as_str() {
-            Some("agent_message_chunk" | "agent_thought_chunk") => {
+            Some(kind @ ("agent_message_chunk" | "agent_thought_chunk")) => {
                 let content = &update["content"];
                 if content["type"].as_str() == Some("text")
                     && let Some(text) = content["text"].as_str()
@@ -358,6 +376,9 @@ impl AntigravityAcp {
                     if text.contains(EXECUTOR_ERROR_MARKER) {
                         self.turn_error = Some(text.trim().to_owned());
                     } else if !text.is_empty() {
+                        if kind == "agent_message_chunk" {
+                            self.turn_text.push_str(text);
+                        }
                         fx.emit(DriverOutput::Text(text.to_owned()));
                     }
                 }
@@ -473,6 +494,7 @@ impl Protocol for AntigravityAcp {
             Input::Turn(text) => {
                 self.phase = Some(Phase::Turn);
                 self.turn_error = None;
+                self.turn_text.clear();
                 self.seen_tools.clear();
                 self.emitted_results.clear();
                 let text = match self.pending_initial.take() {
@@ -492,6 +514,7 @@ impl Protocol for AntigravityAcp {
             Input::Compact => {
                 self.phase = Some(Phase::Compaction);
                 self.turn_error = None;
+                self.turn_text.clear();
                 self.seen_tools.clear();
                 self.emitted_results.clear();
                 self.request(
@@ -886,6 +909,74 @@ mod tests {
                 ..
             }))
         ));
+    }
+
+    /// One turn of `text` chunks, ended as `agy` ended the turns the quota stopped: completed.
+    fn turn_of(p: &mut AntigravityAcp, chunks: &[&str]) -> Vec<DriverOutput> {
+        let mut fx = Effects::default();
+        p.input(Input::Turn("go".into()), &mut fx).unwrap();
+        let id = sent_json(&fx)[0]["id"].clone();
+        for text in chunks {
+            p.line(
+                &json!({
+                    "jsonrpc": "2.0", "method": "session/update",
+                    "params": { "update": {
+                        "sessionUpdate": "agent_message_chunk",
+                        "content": { "type": "text", "text": text }
+                    }}
+                })
+                .to_string(),
+                &mut fx,
+            );
+        }
+        p.line(
+            &json!({ "jsonrpc": "2.0", "id": id, "result": { "stopReason": "end_turn" } })
+                .to_string(),
+            &mut fx,
+        );
+        fx.emit
+    }
+
+    /// PRD-84: `agy`'s notice of a spent third-party quota, as recorded, arrives as the turn's
+    /// text in a turn that ends as completed. It is a usage limit, not the agent's answer.
+    #[test]
+    fn a_turn_that_is_only_agys_quota_notice_fails_on_a_usage_limit() {
+        let recorded = include_str!("../../fixtures/failures/antigravity-third-party-quota.txt");
+        for line in recorded.lines() {
+            let mut p = AntigravityAcp::new(&test_spec(Effort::Low), price(), false);
+            p.session = Some("sess-1".into());
+            // As the transcript showed it: blank lines, then the notice.
+            let said = format!("\n\n{line}\n");
+            let out = turn_of(&mut p, &[&said]);
+            assert_eq!(
+                out.last(),
+                Some(&DriverOutput::Failed(Failure::Error {
+                    detail: line.into(),
+                    provider: Some(ProviderFailure::UsageLimit {
+                        said: line.into(),
+                        resets_at: None,
+                    }),
+                })),
+                "{out:#?}"
+            );
+            // Split across chunks it is the same notice.
+            let (a, b) = line.split_at(line.len() / 2);
+            let out = turn_of(&mut p, &[a, b]);
+            assert!(
+                matches!(out.last(), Some(DriverOutput::Failed(Failure::Error {
+                    provider: Some(ProviderFailure::UsageLimit { said, .. }), ..
+                })) if said == line),
+                "{out:#?}"
+            );
+        }
+        // An answer that mentions a quota, and the turn after a notice, end as completed.
+        let mut p = AntigravityAcp::new(&test_spec(Effort::Low), price(), false);
+        p.session = Some("sess-1".into());
+        let out = turn_of(&mut p, &["The staging quota reached its cap; I raised it."]);
+        assert_eq!(
+            out.last(),
+            Some(&DriverOutput::TurnEnded(TurnEnd::Completed))
+        );
     }
 
     #[test]

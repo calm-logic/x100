@@ -137,6 +137,7 @@ pub fn spent(
         name,
         used: Percent::ALL,
         resets_at: Some(resets_at),
+        models: None,
     }
 }
 

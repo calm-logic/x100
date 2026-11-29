@@ -49,8 +49,8 @@ pub(crate) enum Planned {
 }
 
 /// What the agent's next turn runs on, and the task it will be on. `failed_on` is the task the
-/// agent's drivers last failed on and their harnesses and models, which a new driver for that
-/// task avoids. Blocks.
+/// agent's drivers last failed on, or none if it had none, and their harnesses and models, which
+/// a new driver for the same task, or for none, avoids. Blocks.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn decide(
     shared: &Shared,
@@ -58,7 +58,7 @@ pub(crate) fn decide(
     agent: AgentId,
     items: &[x100_core::id::InboxItemId],
     warm: Option<Warm>,
-    failed_on: Option<(TaskId, BTreeSet<HarnessModel>)>,
+    failed_on: Option<(Option<TaskId>, BTreeSet<HarnessModel>)>,
     in_flight: bool,
     advisory_effort: Option<x100_core::effort::Effort>,
 ) -> (Result<Planned, Vec<Incompatible>>, Option<TaskId>) {
@@ -69,7 +69,7 @@ pub(crate) fn decide(
         let (decision, task) = ctx.store.log.with_state(|p| {
             let task = p.current_task(agent).map(|t| t.task.id);
             let avoid = match &failed_on {
-                Some((on, avoid)) if Some(*on) == task => avoid.clone(),
+                Some((on, avoid)) if *on == task => avoid.clone(),
                 _ => BTreeSet::new(),
             };
             let (model, effort) = turn_override(p, agent, items);
@@ -437,28 +437,39 @@ pub(crate) fn usage_heard(
 
 /// A turn stopped on a usage limit: the window it names is spent until the time it says, or
 /// until what the router falls back on. Nothing cools off and nothing retries: the router keeps
-/// every harness and model on the account out of new turns until the reset job fires. Blocks.
+/// every harness and model on the account out of new turns until the reset job fires. Returns
+/// when the account is spent until, for the failure's record. Blocks.
 pub(crate) fn limit_reached(
     shared: &Shared,
-    harness: HarnessId,
+    of: HarnessModel,
     said: String,
     resets_at: Option<x100_core::time::Timestamp>,
-) {
+) -> Option<x100_core::time::Timestamp> {
     let now = shared.clock.now();
     let read = x100_drivers::limits::read_limit(&said, now);
+    let harness = of.harness;
     let window = shared.daemon.with_state(|d| {
         let account = d.harness(harness).map(Account::of)?;
-        Some(x100_router::spent(
-            d,
-            &account,
-            read.window,
-            resets_at.or(read.resets_at),
-            now,
-        ))
+        let mut window =
+            x100_router::spent(d, &account, read.window, resets_at.or(read.resets_at), now);
+        // A limit that leaves some models out, as Antigravity's third-party quota leaves its
+        // Gemini ones, holds back the account's other models and the one that stopped on it.
+        if !read.spares.is_empty() {
+            let mut models: std::collections::BTreeSet<_> = d
+                .harnesses()
+                .filter(|h| Account::of(h) == account)
+                .flat_map(|h| h.models.iter().map(|m| m.model.clone()))
+                .filter(|m| !read.spares.iter().any(|s| m.0.starts_with(s.as_str())))
+                .collect();
+            models.insert(of.model);
+            window.models = Some(models);
+        }
+        Some(window)
     });
-    if let Some(window) = window {
-        usage_heard(shared, harness, vec![window], Some(said));
-    }
+    let window = window?;
+    let until = window.resets_at;
+    usage_heard(shared, harness, vec![window], Some(said));
+    until
 }
 
 /// A harness and model failed in a way that looks like the provider's: they cool off for every

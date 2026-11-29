@@ -100,8 +100,14 @@ pub fn classify_codex(info: &Value, detail: &str) -> Option<ProviderFailure> {
 /// containing an HTTP status (`Error 401`, `Error 429`, `Error 500`) or Google RPC status
 /// (`UNAUTHENTICATED`, `PERMISSION_DENIED`, `RESOURCE_EXHAUSTED`, `UNAVAILABLE`, `INTERNAL`,
 /// `DEADLINE_EXCEEDED`).
+///
+/// `RESOURCE_EXHAUSTED` is Google's word for a spent quota, and `agy` reports it only once its
+/// own retries of the 429 are used up, so it spends the account rather than cooling one model
+/// off: the next cheapest model is often on the same account, and would fail the same way. It
+/// names no reset time, so the account is spent for the daemon's `limit_fallback`.
 pub fn classify_antigravity(status: Option<u16>, detail: &str) -> Option<ProviderFailure> {
-    if looks_like_usage_limit(detail) {
+    if looks_like_usage_limit(detail) || detail.to_ascii_uppercase().contains("RESOURCE_EXHAUSTED")
+    {
         return Some(ProviderFailure::UsageLimit {
             said: detail.trim().to_owned(),
             resets_at: None,
@@ -118,7 +124,7 @@ pub fn classify_antigravity(status: Option<u16>, detail: &str) -> Option<Provide
     {
         return Some(ProviderFailure::KeyRefused);
     }
-    if upper.contains("RESOURCE_EXHAUSTED") || upper.contains("RATE_LIMIT") {
+    if upper.contains("RATE_LIMIT") {
         return Some(ProviderFailure::RateLimited { retry_after: None });
     }
     if upper.contains("UNAVAILABLE")
@@ -265,9 +271,18 @@ mod tests {
             classify_antigravity(None, auth),
             Some(ProviderFailure::KeyRefused)
         );
-        let rate = "\n⚠ agent executor error: Error 429, Message: fake error 429, Status: RESOURCE_EXHAUSTED";
+        // T-011: a 429 of `RESOURCE_EXHAUSTED` spends the account. The fixture's shape is the
+        // one docs/HARNESSES.md describes, not a recording of a real quota failure.
+        let spent = include_str!("../fixtures/failures/antigravity-resource-exhausted.txt");
         assert_eq!(
-            classify_antigravity(None, rate),
+            classify_antigravity(None, spent),
+            Some(ProviderFailure::UsageLimit {
+                said: spent.trim().into(),
+                resets_at: None,
+            })
+        );
+        assert_eq!(
+            classify_antigravity(Some(429), "too many requests"),
             Some(ProviderFailure::RateLimited { retry_after: None })
         );
         let server =

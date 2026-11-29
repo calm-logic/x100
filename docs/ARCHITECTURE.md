@@ -568,8 +568,11 @@ one subscription used up its five-hour and then its weekly window and stopped wi
 (R9)**, the design as built.
 
 **A usage window as data.** A window belongs to an `Account`: the login terminal drivers share, or for a headless
-harness the account x100 knows only as that harness. Each window has a name ("5-hour", "7-day", or "limit" for a
-limit message that names none), a share used (`Percent`) and a reset time if the harness gave one. Claude Code
+harness the account x100 knows only as that harness. Each window has a name ("5-hour", "7-day", "third-party",
+or "limit" for a limit message that names none), a share used (`Percent`), a reset time if the harness gave
+one, and the models it holds back when it covers only some of the account's (`models`, left out for every
+model). Antigravity's third-party quota is the one such window: it names the account's non-Gemini models and
+the model that stopped on it, and the router passes over only those. Claude Code
 gives its status line `rate_limits.five_hour` and `.seven_day` with `used_percentage` and `resets_at`, which the
 terminal driver reads at each turn's end; Codex sends `account/rateLimits/updated` with a primary and a secondary
 window. A harness that reports nothing has no windows, and x100 learns of them only from a limit message. Stored,
@@ -637,7 +640,12 @@ screen too; Codex's `usageLimitExceeded` gets its reset from the windows it last
 outage, so nothing cools off, and not the work's fault, so it does not count toward the three failures that
 give a task up. The window it names is recorded at 100% until the time the words name, read by
 `x100_drivers::limits::read_limit` ("11pm", "Nov 16, 11pm", "1:20pm (America/Chicago)", "try again in 2
-hours"). A time with no zone named is in the machine's own zone, which is the one the harness wrote it in. A
+hours", and Antigravity's packed "Resets in 126h29m45s", "24m59s" or "45s"), from when the failure reached the
+daemon. A limit can also come as a turn's text rather than an error: Antigravity sends "⚠ Third-party quota
+reached. … Resets in …" as an ordinary answer in a turn that ends completed, and its driver fails that turn as a
+usage limit, so it is neither the agent's answer nor a turn without progress. Google's `RESOURCE_EXHAUSTED` is a
+spent account too, not a rate limit on one model. The failure is recorded with the reset the router holds
+the account to, and its Log line names the account, the harness's words and that time. A time with no zone named is in the machine's own zone, which is the one the harness wrote it in. A
 zone this machine's database does not know, a delay longer than 31 days or below zero, or a time out of range
 makes the time unreadable; the parser never panics on the provider's words. Words that name no window are taken
 to mean the account's fullest window that resets later; words with no time it can read fall back on that
@@ -789,7 +797,11 @@ every Working agent is taken over as above.
   driver that is unfit between tasks is retired, not handed off.
 - **The builder replacing a warm driver** whose agent has an open task makes the agent's next driver a takeover,
   not a wake.
-- **The skip** of failed harnesses and models is kept in memory per task and does not survive a restart.
+- **The skip** of failed harnesses and models is kept in memory per task and does not survive a restart. An
+  agent with no task, such as the chief between the builder's requests, keeps one too, for its next driver
+  between tasks, until one of its turns completes: without it, a chief whose cheapest model failed was started on
+  the same model again and stopped after three (T-011). A spent account and a blocked harness are not in the skip:
+  the router already keeps them out, and they do not count toward the three.
 - `agents.replace_driver` is the builder's replacement. Every method in the protocol is now served.
 - **Limit.** An agent whose task was given up after three failures stays Working and starts no more drivers.
 

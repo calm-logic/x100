@@ -183,8 +183,9 @@ struct Loop {
     failures: HashMap<AgentId, Vec<Failure>>,
     /// The handoff each agent's next driver starts in, from the driver that ended mid-task.
     handoffs: HashMap<AgentId, Handoff>,
-    /// The task each agent's drivers last failed on, and the harnesses and models that failed.
-    failed_on: HashMap<AgentId, (TaskId, BTreeSet<HarnessModel>)>,
+    /// The task each agent's drivers last failed on, or none for an agent with no task, and the
+    /// harnesses and models that failed.
+    failed_on: HashMap<AgentId, (Option<TaskId>, BTreeSet<HarnessModel>)>,
     /// A change to the project's settings or team since warm drivers were last put to the router.
     /// A driver is put to it as its turn ends, in the same append, and otherwise only after such
     /// a change, so what the orchestrator does stays tied to what the log shows.
@@ -351,6 +352,11 @@ impl Loop {
                     }
                     Msg::TurnEnded { agent, driver, task, after } => {
                         self.failures.remove(&agent);
+                        // What failed between tasks is not held against the next request's
+                        // driver once a turn has gone through: a task's failures stay with it.
+                        if self.failed_on.get(&agent).is_some_and(|(on, _)| on.is_none()) {
+                            self.failed_on.remove(&agent);
+                        }
                         let slot = (agent, task);
                         match after {
                             crate::turns::After::Warm { until } => {

@@ -6,7 +6,7 @@ use std::collections::HashMap;
 use serde_json::{Value, json};
 use x100_core::capacity::UsageWindow;
 use x100_core::driver::{ContextFill, Failure};
-use x100_core::harness::ProviderFailure;
+use x100_core::harness::{Blocked, ProviderFailure};
 use x100_core::ledger::CostBasis;
 use x100_core::money::{Money, Price, Usage};
 
@@ -18,6 +18,10 @@ use crate::limits::{self, window_of_minutes};
 use crate::output::{Decision, DriverOutput, PermissionId, PermissionRequest, Spent, TurnEnd};
 use crate::protocol::{Effects, Input, Protocol, Ready};
 use crate::terminal::{Reported, Status};
+
+/// The start of the `warning` Codex 0.171.0 sends when code mode cannot run, recorded with its
+/// `codex-code-mode-host` left out (`fixtures/failures/codex-code-mode-host-missing.jsonl`).
+const CODE_MODE_UNAVAILABLE: &str = "Code Mode is unavailable because";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Request {
@@ -429,6 +433,19 @@ impl CodexRpc {
                 )));
             }
             Some("account/rateLimits/updated") => self.on_limits(&params["rateLimits"], fx),
+            // Without its code-mode host Codex offers no `exec`, which is how its models reach
+            // x100's tools, and it says so only in this warning: the model goes on and answers in
+            // its own words, and the turn ends as completed. No wait mends a missing program, so
+            // the harness is kept out until the builder puts it back.
+            Some("warning") => {
+                let message = params["message"].as_str().unwrap_or_default();
+                if message.contains(CODE_MODE_UNAVAILABLE) {
+                    fx.emit(DriverOutput::Failed(Failure::Unusable {
+                        why: Blocked::ProgramMissing,
+                        detail: message.to_owned(),
+                    }));
+                }
+            }
             Some("configWarning") => fx.emit(DriverOutput::Warning(format!(
                 "Codex configuration: {}",
                 params["summary"]
@@ -623,8 +640,43 @@ mod tests {
                 name: "7-day".into(),
                 used: x100_core::money::Percent::new(91).unwrap(),
                 resets_at: Some(x100_core::time::Timestamp::from_millis(1_794_975_976_000)),
+                models: None,
             }]
         );
+    }
+
+    /// PRD-84: Codex's own warning that code mode cannot run, as recorded, blocks the harness
+    /// as a program gone. What the model then says is only text, as it is in any other turn.
+    #[test]
+    fn a_missing_code_mode_host_is_a_missing_program_and_the_models_words_are_not() {
+        let recorded = include_str!("../../fixtures/failures/codex-code-mode-host-missing.jsonl");
+        let mut rpc = rpc();
+        let mut fx = Effects::default();
+        rpc.line(recorded.trim(), &mut fx);
+        let message: Value = serde_json::from_str(recorded.trim()).unwrap();
+        assert_eq!(
+            fx.emit,
+            vec![DriverOutput::Failed(Failure::Unusable {
+                why: Blocked::ProgramMissing,
+                detail: message["params"]["message"].as_str().unwrap().into(),
+            })]
+        );
+        let words =
+            include_str!("../../fixtures/failures/codex-code-mode-host-missing-model-text.txt");
+        let mut fx = Effects::default();
+        rpc.on_item(
+            &json!({ "type": "agentMessage", "id": "m", "text": words.trim() }),
+            true,
+            &mut fx,
+        );
+        assert_eq!(fx.emit, vec![DriverOutput::Text(words.trim().into())]);
+        // Other warnings are not failures.
+        let mut fx = Effects::default();
+        rpc.line(
+            &json!({ "method": "warning", "params": { "message": "Something else." } }).to_string(),
+            &mut fx,
+        );
+        assert!(fx.emit.is_empty(), "{:?}", fx.emit);
     }
 
     #[test]
