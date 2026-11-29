@@ -81,50 +81,7 @@ pub(super) fn wait(
     progress: &Progress,
 ) -> Result<Plan, Refusal> {
     let me = at.id();
-    // An agent that handed its task on to one of its own agents still waits in it, on that
-    // agent's report: the task is its own again once it accepts the work.
-    let handed = handed_on_by(at, task);
-    if !handed {
-        at.held_task(task)?;
-    }
-    // The note goes on the task while it is in progress; one handed on and reported is in review.
-    let in_progress = at
-        .state
-        .task(task)
-        .is_some_and(|t| matches!(t.state, TaskState::InProgress(_)));
-    let noted = |progress: &Progress| {
-        in_progress.then(|| {
-            (
-                Actor::Agent(me),
-                ProjectEvent::Task {
-                    task,
-                    event: TaskEvent::ProgressNoted(progress.clone()),
-                },
-            )
-        })
-    };
-    // A `wait` on what the agent waits for already resumes that wait: a held `wait` that answered
-    // "nothing yet" is called again so, and opens no second one.
-    if let Some(open) = at
-        .state
-        .agent(me)
-        .and_then(|a| a.waits.values().find(|w| w.on == on))
-    {
-        return Ok(Plan {
-            events: noted(progress).into_iter().collect(),
-            reply: Some(
-                json!({
-                    "wait": open.id,
-                    "deadline": open.deadline.as_millis(),
-                    "resumed": true,
-                    // A harness that holds the call says what comes next itself, after the hold.
-                    "next": END_THE_TURN,
-                })
-                .to_string(),
-            ),
-            ..Plan::default()
-        });
-    }
+    at.held_task(task)?;
     let merge_over = check_waitable(at, on)?;
     let now = at.ctx.now;
     let deadline = deadline.unwrap_or(now + at.ctx.settings.default_wait_deadline);
@@ -150,8 +107,14 @@ pub(super) fn wait(
             }
         ));
     }
-    let mut events: Vec<_> = noted(progress).into_iter().collect();
-    events.extend([
+    let mut events = vec![
+        (
+            Actor::Agent(me),
+            ProjectEvent::Task {
+                task,
+                event: TaskEvent::ProgressNoted(progress.clone()),
+            },
+        ),
         (Actor::Daemon, ProjectEvent::JobScheduled(job_of(me, &wait))),
         (
             Actor::Daemon,
@@ -160,7 +123,7 @@ pub(super) fn wait(
                 event: AgentEvent::WaitOpened(wait.clone()),
             },
         ),
-    ]);
+    ];
     let reply = merge_over.map(|ended| {
         events.extend(over_at_once(me, &wait, at.ctx.clock));
         ended.reply(&wait)
@@ -169,21 +132,6 @@ pub(super) fn wait(
         events,
         reply,
         ..Plan::default()
-    })
-}
-
-/// Whether `task` is one the caller held and handed on to one of its own agents, which it has not
-/// had back yet.
-fn handed_on_by(at: &At, task: TaskId) -> bool {
-    let me = Party::Agent(at.id());
-    at.state.task(task).is_some_and(|t| match &t.state {
-        TaskState::InProgress(a) | TaskState::InReview(a, _) => {
-            a.delegator == me
-                && a.handed_from
-                    .as_ref()
-                    .is_some_and(|from| Party::Agent(from.assignee) == me)
-        }
-        _ => false,
     })
 }
 

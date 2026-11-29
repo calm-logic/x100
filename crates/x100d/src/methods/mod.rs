@@ -93,7 +93,6 @@ pub async fn call(hub: &Hub, call: Call) -> Result<Value, RpcError> {
         Call::ReadWaits(p) => out(agents::waits(hub, p)),
         Call::ReadStartPack(p) => out(agents::start_pack(hub, p)),
         Call::StopDriver(p) => out(agents::stop_driver(hub, p).await),
-        Call::InterruptTurn(p) => out(agents::interrupt_turn(hub, p).await),
         Call::ReplaceDriver(p) => out(agents::replace_driver(hub, p).await),
         Call::ResizeTerminal(p) => out(agents::resize_terminal(hub, p).await),
         Call::SetLeadBudget(p) => out(agents::set_budget(hub, p).await),

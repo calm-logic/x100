@@ -9,9 +9,6 @@
 //! version = "1.0.0"                # reported at start (default "1.0.0")
 //! # Anything left out is supported. A false one is refused by the driver's handle.
 //! supports = { further_turns = true, compaction = true, context_fill = true, permission_hook = true }
-//! # Off by default: with it, a `wait` is held open and what arrives answers it inside the turn,
-//! # where the entry whose `when` matches what arrived plays on, as for a new turn's input.
-//! # supports = { holds_calls = true }
 //!
 //! [[model]]
 //! model = "fake-small"
@@ -116,9 +113,6 @@ pub struct Supports {
     pub context_fill: bool,
     pub permission_hook: bool,
     pub session_resume: bool,
-    /// Off unless a script asks: a `wait` held open changes when a turn ends, and most scripts are
-    /// written for a turn that ends at its `wait`.
-    pub holds_calls: bool,
 }
 
 impl Default for Supports {
@@ -129,7 +123,6 @@ impl Default for Supports {
             context_fill: true,
             permission_hook: true,
             session_resume: true,
-            holds_calls: false,
         }
     }
 }
@@ -458,7 +451,6 @@ impl Script {
             context_fill: s.context_fill,
             permission_hook: s.permission_hook,
             session_resume: s.session_resume,
-            holds_calls: s.holds_calls,
         }
     }
 

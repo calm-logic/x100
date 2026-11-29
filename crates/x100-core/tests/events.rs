@@ -406,7 +406,6 @@ fn project_events() -> Vec<ProjectEvent> {
             at: None,
             mentions: vec![],
             evidence: vec![],
-            stop: false,
         }),
         P::Commented(Comment {
             id: CommentId::from_u128(2),
@@ -417,7 +416,6 @@ fn project_events() -> Vec<ProjectEvent> {
             at: None,
             mentions: vec![],
             evidence: vec![],
-            stop: false,
         }),
         P::Task {
             task: TaskId::from_u128(1),
@@ -824,7 +822,6 @@ fn project_events() -> Vec<ProjectEvent> {
             in_reply_to: None,
             mentions: vec![],
             evidence: vec![],
-            stop: false,
             at: Some(Box::new(x100_core::comment::Line {
                 file: "src/site.html".into(),
                 line: 12,
@@ -1091,7 +1088,6 @@ fn daemon_events() -> Vec<DaemonEvent> {
             context_fill: true,
             permission_hook: false,
             session_resume: false,
-            holds_calls: false,
         },
         models: vec![ModelOffer {
             model: ModelName("model-a".into()),

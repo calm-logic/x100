@@ -132,10 +132,6 @@ pub enum ToolCall {
         /// When `request_review` is true and the work changed pages without a recording, why.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         no_evidence: Option<String>,
-        /// From the assignee's supervisor, on its task: also stops the assignee's running turn
-        /// now, and the comment is what its next turn starts with.
-        #[serde(default, skip_serializing_if = "is_false")]
-        stop: bool,
     },
     /// `effort` is set when the assignee says the task needs a different effort. The daemon clamps
     /// it into the agent's range and records it as [`crate::task::TaskEvent::EffortChanged`].

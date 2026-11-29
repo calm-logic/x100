@@ -223,7 +223,6 @@ mod tests {
                 at: None,
                 mentions: vec![],
                 evidence: vec![],
-                stop: false,
             }),
         })
         .expect("the comment folds");

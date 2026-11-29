@@ -170,23 +170,7 @@ async fn serve(mut stream: TcpStream, shared: Arc<Mutex<Shared>>) {
         return;
     };
     let (status, content_type, body) = answer(&request, &shared);
-    // `hold` answers only after the seconds it is given, without the lock, so a harness's own
-    // limit on how long a tool call may stay open can be measured.
-    if let Some(secs) = held(&request) {
-        tokio::time::sleep(std::time::Duration::from_secs(secs)).await;
-    }
     let _ = http::respond(&mut stream, status, content_type, &body).await;
-}
-
-/// The seconds a `tools/call` of `hold` asks to be held for.
-fn held(request: &http::Request) -> Option<u64> {
-    if !request.target.starts_with("/mcp") {
-        return None;
-    }
-    let body: Value = serde_json::from_slice(&request.body).ok()?;
-    (body["method"] == "tools/call" && body["params"]["name"] == "hold")
-        .then(|| body["params"]["arguments"]["secs"].as_u64())
-        .flatten()
 }
 
 fn answer(request: &http::Request, shared: &Mutex<Shared>) -> (u16, &'static str, Vec<u8>) {
@@ -360,16 +344,7 @@ fn mcp(request: &http::Request, body: Value, shared: &mut Shared) -> (u16, &'sta
             "name": "ping",
             "description": "Answers pong.",
             "inputSchema": { "type": "object", "properties": { "msg": { "type": "string" } } },
-        }, {
-            "name": "hold",
-            "description": "Answers after `secs` seconds.",
-            "inputSchema": { "type": "object", "properties": { "secs": { "type": "integer" } } },
         }]}}),
-        "tools/call" if body["params"]["name"] == "hold" => {
-            json!({ "jsonrpc": "2.0", "id": id, "result": {
-                "content": [{ "type": "text", "text": "held" }],
-            }})
-        }
         "tools/call" => json!({ "jsonrpc": "2.0", "id": id, "result": {
             "content": [{ "type": "text", "text": "pong" }],
         }}),

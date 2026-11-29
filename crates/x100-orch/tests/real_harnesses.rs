@@ -174,7 +174,6 @@ impl Run {
             serial: true,
             room: Arc::new(|| None),
             room_recheck: std::time::Duration::from_secs(30),
-            wait_hold: x100_orch::WAIT_HOLD,
         });
         let project = ProjectId::from_u128(1);
         orch.attach(

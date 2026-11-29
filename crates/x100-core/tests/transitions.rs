@@ -53,15 +53,9 @@ fn driver_transitions() {
     });
     let stop = E::Stopped(StopReason::ReplacedByBuilder);
     let fail = E::Failed(Failure::StreamBroke);
-    let given = E::ItemsGiven {
-        given: vec![InboxItemId::from_u128(2)],
-        via: x100_core::driver::Via::Wait,
-    };
     let events = [
         turn.clone(),
         E::TurnEnded,
-        given.clone(),
-        E::TurnInterrupted,
         fill.clone(),
         E::CompactionStarted,
         E::Compacted,
@@ -76,9 +70,6 @@ fn driver_transitions() {
         (S::Starting, turn.clone(), S::Running),
         (S::Warm, turn, S::Running),
         (S::Running, E::TurnEnded, S::Warm),
-        // What arrives during a turn is given to it, and a turn stopped on request ends warm.
-        (S::Running, given, S::Running),
-        (S::Running, E::TurnInterrupted, S::Warm),
         (
             handing_off.clone(),
             E::TurnEnded,

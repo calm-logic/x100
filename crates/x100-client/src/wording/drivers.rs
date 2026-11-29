@@ -138,17 +138,6 @@ pub(super) fn driver_event(n: &Names, driver: DriverId, event: &DriverEvent) -> 
     match event {
         DriverEvent::TurnStarted { .. } => format!("{who} started a turn"),
         DriverEvent::TurnEnded => format!("{who} finished a turn"),
-        DriverEvent::ItemsGiven { given, via } => {
-            let how = match via {
-                x100_core::driver::Via::Wait => "as the answer to its wait",
-                x100_core::driver::Via::Steer => "as a steer",
-            };
-            match given.len() {
-                1 => format!("{who} took what arrived {how}, without ending its turn"),
-                n => format!("{who} took {n} things that arrived {how}, without ending its turn"),
-            }
-        }
-        DriverEvent::TurnInterrupted => format!("{who}'s turn was stopped on request"),
         DriverEvent::ContextReported(fill) => {
             format!("{who}'s context is {} full", words::context(Some(*fill)))
         }

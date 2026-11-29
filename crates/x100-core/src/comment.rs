@@ -117,10 +117,6 @@ pub struct Comment {
     /// Evidence items created and linked directly to this comment in one atomic call.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub evidence: Vec<EvidenceId>,
-    /// It stopped its task's assignee's running turn: the assignee reads it in its next turn,
-    /// never inside the turn it stopped.
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub stop: bool,
 }
 
 /// The line the builder points at in a merge's diff, as a client sends it: the daemon reads the

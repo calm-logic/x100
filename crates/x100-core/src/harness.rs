@@ -215,11 +215,6 @@ pub struct Support {
     /// Can resume a prior provider session in a fresh process before its prompt cache expires.
     #[serde(default)]
     pub session_resume: bool,
-    /// Keeps one of the daemon's tool calls open for as long as a `wait` is held, so what reaches
-    /// the agent's inbox answers its `wait` inside the turn. Without it, `wait` ends the turn and
-    /// the item starts the next one.
-    #[serde(default)]
-    pub holds_calls: bool,
 }
 
 /// How capable a model is, in classes every provider's catalogue maps onto, so a choice made by

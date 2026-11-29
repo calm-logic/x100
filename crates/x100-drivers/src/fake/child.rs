@@ -61,8 +61,6 @@ struct Player {
     /// Volatile initial-turn context only (empty when resumed).
     initial_context: String,
     input: String,
-    /// What a held `wait` answered with, played next in the same turn as a new input is.
-    arrived: Option<String>,
     resumed: bool,
     /// The daemon's tools' address and the token, as the driver was given them.
     tools: Option<(String, String)>,
@@ -95,7 +93,6 @@ impl Player {
             system_pack: String::new(),
             initial_context: String::new(),
             input: String::new(),
-            arrived: None,
             resumed: false,
             tools: None,
             next_id: 0,
@@ -172,24 +169,6 @@ impl Player {
     }
 
     async fn turn(&mut self, input: String) -> Flow {
-        let mut flow = self.play_input(input).await;
-        // What a held `wait` answered with is played on in the same turn, by the entry that
-        // matches it, as a model reads its tool result and carries on.
-        while matches!(flow, Flow::Done)
-            && let Some(arrived) = self.arrived.take()
-        {
-            flow = self.play_input(arrived).await;
-        }
-        if !matches!(flow, Flow::Park) {
-            out(&FromFake::TurnEnded {
-                interrupted: matches!(flow, Flow::Interrupted),
-            });
-        }
-        flow
-    }
-
-    /// Plays the first entry left whose `when` matches `input`.
-    async fn play_input(&mut self, input: String) -> Flow {
         let chosen = self
             .script
             .turns
@@ -216,7 +195,13 @@ impl Player {
         self.used[index] = true;
         self.input = input;
         let steps = self.script.turns[index].steps.clone();
-        self.steps(&steps).await
+        let flow = self.steps(&steps).await;
+        if !matches!(flow, Flow::Park) {
+            out(&FromFake::TurnEnded {
+                interrupted: matches!(flow, Flow::Interrupted),
+            });
+        }
+        flow
     }
 
     async fn compact(&mut self) -> Flow {
@@ -284,13 +269,6 @@ impl Player {
                     output: text.clone(),
                     is_error: !ok,
                 });
-                if name_is_wait(call)
-                    && let Some(arrived) = serde_json::from_str::<Value>(&text)
-                        .ok()
-                        .and_then(|v| v["arrived"].as_str().map(str::to_owned))
-                {
-                    self.arrived = Some(arrived);
-                }
                 if let Some(name) = save {
                     self.vars.insert(name.clone(), text);
                 }
@@ -530,11 +508,6 @@ impl Player {
 
 /// The value of the first line of `text` that reads `<label>: <value>`, leading spaces aside: the
 /// first word after the colon.
-/// Whether a step's call is a `wait`.
-fn name_is_wait(call: &Value) -> bool {
-    call.as_object().is_some_and(|o| o.contains_key("wait"))
-}
-
 fn labelled<'a>(text: &'a str, label: &str) -> Option<&'a str> {
     text.lines().find_map(|line| {
         let value = line.trim_start().strip_prefix(label)?.strip_prefix(':')?;

@@ -22,7 +22,6 @@
 //! spec, note or file name a driver sends holds one.
 
 mod carry;
-pub(crate) mod hold;
 #[cfg(test)]
 mod tests;
 
@@ -65,8 +64,6 @@ struct Pass {
     in_flight: u32,
     /// The last call it made that reached the log, and its tool.
     last: Option<(ActionId, Tool)>,
-    /// How long its held `wait`s have gone with nothing since something last arrived.
-    idle: std::time::Duration,
 }
 
 /// A call or listing the desk refused because of who made it.
@@ -213,7 +210,6 @@ impl Desk {
                 closed: false,
                 in_flight: 0,
                 last: None,
-                idle: std::time::Duration::ZERO,
             },
         );
         ToolEndpoint { url, token }
@@ -355,8 +351,6 @@ impl Desk {
             }
         }
         let call = filled(&ticket.ctx, &using, call).await;
-        let is_wait = matches!(call, ToolCall::Wait { .. });
-        let holds = self.holds(using.shared.as_ref(), &ticket.ctx, driver);
         let recorder = using.recorder.clone();
         let integrations = using.integrations.clone();
         let settings = using.settings.clone();
@@ -371,12 +365,6 @@ impl Desk {
         match done {
             Err(Outcome::Fenced(why)) => Err(self.refuse(driver, Some(tool), why)),
             Err(Outcome::Refused(why)) => Err(why),
-            // A wait that was over at once says so in its answer, and is not held.
-            Ok(Done::Reply(reply)) if is_wait && holds && !reply.contains("\"over\"") => {
-                Ok(self.hold(ticket, reply).await)
-            }
-            // Steers go to the same harnesses, whose turns go on past a `wait`.
-            Ok(Done::Reply(reply)) if !is_wait && holds => Ok(self.steer(ticket, reply).await),
             Ok(Done::Reply(reply)) => Ok(reply),
             // The ticket is held until it is done, so a driver that ends meanwhile waits for it.
             Ok(Done::Recording(pending)) => {

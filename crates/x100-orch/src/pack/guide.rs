@@ -236,12 +236,7 @@ const TASK: &str = "the task on the \"Current task\" line of each turn's input. 
      real step, bring its progress note up to date with `update_task`: what is done and what is next. If your driver stops, the next one starts \
      from that note. End every turn in one of two ways: `report` the task once its work is \
      done, as completed or as failed with the reason, or `wait` for what it still needs. Never \
-     end a turn with the task neither reported nor waited on. A `wait` may answer inside the \
-     turn: when its answer has `arrived`, that is what reached your inbox, so deal with it now and \
-     `report` or `wait` again; when it says nothing has arrived yet, call `wait` again on the same \
-     thing; when it says to end the turn, end it. If your tools run inside `exec`, start the \
-     source that calls `wait` with the line `// @exec: {\"yield_time_ms\": 300000}`, so \
-     `exec` waits for its answer.";
+     end a turn with the task neither reported nor waited on.";
 
 const CEO_REPORT: &str = "When you report the builder's task, your work is merged into the \
      project's main branch and your summary goes to the builder. If the project is a web app or \
