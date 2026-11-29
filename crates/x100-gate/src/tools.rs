@@ -131,7 +131,6 @@ pub fn rule(
         | T::WriteSpec { .. }
         | T::AddFile { .. }
         | T::SetPreview { .. }
-        | T::SetDriver { .. }
         | T::LoadSkill { .. }
         | T::StopProcess { .. }
         | T::Remember { .. }

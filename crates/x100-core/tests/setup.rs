@@ -74,8 +74,6 @@ fn a_new_project_has_its_ceo_and_no_name_intent_or_code_directory() {
             body: "hi".into(),
             attachments: vec![],
             in_reply_to: None,
-            model: None,
-            effort: None,
         }),
     ])
     .unwrap();

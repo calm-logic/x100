@@ -16,7 +16,6 @@ use crate::event::Seq;
 use crate::evidence::EvidenceItem;
 use crate::file::FileRef;
 use crate::git::CommitId;
-use crate::harness::DriverPin;
 use crate::id::{
     ActionId, AgentId, DriverId, InboxItemId, MessageId, SpecId, TaskId, TrialId, WaitId,
 };
@@ -83,9 +82,6 @@ pub struct AgentRecord {
     pub processes: BTreeMap<ProcessName, RunningProcess>,
     /// What its work drivers cost. Lab runs are on the lab's line, not here.
     pub spent: Spent,
-    /// Optional harness, provider, and/or model pinned to this agent (`None` = automatic).
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub driver: Option<DriverPin>,
     /// Maximum number of concurrent tasks (and parallel driving agents/sandboxes) this worker
     /// may run at once. Defaults to 1.
     #[serde(default = "default_one", skip_serializing_if = "is_one")]

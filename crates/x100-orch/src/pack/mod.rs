@@ -548,9 +548,8 @@ fn head_split(
     if is_manager && !for_.allowed_drivers.trim().is_empty() {
         let _ = write!(
             init,
-            "\nALLOWED HARNESSES & MODELS (automatic by default; pin a worker only when asked or \
-             for a specialist role via `driver` on `form_team`/`create_worker`/`propose_change`/\
-             `delegate` `new_worker`, or `set_driver`):\n{}\n",
+            "\nALLOWED HARNESSES & MODELS (for `models` on `delegate`, the ordered model and \
+             effort pairs a task runs on; leave it out for the daemon to choose):\n{}\n",
             for_.allowed_drivers.trim_end()
         );
     }
@@ -892,25 +891,7 @@ fn member(state: &ProjectState, agent: AgentId) -> String {
         _ => "Worker",
     };
     let role = state.agent(agent).map_or("", |a| a.role.as_str());
-    let pin = state
-        .agent(agent)
-        .and_then(|a| a.driver.as_ref())
-        .filter(|d| !d.is_empty())
-        .map(|d| {
-            let mut parts = Vec::new();
-            if let Some(p) = d.provider {
-                parts.push(p.name().to_owned());
-            }
-            if let Some(h) = d.harness {
-                parts.push(h.to_string());
-            }
-            if let Some(m) = &d.model {
-                parts.push(m.0.clone());
-            }
-            format!(" [driver: {}]", parts.join(" / "))
-        })
-        .unwrap_or_default();
-    format!("{position} {role}: {agent}{pin}\n")
+    format!("{position} {role}: {agent}\n")
 }
 
 /// A child worker in volatile context: its labelled id line followed by its status and a short

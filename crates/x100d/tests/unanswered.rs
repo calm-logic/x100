@@ -32,8 +32,7 @@ async fn a_message_the_chief_leaves_unanswered_brings_a_reminder_then_a_notice_i
             body: "TOOL".into(),
             attachments: vec![],
             in_reply_to: None,
-            model: None,
-            effort: None,
+            pick: None,
         })
         .await
         .unwrap();

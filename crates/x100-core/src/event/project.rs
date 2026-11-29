@@ -158,6 +158,9 @@ pub enum ProjectEvent {
     /// is ruled anew: held for review again.
     MergeRemade(Remade),
     MessageSent(Message),
+    /// The builder changed the chat's pick for the chief, sending a message with it: `None` is
+    /// Auto. Only the builder sets it.
+    ChatPickSet(Option<crate::message::ChatPick>),
     JobScheduled(Job<ProjectJob>),
     Job {
         job: JobId,

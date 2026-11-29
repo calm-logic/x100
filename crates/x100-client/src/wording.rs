@@ -218,6 +218,23 @@ fn text(event: &ProjectEvent, n: &Names) -> String {
             }
         },
         P::Agent { agent, event } => agent_event(n, *agent, event),
+        P::ChatPickSet(Some(pick)) => {
+            let model = pick
+                .model
+                .as_ref()
+                .map_or("the router's choice of model".to_owned(), |m| m.0.clone());
+            let effort = pick
+                .effort
+                .map_or("the router's choice of effort".to_owned(), |e| {
+                    format!("{} effort", words::effort(e).to_lowercase())
+                });
+            format!("Picked {model} at {effort} for the chief, until the pick is changed")
+        }
+        P::ChatPickSet(None) => {
+            "Set the chief back to Auto: the router chooses its model and effort once its \
+             driver's warm period is over"
+                .into()
+        }
         P::DriverStarted(d) => {
             let what = format!(
                 "{} \u{b7} {} at {} effort for {}",
@@ -234,10 +251,22 @@ fn text(event: &ProjectEvent, n: &Names) -> String {
                     format!(", resuming {}'s session", n.driver(*from))
                 }
             };
+            let chosen = match d.chosen {
+                x100_core::driver::Chosen::Router => String::new(),
+                x100_core::driver::Chosen::Pick => ", as the builder picked in the chat".into(),
+                x100_core::driver::Chosen::List { entry } => {
+                    format!(", entry {} of its task's list of models", entry + 1)
+                }
+                x100_core::driver::Chosen::PastList => {
+                    ", the cheapest that fits, as no entry of its task's list of models could \
+                     run it"
+                        .into()
+                }
+            };
             match d.purpose {
                 Purpose::Work => match rated_choice(n, d) {
-                    Some(tier) => format!("Chose {tier}: {what}{why}"),
-                    None => format!("Chose {what}{why}"),
+                    Some(tier) => format!("Chose {tier}: {what}{why}{chosen}"),
+                    None => format!("Chose {what}{why}{chosen}"),
                 },
                 Purpose::Lab { .. } => format!("Started a lab run on {what}"),
             }
@@ -898,10 +927,6 @@ fn agent_event(n: &Names, agent: AgentId, event: &AgentEvent) -> String {
             words::money(*budget)
         ),
         AgentEvent::AppearanceSet(look) => format!("Made {who} {}", words::look(*look)),
-        AgentEvent::DriverSet(pin) => match pin.as_ref().filter(|d| !d.is_empty()) {
-            Some(pin) => format!("Assigned {who} to {}", words::driver_pin(n.daemon, pin)),
-            None => format!("Reset {who} to automatic harness selection"),
-        },
         AgentEvent::MaxConcurrencySet(limit) => {
             format!("Set {who}'s max concurrency to {limit}")
         }

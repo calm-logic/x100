@@ -456,18 +456,19 @@ impl Client {
         attachments: Vec<FileId>,
         in_reply_to: Option<MessageId>,
     ) -> Result<MessageId, ClientError> {
-        self.send_chat_with(project, body, attachments, in_reply_to, None, None)
+        self.send_chat_with(project, body, attachments, in_reply_to, None)
             .await
     }
 
+    /// Sends a message with the builder's pick for the chief: `None` leaves the project's pick
+    /// as it is, and a pick with neither a model nor an effort sets it back to Auto.
     pub async fn send_chat_with(
         &self,
         project: ProjectId,
         body: impl Into<String>,
         attachments: Vec<FileId>,
         in_reply_to: Option<MessageId>,
-        model: Option<x100_core::harness::ModelName>,
-        effort: Option<x100_core::effort::Effort>,
+        pick: Option<x100_core::message::ChatPick>,
     ) -> Result<MessageId, ClientError> {
         let sent = self
             .request(SendChat {
@@ -475,8 +476,7 @@ impl Client {
                 body: body.into(),
                 attachments,
                 in_reply_to,
-                model,
-                effort,
+                pick,
             })
             .await?;
         Ok(sent.message)

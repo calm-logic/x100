@@ -488,6 +488,7 @@ impl World {
                 delegator: x100_core::party::Party::Builder,
                 assignee: self.ceo,
                 effort: x100_core::effort::Effort::High,
+                models: vec![],
                 handed_from: None,
             }),
         };

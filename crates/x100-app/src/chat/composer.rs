@@ -71,8 +71,13 @@ pub struct Composer {
     adding: Adding,
     /// The `@` picker, while it is open.
     picking: Option<(Entity<Picker>, Subscription)>,
-    /// Selected model and effort override for the chief's next turn (`Auto` when both are `None`).
+    /// The model and effort picked for the chief (`Auto` when both are `None`), sent with each
+    /// message. It starts as the project's pick, which the daemon keeps.
     model: ModelSelection,
+    /// The project's pick as this composer last read it, so a change the daemon reports (a send
+    /// from this window or any other client) shows in the picker, and a pick made here and not
+    /// sent yet is not overwritten until it does.
+    daemon_pick: Option<Option<x100_core::message::ChatPick>>,
     /// The three-pane model and effort picker popover, while it is open.
     model_picker: Option<(Entity<ModelPicker>, Subscription)>,
     /// How long the text was when it was last looked at, so an `@` just typed opens the picker.
@@ -132,6 +137,7 @@ impl Composer {
             adding: Adding::Idle,
             picking: None,
             model: ModelSelection::default(),
+            daemon_pick: None,
             model_picker: None,
             seen: 0,
             has_text: false,
@@ -258,6 +264,30 @@ impl Composer {
     pub fn set_model_selection(&mut self, selection: ModelSelection, cx: &mut Context<Self>) {
         self.model = selection;
         cx.notify();
+    }
+
+    /// Takes the project's pick into the picker whenever the daemon reports it changed: on
+    /// opening the project, after a restart, and when any client sends with another pick.
+    fn follow_pick(&mut self, cx: &mut Context<Self>) {
+        let Some(project) = self.project() else {
+            return;
+        };
+        let pick = self
+            .session
+            .read(cx)
+            .project(project, |p, _| {
+                p.project().and_then(|p| p.chat_pick.clone())
+            })
+            .unwrap_or_default();
+        if self.daemon_pick.as_ref() != Some(&pick) {
+            self.model = pick
+                .clone()
+                .map_or_else(ModelSelection::default, |p| ModelSelection {
+                    model: p.model,
+                    effort: p.effort,
+                });
+            self.daemon_pick = Some(pick);
+        }
     }
 
     pub fn model_picker(&self) -> Option<&Entity<ModelPicker>> {
@@ -459,7 +489,16 @@ impl Composer {
                 }
             }
             let sent = client
-                .send_chat_with(project, body, files, reply, chosen.model, chosen.effort)
+                .send_chat_with(
+                    project,
+                    body,
+                    files,
+                    reply,
+                    Some(x100_core::message::ChatPick {
+                        model: chosen.model,
+                        effort: chosen.effort,
+                    }),
+                )
                 .await;
             let _ = this.update(cx, |c, cx| match sent {
                 Ok(_) => {
@@ -705,6 +744,7 @@ impl Render for Composer {
                 .unwrap_or(true),
             None => true,
         };
+        self.follow_pick(cx);
         let answering = self.answering(cx);
         let attachments = self.render_attachments(cx);
         let catalog = read_catalog(&self.session, self.project(), cx);

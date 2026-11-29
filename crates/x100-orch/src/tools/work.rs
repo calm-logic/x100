@@ -8,6 +8,7 @@ use x100_core::effort::Effort;
 use x100_core::event::ProjectEvent;
 use x100_core::evidence::{EvidenceDraft, EvidenceKind, Shown};
 use x100_core::fold::{MergeStage, ProjectState};
+use x100_core::harness::ModelChoice;
 use x100_core::id::{ActionId, AgentId, FileId, TaskId};
 use x100_core::inbox::InboxItem;
 use x100_core::party::{Actor, Party};
@@ -36,6 +37,7 @@ pub(super) fn delegate(
     task: &Delegated,
     effort: Effort,
     priority: Priority,
+    models: &[ModelChoice],
 ) -> Result<Plan, Refusal> {
     let me = at.id();
     let team = &at.project.team;
@@ -59,7 +61,6 @@ pub(super) fn delegate(
             role,
             charter,
             effort: own,
-            driver,
             manager,
             max_concurrency,
         } => {
@@ -80,7 +81,6 @@ pub(super) fn delegate(
             if max_concurrency == 0 {
                 return Err("`max_concurrency` must be at least 1".into());
             }
-            let driver = super::team::validate_driver(at, driver.as_deref())?;
             let id = new_id(at.ctx.clock, AgentId::new);
             let agent = Agent {
                 id,
@@ -93,7 +93,6 @@ pub(super) fn delegate(
                     budget: None,
                 },
                 appearance: at.child_look(&[]),
-                driver,
                 max_concurrency,
             };
             events.push((Actor::Agent(me), ProjectEvent::AgentAdded(agent)));
@@ -104,7 +103,8 @@ pub(super) fn delegate(
             (id, effective_range)
         }
     };
-    let assignment = Assignment::new(Party::Agent(me), assignee, range.clamp(effort));
+    let mut assignment = Assignment::new(Party::Agent(me), assignee, range.clamp(effort));
+    assignment.models = super::team::validate_models(at, models, range)?;
     let id = match task {
         Delegated::New {
             title,
@@ -770,6 +770,7 @@ pub(super) fn start(at: &At, task: TaskId) -> Result<Plan, Refusal> {
         delegator: Party::Builder,
         assignee: me,
         effort: crate::builder::builder_effort(at.state, me),
+        models: vec![],
         handed_from: None,
     };
     Ok(Plan {

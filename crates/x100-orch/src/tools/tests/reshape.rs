@@ -72,7 +72,6 @@ fn ops() -> LeadSpec {
         charter: "Keeps it running.".into(),
         effort: EffortRange::FULL,
         budget: Money::from_dollars(1),
-        driver: None,
     }
 }
 
@@ -203,7 +202,6 @@ fn a_lead_added_goes_with_the_idle_workers_it_took_on_but_not_while_at_work() {
             budget: None,
         },
         appearance: Default::default(),
-        driver: None,
         max_concurrency: 1,
     };
     push(

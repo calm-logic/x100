@@ -219,6 +219,7 @@ fn a_second_driver_acting_for_an_agent_is_an_error() {
         purpose: Purpose::Work,
         view: View::Headless,
         why: StartReason::Wake,
+        chosen: Default::default(),
         task: None,
     };
     let (mut state, e) = appended(
@@ -338,7 +339,6 @@ fn a_change_that_puts_the_leads_over_the_total_is_an_error() {
             budget: Money::from_dollars(20),
         },
         appearance: x100_core::appearance::Appearance::default(),
-        driver: None,
         max_concurrency: 1,
     };
     let (mut state, e) = appended(&f, Actor::Agent(f.ceo), ProjectEvent::AgentAdded(lead));

@@ -80,7 +80,6 @@ fn project() -> P {
                 budget: Money::from_dollars(50),
             },
             appearance: Appearance::default(),
-            driver: None,
             max_concurrency: 1,
         }),
     );
@@ -933,6 +932,7 @@ fn the_builders_comment_on_an_upload_a_task_holds_steers_that_task() {
                 delegator: Party::Builder,
                 assignee: ceo,
                 effort: Effort::High,
+                models: vec![],
                 handed_from: None,
             }),
         },

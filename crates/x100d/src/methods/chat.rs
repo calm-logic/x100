@@ -9,14 +9,7 @@ use crate::hub::Hub;
 pub async fn send(hub: &Hub, p: SendChat) -> Result<ChatSent, RpcError> {
     let sent = hub
         .orch
-        .send_chat_with(
-            p.project,
-            p.body,
-            p.attachments,
-            p.in_reply_to,
-            p.model,
-            p.effort,
-        )
+        .send_chat_with(p.project, p.body, p.attachments, p.in_reply_to, p.pick)
         .await
         .map_err(refused)?;
     Ok(ChatSent {

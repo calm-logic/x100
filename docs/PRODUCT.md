@@ -165,8 +165,13 @@ Each item is tagged:
   dynamic three-pane selector built from the project's enabled harnesses and the models discovered at runtime from
   the installed agent CLIs (cached on disk and refreshed on rescan or binary update): provider icons on the left,
   searchable model choices for the chosen provider in the center, and that model's supported effort levels on the
-  right. Selecting a specific model or effort keeps the chief running on that choice across subsequent turns
-  (including follow-up reports, comments and handoffs) until the builder switches back to Auto.
+  right. A model or effort picked and sent with a message becomes the project's pick for the chief, kept by the
+  daemon with the project, not by the app: the chief runs on it for every later turn (follow-up reports, comments
+  and handoffs included) until the builder picks something else or Auto. Restarting the app shows the same pick,
+  and the terminal (`x100 send --model/--effort`, `--model auto`) and MCP (`send` `model`/`effort`, `model:
+  "auto"`; `settings` shows it) read and set the same value. The Log says when the pick changes and that the
+  builder changed it. Switching to Auto keeps the picked model while the chief's driver on it is warm; after its
+  warm period the router chooses. (PRD-13, PRD-83.)
 - **v1** The chief's messages to the builder are an executive summary: what it did and what it needs, with more
   only when asked or when the builder would clearly need it. This governs its messages to the builder only,
   never its own work or its driver's output. While the chief is working, the chat shows "Working for 3m 0s",
@@ -659,7 +664,11 @@ say whether its teams climb better than a lone agent or a team that never change
 ### Drivers and handoff
 
 - **v1** x100 picks the driver for all work itself: the cheapest one the builder allows that meets the effort
-  the work needs. Neither the builder nor the chief picks one by hand.
+  the work needs. No agent is pinned to a harness or model. Two choices come first (owner, 2026-11-28, PRD-83):
+  the builder's pick in the chat, which the chief runs on, and the list of models a manager gives a task it hands
+  on (`delegate` `models`: ordered model and effort pairs, one per harness it wants used), which the task runs on
+  in order, failing over down the list when one runs out or fails and to the cheapest past its end. The Log says
+  for each driver whether the builder's pick, which entry of the task's list, or the router chose it.
 - **v1 (owner, 2026-11-17, asked 2026-11-14)** The chief's model and effort fit what the builder asked for.
   Before the chief's first turn, the decision model rates the builder's first message for difficulty, and the
   chief's model is chosen from those the harnesses the builder allows offer: the mid tier (Sonnet's class) at least, the top tier
