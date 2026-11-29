@@ -5,6 +5,25 @@ for the session that orchestrates it. The full running log, run by run, is in `g
 
 ## Where the build stands
 
+- **Sweep: x100-app, x100-tui, x100-client, x100-mcp (App worker, tsk_01M8JPM3WT20G6C4YFJKHK30DR, 2026-11-29,
+  reviewed by Tech).**
+  - Dead code, trivial and redundant tests, and copies go: 73,474 to 73,019 lines of Rust. Tests: app 124 to 123,
+    others unchanged. Each removed redundant test names its covering test in its commit message.
+  - **One rule for the question a builder's message answers, in x100-client** (`waiting::question_answered`): its
+    reply-to, else the chief's newest open question (proposed, chief, 2026-11-28). The app, the terminal and MCP
+    all use it; before, the terminal and MCP took the oldest.
+  - Task numbers and the Log's file names are each worked out once in x100-client. Copied words in the clients
+    now take x100-client's shared words: trial state and transcript end reasons in the terminal, evidence kinds
+    and the chat pick in MCP.
+  - The app names an `@`-picked Windows path by its WSL path (not verified on Windows).
+  - The app rig's settle waits on events instead of a 60 s cap. Stale capture scripts `capture-output.sh` and
+    `capture-reshape.sh` go.
+  - **Gaps found, not changed:** the app has no team History, which PRODUCT promises; "in Files" for a check's
+    full log names something neither client can open; the app works out why a driver ended and never shows it.
+  - **Checked:** the App worker's whole-workspace run with `X100_SKIP=browser,containers`: 1,369 passed, 9 failed
+    (this sandbox's network, access, dogfood and expose tests, which fail on base), 39 SKIPPED and not run.
+    On Tech's merge, the tui test `attach` (from the attachment ids) no longer compiled against the sweep's
+    `Screen::wait_for`, fixed in the merge's follow-up. Tech's rerun: SWEEP_RESULTS.
 - **The owner's 14 decisions of 2026-11-28 (builder msg_01M8JNBADW5A78DSWXJB1QFDVZ), recorded, and the three that
   differed built (Turns worker, tsk_01M8JNCKNFANGFA3K45TEANVC5, 2026-11-29, reviewed by Tech).** Each is marked
   **decided (owner, 2026-11-28)** in PRODUCT, ARCHITECTURE and BENCHMARK, and removed from both Open questions lists.

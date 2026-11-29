@@ -993,6 +993,9 @@ fn project_events() -> Vec<ProjectEvent> {
         P::EvidenceRemoved {
             evidence: x100_core::id::EvidenceId::from_u128(1),
         },
+        P::Removed {
+            what: "driver_set".into(),
+        },
         P::ActionProposed(Action {
             id: ActionId::from_u128(2),
             agent: AgentId::from_u128(1),
@@ -1361,6 +1364,7 @@ fn project_variant(e: &ProjectEvent) -> &'static str {
         P::EnvironmentRemoved { .. } => "EnvironmentRemoved",
         P::EvidenceRecorded(_) => "EvidenceRecorded",
         P::EvidenceRemoved { .. } => "EvidenceRemoved",
+        P::Removed { .. } => "Removed",
     }
 }
 
@@ -1414,7 +1418,7 @@ where
 
 #[test]
 fn every_project_event_round_trips() {
-    round_trip(&project_events(), project_variant, 73);
+    round_trip(&project_events(), project_variant, 74);
 }
 
 #[test]

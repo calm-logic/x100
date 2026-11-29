@@ -127,9 +127,6 @@ pub struct Row {
     pub branch: Phase,
     /// An agent is at work on it.
     pub live: bool,
-    /// The builder can stop it, or start it again: it is in progress and either no stop covers
-    /// it or one of its own does.
-    pub stoppable: bool,
     /// The signals about it, oldest first, in words: "sent back", "accepted first time".
     pub signals: Vec<String>,
     pub part: String,
@@ -149,10 +146,31 @@ pub struct Row {
     pub comments: usize,
 }
 
+/// Every task in the order it was opened, which is what numbers it: the first is `T-001`.
+pub fn opened_order(p: &ProjectState) -> Vec<&TaskRecord> {
+    let mut order: Vec<_> = p.tasks().collect();
+    order.sort_by_key(|t| (t.seq, t.task.id));
+    order
+}
+
+/// Each task's number, from 1, in [`opened_order`]. A number never changes.
+pub fn task_numbers(p: &ProjectState) -> HashMap<TaskId, usize> {
+    opened_order(p)
+        .iter()
+        .enumerate()
+        .map(|(i, t)| (t.task.id, i + 1))
+        .collect()
+}
+
+/// A task's number as the builder sees it: `T-007`.
+pub fn task_code(number: usize) -> String {
+    x100_core::fold::task_code(number)
+}
+
 impl Row {
     /// The task's number as the builder sees it: `T-007`.
     pub fn code(&self) -> String {
-        x100_core::fold::task_code(self.number)
+        task_code(self.number)
     }
 
     /// What its line says of what its work leaves behind: "produces code and a recording".
@@ -316,8 +334,6 @@ impl Walk<'_> {
             status: Status::of(p, t),
             branch: rollup.phase,
             live: p.task_is_live(id),
-            stoppable: matches!(t.state, TaskState::InProgress(_))
-                && (p.stop_covering(id).is_none() || p.stops().contains_key(&StopTarget::Task(id))),
             signals: p
                 .signals()
                 .iter()
@@ -353,6 +369,11 @@ pub fn waits_on(p: &ProjectState, w: &Waiting) -> Option<TaskId> {
             why: Stuck::GaveUp { task, .. },
             ..
         } => Some(*task),
+        // The project's, not the work the chief is on.
+        WaitingKind::Stuck {
+            why: Stuck::NotInitialized,
+            ..
+        } => None,
         WaitingKind::Stopped {
             target: StopTarget::Task(t),
         } => Some(*t),
@@ -500,8 +521,7 @@ pub fn spec_items(p: &ProjectState, kind: SpecKind) -> Vec<SpecItemRow> {
     let Some(rec) = p.spec(kind) else {
         return Vec::new();
     };
-    let mut order: Vec<_> = p.tasks().collect();
-    order.sort_by_key(|t| t.seq);
+    let order = opened_order(p);
     let task_links: Vec<(String, Vec<SpecPart>)> = order
         .into_iter()
         .map(|t| (t.code(), t.spec_links()))
@@ -586,8 +606,7 @@ pub fn spec_items(p: &ProjectState, kind: SpecKind) -> Vec<SpecItemRow> {
 
 /// Every task linked to `kind`, in the order tasks were opened.
 pub fn tasks_for_spec(p: &ProjectState, kind: SpecKind) -> Vec<SpecTaskLink> {
-    let mut order: Vec<_> = p.tasks().collect();
-    order.sort_by_key(|t| t.seq);
+    let order = opened_order(p);
     order
         .into_iter()
         .filter_map(|t| {
@@ -731,8 +750,7 @@ impl Thread {
                         format!("{abbr} \u{b7} removed from latest revision"),
                     ),
                 };
-                let mut order: Vec<_> = p.tasks().collect();
-                order.sort_by_key(|t| t.seq);
+                let order = opened_order(p);
                 let active_tasks = order
                     .into_iter()
                     .filter(|t| !t.state.is_finished())
@@ -778,8 +796,7 @@ impl Thread {
                     Some(sub) => format!("{doc} \u{b7} {} / {sub}", s.spec.category),
                     None => format!("{doc} \u{b7} {}", s.spec.category),
                 };
-                let mut order: Vec<_> = p.tasks().collect();
-                order.sort_by_key(|t| t.seq);
+                let order = opened_order(p);
                 let active_tasks = order
                     .into_iter()
                     .filter(|t| !t.state.is_finished() && t.task.spec_ids.contains(id))
@@ -911,13 +928,9 @@ impl Thread {
     }
 }
 
-fn attached_evidence(p: &ProjectState, id: EvidenceId) -> Option<AttachedEvidence> {
-    let ev = p.evidence(id)?;
-    let environment = p
-        .environment(ev.item.captured_on)
-        .map(|e| e.name.clone())
-        .unwrap_or_else(|| "Local".into());
-    let (kind, detail) = match &ev.item.kind {
+/// An evidence item's kind as the clients name it, and what it shows, where it says.
+pub fn evidence_kind(kind: &EvidenceKind) -> (String, Option<String>) {
+    match kind {
         EvidenceKind::BrowserRecording { of, steps } => {
             let detail = if steps.is_empty() {
                 Some(format!("Opened {of}"))
@@ -943,7 +956,16 @@ fn attached_evidence(p: &ProjectState, id: EvidenceId) -> Option<AttachedEvidenc
             ("Metric".into(), Some(detail))
         }
         EvidenceKind::Artifact { media_type } => ("Artifact".into(), Some(media_type.clone())),
-    };
+    }
+}
+
+fn attached_evidence(p: &ProjectState, id: EvidenceId) -> Option<AttachedEvidence> {
+    let ev = p.evidence(id)?;
+    let environment = p
+        .environment(ev.item.captured_on)
+        .map(|e| e.name.clone())
+        .unwrap_or_else(|| "Local".into());
+    let (kind, detail) = evidence_kind(&ev.item.kind);
     let file = ev.item.file.and_then(|fid| {
         let f = p.file(fid)?;
         Some(AttachedFile {

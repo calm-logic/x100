@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
-"""Rewrites a project's stored log, written before tasks stored their own level, so this build
-reads it. Run once on each project, with the daemon stopped, then delete this script. The daemon
-never calls it.
+"""One-off migration, second in order: gives the tasks in every project's log the level they
+had, written before tasks stored their own level, so this build reads it. Run it after
+`scripts/drop-driver-set.py`, which goes first and which this refuses to run ahead of, and before
+the migration of task states that comes after it. Run once, with the daemon stopped, then delete
+this script. The daemon never calls it.
 
 Before this change a task's level was its depth in the tree: an epic at the top, a story under
 it, a task below that. Now every `task_opened` event names its `level` and what it `produces`,
@@ -14,8 +16,11 @@ Usage: scripts/migrate-task-levels.py DIR...
        projects/* are all done in turn.
 
 It refuses while anything holds the project's lock, or the daemon's: a running daemon does. It
-backs the database up beside itself before it writes, it changes nothing on a second run, and it
-prints what it changed. Only the standard library: it runs where python3 does.
+refuses, changing no project, while any project's log still holds what the driver pin wrote (an
+agent's `driver_set` event or a `set_driver` tool call): run `scripts/drop-driver-set.py` on the
+data directory first. It backs the database up beside itself before it writes, it changes nothing
+on a second run, and it prints what it changed. Only the standard library: it runs where python3
+does.
 """
 
 import fcntl
@@ -53,8 +58,41 @@ def old_level(depth):
     return {0: "epic", 1: "story"}.get(depth, "task")
 
 
+FIRST = "scripts/drop-driver-set.py"
+
+
+def pinned(event):
+    """Whether `event` is one the driver pin wrote, which `FIRST` takes out."""
+    if not isinstance(event, dict):
+        return False
+    agent = event.get("agent")
+    inner = agent.get("event") if isinstance(agent, dict) else None
+    if isinstance(inner, dict) and "driver_set" in inner:
+        return True
+    proposed = event.get("action_proposed")
+    request = proposed.get("request") if isinstance(proposed, dict) else None
+    tool = request.get("tool") if isinstance(request, dict) else None
+    call = tool.get("call") if isinstance(tool, dict) else None
+    return isinstance(call, dict) and "set_driver" in call
+
+
+def run_first(project):
+    """Refuses `project` if `FIRST` has not been run on it."""
+    db = os.path.join(project, DATABASE)
+    conn = sqlite3.connect(f"file:{db}?mode=ro", uri=True)
+    try:
+        for seq, text in conn.execute("SELECT seq, event FROM events ORDER BY seq"):
+            if pinned(json.loads(text)):
+                raise Refused(
+                    f"{project}: event {seq} is one the driver pin wrote. Run {FIRST} on the "
+                    "data directory first; nothing was changed"
+                )
+    finally:
+        conn.close()
+
+
 def give_task_levels(rows):
-    """Step 1. The `task_opened` rows that need rewriting, as (seq, new event text, level)."""
+    """The `task_opened` rows that need rewriting, as (seq, new event text, level)."""
     opened = {}
     for seq, text in rows:
         event = json.loads(text)
@@ -95,13 +133,6 @@ def give_task_levels(rows):
     return sorted(changes)
 
 
-# Step 2, not written: dropping the `driver_set` events. It waits on the owner's answer on how a
-# running project's log moves to a new shape (msg_01M8JPJ06F0NX61BT77WA3FQM4). Write it as a
-# function like `give_task_levels`, taking the rows and returning (seq, new text or None to drop,
-# what it was), and add it to STEPS.
-STEPS = [give_task_levels]
-
-
 def migrate(project):
     db = os.path.join(project, DATABASE)
     if not os.path.isfile(db):
@@ -114,7 +145,7 @@ def migrate(project):
         conn = sqlite3.connect(f"file:{db}?mode=rw", uri=True, isolation_level=None)
         try:
             rows = conn.execute("SELECT seq, event FROM events ORDER BY seq").fetchall()
-            changes = [c for step in STEPS for c in step(rows)]
+            changes = give_task_levels(rows)
             if not changes:
                 print(f"{project}: nothing to change in {len(rows)} events")
                 return
@@ -159,7 +190,12 @@ def main(args):
         print(__doc__.split("\n\n")[2], file=sys.stderr)
         return 2
     try:
-        for project in [p for a in args for p in projects(a)]:
+        every = [p for a in args for p in projects(a)]
+        for project in every:
+            if not os.path.isfile(os.path.join(project, DATABASE)):
+                raise Refused(f"{project} holds no {DATABASE}")
+            run_first(project)
+        for project in every:
             migrate(project)
     except Refused as e:
         print(f"refused: {e}", file=sys.stderr)

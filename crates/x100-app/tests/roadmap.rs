@@ -2,8 +2,8 @@
 //! a scripted project leaves a task in each status the run can hold, and the tab shows those in
 //! progress and planned and none finished until the finished ones are opened; a branch collapses
 //! and opens; a task opens to its thread, and a comment left there reaches its owner, whose answer
-//! joins the thread. A file opens to its comments too. A thousand tasks and a thread of five
-//! hundred entries open with only what is in view laid out.
+//! joins the thread. A thousand tasks and a thread of five hundred entries open with only what is
+//! in view laid out.
 
 mod common;
 
@@ -426,32 +426,6 @@ fn a_task_opens_to_its_thread_and_a_comment_left_there_reaches_its_owner() {
     );
 }
 
-#[test]
-fn standalone_file_comments_are_refused() {
-    let o = shop();
-    let (client, project) = (o.client.clone(), o.project);
-    let file = o
-        .run
-        .rt
-        .block_on(client.upload_file(project, "palette.md", "text/markdown", b"Greens\n".to_vec()))
-        .expect("the file is held");
-    let err = o
-        .run
-        .rt
-        .block_on(client.comment(project, Target::File(file.id), "Use these greens.", None))
-        .expect_err("standalone file comments are refused under Rule 1");
-    assert!(
-        err.to_string().contains("tasks and specifications"),
-        "{err}"
-    );
-    assert!(
-        o.state()
-            .thread(Target::File(file.id))
-            .is_none_or(|t| t.is_empty()),
-        "no comment was added to the standalone file thread"
-    );
-}
-
 /// A thousand tasks five levels deep (raised by the chief) and a thread of five hundred comments.
 /// The tab and the thread each lay out only what is in view.
 #[test]
@@ -699,9 +673,7 @@ fn a_recordings_card_draws_its_first_frame() {
 }
 
 #[test]
-fn tasks_and_specs_followups_work_end_to_end() {
-    use x100_app::specs::SpecsView;
-
+fn task_rows_have_no_stop_button_show_their_workers_and_open_over_the_whole_panel() {
     let mut o = shop();
     let tasks = o.open::<TasksView>(Tab::Tasks);
     pump_until(&mut o.vcx, "the roadmap is drawn", |vcx| {
@@ -745,64 +717,9 @@ fn tasks_and_specs_followups_work_end_to_end() {
         "thread-reaches caption was removed"
     );
 
-    // Write a BRD spec item, post an agent comment on it (so it has an unread green dot), and
-    // verify clicking a spec link from a task transitions to Specs, clicking the spec item clears
-    // its unread dot and shows active tasks, and clicking an active task transitions back to Tasks.
-    let brd_target = Target::SpecItem {
-        spec: x100_core::spec::SpecKind::Brd,
-        item: "shop-front".into(),
-    };
-    let story = task(&o.state(), "Waitlist form");
-    let main: Entity<MainPanel> = o.vcx.read(|cx| {
-        o.window
-            .read(cx)
-            .unwrap()
-            .project(o.project)
-            .unwrap()
-            .main
-            .clone()
-    });
     // Close the current task detail and verify back-to-list works.
     o.click("thread-close".into());
     pump_until(&mut o.vcx, "back to task list", |vcx| {
         bounds(vcx, leak(format!("task-row-{}", epic.number))).is_some()
     });
-
-    // If any row has spec links, open it and test clicking through to Specs.
-    let waitlist_num = number(&rows(&o.vcx, &tasks), "Waitlist form");
-    o.click(format!("task-row-{waitlist_num}"));
-    pump_until(&mut o.vcx, "waitlist detail opens", |vcx| {
-        bounds(vcx, "thread-title").is_some()
-    });
-    if bounds(&mut o.vcx, "task-spec-link-0").is_some() {
-        o.click("task-spec-link-0".into());
-        pump_until(&mut o.vcx, "spec link switches to Specs tab", |vcx| {
-            vcx.read(|cx| main.read(cx).open_tab() == Tab::Specs)
-        });
-    } else {
-        let _ = o.open::<SpecsView>(Tab::Specs);
-    }
-
-    // Post a builder comment on a spec item via client to verify inline clickable spec items and
-    // active task linking when a spec item is opened.
-    let _ = (brd_target, story);
-    let specs_view = o
-        .vcx
-        .read(|cx| main.read(cx).tab_view::<SpecsView>(Tab::Specs))
-        .expect("specs view");
-    if bounds(&mut o.vcx, "spec-item-0").is_some() {
-        o.click("spec-item-0".into());
-        pump_until(&mut o.vcx, "spec item thread opens", |vcx| {
-            vcx.read(|cx| specs_view.read(cx).thread().is_some())
-        });
-        assert!(bounds(&mut o.vcx, "thread-reaches").is_none());
-        if bounds(&mut o.vcx, "spec-active-task-0").is_some() {
-            o.click("spec-active-task-0".into());
-            pump_until(
-                &mut o.vcx,
-                "active task chip switches to Tasks tab",
-                |vcx| vcx.read(|cx| main.read(cx).open_tab() == Tab::Tasks),
-            );
-        }
-    }
 }

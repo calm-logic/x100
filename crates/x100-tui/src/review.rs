@@ -80,13 +80,13 @@ impl App {
         }
     }
 
-    /// The review's keys. Whether one was the review's.
-    pub(crate) fn key_review(&mut self, key: KeyEvent) -> bool {
+    /// The review's keys, while a review is open.
+    pub(crate) fn key_review(&mut self, key: KeyEvent) {
         let Some(ui) = self.project_ui() else {
-            return false;
+            return;
         };
         let Some(r) = &ui.review else {
-            return false;
+            return;
         };
         let (project, task, page) = (ui.id, r.task, r.page);
         let pages = match &r.diff {
@@ -109,18 +109,17 @@ impl App {
                     ui.off.insert(Tab::Tasks, 0);
                 }
             }
-            KeyCode::Enter => match self.selected() {
-                Some(Target::WholeLine {
+            KeyCode::Enter => {
+                if let Some(Target::WholeLine {
                     file,
                     line,
                     removed,
-                }) => {
-                    if let Some(r) = self.project_ui_mut().and_then(|u| u.review.as_mut()) {
-                        r.whole.insert((file, line, removed));
-                    }
+                }) = self.selected()
+                    && let Some(r) = self.project_ui_mut().and_then(|u| u.review.as_mut())
+                {
+                    r.whole.insert((file, line, removed));
                 }
-                _ => return false,
-            },
+            }
             KeyCode::Char('c') => match (self.selected(), commit) {
                 (
                     Some(Target::Line {
@@ -180,9 +179,8 @@ impl App {
             }
             KeyCode::Char(']') if page + 1 < pages => self.turn_page(project, task, page + 1),
             KeyCode::Char('[') if page > 0 => self.turn_page(project, task, page - 1),
-            _ => return false,
+            _ => {}
         }
-        true
     }
 
     fn turn_page(&mut self, project: ProjectId, task: TaskId, page: usize) {

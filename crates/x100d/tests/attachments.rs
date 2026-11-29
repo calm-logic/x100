@@ -46,7 +46,7 @@ steps = [
 when = { start_pack_contains = "ROLE: Chief\n", input_contains = "A task for you: SHIP" }
 steps = [
   { call = { form_team = { leads = [{ role = "Tech", charter = "Reads plans.", effort = { min = "low", max = "high" }, budget = 5000000 }] } }, save = "team" },
-  { call = { delegate = { to = { child = "{{team.Tech}}" }, task = { new = { title = "Read the plan", ask = "Read the plan attached.", attachments = ["{{input:Attached}}"] } }, effort = "low" } }, save = "it" },
+  { call = { delegate = { to = { child = "{{team.Tech}}" }, task = { new = { level = "task", produces = ["code"], title = "Read the plan", ask = "Read the plan attached.", attachments = ["{{input:Attached}}"] } }, effort = "low" } }, save = "it" },
   { call = { wait = { on = { report = "{{it.task}}" }, task = "{{input:Current task}}", progress = { note = "Tech reads it.", done = 10 } } } },
 ]
 

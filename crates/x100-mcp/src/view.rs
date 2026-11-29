@@ -14,8 +14,6 @@ use x100_core::fold::{ChatItem, DaemonState, ProjectState, WaitingKind};
 use x100_core::id::{AgentId, FileId, ProjectId, SpecDocId, TaskId};
 use x100_core::message::Route;
 use x100_core::party::Party;
-use x100_core::spec::SpecStatus;
-use x100_core::task::Level;
 use x100_core::transcript::{Item, TurnEnd};
 use x100_proto::{PositionedEntry, Snapshot};
 
@@ -49,21 +47,6 @@ fn party(p: &ProjectState, by: Party) -> String {
 fn role(p: &ProjectState, a: AgentId) -> String {
     p.agent(a)
         .map_or_else(|| "an agent".into(), |r| r.role.clone())
-}
-
-fn status_words(s: SpecStatus) -> &'static str {
-    match s {
-        SpecStatus::Draft => "Draft",
-        SpecStatus::Approved => "Approved",
-    }
-}
-
-fn level_words(l: Level) -> &'static str {
-    match l {
-        Level::Epic => "Epic",
-        Level::Story => "Story",
-        Level::Task => "Task",
-    }
 }
 
 /// A task's number as the builder sees it, `T-004`, from the order the tasks were opened.
@@ -227,7 +210,7 @@ pub fn specs(p: &ProjectState) -> String {
             "{} {} · {} · revision {} · {}",
             d.doc.id,
             d.doc.title,
-            status_words(d.doc.status),
+            words::spec_status(d.doc.status),
             d.doc.revision,
             count(items.len(), "specification")
         );
@@ -256,7 +239,7 @@ fn spec_line(s: &x100_core::fold::SpecItemRecord) -> String {
         "{} {code}{} · {category} · {} · {}",
         s.spec.id,
         s.spec.title,
-        status_words(s.spec.status),
+        words::spec_status(s.spec.status),
         count(
             s.thread.iter().filter(|e| e.comment().is_some()).count(),
             "comment"
@@ -270,7 +253,7 @@ pub fn spec_doc(p: &ProjectState, doc: SpecDocId) -> Option<String> {
         "{} {} · {} · revision {}\n",
         d.doc.id,
         d.doc.title,
-        status_words(d.doc.status),
+        words::spec_status(d.doc.status),
         d.doc.revision
     );
     if !d.doc.description.is_empty() {
@@ -467,7 +450,7 @@ pub fn tasks(p: &ProjectState, finished: bool) -> String {
             "  ".repeat(r.depth),
             r.code(),
             r.id,
-            level_words(r.level),
+            r.level.label(),
             r.status.label(),
             r.title,
             if extra.is_empty() {
@@ -557,18 +540,9 @@ pub fn task(p: &ProjectState, task: TaskId) -> Option<String> {
 }
 
 fn evidence_kind(k: &x100_core::evidence::EvidenceKind) -> String {
-    use x100_core::evidence::EvidenceKind as K;
-    match k {
-        K::BrowserRecording { of, .. } => format!("browser recording of {of}"),
-        K::Screenshot { of } => format!("screenshot of {of}"),
-        K::CommandLog { command, exit_code } => match exit_code {
-            Some(c) => format!("output of `{command}`, exit {c}"),
-            None => format!("output of `{command}`"),
-        },
-        K::Metric { name, value, unit } => {
-            format!("metric {name} = {value}{}", unit.as_deref().unwrap_or(""))
-        }
-        K::Artifact { media_type } => format!("artifact ({media_type})"),
+    match roadmap::evidence_kind(k) {
+        (kind, Some(detail)) => format!("{kind}: {detail}"),
+        (kind, None) => kind,
     }
 }
 
@@ -736,11 +710,7 @@ pub fn log_lines(
     d: &DaemonState,
 ) -> Vec<String> {
     let mut files = HashMap::new();
-    for e in events {
-        if let ProjectEvent::FileAdded(f) = &e.event {
-            files.insert(f.id, f.name.clone());
-        }
-    }
+    x100_client::loglines::learn_file_names(events, &mut files);
     let mut lines = x100_client::loglines::LogLines::default();
     lines.add_newer(events, &names(p, d, &files));
     lines
@@ -772,21 +742,7 @@ pub fn settings(p: &ProjectState, d: &DaemonState) -> Option<String> {
         words::ask_me_about(s.ask_me_about),
         json(&s.ask_me_about)
     );
-    let pick = project.chat_pick.as_ref().map_or_else(
-        || "Auto, the router chooses".to_owned(),
-        |c| {
-            format!(
-                "{} at {}",
-                c.model
-                    .as_ref()
-                    .map_or("the router's model", |m| m.0.as_str()),
-                c.effort.map_or_else(
-                    || "the router's effort".to_owned(),
-                    |e| format!("{} effort", words::effort(e).to_lowercase())
-                )
-            )
-        },
-    );
+    let pick = words::chat_pick(project.chat_pick.as_ref());
     let _ = writeln!(
         out,
         "Chat pick for the chief: {pick}  change it with `send` `model`/`effort`, or `model` \

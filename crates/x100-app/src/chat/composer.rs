@@ -261,11 +261,6 @@ impl Composer {
         &self.model
     }
 
-    pub fn set_model_selection(&mut self, selection: ModelSelection, cx: &mut Context<Self>) {
-        self.model = selection;
-        cx.notify();
-    }
-
     /// Takes the project's pick into the picker whenever the daemon reports it changed: on
     /// opening the project, after a restart, and when any client sends with another pick.
     fn follow_pick(&mut self, cx: &mut Context<Self>) {
@@ -324,7 +319,8 @@ impl Composer {
         let picker = cx.new(|cx| Picker::new(session, project, cx));
         let events = cx.subscribe(&picker, |this, _, event, cx| {
             if let PickEvent::Chosen(path) = event {
-                this.name(path, cx);
+                // The picker browses this machine; the mention names the path the daemon grants.
+                this.name(&crate::platform::daemon_path(path.clone()), cx);
             }
             this.picking = None;
             cx.notify();
@@ -389,12 +385,10 @@ impl Composer {
         self.session
             .read(cx)
             .project(self.project()?, |p, _| {
-                let mut open: Vec<_> = p.open_questions().collect();
-                open.sort_by_key(|m| m.at);
                 let question = match reply {
                     Reply::Nothing => None,
-                    Reply::Latest => open.last(),
-                    Reply::To(id) => open.iter().find(|m| m.message.id == id),
+                    Reply::Latest => x100_client::waiting::question_answered(p, None),
+                    Reply::To(id) => x100_client::waiting::question_answered(p, Some(id)),
                 }?;
                 Some((question.message.id, question.message.body.clone()))
             })

@@ -131,6 +131,9 @@ fn builder_task(b: &mut LogBuilder, n: u128) -> TaskId {
                 also_serves: Vec::new(),
                 spec_ids: Vec::new(),
                 codebases: Vec::new(),
+                // As the daemon opens the builder's ask: a plain task naming no output.
+                level: x100_core::task::Level::Task,
+                produces: Vec::new(),
             },
             opening: x100_core::task::Opening::Delegated(x100_core::task::Assignment {
                 delegator: x100_core::party::Party::Builder,

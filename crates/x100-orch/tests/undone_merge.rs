@@ -37,7 +37,7 @@ price = { input = 1.0, output = 5.0 }
 when = { start_pack_contains = "ROLE: Chief\n", input_contains = "Ship it" }
 steps = [
   { call = { form_team = { leads = [{ role = "Tech", charter = "Runs the code.", effort = { min = "low", max = "high" }, budget = 10000000 }] } }, save = "team" },
-  { call = { delegate = { to = { child = "{{team.Tech}}" }, task = { new = { title = "Ship both", ask = "Ship both files.", attachments = [] } }, effort = "medium" } }, save = "both" },
+  { call = { delegate = { to = { child = "{{team.Tech}}" }, task = { new = { level = "task", produces = ["code"], title = "Ship both", ask = "Ship both files.", attachments = [] } }, effort = "medium" } }, save = "both" },
   { call = { wait = { on = { report = "{{both.task}}" }, task = "{{input:Current task}}", progress = { note = "Tech ships both.", done = 10 } } } },
 ]
 
@@ -45,7 +45,7 @@ steps = [
 when = { start_pack_contains = "ROLE: Tech\n", input_contains = "A task for you: Ship both" }
 steps = [
   { call = { create_worker = { role = "Coder", charter = "Writes files.", manager = false } }, save = "c" },
-  { call = { delegate = { to = { child = "{{c.agent}}" }, task = { new = { title = "First", ask = "Write one.txt.", attachments = [] } }, effort = "low" } }, save = "first" },
+  { call = { delegate = { to = { child = "{{c.agent}}" }, task = { new = { level = "task", produces = ["code"], title = "First", ask = "Write one.txt.", attachments = [] } }, effort = "low" } }, save = "first" },
   { call = { wait = { on = { report = "{{first.task}}" }, task = "{{input:Task}}", progress = { note = "Coder writes the first.", done = 20 } } } },
 ]
 
@@ -61,7 +61,7 @@ steps = [
 [[turn]]
 when = { start_pack_contains = "ROLE: Tech\n", input_contains = "Your wait is over" }
 steps = [
-  { call = { delegate = { to = { new_worker = { role = "Second coder", charter = "Writes files." } }, task = { new = { title = "Second", ask = "Write two.txt.", attachments = [] } }, effort = "low" } }, save = "second" },
+  { call = { delegate = { to = { new_worker = { role = "Second coder", charter = "Writes files." } }, task = { new = { level = "task", produces = ["code"], title = "Second", ask = "Write two.txt.", attachments = [] } }, effort = "low" } }, save = "second" },
   { call = { wait = { on = { report = "{{second.task}}" }, task = "{{input:Current task}}", progress = { note = "Coder writes the second.", done = 50 } } } },
 ]
 

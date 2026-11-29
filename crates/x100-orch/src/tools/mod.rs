@@ -17,7 +17,7 @@ mod memory;
 mod process;
 mod reflect;
 mod schema;
-mod setup;
+pub(crate) mod setup;
 mod talk;
 mod team;
 mod work;

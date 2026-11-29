@@ -9104,6 +9104,7 @@ dependencies = [
  "jsonschema",
  "nix 0.29.0",
  "rmcp",
+ "rusqlite",
  "serde",
  "serde_json",
  "sysinfo",

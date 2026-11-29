@@ -210,6 +210,16 @@ turn and Warm between turns.
 - A start the log refuses, decided on a state that changed before the start was written, is no failure:
   nothing ran, so it does not count toward the three that give a task up and hands nothing on. The agent is
   tried again once one of its drivers ends, something new reaches it, or something that could help happens.
+- An agent waiting for a driver has found one only when the driver's start, or the turn on its warm driver, is
+  written: `DriverFound` and the cancel of its wait's deadline go in that same append. Written earlier, a start
+  the log then refused left the agent reading as working with no driver, its deadline called off, and nothing
+  to bring a turn (tsk_01M8JRAKEYP74HZM6WKJ7KB25K). Now a refused start leaves it waiting, as the builder sees
+  it, until it is tried again or its deadline reports the work failed.
+- A driver that goes warm can be retired for an agent queued on the room it holds, so every agent queued for a
+  driver is put to the router again when one of the project's drivers goes warm, not only when room comes
+  back. The chief's warm driver, kept open while work is under way, gave room back only when it ended, so an
+  agent queued behind it waited until its own deadline. A warm driver of another project is not retired for
+  this one: a queue behind it waits for its warm period to end.
 
 **Task.** New idea → In progress → In review → Promoting → Done.
 
@@ -999,7 +1009,11 @@ so a new project needs no second call; a later call, a rename, records none. The
 the fold, so a log written before them, with a team and no `ProjectInitialized`, opens with its team, and that
 team keeps taking turns, delegating to the workers it has and reporting. `Project::is_initialized` is
 `initialized.is_some()`, so such a project reads as not initialized until its chief calls `initialize_project`.
-Clients show the state from the folded project.
+Clients show the state from the folded project. Nothing else would bring such a project up, so when the daemon
+attaches one that has a team and is not initialized, it wakes the chief with a note to call `initialize_project`
+(a wake job scheduled and fired in one append, `tools::setup::remind_to_initialize`), unless such a note still
+waits in its inbox. The builder's list of what needs them shows the project as `Stuck::NotInitialized` for the
+chief, worked out from the fold, until it is initialized.
 
 **proposed** The builder's task is titled in the builder's own words, never the chief's. When the project is set
 up, the title comes from the longest of the builder's messages so far, so a greeting or a short answer does not
@@ -1180,7 +1194,7 @@ carries `level` (`epic`, `story` or `task`), set by `raise_task` and `delegate`,
 default it, and `TaskEvent::LevelSet` changes it; the fold keeps the current one in `TaskRecord::level`, and
 roll-ups, the roadmap of both interfaces and the builder's MCP server read it. `Level::fits_under` is the shape
 rule: an epic only at the top, a story at the top or under an epic, a task anywhere but straight under an epic.
-Both fields are required in the stored `TaskOpened` event, with no default and no depth rule in the fold: a log written before them does not read. **proposed (2026-11-29), pending the owner's rule on running projects' logs (msg_01M8JPJ06F0NX61BT77WA3FQM4)** Such a log is rewritten once, with the daemon stopped, by `scripts/migrate-task-levels.py`, which the daemon never calls: it gives each old `TaskOpened` the level its depth gave it then (epic, story, then task) and an empty `produces`, refuses while the project's or the daemon's lock is held, backs the database up beside itself first, leaves every other event byte for byte, and changes nothing on a second run. `x100-store`'s `migrate_task_levels` test runs it on a copy of the Fernleaf fixture as the build before stored it. The tool calls `raise_task` and `delegate` keep `level` optional so that leaving it out is refused with the rule rather than a schema error, which also leaves the calls earlier builds stored readable. `set_level` takes every change of a call together and checks each
+Both fields are required in the stored `TaskOpened` event, with no default and no depth rule in the fold: a log written before them does not read. **decided (owner, 2026-11-29): a change may break a running project's log only with a tested one-off migration.** Such a log is rewritten once, with the daemon stopped, by `scripts/migrate-task-levels.py`, which the daemon never calls. It is second in order: after `scripts/drop-driver-set.py`, and it refuses, changing nothing, a log that still holds an agent's `driver_set` event or a `set_driver` tool call; the migration of task states comes after it. It gives each old `TaskOpened` the level its depth gave it then (epic, story, then task) and an empty `produces`, refuses while the project's or the daemon's lock is held (taking both a `flock` and a record lock, so it sees a daemon from before the lock became a record lock and one after), backs the database up beside itself first, leaves every other event byte for byte, and changes nothing on a second run. `x100-store`'s `migrate_task_levels` test runs it on a copy of the Fernleaf fixture as the build before stored it. The tool calls `raise_task` and `delegate` keep `level` optional so that leaving it out is refused with the rule rather than a schema error, which also leaves the calls earlier builds stored readable. `set_level` takes every change of a call together and checks each
 changed task against its parent and its children afterwards, so a branch of plain tasks becomes Epic > Story in
 one call. `Task` also carries `produces`, the `Output`s its work leaves (`code`, `files`, `recording`,
 `deploy`); `raise_task` and `delegate` refuse a new task naming none, with the rule (`tree::NOT_A_TASK`): ask
@@ -3246,6 +3260,16 @@ field added to a stored event has a default that means what its absence meant, a
 removed or given a new meaning, and a test replays saved logs from earlier builds. This is the one exception to
 "nothing is kept for compatibility". It came from the evidence work, which added a required field to a report
 and left a real project's log unreadable until the field was given a default.
+
+**decided (owner, 2026-11-29)** "A change may break the log of a project in use, but only with a tested one-off
+migration in the same change, named in its report, which the builder runs before restarting." The script is
+deleted in the next change after it has been run. **proposed (2026-11-29, tsk_01M8M0Q1VAPF87HY7S0CCTDPCT)** A
+migration never deletes a row: the fold requires sequence numbers 1, 2, 3 with no gap (`Corrupt::OutOfOrder`),
+and events, notes and comments cite them. It replaces a row it takes out with `ProjectEvent::Removed { what }`
+in place, keeping its sequence number, time and actor; the fold does nothing with it, and the Log says what a
+migration removed. The first, `scripts/drop-driver-set.py`, takes out what PRD-83's removed driver pin wrote:
+each agent's `driver_set`, and each `set_driver` call with its action's events (test:
+`x100-store --test driver_set_migration`).
 
 **As built.** The saved logs are fixtures in `crates/x100-store/tests/stored_logs/<build>/<scenario>/`: each
 table's rows as JSON lines, the stored text unparsed, with the paths of the machine that made them replaced by

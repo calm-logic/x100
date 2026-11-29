@@ -54,13 +54,13 @@ fn the_setting_is_turned_on_in_settings_and_the_chiefs_change_is_shown_and_rever
     let mut screen = run.tui(Remember::none());
     screen.tui.app.open_project(project);
     screen.tui.app.set_tab(Tab::Settings);
-    screen.wait_for(&run.rt, "the setting is off", |s| {
+    screen.wait_for("the setting is off", |s| {
         s.lines()
             .any(|l| l.contains("The chief reshapes the team") && l.trim_end().ends_with("Off"))
     });
     assert!(screen.select(&Target::Setting(Setting::ReshapeTeam)));
     screen.press(KeyCode::Enter);
-    screen.wait_for(&run.rt, "the setting is on", |s| {
+    screen.wait_for("the setting is on", |s| {
         s.lines()
             .any(|l| l.contains("The chief reshapes the team") && l.trim_end().ends_with("On"))
     });
@@ -109,7 +109,7 @@ fn the_setting_is_turned_on_in_settings_and_the_chiefs_change_is_shown_and_rever
     let (seq, stall) = change;
 
     screen.tui.app.set_tab(Tab::Team);
-    let shown = screen.wait_for(&run.rt, "the history shows the chief's change", |s| {
+    let shown = screen.wait_for("the history shows the chief's change", |s| {
         s.contains("HISTORY OF THE TEAM") && s.contains("added Research as a lead")
     });
     for what in [
@@ -149,7 +149,7 @@ fn the_setting_is_turned_on_in_settings_and_the_chiefs_change_is_shown_and_rever
             p.team_change(seq)?.reverted_by
         }))
         .expect("the revert is in the log");
-    screen.wait_for(&run.rt, "the revert shows", |s| {
+    screen.wait_for("the revert shows", |s| {
         s.contains("You reverted a change") && s.contains(&format!("Reverted at #{}.", reverted.0))
     });
     let p = client.project(project).unwrap();
