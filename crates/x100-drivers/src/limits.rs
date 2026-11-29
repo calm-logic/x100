@@ -6,12 +6,13 @@
 //! "You've hit your 5-hour limit · resets 11pm" or "You've hit your weekly limit · resets Nov 16,
 //! 11pm", in the machine's local time. Codex sends `account/rateLimits/updated` with a `primary`
 //! and a `secondary` window, each with `usedPercent`, `windowDurationMins` and `resetsAt`, and ends
-//! a turn on one with `usageLimitExceeded`.
+//! a turn on one with `usageLimitExceeded`. Antigravity says "⚠ Third-party quota reached. …
+//! Resets in 126h29m45s." as a turn's ordinary text, which spends the account's non-Gemini models.
 //!
 //! [`read_limit`] reads which window a limit message names and when it says the window resets.
 //! It understands a time of day ("11pm", "11:30 pm", "23:00"), a month and day before it ("Nov
 //! 16, 11pm"), an optional time zone in brackets ("3pm (Europe/London)"), and a delay ("try again
-//! in 2 hours 5 minutes"). A time with no date is the next one after now; a date with no year is
+//! in 2 hours 5 minutes", or packed, "Resets in 24m59s"). A time with no date is the next one after now; a date with no year is
 //! this year's, or next year's if this year's passed more than half a year ago. Words it cannot
 //! read give no time, and the daemon falls back on what it knows of the account's windows.
 
@@ -22,11 +23,15 @@ use x100_core::capacity::UsageWindow;
 use x100_core::money::Percent;
 use x100_core::time::Timestamp;
 
-/// What a limit message says: which window, and when it resets.
+/// What a limit message says: which window, when it resets, and the models it leaves out.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Limit {
     pub window: Option<String>,
     pub resets_at: Option<Timestamp>,
+    /// The start of the names of models the limit does not cover, empty when it covers every
+    /// model on the account. Antigravity's third-party quota tells the builder to "switch to
+    /// Gemini models", so it spares the account's `gemini` ones.
+    pub spares: Vec<String>,
 }
 
 /// Reads a limit message at `now`, in the machine's own time zone, which is the one the harness
@@ -38,10 +43,29 @@ pub fn read_limit(said: &str, now: Timestamp) -> Limit {
 /// Reads a limit message at `now`, in `zone` unless the message names one.
 pub fn read_limit_in(said: &str, now: Timestamp, zone: &TimeZone) -> Limit {
     let text = said.to_lowercase();
+    let spares = if text.contains(THIRD_PARTY) {
+        vec!["gemini".to_owned()]
+    } else {
+        Vec::new()
+    };
     Limit {
         window: window_named(&text),
         resets_at: reset_named(&text, now, zone),
+        spares,
     }
+}
+
+/// How Antigravity names the quota its non-Gemini models share, lowered.
+const THIRD_PARTY: &str = "third-party quota";
+
+/// Whether a turn's whole text is Antigravity's own notice that a quota is spent, which `agy`
+/// sends as ordinary assistant text in a turn that ends as completed: "⚠ Third-party quota
+/// reached. Please switch to Gemini models or upgrade your subscription to increase your limits.
+/// Resets in 126h29m45s." The warning sign at the start is `agy`'s, so an agent's answer that
+/// talks about quotas is not taken for one.
+pub(crate) fn quota_notice(text: &str) -> bool {
+    let text = text.trim();
+    text.starts_with('\u{26a0}') && text.to_lowercase().contains("quota reached")
 }
 
 /// Whether text reads like a subscription's usage limit, as Claude Code words it: a limit, with
@@ -88,6 +112,7 @@ pub(crate) fn window(name: String, used: f64, resets_at_secs: Option<i64>) -> Us
         resets_at: resets_at_secs
             .and_then(|s| u64::try_from(s).ok())
             .map(|s| Timestamp::from_millis(s.saturating_mul(1000))),
+        models: None,
     }
 }
 
@@ -121,6 +146,9 @@ fn window_named(text: &str) -> Option<String> {
     if text.contains("5-hour") || text.contains("five-hour") || text.contains("session limit") {
         return Some("5-hour".into());
     }
+    if text.contains(THIRD_PARTY) {
+        return Some("third-party".into());
+    }
     None
 }
 
@@ -146,45 +174,85 @@ fn reset_named(text: &str, now: Timestamp, zone: &TimeZone) -> Option<Timestamp>
 }
 
 /// The longest delay a limit message is believed: past it, the words are taken as unreadable and
-/// the daemon falls back on what it knows. No subscription window is longer than a week.
-const LONGEST_DELAY_MINUTES: i64 = 31 * 24 * 60;
+/// the daemon falls back on what it knows. Antigravity's quota has been seen to reset more than
+/// five days on ("Resets in 130h21m34s"), and none is longer than a month.
+const LONGEST_DELAY_SECS: i64 = 31 * 24 * 3600;
 
-/// "2 hours 5 minutes", "45 minutes", "1 day". The numbers are the provider's words, so a negative
-/// one or one past [`LONGEST_DELAY_MINUTES`] makes the delay unreadable rather than overflowing.
+/// "2 hours 5 minutes", "45 minutes", "1 day", or packed as Antigravity writes it: "126h29m45s",
+/// "24m59s", "45s", "2d3h". The numbers are the provider's words, so a negative one or one past
+/// [`LONGEST_DELAY_SECS`] makes the delay unreadable rather than overflowing.
 fn span(text: &str) -> Option<Span> {
+    let secs = packed(text).or_else(|| spelled(text))?;
+    if !(0..=LONGEST_DELAY_SECS).contains(&secs) {
+        return None;
+    }
+    Span::new().try_seconds(secs).ok()
+}
+
+/// The unit a word or letter names, in seconds.
+fn unit_secs(unit: &str) -> Option<i64> {
+    if unit.starts_with("day") || unit == "d" {
+        Some(24 * 3600)
+    } else if unit.starts_with("hour") || unit.starts_with("hr") || unit == "h" {
+        Some(3600)
+    } else if unit.starts_with("min") || unit == "m" {
+        Some(60)
+    } else if unit.starts_with("sec") || unit == "s" {
+        Some(1)
+    } else {
+        None
+    }
+}
+
+/// A delay packed into one word, each number followed by its unit's letter, as in "126h29m45s".
+fn packed(text: &str) -> Option<i64> {
+    let word = text.split_whitespace().next()?;
+    let word = word.trim_end_matches(['.', ',', ';', ')']);
+    let mut secs: i64 = 0;
+    let mut digits = String::new();
+    let mut found = false;
+    for c in word.chars() {
+        if c.is_ascii_digit() {
+            digits.push(c);
+            continue;
+        }
+        let per = unit_secs(&c.to_string())?;
+        let n: i64 = digits.parse().ok()?;
+        digits.clear();
+        secs = secs.checked_add(n.checked_mul(per)?)?;
+        if secs > LONGEST_DELAY_SECS {
+            return None;
+        }
+        found = true;
+    }
+    (found && digits.is_empty()).then_some(secs)
+}
+
+/// A delay in words, each number before its unit: "2 hours 5 minutes".
+fn spelled(text: &str) -> Option<i64> {
     let words: Vec<&str> = text
         .split(|c: char| c.is_whitespace() || c == ',' || c == '.')
         .filter(|w| !w.is_empty() && *w != "and")
         .collect();
-    let mut minutes: i64 = 0;
+    let mut secs: i64 = 0;
     let mut found = false;
     for pair in words.windows(2) {
         let Ok(n) = pair[0].parse::<i64>() else {
             continue;
         };
-        let unit = pair[1];
-        let per = if unit.starts_with("day") {
-            24 * 60
-        } else if unit.starts_with("hour") || unit.starts_with("hr") {
-            60
-        } else if unit.starts_with("min") {
-            1
-        } else {
+        let Some(per) = unit_secs(pair[1]).filter(|_| pair[1].len() > 1) else {
             continue;
         };
         if n < 0 {
             return None;
         }
-        minutes = minutes.checked_add(n.checked_mul(per)?)?;
-        if minutes > LONGEST_DELAY_MINUTES {
+        secs = secs.checked_add(n.checked_mul(per)?)?;
+        if secs > LONGEST_DELAY_SECS {
             return None;
         }
         found = true;
     }
-    if !found {
-        return None;
-    }
-    Span::new().try_minutes(minutes).ok()
+    found.then_some(secs)
 }
 
 /// What the brackets after a time say of its zone.
@@ -329,6 +397,7 @@ mod tests {
             Limit {
                 window: Some("5-hour".into()),
                 resets_at: Some(local(11, 16, 11, 20)),
+                spares: Vec::new(),
             }
         );
     }
@@ -340,6 +409,7 @@ mod tests {
             Limit {
                 window: Some("5-hour".into()),
                 resets_at: Some(local(11, 16, 23, 0)),
+                spares: Vec::new(),
             }
         );
         // Written on 2026-11-12, read on the 16th before it passed.
@@ -348,6 +418,7 @@ mod tests {
             Limit {
                 window: Some("7-day".into()),
                 resets_at: Some(local(11, 16, 23, 0)),
+                spares: Vec::new(),
             }
         );
     }
@@ -446,6 +517,64 @@ mod tests {
         assert_eq!(
             read("resets 1:20pm (or later)").resets_at,
             Some(local(11, 16, 13, 20))
+        );
+    }
+
+    /// Antigravity's notices, as recorded (see `fixtures/failures/README.md`).
+    const THIRD_PARTY_QUOTA: &str =
+        include_str!("../fixtures/failures/antigravity-third-party-quota.txt");
+
+    #[test]
+    fn antigravitys_third_party_quota_names_its_window_its_reset_and_spares_gemini() {
+        let secs = |h: u64, m: u64, s: u64| std::time::Duration::from_secs(h * 3600 + m * 60 + s);
+        let expected = [
+            secs(126, 29, 45),
+            secs(125, 45, 49),
+            secs(130, 21, 34),
+            secs(0, 24, 59),
+        ];
+        let lines: Vec<&str> = THIRD_PARTY_QUOTA.lines().collect();
+        assert_eq!(lines.len(), expected.len());
+        for (said, after) in lines.into_iter().zip(expected) {
+            assert!(quota_notice(said), "{said}");
+            assert!(quota_notice(&format!("\n\n{said}\n")), "{said}");
+            assert_eq!(
+                read(said),
+                Limit {
+                    window: Some("third-party".into()),
+                    resets_at: Some(now() + after),
+                    spares: vec!["gemini".into()],
+                },
+                "{said}"
+            );
+        }
+    }
+
+    #[test]
+    fn an_answer_that_talks_about_a_quota_is_not_antigravitys_notice() {
+        assert!(!quota_notice(
+            "The tests pass. Note that the API quota reached its daily cap in staging."
+        ));
+        assert!(!quota_notice("Third-party quota reached."));
+        assert!(!quota_notice("\u{26a0} The build is slow."));
+    }
+
+    #[test]
+    fn packed_delays_as_antigravity_writes_them() {
+        let at = |said: &str| read(said).resets_at;
+        let secs = |n: u64| Some(now() + std::time::Duration::from_secs(n));
+        assert_eq!(at("Resets in 45s."), secs(45));
+        assert_eq!(at("Resets in 2d3h."), secs(2 * 86_400 + 3 * 3600));
+        assert_eq!(at("Resets in 1h."), secs(3600));
+        assert_eq!(at("try again in 2 hours 5 minutes"), secs(2 * 3600 + 300));
+        assert_eq!(at("Resets in 745h."), None, "past a month");
+        assert_eq!(at("Resets in 12x."), None);
+        assert_eq!(at("Resets in 12."), None);
+        // Other limits leave no model out.
+        assert!(
+            read("You've hit your 5-hour limit \u{b7} resets 11pm")
+                .spares
+                .is_empty()
         );
     }
 

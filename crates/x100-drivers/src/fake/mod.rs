@@ -243,6 +243,7 @@ impl Protocol for FakeProtocol {
                             name: w.name,
                             used: Percent::clamped(f64::from(w.used)),
                             resets_at: w.resets_in_secs.map(|s| now + Duration::from_secs(s)),
+                            models: None,
                         })
                         .collect(),
                 )

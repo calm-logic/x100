@@ -1,11 +1,11 @@
 //! Wording for drivers: why none fits, handoffs, failures and what a driver's events say.
 
+use x100_core::capacity::Account;
 use x100_core::driver::Driver;
 use x100_core::driver::{
     DriverEvent, Failure, Handoff, HandoffCause, InFlight, Incompatible, PlannedReason,
     RetireReason, StopReason, TakeoverCause, Unfit,
 };
-use x100_core::capacity::Account;
 use x100_core::harness::{OneOffCall, OneOffPurpose, ProviderFailure};
 use x100_core::id::DriverId;
 use x100_core::ledger::BudgetReached;

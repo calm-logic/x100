@@ -441,21 +441,30 @@ pub(crate) fn usage_heard(
 /// when the account is spent until, for the failure's record. Blocks.
 pub(crate) fn limit_reached(
     shared: &Shared,
-    harness: HarnessId,
+    of: HarnessModel,
     said: String,
     resets_at: Option<x100_core::time::Timestamp>,
 ) -> Option<x100_core::time::Timestamp> {
     let now = shared.clock.now();
     let read = x100_drivers::limits::read_limit(&said, now);
+    let harness = of.harness;
     let window = shared.daemon.with_state(|d| {
         let account = d.harness(harness).map(Account::of)?;
-        Some(x100_router::spent(
-            d,
-            &account,
-            read.window,
-            resets_at.or(read.resets_at),
-            now,
-        ))
+        let mut window =
+            x100_router::spent(d, &account, read.window, resets_at.or(read.resets_at), now);
+        // A limit that leaves some models out, as Antigravity's third-party quota leaves its
+        // Gemini ones, holds back the account's other models and the one that stopped on it.
+        if !read.spares.is_empty() {
+            let mut models: std::collections::BTreeSet<_> = d
+                .harnesses()
+                .filter(|h| Account::of(h) == account)
+                .flat_map(|h| h.models.iter().map(|m| m.model.clone()))
+                .filter(|m| !read.spares.iter().any(|s| m.0.starts_with(s.as_str())))
+                .collect();
+            models.insert(of.model);
+            window.models = Some(models);
+        }
+        Some(window)
     });
     let window = window?;
     let until = window.resets_at;

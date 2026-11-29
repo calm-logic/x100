@@ -89,6 +89,16 @@ M3's real runs settle the unknowns; delete each from this file once it is settle
   `rateLimitExceeded`, `usageLimitExceeded`, `unauthorized`, `httpConnectionFailed`,
   `responseStreamDisconnected`. Run: `badRequest`, `contextWindowExceeded`, `sandboxError`, `modelNotFound`.
   `error{willRetry:true}` means it is still retrying.
+- **Code-mode host.** Codex runs its `exec` tool, the way its models reach x100's tools, in
+  `codex-code-mode-host`, found next to the `codex` program. Without it, 0.171.0 sends one `warning`
+  notification at the first turn, "Code Mode is unavailable because failed to spawn code-mode host
+  <path>: host executable was not found. Code mode will fail closed; enable `features.code_mode_host` and
+  install `codex-code-mode-host`.", and nothing else: no tool call fails and the turn ends completed, with the
+  model describing the failure in its own words. The driver fails on that warning as a missing program
+  (`Blocked::ProgramMissing`), which keeps the harness out until the builder puts the helper back and tries
+  again. The model's words are not read. Recorded against the fake provider in
+  `crates/x100-drivers/fixtures/failures/` and checked by
+  `x100-drivers --test codex codex_without_its_code_mode_host_fails_as_a_missing_program`.
 - **Login.** Cleanest for a placeholder: a custom provider in `config.toml` with `base_url` and `env_key`.
   ChatGPT login is OAuth with refresh, not a static token.
 - **Proxy.** `CODEX_CA_CERTIFICATE` for the authority. It honours `HTTPS_PROXY`. With its optional features
@@ -135,7 +145,19 @@ Researched and verified against `agy 1.5.14` on the local fake provider (no mode
   emits an `agent_message_chunk` prefixed with `agent executor error:` carrying the HTTP status and RPC status
   (`UNAUTHENTICATED`, `PERMISSION_DENIED`, `RESOURCE_EXHAUSTED`, `INTERNAL`) before finishing `session/prompt`.
   The driver detects that chunk and emits `DriverOutput::Failed` with `classify_antigravity`. In 1.5.14, 401,
-  403 and 500 fail promptly, while 429 uses internal backoff before giving up.
+  403 and 500 fail promptly, while 429 uses internal backoff before giving up. A `RESOURCE_EXHAUSTED` that
+  reaches the driver is a spent quota: it spends the account, with no reset named, for the daemon's
+  `limit_fallback`, since the next cheapest model is often on the same account (T-011). No raw line of a real
+  one has been recorded; its fixture has the shape above and says so.
+- **Quota notices.** A spent quota on a login is not an error: `agy` sends its own notice as the turn's ordinary
+  assistant text, and the turn ends completed. Recorded on 2026-11-27, on claude-sonnet-5-5 and
+  claude-opus-5-5: "⚠ Third-party quota reached. Please switch to Gemini models or upgrade your subscription to
+  increase your limits. Resets in 126h29m45s." The delay was seen from "24m59s" to "130h21m34s". A turn whose
+  whole text begins with the warning sign and says "quota reached" fails as a usage limit, with the reset
+  read from the delay. A third-party quota holds back the account's non-Gemini models only: its window,
+  "third-party", names them, and the login's Gemini models stay free, as the notice says. Whether the quota
+  covers every non-Gemini model on the account, `agy` does not say; x100 takes it that it does, since one
+  notice came on both Claude models.
 - **Two harnesses.**
   - `Antigravity` (`HarnessKind::Antigravity`): uses `GEMINI_API_KEY` (sent as `X-Goog-Api-Key` to
     `generativelanguage.googleapis.com`, overridable via `GOOGLE_GEMINI_BASE_URL` for tests). Offers Gemini
