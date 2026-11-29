@@ -6,6 +6,7 @@ mod common;
 
 use common::*;
 use x100_app::chat::ActivityStep;
+use x100_core::transcript::{Entry, Item};
 
 const ACTIVITY_SCRIPT: &str = r#"
 [harness]
@@ -165,7 +166,6 @@ fn a_long_live_list_scrolls_in_itself_follows_the_newest_and_folds_from_its_foot
             .expect("client holds project");
         project
     });
-
     let (window, mut vcx) = run.open(client.clone());
     pump_until(&mut vcx, "composer is drawn", |vcx| {
         bounds(vcx, "composer-input").is_some()
@@ -189,15 +189,73 @@ fn a_long_live_list_scrolls_in_itself_follows_the_newest_and_folds_from_its_foot
         })
     };
 
-    // The first batch: a thought, a write that fails, and 29 that do.
-    pump_until(&mut vcx, "the first batch of steps streams in", |vcx| {
-        live(vcx).is_some_and(|(_, n)| n >= 31)
-    });
-    let (turn, steps) = live(&mut vcx).expect("a live turn");
-    assert_eq!(
-        steps, 31,
-        "the second batch came before the test could look"
+    // The chief's own turn answers the builder and ends; the long turn is then played into the
+    // chat step by step, so each batch arrives exactly when the test has looked at the last.
+    run.settle(&client, project);
+    pump_until(
+        &mut vcx,
+        "the chief's own turn is in the chat, ended",
+        |vcx| {
+            vcx.read(|cx| {
+                let feed = chat.read(cx).activity();
+                !feed.turns.is_empty() && feed.live_index().is_none()
+            })
+        },
     );
+    let mut at = 0u64;
+    let mut play = |vcx: &mut gpui::VisualTestContext, items: Vec<Item>| {
+        for item in items {
+            at += 1;
+            let entry = Entry {
+                at: x100_core::time::Timestamp::from_millis(1_900_000_000_000 + at),
+                driver: x100_core::id::DriverId::from_u128(7),
+                item,
+            };
+            vcx.update(|_, cx| chat.update(cx, |c, cx| c.on_transcript(entry, cx)));
+        }
+        pump(vcx);
+    };
+    let writes = |from: usize, to: usize| -> Vec<Item> {
+        (from..to)
+            .flat_map(|i| {
+                let call = format!("w{i}");
+                [
+                    Item::ToolCall {
+                        call: call.clone(),
+                        name: "write".into(),
+                        input: serde_json::json!({ "path": format!("notes/{i}.md") }),
+                    },
+                    Item::ToolResult {
+                        call,
+                        output: format!("wrote 1 byte to notes/{i}.md"),
+                        is_error: false,
+                    },
+                ]
+            })
+            .collect()
+    };
+    let mut first = vec![
+        Item::TurnStarted,
+        Item::Text {
+            text: "Writing the notes.".into(),
+        },
+        Item::ToolCall {
+            call: "bad".into(),
+            name: "write".into(),
+            input: serde_json::json!({ "path": "/dev/null/cannot" }),
+        },
+        Item::ToolResult {
+            call: "bad".into(),
+            output: "File exists (os error 17)".into(),
+            is_error: true,
+        },
+    ];
+    first.extend(writes(1, 30));
+    play(&mut vcx, first);
+
+    // The first batch: a thought, a write that fails, and 29 that do.
+    let (turn, steps) = live(&mut vcx).expect("a live turn");
+    assert_eq!(steps, 31);
     let step = |i: usize| sel(format!("chat-activity-step-{turn}-{i}"));
     let composer = bounds(&mut vcx, "composer-input").expect("composer");
 
@@ -244,15 +302,12 @@ fn a_long_live_list_scrolls_in_itself_follows_the_newest_and_folds_from_its_foot
     // The builder scrolls up to the top of the list: it stays there while the second batch
     // arrives.
     wheel(&mut vcx, list.center(), 4000.);
+    // The chat around it may have scrolled too, once the list reached its top.
+    let list = bounds(&mut vcx, "chat-activity-details").expect("list");
     let first = bounds(&mut vcx, step(0)).expect("first step");
     assert!(
         (first.top() - list.top()).abs() < gpui::px(6.),
         "scrolled to the top: {first:?} in {list:?}"
-    );
-    assert_eq!(
-        live(&mut vcx).map(|(_, n)| n),
-        Some(31),
-        "the second batch came before the test scrolled up"
     );
 
     // Hovering the failed step says why it failed; clicking it says so in its details.
@@ -285,10 +340,8 @@ fn a_long_live_list_scrolls_in_itself_follows_the_newest_and_folds_from_its_foot
     pump(&mut vcx);
 
     let held = bounds(&mut vcx, step(0)).expect("first step");
-    pump_until(&mut vcx, "the second batch streams in", |vcx| {
-        live(vcx).is_some_and(|(_, n)| n >= 41)
-    });
-    pump(&mut vcx);
+    play(&mut vcx, writes(30, 40));
+    assert_eq!(live(&mut vcx).map(|(_, n)| n), Some(41));
     assert_eq!(
         bounds(&mut vcx, step(0)),
         Some(held),
@@ -302,15 +355,8 @@ fn a_long_live_list_scrolls_in_itself_follows_the_newest_and_folds_from_its_foot
 
     // Back at the foot, the list follows the newest again.
     wheel(&mut vcx, list.center(), -8000.);
-    assert_eq!(
-        live(&mut vcx).map(|(_, n)| n),
-        Some(41),
-        "the third batch came before the test scrolled down"
-    );
-    pump_until(&mut vcx, "the third batch streams in", |vcx| {
-        live(vcx).is_some_and(|(_, n)| n >= 46)
-    });
-    pump(&mut vcx);
+    play(&mut vcx, writes(40, 45));
+    assert_eq!(live(&mut vcx).map(|(_, n)| n), Some(46));
     let list = bounds(&mut vcx, "chat-activity-details").expect("list");
     let newest = bounds(&mut vcx, step(45)).expect("newest step");
     assert!(
@@ -339,60 +385,10 @@ cache_lifetime_secs = 604800
 efforts = ["low", "medium", "high", "max"]
 price = { input = 1.0, output = 5.0 }
 
-# One long turn in three batches, with a pause before each later one so the test can scroll the
-# list between them. It ends in a long sleep, so the turn stays live.
 [[turn]]
 when = { input_contains = "Review the setup" }
 steps = [
-  { text = "Writing the notes." },
-  { write = "/dev/null/cannot", content = "x" },
-  { write = "notes/1.md", content = "1" },
-  { write = "notes/2.md", content = "2" },
-  { write = "notes/3.md", content = "3" },
-  { write = "notes/4.md", content = "4" },
-  { write = "notes/5.md", content = "5" },
-  { write = "notes/6.md", content = "6" },
-  { write = "notes/7.md", content = "7" },
-  { write = "notes/8.md", content = "8" },
-  { write = "notes/9.md", content = "9" },
-  { write = "notes/10.md", content = "10" },
-  { write = "notes/11.md", content = "11" },
-  { write = "notes/12.md", content = "12" },
-  { write = "notes/13.md", content = "13" },
-  { write = "notes/14.md", content = "14" },
-  { write = "notes/15.md", content = "15" },
-  { write = "notes/16.md", content = "16" },
-  { write = "notes/17.md", content = "17" },
-  { write = "notes/18.md", content = "18" },
-  { write = "notes/19.md", content = "19" },
-  { write = "notes/20.md", content = "20" },
-  { write = "notes/21.md", content = "21" },
-  { write = "notes/22.md", content = "22" },
-  { write = "notes/23.md", content = "23" },
-  { write = "notes/24.md", content = "24" },
-  { write = "notes/25.md", content = "25" },
-  { write = "notes/26.md", content = "26" },
-  { write = "notes/27.md", content = "27" },
-  { write = "notes/28.md", content = "28" },
-  { write = "notes/29.md", content = "29" },
-  { sleep_ms = 5000 },
-  { write = "notes/30.md", content = "30" },
-  { write = "notes/31.md", content = "31" },
-  { write = "notes/32.md", content = "32" },
-  { write = "notes/33.md", content = "33" },
-  { write = "notes/34.md", content = "34" },
-  { write = "notes/35.md", content = "35" },
-  { write = "notes/36.md", content = "36" },
-  { write = "notes/37.md", content = "37" },
-  { write = "notes/38.md", content = "38" },
-  { write = "notes/39.md", content = "39" },
-  { sleep_ms = 5000 },
-  { write = "notes/40.md", content = "40" },
-  { write = "notes/41.md", content = "41" },
-  { write = "notes/42.md", content = "42" },
-  { write = "notes/43.md", content = "43" },
-  { write = "notes/44.md", content = "44" },
-  { sleep_ms = 600000 },
+  { call = { message = { to = "builder", body = "Looking.", attachments = [] } } },
 ]
 
 [[turn]]
