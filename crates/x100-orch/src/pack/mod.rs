@@ -577,7 +577,12 @@ fn head_split(
             let _ = writeln!(init, "Effort: {:?}", a.effort);
         }
         init.push_str(&place(state, t.task.id));
-        let _ = writeln!(init, "{}", t.task.ask);
+        let _ = writeln!(
+            init,
+            "{}{}",
+            t.task.ask,
+            items::attachments(state, &t.task.attachments)
+        );
         match &t.progress {
             Some(pr) => {
                 let done = pr
@@ -876,9 +881,15 @@ fn chat(state: &ProjectState) -> String {
             if body.len() < m.message.body.len() {
                 body.push('…');
             }
-            let files = match m.message.attachments.len() {
-                0 => String::new(),
-                n => format!(" [{n} attached]"),
+            // By id, so the chief can still pass on a file from a message its inbox no longer
+            // holds.
+            let files = match &m.message.attachments[..] {
+                [] => String::new(),
+                some => {
+                    let named: Vec<String> =
+                        some.iter().map(|f| items::file_named(state, *f)).collect();
+                    format!(" [attached: {}]", named.join(", "))
+                }
             };
             Some(format!("- {who}: {}{files}\n", body.replace('\n', "\n  ")))
         })
