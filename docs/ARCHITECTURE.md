@@ -2307,6 +2307,12 @@ or at the landing of a worker's accept, and the merge it undid was gone from the
 keep-session nearly was from Tech's (`undone_merge`). An edit that changes a file a merge brought, rather than
 putting it back, is the agent's own work and is committed as before.
 
+The check first takes the sandbox's tip (`Git::sync_in`). A tip the daemon refuses, because it does not follow the
+branch the daemon holds, is the refusal the commit would give, and the check returns it. It never compares the
+worktree with the daemon's older tip, which still holds what the sandbox dropped (T-184, `undone_merges`'s test
+`a_sandbox_tip_that_does_not_follow_its_branch_is_named_not_compared_with_the_old_tip`). A worktree that follows its
+branch is compared as above, so a merge's own deletions commit (`a_worktree_following_its_branch_commits_after_a_merge_deleted_files`).
+
 The cost, measured on this repository (45 branches, 665 commits) in an agent's sandbox on a loaded machine, 20
 worktrees each with a private store: a checkpoint takes about 24 ms against 11 ms with no store, 43 ms when the
 store has a new commit to take in, and a `resolve` 2.5 ms against 1 ms. The taking walks only what the
