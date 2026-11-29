@@ -40,5 +40,5 @@ pub use upkeep::{
     DEFAULT_WARM, LONG_CACHE_LIFETIME, Upkeep, hand_off, has_active_tasks, upkeep, warm_until,
     warm_until_with,
 };
-pub use usage::{REHEAR, heard, spent, window_reset};
+pub use usage::{FIRST_HOLD, REHEAR, backoff, heard, spent, turn_completed, window_reset};
 pub use world::{Installed, Occupancy, Slot, World, slot};

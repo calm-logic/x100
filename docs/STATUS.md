@@ -5,6 +5,21 @@ for the session that orchestrates it. The full running log, run by run, is in `g
 
 ## Where the build stands
 
+- **A limit nothing gives a reset for backs off instead of holding the account an hour (owner, 2026-11-28, built,
+  reviewed by Tech). Touches drivers and logins (how long a spent account is held).** A Gemini key's
+  `RESOURCE_EXHAUSTED` 429, or any limit whose words and reported windows give no reset, holds the account 2
+  minutes, doubling on each repeat up to `limit_fallback` (60 minutes); a turn that completes on the account resets
+  it. Logins follow the same rule, since it applies only when nothing gives a reset. The backoff is recorded with
+  the limit (`UsageReported.backoff`, `BackoffReset`, both read by default from older logs), so it survives a
+  restart, and the Log line names the account, the cool-off and its count, never a key. Tests: router
+  `a_limit_with_no_reset_backs_off_from_two_minutes_doubling_to_the_fallback_until_a_turn_completes`, orch
+  `a_keys_limit_with_no_reset_cools_off_two_minutes_doubling_to_an_hour` and
+  `a_turn_completed_on_the_key_starts_its_cool_off_again_from_two_minutes`, store
+  `a_keys_backoff_and_its_reset_read_back_after_a_reopen`. Fixtures `stored_logs/71379007` (expose and dogfood
+  left out for want of a network). Rerun by Tech after the merge (`X100_SKIP=browser,containers`): workspace build,
+  clippy and fmt clean; core 236, router 35, store 60, client lib 44, drivers 96, orch 271, x100d `capacity` 4,
+  `process` 12 and `handoff` 4 pass, at load 34 to 86. No whole-workspace test run. Not verified on macOS; no real
+  Gemini key was used.
 - **No client answers from a snapshot the daemon has moved on from (2026-11-28, built, reviewed by Tech).**
   `x100-client` `Client::stale` says once whether the state a client holds is the daemon's now: the connection is
   lost, or the daemon is another build. `Stale::says` writes the shared words, ending with how that client is

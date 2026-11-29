@@ -526,6 +526,7 @@ fn a_window_over_some_models_reads_back_with_them_after_a_reopen() {
                 account: account.clone(),
                 windows: vec![window.clone()],
                 limit: Some("\u{26a0} Third-party quota reached. Resets in 126h29m45s.".into()),
+                backoff: None,
             },
         )
         .unwrap();
@@ -545,4 +546,57 @@ fn a_window_over_some_models_reads_back_with_them_after_a_reopen() {
             .window
             .covers(&ModelName("gemini-4-argon".into()))
     );
+}
+
+/// The owner asked whether a key's cool-off survives a daemon restart, as the hour's hold did: it
+/// does, since the backoff is recorded with the limit in the daemon's log, and so is its reset
+/// after a completed turn.
+#[test]
+fn a_keys_backoff_and_its_reset_read_back_after_a_reopen() {
+    use std::time::Duration;
+    use x100_core::capacity::{Account, Backoff, UsageWindow};
+    use x100_core::id::HarnessId;
+    use x100_core::money::Percent;
+
+    let dir = tempfile::tempdir().unwrap();
+    let (fake, clock) = common::clock();
+    let account = Account::Harness(HarnessId::from_u128(2));
+    let backoff = Backoff {
+        count: 3,
+        lasts: Duration::from_secs(8 * 60),
+    };
+    let held = |at: u64| DaemonEvent::UsageReported {
+        account: account.clone(),
+        windows: vec![UsageWindow {
+            name: "limit".into(),
+            used: Percent::ALL,
+            resets_at: Some(Timestamp::from_millis(at)),
+            models: None,
+        }],
+        limit: Some("Error 429, Status: RESOURCE_EXHAUSTED".into()),
+        backoff: Some(backoff),
+    };
+    {
+        let log = open_daemon_log(dir.path(), clock.clone()).unwrap();
+        fake.set(Timestamp::from_millis(1_000)).unwrap();
+        log.append(Actor::Daemon, held(481_000)).unwrap();
+    }
+    let reopened = open_daemon_log(dir.path(), clock.clone()).unwrap();
+    assert_eq!(reopened.state().backoff(&account), Some(backoff));
+    assert_eq!(
+        reopened.state().windows(&account)[0].window.resets_at,
+        Some(Timestamp::from_millis(481_000)),
+        "the hold too"
+    );
+    reopened
+        .append(
+            Actor::Daemon,
+            DaemonEvent::BackoffReset {
+                account: account.clone(),
+            },
+        )
+        .unwrap();
+    drop(reopened);
+    let again = open_daemon_log(dir.path(), clock).unwrap();
+    assert_eq!(again.state().backoff(&account), None);
 }

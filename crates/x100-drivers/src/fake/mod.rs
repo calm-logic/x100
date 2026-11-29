@@ -266,6 +266,7 @@ impl Protocol for FakeProtocol {
                     FailKind::UsageLimit => Some(ProviderFailure::UsageLimit {
                         said: detail.clone(),
                         resets_at: None,
+                        backoff: None,
                     }),
                     FailKind::Run => None,
                 };

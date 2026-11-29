@@ -689,7 +689,16 @@ the account to, and its Log line names the account, the harness's words and that
 zone this machine's database does not know, a delay longer than 31 days or below zero, or a time out of range
 makes the time unreadable; the parser never panics on the provider's words. Words that name no window are taken
 to mean the account's fullest window that resets later; words with no time it can read fall back on that
-window's reset, and failing that on the daemon's `limit_fallback` (an hour), after which one turn tries again.
+window's reset. When nothing gives a reset, the account is held for its backoff (owner, 2026-11-28): two
+minutes for the first such limit, doubling on each repeat (4, 8, 16, 32) up to the daemon's `limit_fallback`
+(an hour), after which one turn tries again. Google's `RESOURCE_EXHAUSTED` on a Gemini key is the case it is
+for: it does not say whether a per-minute or a daily quota ran out, so a per-minute one costs minutes and a
+spent daily quota still ends up held for the hour. Logins take the same backoff, for the same reason: a
+login's limit nearly always names its reset or has a reported window that does, and when neither does, x100
+knows no more of it than of a key's. A turn that completes on the account ends the backoff with
+`BackoffReset`, so the next limit starts again from two minutes. Each hold is recorded with its limit in
+`UsageReported` (`backoff`: its count and length), so it survives a restart as the hold itself does, and the
+failure's Log line names the account, the cool-off and its count.
 The agent's next driver is a takeover as for any failure: the router skips every harness on the spent login, so
 the work goes to another allowed harness if one fits, or is queued until the reset. Nothing retries in a loop: a
 spent login is out of every choice until its reset job fires.

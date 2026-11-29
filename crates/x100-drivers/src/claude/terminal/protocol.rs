@@ -266,6 +266,7 @@ impl ClaudeTerminal {
             Some(said) => Some(ProviderFailure::UsageLimit {
                 said,
                 resets_at: None,
+                backoff: None,
             }),
             None => classify_claude(category, None, detail),
         }
@@ -600,6 +601,7 @@ mod tests {
                 provider: Some(ProviderFailure::UsageLimit {
                     said: said.into(),
                     resets_at: None,
+                    backoff: None,
                 }),
             }))
         );
