@@ -13,6 +13,7 @@ use x100_core::memory::NoteName;
 use x100_core::party::Actor;
 use x100_core::testing::{commit, fernleaf};
 use x100_core::time::Timestamp;
+use x100_core::tool::ToolCall;
 
 use super::*;
 
@@ -77,9 +78,13 @@ impl Log {
     }
 
     fn rate(&mut self, id: ActionId) {
+        self.rate_as(id, Risk::Low);
+    }
+
+    fn rate_as(&mut self, id: ActionId, risk: Risk) {
         let c = Classification {
             kind: ActionKind::Other,
-            risk: Risk::Low,
+            risk,
             by: ClassifiedBy::Rules,
             why: "Downloads packages.".into(),
         };
@@ -89,6 +94,26 @@ impl Log {
     /// A request out of the sandbox, rated, let through and carried out, its four events together.
     fn egress(&mut self, agent: AgentId, method: &str, host: &str) -> ActionId {
         let id = self.propose(agent, method, host);
+        self.rate(id);
+        self.step(id, Actor::Daemon, ActionEvent::Allowed);
+        self.step(id, Actor::Daemon, ActionEvent::CarriedOut);
+        id
+    }
+
+    fn low_tool(&mut self, agent: AgentId, call: ToolCall) -> ActionId {
+        self.serial += 1;
+        let id = ActionId::from_u128(10_000 + self.serial);
+        self.push(
+            Actor::Agent(agent),
+            ProjectEvent::ActionProposed(Action {
+                id,
+                agent,
+                request: Request::Tool {
+                    driver: DRIVER,
+                    call,
+                },
+            }),
+        );
         self.rate(id);
         self.step(id, Actor::Daemon, ActionEvent::Allowed);
         self.step(id, Actor::Daemon, ActionEvent::CarriedOut);
@@ -205,12 +230,88 @@ fn a_run_of_routine_egress_shows_as_one_line_with_a_count() {
     let mut want = vec![
         "Chief: Sent a GET request to registry.npmjs.org 5 times, each let through".to_owned(),
     ];
-    want.extend(four("Tech", "GET", "crates.io"));
-    want.extend(four("Chief", "POST", NPM));
+    want.push("Tech: Sent a GET request to crates.io, let through".into());
+    want.push("Chief: Sent a POST request to registry.npmjs.org, let through".into());
     want.push("Chief: Sent a GET request to registry.npmjs.org twice, each let through".into());
     want.push("Chief: Chief read the memory note stack".into());
-    want.extend(four("Chief", "GET", NPM));
+    want.push("Chief: Sent a GET request to registry.npmjs.org, let through".into());
     assert_eq!(log.shown(), want);
+}
+
+#[test]
+fn successful_low_risk_actions_are_one_line_and_repeat_counts_keep_actors_distinct() {
+    let mut log = Log::new();
+    let (ceo, tech) = (log.ceo, log.tech);
+    log.low_tool(ceo, ToolCall::ListIntegrations {});
+    log.low_tool(ceo, ToolCall::ListIntegrations {});
+    log.low_tool(tech, ToolCall::ListIntegrations {});
+
+    let shown = log.shown();
+    assert_eq!(
+        shown,
+        [
+            "Chief: Completed twice: list the integrations",
+            "Tech: Completed: list the integrations",
+        ]
+    );
+    assert!(shown.iter().all(|line| !line.contains("wants to")));
+    assert!(shown.iter().all(|line| !line.contains("Rated as")));
+    assert!(shown.iter().all(|line| !line.contains("Let through")));
+    assert!(shown.iter().all(|line| !line.contains("Carried out")));
+}
+
+#[test]
+fn successful_low_risk_actions_fold_across_pages_but_raw_rows_remain_available() {
+    let mut log = Log::new();
+    for _ in 0..3 {
+        log.low_tool(log.ceo, ToolCall::ListIntegrations {});
+    }
+    let split = log.from + 7;
+    let (older, newer) = (&log.events[log.from..split], &log.events[split..]);
+    let mut lines = LogLines::default();
+    add(&mut lines, &log.state, newer, true);
+    add(&mut lines, &log.state, older, false);
+
+    assert_eq!(
+        text(&lines),
+        ["Chief: Completed 3 times: list the integrations"]
+    );
+    assert_eq!(lines.raw_iter().count(), newer.len() + older.len());
+
+    let mut appended = LogLines::default();
+    add(
+        &mut appended,
+        &log.state,
+        &log.events[log.from..log.from + 4],
+        true,
+    );
+    add(&mut appended, &log.state, &log.events[log.from + 4..], true);
+    assert_eq!(
+        text(&appended),
+        ["Chief: Completed 3 times: list the integrations"]
+    );
+}
+
+#[test]
+fn medium_actions_keep_their_rating_and_lifecycle_rows() {
+    let mut log = Log::new();
+    let id = log.propose(log.ceo, "POST", NPM);
+    log.rate_as(id, Risk::Medium);
+    log.step(id, Actor::Daemon, ActionEvent::Allowed);
+    log.step(id, Actor::Daemon, ActionEvent::CarriedOut);
+
+    let what = "send a POST request to registry.npmjs.org";
+    assert_eq!(
+        log.shown(),
+        [
+            format!("Chief: Chief wants to {what}"),
+            format!(
+                "x100: Rated as something else (medium risk), by rule: {what}. Downloads packages."
+            ),
+            format!("x100: Let through: {what}"),
+            format!("x100: Carried out: {what}"),
+        ]
+    );
 }
 
 #[test]
@@ -259,7 +360,7 @@ fn held_denied_and_failed_egress_never_folds_and_ends_the_run() {
         format!("You: The builder approved: {what}"),
         format!("x100: Carried out: {what}"),
     ]);
-    want.extend(four("Chief", "GET", NPM));
+    want.push("Chief: Sent a GET request to registry.npmjs.org, let through".into());
     want.extend([
         format!("Chief: Chief wants to {what}"),
         rated,
@@ -320,13 +421,6 @@ fn a_run_read_in_two_pages_shows_as_one_line_where_it_began() {
     assert_eq!(shown_from(&log.state, older, newer), text(&lines));
 }
 
-fn one(who: &str, method: &str, host: &str) -> String {
-    format!(
-        "{who}: Sent a {method} request to {host}, let through at low risk by rule. Downloads \
-         packages."
-    )
-}
-
 #[test]
 fn a_run_recorded_one_event_a_request_folds_as_the_step_by_step_one_did() {
     // The same requests, recorded each way, and the way an older log carried on by a newer daemon
@@ -360,13 +454,16 @@ fn a_run_recorded_one_event_a_request_folds_as_the_step_by_step_one_did() {
     let run =
         |n: &str| format!("Chief: Sent a GET request to registry.npmjs.org {n}, each let through");
     let mut want = vec![run("5 times")];
-    want.extend(four("Tech", "GET", "crates.io"));
-    want.extend(four("Chief", "POST", NPM));
+    want.push("Tech: Sent a GET request to crates.io, let through".into());
+    want.push("Chief: Sent a POST request to registry.npmjs.org, let through".into());
     want.push(run("twice"));
     assert_eq!(old.shown(), want, "step by step");
 
-    let mut want = vec![run("5 times"), one("Tech", "GET", "crates.io")];
-    want.extend(four("Chief", "POST", NPM));
+    let mut want = vec![
+        run("5 times"),
+        "Tech: Sent a GET request to crates.io, let through".into(),
+    ];
+    want.push("Chief: Sent a POST request to registry.npmjs.org, let through".into());
     want.push(run("twice"));
     assert_eq!(new.shown(), want, "one event a request");
     assert_eq!(mixed.shown(), want, "both forms in one log");

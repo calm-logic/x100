@@ -171,12 +171,31 @@ impl Names<'_> {
 /// same host, each let through without asking and carried out.
 pub fn egress_run(n: &Names, agent: AgentId, method: &str, host: &str, count: usize) -> Line {
     let times = match count {
+        1 => String::new(),
         2 => "twice".to_owned(),
         n => format!("{n} times"),
     };
+    let suffix = if times.is_empty() {
+        ", let through".to_owned()
+    } else {
+        format!(" {times}, each let through")
+    };
     Line {
         who: n.agent(agent),
-        text: format!("Sent a {method} request to {host} {times}, each let through"),
+        text: format!("Sent a {method} request to {host}{suffix}"),
+    }
+}
+
+/// The compact line for one or more successful low-risk actions other than egress.
+pub fn successful_action(n: &Names, agent: AgentId, what: &str, count: usize) -> Line {
+    let times = match count {
+        1 => String::new(),
+        2 => " twice".to_owned(),
+        n => format!(" {n} times"),
+    };
+    Line {
+        who: n.agent(agent),
+        text: format!("Completed{times}: {what}"),
     }
 }
 
