@@ -523,7 +523,7 @@ fn variant_index(call: &ToolCall) -> usize {
         ToolCall::SearchLog { .. } => 28,
         ToolCall::RecordEvidence { .. } => 32,
         ToolCall::StartTask { .. } => 33,
-        ToolCall::Prioritize { .. } => 56,
+        ToolCall::Prioritize { .. } => 58,
         ToolCall::Comment { .. } => 34,
         ToolCall::RequestAccess { .. } => 35,
         ToolCall::ReadSpec { .. } => 36,
