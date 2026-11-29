@@ -83,7 +83,9 @@ impl Actor_ {
         {
             let shared = Arc::clone(&self.shared);
             match why.clone() {
-                ProviderFailure::UsageLimit { said, resets_at } => {
+                ProviderFailure::UsageLimit {
+                    said, resets_at, ..
+                } => {
                     let of = HarnessModel {
                         harness: r.harness,
                         model: r.model.clone(),
@@ -91,11 +93,17 @@ impl Actor_ {
                     let until =
                         blocking(move || route::limit_reached(&shared, of, said, resets_at)).await;
                     // The failure is recorded with the reset the router holds the account to,
-                    // read from the words or fallen back on, so its Log line says until when.
-                    if let (ProviderFailure::UsageLimit { resets_at, .. }, Some(until)) =
-                        (why, until)
+                    // read from the words or the account's backoff, so its Log line says until
+                    // when, and for how long and how many times in a row it backed off.
+                    if let (
+                        ProviderFailure::UsageLimit {
+                            resets_at, backoff, ..
+                        },
+                        Some((until, held)),
+                    ) = (why, until)
                     {
                         *resets_at = Some(until);
+                        *backoff = held;
                     }
                 }
                 why => {

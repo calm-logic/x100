@@ -1,0 +1,459 @@
+{
+  "daemon": {
+    "cool_offs": 0,
+    "credentials": {
+      "ref_01M6SBQ50018DMQEJCX9TQDNXN": {
+        "hosts": [
+          "generativelanguage.googleapis.com"
+        ],
+        "name": "Gemini Decision 1 key",
+        "replaced": false
+      }
+    },
+    "events": 9,
+    "harnesses": {
+      "hns_01M6SBQ500BR8F040YFB7NXZZ8": {
+        "kind": {
+          "custom": {
+            "name": "fake-anthropic"
+          }
+        },
+        "models": [
+          "fake-small"
+        ],
+        "tiers": [
+          "mid"
+        ]
+      }
+    },
+    "jobs": {},
+    "machines": {
+      "mch_01M6SBQ500BCPBB5BMADTNF0TP": {
+        "cap": 16,
+        "harnesses": 1,
+        "name": "local"
+      }
+    },
+    "projects": [
+      "prj_01M6SBQ50040GH2YH81APQ9A4Q",
+      "prj_01M6SBQ500B4984G7FZ510JGTE"
+    ],
+    "settings": {
+      "accounts": [],
+      "build_memory_floor": 8589934592,
+      "build_slots": 2,
+      "build_slots_dir": null,
+      "chief_and_leads_below": 97,
+      "compact_at_context": 50,
+      "cool_off": {
+        "nanos": 0,
+        "secs": 600
+      },
+      "decision_model": {
+        "credential": "ref_01M6SBQ50018DMQEJCX9TQDNXN",
+        "provider": "gemini"
+      },
+      "decision_models": [
+        {
+          "credential": "ref_01M6SBQ50018DMQEJCX9TQDNXN",
+          "enabled": true,
+          "provider": "gemini"
+        }
+      ],
+      "decision_threshold": 90,
+      "default_wait_deadline": {
+        "nanos": 0,
+        "secs": 86400
+      },
+      "desktop_notifications": true,
+      "disk_floor": 53687091200,
+      "github": null,
+      "homebox": null,
+      "last_turn_limit": {
+        "nanos": 0,
+        "secs": 180
+      },
+      "limit_fallback": {
+        "nanos": 0,
+        "secs": 3600
+      },
+      "memory_floor": 2147483648,
+      "minimum_repeat": {
+        "nanos": 0,
+        "secs": 300
+      },
+      "new_work_below": 90,
+      "projects_root": null,
+      "retire_after_age": {
+        "nanos": 0,
+        "secs": 14400
+      },
+      "retire_after_tasks": 10,
+      "retire_at_context": 70,
+      "run_without_sandbox": false,
+      "sandbox_programs": [],
+      "stall_timeout": {
+        "nanos": 0,
+        "secs": 300
+      },
+      "start_pack_share": 50,
+      "terminal_drivers_per_login": 4,
+      "turns_without_progress": 1
+    }
+  },
+  "projects": {
+    "prj_01M6SBQ50040GH2YH81APQ9A4Q": {
+      "actions": {
+        "act_01M6SBQ5007ZVB6PD8DTY50YJJ": {
+          "agent": "agt_01M6SBQ500PFPBMS88064FXYKC",
+          "error": null,
+          "request": "egress",
+          "state": "CarriedOut"
+        },
+        "act_01M6SBQ500JMBWGPQST08J8QW0": {
+          "agent": "agt_01M6SBQ500PFPBMS88064FXYKC",
+          "error": null,
+          "request": "egress",
+          "state": "Held"
+        },
+        "act_01M6SBQ500QRZ5BQKE55TJM67X": {
+          "agent": "agt_01M6SBQ500PFPBMS88064FXYKC",
+          "error": null,
+          "request": "egress",
+          "state": "Held"
+        },
+        "act_01M6SBQ500VM9B1WA3YZ4ZHYEH": {
+          "agent": "agt_01M6SBQ500PFPBMS88064FXYKC",
+          "error": null,
+          "request": "egress",
+          "state": "CarriedOut"
+        }
+      },
+      "agents": {
+        "agt_01M6SBQ500PFPBMS88064FXYKC": {
+          "cost": 0,
+          "drivers": 2,
+          "memories": [],
+          "open_tasks": 0,
+          "parent": null,
+          "position": "ceo",
+          "processes": [],
+          "retired": false,
+          "role": null,
+          "skills": 0,
+          "state": "Idle",
+          "waits": 0
+        }
+      },
+      "chat": [
+        "message",
+        "message",
+        "message",
+        "message",
+        "message",
+        "message"
+      ],
+      "chief": "agt_01M6SBQ500PFPBMS88064FXYKC",
+      "chief_rating": {
+        "effort": "medium",
+        "message": "msg_01M6SBQ5001G6NM8Q0CXN2P730",
+        "rated": {
+          "answered": {
+            "call": "one_01M6SBQ500X4GKQ49CKHSCQ04H",
+            "confidence": 90,
+            "difficulty": "medium"
+          }
+        },
+        "tier": "mid"
+      },
+      "code_dir": "/work/test/threshold",
+      "drivers": {
+        "drv_01M6SBQ5003C7FAAG1Z2X7VRKV": {
+          "agent": "agt_01M6SBQ500PFPBMS88064FXYKC",
+          "cost": 0,
+          "ended": true,
+          "harness": "hns_01M6SBQ500BR8F040YFB7NXZZ8",
+          "model": "fake-small",
+          "purpose": "work",
+          "state": "Ended",
+          "turns": 1,
+          "why": "wake"
+        },
+        "drv_01M6SBQ500V2M65NT6C0NNG3TP": {
+          "agent": "agt_01M6SBQ500PFPBMS88064FXYKC",
+          "cost": 0,
+          "ended": true,
+          "harness": "hns_01M6SBQ500BR8F040YFB7NXZZ8",
+          "model": "fake-small",
+          "purpose": "work",
+          "state": "Failed",
+          "turns": 3,
+          "why": "wake"
+        }
+      },
+      "events": 68,
+      "files": {},
+      "grants": [],
+      "homebox": false,
+      "intent": null,
+      "jobs": {
+        "job_01M6SBQ5001Y1DVX1GX8TPQ1V0": {
+          "does": "routine",
+          "fired": 0,
+          "state": "Cancelled"
+        },
+        "job_01M6SBQ50087QW4BKJ9Q9M0K9A": {
+          "does": "routine",
+          "fired": 0,
+          "state": "Cancelled"
+        },
+        "job_01M6SBQ500E3TCBE92NSS2F1WC": {
+          "does": "routine",
+          "fired": 0,
+          "state": "Cancelled"
+        }
+      },
+      "messages": {
+        "msg_01M6SBQ5001G6NM8Q0CXN2P730": {
+          "attachments": 0,
+          "awaited": false,
+          "body": "MAIL\nPort: 39583",
+          "in_reply_to": null,
+          "reply": null,
+          "route": "builder_to_ceo"
+        },
+        "msg_01M6SBQ5003QD0KH8Z6AFBYN3Q": {
+          "attachments": 0,
+          "awaited": false,
+          "body": "The chief ended its turns without answering \"MAIL\". Ask again, or see the Log for what it did.",
+          "in_reply_to": null,
+          "reply": null,
+          "route": "daemon_to_builder"
+        },
+        "msg_01M6SBQ500AJN3X3AD3WPANM48": {
+          "attachments": 0,
+          "awaited": false,
+          "body": "The chief ended its turns without answering \"MAIL\". Ask again, or see the Log for what it did.",
+          "in_reply_to": null,
+          "reply": null,
+          "route": "daemon_to_builder"
+        },
+        "msg_01M6SBQ500EZA54QMGWGKGVJ51": {
+          "attachments": 0,
+          "awaited": false,
+          "body": "The chief ended its turns without answering \"READ\". Ask again, or see the Log for what it did.",
+          "in_reply_to": null,
+          "reply": null,
+          "route": "daemon_to_builder"
+        },
+        "msg_01M6SBQ500WBXKMMQ67GM1T16Q": {
+          "attachments": 0,
+          "awaited": false,
+          "body": "MAIL\nPort: 39583",
+          "in_reply_to": null,
+          "reply": null,
+          "route": "builder_to_ceo"
+        },
+        "msg_01M6SBQ500XZM6Z3FBXA6W913S": {
+          "attachments": 0,
+          "awaited": false,
+          "body": "READ\nPort: 39583",
+          "in_reply_to": null,
+          "reply": null,
+          "route": "builder_to_ceo"
+        }
+      },
+      "name": null,
+      "preview": null,
+      "rating_due": false,
+      "reflections": [],
+      "repository": null,
+      "settings": {
+        "allowed": [
+          "hns_01M6SBQ500BR8F040YFB7NXZZ8"
+        ],
+        "ask_me_about": "high_risk_only",
+        "budget": 100000000,
+        "lab_share": 10,
+        "reflection": {
+          "after_accepted": true,
+          "at_round_end": true,
+          "every": "off",
+          "reshape_team": false,
+          "when_stalled": true
+        },
+        "remote_repo": false,
+        "review": {
+          "check": null,
+          "merges": null
+        },
+        "sandbox": {
+          "build_room": null,
+          "env": {},
+          "show": []
+        },
+        "trial_before_commit": false
+      },
+      "signals": {},
+      "skills": [
+        {
+          "name": "executive-summary",
+          "scope": "shared"
+        }
+      ],
+      "specs": {},
+      "tasks": {},
+      "terminals": {},
+      "transcripts": {
+        "agt_01M6SBQ500PFPBMS88064FXYKC": {
+          "driver_changed": 2,
+          "start_pack": 2,
+          "tool_call": 4,
+          "tool_result": 3,
+          "turn_ended": 4,
+          "turn_started": 4
+        }
+      },
+      "trials": {}
+    },
+    "prj_01M6SBQ500B4984G7FZ510JGTE": {
+      "actions": {
+        "act_01M6SBQ5002TDV1QHG0SX3RD7H": {
+          "agent": "agt_01M6SBQ50084FJ580511NHSWK0",
+          "error": null,
+          "request": "egress",
+          "state": "Held"
+        }
+      },
+      "agents": {
+        "agt_01M6SBQ50084FJ580511NHSWK0": {
+          "cost": 0,
+          "drivers": 1,
+          "memories": [],
+          "open_tasks": 0,
+          "parent": null,
+          "position": "ceo",
+          "processes": [],
+          "retired": false,
+          "role": null,
+          "skills": 0,
+          "state": "Idle",
+          "waits": 0
+        }
+      },
+      "chat": [
+        "message",
+        "message"
+      ],
+      "chief": "agt_01M6SBQ50084FJ580511NHSWK0",
+      "chief_rating": {
+        "effort": "medium",
+        "message": "msg_01M6SBQ50037WQWP2P2HT9F3YV",
+        "rated": {
+          "answered": {
+            "call": "one_01M6SBQ500X5TDDBSAA0NSGAYP",
+            "confidence": 90,
+            "difficulty": "medium"
+          }
+        },
+        "tier": "mid"
+      },
+      "code_dir": "/work/test/after-restart",
+      "drivers": {
+        "drv_01M6SBQ500WQYS1DX89JYN0ZRJ": {
+          "agent": "agt_01M6SBQ50084FJ580511NHSWK0",
+          "cost": 0,
+          "ended": true,
+          "harness": "hns_01M6SBQ500BR8F040YFB7NXZZ8",
+          "model": "fake-small",
+          "purpose": "work",
+          "state": "Ended",
+          "turns": 1,
+          "why": "wake"
+        }
+      },
+      "events": 28,
+      "files": {},
+      "grants": [],
+      "homebox": false,
+      "intent": null,
+      "jobs": {
+        "job_01M6SBQ500KAN4CHZ8DWGH8R8K": {
+          "does": "routine",
+          "fired": 0,
+          "state": "Cancelled"
+        }
+      },
+      "messages": {
+        "msg_01M6SBQ50037WQWP2P2HT9F3YV": {
+          "attachments": 0,
+          "awaited": false,
+          "body": "MAIL\nPort: 39583",
+          "in_reply_to": null,
+          "reply": null,
+          "route": "builder_to_ceo"
+        },
+        "msg_01M6SBQ500J2AGMPWF2QBHKDWN": {
+          "attachments": 0,
+          "awaited": false,
+          "body": "The chief ended its turns without answering \"MAIL\". Ask again, or see the Log for what it did.",
+          "in_reply_to": null,
+          "reply": null,
+          "route": "daemon_to_builder"
+        }
+      },
+      "name": null,
+      "preview": null,
+      "rating_due": false,
+      "reflections": [],
+      "repository": null,
+      "settings": {
+        "allowed": [
+          "hns_01M6SBQ500BR8F040YFB7NXZZ8"
+        ],
+        "ask_me_about": "high_risk_only",
+        "budget": 100000000,
+        "lab_share": 10,
+        "reflection": {
+          "after_accepted": true,
+          "at_round_end": true,
+          "every": "off",
+          "reshape_team": false,
+          "when_stalled": true
+        },
+        "remote_repo": false,
+        "review": {
+          "check": null,
+          "merges": null
+        },
+        "sandbox": {
+          "build_room": null,
+          "env": {},
+          "show": []
+        },
+        "trial_before_commit": false
+      },
+      "signals": {},
+      "skills": [
+        {
+          "name": "executive-summary",
+          "scope": "shared"
+        }
+      ],
+      "specs": {},
+      "tasks": {},
+      "terminals": {},
+      "transcripts": {
+        "agt_01M6SBQ50084FJ580511NHSWK0": {
+          "driver_changed": 1,
+          "start_pack": 1,
+          "tool_call": 1,
+          "tool_result": 1,
+          "turn_ended": 1,
+          "turn_started": 1
+        }
+      },
+      "trials": {}
+    }
+  }
+}

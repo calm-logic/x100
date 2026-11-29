@@ -341,6 +341,7 @@ impl AntigravityAcp {
                 provider: Some(x100_core::harness::ProviderFailure::UsageLimit {
                     said,
                     resets_at: None,
+                    backoff: None,
                 }),
             }));
             return;
@@ -1011,6 +1012,7 @@ mod tests {
                     provider: Some(ProviderFailure::UsageLimit {
                         said: line.into(),
                         resets_at: None,
+                        backoff: None,
                     }),
                 })),
                 "{out:#?}"

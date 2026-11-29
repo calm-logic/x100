@@ -8,10 +8,14 @@
 //! gave no reset time, at the daemon's `limit_fallback` after it was heard, since nothing else
 //! would clear it: the job records the reset, and the turn loops try their queued agents again. A
 //! later report of the window replaces it either way.
+//!
+//! A limit nothing gave a reset for holds its account for a [`Backoff`] instead: [`FIRST_HOLD`]
+//! for the first, doubling on each repeat up to `limit_fallback`, and back to the first once a
+//! turn completes on the account.
 
 use std::time::Duration;
 
-use x100_core::capacity::{Account, UsageWindow};
+use x100_core::capacity::{Account, Backoff, UsageWindow};
 use x100_core::event::DaemonEvent;
 use x100_core::fold::DaemonState;
 use x100_core::id::JobId;
@@ -23,14 +27,19 @@ use x100_core::time::Timestamp;
 /// How long an unchanged window goes before a report of it is recorded again.
 pub const REHEAR: Duration = Duration::from_secs(10 * 60);
 
+/// How long an account is held after a first limit nothing gave a reset for.
+pub const FIRST_HOLD: Duration = Duration::from_secs(2 * 60);
+
 /// The daemon's events for a harness's report of `account`'s windows at `now`: the report, if it
 /// says anything new, and a reset job for each window that now holds work back. `limit` is what
-/// the harness said when a turn stopped on these windows. `new_job` names each job scheduled.
+/// the harness said when a turn stopped on these windows, and `backoff` the hold [`spent`] gave it
+/// when nothing named a reset. `new_job` names each job scheduled.
 pub fn heard(
     daemon: &DaemonState,
     account: &Account,
     windows: Vec<UsageWindow>,
     limit: Option<String>,
+    backoff: Option<Backoff>,
     now: Timestamp,
     mut new_job: impl FnMut() -> JobId,
 ) -> Vec<(Actor, DaemonEvent)> {
@@ -86,6 +95,7 @@ pub fn heard(
             account: account.clone(),
             windows,
             limit,
+            backoff,
         },
     );
     out.into_iter().map(|e| (Actor::Daemon, e)).collect()
@@ -111,15 +121,15 @@ fn resets(daemon: &DaemonState, account: &Account, window: &str) -> Vec<(JobId, 
 /// The window a turn stopped on, spent until it resets. `named` and `resets_at` are what could
 /// be read from the harness's words or its structured report. When the words named no window,
 /// the account's fullest window that resets later is taken to be it. When no reset time is known
-/// either way, the login is taken to be spent for the daemon's `limit_fallback`, after which one
-/// turn tries it again.
+/// either way, the account is held for its next [`backoff`], which is returned with the window so
+/// the next such limit doubles it; after the hold one turn tries it again.
 pub fn spent(
     daemon: &DaemonState,
     account: &Account,
     named: Option<String>,
     resets_at: Option<Timestamp>,
     now: Timestamp,
-) -> UsageWindow {
+) -> (UsageWindow, Option<Backoff>) {
     let resets_at = resets_at.filter(|at| *at > now);
     let fullest = daemon
         .windows(account)
@@ -130,15 +140,44 @@ pub fn spent(
     let name = named
         .or_else(|| fullest.map(|k| k.window.name.clone()))
         .unwrap_or_else(|| "limit".into());
-    let resets_at = resets_at
-        .or_else(|| fullest.and_then(|k| k.window.resets_at))
-        .unwrap_or(now + daemon.settings().limit_fallback);
-    UsageWindow {
+    let (resets_at, held) = match resets_at.or_else(|| fullest.and_then(|k| k.window.resets_at)) {
+        Some(at) => (at, None),
+        None => {
+            let held = backoff(daemon, account);
+            (now + held.lasts, Some(held))
+        }
+    };
+    let window = UsageWindow {
         name,
         used: Percent::ALL,
         resets_at: Some(resets_at),
         models: None,
+    };
+    (window, held)
+}
+
+/// The hold for `account`'s next limit with no reset given: [`FIRST_HOLD`] after a turn last
+/// completed on it, and double the last one for each limit since, up to the daemon's
+/// `limit_fallback`.
+pub fn backoff(daemon: &DaemonState, account: &Account) -> Backoff {
+    let cap = daemon.settings().limit_fallback;
+    match daemon.backoff(account) {
+        None => Backoff {
+            count: 1,
+            lasts: FIRST_HOLD.min(cap),
+        },
+        Some(last) => Backoff {
+            count: last.count.saturating_add(1),
+            lasts: last.lasts.saturating_mul(2).min(cap),
+        },
     }
+}
+
+/// The event that ends `account`'s backoff, if it has one, when a turn completed on it.
+pub fn turn_completed(daemon: &DaemonState, account: &Account) -> Option<DaemonEvent> {
+    daemon.backoff(account).map(|_| DaemonEvent::BackoffReset {
+        account: account.clone(),
+    })
 }
 
 /// The event that records a window's reset when its job fires, if the window still resets then:

@@ -9,7 +9,7 @@ use x100_core::action::{
 };
 use x100_core::agent::{Agent, AgentEvent, Position};
 use x100_core::appearance::{Appearance, Hue, Outline};
-use x100_core::capacity::{Account, UsageWindow};
+use x100_core::capacity::{Account, Backoff, UsageWindow};
 use x100_core::comment::{Comment, Target};
 use x100_core::credential::{
     Credential, CredentialScope, CredentialUse, Projects, Refusal, UseOutcome, Via,
@@ -259,6 +259,21 @@ fn project_events() -> Vec<ProjectEvent> {
         P::Driver {
             driver: DriverId::from_u128(3),
             event: DriverEvent::Retired(RetireReason::ProjectSetUp),
+        },
+        // A limit that named no reset, held for the account's backoff.
+        P::Driver {
+            driver: DriverId::from_u128(4),
+            event: DriverEvent::Failed(Failure::Error {
+                detail: "Error 429, Status: RESOURCE_EXHAUSTED".into(),
+                provider: Some(ProviderFailure::UsageLimit {
+                    said: "Error 429, Status: RESOURCE_EXHAUSTED".into(),
+                    resets_at: Some(at(240_000)),
+                    backoff: Some(Backoff {
+                        count: 2,
+                        lasts: Duration::from_secs(240),
+                    }),
+                }),
+            }),
         },
         P::ProcessStarted(Process {
             agent: agent(1),
@@ -1168,6 +1183,7 @@ fn daemon_events() -> Vec<DaemonEvent> {
                 models: None,
             }],
             limit: Some("You've hit your 5-hour limit \u{b7} resets 11pm".into()),
+            backoff: None,
         },
         // A window that holds back only some of the account's models.
         D::UsageReported {
@@ -1183,6 +1199,26 @@ fn daemon_events() -> Vec<DaemonEvent> {
                 ),
             }],
             limit: Some("\u{26a0} Third-party quota reached. Resets in 126h29m45s.".into()),
+            backoff: None,
+        },
+        // A Gemini key's limit with no reset, held for its second backoff, and a turn that then
+        // completed on it.
+        D::UsageReported {
+            account: Account::Harness(HarnessId::from_u128(2)),
+            windows: vec![UsageWindow {
+                name: "limit".into(),
+                used: Percent::ALL,
+                resets_at: Some(at(240_000)),
+                models: None,
+            }],
+            limit: Some("Error 429, Status: RESOURCE_EXHAUSTED".into()),
+            backoff: Some(Backoff {
+                count: 2,
+                lasts: Duration::from_secs(240),
+            }),
+        },
+        D::BackoffReset {
+            account: Account::Harness(HarnessId::from_u128(2)),
         },
         D::WindowReset {
             account: Account::Login(Login("/home/b/.claude".into())),
@@ -1332,6 +1368,7 @@ fn daemon_variant(e: &DaemonEvent) -> &'static str {
         D::HarnessBlocked { .. } => "HarnessBlocked",
         D::HarnessUnblocked { .. } => "HarnessUnblocked",
         D::UsageReported { .. } => "UsageReported",
+        D::BackoffReset { .. } => "BackoffReset",
         D::WindowReset { .. } => "WindowReset",
         D::CredentialAdded(_) => "CredentialAdded",
         D::CredentialReplaced { .. } => "CredentialReplaced",
@@ -1373,7 +1410,7 @@ fn every_project_event_round_trips() {
 
 #[test]
 fn every_daemon_event_round_trips() {
-    round_trip(&daemon_events(), daemon_variant, 22);
+    round_trip(&daemon_events(), daemon_variant, 23);
 }
 
 /// A project's log outlives the build that wrote it: a report recorded before recordings existed

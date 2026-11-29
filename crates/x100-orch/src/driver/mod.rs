@@ -618,7 +618,8 @@ impl Actor_ {
             DriverOutput::Usage(windows) => {
                 if let Some(harness) = self.record.as_ref().map(|r| r.harness) {
                     let shared = Arc::clone(&self.shared);
-                    blocking(move || route::usage_heard(&shared, harness, windows, None)).await;
+                    blocking(move || route::usage_heard(&shared, harness, windows, None, None))
+                        .await;
                 }
             }
             DriverOutput::TurnEnded(TurnEnd::Completed) => {
@@ -773,7 +774,11 @@ impl Actor_ {
             scratch: self.scratch,
             observed_cache_ttl: self.observed_cache_ttl,
         };
+        let harness = self.record.as_ref().map(|r| r.harness);
         let after = blocking(move || {
+            if let Some(harness) = harness {
+                route::turn_completed(&shared, harness);
+            }
             // Everything the turn was given, at its start and since, as answers to its calls.
             close.given = ctx.store.log.with_state(|s| {
                 s.agent(agent)

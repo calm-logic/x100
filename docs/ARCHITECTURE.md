@@ -689,7 +689,16 @@ the account to, and its Log line names the account, the harness's words and that
 zone this machine's database does not know, a delay longer than 31 days or below zero, or a time out of range
 makes the time unreadable; the parser never panics on the provider's words. Words that name no window are taken
 to mean the account's fullest window that resets later; words with no time it can read fall back on that
-window's reset, and failing that on the daemon's `limit_fallback` (an hour), after which one turn tries again.
+window's reset. When nothing gives a reset, the account is held for its backoff (owner, 2026-11-28): two
+minutes for the first such limit, doubling on each repeat (4, 8, 16, 32) up to the daemon's `limit_fallback`
+(an hour), after which one turn tries again. Google's `RESOURCE_EXHAUSTED` on a Gemini key is the case it is
+for: it does not say whether a per-minute or a daily quota ran out, so a per-minute one costs minutes and a
+spent daily quota still ends up held for the hour. Logins take the same backoff, for the same reason: a
+login's limit nearly always names its reset or has a reported window that does, and when neither does, x100
+knows no more of it than of a key's. A turn that completes on the account ends the backoff with
+`BackoffReset`, so the next limit starts again from two minutes. Each hold is recorded with its limit in
+`UsageReported` (`backoff`: its count and length), so it survives a restart as the hold itself does, and the
+failure's Log line names the account, the cool-off and its count.
 The agent's next driver is a takeover as for any failure: the router skips every harness on the spent login, so
 the work goes to another allowed harness if one fits, or is queued until the reset. Nothing retries in a loop: a
 spent login is out of every choice until its reset job fires.
@@ -1957,6 +1966,16 @@ driver that takes over finds the files as the last one left them. Processes the 
 background, such as a dev server, belong to the sandbox and keep running through a handoff. Destroying the
 sandbox stops them. A harness stops its own background commands when it stops, so such a process is started with
 the daemon's `start_process` tool, which runs it in the sandbox outside any driver.
+
+**proposed (2026-11-28)** Stopping such a process returns once it, and everything it started, has ended inside,
+so a server stopped there no longer answers and its port is free for the next. A container runtime does not end
+what an `exec` started when that `exec`'s client dies, so on containers the helper's `exec` on the host ends the
+command through the helper's `kill` inside, which returns only when the helper's `run` has ended it. The stop
+signal reaches the runtime's client too, so `exec` stops whether it sees the signal or the client dying of it
+first. The host gives `exec` up to 26 seconds (`helper::STOP_TAKES` and one more) before it kills it, rather than
+bubblewrap's 3: a runtime under load can take seconds to start the `kill`, and killed before then, `exec` leaves
+the command running in the container. `x100-sandbox --test container_stop` checks this on a stand-in runtime,
+which runs each `exec` on the host and, like Docker and Podman, does not end it when its client dies.
 
 **proposed** A sandbox has no network of its own. Sandboxes reach the outside only through the vault's proxy,
 which is what makes the next section true, and a harness's own traffic to its provider takes the same route. The

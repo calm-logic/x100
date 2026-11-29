@@ -449,7 +449,7 @@ fn a_driver_stopped_on_a_spent_account_names_the_account_why_and_until_when() {
     let files = HashMap::new();
     let ceo = AgentId::from_u128(1);
     let said = "You have exhausted your quota on this model.";
-    let text = |resets_at| -> String {
+    let text = |resets_at, backoff| -> String {
         let mut b = LogBuilder::new(START);
         b.push(
             Actor::Builder,
@@ -480,6 +480,7 @@ fn a_driver_stopped_on_a_spent_account_names_the_account_why_and_until_when() {
                     provider: Some(ProviderFailure::UsageLimit {
                         said: said.into(),
                         resets_at,
+                        backoff,
                     }),
                 }),
             },
@@ -495,7 +496,7 @@ fn a_driver_stopped_on_a_spent_account_names_the_account_why_and_until_when() {
     };
     let until = START + std::time::Duration::from_secs(5 * 3600);
     assert_eq!(
-        text(Some(until)),
+        text(Some(until), None),
         format!(
             "Chief's driver stopped because the Claude Code account is out of usage, and it is \
              skipped until {}: {said}",
@@ -503,9 +504,23 @@ fn a_driver_stopped_on_a_spent_account_names_the_account_why_and_until_when() {
         )
     );
     assert!(
-        text(None).contains("skipped until it resets, at a time it did not give"),
+        text(None, None).contains("skipped until it resets, at a time it did not give"),
         "{}",
-        text(None)
+        text(None, None)
+    );
+    // A limit with no reset given: the account's cool-off and its count, and nothing of the key.
+    let held = START + std::time::Duration::from_secs(8 * 60);
+    let backoff = x100_core::capacity::Backoff {
+        count: 3,
+        lasts: std::time::Duration::from_secs(8 * 60),
+    };
+    assert_eq!(
+        text(Some(held), Some(backoff)),
+        format!(
+            "Chief's driver stopped because the Claude Code account is out of usage, and it is \
+             skipped until {}, a cool-off of 8m, number 3 in a row with no reset given: {said}",
+            crate::words::moment(held)
+        )
     );
 }
 
