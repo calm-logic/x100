@@ -140,7 +140,7 @@ pub(super) fn wait(
         deadline_job,
     };
     if merge_over.is_none()
-        && let Some(end) = already_over(at.state, &wait)
+        && let Some(end) = already_over(at.state, me, &wait)
     {
         return Err(format!(
             "there is nothing to wait for: that has {}",
@@ -172,16 +172,12 @@ pub(super) fn wait(
     })
 }
 
-/// Whether `task` is one the caller held and handed on to one of its own agents, which it has not
-/// had back yet.
+/// Whether `task` is one the caller held and handed on, which it has not had back yet: to one of
+/// its own agents, or further down by that agent handing it on again.
 fn handed_on_by(at: &At, task: TaskId) -> bool {
-    let me = Party::Agent(at.id());
     at.state.task(task).is_some_and(|t| match &t.state {
-        TaskState::InProgress(a) | TaskState::InReview(a, _) => {
-            a.delegator == me
-                && a.handed_from
-                    .as_ref()
-                    .is_some_and(|from| Party::Agent(from.assignee) == me)
+        TaskState::InProgress(a) | TaskState::InReview(a, _) | TaskState::Promoting(a, _) => {
+            a.handed_on_by(at.id())
         }
         _ => false,
     })
@@ -245,9 +241,17 @@ fn check_waitable(at: &At, on: WaitOn) -> Result<Option<MergeEnded>, Refusal> {
         },
         WaitOn::Report(task) => match at.state.task(task).map(|t| &t.state) {
             None => Err(format!("there is no task {task}")),
-            Some(s) if s.assignment().map(|a| a.delegator) != Some(Party::Agent(me)) => Err(
-                format!("you did not delegate task {task}, so its report does not come to you"),
-            ),
+            // Handing a task on below does not take its report from whoever delegated it: that
+            // report comes once the task is back with the agent it was given to.
+            Some(s)
+                if !s
+                    .assignment()
+                    .is_some_and(|a| a.delegated_by(Party::Agent(me))) =>
+            {
+                Err(format!(
+                    "you did not delegate task {task}, so its report does not come to you"
+                ))
+            }
             Some(_) => Ok(None),
         },
         WaitOn::Reply { message, from } => {
