@@ -36,9 +36,9 @@ pub(crate) fn raised(
         }
     }
     let Some(parent) = parent else {
-        return match (is_chief(state, by), links.is_empty()) {
+        return match (is_chief(state, by), links.is_empty() && spec_ids.is_empty()) {
             (false, _) => Err(not_at_the_top(state, by)),
-            (true, true) if spec_ids.is_empty() => Err(TOP_NEEDS_A_SPEC.into()),
+            (true, true) => Err(TOP_NEEDS_A_SPEC.into()),
             (true, false) => Ok((None, links)),
         };
     };
