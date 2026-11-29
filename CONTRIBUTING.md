@@ -37,6 +37,8 @@ Follow [Getting started](README.md#getting-started) in the README: rustup, a few
   each says its place in the order among the migrations not yet run. A row of the log is never deleted, since
   its sequence numbers must run on with no gap and other events cite them: a migration replaces it in place with
   `{"removed":{"what":…}}`, an event that changes nothing and that the Log shows as removed.
+  Run `scripts/drop-driver-set.py` first, then `scripts/migrate-task-levels.py`, then the task-state
+  migration. The levels script refuses a log that still contains `driver_set` or `set_driver`.
   `cargo test -p x100-store --test stored_logs` replays the fixtures in `crates/x100-store/tests/stored_logs/`.
   When your change alters the shape of a stored event, a transcript entry, a terminal chunk or the daemon's log,
   commit it, then run `scripts/save-stored-log.sh` on that commit with a clean tree. Add the new

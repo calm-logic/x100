@@ -176,36 +176,37 @@ fn a_log_the_driver_set_migration_has_not_been_run_on_is_refused_and_left_as_it_
     let Some(python) = available::installed("python3") else {
         return;
     };
-    let data = tempfile::tempdir().unwrap();
-    fixture::restore(Path::new(OLD), data.path());
-    let dir = project(data.path());
-    // One row as the driver pin wrote it, which `scripts/drop-driver-set.py` replaces.
-    let conn = Connection::open(x100_store::database_path(&dir)).unwrap();
-    let (last, at): (i64, i64) = conn
-        .query_row("SELECT max(seq), max(at) FROM events", [], |r| {
-            Ok((r.get(0)?, r.get(1)?))
-        })
+    for event in [
+        r#"{"agent":{"agent":"agt_01M74XBRM0XXGXNJ95W4VTS9D4","event":{"driver_set":{"driver":null}}}}"#,
+        r#"{"action_proposed":{"request":{"tool":{"call":{"set_driver":{"driver":null}}}}}}"#,
+    ] {
+        let data = tempfile::tempdir().unwrap();
+        fixture::restore(Path::new(OLD), data.path());
+        let dir = project(data.path());
+        // One row as the driver pin wrote it, which `scripts/drop-driver-set.py` replaces.
+        let conn = Connection::open(x100_store::database_path(&dir)).unwrap();
+        let (last, at): (i64, i64) = conn
+            .query_row("SELECT max(seq), max(at) FROM events", [], |r| {
+                Ok((r.get(0)?, r.get(1)?))
+            })
+            .unwrap();
+        conn.execute(
+            "INSERT INTO events (seq, at, by, event) VALUES (?1, ?2, ?3, ?4)",
+            (last + 1, at, r#""builder""#, event),
+        )
         .unwrap();
-    conn.execute(
-        "INSERT INTO events (seq, at, by, event) VALUES (?1, ?2, ?3, ?4)",
-        (
-            last + 1,
-            at,
-            r#""builder""#,
-            r#"{"agent":{"agent":"agt_01M74XBRM0XXGXNJ95W4VTS9D4","event":{"driver_set":{"driver":null}}}}"#,
-        ),
-    )
-    .unwrap();
-    drop(conn);
-    let before = rows(&dir);
+        drop(conn);
+        let before = rows(&dir);
 
-    let refused = run(&python, data.path());
-    assert_eq!(refused.status.code(), Some(1), "{}", text(&refused.stdout));
-    let why = text(&refused.stderr);
-    assert!(
-        why.contains("scripts/drop-driver-set.py") && why.contains(&format!("event {}", last + 1)),
-        "{why}"
-    );
-    assert_eq!(rows(&dir), before);
-    assert!(backups(&dir).is_empty());
+        let refused = run(&python, data.path());
+        assert_eq!(refused.status.code(), Some(1), "{}", text(&refused.stdout));
+        let why = text(&refused.stderr);
+        assert!(
+            why.contains("scripts/drop-driver-set.py")
+                && why.contains(&format!("event {}", last + 1)),
+            "{why}"
+        );
+        assert_eq!(rows(&dir), before);
+        assert!(backups(&dir).is_empty());
+    }
 }

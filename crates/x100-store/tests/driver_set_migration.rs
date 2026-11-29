@@ -17,10 +17,10 @@ use std::process::{Command, Output};
 use rusqlite::{Connection, params};
 use serde_json::Value;
 
-/// A fixture of the build just before this one's stored-shape change, whose log today's build reads.
+/// A saved log from before task levels, retained for the migration tests.
 const FIXTURE: &str = concat!(
     env!("CARGO_MANIFEST_DIR"),
-    "/tests/stored_logs/f44d6fa7/fernleaf"
+    "/tests/migrate_task_levels/71379007-fernleaf"
 );
 const SCRIPT: &str = concat!(
     env!("CARGO_MANIFEST_DIR"),
@@ -75,6 +75,16 @@ fn the_migration_takes_the_driver_pin_out_and_the_log_opens_as_it_was() {
     let data = tempfile::tempdir().unwrap();
     let data = data.path();
     fixture::restore(Path::new(FIXTURE), data);
+    // Bring the saved task rows to this build's shape before inserting the old driver-pin rows.
+    let levels = Command::new(&python)
+        .arg(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../scripts/migrate-task-levels.py"
+        ))
+        .arg(data)
+        .output()
+        .expect("the task-level migration runs");
+    assert!(levels.status.success(), "{}", said(&levels));
     let before = facts_but_length(data).expect("today's build reads the fixture");
     let project: PathBuf = std::fs::read_dir(data.join("projects"))
         .unwrap()

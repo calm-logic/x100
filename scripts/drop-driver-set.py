@@ -52,11 +52,12 @@ class Refused(Exception):
 
 
 def locked(path):
-    """Takes the lock the daemon takes on `path` (an exclusive `flock`, as Rust's
-    `File::try_lock`), and keeps it until this process ends. Refuses if the daemon holds it."""
+    """Takes both the former flock and the store's record lock, refusing a daemon using either."""
     f = open(path, "a")
     try:
         fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        # The store now uses record locks; refuse either kind while older daemons still exist.
+        fcntl.lockf(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
     except BlockingIOError:
         f.close()
         raise Refused(
