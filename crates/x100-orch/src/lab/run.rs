@@ -168,6 +168,35 @@ async fn append(ctx: &Arc<ProjectCtx>, events: Vec<ProjectEvent>) -> Result<(), 
         .map_err(|e| format!("the log refused a lab driver's events: {e}"))
 }
 
+/// Records the start of a lab driver's turn. A start the log refuses ends the driver there, as
+/// failed: `failed` keeps the run from writing its end later, so without one the driver stayed
+/// live in the log after its room went back (tsk_01M8M15ZGX03ETJM0P8Q6FGCE1). `false` if refused.
+async fn turn_started(ctx: &Arc<ProjectCtx>, driver: DriverId) -> bool {
+    let started = DriverEvent::TurnStarted { given: Vec::new() };
+    let refused = match append(
+        ctx,
+        vec![ProjectEvent::Driver {
+            driver,
+            event: started,
+        }],
+    )
+    .await
+    {
+        Ok(()) => return true,
+        Err(e) => e,
+    };
+    eprintln!("x100: lab driver {driver}'s turn could not start: {refused}");
+    let failure = Failure::Error {
+        detail: refused,
+        provider: None,
+    };
+    let event = DriverEvent::Failed(failure);
+    if let Err(e) = append(ctx, vec![ProjectEvent::Driver { driver, event }]).await {
+        eprintln!("x100: lab driver {driver}'s end is not in the log: {e}");
+    }
+    false
+}
+
 async fn transcript(shared: &Shared, ctx: &Arc<ProjectCtx>, run: (AgentId, DriverId), item: Item) {
     let Some(item) = redact::value(&shared.redactor, &item) else {
         return;
@@ -337,8 +366,7 @@ impl Run {
         let mut input = input;
         while !self.failed && self.turns < x100_lab::TURNS_PER_ITEM {
             self.turns += 1;
-            let started = DriverEvent::TurnStarted { given: Vec::new() };
-            if append(ctx, vec![self.event(started)]).await.is_err() {
+            if !turn_started(ctx, self.id).await {
                 self.failed = true;
                 return;
             }
@@ -574,4 +602,70 @@ pub(crate) async fn remove(dir: &Path) {
         }
     })
     .await;
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+
+    use x100_core::dice::SeededDice;
+    use x100_core::driver::{DriverEvent, DriverState, Purpose};
+    use x100_core::event::ProjectEvent;
+    use x100_core::id::ProjectId;
+    use x100_core::testing::fernleaf;
+    use x100_core::time::{Clock, FakeClock};
+    use x100_jobs::Scheduler;
+    use x100_store::ProjectStore;
+
+    use crate::ctx::ProjectCtx;
+
+    /// tsk_01M8M15ZGX03ETJM0P8Q6FGCE1: a lab turn whose `TurnStarted` the log refused set the
+    /// run's `failed` and wrote nothing, so its driver stayed live in the log. A driver already in
+    /// a turn refuses another `TurnStarted`, which stands for any refusal here.
+    #[tokio::test]
+    async fn a_lab_turn_the_log_refuses_ends_its_driver() {
+        let f = fernleaf();
+        let driver = f
+            .log
+            .iter()
+            .find_map(|e| match &e.event {
+                ProjectEvent::DriverStarted(d) if matches!(d.purpose, Purpose::Lab { .. }) => {
+                    Some(d.id)
+                }
+                _ => None,
+            })
+            .expect("a lab driver");
+        let dir = tempfile::tempdir().unwrap();
+        let clock: Arc<dyn Clock> = Arc::new(FakeClock::new(f.log.last().unwrap().at));
+        let store = ProjectStore::open(dir.path(), Arc::clone(&clock)).unwrap();
+        for e in &f.log {
+            store.log.append(e.by, e.event.clone()).unwrap();
+            if matches!(&e.event, ProjectEvent::Driver {
+                driver: id,
+                event: DriverEvent::TurnStarted { .. },
+            } if *id == driver)
+            {
+                break;
+            }
+        }
+        assert!(
+            store
+                .log
+                .with_state(|s| s.driver(driver).unwrap().state == DriverState::Running)
+        );
+        let jobs = Scheduler::new(store.log.clone(), Arc::clone(&clock));
+        let ctx = ProjectCtx::new(
+            ProjectId::from_u128(1),
+            store,
+            clock,
+            Arc::new(SeededDice::new(7)),
+            jobs,
+        );
+        assert!(!super::turn_started(&ctx, driver).await);
+        let after = ctx
+            .store
+            .log
+            .with_state(|s| s.driver(driver).unwrap().state.clone());
+        assert!(!after.is_live(), "the refused driver is ended: {after:?}");
+    }
 }
