@@ -1,7 +1,7 @@
 //! Settings, Reflection: "trial before commit", automatic reflection triggers and schedule,
 //! whether the chief reshapes the team itself, and Reflect now.
 
-use gpui::{Context, Entity, SharedString, Subscription, Window, div, prelude::*, px};
+use gpui::{Context, Entity, SharedString, Subscription, Window, div, prelude::*};
 use x100_client::Change;
 use x100_core::fold::ProjectPart;
 use x100_core::id::{ProjectId, TaskId};
@@ -194,7 +194,7 @@ impl Render for ReflectionPart {
             Some(Reflected::Said(o)) => Some(notice::line(o)),
             Some(Reflected::Opened(task)) => Some(
                 div()
-                    .text_size(px(theme::TINY))
+                    .text_size(crate::theme::px(theme::TINY))
                     .text_color(theme::muted())
                     .child(self.opened_line(*task, cx)),
             ),
@@ -251,7 +251,7 @@ impl Render for ReflectionPart {
                     .flex()
                     .items_center()
                     .justify_end()
-                    .gap(px(6.))
+                    .gap(crate::theme::px(6.))
                     .children(self.outcome.as_ref().map(notice::line))
                     .child(
                         ui::toggle("trial-before-commit", on, false)
@@ -300,7 +300,7 @@ impl Render for ReflectionPart {
                     .flex()
                     .items_center()
                     .justify_end()
-                    .gap(px(6.))
+                    .gap(crate::theme::px(6.))
                     .children(self.triggers_said.as_ref().map(notice::line))
                     .child(schedule_dropdown),
             )
@@ -329,7 +329,7 @@ impl Render for ReflectionPart {
                     .flex()
                     .items_center()
                     .justify_end()
-                    .gap(px(6.))
+                    .gap(crate::theme::px(6.))
                     .children(reflected)
                     .child(
                         ui::primary_button("reflect-now", "Reflect now")

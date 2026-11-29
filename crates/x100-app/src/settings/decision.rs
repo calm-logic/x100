@@ -2,7 +2,7 @@
 //! on or off like Harnesses, with a hover settings cog to configure API key, confidence threshold,
 //! or removal per provider.
 
-use gpui::{AnyElement, Context, Entity, SharedString, Subscription, Window, div, prelude::*, px};
+use gpui::{AnyElement, Context, Entity, SharedString, Subscription, Window, div, prelude::*};
 use x100_client::Change;
 use x100_core::decision::{ConfiguredDecisionModel, DecisionProvider};
 use x100_core::fold::DaemonState;
@@ -346,8 +346,8 @@ impl DecisionPart {
                 .flex()
                 .items_center()
                 .justify_end()
-                .gap(px(6.))
-                .py(px(7.))
+                .gap(crate::theme::px(6.))
+                .py(crate::theme::px(7.))
                 .children(self.outcome.as_ref().map(notice::line))
                 .child(
                     ui::button("decision-add-cancel", "Cancel")
@@ -365,7 +365,10 @@ impl DecisionPart {
                 )
                 .into_any_element(),
         ];
-        div().mb(px(6.)).child(ui::card(rows)).into_any_element()
+        div()
+            .mb(crate::theme::px(6.))
+            .child(ui::card(rows))
+            .into_any_element()
     }
 
     fn render_config_panel(
@@ -406,9 +409,9 @@ impl DecisionPart {
             .debug_selector(move || format!("decision-config-panel-{}", slug(provider)))
             .flex()
             .flex_col()
-            .gap(px(6.))
-            .py(px(8.))
-            .pl(px(10.))
+            .gap(crate::theme::px(6.))
+            .py(crate::theme::px(8.))
+            .pl(crate::theme::px(10.))
             .border_l_2()
             .border_color(gpui::rgba(0xffffff1a))
             .child(ui::row(
@@ -429,7 +432,7 @@ impl DecisionPart {
                     .flex()
                     .items_center()
                     .justify_end()
-                    .gap(px(6.))
+                    .gap(crate::theme::px(6.))
                     .child(ui::input_box(
                         "decision-key".into(),
                         Some(190.),
@@ -446,8 +449,8 @@ impl DecisionPart {
                     .flex()
                     .items_center()
                     .justify_end()
-                    .gap(px(6.))
-                    .pt(px(2.))
+                    .gap(crate::theme::px(6.))
+                    .pt(crate::theme::px(2.))
                     .children(self.outcome.as_ref().map(notice::line))
                     .child(
                         ui::button("decision-disconnect", "Remove")
@@ -526,8 +529,8 @@ impl Render for DecisionPart {
             let cog = widgets::clickable_active(("decision-config", i), is_open)
                 .debug_selector(move || format!("decision-config-{}", slug(provider)))
                 .flex_none()
-                .size(px(24.))
-                .rounded(px(6.))
+                .size(crate::theme::px(24.))
+                .rounded(crate::theme::px(6.))
                 .flex()
                 .items_center()
                 .justify_center()
@@ -553,7 +556,7 @@ impl Render for DecisionPart {
                     .flex()
                     .items_center()
                     .justify_end()
-                    .gap(px(6.))
+                    .gap(crate::theme::px(6.))
                     .child(cog)
                     .child(toggle),
             )

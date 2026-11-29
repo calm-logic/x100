@@ -12,7 +12,7 @@ use std::time::Duration;
 use gpui::{
     Bounds, BoxShadow, Context, Entity, EventEmitter, FontWeight, PathBuilder, Pixels, Rgba,
     SharedString, StyleRefinement, Subscription, UniformListScrollHandle, Window, canvas, div,
-    point, prelude::*, px, uniform_list,
+    point, prelude::*, uniform_list,
 };
 use x100_client::Change;
 use x100_client::roadmap::{Folding, Roadmap, Row, Status};
@@ -70,18 +70,18 @@ struct HoverTip(SharedString);
 impl Render for HoverTip {
     fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
         div()
-            .px(px(9.))
-            .py(px(5.))
-            .rounded(px(7.))
+            .px(crate::theme::px(9.))
+            .py(crate::theme::px(5.))
+            .rounded(crate::theme::px(7.))
             .bg(theme::raised())
             .shadow(vec![BoxShadow {
                 color: gpui::hsla(0., 0., 0., 0.55),
-                offset: point(px(0.), px(4.)),
-                blur_radius: px(14.),
-                spread_radius: px(0.),
+                offset: point(crate::theme::px(0.), crate::theme::px(4.)),
+                blur_radius: crate::theme::px(14.),
+                spread_radius: crate::theme::px(0.),
                 inset: false,
             }])
-            .text_size(px(theme::TINY))
+            .text_size(crate::theme::px(theme::TINY))
             .text_color(theme::body())
             .child(self.0.clone())
     }
@@ -90,21 +90,39 @@ impl Render for HoverTip {
 /// Crisp funnel filter icon drawn with vector paths.
 fn filter_icon(active: bool) -> impl IntoElement {
     let colour = if active { theme::text() } else { theme::dim() };
-    div().flex_none().size(px(13.)).child(
+    div().flex_none().size(crate::theme::px(13.)).child(
         canvas(
             |_, _, _| (),
             move |bounds: Bounds<Pixels>, (), window, _| {
                 let s = f32::from(bounds.size.width.min(bounds.size.height));
                 let o = bounds.origin;
                 let pts = [
-                    point(o.x + px(s * 0.12), o.y + px(s * 0.18)),
-                    point(o.x + px(s * 0.88), o.y + px(s * 0.18)),
-                    point(o.x + px(s * 0.58), o.y + px(s * 0.54)),
-                    point(o.x + px(s * 0.58), o.y + px(s * 0.86)),
-                    point(o.x + px(s * 0.42), o.y + px(s * 0.78)),
-                    point(o.x + px(s * 0.42), o.y + px(s * 0.54)),
+                    point(
+                        o.x + crate::theme::px(s * 0.12),
+                        o.y + crate::theme::px(s * 0.18),
+                    ),
+                    point(
+                        o.x + crate::theme::px(s * 0.88),
+                        o.y + crate::theme::px(s * 0.18),
+                    ),
+                    point(
+                        o.x + crate::theme::px(s * 0.58),
+                        o.y + crate::theme::px(s * 0.54),
+                    ),
+                    point(
+                        o.x + crate::theme::px(s * 0.58),
+                        o.y + crate::theme::px(s * 0.86),
+                    ),
+                    point(
+                        o.x + crate::theme::px(s * 0.42),
+                        o.y + crate::theme::px(s * 0.78),
+                    ),
+                    point(
+                        o.x + crate::theme::px(s * 0.42),
+                        o.y + crate::theme::px(s * 0.54),
+                    ),
                 ];
-                let mut builder = PathBuilder::stroke(px(1.2));
+                let mut builder = PathBuilder::stroke(crate::theme::px(1.2));
                 builder.add_polygon(&pts, true);
                 if let Ok(path) = builder.build() {
                     window.paint_path(path, colour);
@@ -158,11 +176,21 @@ fn columns(
         .w_full()
         .flex()
         .items_center()
-        .gap(px(12.))
-        .px(px(16.))
+        .gap(crate::theme::px(12.))
+        .px(crate::theme::px(16.))
         .child(div().flex_1().min_w_0().child(task))
-        .child(div().flex_none().w(px(WORKERS_W)).child(workers))
-        .child(div().flex_none().w(px(STATUS_W)).child(status))
+        .child(
+            div()
+                .flex_none()
+                .w(crate::theme::px(WORKERS_W))
+                .child(workers),
+        )
+        .child(
+            div()
+                .flex_none()
+                .w(crate::theme::px(STATUS_W))
+                .child(status),
+        )
 }
 
 impl Render for TaskRow {
@@ -176,8 +204,8 @@ impl Render for TaskRow {
         let chevron = match m.below {
             Some(_) => widgets::clickable(("task-fold", number))
                 .flex_none()
-                .w(px(14.))
-                .text_size(px(theme::TEXT))
+                .w(crate::theme::px(14.))
+                .text_size(crate::theme::px(theme::TEXT))
                 .debug_selector(move || format!("task-fold-{number}"))
                 .on_click(cx.listener(move |_, _, _, cx| {
                     cx.stop_propagation();
@@ -185,7 +213,10 @@ impl Render for TaskRow {
                 }))
                 .child(if m.collapsed { "\u{25b8}" } else { "\u{25be}" })
                 .into_any_element(),
-            None => div().flex_none().w(px(14.)).into_any_element(),
+            None => div()
+                .flex_none()
+                .w(crate::theme::px(14.))
+                .into_any_element(),
         };
         let mut about = vec![m.code(), m.level.label().to_owned()];
         if !m.serves.is_empty() {
@@ -207,7 +238,11 @@ impl Render for TaskRow {
             .flex()
             .items_start()
             .min_w_0()
-            .child(div().flex_none().w(px(INDENT * m.depth as f32)))
+            .child(
+                div()
+                    .flex_none()
+                    .w(crate::theme::px(INDENT * m.depth as f32)),
+            )
             .child(chevron)
             .child(
                 div()
@@ -219,8 +254,8 @@ impl Render for TaskRow {
                         div()
                             .flex()
                             .items_center()
-                            .gap(px(7.))
-                            .text_size(px(theme::TEXT))
+                            .gap(crate::theme::px(7.))
+                            .text_size(crate::theme::px(theme::TEXT))
                             .text_color(if finished {
                                 theme::muted()
                             } else {
@@ -241,17 +276,17 @@ impl Render for TaskRow {
                                 div()
                                     .flex_none()
                                     .debug_selector(move || format!("task-needs-{number}"))
-                                    .px(px(7.))
+                                    .px(crate::theme::px(7.))
                                     .rounded_full()
                                     .bg(theme::raised())
-                                    .text_size(px(theme::TINY))
+                                    .text_size(crate::theme::px(theme::TINY))
                                     .text_color(theme::ask())
                                     .child(select::label(w))
                             })),
                     )
                     .child(
                         div()
-                            .text_size(px(theme::TINY))
+                            .text_size(crate::theme::px(theme::TINY))
                             .text_color(theme::dim())
                             .whitespace_nowrap()
                             .overflow_hidden()
@@ -265,7 +300,7 @@ impl Render for TaskRow {
         let workers = div()
             .flex()
             .items_center()
-            .gap(px(5.))
+            .gap(crate::theme::px(5.))
             .debug_selector(move || format!("task-workers-{number}"))
             .children(m.workers.iter().take(max_shown).enumerate().map(|(wi, w)| {
                 let role: SharedString = w.role.clone().into();
@@ -279,7 +314,7 @@ impl Render for TaskRow {
             .when(overflow > 0, |d| {
                 d.child(
                     div()
-                        .text_size(px(theme::TINY))
+                        .text_size(crate::theme::px(theme::TINY))
                         .text_color(theme::muted())
                         .child(format!("+{overflow}")),
                 )
@@ -287,15 +322,15 @@ impl Render for TaskRow {
         let status = div()
             .flex()
             .items_center()
-            .gap(px(6.))
-            .text_size(px(theme::SMALL))
+            .gap(crate::theme::px(6.))
+            .text_size(crate::theme::px(theme::SMALL))
             .text_color(status_colour(m.status))
             .child(widgets::dot(7., status_colour(m.status)))
             .child(select::label(m.status.label()));
         columns(task, workers, status)
             .id(("task", number))
             .debug_selector(move || format!("task-row-{number}"))
-            .h(px(ROW_HEIGHT))
+            .h(crate::theme::px(ROW_HEIGHT))
             .cursor_pointer()
             .when(self.open, |d| d.bg(theme::selected()))
             .hover(|s| s.bg(theme::hover()))
@@ -515,7 +550,7 @@ impl Render for TasksView {
         }
         let head = |t: &'static str| {
             div()
-                .text_size(px(theme::TINY))
+                .text_size(crate::theme::px(theme::TINY))
                 .font_weight(FontWeight::MEDIUM)
                 .text_color(theme::dim())
                 .child(t.to_uppercase())
@@ -523,8 +558,8 @@ impl Render for TasksView {
         let count = self.listed.len();
         let tree = if count == 0 {
             div()
-                .p(px(24.))
-                .text_size(px(theme::TEXT))
+                .p(crate::theme::px(24.))
+                .text_size(crate::theme::px(theme::TEXT))
                 .text_color(theme::dim())
                 .child(if self.finished.is_some() {
                     "Nothing is in progress or planned."
@@ -542,10 +577,11 @@ impl Render for TasksView {
                         .filter_map(|i| {
                             let id = this.listed.get(i)?;
                             Some(
-                                this.rows[id]
-                                    .0
-                                    .clone()
-                                    .cached(StyleRefinement::default().w_full().h(px(ROW_HEIGHT))),
+                                this.rows[id].0.clone().cached(
+                                    StyleRefinement::default()
+                                        .w_full()
+                                        .h(crate::theme::px(ROW_HEIGHT)),
+                                ),
                             )
                         })
                         .collect::<Vec<_>>()
@@ -564,13 +600,13 @@ impl Render for TasksView {
         let task_header = div()
             .flex()
             .items_center()
-            .gap(px(6.))
+            .gap(crate::theme::px(6.))
             .child(
                 widgets::clickable_active("finished", self.folding.finished)
                     .debug_selector(|| "finished".into())
                     .flex_none()
-                    .size(px(22.))
-                    .rounded(px(6.))
+                    .size(crate::theme::px(22.))
+                    .rounded(crate::theme::px(6.))
                     .flex()
                     .items_center()
                     .justify_center()
@@ -589,7 +625,7 @@ impl Render for TasksView {
             .child(
                 columns(task_header, head("Workers"), head("Status"))
                     .flex_none()
-                    .py(px(8.)),
+                    .py(crate::theme::px(8.)),
             )
             .child(div().flex_1().min_h_0().child(tree))
             .into_any_element()

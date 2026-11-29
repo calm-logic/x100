@@ -10,7 +10,7 @@ use std::sync::{Arc, OnceLock};
 use gpui::{
     AnyElement, Bounds, Context, Entity, EventEmitter, Focusable, FontWeight, Image, ImageFormat,
     MouseButton, ObjectFit, PathBuilder, Pixels, Rgba, Subscription, Window, canvas, div, img,
-    point, prelude::*, px, rgb,
+    point, prelude::*, rgb,
 };
 use x100_core::effort::Effort;
 use x100_core::fold::{DaemonState, ProjectState};
@@ -458,14 +458,16 @@ pub fn auto_icon(size: f32, active: bool) -> AnyElement {
     };
     div()
         .flex_none()
-        .size(px(size))
+        .size(crate::theme::px(size))
         .child(
             canvas(
                 |_, _, _| (),
                 move |bounds: Bounds<Pixels>, (), window, _| {
                     let s = f32::from(bounds.size.width.min(bounds.size.height));
                     let o = bounds.origin;
-                    let at = |x: f32, y: f32| point(o.x + px(x * s), o.y + px(y * s));
+                    let at = |x: f32, y: f32| {
+                        point(o.x + crate::theme::px(x * s), o.y + crate::theme::px(y * s))
+                    };
                     let mut star = PathBuilder::fill();
                     star.add_polygon(
                         &[
@@ -499,7 +501,7 @@ pub fn provider_icon(provider: &ProviderGroup, size: f32, active: bool) -> AnyEl
             let color = dim(rgb(0xd97757));
             div()
                 .flex_none()
-                .size(px(size))
+                .size(crate::theme::px(size))
                 .child(
                     canvas(
                         |_, _, _| (),
@@ -509,17 +511,17 @@ pub fn provider_icon(provider: &ProviderGroup, size: f32, active: bool) -> AnyEl
                             let cy = f32::from(bounds.origin.y) + s * 0.5;
                             let r_out = s * 0.42;
                             let r_in = s * 0.08;
-                            let stroke = px((s * 0.11).max(1.3));
+                            let stroke = crate::theme::px((s * 0.11).max(1.3));
                             for i in 0..8 {
                                 let angle = (i as f32) * std::f32::consts::FRAC_PI_4;
                                 let mut ray = PathBuilder::stroke(stroke);
                                 ray.move_to(point(
-                                    px(cx + angle.cos() * r_in),
-                                    px(cy + angle.sin() * r_in),
+                                    crate::theme::px(cx + angle.cos() * r_in),
+                                    crate::theme::px(cy + angle.sin() * r_in),
                                 ));
                                 ray.line_to(point(
-                                    px(cx + angle.cos() * r_out),
-                                    px(cy + angle.sin() * r_out),
+                                    crate::theme::px(cx + angle.cos() * r_out),
+                                    crate::theme::px(cy + angle.sin() * r_out),
                                 ));
                                 if let Ok(path) = ray.build() {
                                     window.paint_path(path, color);
@@ -536,7 +538,7 @@ pub fn provider_icon(provider: &ProviderGroup, size: f32, active: bool) -> AnyEl
             let color = dim(rgb(0xe5e5ea));
             div()
                 .flex_none()
-                .size(px(size))
+                .size(crate::theme::px(size))
                 .child(
                     canvas(
                         |_, _, _| (),
@@ -545,13 +547,16 @@ pub fn provider_icon(provider: &ProviderGroup, size: f32, active: bool) -> AnyEl
                             let cx = f32::from(bounds.origin.x) + s * 0.5;
                             let cy = f32::from(bounds.origin.y) + s * 0.5;
                             let r = s * 0.40;
-                            let stroke = px((s * 0.10).max(1.2));
+                            let stroke = crate::theme::px((s * 0.10).max(1.2));
                             let mut outer = PathBuilder::stroke(stroke);
                             let pts: Vec<_> = (0..6)
                                 .map(|i| {
                                     let a = (i as f32) * std::f32::consts::FRAC_PI_3
                                         - std::f32::consts::FRAC_PI_6;
-                                    point(px(cx + a.cos() * r), px(cy + a.sin() * r))
+                                    point(
+                                        crate::theme::px(cx + a.cos() * r),
+                                        crate::theme::px(cy + a.sin() * r),
+                                    )
                                 })
                                 .collect();
                             outer.add_polygon(&pts, true);
@@ -565,8 +570,8 @@ pub fn provider_icon(provider: &ProviderGroup, size: f32, active: bool) -> AnyEl
                                     - std::f32::consts::FRAC_PI_6;
                                 let mut spoke = PathBuilder::stroke(stroke);
                                 spoke.move_to(point(
-                                    px(cx + a.cos() * r_in),
-                                    px(cy + a.sin() * r_in),
+                                    crate::theme::px(cx + a.cos() * r_in),
+                                    crate::theme::px(cy + a.sin() * r_in),
                                 ));
                                 spoke.line_to(pts[i]);
                                 if let Ok(path) = spoke.build() {
@@ -585,7 +590,7 @@ pub fn provider_icon(provider: &ProviderGroup, size: f32, active: bool) -> AnyEl
             let icon = antigravity_svg();
             div()
                 .flex_none()
-                .size(px(size))
+                .size(crate::theme::px(size))
                 .when(!active, |d| d.opacity(0.75))
                 .child(img(icon).size_full().object_fit(ObjectFit::Contain))
                 .into_any_element()
@@ -598,12 +603,12 @@ pub fn provider_icon(provider: &ProviderGroup, size: f32, active: bool) -> AnyEl
                 .unwrap_or_else(|| "?".into());
             div()
                 .flex_none()
-                .size(px(size))
-                .rounded(px(4.))
+                .size(crate::theme::px(size))
+                .rounded(crate::theme::px(4.))
                 .flex()
                 .items_center()
                 .justify_center()
-                .text_size(px((size * 0.62).max(9.)))
+                .text_size(crate::theme::px((size * 0.62).max(9.)))
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_color(if active {
                     theme::text()
@@ -637,7 +642,7 @@ fn antigravity_svg() -> Arc<Image> {
 }
 
 fn search_icon() -> impl IntoElement {
-    div().flex_none().size(px(14.)).child(
+    div().flex_none().size(crate::theme::px(14.)).child(
         canvas(
             |_, _, _| (),
             |bounds: Bounds<Pixels>, (), window, _| {
@@ -646,12 +651,15 @@ fn search_icon() -> impl IntoElement {
                 let cy = f32::from(bounds.origin.y) + s * 0.44;
                 let r = s * 0.28;
                 let color = theme::dim();
-                let stroke = px(1.3);
+                let stroke = crate::theme::px(1.3);
                 let mut circle = PathBuilder::stroke(stroke);
                 let pts: Vec<_> = (0..16)
                     .map(|i| {
                         let a = (i as f32) * std::f32::consts::TAU / 16.0;
-                        point(px(cx + a.cos() * r), px(cy + a.sin() * r))
+                        point(
+                            crate::theme::px(cx + a.cos() * r),
+                            crate::theme::px(cy + a.sin() * r),
+                        )
                     })
                     .collect();
                 circle.add_polygon(&pts, true);
@@ -659,10 +667,13 @@ fn search_icon() -> impl IntoElement {
                     window.paint_path(path, color);
                 }
                 let mut handle = PathBuilder::stroke(stroke);
-                handle.move_to(point(px(cx + r * 0.72), px(cy + r * 0.72)));
+                handle.move_to(point(
+                    crate::theme::px(cx + r * 0.72),
+                    crate::theme::px(cy + r * 0.72),
+                ));
                 handle.line_to(point(
-                    bounds.origin.x + px(s * 0.86),
-                    bounds.origin.y + px(s * 0.86),
+                    bounds.origin.x + crate::theme::px(s * 0.86),
+                    bounds.origin.y + crate::theme::px(s * 0.86),
                 ));
                 if let Ok(path) = handle.build() {
                     window.paint_path(path, color);
@@ -731,19 +742,19 @@ impl Render for ModelPicker {
         let auto_rail_active = self.rail == Rail::Auto;
         let mut rail = div()
             .flex_none()
-            .w(px(42.))
-            .py(px(8.))
+            .w(crate::theme::px(42.))
+            .py(crate::theme::px(8.))
             .flex()
             .flex_col()
             .items_center()
-            .gap(px(4.))
+            .gap(crate::theme::px(4.))
             .child(
                 crate::widgets::clickable_active("model-provider-auto", auto_rail_active)
                     .debug_selector(|| "model-provider-auto".into())
                     .relative()
-                    .w(px(34.))
-                    .h(px(32.))
-                    .rounded(px(7.))
+                    .w(crate::theme::px(34.))
+                    .h(crate::theme::px(32.))
+                    .rounded(crate::theme::px(7.))
                     .flex()
                     .items_center()
                     .justify_center()
@@ -757,18 +768,24 @@ impl Render for ModelPicker {
                         d.child(
                             div()
                                 .absolute()
-                                .right(px(-4.))
-                                .top(px(6.))
-                                .bottom(px(6.))
-                                .w(px(2.))
-                                .rounded(px(1.))
+                                .right(crate::theme::px(-4.))
+                                .top(crate::theme::px(6.))
+                                .bottom(crate::theme::px(6.))
+                                .w(crate::theme::px(2.))
+                                .rounded(crate::theme::px(1.))
                                 .bg(accent),
                         )
                     }),
             );
 
         if !catalog.providers.is_empty() {
-            rail = rail.child(div().w(px(20.)).h(px(1.)).my(px(2.)).bg(theme::line()));
+            rail = rail.child(
+                div()
+                    .w(crate::theme::px(20.))
+                    .h(crate::theme::px(1.))
+                    .my(crate::theme::px(2.))
+                    .bg(theme::line()),
+            );
         }
 
         for provider in &catalog.providers {
@@ -780,9 +797,9 @@ impl Render for ModelPicker {
                 crate::widgets::clickable_active(gpui::SharedString::from(sel.clone()), active)
                     .debug_selector(move || sel.clone())
                     .relative()
-                    .w(px(34.))
-                    .h(px(32.))
-                    .rounded(px(7.))
+                    .w(crate::theme::px(34.))
+                    .h(crate::theme::px(32.))
+                    .rounded(crate::theme::px(7.))
                     .flex()
                     .items_center()
                     .justify_center()
@@ -796,11 +813,11 @@ impl Render for ModelPicker {
                         d.child(
                             div()
                                 .absolute()
-                                .right(px(-4.))
-                                .top(px(6.))
-                                .bottom(px(6.))
-                                .w(px(2.))
-                                .rounded(px(1.))
+                                .right(crate::theme::px(-4.))
+                                .top(crate::theme::px(6.))
+                                .bottom(crate::theme::px(6.))
+                                .w(crate::theme::px(2.))
+                                .rounded(crate::theme::px(1.))
                                 .bg(accent),
                         )
                     }),
@@ -812,24 +829,24 @@ impl Render for ModelPicker {
             .id("model-picker-list")
             .flex_1()
             .min_h_0()
-            .max_h(px(260.))
+            .max_h(crate::theme::px(260.))
             .overflow_y_scroll()
-            .p(px(6.))
+            .p(crate::theme::px(6.))
             .flex()
             .flex_col()
-            .gap(px(2.));
+            .gap(crate::theme::px(2.));
 
         if show_auto_row {
             let selected = active_selection.model.is_none();
             model_list = model_list.child(
                 crate::widgets::clickable_active("model-option-auto", selected)
                     .debug_selector(|| "model-option-auto".into())
-                    .px(px(8.))
-                    .py(px(6.))
-                    .rounded(px(6.))
+                    .px(crate::theme::px(8.))
+                    .py(crate::theme::px(6.))
+                    .rounded(crate::theme::px(6.))
                     .flex()
                     .items_center()
-                    .gap(px(8.))
+                    .gap(crate::theme::px(8.))
                     .when(selected, |d| d.bg(theme::selected()))
                     .on_mouse_down(
                         MouseButton::Left,
@@ -840,7 +857,7 @@ impl Render for ModelPicker {
                         div()
                             .flex_1()
                             .min_w_0()
-                            .text_size(px(theme::SMALL))
+                            .text_size(crate::theme::px(theme::SMALL))
                             .font_weight(if selected {
                                 FontWeight::MEDIUM
                             } else {
@@ -850,7 +867,7 @@ impl Render for ModelPicker {
                     )
                     .child(
                         div()
-                            .text_size(px(theme::TINY))
+                            .text_size(crate::theme::px(theme::TINY))
                             .text_color(theme::body())
                             .child(if selected { "✓" } else { "Router" }),
                     ),
@@ -864,12 +881,12 @@ impl Render for ModelPicker {
             model_list = model_list.child(
                 crate::widgets::clickable_active(gpui::SharedString::from(sel.clone()), selected)
                     .debug_selector(move || sel.clone())
-                    .px(px(8.))
-                    .py(px(6.))
-                    .rounded(px(6.))
+                    .px(crate::theme::px(8.))
+                    .py(crate::theme::px(6.))
+                    .rounded(crate::theme::px(6.))
                     .flex()
                     .items_center()
-                    .gap(px(8.))
+                    .gap(crate::theme::px(8.))
                     .when(selected, |d| d.bg(theme::selected()))
                     .on_mouse_down(
                         MouseButton::Left,
@@ -883,7 +900,7 @@ impl Render for ModelPicker {
                             .overflow_hidden()
                             .whitespace_nowrap()
                             .text_ellipsis()
-                            .text_size(px(theme::SMALL))
+                            .text_size(crate::theme::px(theme::SMALL))
                             .font_weight(if selected {
                                 FontWeight::MEDIUM
                             } else {
@@ -892,7 +909,12 @@ impl Render for ModelPicker {
                             .child(opt.label.clone()),
                     )
                     .when(selected, |d| {
-                        d.child(div().flex_none().text_size(px(theme::SMALL)).child("✓"))
+                        d.child(
+                            div()
+                                .flex_none()
+                                .text_size(crate::theme::px(theme::SMALL))
+                                .child("✓"),
+                        )
                     }),
             );
         }
@@ -900,9 +922,9 @@ impl Render for ModelPicker {
         if !show_auto_row && visible_models.is_empty() {
             model_list = model_list.child(
                 div()
-                    .px(px(10.))
-                    .py(px(14.))
-                    .text_size(px(theme::TINY))
+                    .px(crate::theme::px(10.))
+                    .py(crate::theme::px(14.))
+                    .text_size(crate::theme::px(theme::TINY))
                     .text_color(theme::dim())
                     .child("No allowed models match."),
             );
@@ -910,17 +932,17 @@ impl Render for ModelPicker {
 
         let center = div()
             .flex_1()
-            .min_w(px(210.))
+            .min_w(crate::theme::px(210.))
             .flex()
             .flex_col()
             .child(
                 div()
                     .flex_none()
-                    .px(px(10.))
-                    .py(px(8.))
+                    .px(crate::theme::px(10.))
+                    .py(crate::theme::px(8.))
                     .flex()
                     .items_center()
-                    .gap(px(6.))
+                    .gap(crate::theme::px(6.))
                     .child(search_icon())
                     .child(div().flex_1().min_w_0().child(self.search.clone())),
             )
@@ -930,23 +952,23 @@ impl Render for ModelPicker {
         let mut effort_list = div()
             .flex_1()
             .min_h_0()
-            .p(px(6.))
+            .p(crate::theme::px(6.))
             .flex()
             .flex_col()
-            .gap(px(2.));
+            .gap(crate::theme::px(2.));
 
         let auto_effort_active = active_selection.effort.is_none();
         let target_for_auto = effort_target.clone();
         effort_list = effort_list.child(
             crate::widgets::clickable_active("effort-option-auto", auto_effort_active)
                 .debug_selector(|| "effort-option-auto".into())
-                .px(px(8.))
-                .py(px(6.))
-                .rounded(px(6.))
+                .px(crate::theme::px(8.))
+                .py(crate::theme::px(6.))
+                .rounded(crate::theme::px(6.))
                 .flex()
                 .items_center()
                 .justify_between()
-                .gap(px(6.))
+                .gap(crate::theme::px(6.))
                 .when(auto_effort_active, |d| d.bg(theme::selected()))
                 .on_mouse_down(
                     MouseButton::Left,
@@ -956,7 +978,7 @@ impl Render for ModelPicker {
                 )
                 .child(
                     div()
-                        .text_size(px(theme::SMALL))
+                        .text_size(crate::theme::px(theme::SMALL))
                         .font_weight(if auto_effort_active {
                             FontWeight::MEDIUM
                         } else {
@@ -965,7 +987,7 @@ impl Render for ModelPicker {
                         .child("Auto"),
                 )
                 .when(auto_effort_active, |d| {
-                    d.child(div().text_size(px(theme::SMALL)).child("✓"))
+                    d.child(div().text_size(crate::theme::px(theme::SMALL)).child("✓"))
                 }),
         );
 
@@ -977,13 +999,13 @@ impl Render for ModelPicker {
             effort_list = effort_list.child(
                 crate::widgets::clickable_active(gpui::SharedString::from(sel.clone()), active)
                     .debug_selector(move || sel.clone())
-                    .px(px(8.))
-                    .py(px(6.))
-                    .rounded(px(6.))
+                    .px(crate::theme::px(8.))
+                    .py(crate::theme::px(6.))
+                    .rounded(crate::theme::px(6.))
                     .flex()
                     .items_center()
                     .justify_between()
-                    .gap(px(6.))
+                    .gap(crate::theme::px(6.))
                     .when(active, |d| d.bg(theme::selected()))
                     .on_mouse_down(
                         MouseButton::Left,
@@ -993,7 +1015,7 @@ impl Render for ModelPicker {
                     )
                     .child(
                         div()
-                            .text_size(px(theme::SMALL))
+                            .text_size(crate::theme::px(theme::SMALL))
                             .font_weight(if active {
                                 FontWeight::MEDIUM
                             } else {
@@ -1002,28 +1024,28 @@ impl Render for ModelPicker {
                             .child(label),
                     )
                     .when(active, |d| {
-                        d.child(div().text_size(px(theme::SMALL)).child("✓"))
+                        d.child(div().text_size(crate::theme::px(theme::SMALL)).child("✓"))
                     }),
             );
         }
 
         let right = div()
             .flex_none()
-            .w(px(148.))
+            .w(crate::theme::px(148.))
             .flex()
             .flex_col()
             .child(
                 div()
                     .flex_none()
-                    .px(px(10.))
-                    .py(px(9.))
+                    .px(crate::theme::px(10.))
+                    .py(crate::theme::px(9.))
                     .flex()
                     .items_center()
                     .justify_between()
-                    .gap(px(6.))
+                    .gap(crate::theme::px(6.))
                     .child(
                         div()
-                            .text_size(px(theme::SMALL))
+                            .text_size(crate::theme::px(theme::SMALL))
                             .text_color(theme::muted())
                             .child("Effort"),
                     )
@@ -1035,7 +1057,7 @@ impl Render for ModelPicker {
                             .whitespace_nowrap()
                             .text_ellipsis()
                             .text_right()
-                            .text_size(px(theme::TINY))
+                            .text_size(crate::theme::px(theme::TINY))
                             .text_color(theme::dim())
                             .child(effort_header),
                     ),
@@ -1045,10 +1067,10 @@ impl Render for ModelPicker {
         div()
             .id("model-picker-popover")
             .debug_selector(|| "model-picker-popover".into())
-            .w(px(410.))
+            .w(crate::theme::px(410.))
             .max_w_full()
-            .min_h(px(210.))
-            .rounded(px(10.))
+            .min_h(crate::theme::px(210.))
+            .rounded(crate::theme::px(10.))
             .bg(rgb(0x141416))
             .flex()
             .overflow_hidden()

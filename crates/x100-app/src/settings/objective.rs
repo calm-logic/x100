@@ -6,7 +6,7 @@
 use std::path::PathBuf;
 
 use gpui::{
-    AnyElement, Context, Entity, SharedString, Subscription, Task, Window, div, prelude::*, px,
+    AnyElement, Context, Entity, SharedString, Subscription, Task, Window, div, prelude::*,
 };
 use x100_client::Change;
 use x100_client::objective::{self, Form};
@@ -463,8 +463,8 @@ impl Render for ObjectivePart {
                     .flex()
                     .items_center()
                     .justify_end()
-                    .gap(px(6.))
-                    .py(px(7.))
+                    .gap(crate::theme::px(6.))
+                    .py(crate::theme::px(7.))
                     .children(self.outcome.as_ref().map(notice::line))
                     .when(set, |d| {
                         d.child(

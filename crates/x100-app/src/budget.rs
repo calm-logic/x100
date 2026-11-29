@@ -8,8 +8,7 @@
 use std::time::Duration;
 
 use gpui::{
-    AnyElement, Context, Entity, FontWeight, Subscription, Task, Window, div, prelude::*, px,
-    relative,
+    AnyElement, Context, Entity, FontWeight, Subscription, Task, Window, div, prelude::*, relative,
 };
 use x100_client::Change;
 use x100_client::capacity::CapacityView;
@@ -152,8 +151,8 @@ fn share(spent: Money, of: Money) -> u8 {
 
 fn section(title: &'static str) -> impl IntoElement {
     div()
-        .mt(px(10.))
-        .text_size(px(theme::TINY))
+        .mt(crate::theme::px(10.))
+        .text_size(crate::theme::px(theme::TINY))
         .font_weight(FontWeight::MEDIUM)
         .text_color(theme::dim())
         .child(select::text(title.to_uppercase()))
@@ -171,23 +170,28 @@ fn line(
     div()
         .flex()
         .items_center()
-        .gap(px(12.))
-        .py(px(6.))
-        .text_size(px(theme::TEXT))
+        .gap(crate::theme::px(12.))
+        .py(crate::theme::px(6.))
+        .text_size(crate::theme::px(theme::TEXT))
         .child(look.map_or_else(|| face::blank(22.), |l| face::face(22., l)))
-        .child(div().flex_none().w(px(120.)).child(select::text(name)))
+        .child(
+            div()
+                .flex_none()
+                .w(crate::theme::px(120.))
+                .child(select::text(name)),
+        )
         .child(div().flex_1().child(widgets::meter(meter)))
         .children(stopped.map(|note| {
             div()
                 .flex_none()
-                .text_size(px(theme::TINY))
+                .text_size(crate::theme::px(theme::TINY))
                 .text_color(theme::error())
                 .child(select::text(note))
         }))
         .child(
             div()
                 .flex_none()
-                .w(px(150.))
+                .w(crate::theme::px(150.))
                 .flex()
                 .justify_end()
                 .text_color(theme::body())
@@ -200,18 +204,23 @@ fn gauge(name: String, meter: u8, words: String, warn: bool) -> impl IntoElement
     div()
         .flex()
         .items_center()
-        .gap(px(12.))
-        .py(px(4.))
-        .text_size(px(theme::TEXT))
-        .child(div().flex_none().w(px(120.)).child(select::text(name)))
+        .gap(crate::theme::px(12.))
+        .py(crate::theme::px(4.))
+        .text_size(crate::theme::px(theme::TEXT))
+        .child(
+            div()
+                .flex_none()
+                .w(crate::theme::px(120.))
+                .child(select::text(name)),
+        )
         .child(div().flex_1().child(widgets::meter(meter)))
         .child(
             div()
                 .flex_none()
-                .w(px(300.))
+                .w(crate::theme::px(300.))
                 .flex()
                 .justify_end()
-                .text_size(px(theme::SMALL))
+                .text_size(crate::theme::px(theme::SMALL))
                 .text_color(if warn { theme::error() } else { theme::body() })
                 .child(select::text(words)),
         )
@@ -219,7 +228,7 @@ fn gauge(name: String, meter: u8, words: String, warn: bool) -> impl IntoElement
 
 fn note(text: String) -> impl IntoElement {
     div()
-        .text_size(px(theme::SMALL))
+        .text_size(crate::theme::px(theme::SMALL))
         .text_color(theme::dim())
         .child(select::text(text))
 }
@@ -271,8 +280,8 @@ fn capacity(c: &CapacityView) -> impl IntoElement {
     for a in &c.allowances {
         out = out.child(
             div()
-                .pt(px(4.))
-                .text_size(px(theme::SMALL))
+                .pt(crate::theme::px(4.))
+                .text_size(crate::theme::px(theme::SMALL))
                 .text_color(theme::muted())
                 .child(a.name.clone()),
         );
@@ -298,12 +307,12 @@ fn capacity(c: &CapacityView) -> impl IntoElement {
             div()
                 .flex()
                 .flex_col()
-                .py(px(4.))
+                .py(crate::theme::px(4.))
                 .child(
                     div()
                         .flex()
-                        .gap(px(8.))
-                        .text_size(px(theme::TEXT))
+                        .gap(crate::theme::px(8.))
+                        .text_size(crate::theme::px(theme::TEXT))
                         .child(q.agent.clone())
                         .child(
                             div()
@@ -315,7 +324,7 @@ fn capacity(c: &CapacityView) -> impl IntoElement {
                                 .flex_1()
                                 .flex()
                                 .justify_end()
-                                .text_size(px(theme::SMALL))
+                                .text_size(crate::theme::px(theme::SMALL))
                                 .text_color(theme::ask())
                                 .child(q.expected()),
                         ),
@@ -348,7 +357,7 @@ const AT_BUDGET: &str = "Stopped at its budget";
 pub fn rounds(r: &Rounds) -> AnyElement {
     let dim = |text: String| {
         div()
-            .text_size(px(theme::SMALL))
+            .text_size(crate::theme::px(theme::SMALL))
             .text_color(theme::muted())
             .child(text)
     };
@@ -356,9 +365,13 @@ pub fn rounds(r: &Rounds) -> AnyElement {
         Some(b) => div()
             .flex()
             .items_end()
-            .gap(px(8.))
-            .child(div().text_size(px(24.)).child(words::score(b.score)))
-            .child(div().pb(px(4.)).child(dim(format!(
+            .gap(crate::theme::px(8.))
+            .child(
+                div()
+                    .text_size(crate::theme::px(24.))
+                    .child(words::score(b.score)),
+            )
+            .child(div().pb(crate::theme::px(4.)).child(dim(format!(
                 "best so far, {}, {}",
                 b.detail(),
                 words::direction(r.direction)
@@ -369,7 +382,7 @@ pub fn rounds(r: &Rounds) -> AnyElement {
         .debug_selector(|| "objective-rounds".into())
         .flex()
         .flex_col()
-        .gap(px(4.))
+        .gap(crate::theme::px(4.))
         .child(section("Objective"))
         .child(headline)
         .children(r.current.map(|now| {
@@ -403,8 +416,8 @@ const INSET: f32 = 10.;
 fn curve(r: &Rounds) -> AnyElement {
     let Some(plot) = r.plot(1.0, 1.0) else {
         return div()
-            .py(px(8.))
-            .text_size(px(theme::SMALL))
+            .py(crate::theme::px(8.))
+            .text_size(crate::theme::px(theme::SMALL))
             .text_color(theme::dim())
             .child("No round has been scored yet.")
             .into_any_element();
@@ -418,16 +431,16 @@ fn curve(r: &Rounds) -> AnyElement {
                 seg.left(relative(x0.min(x1) as f32))
                     .top(relative(y0 as f32))
                     .w(relative((x1 - x0).abs() as f32))
-                    .h(px(STROKE))
-                    .mt(px(-STROKE / 2.)),
+                    .h(crate::theme::px(STROKE))
+                    .mt(crate::theme::px(-STROKE / 2.)),
             )
         } else if (x0 - x1).abs() < 1e-9 && (y1 - y0).abs() > 1e-9 {
             Some(
                 seg.left(relative(x0 as f32))
                     .top(relative(y0.min(y1) as f32))
                     .h(relative((y1 - y0).abs() as f32))
-                    .w(px(STROKE))
-                    .ml(px(-STROKE / 2.)),
+                    .w(crate::theme::px(STROKE))
+                    .ml(crate::theme::px(-STROKE / 2.)),
             )
         } else {
             None
@@ -445,33 +458,33 @@ fn curve(r: &Rounds) -> AnyElement {
             .absolute()
             .left(relative(*x as f32))
             .top(relative(*y as f32))
-            .ml(px(-DOT / 2.))
-            .mt(px(-DOT / 2.))
-            .size(px(DOT))
+            .ml(crate::theme::px(-DOT / 2.))
+            .mt(crate::theme::px(-DOT / 2.))
+            .size(crate::theme::px(DOT))
             .rounded_full()
             .bg(theme::live())
     });
     let axis = |text: String| {
         div()
-            .text_size(px(theme::TINY))
+            .text_size(crate::theme::px(theme::TINY))
             .text_color(theme::dim())
             .child(text)
     };
     div()
         .debug_selector(|| "objective-curve".into())
         .flex()
-        .gap(px(8.))
-        .py(px(8.))
+        .gap(crate::theme::px(8.))
+        .py(crate::theme::px(8.))
         .child(
             div()
                 .flex_none()
-                .w(px(44.))
-                .h(px(CURVE_HEIGHT))
+                .w(crate::theme::px(44.))
+                .h(crate::theme::px(CURVE_HEIGHT))
                 .flex()
                 .flex_col()
                 .justify_between()
                 .items_end()
-                .py(px(INSET - 7.))
+                .py(crate::theme::px(INSET - 7.))
                 .child(axis(objective::axis(plot.high)))
                 .child(axis(objective::axis(plot.low))),
         )
@@ -480,20 +493,20 @@ fn curve(r: &Rounds) -> AnyElement {
                 .flex_1()
                 .flex()
                 .flex_col()
-                .gap(px(4.))
+                .gap(crate::theme::px(4.))
                 .child(
                     div()
                         .relative()
-                        .h(px(CURVE_HEIGHT))
-                        .rounded(px(8.))
+                        .h(crate::theme::px(CURVE_HEIGHT))
+                        .rounded(crate::theme::px(8.))
                         .bg(theme::raised())
                         .child(
                             div()
                                 .absolute()
-                                .top(px(INSET))
-                                .bottom(px(INSET))
-                                .left(px(INSET))
-                                .right(px(INSET))
+                                .top(crate::theme::px(INSET))
+                                .bottom(crate::theme::px(INSET))
+                                .left(crate::theme::px(INSET))
+                                .right(crate::theme::px(INSET))
                                 .children(segments)
                                 .children(marks),
                         ),
@@ -522,18 +535,22 @@ const COLUMNS: [(&str, f32); 7] = [
 
 fn table(r: &Rounds) -> impl IntoElement {
     let cells = |values: [String; 7], colour| {
-        div().flex().gap(px(8.)).children(
-            values
-                .into_iter()
-                .zip(COLUMNS)
-                .map(move |(v, (_, w))| div().flex_none().w(px(w)).text_color(colour).child(v)),
-        )
+        div()
+            .flex()
+            .gap(crate::theme::px(8.))
+            .children(values.into_iter().zip(COLUMNS).map(move |(v, (_, w))| {
+                div()
+                    .flex_none()
+                    .w(crate::theme::px(w))
+                    .text_color(colour)
+                    .child(v)
+            }))
     };
     let header = div()
         .flex()
-        .gap(px(8.))
-        .py(px(4.))
-        .text_size(px(theme::TINY))
+        .gap(crate::theme::px(8.))
+        .py(crate::theme::px(4.))
+        .text_size(crate::theme::px(theme::TINY))
         .text_color(theme::dim())
         .child(cells(
             COLUMNS.map(|(name, _)| name.to_uppercase()),
@@ -545,9 +562,9 @@ fn table(r: &Rounds) -> impl IntoElement {
         div()
             .debug_selector(move || selector.clone())
             .flex()
-            .gap(px(8.))
-            .py(px(6.))
-            .text_size(px(theme::SMALL))
+            .gap(crate::theme::px(8.))
+            .py(crate::theme::px(6.))
+            .text_size(crate::theme::px(theme::SMALL))
             .child(cells(
                 [
                     row.round.to_string(),
@@ -572,7 +589,7 @@ fn table(r: &Rounds) -> impl IntoElement {
     div()
         .flex()
         .flex_col()
-        .pt(px(4.))
+        .pt(crate::theme::px(4.))
         .child(header)
         .children(rows)
 }
@@ -593,8 +610,8 @@ impl Render for BudgetTab {
             .overflow_y_scroll()
             .flex()
             .flex_col()
-            .gap(px(4.))
-            .p(px(16.));
+            .gap(crate::theme::px(4.))
+            .p(crate::theme::px(16.));
         let Some(m) = self.model.clone() else {
             return page;
         };
@@ -618,16 +635,16 @@ impl Render for BudgetTab {
             div()
                 .flex()
                 .items_end()
-                .gap(px(8.))
+                .gap(crate::theme::px(8.))
                 .child(
                     div()
-                        .text_size(px(30.))
+                        .text_size(crate::theme::px(30.))
                         .child(select::text(words::money(v.project.spent))),
                 )
                 .child(
                     div()
-                        .pb(px(5.))
-                        .text_size(px(15.))
+                        .pb(crate::theme::px(5.))
+                        .text_size(crate::theme::px(15.))
                         .text_color(theme::muted())
                         .child(select::text(format!(
                             "spent of this project's {} budget",
@@ -635,11 +652,11 @@ impl Render for BudgetTab {
                         ))),
                 ),
         )
-        .child(widgets::meter(share(v.project.spent, v.project.budget)).h(px(5.)))
+        .child(widgets::meter(share(v.project.spent, v.project.budget)).h(crate::theme::px(5.)))
         .when(v.project.stopped, |d| {
             d.child(
                 div()
-                    .text_size(px(theme::SMALL))
+                    .text_size(crate::theme::px(theme::SMALL))
                     .text_color(theme::error())
                     .child(select::text(
                         "The project has reached its budget. No new turns start until it is raised.",
@@ -648,8 +665,8 @@ impl Render for BudgetTab {
         })
         .child(
             div()
-                .mt(px(6.))
-                .text_size(px(theme::TINY))
+                .mt(crate::theme::px(6.))
+                .text_size(crate::theme::px(theme::TINY))
                 .text_color(theme::dim())
                 .child(select::text(format!(
                     "The budget is the most the team may spend on models for this whole project, a one-off total. {} tokens so far: {} in, {} out, {} read from cache, {} written to cache.",
@@ -676,7 +693,7 @@ impl Render for BudgetTab {
         .when(v.leads.is_empty(), |d| {
             d.child(
                 div()
-                    .text_size(px(theme::SMALL))
+                    .text_size(crate::theme::px(theme::SMALL))
                     .text_color(theme::dim())
                     .child("No leads yet."),
             )

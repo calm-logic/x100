@@ -9,7 +9,7 @@ use std::rc::Rc;
 use gpui::{
     AnyElement, Bounds, BoxShadow, Context, DispatchPhase, Entity, ExternalPaths, Focusable,
     Modifiers, MouseButton, MouseMoveEvent, MouseUpEvent, PathBuilder, Pixels, PlatformInput,
-    Subscription, Window, canvas, div, hsla, point, prelude::*, px,
+    Subscription, Window, canvas, div, hsla, point, prelude::*,
 };
 use x100_core::file::FileRef;
 use x100_core::id::{MessageId, ProjectId};
@@ -550,12 +550,12 @@ impl Composer {
             .flex()
             .flex_wrap()
             .items_center()
-            .gap(px(6.))
+            .gap(crate::theme::px(6.))
             .children(previews)
             .when(self.uploading > 0, |d| {
                 d.child(
                     div()
-                        .text_size(px(theme::TINY))
+                        .text_size(crate::theme::px(theme::TINY))
                         .text_color(theme::muted())
                         .child("Uploading…"),
                 )
@@ -594,15 +594,17 @@ fn pointing_while_dragging() -> impl IntoElement {
 
 /// A crisp plus icon for attaching files, drawn with strokes on a 16px square.
 fn plus_icon() -> impl IntoElement {
-    div().size(px(16.)).child(
+    div().size(crate::theme::px(16.)).child(
         canvas(
             |_, _, _| (),
             |bounds: Bounds<Pixels>, (), window, _| {
                 let s = f32::from(bounds.size.width.min(bounds.size.height));
                 let o = bounds.origin;
-                let at = |x: f32, y: f32| point(o.x + px(x * s), o.y + px(y * s));
+                let at = |x: f32, y: f32| {
+                    point(o.x + crate::theme::px(x * s), o.y + crate::theme::px(y * s))
+                };
                 let colour = theme::text();
-                let stroke = px(1.6);
+                let stroke = crate::theme::px(1.6);
 
                 let mut vertical = PathBuilder::stroke(stroke);
                 vertical.move_to(at(0.50, 0.18));
@@ -630,14 +632,16 @@ fn send_arrow_icon(sending: bool) -> impl IntoElement {
     } else {
         theme::text()
     };
-    div().size(px(14.)).child(
+    div().size(crate::theme::px(14.)).child(
         canvas(
             |_, _, _| (),
             move |bounds: Bounds<Pixels>, (), window, _| {
                 let s = f32::from(bounds.size.width.min(bounds.size.height));
                 let o = bounds.origin;
-                let at = |x: f32, y: f32| point(o.x + px(x * s), o.y + px(y * s));
-                let stroke = px(1.7);
+                let at = |x: f32, y: f32| {
+                    point(o.x + crate::theme::px(x * s), o.y + crate::theme::px(y * s))
+                };
+                let stroke = crate::theme::px(1.7);
 
                 let mut shaft = PathBuilder::stroke(stroke);
                 shaft.move_to(at(0.50, 0.84));
@@ -670,10 +674,10 @@ impl Composer {
             .id("composer-resize")
             .debug_selector(|| "composer-resize".into())
             .absolute()
-            .top(px(-3.))
-            .left(px(12.))
-            .right(px(12.))
-            .h(px(7.))
+            .top(crate::theme::px(-3.))
+            .left(crate::theme::px(12.))
+            .right(crate::theme::px(12.))
+            .h(crate::theme::px(7.))
             .cursor(gpui::CursorStyle::ResizeRow)
             .on_mouse_down(MouseButton::Left, {
                 let resizing = resizing.clone();
@@ -717,10 +721,10 @@ impl Composer {
             .child(
                 div()
                     .mx_auto()
-                    .mt(px(2.))
-                    .w(px(36.))
-                    .h(px(3.))
-                    .rounded(px(2.))
+                    .mt(crate::theme::px(2.))
+                    .w(crate::theme::px(36.))
+                    .h(crate::theme::px(3.))
+                    .rounded(crate::theme::px(2.))
                     .when(dragging, |d| d.bg(theme::muted()))
                     .hover(|s| s.bg(gpui::rgba(0xffffff44))),
             )
@@ -755,19 +759,19 @@ impl Render for Composer {
             .w_full()
             .flex()
             .flex_col()
-            .gap(px(8.))
-            .px(px(12.))
-            .py(px(10.))
-            .rounded(px(12.))
+            .gap(crate::theme::px(8.))
+            .px(crate::theme::px(12.))
+            .py(crate::theme::px(10.))
+            .rounded(crate::theme::px(12.))
             // Opaque, so the first message's glow stays outside it.
             .bg(gpui::rgb(0x18181a))
             .when(first, |d| {
                 // As on the mock.
                 d.shadow(vec![BoxShadow {
                     color: hsla(0., 0., 1., 0.25),
-                    offset: point(px(0.), px(0.)),
-                    blur_radius: px(28.),
-                    spread_radius: px(0.),
+                    offset: point(crate::theme::px(0.), crate::theme::px(0.)),
+                    blur_radius: crate::theme::px(28.),
+                    spread_radius: crate::theme::px(0.),
                     inset: false,
                 }])
             })
@@ -784,7 +788,7 @@ impl Render for Composer {
                         .bottom_full()
                         .left_0()
                         .right_0()
-                        .pb(px(8.))
+                        .pb(crate::theme::px(8.))
                         .child(gpui::deferred(
                             div()
                                 .occlude()
@@ -793,12 +797,12 @@ impl Render for Composer {
                                         cx.notify();
                                     }
                                 }))
-                                .rounded(px(10.))
+                                .rounded(crate::theme::px(10.))
                                 .shadow(vec![BoxShadow {
                                     color: hsla(0., 0., 0., 0.6),
-                                    offset: point(px(0.), px(6.)),
-                                    blur_radius: px(20.),
-                                    spread_radius: px(0.),
+                                    offset: point(crate::theme::px(0.), crate::theme::px(6.)),
+                                    blur_radius: crate::theme::px(20.),
+                                    spread_radius: crate::theme::px(0.),
                                     inset: false,
                                 }])
                                 .child(picker),
@@ -811,7 +815,7 @@ impl Render for Composer {
                         .absolute()
                         .bottom_full()
                         .right_0()
-                        .pb(px(8.))
+                        .pb(crate::theme::px(8.))
                         .child(gpui::deferred(
                             div()
                                 .occlude()
@@ -820,12 +824,12 @@ impl Render for Composer {
                                         cx.notify();
                                     }
                                 }))
-                                .rounded(px(10.))
+                                .rounded(crate::theme::px(10.))
                                 .shadow(vec![BoxShadow {
                                     color: hsla(0., 0., 0., 0.65),
-                                    offset: point(px(0.), px(6.)),
-                                    blur_radius: px(24.),
-                                    spread_radius: px(0.),
+                                    offset: point(crate::theme::px(0.), crate::theme::px(6.)),
+                                    blur_radius: crate::theme::px(24.),
+                                    spread_radius: crate::theme::px(0.),
                                     inset: false,
                                 }])
                                 .child(picker),
@@ -837,8 +841,8 @@ impl Render for Composer {
                     div()
                         .flex()
                         .items_center()
-                        .gap(px(6.))
-                        .text_size(px(theme::TINY))
+                        .gap(crate::theme::px(6.))
+                        .text_size(crate::theme::px(theme::TINY))
                         .text_color(theme::ask())
                         .child(
                             div()
@@ -865,9 +869,13 @@ impl Render for Composer {
                     .id("composer-input")
                     .debug_selector(|| "composer-input".into())
                     .relative()
-                    .pr(px(24.))
-                    .when(first && self.height.is_none(), |d| d.min_h(px(72.)))
-                    .when_some(self.height, |d, h| d.h(px(h)).overflow_y_scroll())
+                    .pr(crate::theme::px(24.))
+                    .when(first && self.height.is_none(), |d| {
+                        d.min_h(crate::theme::px(72.))
+                    })
+                    .when_some(self.height, |d, h| {
+                        d.h(crate::theme::px(h)).overflow_y_scroll()
+                    })
                     .cursor_text()
                     // The box is taller than its first line: a click anywhere in it writes there.
                     .on_click(cx.listener(|this, _, window, cx| this.focus(window, cx)))
@@ -876,10 +884,10 @@ impl Render for Composer {
                         crate::widgets::clickable("composer-maximize")
                             .debug_selector(|| "composer-maximize".into())
                             .absolute()
-                            .top(px(-2.))
-                            .right(px(-2.))
-                            .size(px(20.))
-                            .rounded(px(5.))
+                            .top(crate::theme::px(-2.))
+                            .right(crate::theme::px(-2.))
+                            .size(crate::theme::px(20.))
+                            .rounded(crate::theme::px(5.))
                             .flex()
                             .items_center()
                             .justify_center()
@@ -906,7 +914,7 @@ impl Render for Composer {
                 d.child(
                     div()
                         .debug_selector(|| "drop-files".into())
-                        .text_size(px(theme::TINY))
+                        .text_size(crate::theme::px(theme::TINY))
                         .text_color(theme::live())
                         .child("Drop files here to attach them"),
                 )
@@ -916,23 +924,23 @@ impl Render for Composer {
                 d.child(
                     div()
                         .debug_selector(|| "composer-error".into())
-                        .text_size(px(theme::TINY))
+                        .text_size(crate::theme::px(theme::TINY))
                         .text_color(theme::error())
                         .child(select::text(e)),
                 )
             })
             .child(
                 div()
-                    .min_h(px(28.))
+                    .min_h(crate::theme::px(28.))
                     .flex()
                     .items_center()
-                    .gap(px(8.))
+                    .gap(crate::theme::px(8.))
                     .child(
                         crate::widgets::clickable("add-files")
                             .debug_selector(|| "add-files".into())
                             .flex_none()
-                            .size(px(28.))
-                            .rounded(px(6.))
+                            .size(crate::theme::px(28.))
+                            .rounded(crate::theme::px(6.))
                             .flex()
                             .items_center()
                             .justify_center()
@@ -945,15 +953,15 @@ impl Render for Composer {
                             Adding::Idle => d,
                             Adding::Choosing => d
                                 .debug_selector(|| "choosing-files".into())
-                                .text_size(px(theme::TINY))
+                                .text_size(crate::theme::px(theme::TINY))
                                 .text_color(theme::muted())
                                 .child("Choosing files…"),
                             Adding::ByPath { field, .. } => d.child(
                                 div()
                                     .debug_selector(|| "attach-path".into())
-                                    .px(px(8.))
-                                    .py(px(5.))
-                                    .rounded(px(6.))
+                                    .px(crate::theme::px(8.))
+                                    .py(crate::theme::px(5.))
+                                    .rounded(crate::theme::px(6.))
                                     .bg(theme::bg())
                                     .child(field.clone()),
                             ),
@@ -964,14 +972,14 @@ impl Render for Composer {
                         crate::widgets::clickable_active("model-picker", model_open)
                             .debug_selector(|| "model-picker".into())
                             .flex_none()
-                            .max_w(px(210.))
-                            .h(px(28.))
-                            .px(px(8.))
-                            .rounded(px(7.))
+                            .max_w(crate::theme::px(210.))
+                            .h(crate::theme::px(28.))
+                            .px(crate::theme::px(8.))
+                            .rounded(crate::theme::px(7.))
                             .when(model_open, |d| d.bg(theme::selected()))
                             .flex()
                             .items_center()
-                            .gap(px(6.))
+                            .gap(crate::theme::px(6.))
                             .on_click(cx.listener(|this, _, window, cx| {
                                 this.toggle_model_picker(window, cx)
                             }))
@@ -983,10 +991,15 @@ impl Render for Composer {
                                     .overflow_hidden()
                                     .whitespace_nowrap()
                                     .text_ellipsis()
-                                    .text_size(px(theme::TINY))
+                                    .text_size(crate::theme::px(theme::TINY))
                                     .child(model_label),
                             )
-                            .child(div().flex_none().text_size(px(10.)).child("▾")),
+                            .child(
+                                div()
+                                    .flex_none()
+                                    .text_size(crate::theme::px(10.))
+                                    .child("▾"),
+                            ),
                     )
                     .when(can_send, |d| {
                         d.child(

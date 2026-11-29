@@ -7,7 +7,7 @@ use std::time::Duration;
 
 use gpui::{
     Bounds, BoxShadow, Context, Entity, FontWeight, PathBuilder, Pixels, SharedString,
-    Subscription, Window, canvas, div, point, prelude::*, px,
+    Subscription, Window, canvas, div, point, prelude::*,
 };
 use x100_client::Change;
 use x100_core::fold::ProjectPart;
@@ -23,18 +23,18 @@ struct IconTooltip(SharedString);
 impl Render for IconTooltip {
     fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
         div()
-            .px(px(9.))
-            .py(px(5.))
-            .rounded(px(7.))
+            .px(crate::theme::px(9.))
+            .py(crate::theme::px(5.))
+            .rounded(crate::theme::px(7.))
             .bg(theme::raised())
             .shadow(vec![BoxShadow {
                 color: gpui::hsla(0., 0., 0., 0.55),
-                offset: point(px(0.), px(4.)),
-                blur_radius: px(14.),
-                spread_radius: px(0.),
+                offset: point(crate::theme::px(0.), crate::theme::px(4.)),
+                blur_radius: crate::theme::px(14.),
+                spread_radius: crate::theme::px(0.),
                 inset: false,
             }])
-            .text_size(px(theme::TINY))
+            .text_size(crate::theme::px(theme::TINY))
             .text_color(theme::body())
             .child(self.0.clone())
     }
@@ -43,13 +43,15 @@ impl Render for IconTooltip {
 /// A crisp 12px agent face icon beside the agent count in the sidebar. Drawn without the `face`
 /// debug selector so agent-appearance tests only match actual agent faces.
 fn agent_icon() -> impl IntoElement {
-    div().flex_none().size(px(12.)).child(
+    div().flex_none().size(crate::theme::px(12.)).child(
         canvas(
             |_, _, _| (),
             |bounds: Bounds<Pixels>, (), window, _| {
                 let s = f32::from(bounds.size.width.min(bounds.size.height));
                 let o = bounds.origin;
-                let at = |x: f32, y: f32| point(o.x + px(x * s), o.y + px(y * s));
+                let at = |x: f32, y: f32| {
+                    point(o.x + crate::theme::px(x * s), o.y + crate::theme::px(y * s))
+                };
                 let colour = theme::body();
 
                 // Soft rounded square head outline matching x100's agent face style.
@@ -64,7 +66,7 @@ fn agent_icon() -> impl IntoElement {
                     (0.12, 0.76),
                 ];
                 let pts: Vec<_> = corners.iter().map(|(x, y)| at(*x, *y)).collect();
-                let mut outline = PathBuilder::stroke(px(1.2));
+                let mut outline = PathBuilder::stroke(crate::theme::px(1.2));
                 outline.add_polygon(&pts, true);
                 if let Ok(path) = outline.build() {
                     window.paint_path(path, colour);
@@ -74,10 +76,14 @@ fn agent_icon() -> impl IntoElement {
                 let (ew, eh) = (s * 0.15, s * 0.21);
                 for cx in [0.36, 0.64] {
                     let b = Bounds::new(
-                        point(o.x + px(cx * s - ew / 2.), o.y + px(0.48 * s - eh / 2.)),
-                        gpui::size(px(ew), px(eh)),
+                        point(
+                            o.x + crate::theme::px(cx * s - ew / 2.),
+                            o.y + crate::theme::px(0.48 * s - eh / 2.),
+                        ),
+                        gpui::size(crate::theme::px(ew), crate::theme::px(eh)),
                     );
-                    window.paint_quad(gpui::fill(b, colour).corner_radii(px(ew / 2.)));
+                    window
+                        .paint_quad(gpui::fill(b, colour).corner_radii(crate::theme::px(ew / 2.)));
                 }
             },
         )
@@ -87,7 +93,7 @@ fn agent_icon() -> impl IntoElement {
 
 /// A crisp 16px gear icon for Settings for every project at the foot of the sidebar.
 fn settings_icon() -> impl IntoElement {
-    div().flex_none().size(px(16.)).child(
+    div().flex_none().size(crate::theme::px(16.)).child(
         canvas(
             |_, _, _| (),
             |bounds: Bounds<Pixels>, (), window, _| {
@@ -95,14 +101,17 @@ fn settings_icon() -> impl IntoElement {
                 let cx = f32::from(bounds.origin.x) + s * 0.5;
                 let cy = f32::from(bounds.origin.y) + s * 0.5;
                 let colour = theme::text();
-                let stroke = px(1.35);
+                let stroke = crate::theme::px(1.35);
 
                 // Inner axle ring.
                 let r_inner = s * 0.15;
                 let inner_pts: Vec<_> = (0..16)
                     .map(|i| {
                         let a = i as f32 * std::f32::consts::TAU / 16.;
-                        point(px(cx + r_inner * a.cos()), px(cy + r_inner * a.sin()))
+                        point(
+                            crate::theme::px(cx + r_inner * a.cos()),
+                            crate::theme::px(cy + r_inner * a.sin()),
+                        )
                     })
                     .collect();
                 let mut inner = PathBuilder::stroke(stroke);
@@ -116,7 +125,10 @@ fn settings_icon() -> impl IntoElement {
                 let body_pts: Vec<_> = (0..24)
                     .map(|i| {
                         let a = i as f32 * std::f32::consts::TAU / 24.;
-                        point(px(cx + r_body * a.cos()), px(cy + r_body * a.sin()))
+                        point(
+                            crate::theme::px(cx + r_body * a.cos()),
+                            crate::theme::px(cy + r_body * a.sin()),
+                        )
                     })
                     .collect();
                 let mut body = PathBuilder::stroke(stroke);
@@ -129,9 +141,15 @@ fn settings_icon() -> impl IntoElement {
                 let r_tip = s * 0.44;
                 for i in 0..8 {
                     let a = i as f32 * std::f32::consts::FRAC_PI_4;
-                    let mut tooth = PathBuilder::stroke(px(1.6));
-                    tooth.move_to(point(px(cx + r_body * a.cos()), px(cy + r_body * a.sin())));
-                    tooth.line_to(point(px(cx + r_tip * a.cos()), px(cy + r_tip * a.sin())));
+                    let mut tooth = PathBuilder::stroke(crate::theme::px(1.6));
+                    tooth.move_to(point(
+                        crate::theme::px(cx + r_body * a.cos()),
+                        crate::theme::px(cy + r_body * a.sin()),
+                    ));
+                    tooth.line_to(point(
+                        crate::theme::px(cx + r_tip * a.cos()),
+                        crate::theme::px(cy + r_tip * a.sin()),
+                    ));
                     if let Ok(path) = tooth.build() {
                         window.paint_path(path, colour);
                     }
@@ -240,9 +258,9 @@ impl Render for Sidebar {
                 })
                 .flex()
                 .items_center()
-                .gap(px(8.))
-                .p(px(8.))
-                .rounded(px(8.))
+                .gap(crate::theme::px(8.))
+                .p(crate::theme::px(8.))
+                .rounded(crate::theme::px(8.))
                 .when(on, |d| d.bg(theme::selected()))
                 .on_click(cx.listener(move |this, _, _, cx| {
                     this.session.update(cx, |s, cx| s.select(id, cx))
@@ -267,7 +285,7 @@ impl Render for Sidebar {
                 .child(if line.paused {
                     div()
                         .flex_none()
-                        .text_size(px(theme::TINY))
+                        .text_size(crate::theme::px(theme::TINY))
                         .text_color(theme::ask())
                         .child(select::label("Paused".to_owned()))
                 } else {
@@ -275,8 +293,8 @@ impl Render for Sidebar {
                         .flex_none()
                         .flex()
                         .items_center()
-                        .gap(px(4.))
-                        .text_size(px(theme::TINY))
+                        .gap(crate::theme::px(4.))
+                        .text_size(crate::theme::px(theme::TINY))
                         .text_color(theme::body())
                         .child(select::label(line.agents.to_string()))
                         .child(agent_icon())
@@ -295,7 +313,7 @@ impl Render for Sidebar {
                     div()
                         .flex()
                         .items_center()
-                        .gap(px(4.))
+                        .gap(crate::theme::px(4.))
                         .child(
                             widgets::clickable_active(
                                 SharedString::from(format!("archived-{id}")),
@@ -306,10 +324,10 @@ impl Render for Sidebar {
                             .min_w_0()
                             .flex()
                             .items_center()
-                            .gap(px(8.))
-                            .px(px(8.))
-                            .py(px(6.))
-                            .rounded(px(8.))
+                            .gap(crate::theme::px(8.))
+                            .px(crate::theme::px(8.))
+                            .py(crate::theme::px(6.))
+                            .rounded(crate::theme::px(8.))
                             .when(on, |d| d.bg(theme::selected()))
                             .on_click(cx.listener(move |this, _, _, cx| {
                                 this.session.update(cx, |s, cx| s.select(id, cx))
@@ -329,10 +347,10 @@ impl Render for Sidebar {
                             widgets::clickable(SharedString::from(format!("unarchive-{id}")))
                                 .debug_selector(move || unarchive_sel.clone())
                                 .flex_none()
-                                .px(px(6.))
-                                .py(px(3.))
-                                .rounded(px(6.))
-                                .text_size(px(theme::TINY))
+                                .px(crate::theme::px(6.))
+                                .py(crate::theme::px(3.))
+                                .rounded(crate::theme::px(6.))
+                                .text_size(crate::theme::px(theme::TINY))
                                 .text_color(theme::muted())
                                 .on_click(cx.listener(move |this, _, _, cx| {
                                     this.unarchive(id, cx);
@@ -348,10 +366,10 @@ impl Render for Sidebar {
             .debug_selector(|| "needs-you".into())
             .flex()
             .items_center()
-            .gap(px(8.))
-            .p(px(8.))
-            .mb(px(8.))
-            .rounded(px(8.))
+            .gap(crate::theme::px(8.))
+            .p(crate::theme::px(8.))
+            .mb(crate::theme::px(8.))
+            .rounded(crate::theme::px(8.))
             .when(needs_open, |d| d.bg(theme::selected()))
             .on_click(
                 cx.listener(|this, _, _, cx| this.session.update(cx, |s, cx| s.open_needs(cx))),
@@ -370,7 +388,7 @@ impl Render for Sidebar {
             .child(
                 div()
                     .flex_none()
-                    .text_size(px(theme::TINY))
+                    .text_size(crate::theme::px(theme::TINY))
                     .text_color(if unseen > 0 {
                         theme::error()
                     } else {
@@ -388,17 +406,17 @@ impl Render for Sidebar {
             .size_full()
             .flex()
             .flex_col()
-            .gap(px(2.))
-            .px(px(10.))
-            .py(px(14.))
-            .text_size(px(theme::TEXT))
+            .gap(crate::theme::px(2.))
+            .px(crate::theme::px(10.))
+            .py(crate::theme::px(14.))
+            .text_size(crate::theme::px(theme::TEXT))
             .child(needs)
             .child(
                 div()
-                    .px(px(8.))
-                    .pt(px(4.))
-                    .pb(px(8.))
-                    .text_size(px(theme::TINY))
+                    .px(crate::theme::px(8.))
+                    .pt(crate::theme::px(4.))
+                    .pb(crate::theme::px(8.))
+                    .text_size(crate::theme::px(theme::TINY))
                     .font_weight(FontWeight::MEDIUM)
                     .text_color(theme::dim())
                     .child("PROJECTS"),
@@ -408,10 +426,10 @@ impl Render for Sidebar {
                 // Starting a new project is a place of its own, shown as selected.
                 widgets::clickable_active("new-project", new_active)
                     .debug_selector(|| "new-project".into())
-                    .mt(px(6.))
-                    .px(px(8.))
-                    .py(px(6.))
-                    .rounded(px(8.))
+                    .mt(crate::theme::px(6.))
+                    .px(crate::theme::px(8.))
+                    .py(crate::theme::px(6.))
+                    .rounded(crate::theme::px(8.))
                     .when(new_active, |d| d.bg(theme::selected()))
                     .on_click(cx.listener(|this, _, _, cx| this.start_new(cx)))
                     .child("+ New project"),
@@ -420,14 +438,14 @@ impl Render for Sidebar {
                 d.child(
                     widgets::clickable("archive-toggle")
                         .debug_selector(|| "archive-toggle".into())
-                        .mt(px(10.))
-                        .px(px(8.))
-                        .py(px(5.))
-                        .rounded(px(8.))
+                        .mt(crate::theme::px(10.))
+                        .px(crate::theme::px(8.))
+                        .py(crate::theme::px(5.))
+                        .rounded(crate::theme::px(8.))
                         .flex()
                         .items_center()
-                        .gap(px(6.))
-                        .text_size(px(theme::TINY))
+                        .gap(crate::theme::px(6.))
+                        .text_size(crate::theme::px(theme::TINY))
                         .text_color(theme::dim())
                         .on_click(cx.listener(|this, _, _, cx| this.toggle_archive(cx)))
                         .child(if show_archive { "\u{25be}" } else { "\u{25b8}" })
@@ -440,8 +458,8 @@ impl Render for Sidebar {
                 widgets::clickable_active("daemon-settings-open", settings_open)
                     .debug_selector(|| "daemon-settings-open".into())
                     .self_start()
-                    .size(px(28.))
-                    .rounded(px(7.))
+                    .size(crate::theme::px(28.))
+                    .rounded(crate::theme::px(7.))
                     .flex()
                     .items_center()
                     .justify_center()

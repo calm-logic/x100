@@ -4,7 +4,7 @@
 
 use std::path::PathBuf;
 
-use gpui::{Context, Entity, SharedString, Subscription, Task, Window, div, prelude::*, px};
+use gpui::{Context, Entity, SharedString, Subscription, Task, Window, div, prelude::*};
 use x100_client::{Change, words};
 use x100_core::fold::ProjectPart;
 use x100_core::id::ProjectId;
@@ -309,8 +309,8 @@ impl Render for SandboxesPart {
                     .flex()
                     .items_center()
                     .justify_end()
-                    .gap(px(6.))
-                    .py(px(7.))
+                    .gap(crate::theme::px(6.))
+                    .py(crate::theme::px(7.))
                     .child(notice::line(outcome))
                     .into_any_element(),
             );

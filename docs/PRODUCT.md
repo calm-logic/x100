@@ -139,6 +139,11 @@ Each item is tagged:
 ### The app window
 
 - **v1** A native desktop window with three areas: a projects sidebar, a chat with the chief, and a main panel.
+- **v1 (owner, 2026-11-29, PRD-101)** The desktop app has browser-style text and layout zoom. `Ctrl` on
+  Linux and Windows, or `Command` on macOS, with `=` or `+` zooms in, `-` zooms out, and `0` resets to
+  100%; keypad equivalents work too. Each step is 10 percentage points, clamped to 70% through 200%.
+  These shortcuts are handled before the focused editor, composer, tab or terminal, so they never insert
+  text or send a terminal command. The preference is local to the app and survives reopening it.
 - **v1** With no project open, the window shows the chief and a box to write in. There is no form. Sending the
   first message creates the project and opens the main panel. The project shows as "Untitled" until the chief
   names it. A small control starts a project on a folder that already exists.

@@ -3,7 +3,7 @@
 
 use std::path::PathBuf;
 
-use gpui::{AnyElement, Context, Entity, SharedString, Subscription, Window, div, prelude::*, px};
+use gpui::{AnyElement, Context, Entity, SharedString, Subscription, Window, div, prelude::*};
 use x100_client::{Change, wording};
 use x100_core::fold::ProjectPart;
 use x100_core::id::ProjectId;
@@ -153,7 +153,7 @@ impl Render for AccessPart {
             .children(
                 self.outcome
                     .as_ref()
-                    .map(|o| div().pt(px(4.)).child(notice::line(o))),
+                    .map(|o| div().pt(crate::theme::px(4.)).child(notice::line(o))),
             )
     }
 }

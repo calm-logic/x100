@@ -16,14 +16,14 @@ use gpui::{
     EntityId, FocusHandle, Global, GlobalElementId, HighlightStyle, Hitbox, HitboxBehavior,
     InspectorElementId, IntoElement, KeyDownEvent, LayoutId, MouseButton, MouseDownEvent,
     MouseMoveEvent, MouseUpEvent, Pixels, Point, SharedString, StyledText, TextAlign, TextLayout,
-    Window, WindowId, WrappedLineLayout, fill, point, px, size,
+    Window, WindowId, WrappedLineLayout, fill, point, size,
 };
 
 use crate::theme;
 
 /// How far the pointer must move with the left button held before a click becomes a drag
 /// selection, in pixels.
-const DRAG_THRESHOLD: Pixels = px(3.);
+const DRAG_THRESHOLD: Pixels = gpui::px(3.);
 
 /// Byte range of a single word (or whitespace / punctuation run) around `offset`.
 pub(crate) fn word_range_at(text: &str, offset: usize) -> Range<usize> {
@@ -142,9 +142,9 @@ pub(crate) fn clamp_char_boundary(text: &str, offset: usize) -> usize {
 
 fn align_offset(align: TextAlign, bounds_width: Pixels, line_width: Pixels) -> Pixels {
     match align {
-        TextAlign::Left => px(0.),
-        TextAlign::Center => ((bounds_width - line_width) / 2.).max(px(0.)),
-        TextAlign::Right => (bounds_width - line_width).max(px(0.)),
+        TextAlign::Left => crate::theme::px(0.),
+        TextAlign::Center => ((bounds_width - line_width) / 2.).max(crate::theme::px(0.)),
+        TextAlign::Right => (bounds_width - line_width).max(crate::theme::px(0.)),
     }
 }
 
@@ -160,7 +160,7 @@ struct VisualLine {
 fn visual_lines(line: &WrappedLineLayout, hard_y: Pixels, line_height: Pixels) -> Vec<VisualLine> {
     let mut out = Vec::with_capacity(line.wrap_boundaries.len() + 1);
     let mut start_ix = 0usize;
-    let mut start_x = px(0.);
+    let mut start_x = crate::theme::px(0.);
     for (row, boundary) in line.wrap_boundaries.iter().enumerate() {
         let glyph = &line.unwrapped_layout.runs[boundary.run_ix].glyphs[boundary.glyph_ix];
         let end_ix = glyph.index;
@@ -216,7 +216,7 @@ pub(crate) fn closest_index_for_position(
         let sub = &subs[row];
         let shift = align_offset(text_align, bounds.size.width, sub.end_x - sub.start_x);
         let local_x = pos.x - bounds.origin.x - shift;
-        let idx = if local_x <= px(0.) {
+        let idx = if local_x <= crate::theme::px(0.) {
             sub.start_ix
         } else if local_x >= sub.end_x - sub.start_x {
             sub.end_ix
@@ -320,19 +320,19 @@ pub(crate) fn selection_rects(
                         line.unwrapped_layout.x_for_index(b) - sub.start_x
                     };
                     let extra = if is_last && newline_selected {
-                        px(6.)
+                        crate::theme::px(6.)
                     } else {
-                        px(0.)
+                        crate::theme::px(0.)
                     };
                     rects.push(Bounds::new(
                         point(bounds.origin.x + shift + x0, sub.y),
-                        size((x1 - x0 + extra).max(px(1.)), line_height),
+                        size((x1 - x0 + extra).max(crate::theme::px(1.)), line_height),
                     ));
                 } else if is_last && newline_selected && sel_start == line.len() {
                     let x = sub.end_x - sub.start_x;
                     rects.push(Bounds::new(
                         point(bounds.origin.x + shift + x, sub.y),
-                        size(px(6.), line_height),
+                        size(crate::theme::px(6.), line_height),
                     ));
                 }
             }
@@ -541,10 +541,11 @@ fn resolve_point(
         .iter()
         .enumerate()
         .filter(|(_, r)| {
-            let over_pos =
-                pos.x >= r.bounds.left() - px(48.) && pos.x <= r.bounds.right() + px(48.);
+            let over_pos = pos.x >= r.bounds.left() - crate::theme::px(48.)
+                && pos.x <= r.bounds.right() + crate::theme::px(48.);
             let over_anchor = anchor_x.is_some_and(|(l, rt)| {
-                r.bounds.right() >= l - px(48.) && r.bounds.left() <= rt + px(48.)
+                r.bounds.right() >= l - crate::theme::px(48.)
+                    && r.bounds.left() <= rt + crate::theme::px(48.)
             });
             over_pos || over_anchor
         })

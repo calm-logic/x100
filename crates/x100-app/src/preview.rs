@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 
 use gpui::{
     App, Context, DispatchPhase, Entity, Global, MouseDownEvent, SharedString, Subscription, Task,
-    Window, canvas, div, prelude::*, px,
+    Window, canvas, div, prelude::*,
 };
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use x100_client::Change;
@@ -418,9 +418,9 @@ impl PreviewView {
             .flex_none()
             .flex()
             .items_center()
-            .gap(px(8.))
-            .px(px(12.))
-            .py(px(8.))
+            .gap(crate::theme::px(8.))
+            .px(crate::theme::px(12.))
+            .py(crate::theme::px(8.))
             .child(
                 widgets::button("preview-back", "Back")
                     .debug_selector(|| "preview-back".into())
@@ -453,11 +453,11 @@ impl PreviewView {
                     .debug_selector(|| "preview-address".into())
                     .flex_1()
                     .min_w_0()
-                    .px(px(10.))
-                    .py(px(5.))
-                    .rounded(px(7.))
+                    .px(crate::theme::px(10.))
+                    .py(crate::theme::px(5.))
+                    .rounded(crate::theme::px(7.))
                     .bg(theme::raised())
-                    .text_size(px(theme::SMALL))
+                    .text_size(crate::theme::px(theme::SMALL))
                     .text_color(if loading {
                         theme::muted()
                     } else {
@@ -489,8 +489,8 @@ impl PreviewView {
             .bg(theme::raised())
             .child(
                 div()
-                    .p(px(24.))
-                    .text_size(px(theme::TEXT))
+                    .p(crate::theme::px(24.))
+                    .text_size(crate::theme::px(theme::TEXT))
                     .text_color(theme::dim())
                     .child("Loading the page…"),
             )
@@ -533,19 +533,19 @@ impl PreviewView {
         page()
             .child(
                 div()
-                    .text_size(px(theme::TEXT))
+                    .text_size(crate::theme::px(theme::TEXT))
                     .text_color(theme::muted())
                     .child("The current development build is at"),
             )
             .child(
                 widgets::clickable("preview-link")
                     .debug_selector(|| "preview-link".into())
-                    .text_size(px(15.))
+                    .text_size(crate::theme::px(15.))
                     .on_click(cx.listener(|this, _, _, cx| this.open_in_browser(cx)))
                     .child(address),
             )
             .child(
-                div().mt(px(6.)).child(
+                div().mt(crate::theme::px(6.)).child(
                     widgets::button("preview-open", "Open in your browser")
                         .debug_selector(|| "preview-open".into())
                         .on_click(cx.listener(|this, _, _, cx| this.open_in_browser(cx))),
@@ -554,8 +554,8 @@ impl PreviewView {
             .when_some(why, |d, why| {
                 d.child(
                     div()
-                        .mt(px(10.))
-                        .text_size(px(theme::SMALL))
+                        .mt(crate::theme::px(10.))
+                        .text_size(crate::theme::px(theme::SMALL))
                         .text_color(theme::dim())
                         .child(why),
                 )
@@ -564,7 +564,12 @@ impl PreviewView {
 }
 
 fn page() -> gpui::Div {
-    div().size_full().flex().flex_col().gap(px(10.)).p(px(24.))
+    div()
+        .size_full()
+        .flex()
+        .flex_col()
+        .gap(crate::theme::px(10.))
+        .p(crate::theme::px(24.))
 }
 
 impl Render for PreviewView {
@@ -593,7 +598,7 @@ impl Render for PreviewView {
                 .link(url, None, cx)
                 .child(
                     div()
-                        .text_size(px(theme::SMALL))
+                        .text_size(crate::theme::px(theme::SMALL))
                         .text_color(theme::error())
                         .child("The page view stopped."),
                 )
@@ -621,7 +626,7 @@ impl Render for PreviewView {
                 page()
                     .child(
                         div()
-                            .text_size(px(theme::TEXT))
+                            .text_size(crate::theme::px(theme::TEXT))
                             .text_color(theme::muted())
                             .child(label),
                     )
@@ -637,20 +642,20 @@ impl Render for PreviewView {
                 page()
                     .child(
                         div()
-                            .text_size(px(theme::TEXT))
+                            .text_size(crate::theme::px(theme::TEXT))
                             .text_color(theme::muted())
                             .child(format!("Preview server is stopped ({cmd}).")),
                     )
                     .when_some(err, |d, err| {
                         d.child(
                             div()
-                                .text_size(px(theme::SMALL))
+                                .text_size(crate::theme::px(theme::SMALL))
                                 .text_color(theme::error())
                                 .child(err),
                         )
                     })
                     .child(
-                        div().mt(px(6.)).child(
+                        div().mt(crate::theme::px(6.)).child(
                             widgets::button("preview-start", "Start preview")
                                 .debug_selector(|| "preview-start".into())
                                 .on_click(cx.listener(|this, _, _, cx| this.start_preview(cx))),
@@ -662,18 +667,18 @@ impl Render for PreviewView {
                 Some(path) => page()
                     .child(
                         div()
-                            .text_size(px(theme::TEXT))
+                            .text_size(crate::theme::px(theme::TEXT))
                             .text_color(theme::muted())
                             .child("No server is running for this project. It has a static build at"),
                     )
                     .child(
                         div()
-                            .text_size(px(15.))
+                            .text_size(crate::theme::px(15.))
                             .text_color(theme::text())
                             .child(path.display().to_string()),
                     )
                     .child(
-                        div().mt(px(6.)).child(
+                        div().mt(crate::theme::px(6.)).child(
                             widgets::button("preview-open-static", "Open it")
                                 .debug_selector(|| "preview-open-static".into())
                                 .on_click(cx.listener(|this, _, window, cx| {
@@ -685,20 +690,20 @@ impl Render for PreviewView {
                 None => page()
                     .child(
                         div()
-                            .text_size(px(theme::TEXT))
+                            .text_size(crate::theme::px(theme::TEXT))
                             .text_color(theme::dim())
                             .child("There is no preview yet. The page shows here once the team has a development build running."),
                     )
                     .when(!self.environments.is_empty(), |d| {
                         d.child(
                             div()
-                                .mt(px(12.))
+                                .mt(crate::theme::px(12.))
                                 .flex()
                                 .flex_col()
-                                .gap(px(6.))
+                                .gap(crate::theme::px(6.))
                                 .child(
                                     div()
-                                        .text_size(px(theme::TINY))
+                                        .text_size(crate::theme::px(theme::TINY))
                                         .text_color(theme::dim())
                                         .child("ENVIRONMENTS"),
                                 )
@@ -713,7 +718,7 @@ impl Render for PreviewView {
                                         .map(|u| format!(" \u{b7} {u}"))
                                         .unwrap_or_default();
                                     div()
-                                        .text_size(px(theme::SMALL))
+                                        .text_size(crate::theme::px(theme::SMALL))
                                         .text_color(theme::muted())
                                         .child(format!(
                                             "{} ({kind}, {:?}, {:?}){url}",

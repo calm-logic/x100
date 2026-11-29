@@ -4,7 +4,7 @@
 
 use std::collections::HashMap;
 
-use gpui::{Context, Entity, FontWeight, Subscription, Window, div, prelude::*, px};
+use gpui::{Context, Entity, FontWeight, Subscription, Window, div, prelude::*};
 use x100_client::Change;
 use x100_core::action::{Decision, Risk};
 use x100_core::fold::{ProjectPart, ProjectState};
@@ -163,16 +163,16 @@ impl Render for HeldStrip {
                 div()
                     .flex()
                     .flex_col()
-                    .gap(px(5.))
-                    .px(px(12.))
-                    .py(px(10.))
-                    .rounded(px(12.))
+                    .gap(crate::theme::px(5.))
+                    .px(crate::theme::px(12.))
+                    .py(crate::theme::px(10.))
+                    .rounded(crate::theme::px(12.))
                     .bg(theme::raised())
                     .child(
                         div()
                             .flex()
                             .items_center()
-                            .gap(px(8.))
+                            .gap(crate::theme::px(8.))
                             .child(face::face(18., h.look))
                             .child(
                                 // Free to shrink, so a long request, such as a path and what is
@@ -180,7 +180,7 @@ impl Render for HeldStrip {
                                 div()
                                     .flex_1()
                                     .min_w_0()
-                                    .text_size(px(theme::TEXT))
+                                    .text_size(crate::theme::px(theme::TEXT))
                                     .font_weight(FontWeight::SEMIBOLD)
                                     .child(select::text(format!(
                                         "{} wants to {}",
@@ -193,11 +193,11 @@ impl Render for HeldStrip {
                             div()
                                 .flex()
                                 .flex_col()
-                                .gap(px(2.))
-                                .pl(px(8.))
+                                .gap(crate::theme::px(2.))
+                                .pl(crate::theme::px(8.))
                                 .border_l_2()
                                 .border_color(theme::line())
-                                .text_size(px(theme::SMALL))
+                                .text_size(crate::theme::px(theme::SMALL))
                                 .text_color(theme::body())
                                 .children(
                                     h.details
@@ -208,7 +208,7 @@ impl Render for HeldStrip {
                     })
                     .child(
                         div()
-                            .text_size(px(theme::TINY))
+                            .text_size(crate::theme::px(theme::TINY))
                             .text_color(theme::ask())
                             .child(select::text(match risk {
                                 Some(risk) => format!("Flagged: {risk}, {}", h.kind),
@@ -218,7 +218,7 @@ impl Render for HeldStrip {
                     .when(!h.why.is_empty(), |d| {
                         d.child(
                             div()
-                                .text_size(px(theme::SMALL))
+                                .text_size(crate::theme::px(theme::SMALL))
                                 .text_color(theme::muted())
                                 .child(select::text(h.why.clone())),
                         )
@@ -227,7 +227,7 @@ impl Render for HeldStrip {
                         div()
                             .flex()
                             .items_center()
-                            .gap(px(8.))
+                            .gap(crate::theme::px(8.))
                             .child(
                                 glass::primary(("approve", i), "Approve")
                                     .selector(format!("approve-{i}"))
@@ -254,8 +254,10 @@ impl Render for HeldStrip {
             .flex_none()
             .flex()
             .flex_col()
-            .gap(px(8.))
-            .when(!cards.is_empty(), |d| d.px(px(14.)).pt(px(12.)))
+            .gap(crate::theme::px(8.))
+            .when(!cards.is_empty(), |d| {
+                d.px(crate::theme::px(14.)).pt(crate::theme::px(12.))
+            })
             .children(cards)
     }
 }
