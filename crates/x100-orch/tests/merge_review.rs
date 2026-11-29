@@ -370,6 +370,46 @@ async fn a_held_merge_shows_its_diff_and_lands_on_approve_and_not_before() {
     w.finish().await;
 }
 
+/// A client folds the daemon's log an event at a time, so it sees the states between the events
+/// of one append. The merge's proposal and the gate's ruling on it are one append: between them
+/// the merge is still being ruled on, and must never read as landing, which told the builder
+/// "Merging into main" just before it was held for their review, and let an approve find nothing
+/// held.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_merge_the_gate_has_not_ruled_on_never_reads_as_landing_event_by_event() {
+    let script = script(FIRST);
+    let w = World::new(Setup::new(&script)).await;
+    let task = held(&w).await;
+    let mut folded = ProjectState::default();
+    let mut ruling = 0;
+    for envelope in w.log() {
+        folded.apply(&envelope).expect("the log folds");
+        let Some(view) = folded.merge_of(task) else {
+            continue;
+        };
+        let action = view.action.map(|a| a.state);
+        if matches!(
+            action,
+            Some(ActionState::Proposed | ActionState::Classified)
+        ) {
+            ruling += 1;
+            assert_eq!(
+                view.stage(),
+                MergeStage::Ruling,
+                "at #{}, the merge's action is {action:?}",
+                envelope.seq.0
+            );
+        }
+    }
+    assert!(
+        ruling >= 2,
+        "the proposal and the classification were folded"
+    );
+    assert_eq!(stage(&w.state(), task), Some(MergeStage::Held));
+    w.settle().await;
+    w.finish().await;
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn a_line_comment_reaches_the_worker_and_its_next_report_carries_the_change() {
     let script = script(FIRST);

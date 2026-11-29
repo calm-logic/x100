@@ -14,6 +14,11 @@ pub mod program;
 
 // What a project is in when a test times out: shared with the app's tests.
 mod dump;
+// Waiting on what a project does, not on a fixed time: shared with the app's tests.
+mod until;
+// Not every test binary uses each.
+#[allow(unused_imports)]
+pub use until::{HUNG, until, until_while, working};
 // Not every test binary prints one.
 #[allow(unused_imports)]
 pub use dump::dump;
@@ -460,10 +465,10 @@ pub async fn create_project(client: &Client, env: &Env, name: &str) -> ProjectId
         .await
         .expect("the project is created")
         .project;
-    client
-        .wait_for(WAIT, |s| s.projects.get(&project)?.project().map(|_| ()))
-        .await
-        .expect("the client follows the new project");
+    until(client, project, "the client follows the new project", |p| {
+        p.project().map(|_| ())
+    })
+    .await;
     project
 }
 

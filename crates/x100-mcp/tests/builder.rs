@@ -522,7 +522,9 @@ async fn a_merge_is_read_commented_on_sent_back_and_approved_over_mcp() {
     let diff = call(&mcp, "merge_diff", json!({ "task": task })).await;
     assert!(diff.contains(">> You: Name the farm in full."), "{diff}");
 
-    // Sent back with the comment, the work comes back up to a new merge with the line changed.
+    // Sent back with the comment, the work comes back up to a new merge with the line changed,
+    // and waits for the builder's review again: its diff shows as soon as it is made ready, before
+    // its check and the gate have held it, so the builder approves only once `task` says it waits.
     let sent_back = call(
         &mcp,
         "review_merge",
@@ -534,13 +536,17 @@ async fn a_merge_is_read_commented_on_sent_back_and_approved_over_mcp() {
     let mut seen = call(&mcp, "wait", json!({ "timeout_secs": 1 })).await;
     loop {
         let (diff, refused) = try_call(&mcp, "merge_diff", json!({ "task": task })).await;
-        if !refused && diff.contains("+    9   <h1>Fernleaf Farms</h1>") {
+        let read = call(&mcp, "task", json!({ "task": task })).await;
+        if !refused
+            && diff.contains("+    9   <h1>Fernleaf Farms</h1>")
+            && read.contains("Merge: Waits for your review")
+        {
             assert!(diff.contains("on line 9 of an earlier version"), "{diff}");
             break;
         }
         assert!(
             Instant::now() < deadline,
-            "the new merge never came; the diff reads\n{diff}"
+            "the new merge never came to be reviewed; the diff reads\n{diff}\nand the task\n{read}"
         );
         seen = call(
             &mcp,

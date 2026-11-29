@@ -121,7 +121,6 @@ pub struct ChatView {
     ticker: Option<Task<()>>,
     scroll: ScrollHandle,
     lines: usize,
-    activity_steps: usize,
     _subscription: Subscription,
 }
 
@@ -154,7 +153,6 @@ impl ChatView {
             ticker: None,
             scroll: ScrollHandle::new(),
             lines: 0,
-            activity_steps: 0,
             _subscription: subscription,
         };
         view.ensure_following(cx);
@@ -207,7 +205,9 @@ impl ChatView {
         }));
     }
 
-    fn on_transcript(&mut self, entry: Entry, cx: &mut Context<Self>) {
+    /// Takes one entry of the chief's transcript, as following it does. Public so a test can play
+    /// a turn step by step, at the pace it checks the view, rather than racing a driver's.
+    pub fn on_transcript(&mut self, entry: Entry, cx: &mut Context<Self>) {
         // Ignore lab drivers if any appear on the CEO's transcript.
         let is_lab = self
             .session
@@ -592,15 +592,13 @@ impl Render for ChatView {
         if !started {
             return first_run(self.composer.clone().into_any_element(), None, None);
         }
-        let step_total: usize = self.activity.turns.iter().map(|t| t.steps.len()).sum();
-        // A new message always brings the chat to its foot; a new step of the chief's only while
-        // the builder has not scrolled up to read.
+        // A new message always brings the chat to its foot. Anything else that grows it, a step
+        // of the chief's or a list opened under the last line, keeps it there only while the
+        // builder has not scrolled up to read.
         let at_foot = -self.scroll.offset().y >= self.scroll.max_offset().y - px(1.);
         let new_line = lines.len() != self.lines;
-        let new_step = step_total != self.activity_steps;
         self.lines = lines.len();
-        self.activity_steps = step_total;
-        if new_line || (new_step && at_foot) {
+        if new_line || at_foot {
             self.scroll.scroll_to_bottom();
         }
 

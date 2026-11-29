@@ -572,11 +572,6 @@ async fn twenty_agents_run_a_scripted_project_to_the_end_within_the_caps() {
         20,
         "the chief, a lead and eighteen workers"
     );
-    assert!(
-        most_live <= CAP as usize,
-        "{most_live} drivers were live at once, over the cap of {CAP}"
-    );
-    assert!(most_live >= 2, "drivers ran side by side");
     let log = {
         let page = client
             .request(ReadLog {
@@ -593,6 +588,21 @@ async fn twenty_agents_run_a_scripted_project_to_the_end_within_the_caps() {
             LogPage::Daemon { .. } => unreachable!(),
         }
     };
+    // Every state the log passes through, event by event, as a client folds it: the sample above
+    // sees only some of them. A count over the cap here names the events that made it; one over
+    // the cap only in the sample would be a client that folded something the log does not hold.
+    let (replayed, over) = most_live_in(&log);
+    assert!(
+        replayed <= CAP as usize,
+        "{replayed} drivers were live at once in the log, over the cap of {CAP}:\n{}",
+        over.join("\n")
+    );
+    assert!(
+        most_live <= CAP as usize,
+        "{most_live} drivers were live at once as the client sampled it, over the cap of {CAP}, \
+         though never more than {replayed} in the log"
+    );
+    assert!(replayed >= 2, "drivers ran side by side");
     let held_by_cap = log
         .iter()
         .filter(|e| {
@@ -828,4 +838,23 @@ async fn a_reset_that_fell_due_while_the_daemon_was_stopped_fires_when_it_starts
         .find(|e| matches!(&e.event, x100_core::event::DaemonEvent::WindowReset { .. }))
         .expect("the overdue reset job fired and recorded the reset");
     assert!(reset.at >= resets);
+}
+
+/// The most drivers live at once in any state `log` passes through, folded an event at a time, and
+/// the events around the first state with the most, for a count over the cap to name its cause.
+fn most_live_in(log: &[Envelope<ProjectEvent>]) -> (usize, Vec<String>) {
+    let mut state = ProjectState::default();
+    let (mut most, mut at) = (0, 0);
+    for (i, envelope) in log.iter().enumerate() {
+        state.apply(envelope).expect("the log folds");
+        let live = state.live_drivers().count();
+        if live > most {
+            (most, at) = (live, i);
+        }
+    }
+    let around = log[at.saturating_sub(10)..(at + 3).min(log.len())]
+        .iter()
+        .map(|e| format!("#{} {:?} {:?}", e.seq.0, e.by, e.event))
+        .collect();
+    (most, around)
 }

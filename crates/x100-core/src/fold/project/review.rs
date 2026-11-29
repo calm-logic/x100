@@ -51,7 +51,7 @@ pub enum MergeStage {
     /// a target that moved since. Its change is to be compared with the one approved: the
     /// daemon's next step.
     Remade,
-    /// The gate is to rule on it: the daemon's next step.
+    /// The gate is to rule on it, the daemon's next step, or its ruling is not yet all folded.
     Ruling,
     /// It waits for the builder's review.
     Held,
@@ -86,7 +86,11 @@ impl MergeView<'_> {
             }
         }
         match self.action.map(|a| a.state) {
-            None => MergeStage::Ruling,
+            // The gate rules on a merge in the same append that proposes it, so the daemon never
+            // sees it unruled. A client folds that append an event at a time, and between the
+            // proposal and the ruling the merge is still being ruled on, not landing: it may yet
+            // be held for the builder.
+            None | Some(ActionState::Proposed | ActionState::Classified) => MergeStage::Ruling,
             Some(_) => MergeStage::Landing,
         }
     }

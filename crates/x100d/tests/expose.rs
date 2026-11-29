@@ -16,7 +16,7 @@ use std::net::{IpAddr, Ipv4Addr, SocketAddr, UdpSocket};
 use std::path::Path;
 use std::time::Duration;
 
-use common::{DaemonProc, Env, WAIT, create_project};
+use common::{DaemonProc, Env, create_project};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use x100_client::Client;
 use x100_core::action::{ActionState, AskMeAbout, Decision, Request};
@@ -96,13 +96,11 @@ async fn project(
         })
         .await
         .expect("the level is set");
-    let ceo = client
-        .wait_for(WAIT, |s| {
-            let p = s.projects.get(&id)?.project()?;
-            (p.settings.ask_me_about == level).then_some(p.ceo)
-        })
-        .await
-        .unwrap();
+    let ceo = common::until(client, id, "the level is set", |s| {
+        let p = s.project()?;
+        (p.settings.ask_me_about == level).then_some(p.ceo)
+    })
+    .await;
     (id, ceo)
 }
 
@@ -114,21 +112,26 @@ async fn ask(client: &Client, project: ProjectId, body: &str, reply: &str) -> St
         .map(|p| p.messages().map(|m| m.message.id).collect())
         .unwrap_or_default();
     client.send_chat(project, body, vec![], None).await.unwrap();
-    client
-        .wait_for(WAIT, |s| {
-            s.projects
-                .get(&project)?
-                .messages()
-                .find(|m| !before.contains(&m.message.id) && m.message.body.starts_with(reply))
-                .map(|m| m.message.body.clone())
-        })
-        .await
-        .unwrap_or_else(|_| panic!("no {reply:?} after {body:?}"))
+    common::until(client, project, &format!("{reply:?} after {body:?}"), |p| {
+        p.messages()
+            .find(|m| !before.contains(&m.message.id) && m.message.body.starts_with(reply))
+            .map(|m| m.message.body.clone())
+    })
+    .await
 }
 
 /// The address in the CEO's "serving at" message.
 async fn serve(client: &Client, project: ProjectId, body: &str) -> SocketAddr {
     let said = ask(client, project, body, "serving at").await;
+    // The message comes mid-turn. A daemon stopped before the turn ends gives its items to the
+    // next driver, which would start the server again after the restart.
+    common::until(
+        client,
+        project,
+        "the turn that started the server ends",
+        |p| (!common::working(p)).then_some(()),
+    )
+    .await;
     let url = said.trim_start_matches("serving at ");
     url.strip_prefix("http://")
         .and_then(|a| a.parse().ok())
@@ -141,25 +144,44 @@ fn state(client: &Client, project: ProjectId) -> ProjectState {
 
 /// Waits until the project's state satisfies `f`.
 async fn until(client: &Client, project: ProjectId, what: &str, f: impl Fn(&ProjectState) -> bool) {
-    client
-        .wait_for(WAIT, |s| f(s.projects.get(&project)?).then_some(()))
-        .await
-        .unwrap_or_else(|_| panic!("never: {what}"));
+    common::until(client, project, what, |p| f(p).then_some(())).await;
+}
+
+/// Whether the chief has a process the daemon records as running.
+fn serving(s: &ProjectState) -> bool {
+    s.project()
+        .and_then(|p| s.agent(p.ceo))
+        .is_some_and(|a| !a.processes.is_empty())
 }
 
 fn preview(s: &ProjectState) -> Option<String> {
     s.project()?.preview.clone()
 }
 
-/// The body of `path` at `at`, once the server behind it answers.
-async fn fetch(at: SocketAddr, path: &str) -> String {
-    for _ in 0..200 {
+/// The body of `path` at `at`, once the server behind it answers. Nothing says when a server is
+/// ready, so it asks again while the daemon still has a process exposed there; one that ended
+/// without answering fails at once.
+async fn fetch(client: &Client, project: ProjectId, at: SocketAddr, path: &str) -> String {
+    let hung = std::time::Instant::now() + common::HUNG;
+    loop {
         if let Some(body) = get(at, path).await {
             return body;
         }
+        let exposed = common::caught_up(client, project).await.agents().any(|a| {
+            a.processes
+                .values()
+                .any(|w| w.exposed.is_some_and(|e| e.address == at))
+        });
+        assert!(
+            exposed,
+            "nothing answered at {at}{path}, and nothing is exposed there now"
+        );
+        assert!(
+            std::time::Instant::now() < hung,
+            "hung: nothing answers at {at}{path}"
+        );
         tokio::time::sleep(Duration::from_millis(100)).await;
     }
-    panic!("nothing answered at {at}{path}");
 }
 
 async fn get(at: SocketAddr, path: &str) -> Option<String> {
@@ -301,7 +323,7 @@ async fn a_server_an_agent_exposes_answers_on_the_builders_loopback_until_its_pr
     assert_ne!(at_a.port(), at_b.port());
     loopback_only(at_a).await;
     loopback_only(at_b).await;
-    assert_eq!(fetch(at_a, "/page.txt").await, "served for a");
+    assert_eq!(fetch(&client, a, at_a, "/page.txt").await, "served for a");
     let s = state(&client, a);
     assert_eq!(preview(&s), Some(format!("http://{at_a}")));
     let exposed = s.agent(ceo_a).unwrap().processes[&web()].exposed.unwrap();
@@ -317,11 +339,19 @@ async fn a_server_an_agent_exposes_answers_on_the_builders_loopback_until_its_pr
 
     // Exited by itself after its one request: the end is recorded, the address closes and the
     // preview goes.
-    assert_eq!(fetch(at_b, "/page.txt").await, "served once for b");
-    until(&client, b, "b's server is recorded as ended", |s| {
-        let ceo = s.project().and_then(|p| s.agent(p.ceo));
-        preview(s).is_none() && ceo.is_some_and(|a| a.processes.is_empty())
-    })
+    assert_eq!(
+        fetch(&client, b, at_b, "/page.txt").await,
+        "served once for b"
+    );
+    // Its end comes with nothing else working: the daemon records it once the process exits,
+    // so the wait lasts while the daemon still has it running.
+    common::until_while(
+        &client,
+        b,
+        "b's server is recorded as ended",
+        |s| common::working(s) || serving(s),
+        |s| (preview(s).is_none() && !serving(s)).then_some(()),
+    )
     .await;
     closed(at_b).await;
     let log = events(&client, b).await;
@@ -332,7 +362,10 @@ async fn a_server_an_agent_exposes_answers_on_the_builders_loopback_until_its_pr
 
     // With the sandbox, when the daemon stops.
     let at_a = serve(&client, a, "SERVE\nWho: a-again").await;
-    assert_eq!(fetch(at_a, "/page.txt").await, "served for a-again");
+    assert_eq!(
+        fetch(&client, a, at_a, "/page.txt").await,
+        "served for a-again"
+    );
     daemon.terminate();
     closed(at_a).await;
     let mut daemon = spawn(&env);
@@ -348,7 +381,10 @@ async fn a_server_an_agent_exposes_answers_on_the_builders_loopback_until_its_pr
 
     // And when the daemon is killed, the next one records the end and clears the preview.
     let at_b = serve(&client, b, "SERVE\nWho: b-again").await;
-    assert_eq!(fetch(at_b, "/page.txt").await, "served for b-again");
+    assert_eq!(
+        fetch(&client, b, at_b, "/page.txt").await,
+        "served for b-again"
+    );
     daemon.kill9();
     closed(at_b).await;
     let _daemon = spawn(&env);
@@ -376,24 +412,22 @@ async fn at_every_decision_nothing_listens_until_the_builder_approves() {
         .send_chat(p, "SERVE\nWho: builder", vec![], None)
         .await
         .unwrap();
-    let held = client
-        .wait_for(WAIT, |s| {
-            s.projects.get(&p)?.actions().find_map(|a| {
-                let starts = matches!(
-                    &a.action.request,
-                    Request::Tool {
-                        call: ToolCall::StartProcess {
-                            port: Some(8000),
-                            ..
-                        },
+    let held = common::until(&client, p, "the start is held", |s| {
+        s.actions().find_map(|a| {
+            let starts = matches!(
+                &a.action.request,
+                Request::Tool {
+                    call: ToolCall::StartProcess {
+                        port: Some(8000),
                         ..
-                    }
-                );
-                (starts && a.state == ActionState::Held).then_some(a.action.id)
-            })
+                    },
+                    ..
+                }
+            );
+            (starts && a.state == ActionState::Held).then_some(a.action.id)
         })
-        .await
-        .expect("the start is held");
+    })
+    .await;
     let while_held = listening(Some(daemon.pid()));
     let s = state(&client, p);
     assert!(s.agent(ceo).unwrap().processes.is_empty());
@@ -422,6 +456,9 @@ async fn at_every_decision_nothing_listens_until_the_builder_approves() {
         "{at} was listening before the approval: {while_held:?}"
     );
     assert_eq!(preview(&s), Some(format!("http://{at}")));
-    assert_eq!(fetch(at, "/page.txt").await, "served for builder");
+    assert_eq!(
+        fetch(&client, p, at, "/page.txt").await,
+        "served for builder"
+    );
     loopback_only(at).await;
 }
