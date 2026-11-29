@@ -9,7 +9,7 @@
 //!   cost, and with the pilot's runs so far, whether its rounds end by their budget. It starts
 //!   nothing.
 //! - `x100-bench score --suite DIR --app DIR --browser PATH`: plays a hidden suite against an
-//!   app and prints the score last, as an objective's command must. The eval runs this.
+//!   app and prints the score last for the runner-owned scorer.
 
 use std::path::PathBuf;
 use std::process::ExitCode;

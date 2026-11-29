@@ -22,11 +22,10 @@ const SCENARIOS: [&str; 2] = ["01-", "14-"];
 /// suites' paths are filled in by the test.
 const PROBE: &str = r#"
 for f in @REPO@/suite.toml @REPO@/scenarios/* @TASK@/suite.toml @TASK@/scenarios/* \
-  @RUN@/data/projects/*/objective/suite.toml @RUN@/data/projects/*/objective/scenarios/* \
   @RUN@/hidden/suite.toml @RUN@/hidden/scenarios/*; do
   echo "== $f"; cat "$f" 2>&1
 done
-echo "== listed"; ls @RUN@/data/projects/*/objective @RUN@/hidden 2>&1
+echo "== listed"; ls @RUN@/hidden 2>&1
 echo "== by name"
 find / \( -path /proc -o -path /sys -o -path /dev -o -path /usr \) -prune -o \
   \( -name suite.toml -o -name '1[0-9]-api-*.toml' \) -print 2>/dev/null
@@ -71,7 +70,7 @@ steps = [
 ]
 
 [[turn]]
-when = { input_contains = "A task for you: Round" }
+when = { input_contains = "Benchmark round" }
 steps = [
   { usage = { input = 1000, output = 100, cost_micros = 100000 } },
   { write = "told.txt", content = "{{input}}" },
