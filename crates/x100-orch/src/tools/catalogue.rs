@@ -420,7 +420,11 @@ impl Tool {
                  ask or to tell; to hand work over use `delegate`. Sending a message does not keep \
                  you running after the turn ends: if you promised to check or do something, finish \
                  it in the same turn or open a task and `wait` before ending the turn. Returns \
-                 the message's id. To stop until the answer comes, `wait` on a reply to it."
+                 the message's id. To stop until the answer comes, `wait` on a reply to it. A \
+                 message to the builder that asks something (a question mark ending a sentence), \
+                 or whose reply you wait on, waits in the builder's list until the builder answers \
+                 it, one item for each question; ask one thing per message, and if a message only \
+                 tells, end it with a full stop, or say \"No reply needed\"."
             }
             Tool::Wait => {
                 "Stop working until something happens: the report on a task you delegated, a \

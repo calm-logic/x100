@@ -46,6 +46,27 @@ const ASKS_NOTHING: [&str; 6] = [
     "no response needed",
 ];
 
+/// Whether `body` asks something in words: a question mark that ends a sentence, so one in a link's
+/// query (`page?id=3`) does not count. How a message of the chief's to the builder that nobody
+/// waits on is read as a question (2026-11-29), unless it also says it needs no reply.
+pub fn asks_in_words(body: &str) -> bool {
+    let mut chars = body.chars().peekable();
+    while let Some(c) = chars.next() {
+        if c == '?'
+            && chars.peek().is_none_or(|n| {
+                n.is_whitespace()
+                    || matches!(
+                        n,
+                        ')' | ']' | '"' | '\'' | '*' | '_' | '\u{201d}' | '\u{2019}' | '?' | '!'
+                    )
+            })
+        {
+            return true;
+        }
+    }
+    false
+}
+
 /// Whether `body` says it needs no reply, so the chief has nothing to answer.
 pub fn asks_nothing(body: &str) -> bool {
     let flat = body
