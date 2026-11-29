@@ -3234,6 +3234,16 @@ removed or given a new meaning, and a test replays saved logs from earlier build
 "nothing is kept for compatibility". It came from the evidence work, which added a required field to a report
 and left a real project's log unreadable until the field was given a default.
 
+**decided (owner, 2026-11-29)** "A change may break the log of a project in use, but only with a tested one-off
+migration in the same change, named in its report, which the builder runs before restarting." The script is
+deleted in the next change after it has been run. **proposed (2026-11-29, tsk_01M8M0Q1VAPF87HY7S0CCTDPCT)** A
+migration never deletes a row: the fold requires sequence numbers 1, 2, 3 with no gap (`Corrupt::OutOfOrder`),
+and events, notes and comments cite them. It replaces a row it takes out with `ProjectEvent::Removed { what }`
+in place, keeping its sequence number, time and actor; the fold does nothing with it, and the Log says what a
+migration removed. The first, `scripts/drop-driver-set.py`, takes out what PRD-83's removed driver pin wrote:
+each agent's `driver_set`, and each `set_driver` call with its action's events (test:
+`x100-store --test driver_set_migration`).
+
 **As built.** The saved logs are fixtures in `crates/x100-store/tests/stored_logs/<build>/<scenario>/`: each
 table's rows as JSON lines, the stored text unparsed, with the paths of the machine that made them replaced by
 neutral ones, and `facts.json`, what the writing build folded from them (each project's name, agents, drivers,
