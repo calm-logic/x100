@@ -253,7 +253,7 @@ pub(super) fn review(at: &At, task: TaskId, verdict: &Verdict) -> Result<Plan, R
                 task,
                 by: me,
                 from: assignment.assignee,
-                into: Target::Agent(me),
+                into: Target::accepting(at.state, me, task),
             }),
             ..Plan::default()
         }),

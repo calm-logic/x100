@@ -140,7 +140,7 @@ pub(crate) async fn place(
         Some(git) if dir.join(".git").is_file() => {
             let branch = task.map_or_else(
                 || crate::branches::branch(agent),
-                crate::branches::task_branch,
+                |t| crate::branches::task_branch(agent, t),
             );
             let worktree = dir.to_path_buf();
             let uncontained = settings.run_without_sandbox;

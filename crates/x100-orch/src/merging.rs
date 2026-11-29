@@ -469,7 +469,11 @@ fn back(
         }
         return events;
     };
-    let result = format!("The merge failed ({why}); the task went back to its assignee.");
+    let with = tools::who(state, x100_core::party::Party::Agent(plan.from));
+    let result = format!(
+        "The merge of {with}'s work failed ({why}). It is back with {with} to resolve: its next \
+         report comes to you."
+    );
     let mut events = tools::merged(state, clock, plan, action.id, Err(why));
     events.extend(told_on(state, clock, action, &result, tell));
     events
@@ -566,7 +570,9 @@ fn failed_words(run: &CheckRun, into: branches::Target) -> String {
     };
     let target = match into {
         branches::Target::Main => "the project's main branch",
-        branches::Target::Agent(_) => "the branch of the agent that accepted it",
+        branches::Target::Agent(_) | branches::Target::Task(..) => {
+            "the branch of the agent that accepted it"
+        }
     };
     let end = tail(&run.output, TOLD_LINES, 4 * 1024);
     format!(

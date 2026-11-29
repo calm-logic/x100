@@ -270,6 +270,19 @@ impl Session {
         &self.link
     }
 
+    /// What the window says above everything while the state it holds is not the daemon's now:
+    /// the connection is lost, or the daemon is another build. The client says when, as it does
+    /// for the terminal and the MCP server, and the words are theirs too.
+    pub fn connection_notice(&self) -> Option<String> {
+        match self.link {
+            Link::Connecting | Link::Failed(_) => None,
+            Link::Up | Link::Down => self
+                .client
+                .stale()
+                .map(|s| s.says(x100_client::link::RESTART_APP)),
+        }
+    }
+
     pub fn selected(&self) -> Option<ProjectId> {
         self.selected
     }

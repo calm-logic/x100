@@ -44,6 +44,12 @@ x100 is free and open source.
 
 Every client is a view onto the same daemon, so each shows the same projects, chat and tabs.
 
+- **proposed (2026-11-28)** A client never passes off what it held before as the daemon's state now. When the
+  connection to the daemon is lost, or the daemon is now another build, the desktop app and the terminal's
+  full screen say so above whatever they show, with how to recover, until a daemon of their build is back; the
+  builder's MCP server refuses every call with the same words. A single command of the terminal connects afresh
+  each time, so it is never stale.
+
 ## Words
 
 | Word | Meaning |
@@ -55,13 +61,13 @@ Every client is a view onto the same daemon, so each shows the same projects, ch
 | Manager | A worker allowed to create workers under it, raise tasks, delegate, review reports, and update operational project settings, codebases, and environments: the chief, leads, and workers created with `manager: true`. |
 | Leaf worker | A non-manager worker (`manager: false`) that executes assigned tasks and reports back. It cannot create workers, raise tasks, delegate, or review reports in x100, though the coding agent driving it may use internal subagents inside its sandbox. |
 | Agent (Driver) | The swappable harness and model runtime driving a worker's turn on a local or remote environment. Not pinned 1:1 to a worker: when an agent fails or hands off, another takes over. Stored logs preserve the wire id `drv_` and field name `driver`. |
-| Swarm | One durable worker with `max_concurrency > 1` running multiple tasks concurrently, each on its own agent (driver), `(Worker, Task)` sandbox, and per-task branch (`x100/<task>`), sharing the worker's memories and skills. |
+| Swarm | One durable worker with `max_concurrency > 1` running multiple tasks concurrently, each on its own agent (driver), `(Worker, Task)` sandbox, and per-task branch of its own (`x100/<agent>-<task>`, so a task handed on to another such agent has a branch for each), sharing the worker's memories and skills. |
 | Team | The chief and all workers beneath it. |
 | Effort | How much capability a task needs, and an agent (driver) gives: Low, Medium, High or Max. |
 | Harness | An agent program x100 runs: Claude Code, Codex, Antigravity, or a custom harness around an LLM. |
 | Model | A provider's LLM that a harness runs, for example a Claude model. |
 | Environment | A first-class local or Homebox remote environment attached to a project for sandbox compute, live preview, dev/staging/production deployment, and evidence capture. |
-| Codebase / Branch / Commit | First-class git repositories (`0..*` per project), per-task branches (`x100/<task>`), and commit records linked to `(Codebase, Branch, Task, Worker)`. |
+| Codebase / Branch / Commit | First-class git repositories (`0..*` per project), per-task branches (one per agent working on the task, `x100/<agent>-<task>`), and commit records linked to `(Codebase, Branch, Task, Worker)`. |
 | SpecDocument / Specification | Chief-owned living specification documents (`0..*` per project) containing free-form categorized, subcategorized, and ordered specifications, each with its own comment thread. |
 | Evidence | First-class verification artifacts (`BrowserRecording`, `Screenshot`, `CommandLog`, `Metric`, `Artifact`) linked to a task and the environment they were captured on. |
 | Vault / Secret | Global vault (shared across projects) and per-project vaults storing encrypted secrets. Workers read only placeholder references via `list_secrets`, never raw values. |

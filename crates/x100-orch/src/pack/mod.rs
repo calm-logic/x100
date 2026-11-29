@@ -651,7 +651,11 @@ fn head_split(
         init.push_str("\nYOUR INBOX, NOT YET HANDLED:\n");
         for id in a.inbox.unhandled() {
             if let Some(item) = a.items.get(&id) {
-                let _ = writeln!(init, "- {}", describe(state, item).replace('\n', "\n  "));
+                let _ = writeln!(
+                    init,
+                    "- {}",
+                    describe(state, agent, item).replace('\n', "\n  ")
+                );
             }
         }
     }

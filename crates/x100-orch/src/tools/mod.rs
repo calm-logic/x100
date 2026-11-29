@@ -194,7 +194,7 @@ impl MergePlan {
                 task,
                 by: delegator,
                 from: a.assignee,
-                into: Target::Agent(delegator),
+                into: Target::accepting(state, delegator, task),
             },
             Party::Builder => MergePlan {
                 task,
