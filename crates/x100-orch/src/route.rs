@@ -415,13 +415,14 @@ pub(crate) fn usage_heard(
     harness: HarnessId,
     windows: Vec<UsageWindow>,
     limit: Option<String>,
+    backoff: Option<x100_core::capacity::Backoff>,
 ) {
     let now = shared.clock.now();
     let events = shared.daemon.with_state(|d| {
         let Some(account) = d.harness(harness).map(Account::of) else {
             return Vec::new();
         };
-        x100_router::heard(d, &account, windows, limit, now, || {
+        x100_router::heard(d, &account, windows, limit, backoff, now, || {
             new_id(&*shared.clock, JobId::new)
         })
     });
@@ -443,13 +444,16 @@ pub(crate) fn limit_reached(
     of: HarnessModel,
     said: String,
     resets_at: Option<x100_core::time::Timestamp>,
-) -> Option<x100_core::time::Timestamp> {
+) -> Option<(
+    x100_core::time::Timestamp,
+    Option<x100_core::capacity::Backoff>,
+)> {
     let now = shared.clock.now();
     let read = x100_drivers::limits::read_limit(&said, now);
     let harness = of.harness;
     let window = shared.daemon.with_state(|d| {
         let account = d.harness(harness).map(Account::of)?;
-        let mut window =
+        let (mut window, backoff) =
             x100_router::spent(d, &account, read.window, resets_at.or(read.resets_at), now);
         // A limit that leaves some models out, as Antigravity's third-party quota leaves its
         // Gemini ones, holds back the account's other models and the one that stopped on it.
@@ -463,12 +467,26 @@ pub(crate) fn limit_reached(
             models.insert(of.model);
             window.models = Some(models);
         }
-        Some(window)
+        Some((window, backoff))
     });
-    let window = window?;
+    let (window, backoff) = window?;
     let until = window.resets_at;
-    usage_heard(shared, harness, vec![window], Some(said));
-    until
+    usage_heard(shared, harness, vec![window], Some(said), backoff);
+    until.map(|at| (at, backoff))
+}
+
+/// A turn completed on `harness`: its account's backoff, if it has one, starts again from the
+/// shortest hold, since the account answered. Blocks.
+pub(crate) fn turn_completed(shared: &Shared, harness: HarnessId) {
+    let event = shared.daemon.with_state(|d| {
+        let account = d.harness(harness).map(Account::of)?;
+        x100_router::turn_completed(d, &account)
+    });
+    if let Some(event) = event
+        && let Err(e) = shared.daemon.append(Actor::Daemon, event)
+    {
+        eprintln!("x100: the end of a backoff could not be recorded: {e}");
+    }
 }
 
 /// A harness and model failed in a way that looks like the provider's: they cool off for every

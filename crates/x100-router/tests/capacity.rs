@@ -56,6 +56,7 @@ fn daemon_reporting(windows: Vec<UsageWindow>) -> DaemonState {
             account: account(),
             windows,
             limit: None,
+            backoff: None,
         },
     };
     d.apply(&report).expect("the report folds");
@@ -438,6 +439,7 @@ fn a_report_is_recorded_when_it_says_something_new_and_a_full_window_gets_its_re
             window("7-day", 30, Some(90 * HOUR)),
         ],
         None,
+        None,
         START,
         &mut job,
     );
@@ -452,13 +454,14 @@ fn a_report_is_recorded_when_it_says_something_new_and_a_full_window_gets_its_re
             &account(),
             same(),
             None,
+            None,
             START + Duration::from_secs(60),
             &mut job
         )
         .is_empty()
     );
     let later = START + x100_router::REHEAR;
-    let again = heard(&d, &account(), same(), None, later, &mut job);
+    let again = heard(&d, &account(), same(), None, None, later, &mut job);
     assert_eq!(
         again.len(),
         1,
@@ -469,6 +472,7 @@ fn a_report_is_recorded_when_it_says_something_new_and_a_full_window_gets_its_re
         &d,
         &account(),
         vec![window("5-hour", 93, Some(2 * HOUR))],
+        None,
         None,
         START,
         &mut job,
@@ -490,17 +494,83 @@ fn a_limit_spends_the_window_until_the_time_it_names_or_a_fallback() {
         Some(START + 80 * HOUR),
         START,
     );
-    assert_eq!(named, window("7-day", 100, Some(80 * HOUR)));
+    assert_eq!(named, (window("7-day", 100, Some(80 * HOUR)), None));
     // Words that name no window: the fullest one that resets later is taken to be it.
     let unnamed = spent(&d, &account(), None, None, START);
-    assert_eq!(unnamed, window("5-hour", 100, Some(2 * HOUR)));
-    // Nothing known at all: spent for the daemon's fallback.
+    assert_eq!(unnamed, (window("5-hour", 100, Some(2 * HOUR)), None));
+    // Nothing known at all: held for the account's first backoff.
     let bare = daemon_reporting(vec![]);
-    let fallback = spent(&bare, &account(), None, None, START);
+    let (fallback, backoff) = spent(&bare, &account(), None, None, START);
     assert_eq!(fallback.name, "limit");
+    assert_eq!(fallback.resets_at, Some(START + x100_router::FIRST_HOLD));
+    assert_eq!(backoff.map(|b| b.count), Some(1));
+}
+
+/// The owner, on a Gemini key's 429 (`RESOURCE_EXHAUSTED`, which names no reset): about two
+/// minutes after a first one, doubling on each repeat up to an hour, and back to two minutes once
+/// a turn completes on the account. Each hold is recorded with the limit, so the next one reads
+/// the count from the log.
+#[test]
+fn a_limit_with_no_reset_backs_off_from_two_minutes_doubling_to_the_fallback_until_a_turn_completes()
+ {
+    let mut d = daemon_reporting(vec![]);
+    let cap = d.settings().limit_fallback;
     assert_eq!(
-        fallback.resets_at,
-        Some(START + bare.settings().limit_fallback)
+        cap, HOUR,
+        "the default fallback is the hour the owner named"
+    );
+    let mut now = START;
+    let mut n = 0;
+    let mut hold = || {
+        let (window, backoff) = spent(&d, &account(), None, None, now);
+        n += 1;
+        let events = heard(
+            &d,
+            &account(),
+            vec![window.clone()],
+            Some("RESOURCE_EXHAUSTED".into()),
+            backoff,
+            now,
+            || JobId::from_u128(900 + n),
+        );
+        apply(&mut d, now, events);
+        let backoff = backoff.expect("no reset was given");
+        assert_eq!(window.resets_at, Some(now + backoff.lasts));
+        assert_eq!(
+            d.backoff(&account()),
+            Some(backoff),
+            "recorded with the limit"
+        );
+        now = now + backoff.lasts + Duration::from_secs(1);
+        (backoff.count, backoff.lasts.as_secs() / 60)
+    };
+    let holds: Vec<_> = (0..8).map(|_| hold()).collect();
+    assert_eq!(
+        holds,
+        vec![
+            (1, 2),
+            (2, 4),
+            (3, 8),
+            (4, 16),
+            (5, 32),
+            (6, 60),
+            (7, 60),
+            (8, 60)
+        ]
+    );
+    // A completed turn on the account starts it again from two minutes.
+    let reset = x100_router::turn_completed(&d, &account()).expect("it had a backoff");
+    apply(&mut d, now, vec![(Actor::Daemon, reset)]);
+    assert_eq!(d.backoff(&account()), None);
+    assert_eq!(
+        x100_router::turn_completed(&d, &account()),
+        None,
+        "nothing to reset"
+    );
+    let (_, after) = spent(&d, &account(), None, None, now);
+    assert_eq!(
+        after.map(|b| (b.count, b.lasts)),
+        Some((1, x100_router::FIRST_HOLD))
     );
 }
 
@@ -541,6 +611,7 @@ fn a_full_window_with_no_reset_time_clears_the_fallback_after_it_was_heard() {
         &fresh,
         &account(),
         vec![window("5-hour", 95, None)],
+        None,
         None,
         START,
         || JobId::from_u128(77),
