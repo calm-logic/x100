@@ -510,6 +510,25 @@ impl World {
         self.until("everything settles", quiet).await;
     }
 
+    /// Waits until the turn loop has seen every driver task it started end, asking the loop
+    /// itself, so a driver it started meanwhile counts. Fails after the usual wait.
+    pub async fn drivers_done(&self) {
+        let started = std::time::Instant::now();
+        loop {
+            let running = self.orch.drivers_running(self.project).await;
+            if running == Some(0) {
+                return;
+            }
+            if started.elapsed() > WAIT {
+                panic!(
+                    "driver tasks still running: {running:?}\n{}",
+                    self.summary()
+                );
+            }
+            tokio::task::yield_now().await;
+        }
+    }
+
     /// Waits, following the log, until `done` holds.
     pub async fn until(&self, what: &str, done: impl Fn(&ProjectState) -> bool) {
         let (_, mut events) = self.store.log.snapshot_and_follow();
@@ -606,6 +625,11 @@ impl World {
         }
         for t in s.tasks() {
             out.push_str(&format!("task {:?}: {}\n", t.task.title, t.state.name()));
+        }
+        for d in s.drivers() {
+            if let DriverState::Failed(f) = &d.state {
+                out.push_str(&format!("driver {} failed: {f:?}\n", d.driver.id));
+            }
         }
         let failed: Vec<_> = s.actions().filter_map(|a| a.error.clone()).collect();
         out.push_str(&format!("failed calls: {failed:#?}\n"));

@@ -1038,6 +1038,166 @@ fn a_wait_on_a_merge_that_ended_is_over_at_once_and_one_on_no_merge_is_refused()
     );
 }
 
+/// The owner's decision of 2026-11-28: a wait on a report, a reply, a decision or a job that has
+/// happened already is over at once, its answer saying what happened, so the turn has waited. One
+/// on a job that can no longer fire is still refused.
+#[test]
+fn a_wait_on_what_has_happened_already_is_over_at_once_saying_what() {
+    use x100_core::agent::AgentEvent;
+    use x100_core::event::ProjectEvent;
+    use x100_core::job::{JobEvent, JobState};
+    use x100_core::party::{Actor, Party};
+    use x100_core::wait::WaitEnd;
+    let mut s = scene();
+    let over = |s: &Scene, agent: AgentId, task: TaskId, on: WaitOn| -> serde_json::Value {
+        let call = ToolCall::Wait {
+            on,
+            deadline: None,
+            task,
+            progress: progress(),
+        };
+        let plan = s
+            .call(agent, &call)
+            .unwrap_or_else(|e| panic!("{on:?} refused: {e}"));
+        assert!(
+            plan.events.iter().any(|(_, e)| matches!(
+                e,
+                ProjectEvent::Agent {
+                    event: AgentEvent::WaitOpened(_),
+                    ..
+                }
+            )) && plan.events.iter().any(|(_, e)| matches!(
+                e,
+                ProjectEvent::Agent {
+                    event: AgentEvent::WaitEnded {
+                        end: WaitEnd::Satisfied,
+                        ..
+                    },
+                    ..
+                }
+            )),
+            "{on:?} is opened and over at once"
+        );
+        let after = s.settles(agent, &call);
+        assert_eq!(
+            after.agent(agent).unwrap().waits.len(),
+            s.state.agent(agent).unwrap().waits.len(),
+            "{on:?} leaves no wait open"
+        );
+        serde_json::from_str(plan.reply.as_deref().unwrap()).unwrap()
+    };
+
+    // A report that has come.
+    let (reported, by) = s
+        .state
+        .tasks()
+        .find_map(|t| match &t.state {
+            TaskState::InReview(a, _) => match a.delegator {
+                Party::Agent(d) => Some((t.task.id, d)),
+                Party::Builder => None,
+            },
+            _ => None,
+        })
+        .expect("a task in review");
+    let held = s.state.current_task(by).unwrap().task.id;
+    let answer = over(&s, by, held, WaitOn::Report(reported));
+    assert_eq!(answer["task"], serde_json::json!(reported));
+    assert_eq!(answer["reported"], "completed");
+    assert!(!answer["summary"].as_str().unwrap().is_empty());
+    assert!(
+        answer["over"]
+            .as_str()
+            .unwrap()
+            .contains("had come already")
+    );
+
+    // A reply that has come: the chief's first question to the builder was answered.
+    let ceo = s.f.ceo;
+    let (asked, reply) = s
+        .state
+        .messages()
+        .find_map(|m| {
+            (m.message.route == x100_core::message::Route::CeoToBuilder)
+                .then_some(())
+                .and(m.reply.map(|r| (m.message.id, r)))
+        })
+        .expect("a question the builder answered");
+    let ceo_task = s.state.current_task(ceo).unwrap().task.id;
+    let answer = over(
+        &s,
+        ceo,
+        ceo_task,
+        WaitOn::Reply {
+            message: asked,
+            from: Party::Builder,
+        },
+    );
+    assert_eq!(answer["reply"]["message"], serde_json::json!(reply));
+    assert_eq!(
+        answer["reply"]["body"],
+        s.state.message(reply).unwrap().message.body
+    );
+
+    // A decision made: an action of the agent's that is no longer held.
+    let (decided, agent) = s
+        .state
+        .actions()
+        .filter(|a| a.state != x100_core::action::ActionState::Held)
+        .find_map(|a| {
+            let me = a.action.agent;
+            s.state.current_task(me).map(|_| (a.action.id, me))
+        })
+        .expect("a decided action of an agent at work");
+    let task = s.state.current_task(agent).unwrap().task.id;
+    let answer = over(&s, agent, task, WaitOn::Decision(decided));
+    assert_eq!(answer["action"], serde_json::json!(decided));
+    assert!(answer["decided"].is_string());
+
+    // A job cancelled, which can no longer fire, and one that has fired.
+    let cancelled = s.f.smoke_job;
+    assert!(matches!(
+        s.state.job(cancelled).unwrap().state,
+        JobState::Cancelled
+    ));
+    let call = ToolCall::Wait {
+        on: WaitOn::Job(cancelled),
+        deadline: None,
+        task: held,
+        progress: progress(),
+    };
+    assert!(s.refused(by, &call).contains("become impossible"));
+    let job = JobId::from_u128(0x10b);
+    let mut seq = s.state.seq().unwrap().0;
+    for event in [
+        ProjectEvent::JobScheduled(x100_core::job::Job {
+            id: job,
+            when: Schedule::Once { at: s.clock.now() },
+            does: x100_core::job::ProjectJob::Wake {
+                scheduled_by: by,
+                agent: by,
+                note: "Look again.".into(),
+            },
+        }),
+        ProjectEvent::Job {
+            job,
+            event: JobEvent::Fired { at: s.clock.now() },
+        },
+    ] {
+        seq += 1;
+        s.state
+            .apply(&Envelope {
+                seq: Seq(seq),
+                at: s.clock.now(),
+                by: Actor::Daemon,
+                event,
+            })
+            .unwrap();
+    }
+    let answer = over(&s, by, held, WaitOn::Job(job));
+    assert_eq!(answer["job"], serde_json::json!(job));
+    assert!(answer["over"].as_str().unwrap().contains("fired already"));
+}
+
 #[test]
 fn chief_can_resume_or_report_a_failed_builder_task_from_in_review() {
     use x100_core::event::ProjectEvent;

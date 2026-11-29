@@ -29,7 +29,7 @@ use std::collections::HashMap;
 use std::path::Path;
 use std::time::{Duration, Instant};
 
-use common::{DaemonProc, Env, WAIT, ceo_driver, create_project};
+use common::{DaemonProc, Env, WAIT, ceo_driver, create_project, until};
 use standin::{INPUT_TOKENS, Says, StandIn};
 use x100_client::Client;
 use x100_client::waiting::{Across, Item};
@@ -40,14 +40,16 @@ use x100_core::decision::DecisionProvider;
 use x100_core::driver::{DriverWait, Incompatible};
 use x100_core::effort::{Effort, EffortRange};
 use x100_core::event::{Envelope, ProjectEvent};
-use x100_core::fold::{Key, ProjectState, Stuck, WaitingKind};
+use x100_core::fold::{ChatItem, Key, ProjectState, Stuck, WaitingKind};
 use x100_core::harness::{Blocked, HarnessKind, OneOffPurpose, Tier};
-use x100_core::id::{AgentId, DriverId, HarnessId, ProjectId};
+use x100_core::id::{AgentId, DriverId, HarnessId, ProjectId, TaskId};
 use x100_core::ledger::{ChargeSource, Payer};
-use x100_core::message::Route;
+use x100_core::message::{ChatPick, Route};
 use x100_core::money::Money;
 use x100_core::project::SettingChange;
-use x100_core::rating::{Difficulty, Rated};
+use x100_core::rating::{Difficulty, Rated, Rates};
+use x100_core::signal::AutoTrigger;
+use x100_core::task::TaskState;
 use x100_proto::{
     LogId, LogPage, Page, PauseProject, ReadLog, ResumeProject, StartWorkAgain, StopEverything,
     StopWork, TryHarnessAgain,
@@ -326,7 +328,9 @@ async fn scripted_ratings_give_the_stated_model_and_effort_on_either_harness() {
                 .into_iter()
                 .map(|e| e.event)
                 .collect();
-            let message = state.chief_rating().unwrap().message;
+            let Rates::Message(message) = state.chief_rating().unwrap().of else {
+                panic!("the first message's rating")
+            };
             assert!(events.iter().any(|e| matches!(e,
                 ProjectEvent::OneOffCalled(c)
                     if c.id == call && c.purpose == OneOffPurpose::Rate { message })));
@@ -528,6 +532,182 @@ async fn a_range_the_builder_set_before_the_first_message_stays() {
         state.chief_rating().unwrap().difficulty(),
         Some(Difficulty::VeryHard)
     );
+    r.daemon.terminate();
+}
+
+/// `script`'s models, with a chief that sets the project up on the first message, then opens each
+/// later request as the builder's task, asks the builder one question in it, and reports once
+/// answered.
+fn takes_up_tasks(name: &str, small: &str, mid: &str, top: &str) -> String {
+    let s = script(name, small, mid, top);
+    let models = &s[..s.find("[[turn]]").unwrap()];
+    let ask = |request: &str, title: &str, section: &str| {
+        format!(
+            r#"
+[[turn]]
+when = {{ input_contains = "{request}" }}
+steps = [
+  {{ call = {{ raise_task = {{ title = "{title}", ask = "{request}", attachments = [], serves = {{ spec = "brd", section = "{section}" }} }} }}, save = "work" }},
+  {{ call = {{ start_task = {{ task = "{{{{work.task}}}}" }} }} }},
+  {{ call = {{ message = {{ to = "builder", body = "{title}: where do I start?", attachments = [] }} }}, save = "question" }},
+  {{ call = {{ wait = {{ on = {{ reply = {{ message = "{{{{question.message}}}}", from = "builder" }} }}, task = "{{{{work.task}}}}", progress = {{ note = "Asked where to start.", done = 10 }} }} }} }},
+]
+"#
+        )
+    };
+    format!(
+        r##"{models}
+[[turn]]
+when = {{ input_contains = "Fix the typo" }}
+steps = [
+  {{ call = {{ set_up_project = {{ name = "Typo", intent = "Fixes things.", brief = "TYPO: fix it." }} }} }},
+]
+
+[[turn]]
+when = {{ input_contains = "TYPO: fix it." }}
+steps = [
+  {{ call = {{ write_spec = {{ spec = "brd", status = "draft", body = "# Typo\n## Kernel\nAn OS.\n## Compiler\nA compiler." }} }} }},
+  {{ call = {{ report = {{ task = "{{{{input:Current task}}}}", outcome = "completed", summary = "The typo is fixed." }} }} }},
+]
+{os}{compiler}
+[[turn]]
+when = {{ input_contains = "Start at the beginning." }}
+repeat = true
+steps = [
+  {{ call = {{ report = {{ task = "{{{{input:Current task}}}}", outcome = "completed", summary = "Done." }} }} }},
+]
+"##,
+        os = ask("Build an operating system", "Operating system", "Kernel"),
+        compiler = ask("Build a compiler", "Compiler", "Compiler"),
+    )
+}
+
+/// The task titled `title`, once the chief holds it.
+async fn held(r: &Rig, id: ProjectId, title: &'static str) -> TaskId {
+    until(&r.client, id, "the chief takes up the task", move |s| {
+        let ceo = s.project()?.ceo;
+        s.tasks().find_map(|t| match &t.state {
+            TaskState::InProgress(a) if a.assignee == ceo && t.task.title == title => {
+                Some(t.task.id)
+            }
+            _ => None,
+        })
+    })
+    .await
+}
+
+/// Answers the chief's question in `task`, and waits for the task to be done.
+async fn answer_and_finish(r: &Rig, id: ProjectId, task: TaskId) {
+    let question = until(&r.client, id, "the chief asks", |s| {
+        s.chat().iter().rev().find_map(|c| match c.item {
+            ChatItem::Message(m) => s
+                .message(m)
+                .filter(|m| m.message.route == Route::CeoToBuilder)
+                .filter(|m| m.message.body.ends_with("where do I start?"))
+                .filter(|m| m.reply.is_none())
+                .map(|m| m.message.id),
+            _ => None,
+        })
+    })
+    .await;
+    r.client
+        .send_chat(id, "Start at the beginning.", vec![], Some(question))
+        .await
+        .unwrap();
+    until(&r.client, id, "the task is done", move |s| {
+        matches!(s.task(task)?.state, TaskState::Done(..)).then_some(())
+    })
+    .await;
+}
+
+/// The owner's decision of 2026-11-28: each new task of the builder's is rated before the chief's
+/// turn on it, not only the first message, and only while the chat's picker is on Automatic. The
+/// first task, the first message's own request, is not rated again.
+#[tokio::test(flavor = "multi_thread")]
+async fn each_new_builder_task_is_rated_while_the_picker_is_on_automatic() {
+    if common::available::skip_without_sandbox() {
+        return;
+    }
+    let mut r = rig_on(|(name, [small, mid, top])| takes_up_tasks(name, small, mid, top)).await;
+    connect(&r, DecisionProvider::Gemini).await;
+    r.standin.rate(Says::Rating {
+        difficulty: "easy",
+        confidence: 0.9,
+    });
+    let id = project_on(&r, "tasks", ANTHROPIC.0).await;
+    // The script has no reflection's turns.
+    r.client
+        .change_setting(
+            id,
+            SettingChange::Reflect {
+                when: AutoTrigger::Accepted,
+                on: false,
+            },
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        first_message(&r, id, "Fix the typo").await,
+        ("fake-sonnet".to_owned(), Low)
+    );
+    until(&r.client, id, "the first task is done", |s| {
+        s.tasks()
+            .find(|t| t.task.ask == "TYPO: fix it.")
+            .filter(|t| matches!(t.state, TaskState::Done(..)))
+            .map(|_| ())
+    })
+    .await;
+    assert_eq!(
+        ratings_asked(&r),
+        1,
+        "the first task is the first message's"
+    );
+
+    // A new task, rated very hard: the chief's turn on it runs on the top tier at Max.
+    r.standin.rate(Says::Rating {
+        difficulty: "very_hard",
+        confidence: 0.8,
+    });
+    r.client
+        .send_chat(id, "Build an operating system", vec![], None)
+        .await
+        .unwrap();
+    let os = held(&r, id, "Operating system").await;
+    let before: Vec<DriverId> = chief_drivers(&r, id).iter().map(|d| d.0).collect();
+    answer_and_finish(&r, id, os).await;
+    assert_eq!(ratings_asked(&r), 2, "the new task was rated");
+    assert_eq!(ratings_recorded(&r, id).await, 2);
+    let state = r.client.project(id).unwrap();
+    let rating = state.chief_rating().unwrap();
+    assert_eq!(rating.of, Rates::Task(os));
+    assert_eq!(rating.difficulty(), Some(Difficulty::VeryHard));
+    assert_eq!(chief_range(&state), EffortRange::new(Max, Max).unwrap());
+    let (_, model, effort) = next_chief_driver(&r, id, &before).await;
+    assert_eq!((model.as_str(), effort), ("fake-opus", Max));
+    assert!(
+        choice_line(&r, id)
+            .await
+            .contains("for a new task rated very hard"),
+        "the Log says why"
+    );
+
+    // With a pick in the chat, the pick decides and nothing is asked.
+    let pick = ChatPick {
+        model: None,
+        effort: Some(Max),
+    };
+    r.client
+        .send_chat_with(id, "Build a compiler", vec![], None, Some(pick))
+        .await
+        .unwrap();
+    let compiler = held(&r, id, "Compiler").await;
+    answer_and_finish(&r, id, compiler).await;
+    assert_eq!(
+        ratings_asked(&r),
+        2,
+        "no rating while the picker holds a pick"
+    );
+    assert_eq!(ratings_recorded(&r, id).await, 2);
     r.daemon.terminate();
 }
 
