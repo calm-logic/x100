@@ -3264,6 +3264,22 @@ daemon's data directory. Attachments and generated files go in a content-address
 credentials, the list of projects, and the jobs for the daemon's own routines) is in a daemon log of the same
 form in the user's data directory, with the vault and the app's own settings.
 
+**As built (2026-11-29).** Each log is opened by one process at a time: opening `<name>.sqlite` takes
+`<name>.lock` beside it, so a second daemon on the same data directory is refused as one already running
+(`daemon.lock` for the daemon's log, `store.lock` in each project's directory), and the lock goes when the
+process ends however it ends. On Unix it is a POSIX record lock (`fcntl` `F_SETLK` on the whole file, through
+`rustix`), which belongs to the process. It was a `flock`, which belongs to the open file, and every child the
+daemon starts (drivers, sandboxes, git, a round's eval) holds a copy of that from its fork until its exec closes
+it; under load a child can wait there long enough to be seen, and a daemon killed in that window left its lock
+with the orphaned child, so a daemon started straight after was refused (tsk_01M8JS87NVKCSQC259NCC6M0H4). A
+record lock is not inherited by a fork. Its two catches are kept from biting: a second take in the same process
+would succeed, so the store keeps the lock files the process holds and refuses a second take before it opens
+the file; and closing any descriptor of the file releases the process's lock, so nothing but the lock opens it,
+and a lock is forgotten only after its descriptor is closed. No narrower fix exists: a child shares every
+descriptor from its fork, whatever the daemon holds the lock on. `x100-store`'s `db::tests` and `lock` tests
+pin both. Elsewhere than Unix the open file's own lock serves. Not verified on macOS, where POSIX record locks
+have the same per-process semantics.
+
 **proposed** A client that finds no daemon on the socket starts one. The daemon keeps running when its clients
 close. On Windows the relay (see Protocol) starts it inside WSL in the same way.
 
