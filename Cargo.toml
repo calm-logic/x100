@@ -15,6 +15,17 @@ unsafe_code = "forbid"
 [workspace.lints.clippy]
 all = "warn"
 
+# Every worktree x100 makes builds in a target directory of its own, and with full debug info one
+# build, test and clippy of this workspace took 105 GiB, so workers filled the disk (ADD-29).
+# Line tables keep file and line in panics and backtraces; dependencies keep none. For a
+# debugger, one build gets the workspace's crates full debug info with
+# `CARGO_PROFILE_DEV_DEBUG=full`.
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = false
+
 # Copied from Zed's root Cargo.toml at the revision `x100-app` pins GPUI to: a git dependency does
 # not inherit them. Copy them again whenever that pin moves.
 [patch.crates-io]

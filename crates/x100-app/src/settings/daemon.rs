@@ -224,11 +224,13 @@ impl DaemonSettingsView {
         cx.spawn(async move |this, cx| {
             let chosen = chosen.await;
             let _ = this.update(cx, |view, cx| match chosen {
-                Ok(Some(path)) => {
-                    if field == Field::ProjectsRoot {
-                        view.send(field, DaemonSetting::ProjectsRoot(path), cx);
+                Ok(Some(path)) => match field {
+                    Field::ProjectsRoot => view.send(field, DaemonSetting::ProjectsRoot(path), cx),
+                    Field::BuildSlotsDir => {
+                        view.send(field, DaemonSetting::BuildSlotsDir(Some(path)), cx)
                     }
-                }
+                    _ => {}
+                },
                 Ok(None) => {}
                 Err(e) => {
                     view.outcomes.insert(
@@ -419,13 +421,25 @@ impl DaemonSettingsView {
                     .into_any_element()
             }
             Kind::Folder => {
-                let value = self.projects_root.as_ref().map(|p| p.display().to_string());
+                let (value, unset) = if field == Field::ProjectsRoot {
+                    (
+                        self.projects_root.as_ref().map(|p| p.display().to_string()),
+                        "Default (~/x100)",
+                    )
+                } else {
+                    (
+                        self.row(field)
+                            .map(|r| r.typed.clone())
+                            .filter(|t| !t.is_empty()),
+                        "Default (x100's own)",
+                    )
+                };
                 cluster
                     .child(ui::folder_picker(
                         gpui::ElementId::Name(format!("daemon-{name}-pick").into()),
                         format!("daemon-{name}-pick"),
                         value,
-                        "Default (~/x100)",
+                        unset,
                         220.,
                         cx.listener(move |this, _, _, cx| this.pick_folder(field, cx)),
                         None,

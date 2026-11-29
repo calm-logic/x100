@@ -37,8 +37,10 @@ pub enum Error {
     BadHash(String),
     #[error("`{0}` is not a usable name")]
     BadName(String),
-    #[error("git {args}: {stderr}")]
-    Git { args: String, stderr: String },
+    /// `said` is what git said, its standard error and then its standard output, since some
+    /// failures ("nothing to commit") give their reason only there, with secrets cut.
+    #[error("git {args}: {said}")]
+    Git { args: String, said: String },
     #[error("a worktree already exists at {0}")]
     WorktreeExists(PathBuf),
 }
