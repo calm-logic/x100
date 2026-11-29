@@ -353,6 +353,7 @@ pub(crate) async fn in_sandbox(c: Contained<'_>) -> Result<Ran, String> {
                 .filter_map(|k| std::env::var(k).ok().map(|v| (k, v))),
         )
         .env("HOME", &c.eval_box.home)
+        .envs(c.eval_box.build_env.iter().map(|(k, v)| (k, v)))
         .envs(c.env.iter().copied())
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
