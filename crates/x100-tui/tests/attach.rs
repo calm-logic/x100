@@ -38,7 +38,7 @@ fn a_file_attached_in_the_terminal_reaches_the_chief_with_its_id() {
     ));
     screen.type_text("hi");
     screen.press(KeyCode::Enter);
-    screen.wait_for(&run.rt, "the project is open on its chat", |s| {
+    screen.wait_for("the project is open on its chat", |s| {
         s.contains("Ctrl-A attaches")
     });
 
@@ -47,9 +47,7 @@ fn a_file_attached_in_the_terminal_reaches_the_chief_with_its_id() {
     screen.ctrl('a');
     screen.type_text(&plan.display().to_string());
     screen.press(KeyCode::Enter);
-    screen.wait_for(&run.rt, "the file is attached", |s| {
-        s.contains("Attached plan.txt")
-    });
+    screen.wait_for("the file is attached", |s| s.contains("Attached plan.txt"));
     screen.type_text("Read the plan");
     screen.press(KeyCode::Enter);
 
