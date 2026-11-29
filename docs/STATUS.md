@@ -5,6 +5,16 @@ for the session that orchestrates it. The full running log, run by run, is in `g
 
 ## Where the build stands
 
+- **The undo check names a sandbox tip the daemon refused (T-184, 2026-11-29).** A commit that would
+  undo merged work is checked against the branch the daemon holds, after the sandbox's tip is taken. A tip
+  that does not follow that branch is refused by the import, and the check now returns that refusal rather
+  than comparing the worktree with the branch's older tip, which still held what the sandbox dropped. A
+  worktree that follows its branch still commits a merge's own deletions. Tests: x100-store `git`
+  `a_sandbox_tip_that_does_not_follow_its_branch_is_named_not_compared_with_the_old_tip` (fails before, passes
+  after) and `a_worktree_following_its_branch_commits_after_a_merge_deleted_files`. Store and orchestrator
+  suites: 358 passed, 0 failed, no skips. Full workspace on 5ea1e136 with X100_SKIP=browser,containers and
+  TMPDIR=/dev/shm: 1453 passed, 8 failed (environment: x100-app access ×2, bubblewrap ×3, x100d expose ×2,
+  x100d eval ×1), 18 ignored, 39 skipped (19 browser, 20 container). Not verified on macOS or Windows.
 - **Warm-driver stop and handoff (2026-11-29).** A stopped warm driver's slot stays reserved until
   the project loop receives its exit and prepares the successor's handoff. A wake during cleanup stays
   pending. The held-cleanup regression recorded Wake in all 20 baseline runs and Handoff in all 20
