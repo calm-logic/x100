@@ -5,6 +5,19 @@ for the session that orchestrates it. The full running log, run by run, is in `g
 
 ## Where the build stands
 
+- **Load flakes, part two (2026-11-28, built, reviewed by Tech).** The x100d `beginning` restart test read the chat
+  by message id, and ids made in the same millisecond do not sort by time, so the answer could come first; it now
+  reads the chat's order and waits with `until` (under 96 busy loops on 32 cores, base 78 of 80, fixed 40 of 40).
+  A product fix in x100-drivers Antigravity: a tool call agy reports already completed, with no update after, now
+  has its result, where the turn had a call and no result (unit test
+  `a_tool_call_that_comes_already_completed_has_its_result`; base 5 of 12, fixed 12 of 12 under load). The x100-app
+  window test opens the chief's terminal once its leads are listed (base 4 of 10, fixed 10 of 10 under load).
+  x100-bench `climb` and the x100-orch objective round-at-budget test did not reproduce; a failure now names the
+  rounds' failed scenarios and the events around the round's end. The bench's wall-clock scoring limits are
+  unchanged. Tech's rerun on the merge (`X100_SKIP=browser,containers`, none skipped): x100-drivers lib 48,
+  `beginning` 1, app `window` 3, `objective` 12, all pass. Still to do: the objective sandbox-probe wait; a
+  whole-workspace run. Not verified on macOS.
+
 - **`git stash` in a sandbox, and the daemon's commit race (2026-11-28, built, reviewed by Tech). Touches git
   handling.** A sandbox's view of the repository's refs no longer holds the builder's own stash, which had shown
   their uncommitted work to every agent and made every `git stash` inside try to delete it, which the read-only
