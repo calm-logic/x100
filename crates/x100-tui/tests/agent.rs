@@ -159,7 +159,7 @@ fn the_output_carries_on_across_a_change_of_driver_with_the_change_marked() {
         s.contains("Two of three price per seat.")
     });
     let marker = "━━ Driver 2 took over: fake-fernleaf · fake-brief · Low, woken by its inbox. \
-                  Driver 1 ended: retired, warm too long.";
+                  Driver 1 ended: retired, it was warm too long.";
     assert!(after.contains(marker), "{after}");
     // One view: the first driver's lines are still there, above the marker, and the new
     // driver's below it.

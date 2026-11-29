@@ -907,13 +907,9 @@ impl Thread {
     }
 }
 
-fn attached_evidence(p: &ProjectState, id: EvidenceId) -> Option<AttachedEvidence> {
-    let ev = p.evidence(id)?;
-    let environment = p
-        .environment(ev.item.captured_on)
-        .map(|e| e.name.clone())
-        .unwrap_or_else(|| "Local".into());
-    let (kind, detail) = match &ev.item.kind {
+/// An evidence item's kind as the clients name it, and what it shows, where it says.
+pub fn evidence_kind(kind: &EvidenceKind) -> (String, Option<String>) {
+    match kind {
         EvidenceKind::BrowserRecording { of, steps } => {
             let detail = if steps.is_empty() {
                 Some(format!("Opened {of}"))
@@ -939,7 +935,16 @@ fn attached_evidence(p: &ProjectState, id: EvidenceId) -> Option<AttachedEvidenc
             ("Metric".into(), Some(detail))
         }
         EvidenceKind::Artifact { media_type } => ("Artifact".into(), Some(media_type.clone())),
-    };
+    }
+}
+
+fn attached_evidence(p: &ProjectState, id: EvidenceId) -> Option<AttachedEvidence> {
+    let ev = p.evidence(id)?;
+    let environment = p
+        .environment(ev.item.captured_on)
+        .map(|e| e.name.clone())
+        .unwrap_or_else(|| "Local".into());
+    let (kind, detail) = evidence_kind(&ev.item.kind);
     let file = ev.item.file.and_then(|fid| {
         let f = p.file(fid)?;
         Some(AttachedFile {

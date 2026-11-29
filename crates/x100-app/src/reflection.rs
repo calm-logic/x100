@@ -12,7 +12,7 @@ use x100_client::Change;
 use x100_core::fold::{ProjectPart, ProjectState, TrialRecord};
 use x100_core::id::{AgentId, ProjectId, TrialId};
 use x100_core::memory::{SkillRef, SkillScope};
-use x100_core::trial::{Arm, TrialChange, TrialState, Verdict};
+use x100_core::trial::{Arm, TrialChange, TrialState};
 use x100_proto::{Memories, Skills, Trials};
 
 use crate::markdown::Markdown;
@@ -351,18 +351,6 @@ fn trial_change(change: &TrialChange) -> String {
     }
 }
 
-fn trial_state(state: TrialState) -> &'static str {
-    match state {
-        TrialState::Proposed => "Proposed",
-        TrialState::Running => "Running",
-        TrialState::Scored(Verdict::Supports) => "Scored: supports the change",
-        TrialState::Scored(Verdict::DoesNotSupport) => "Scored: does not support the change",
-        TrialState::Committed => "Committed",
-        TrialState::Discarded => "Dropped",
-        TrialState::Stopped => "Stopped",
-    }
-}
-
 /// One card: a note or a skill as the view lists it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Card {
@@ -389,7 +377,7 @@ impl TrialCard {
     fn of(t: &TrialRecord) -> TrialCard {
         TrialCard {
             change: trial_change(&t.trial.change),
-            state: trial_state(t.state).into(),
+            state: x100_client::words::trial_state(t.state).into(),
             without: arm_line(t, Arm::Baseline),
             with: arm_line(t, Arm::Changed),
             why: why_line(t),

@@ -4,15 +4,12 @@
 
 use std::collections::HashSet;
 
-use x100_core::driver::{
-    Driver, DriverState, EndReason, Failure, HandoffCause, PlannedReason, RetireReason,
-    StartReason, StopReason, TakeoverCause,
-};
+use x100_core::driver::{Driver, DriverState, EndReason, HandoffCause, StartReason, TakeoverCause};
 use x100_core::fold::{DaemonState, ProjectState};
 use x100_core::money::Usage;
 use x100_core::transcript::{Item, TurnEnd};
 
-use crate::wording::snippet;
+use crate::wording::{failure, planned, retired, snippet, stop_reason};
 use crate::words;
 
 const DIM: &str = "\x1b[2m";
@@ -40,64 +37,19 @@ pub fn ended(state: &DriverState) -> Option<String> {
     Some(match state {
         DriverState::Ended(EndReason::Retired(r)) => format!("retired, {}", retired(*r)),
         DriverState::Ended(EndReason::HandedOff(p)) => format!("handed off, {}", planned(*p)),
-        DriverState::Ended(EndReason::Stopped(s)) => format!("stopped, {}", stopped(*s)),
+        DriverState::Ended(EndReason::Stopped(s)) => format!("stopped, {}", stop_reason(*s)),
         DriverState::Failed(f) => format!("failed, {}", failure(f)),
         _ => return None,
     })
-}
-
-fn retired(r: RetireReason) -> &'static str {
-    match r {
-        RetireReason::ContextFull => "its context was full",
-        RetireReason::TooManyTasks => "it had done its share of tasks",
-        RetireReason::WarmTooLong => "warm too long",
-        RetireReason::TooOld => "it had run too long",
-        RetireReason::CannotCompact => "it could not compact",
-        RetireReason::AgentRetired => "its agent retired",
-        RetireReason::Unfit(why) => crate::wording::unfit(why),
-        RetireReason::ProjectSetUp => "the project was set up",
-        RetireReason::SandboxChanged => "what its sandbox shows changed",
-        RetireReason::SlotNeeded => "another agent needed its slot",
-    }
-}
-
-fn planned(p: PlannedReason) -> &'static str {
-    match p {
-        PlannedReason::ContextFull => "its context filled mid-task",
-        PlannedReason::EffortChanged => "the task's effort changed",
-        PlannedReason::Disallowed => "the builder turned off its harness or model",
-        PlannedReason::RangeNarrowed => "the agent's effort range was narrowed",
-        PlannedReason::Picked => "the builder picked another model in the chat",
-    }
-}
-
-fn stopped(s: StopReason) -> &'static str {
-    match s {
-        StopReason::ReplacedByBuilder => "replaced by the builder",
-        StopReason::DaemonRestarted => "the daemon restarted",
-        StopReason::LabRunEnded => "its lab run ended",
-        StopReason::StoppedByBuilder => "its work was stopped by the builder",
-        StopReason::AccessTakenBack => "the builder took back a path its sandbox showed",
-    }
-}
-
-fn failure(f: &Failure) -> String {
-    match f {
-        Failure::ProcessExited { code: Some(c) } => format!("its process exited with {c}"),
-        Failure::ProcessExited { code: None } => "its process was killed".into(),
-        Failure::StreamBroke => "its output broke off".into(),
-        Failure::Error { detail, .. } | Failure::Unusable { detail, .. } => detail.clone(),
-        Failure::Stalled { silent_for } => format!("silent for {}s", silent_for.as_secs()),
-        Failure::LastTurnFailed => "its last turn before a handoff failed".into(),
-        Failure::DaemonRestarted => "the daemon restarted mid-turn".into(),
-    }
 }
 
 /// Why the old driver went, as the new one records it.
 pub fn handoff_cause(cause: &HandoffCause) -> String {
     match cause {
         HandoffCause::Takeover(TakeoverCause::Failed(f)) => format!("failed, {}", failure(f)),
-        HandoffCause::Takeover(TakeoverCause::Stopped(s)) => format!("stopped, {}", stopped(*s)),
+        HandoffCause::Takeover(TakeoverCause::Stopped(s)) => {
+            format!("stopped, {}", stop_reason(*s))
+        }
         HandoffCause::Planned(p) => format!("handed off, {}", planned(*p)),
     }
 }
@@ -421,12 +373,12 @@ mod tests {
             number: 2,
             label: "fake-fernleaf · fake-brief · Low".into(),
             started_for: "woken by its inbox".into(),
-            previous: Some((1, "retired, warm too long".into())),
+            previous: Some((1, "retired, it was warm too long".into())),
         };
         assert_eq!(
             change.text(),
             "Driver 2 took over: fake-fernleaf · fake-brief · Low, woken by its inbox. \
-             Driver 1 ended: retired, warm too long."
+             Driver 1 ended: retired, it was warm too long."
         );
     }
 }
