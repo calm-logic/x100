@@ -155,10 +155,6 @@ Each item is tagged:
   app runs inside WSL, the system's own on macOS, and the desktop portal's on Linux. Files dragged onto the message
   box from a file manager are attached too, and the box lights up while they are over it. Only where no dialog
   opens does "+" show a field to type a file's path instead.
-- **proposed (Tech, 2026-11-29)** Every agent a file reaches is told its id with its name, as
-  `Attached: fil_… (name)`, and can open it with `read_file`: a text file as text, an image as an image the
-  model sees. So a screenshot the builder attaches is one the chief, and any worker it hands it to, can look at.
-  Large files and other kinds are refused, saying why.
 - **v1** The main panel has tabs, in this order: Team, Specs, Tasks, Budget, Log, Preview, Infra,
   Settings. The Infra tab is hidden while the project has no Homebox link or non-local environments. Evidence and
   attachments live inline inside task comment threads rather than a separate Files tab. A tab shows a dot when

@@ -447,8 +447,8 @@ two parts so the provider's prompt cache stays hot across agents and restarts (R
 with its id, so the agent can pass it on in `attachments` or as `comment` evidence: a message's or a task's files
 as one line each, `Attached: fil_… (name)`, the id first as in `Task: tsk_… (title)`; a file on a piece of
 evidence, in a comment's item and in thread lines, as `[file: name (fil_…)]`; and a chat message's files in the
-chief's recent chat as `[attached: name (fil_…), …]`. The current task lists its own files after its ask. The agent
-opens one by its id with `read_file`, among the agents' tools below.
+chief's recent chat as `[attached: name (fil_…), …]`. The current task lists its own files after its ask. No agent
+tool reads a file's bytes: an agent passes a file on, and cannot open it.
 
 The pack takes at most a set share of the new model's context window, and no section can push it past that.
 The tool calls take at most 10% of it: the latest 20 are shown with their arguments and results clipped to
@@ -1138,21 +1138,12 @@ acts on one of the [API resources](#api-resources):
 | `/specs/` | `read_spec`, `list_spec_docs`, `read_spec_doc` | | `write_spec`, `write_spec_doc`, `delete_spec_doc`, `upsert_spec`, `delete_spec`, `reorder_specs` |
 | `/codebases/` | `list_codebases` | `add_codebase` | |
 | `/environments/` | `list_environments` | `upsert_environment` | |
-| `/evidence/` & `/files/` | `read_file` (**proposed (Tech, 2026-11-29)**), `add_file`, `record_evidence`, `add_evidence` | | |
+| `/evidence/` & `/files/` | `add_file`, `record_evidence`, `add_evidence` | | |
 | `/vault/` | `list_secrets` (placeholder refs only) | | |
 | Sandbox | `start_process`, `stop_process`, `request_access` | | |
 | `/memories/` & `/skills/` | `remember`, `read_note`, `search_notes`, `search_log`, `load_skill` | | `read_memories`, `read_log`, `propose_change` |
 | `/workers/` | | `create_worker` | `form_team`, `set_effort`, `set_budget` |
 | `/integrations/` | | | `list_integrations`, `link_project`, `deploy` |
-
-**proposed (Tech, 2026-11-29, cmt_01M8M13C46TJRP3QJFE7VKKSZT)** `read_file { file }` reads one of the project's
-files by its id, as an item or the start pack names it, so an agent given the builder's attachment or a
-screenshot can look at it. A text file comes back as its text, at most 256 KiB, after a line naming it
-(`name (fil_…), media type, size`); a PNG, JPEG, GIF or WebP image comes back as the image, at most 5 MiB, the
-providers' own limit on one image, as an MCP image block after that line. Any other kind, or a larger file, is
-refused, saying which limit, and so is an id that is no file of the project's: the record is looked up in the
-caller's project and the bytes in its store. It only reads, so the gate rules it as `read_spec` (`tool.recall`).
-The fake harness and Antigravity's ACP get the text alone. The builder or the chief may change any of it.
 
 `update_task` carries the progress note and, where the worker can say, the share of the task that is done. Direct worker-to-worker `message` calls are refused: only the chief calls `message` (to talk to the builder), and workers coordinate through `comment` on task or specification threads (using `@mentions` when needed). Non-manager workers are refused `create_worker`, `raise_task`, `delegate`, `review`, `update_project_settings`, `add_codebase`, `upsert_environment`, and `schedule(Delegate)`, though their driving coding agent may still use internal subagents inside its sandbox. Every tool call is an event and an `Action`, an entry in `/actions/`, which is where the gate sits.
 

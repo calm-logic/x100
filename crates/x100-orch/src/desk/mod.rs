@@ -436,34 +436,6 @@ impl Desk {
 
     /// For a listing: the project of the driver this token was given to, and its lab run if it
     /// is a lab driver.
-    /// The image a `read_file` of `driver`'s gave it, to show its model as an image: the file's
-    /// media type and bytes, from the driver's own project. `None` for a file `read_file` does not
-    /// give back as an image. Called only after that call was answered, so it is not an action of
-    /// its own.
-    pub(crate) async fn image(
-        &self,
-        driver: DriverId,
-        token: &str,
-        file: x100_core::id::FileId,
-    ) -> Option<(String, Vec<u8>)> {
-        let (ctx, lab) = self.project_of(driver, token).ok()?;
-        if lab.is_some() {
-            return None;
-        }
-        blocking(move || {
-            let f = ctx
-                .store
-                .log
-                .with_state(|s| s.file(file).map(|f| f.file.clone()))?;
-            if !crate::tools::read_as_image(&f) || crate::tools::unreadable(&f).is_some() {
-                return None;
-            }
-            let bytes = ctx.store.files.read(&f.hash).ok()?;
-            Some((f.media_type, bytes))
-        })
-        .await
-    }
-
     fn project_of(
         &self,
         driver: DriverId,

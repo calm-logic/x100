@@ -73,7 +73,6 @@ impl Scene {
             own_changes: &self.own_changes,
             pages: &self.pages,
             found: None,
-            file_read: None,
             daemon: None,
             suppress_comment_wake: false,
         };
@@ -1360,7 +1359,6 @@ fn delegate_takes_an_ordered_list_of_models_checked_against_what_is_allowed() {
             own_changes: &s.own_changes,
             pages: &s.pages,
             found: None,
-            file_read: None,
             daemon: Some(&daemon),
             suppress_comment_wake: false,
         };
@@ -1666,7 +1664,6 @@ fn first_class_spec_docs_specs_codebases_environments_evidence_and_vault_scopes(
         own_changes: &[],
         pages: &[],
         found: None,
-        file_read: None,
         daemon: Some(&daemon),
         suppress_comment_wake: false,
     };

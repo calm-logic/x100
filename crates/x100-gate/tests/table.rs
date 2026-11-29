@@ -157,12 +157,6 @@ fn every_tool(f: &x100_core::testing::Fernleaf) -> Vec<(ToolCall, &'static str)>
             "tool.recall",
         ),
         (
-            ToolCall::ReadFile {
-                file: x100_core::id::FileId::from_u128(1),
-            },
-            "tool.recall",
-        ),
-        (
             ToolCall::WriteSpec {
                 spec: SpecKind::Brd,
                 status: SpecStatus::Draft,
@@ -527,7 +521,6 @@ fn variant_index(call: &ToolCall) -> usize {
         ToolCall::AddEvidence { .. } => 52,
         ToolCall::UpsertHomebox { .. } => 53,
         ToolCall::ClassifyBatch { .. } => 54,
-        ToolCall::ReadFile { .. } => 55,
     }
 }
 
@@ -539,7 +532,7 @@ fn every_tool_variant_has_a_rule() {
     seen.sort_unstable();
     assert_eq!(
         seen,
-        (0..56).collect::<Vec<_>>(),
+        (0..55).collect::<Vec<_>>(),
         "a case per variant and kind of proposal"
     );
     for (call, expected) in calls {

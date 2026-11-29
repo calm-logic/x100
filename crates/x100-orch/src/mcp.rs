@@ -214,28 +214,11 @@ impl ServerHandler for Session {
             Ok(call) => call,
             Err(why) => return Ok(result(why, true)),
         };
-        let read = match &call {
-            x100_core::tool::ToolCall::ReadFile { file } => Some(*file),
-            _ => None,
-        };
-        let reply = match self.desk.call(caller.driver, &caller.token, call).await {
-            Ok(reply) => reply,
-            Err(why) => return Ok(result(why, true)),
-        };
-        // An image `read_file` read goes to the model as an image, after the reply that names it.
-        // The fake harness and ACP have only the text.
-        if let Some(file) = read
-            && let Some((media_type, bytes)) =
-                self.desk.image(caller.driver, &caller.token, file).await
-        {
-            use base64::Engine as _;
-            let data = base64::engine::general_purpose::STANDARD.encode(bytes);
-            let content = vec![
-                ContentBlock::text(reply),
-                ContentBlock::image(data, media_type),
-            ];
-            return Ok(CallToolResult::success(content).into());
-        }
-        Ok(result(reply, false))
+        Ok(
+            match self.desk.call(caller.driver, &caller.token, call).await {
+                Ok(reply) => result(reply, false),
+                Err(why) => result(why, true),
+            },
+        )
     }
 }
