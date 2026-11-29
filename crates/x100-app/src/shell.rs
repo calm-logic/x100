@@ -17,8 +17,9 @@ use x100_core::fold::ProjectPart;
 use x100_core::id::ProjectId;
 
 use crate::chat::{self, ChatView, StartView};
+use crate::needs::NeedsView;
 use crate::select;
-use crate::session::{Link, Session, SessionEvent};
+use crate::session::{Aside, Link, Session, SessionEvent};
 use crate::settings::DaemonSettingsView;
 use crate::sidebar::Sidebar;
 use crate::tabs::MainPanel;
@@ -51,6 +52,8 @@ pub struct Shell {
     projects: HashMap<ProjectId, ProjectViews>,
     /// The start of a new project, made the first time it is shown.
     start: Option<Entity<StartView>>,
+    /// What needs the builder, made the first time it is opened.
+    needs: Option<Entity<NeedsView>>,
     /// The daemon's own settings, made the first time they are opened.
     settings: Option<Entity<DaemonSettingsView>>,
     /// What to show once the project's views are drawn.
@@ -73,8 +76,7 @@ pub struct Shell {
 
 impl Shell {
     pub fn new(session: Entity<Session>, cx: &mut Context<Self>) -> Self {
-        let shell = cx.weak_entity();
-        let sidebar = cx.new(|cx| Sidebar::new(session.clone(), shell, cx));
+        let sidebar = cx.new(|cx| Sidebar::new(session.clone(), cx));
         let subscription = cx.subscribe(&session, |this, _, event, cx| match event {
             SessionEvent::Selected | SessionEvent::Needs | SessionEvent::Waiting => cx.notify(),
             SessionEvent::Changed(Change::Project { project, changes })
@@ -103,6 +105,7 @@ impl Shell {
             sidebar,
             projects: HashMap::new(),
             start: None,
+            needs: None,
             settings: None,
             pending: None,
             started: false,
@@ -215,28 +218,9 @@ impl Shell {
         self.start.as_ref()
     }
 
-    /// Opens `project` on what in it waits for the builder: a merge or a check on its review,
-    /// a budget on Budget, a stuck agent or a driver on its page in Team, stopped work in Tasks,
-    /// and a question, a held action or a pause on the chat, where they show.
-    pub fn show_waiting(
-        &mut self,
-        project: ProjectId,
-        item: &x100_client::waiting::Item,
-        cx: &mut Context<Self>,
-    ) {
-        use crate::tabs::Tab;
-        use x100_core::fold::{Act, WaitingKind};
-        match (&item.waiting.kind, item.waiting.acts().first()) {
-            (WaitingKind::Merge { task, .. } | WaitingKind::Check { task, .. }, _) => {
-                self.review(project, *task, cx)
-            }
-            (_, Some(Act::RaiseBudget)) => self.show(project, Some(Tab::Budget), None, cx),
-            (_, Some(Act::LookAtAgent)) => {
-                self.show(project, Some(Tab::Team), item.waiting.agent(), cx)
-            }
-            (WaitingKind::Stopped { .. }, _) => self.show(project, Some(Tab::Tasks), None, cx),
-            _ => self.show(project, None, None, cx),
-        }
+    /// What needs the builder, once it has been opened.
+    pub fn needs(&self) -> Option<&Entity<NeedsView>> {
+        self.needs.as_ref()
     }
 
     /// The daemon's own settings, once they have been opened.
@@ -310,6 +294,7 @@ impl Render for Shell {
         let active = window.is_window_active();
         self.session.update(cx, |s, _| s.set_active(active));
         let session = self.session.read(cx);
+        let aside = session.aside();
         let settings_open = session.settings_open();
         let selected = session.selected();
         let down = session.connection_notice();
@@ -360,7 +345,7 @@ impl Render for Shell {
         }
 
         // A main panel that stops being drawn is told, for the preview's page over it.
-        let drawn = selected.filter(|_| self.started && !settings_open);
+        let drawn = selected.filter(|_| self.started && aside.is_none() && !settings_open);
         if drawn != self.drawn {
             if let Some(views) = self.drawn.and_then(|p| self.projects.get(&p)) {
                 views.main.update(cx, |m, cx| m.hidden(cx));
@@ -390,6 +375,13 @@ impl Render for Shell {
                     .text_color(theme::muted())
                     .child(div().max_w(px(560.)).child(select::text(text))),
             ),
+            _ if aside == Some(Aside::Needs) => {
+                let session = self.session.clone();
+                let needs = self
+                    .needs
+                    .get_or_insert_with(|| cx.new(|cx| NeedsView::new(session, shell.clone(), cx)));
+                body.child(needs.clone())
+            }
             None => {
                 let session = self.session.clone();
                 // The first run is a daemon with no project yet.

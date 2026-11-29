@@ -32,6 +32,7 @@ pub mod input;
 pub mod loading;
 pub mod log;
 pub mod markdown;
+pub mod needs;
 pub mod notice;
 pub mod other_build;
 pub mod platform;

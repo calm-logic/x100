@@ -1647,7 +1647,7 @@ a fact of the log, never by a mark the builder sets:
 | Held action | An action in Held. | It is approved or denied. | Approve, Deny |
 | Merge to review | A held action whose request is a merge, held as the project's review setting says (R7). | It is approved or sent back. | Review, Approve, Send back |
 | Check could not run | A merge into main whose check command could not run or ran past its limit (R7). | The check runs again, the merge is sent back, or it is made again on a main that moved. | Review, Check again, Send back |
-| Question | The chief's message to the builder that it waits on a reply to. | The builder answers it, or writes to the chief after it. | Answer |
+| Question | The chief's message to the builder that it waits on a reply to, or that asks something in words (a `?` that ends a sentence) and does not say it needs no reply (2026-11-29). Each is its own item, however many are open. | The builder answers it with a message in reply to it. Clients select the newest open question for an ordinary send; a new thread answers none. | Answer |
 | Budget reached | The project's, a lead's or the lab's line stops turns. | It is raised past what was spent: by the builder, or a lead's by the chief, within the project's total. | Raise the budget |
 | Stuck: no driver | An agent waits for a driver and only a setting clears the wait: nothing it may run on is allowed, or nothing runs in its effort range (`DriverWait::Setting`). | A driver is found, or the wait's reasons come to something that clears by itself or is an item of its own. | Look at the agent |
 | Stuck: wait ran out | An agent's wait for a driver ran out, and what reached it (the builder's message, for the chief) is still unread in its inbox. | A driver of its starts, or anything new reaches it. | Look at the agent |
@@ -1741,14 +1741,13 @@ not verified on macOS). The app sends one notification for each item added while
 own since the call is a D-Bus round trip. None is sent for an item that waited when the window opened, for one in
 the project the builder is looking at in a window that has the focus, or with notifications off. Off is a daemon
 setting, `DesktopNotifications(bool)`, on by default, kept in the daemon's log with the rest so every window reads
-one value; Settings for every project turns it on and off. A process started with `X100_DESKTOP_NOTIFICATIONS=off` sends
+one value; the list's header turns it on and off. A process started with `X100_DESKTOP_NOTIFICATIONS=off` sends
 none at all, whatever the setting: every script that starts the app for a capture sources `screenshots/lib.sh`,
 which sets it, so a capture never reaches the session bus it inherits, the builder's own desktop; a script that
 shows notifications asks lib.sh for a bus of its own. A test reads the scripts and fails on one that starts the
 app without lib.sh. Tests in-process give the window a notifier of their own. Where no notification service answers, nothing is shown and the
-app logs why; the sidebar stands by itself: each project's row counts that project's items
-(`Session::waiting_in`, a filter of the same list), and the Settings-for-every-project icon counts the daemon's
-own. A click on a row opens the project on its oldest item (`Shell::show_waiting`). The terminal interface shows the count and a mark in its title line, and no system notification.
+app logs why; the sidebar's row stands by itself: it counts the items and marks those that came since the list
+was last open. The terminal interface shows the count and a mark in its title line, and no system notification.
 
 **Pause.** `ProjectEvent::Paused` and `Resumed`, the builder's alone. While a project is paused:
 

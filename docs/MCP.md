@@ -69,7 +69,7 @@ the server's own build answers again, the calls answer from it.
 | `review_merge` | Approves a merge, sends it back with a note, or runs its check again. |
 | `files` | Lists the project's files and evidence. |
 | `read_file` | Returns a text file inline, and saves a binary one on this machine and gives its path. |
-| `inbox` | Lists what waits for the builder across projects. |
+| `inbox` | Lists what waits for the builder across projects: every question of the chief's not yet answered, one line each, with the `in_reply_to` that answers it, and the rest of the list `x100 waiting` and the app show. |
 | `decide` | Approves or denies a held action. |
 | `team` | Reads the team tree with each agent's state, task and driver. |
 | `log` | Reads the Log after a point, or its latest lines. |

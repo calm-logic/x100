@@ -20,7 +20,7 @@ pub enum SessionEvent {
     Selected,
     /// An image for a preview has arrived.
     Preview,
-    /// What waits for the builder changed.
+    /// What waits for the builder changed, or the list was opened or closed.
     Needs,
     /// The window is still connecting, and what it says it waits for may have moved on.
     Waiting,
@@ -86,6 +86,13 @@ pub enum Link {
     Failed(SharedString),
 }
 
+/// A place across every project, shown in the main area instead of the selected project.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Aside {
+    /// What waits for the builder.
+    Needs,
+}
+
 pub struct Session {
     client: Client,
     /// `None` while the builder is starting a new project: the window shows the CEO and the box
@@ -100,6 +107,9 @@ pub struct Session {
     across: Across,
     watch: Watch,
     needs: Vec<Item>,
+    /// Items added since the builder last opened the list: the mark on the sidebar's row.
+    unseen: usize,
+    aside: Option<Aside>,
     /// Whether the system settings modal is open over the window.
     settings_open: bool,
     /// The window has the desktop's focus.
@@ -241,6 +251,8 @@ impl Session {
             across: Across::default(),
             watch: Watch::default(),
             needs: Vec::new(),
+            unseen: 0,
+            aside: None,
             settings_open: false,
             active: true,
             notifier,
@@ -281,8 +293,9 @@ impl Session {
     }
 
     pub fn select(&mut self, project: ProjectId, cx: &mut Context<Self>) {
-        if self.selected != Some(project) || self.settings_open {
+        if self.selected != Some(project) || self.aside.is_some() || self.settings_open {
             self.selected = Some(project);
+            self.aside = None;
             self.settings_open = false;
             cx.emit(SessionEvent::Selected);
         }
@@ -290,7 +303,7 @@ impl Session {
 
     /// Shows the start of a new project, which exists only once its first message is sent.
     pub fn start_new(&mut self, cx: &mut Context<Self>) {
-        let was_open = std::mem::take(&mut self.settings_open);
+        let was_open = self.aside.take().is_some() || std::mem::take(&mut self.settings_open);
         if self.selected.take().is_some() || was_open {
             cx.emit(SessionEvent::Selected);
         }
@@ -372,9 +385,12 @@ impl Session {
             let looking = self.active
                 && item.project.is_some()
                 && self.selected == item.project
-                && !self.settings_open;
+                && self.aside.is_none();
             if looking {
                 continue;
+            }
+            if self.aside != Some(Aside::Needs) {
+                self.unseen += 1;
             }
             if on {
                 let (title, body) = self.client.with_state(|s| {
@@ -395,10 +411,18 @@ impl Session {
         &self.needs
     }
 
-    /// What waits for the builder in `project`, oldest first: the count on its sidebar row.
-    /// `None` is what waits for the daemon itself, such as a harness that cannot be used.
-    pub fn waiting_in(&self, project: Option<ProjectId>) -> impl Iterator<Item = &Item> {
-        self.needs.iter().filter(move |i| i.project == project)
+    /// How many items came since the list was last open.
+    pub fn unseen(&self) -> usize {
+        self.unseen
+    }
+
+    /// The place across every project shown instead of the selected project, if one is.
+    pub fn aside(&self) -> Option<Aside> {
+        self.aside
+    }
+
+    pub fn needs_open(&self) -> bool {
+        self.aside == Some(Aside::Needs)
     }
 
     pub fn settings_open(&self) -> bool {
@@ -408,6 +432,13 @@ impl Session {
     /// The notifications sent so far, as title and body.
     pub fn sent(&self) -> &[(String, String)] {
         &self.sent
+    }
+
+    pub fn open_needs(&mut self, cx: &mut Context<Self>) {
+        self.aside = Some(Aside::Needs);
+        self.settings_open = false;
+        self.unseen = 0;
+        cx.emit(SessionEvent::Needs);
     }
 
     /// Opens the system settings modal over the window.
