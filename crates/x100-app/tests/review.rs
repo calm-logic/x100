@@ -255,3 +255,61 @@ fn each_check_names_the_file_with_the_whole_of_its_output() {
         assert_eq!(line.is_some(), name.is_some(), "check {i}: {name:?}");
     }
 }
+
+/// The sidebar row of a project with a merge waiting for review counts what waits in it, the same
+/// items the shared waiting list holds, and a click on the row opens the project on that review.
+#[test]
+fn a_merge_waiting_for_review_counts_on_its_project_row_and_a_click_opens_its_review() {
+    let (mut run, client, project, task) = held();
+    let (window, mut vcx) = run.open(client.clone());
+    pump_until(&mut vcx, "the main panel opens", |vcx| {
+        bounds(vcx, "tab-Tasks").is_some()
+    });
+    let shared = client.with_state(|s| {
+        x100_client::waiting::Across::default()
+            .update(&s.projects, &s.daemon)
+            .into_iter()
+            .filter(|i| i.project == Some(project))
+            .count()
+    });
+    assert!(shared >= 1, "the merge waits");
+    let line = vcx.read(|cx| {
+        let sidebar = window.read(cx).unwrap().sidebar().clone();
+        let lines = sidebar.read(cx).lines(cx);
+        lines
+            .into_iter()
+            .find(|l| l.id == project)
+            .expect("its row")
+    });
+    assert_eq!(
+        line.waiting, shared,
+        "the row counts the shared list's items"
+    );
+    let mark = bounds(&mut vcx, leak(format!("waiting-{}", line.name)));
+    assert!(mark.is_some(), "the row shows its count");
+    assert!(bounds(&mut vcx, "needs-you").is_none(), "no Needs you row");
+
+    // On the Team tab, nothing of the review shows; a click on the row opens it.
+    click(&mut vcx, "tab-Team");
+    pump(&mut vcx);
+    click(&mut vcx, leak(format!("project-{}", line.name)));
+    let main: Entity<MainPanel> = vcx.read(|cx| {
+        window
+            .read(cx)
+            .unwrap()
+            .project(project)
+            .unwrap()
+            .main
+            .clone()
+    });
+    pump_until(&mut vcx, "the review of the merge opens", |vcx| {
+        vcx.read(|cx| {
+            main.read(cx).open_tab() == Tab::Tasks
+                && main
+                    .read(cx)
+                    .tab_view::<TasksView>(Tab::Tasks)
+                    .and_then(|t| t.read(cx).review().map(|r| r.read(cx).task()))
+                    == Some(task)
+        })
+    });
+}

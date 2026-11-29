@@ -626,8 +626,8 @@ Each item is tagged:
   - **proposed** Connecting a decision model, Homebox or GitHub takes a key or a sign-in, so each stays a part of a
     project's Settings tab, which the page names and opens. In the app those parts and the Sandbox part are headed
     "for every project", since what they change is the daemon's. The decision model's threshold, running without
-    a sandbox and desktop notifications also have a control there or in Needs you; both read and change the one
-    setting.
+    a sandbox and desktop notifications also have a control there or in Settings for every project; both read and
+    change the one setting.
   - **proposed (builder, 2026-11-28, PRD-80)** The builder's MCP server reads them all with `daemon_settings`, in
     the same words, with the decision models connected and whether each is on, and changes one with
     `change_daemon_setting`, by name and typed value or back to its default; a connected decision model is turned
@@ -747,10 +747,14 @@ say whether its teams climb better than a lone agent or a team that never change
   Answer, Raise the budget, Look at the agent, Start again, Resume, Try it again. An item leaves the list when it is handled. Work that clears by itself is not in it, though a harness
   the builder turned off is among its reasons: work queued for a usage window, the machine's room or a cool-off,
   or held by the objective's round; the Budget tab shows it.
-- **v1** In the desktop app the list is the sidebar's first row, "Needs you", with how many items wait and how
-  many came since the list was last open. The desktop shows a notification for each item added while the app is
-  open, except for the project the builder is looking at; a switch at the top of the list turns notifications
-  off. The terminal interface shows the count and a mark in its title line, opens the list with Ctrl-W, and has
+- **v1 (owner, 2026-11-29)** In the desktop app there is no list of its own: each project's row in the sidebar
+  shows a small mark with how many of its items wait, and a click on the row opens the project on the oldest of
+  them (a merge or a check on its review, a budget on Budget, a stuck agent on its page, stopped work in Tasks, a
+  question, a held action or a pause in the chat). What waits for the daemon itself, a harness that cannot be
+  used, is counted on the Settings-for-every-project icon at the sidebar's foot, and listed there with Try
+  again. The sidebar's PROJECTS heading carries the "+" that starts a new project. The desktop shows a
+  notification for each item added while the app is open, except for the project the builder is looking at;
+  Desktop notifications, under Settings for every project, turns them off. The terminal interface shows the count and a mark in its title line, opens the list with Ctrl-W, and has
   `x100 waiting`.
 - **v1** The builder pauses and resumes a project, from the pause/resume icon button at the top right of its tab bar
   (P in the terminal interface, `x100 pause` and `x100 resume`). While paused, no turn starts and nothing that
@@ -762,8 +766,8 @@ say whether its teams climb better than a lone agent or a team that never change
 - **v1** The builder stops a task or agent via the terminal interface (S) or CLI (`x100 stop`); in the desktop app,
   Stop buttons are omitted from the Team and Tasks views. Every driver working under a stopped target ends at
   once, its work stays on its branch and in its worktree, its delegator is told, and it waits until the builder
-  starts it again, which the same agents do. Stop everything, at the top of the list, pauses every project and
-  ends every driver at once; resuming a project starts it again.
+  starts it again, which the same agents do. Stop everything (in the desktop app, in Settings for every project) pauses every
+  project and ends every driver at once; resuming a project starts it again.
 - **v1** **decided (owner, 2026-11-28)** Pause, stop and the list of what needs the builder stand as built in R8: a
   running turn is let end on pause, a stop leaves the work uncommitted in the agent's worktree, and the other
   choices in `ARCHITECTURE.md`'s sections on them.
