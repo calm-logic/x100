@@ -14,7 +14,7 @@ use std::time::Duration;
 use common::*;
 use x100_core::agent::{AgentState, Waiting};
 use x100_core::driver::{DriverEvent, Incompatible};
-use x100_core::event::ProjectEvent;
+use x100_core::event::{Envelope, ProjectEvent};
 use x100_core::money::Money;
 use x100_core::objective::{
     Direction, EvalFailure, EvalOutcome, Objective, RoundEnd, RoundEvent, RoundNo, RoundState,
@@ -100,6 +100,22 @@ steps = [
   { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "The score is up." } } },
 ]
 "#;
+
+/// The log's events from a little before `from` to a little after `to`, one a line, for a check
+/// that failed to say what the project did around it.
+fn around(log: &[Envelope<ProjectEvent>], from: usize, to: usize) -> String {
+    let start = from.saturating_sub(8);
+    let end = (to + 3).min(log.len());
+    log[start..end]
+        .iter()
+        .enumerate()
+        .map(|(i, e)| {
+            let event: String = format!("{:?}", e.event).chars().take(240).collect();
+            format!("#{} {:?} {event}", start + i, e.by)
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+}
 
 fn objective(command: &str) -> Objective {
     Objective {
@@ -244,7 +260,12 @@ async fn a_round_at_its_budget_ends_and_no_turn_starts_until_it_is_scored() {
                 }
             )
         })
-        .expect("round 1 ended at its budget");
+        .unwrap_or_else(|| {
+            panic!(
+                "round 1 ended at its budget\n{}",
+                around(&log, 0, log.len())
+            )
+        });
     let scored_at = log
         .iter()
         .position(|e| {
@@ -267,13 +288,23 @@ async fn a_round_at_its_budget_ends_and_no_turn_starts_until_it_is_scored() {
                 }
         )
     });
-    assert!(!started_between, "a turn started in an ended round");
+    // The host saw this test fail once under load and the run here never did, so each check
+    // below names the events between the round's end and its score, which say which way it went.
+    assert!(
+        !started_between,
+        "a turn started in an ended round\n{}",
+        around(&log, ended, scored_at)
+    );
     // An agent that wanted a turn meanwhile waited for the round and told nobody.
     let waited = log[ended..scored_at].iter().any(|e| {
         matches!(&e.event, ProjectEvent::Agent { event: x100_core::agent::AgentEvent::NoDriver(why), .. }
             if why.iter().all(|w| matches!(w, Incompatible::RoundOver(RoundNo(1)))))
     });
-    assert!(waited, "nobody asked for a turn while the round was scored");
+    assert!(
+        waited,
+        "nobody asked for a turn while the round was scored\n{}",
+        around(&log, ended, scored_at)
+    );
     let s = w.state();
     let r1 = s.round(RoundNo(1)).unwrap();
     assert!(r1.spent >= r1.round.budget);
@@ -621,23 +652,38 @@ async fn the_eval_time_and_the_spend_recorded_are_what_the_clock_and_the_ledger_
         .set_objective(
             w.project,
             Some(objective(
-                "touch \"$X100_HIDDEN/started\"; sleep 2; cat score.txt",
+                "touch \"$X100_HIDDEN/started\"; until [ -e \"$X100_HIDDEN/go\" ]; do sleep 0.05; done; cat score.txt",
             )),
         )
         .await
         .unwrap();
     // These tests run uncontained, so the eval can say through its hidden directory that it has
-    // started.
-    let started = w.state().objective().unwrap().hidden.join("started");
-    for _ in 0..600 {
-        if started.exists() {
-            break;
-        }
+    // started, and wait there until the clock has moved: a fixed sleep would let a slow machine
+    // see it start only once it had ended.
+    let hidden = w.state().objective().unwrap().hidden.clone();
+    let started = hidden.join("started");
+    let hung = std::time::Instant::now() + HUNG;
+    while !started.exists() {
+        // The eval runs once round 1 ends, after the turns that take it past its budget; until
+        // then something works towards it.
+        let s = w.state();
+        let open = s
+            .round(RoundNo(1))
+            .is_some_and(|r| r.state == RoundState::Open);
+        assert!(!(open && quiet(&s)), "round 1 never ended\n{}", w.summary());
+        assert!(
+            s.round(RoundNo(1)).is_none_or(|r| r.scored().is_none()),
+            "round 1 was scored before its eval started"
+        );
+        assert!(
+            std::time::Instant::now() < hung,
+            "hung: the eval never started"
+        );
         tokio::time::sleep(Duration::from_millis(50)).await;
     }
-    assert!(started.exists(), "the eval started");
     // The eval takes the time the clock says it took, not the machine's.
     w.clock.advance(Duration::from_secs(90));
+    std::fs::write(hidden.join("go"), "").unwrap();
     w.until("round 1 is scored", |s| {
         s.round(RoundNo(1)).is_some_and(|r| r.scored().is_some())
     })

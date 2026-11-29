@@ -353,6 +353,7 @@ pub(super) fn execute(
             requester,
             driver_task,
             process,
+            &using.settings,
         ) {
             Ok(carried) => {
                 reply_override = carried.reply;

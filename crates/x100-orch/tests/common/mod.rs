@@ -35,6 +35,10 @@ pub const FAKE: &str = env!("CARGO_BIN_EXE_x100-orch-fake-harness");
 /// The scripts name times on this clock, so a run is the same however long it takes.
 pub const START: Timestamp = Timestamp::from_millis(1_794_387_600_000);
 pub const WAIT: Duration = Duration::from_secs(60);
+
+/// How long a wait that follows what the project is doing lets it go on before calling the run
+/// hung. It is not what decides a test.
+pub const HUNG: Duration = Duration::from_secs(600);
 pub const HOUR: Duration = Duration::from_secs(3600);
 
 pub struct World {
@@ -717,6 +721,7 @@ pub fn uncontained(dir: &Path) -> Containment {
         dir: dir.join("sb"),
         tag: "t".into(),
         programs: Vec::new(),
+        builds: None,
         proxy: None,
         private: x100_orch::Private::default(),
     }

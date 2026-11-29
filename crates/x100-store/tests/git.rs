@@ -925,3 +925,80 @@ fn a_linked_config_worktree_is_refused() {
     let refused = git.commit(&wt, "report").unwrap_err().to_string();
     assert!(refused.contains("not a file of its own"), "{refused}");
 }
+
+/// Commits of one worktree made at once, as a report and a handoff can make them, give one commit
+/// and no error: each that finds the tree clean has nothing to commit (log #24730).
+#[test]
+fn commits_of_one_worktree_at_once_make_one_commit_and_no_error() {
+    let (dir, git) = project_with_history();
+    let agent = AgentId::from_u128(41);
+    let wt = git.create_worktree(agent, "x100/agent-41", "main").unwrap();
+    for round in 0..20 {
+        write(&wt.join("work.txt"), &format!("round {round}\n"));
+        let barrier = std::sync::Arc::new(std::sync::Barrier::new(4));
+        let made: Vec<_> = (0..4)
+            .map(|_| {
+                let (git, wt, barrier) = (Git::new(dir.path()), wt.clone(), barrier.clone());
+                std::thread::spawn(move || {
+                    barrier.wait();
+                    git.commit(&wt, "x100: work of agent-41")
+                })
+            })
+            .collect();
+        let made: Vec<_> = made.into_iter().map(|t| t.join().unwrap()).collect();
+        assert!(made.iter().all(Result::is_ok), "round {round}: {made:?}");
+        let commits = made.iter().filter(|m| matches!(m, Ok(Some(_)))).count();
+        assert_eq!(commits, 1, "round {round}: {made:?}");
+    }
+}
+
+/// A commit git refuses says why: here another git holds the worktree's index.
+#[test]
+fn a_commit_git_refuses_says_why() {
+    let (_dir, git) = project_with_history();
+    let agent = AgentId::from_u128(42);
+    let wt = git.create_worktree(agent, "x100/agent-42", "main").unwrap();
+    write(&wt.join("work.txt"), "work\n");
+    let admin = Command::new("git")
+        .arg("-C")
+        .arg(&wt)
+        .args(["rev-parse", "--absolute-git-dir"])
+        .output()
+        .unwrap();
+    let admin = String::from_utf8(admin.stdout).unwrap();
+    let lock = Path::new(admin.trim()).join("index.lock");
+    fs::write(&lock, "").unwrap();
+    let e = git.commit(&wt, "x100: work of agent-42").unwrap_err();
+    fs::remove_file(&lock).unwrap();
+    let said = e.to_string();
+    assert!(said.contains("index.lock"), "{said}");
+}
+
+/// The daemon's own commit of an agent's work works once the worktree has its private store and
+/// its config, with no identity of the builder's: it names x100, whoever the private config names.
+#[test]
+fn the_daemons_commit_works_from_a_worktree_with_a_private_store() {
+    let (_dir, git) = project_with_history();
+    let agent = AgentId::from_u128(43);
+    let branch = "x100/agent-43";
+    let wt = git.create_worktree(agent, branch, "main").unwrap();
+    git.private_for(&wt, branch).unwrap();
+    write(&wt.join("work.txt"), "work\n");
+    let made = git
+        .commit(&wt, "x100: work of agent-43")
+        .unwrap()
+        .expect("a commit");
+    let who = Command::new("git")
+        .arg("-C")
+        .arg(&wt)
+        .args(["log", "-1", "--format=%an <%ae>", &made.0])
+        .env("HOME", "/nonexistent")
+        .env("GIT_CONFIG_NOSYSTEM", "1")
+        .output()
+        .unwrap();
+    assert_eq!(
+        String::from_utf8_lossy(&who.stdout).trim(),
+        "x100 <x100@localhost>"
+    );
+    assert_eq!(git.resolve(branch).unwrap(), made);
+}

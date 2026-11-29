@@ -21,6 +21,11 @@ mod dump;
 // Not every test binary prints one.
 #[allow(unused_imports)]
 pub use dump::dump;
+// Waiting on what a project does, not on a fixed time: the daemon's tests' own.
+#[path = "../../../x100d/tests/common/until.rs"]
+mod until;
+#[allow(unused_imports)]
+pub use until::{HUNG, until, until_while, working};
 
 use gpui::{Bounds, Modifiers, Pixels, TestAppContext, VisualTestContext, WindowHandle};
 use x100_app::shell::Shell;

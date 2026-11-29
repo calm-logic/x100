@@ -63,7 +63,19 @@ async fn the_three_arms_run_to_their_budget_and_the_report_draws_each_curve() {
         // and each round ended by its work being done, not by its budget.
         assert_eq!(r.ending, Ending::Budget, "{arm} {}", r.ending.words());
         assert_eq!(r.spent, dollars(3.0), "{arm}");
-        assert_eq!(scores(&r), some(&expected), "{arm} run {run}");
+        // Each round's eval runs the suite under its scenarios' own limits on the wall clock (the
+        // app's first answer, a page coming to rest, a scenario's whole time), so a score off its
+        // script's names the scenarios that failed and why an eval gave none.
+        assert_eq!(
+            scores(&r),
+            some(&expected),
+            "{arm} run {run}: {:#?}",
+            r.rounds
+                .iter()
+                .filter(|x| x.scored)
+                .map(|x| (x.round, x.score, &x.summary, &x.eval_failed))
+                .collect::<Vec<_>>()
+        );
         let done = if arm == Arm::Solo {
             RoundEnding::TurnEnded
         } else {

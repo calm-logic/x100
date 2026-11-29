@@ -1,6 +1,8 @@
 //! Worktrees and merges.
 
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, OnceLock};
 
 use serde::{Deserialize, Serialize};
 use x100_core::git::CommitId;
@@ -8,6 +10,22 @@ use x100_core::id::{AgentId, TaskId};
 
 use super::{Git, name_ok, out, run, run_raw};
 use crate::error::{Error, Result, io};
+
+/// One commit of a worktree at a time in this daemon. A report and a handoff can commit the
+/// same worktree in the same second; each stages what is there and, finding it changed,
+/// commits, so the second found nothing left to commit, and git said so only on its standard
+/// output, which no error carried (log #24730). Now the second waits and finds the tree clean.
+fn commit_lock(worktree: &Path) -> Arc<Mutex<()>> {
+    static LOCKS: OnceLock<Mutex<HashMap<PathBuf, Arc<Mutex<()>>>>> = OnceLock::new();
+    let key = worktree
+        .canonicalize()
+        .unwrap_or_else(|_| worktree.to_path_buf());
+    let mut locks = LOCKS
+        .get_or_init(Default::default)
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    Arc::clone(locks.entry(key).or_default())
+}
 
 /// How a merge ended. A conflict is a result, not an error: the merge is undone and the caller
 /// decides what to do, which for a task is to send it back.
@@ -131,6 +149,8 @@ impl Git {
     /// new commit, or `None` when there was nothing to commit. Ignored files are left out, as git
     /// leaves them out.
     pub fn commit(&self, worktree: &Path, message: &str) -> Result<Option<CommitId>> {
+        let lock = commit_lock(worktree);
+        let _one_at_a_time = lock.lock().unwrap_or_else(|e| e.into_inner());
         self.synced(|seen| {
             self.refused(worktree, seen)?;
             self.head_is_own(worktree)?;
@@ -148,11 +168,18 @@ impl Git {
             _ => {
                 return Err(Error::Git {
                     args: "diff --cached --quiet".into(),
-                    stderr: String::from_utf8_lossy(&staged.stderr).trim().to_owned(),
+                    said: super::said(&staged),
                 });
             }
         }
-        run(worktree, ["commit", "-q", "-m", message], &[])?;
+        if let Err(e) = run(worktree, ["commit", "-q", "-m", message], &[]) {
+            // The agent's own git, in its sandbox, may have committed what was staged since.
+            let left = run_raw(worktree, ["diff", "--cached", "--quiet"], &[])?;
+            return match left.status.code() {
+                Some(0) => Ok(None),
+                _ => Err(e),
+            };
+        }
         out(worktree, ["rev-parse", "HEAD"], &[]).map(|c| Some(CommitId(c)))
     }
 
@@ -214,7 +241,7 @@ impl Git {
             // overwrite. Nothing to undo.
             return Err(Error::Git {
                 args: format!("merge {from}"),
-                stderr: format!("{detail}\n{}", String::from_utf8_lossy(&merge.stderr)),
+                said: format!("{detail}\n{}", super::said(&merge)),
             });
         }
         run(into, ["merge", "--abort"], &[])?;

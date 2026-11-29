@@ -288,10 +288,51 @@ where
     I: IntoIterator<Item = S>,
     S: AsRef<OsStr>,
 {
-    args.into_iter()
+    let line = args
+        .into_iter()
         .map(|a| a.as_ref().to_string_lossy().into_owned())
         .collect::<Vec<_>>()
-        .join(" ")
+        .join(" ");
+    cut_urls(&line)
+}
+
+/// What git said when it failed, for an error the daemon reports: its standard error, then its
+/// standard output, where some failures give their only reason. A URL in it is cut as egress
+/// lines are: no user information, and no part of its path that looks like a secret.
+pub(crate) fn said(o: &Output) -> String {
+    let text = [&o.stderr, &o.stdout]
+        .iter()
+        .map(|b| String::from_utf8_lossy(b).trim().to_owned())
+        .filter(|t| !t.is_empty())
+        .collect::<Vec<_>>()
+        .join("\n");
+    if text.is_empty() {
+        return format!("it said nothing ({})", o.status);
+    }
+    cut_urls(&text)
+}
+
+/// `text` with each URL in it cut: `scheme://user:token@host/path` keeps its scheme and host,
+/// and its path loses whatever [`x100_core::action::cut_secrets`] cuts.
+pub(crate) fn cut_urls(text: &str) -> String {
+    text.split_inclusive(char::is_whitespace)
+        .map(|piece| {
+            let word = piece.trim_end();
+            let space = &piece[word.len()..];
+            let Some((scheme, rest)) = word.split_once("://") else {
+                return piece.to_owned();
+            };
+            let (authority, path) = match rest.find('/') {
+                Some(i) => rest.split_at(i),
+                None => (rest, ""),
+            };
+            let host = authority.rsplit_once('@').map_or(authority, |(_, h)| h);
+            format!(
+                "{scheme}://{host}{}{space}",
+                x100_core::action::cut_secrets(path)
+            )
+        })
+        .collect()
 }
 
 /// Runs git and fails on a non-zero exit, with git's own message.
@@ -306,7 +347,7 @@ where
     } else {
         Err(Error::Git {
             args: describe(args),
-            stderr: String::from_utf8_lossy(&o.stderr).trim().to_owned(),
+            said: said(&o),
         })
     }
 }
@@ -319,4 +360,56 @@ where
 {
     let o = run(dir, args, env)?;
     Ok(String::from_utf8_lossy(&o.stdout).trim().to_owned())
+}
+
+#[cfg(test)]
+mod said_tests {
+    use super::{cut_urls, run};
+
+    /// A failure git explains only on its standard output still says why.
+    #[test]
+    fn a_failure_git_explains_on_its_standard_output_says_why() {
+        let dir = tempfile::tempdir().unwrap();
+        run(dir.path(), ["init", "-q"], &[]).unwrap();
+        let e = run(
+            dir.path(),
+            [
+                "-c",
+                "user.name=t",
+                "-c",
+                "user.email=t@x",
+                "commit",
+                "-q",
+                "--allow-empty-message",
+                "-m",
+                "",
+            ],
+            &[],
+        )
+        .unwrap_err()
+        .to_string();
+        assert!(e.contains("nothing to commit"), "{e}");
+    }
+
+    /// A URL keeps its scheme, host and plain path, and loses its user information and any part
+    /// of its path that looks like a secret; the rest of the text, commit names among it, stays.
+    #[test]
+    fn a_url_in_what_git_said_loses_its_secrets() {
+        let said = "fatal: could not read from 'https://x-access-token:ghp_s3cretT0ken@github.com/o/r.git' \
+                    at 4fa332f63365b2e47ba66bc10fca495195ab5c47\n\
+                    hint: see https://example.com/hooks/T0123/B4567/abcdefghijklmnopqrstuvwxyz123456 now";
+        let cut = cut_urls(said);
+        assert!(!cut.contains("ghp_s3cretT0ken"), "{cut}");
+        assert!(!cut.contains("x-access-token"), "{cut}");
+        assert!(!cut.contains("abcdefghijklmnopqrstuvwxyz123456"), "{cut}");
+        assert!(cut.contains("'https://github.com/o/r.git'"), "{cut}");
+        assert!(
+            cut.contains("4fa332f63365b2e47ba66bc10fca495195ab5c47"),
+            "{cut}"
+        );
+        assert!(
+            cut.contains("\nhint: see https://example.com/hooks/"),
+            "{cut}"
+        );
+    }
 }

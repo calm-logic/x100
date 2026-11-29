@@ -6,7 +6,7 @@ use std::collections::HashMap;
 use serde_json::{Value, json};
 use x100_core::capacity::UsageWindow;
 use x100_core::driver::{ContextFill, Failure};
-use x100_core::harness::ProviderFailure;
+use x100_core::harness::{Blocked, ProviderFailure};
 use x100_core::ledger::CostBasis;
 use x100_core::money::{Money, Price, Usage};
 
@@ -18,6 +18,13 @@ use crate::limits::{self, window_of_minutes};
 use crate::output::{Decision, DriverOutput, PermissionId, PermissionRequest, Spent, TurnEnd};
 use crate::protocol::{Effects, Input, Protocol, Ready};
 use crate::terminal::{Reported, Status};
+
+/// The start of the `warning` Codex 0.171.0 sends when code mode cannot run, recorded with its
+/// `codex-code-mode-host` left out (`fixtures/failures/codex-code-mode-host-missing.jsonl`), and
+/// the words that say no `exec` is left. The program's other ending for the same warning is
+/// "Falling back to direct tools", which still reaches x100's tools.
+const CODE_MODE_UNAVAILABLE: &str = "Code Mode is unavailable because";
+const FAILS_CLOSED: &str = "Code mode will fail closed";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Request {
@@ -429,6 +436,26 @@ impl CodexRpc {
                 )));
             }
             Some("account/rateLimits/updated") => self.on_limits(&params["rateLimits"], fx),
+            // When code mode fails closed Codex offers no `exec`, which is how its models reach
+            // x100's tools, and it says so only in this warning: the model goes on and answers in
+            // its own words, and the turn ends as completed. Whatever the reason, a missing host
+            // or the feature off, no wait mends it, so the harness is kept out until the builder
+            // acts. Code mode that falls back to direct tools still reaches them, and is only
+            // passed on.
+            Some("warning") => {
+                let message = params["message"].as_str().unwrap_or_default();
+                if message.contains(CODE_MODE_UNAVAILABLE) && message.contains(FAILS_CLOSED) {
+                    fx.emit(DriverOutput::Failed(Failure::Unusable {
+                        why: Blocked::ProgramMissing,
+                        detail: format!(
+                            "Codex is blocked until you act: its code mode failed closed, so its \
+                             model cannot reach x100's tools. Codex said: {message}"
+                        ),
+                    }));
+                } else if message.contains(CODE_MODE_UNAVAILABLE) {
+                    fx.emit(DriverOutput::Warning(format!("Codex: {message}")));
+                }
+            }
             Some("configWarning") => fx.emit(DriverOutput::Warning(format!(
                 "Codex configuration: {}",
                 params["summary"]
@@ -623,8 +650,65 @@ mod tests {
                 name: "7-day".into(),
                 used: x100_core::money::Percent::new(91).unwrap(),
                 resets_at: Some(x100_core::time::Timestamp::from_millis(1_794_975_976_000)),
+                models: None,
             }]
         );
+    }
+
+    /// PRD-84: Codex's own warning that code mode cannot run, as recorded, blocks the harness
+    /// as a program gone. What the model then says is only text, as it is in any other turn.
+    #[test]
+    fn a_missing_code_mode_host_is_a_missing_program_and_the_models_words_are_not() {
+        let recorded = include_str!("../../fixtures/failures/codex-code-mode-host-missing.jsonl");
+        let mut rpc = rpc();
+        let mut fx = Effects::default();
+        rpc.line(recorded.trim(), &mut fx);
+        let message: Value = serde_json::from_str(recorded.trim()).unwrap();
+        let said = message["params"]["message"].as_str().unwrap();
+        assert_eq!(
+            fx.emit,
+            vec![DriverOutput::Failed(Failure::Unusable {
+                why: Blocked::ProgramMissing,
+                detail: format!(
+                    "Codex is blocked until you act: its code mode failed closed, so its model \
+                     cannot reach x100's tools. Codex said: {said}"
+                ),
+            })]
+        );
+        // The same warning ending in a fallback to direct tools is only passed on: x100's tools
+        // are still reached. These words are the program's, not a recording.
+        let fallback = said.replace(
+            "Code mode will fail closed; enable `features.code_mode_host` and install \
+             `codex-code-mode-host`.",
+            "Falling back to direct tools; enable `features.code_mode_host` and install \
+             `codex-code-mode-host`.",
+        );
+        assert_ne!(fallback, said);
+        let mut fx = Effects::default();
+        rpc.line(
+            &json!({ "method": "warning", "params": { "message": fallback } }).to_string(),
+            &mut fx,
+        );
+        assert_eq!(
+            fx.emit,
+            vec![DriverOutput::Warning(format!("Codex: {fallback}"))]
+        );
+        let words =
+            include_str!("../../fixtures/failures/codex-code-mode-host-missing-model-text.txt");
+        let mut fx = Effects::default();
+        rpc.on_item(
+            &json!({ "type": "agentMessage", "id": "m", "text": words.trim() }),
+            true,
+            &mut fx,
+        );
+        assert_eq!(fx.emit, vec![DriverOutput::Text(words.trim().into())]);
+        // Other warnings are not failures.
+        let mut fx = Effects::default();
+        rpc.line(
+            &json!({ "method": "warning", "params": { "message": "Something else." } }).to_string(),
+            &mut fx,
+        );
+        assert!(fx.emit.is_empty(), "{:?}", fx.emit);
     }
 
     #[test]

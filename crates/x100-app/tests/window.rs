@@ -762,12 +762,23 @@ fn a_new_project_is_named_when_its_ceo_sets_it_up_and_another_waits_for_its_mess
 
     // The CEO's own terminal sits collapsed at the bottom under its leads; expanding it shows
     // its output and skills, which stay bounded under the output and never draw over it.
-    pump_until(&mut vcx, "the CEO's terminal strip is shown", |vcx| {
-        bounds(vcx, "terminal-strip").is_some()
-    });
+    // The pane is open by itself only while no lead is listed, so it is looked at once the
+    // leads are: looked at before, it could close as they came in, after the test chose not to
+    // click it open.
+    pump_until(
+        &mut vcx,
+        "the CEO's terminal strip is shown under its leads",
+        |vcx| {
+            bounds(vcx, "terminal-strip").is_some()
+                && vcx.read(|cx| !team.read(cx).rows().is_empty())
+        },
+    );
     if !vcx.read(|cx| team.read(cx).terminal_open()) {
         click(&mut vcx, "terminal-strip");
     }
+    pump_until(&mut vcx, "the CEO's terminal is open", |vcx| {
+        vcx.read(|cx| team.read(cx).terminal_open())
+    });
     pump_until(&mut vcx, "the CEO's skills are listed", |vcx| {
         vcx.read(|cx| {
             team.read(cx).reflection().is_some_and(|r| {

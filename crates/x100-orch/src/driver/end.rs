@@ -64,10 +64,12 @@ impl Actor_ {
             failure
         };
         // A failure carries what the program last wrote, which is the driver's own output.
-        let failure = redact::value(&self.shared.redactor, &failure).unwrap_or(Failure::Error {
-            detail: "the driver failed, and how could not be cleared of credential values".into(),
-            provider: None,
-        });
+        let mut failure =
+            redact::value(&self.shared.redactor, &failure).unwrap_or(Failure::Error {
+                detail: "the driver failed, and how could not be cleared of credential values"
+                    .into(),
+                provider: None,
+            });
         if let (Some(why), Some(r)) = (failure.blocks(), &self.record) {
             let (shared, harness) = (Arc::clone(&self.shared), r.harness);
             blocking(move || route::block(&shared, harness, why)).await;
@@ -77,13 +79,24 @@ impl Actor_ {
                 ..
             },
             Some(r),
-        ) = (&failure, &self.record)
+        ) = (&mut failure, &self.record)
         {
             let shared = Arc::clone(&self.shared);
             match why.clone() {
                 ProviderFailure::UsageLimit { said, resets_at } => {
-                    let harness = r.harness;
-                    blocking(move || route::limit_reached(&shared, harness, said, resets_at)).await;
+                    let of = HarnessModel {
+                        harness: r.harness,
+                        model: r.model.clone(),
+                    };
+                    let until =
+                        blocking(move || route::limit_reached(&shared, of, said, resets_at)).await;
+                    // The failure is recorded with the reset the router holds the account to,
+                    // read from the words or fallen back on, so its Log line says until when.
+                    if let (ProviderFailure::UsageLimit { resets_at, .. }, Some(until)) =
+                        (why, until)
+                    {
+                        *resets_at = Some(until);
+                    }
                 }
                 why => {
                     let of = HarnessModel {

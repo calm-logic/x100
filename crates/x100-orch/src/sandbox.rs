@@ -33,6 +33,11 @@ pub struct Containment {
     /// The programs drivers run and what they need, shown read-only in every sandbox. The
     /// daemon's `sandbox_programs` setting adds to these.
     pub programs: Vec<PathBuf>,
+    /// Where the daemon made the shim every sandbox runs for cargo (`bin/cargo`,
+    /// `x100d::contain::build_shim`), and its own build slots when the settings name no folder
+    /// for them. Shown read-only in every sandbox, its `bin` first on the `PATH` while builds
+    /// are limited. `None` limits nothing.
+    pub builds: Option<PathBuf>,
     /// The egress proxy and its authority's public certificate, which a sandbox trusts. `None`
     /// gives drivers no proxy, for in-process tests that have no vault.
     pub proxy: Option<(Proxy, PathBuf)>,
@@ -122,6 +127,41 @@ fn login_view(
         paths.push(Mount::bound(from, inside.join(file), Access::ReadWrite));
     }
     Ok((paths, Some(LoginPlace { inside, here: own })))
+}
+
+/// What points cargo and rustup inside a sandbox at the builder's registry and toolchain it
+/// shows: `CARGO_HOME` for a shown `.cargo/registry`, `RUSTUP_HOME` for a shown `.rustup`. A
+/// sandbox's home is its own, and each driver's within it, so without these every new driver
+/// fetched the registry and installed the toolchain again into a home of its own (ADD-29). Both
+/// are shown read-only and filled only by the builder's own cargo and rustup, so nothing an
+/// agent compiles from them was written by another agent. A project's own `CARGO_HOME` or
+/// `RUSTUP_HOME`, given after these, wins.
+pub(crate) fn toolchain_env(programs: &[PathBuf]) -> Vec<(String, String)> {
+    let mut env = Vec::new();
+    if let Some(cargo) = programs
+        .iter()
+        .find(|p| p.ends_with(".cargo/registry"))
+        .and_then(|p| p.parent())
+    {
+        env.push(("CARGO_HOME".to_owned(), cargo.display().to_string()));
+    }
+    if let Some(rustup) = programs.iter().find(|p| p.ends_with(".rustup")) {
+        env.push(("RUSTUP_HOME".to_owned(), rustup.display().to_string()));
+    }
+    env
+}
+
+/// Makes `slot0` to `slot<n-1>` in `dir` where they are missing, leaving those there as they
+/// are: one may be held, by a sandbox's build or a wrapper of the builder's.
+pub fn ensure_slots(dir: &Path, n: u32) -> std::io::Result<()> {
+    std::fs::create_dir_all(dir)?;
+    for i in 0..n {
+        std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(dir.join(format!("slot{i}")))?;
+    }
+    Ok(())
 }
 
 /// Where a driver's own directory goes in a sandbox's home, which the agent writes: `d`, and the
@@ -295,11 +335,82 @@ impl Sandboxes {
         }
     }
 
+    /// What a command in `sandbox` is given so its builds use what the sandbox shows: the
+    /// builder's toolchain ([`toolchain_env`]) and, with the daemon's build slots shown, a `PATH`
+    /// whose first `cargo` takes one. Given before the project's own variables.
+    fn build_env(&self, settings: &DaemonSettings, sandbox: &Sandbox) -> Vec<(String, String)> {
+        let mut env = toolchain_env(sandbox.programs());
+        let (Some(builds), Some((dir, n))) = (&self.containment.builds, self.slots(settings))
+        else {
+            return env;
+        };
+        let shown = sandbox.programs();
+        if !shown.contains(builds) {
+            return env;
+        }
+        // A sandbox made before the folder was set shows x100's own slots, and keeps taking them.
+        let dir = if shown.contains(&dir.join("slot0")) {
+            dir
+        } else {
+            builds.clone()
+        };
+        let mut path = vec![builds.join("bin")];
+        path.extend(
+            std::env::var_os("PATH")
+                .iter()
+                .flat_map(std::env::split_paths),
+        );
+        if let Ok(path) = std::env::join_paths(path) {
+            env.push(("PATH".to_owned(), path.to_string_lossy().into_owned()));
+        }
+        env.extend([
+            ("X100_BUILD_SLOTS".to_owned(), dir.display().to_string()),
+            ("X100_BUILD_SLOT_COUNT".to_owned(), n.to_string()),
+            (
+                "X100_BUILD_MEMORY_FLOOR".to_owned(),
+                settings.build_memory_floor.0.to_string(),
+            ),
+        ]);
+        env
+    }
+
+    /// The build slots' folder and how many there are, with `slot0` to `slot<n-1>` made where
+    /// missing, there and in x100's own folder, which a sandbox made before the folder was set
+    /// still takes. `None` while builds are not limited.
+    fn slots(&self, settings: &DaemonSettings) -> Option<(PathBuf, u32)> {
+        let builds = self.containment.builds.as_ref()?;
+        let n = settings.build_slots;
+        if n == 0 {
+            return None;
+        }
+        let dir = settings
+            .build_slots_dir
+            .clone()
+            .unwrap_or_else(|| builds.clone());
+        for at in [builds, &dir] {
+            if let Err(e) = ensure_slots(at, n) {
+                eprintln!(
+                    "x100: could not make the build slots in {}: {e}",
+                    at.display()
+                );
+            }
+        }
+        Some((dir, n))
+    }
+
     /// What a sandbox shows read-only so drivers run: the programs drivers run and the daemon's
     /// `sandbox_programs`, each only if it exists.
     fn programs_with(&self, settings: &DaemonSettings) -> Vec<PathBuf> {
         let mut programs = self.programs.read().expect("programs lock").clone();
         programs.extend(settings.sandbox_programs.iter().cloned());
+        programs.extend(self.containment.builds.iter().cloned());
+        // Of a folder the builder names, the slot files alone, each read-only: nothing else the
+        // builder keeps there is shown. x100's own folder is shown whole above.
+        if let Some((dir, n)) = self.slots(settings)
+            && self.containment.builds.as_ref() != Some(&dir)
+        {
+            programs.extend((0..n).map(|i| dir.join(format!("slot{i}"))));
+        }
         programs.retain(|p| p.exists());
         programs.sort();
         programs.dedup();
@@ -416,9 +527,10 @@ impl Sandboxes {
             )
             .await?;
         let sandbox = &agent_box.sandbox;
-        let (way, env) = self
+        let (way, mut env) = self
             .route(requester, login_hosts, provider, Some(sandbox))
             .await?;
+        env.extend(self.build_env(settings, sandbox));
         let (expose, exposed) = expose(sandbox);
         Ok(Placed {
             wrap: sandbox.wrap(),
@@ -559,6 +671,7 @@ impl Sandboxes {
     /// Starts `command` in the agent's sandbox, owned by the sandbox, its output appended to a
     /// file inside that the agent can read. With `port`, that port inside is opened on the
     /// host's loopback while the process runs.
+    #[allow(clippy::too_many_arguments)]
     pub async fn start_process(
         &self,
         requester: Requester,
@@ -567,6 +680,7 @@ impl Sandboxes {
         command: &str,
         port: Option<u16>,
         vars: Vec<(String, String)>,
+        settings: &DaemonSettings,
     ) -> Result<StartedProcess, String> {
         let agent_box = {
             let boxes = self.boxes.lock().await;
@@ -593,6 +707,7 @@ impl Sandboxes {
                 .into_iter()
                 .filter_map(|k| std::env::var(k).ok().map(|v| (k.to_owned(), v))),
         );
+        env.extend(self.build_env(settings, sandbox));
         env.extend(vars);
         let line = CommandLine {
             program: "/bin/sh".into(),
@@ -748,9 +863,10 @@ impl Sandboxes {
         if let Err(e) = self.registry.record_named(&key(&name), sandbox.anchor()) {
             eprintln!("x100: could not write down sandbox {name}'s process: {e}");
         }
-        let (way, env) = self
+        let (way, mut env) = self
             .route(requester, login_hosts, provider, Some(&sandbox))
             .await?;
+        env.extend(self.build_env(settings, &sandbox));
         let (expose, exposed) = expose(&sandbox);
         let placed = Placed {
             wrap: sandbox.wrap(),
@@ -796,6 +912,7 @@ impl Sandboxes {
             return Ok(EvalBox {
                 wrap: CommandWrapper::identity(),
                 home: checkout.with_extension("home"),
+                build_env: Vec::new(),
                 sandbox: None,
                 name: String::new(),
                 registry: Arc::clone(&self.registry),
@@ -833,6 +950,7 @@ impl Sandboxes {
         Ok(EvalBox {
             wrap: sandbox.wrap(),
             home: sandbox.home().to_path_buf(),
+            build_env: self.build_env(settings, &sandbox),
             sandbox: Some(sandbox),
             name,
             registry: Arc::clone(&self.registry),
@@ -878,6 +996,8 @@ impl Sandboxes {
             .into_iter()
             .filter_map(|k| std::env::var(k).ok().map(|v| (k.to_owned(), v)))
             .collect();
+        // Where the project's variables go: after the toolchain's, once the sandbox is made.
+        let vars_at = env.len();
         env.extend(vars);
 
         if settings.run_without_sandbox {
@@ -974,6 +1094,7 @@ impl Sandboxes {
         if let Err(e) = self.registry.record_named(&key(&name), sandbox.anchor()) {
             eprintln!("x100: could not write down sandbox {name}'s process: {e}");
         }
+        env.splice(vars_at..vars_at, self.build_env(settings, &sandbox));
         // In the agent's home, so a link it left there is removed rather than followed.
         let logs = real_dir(sandbox.home(), Path::new("processes"))
             .map_err(|e| format!("making {}/processes: {e}", sandbox.home().display()))?;
@@ -1065,6 +1186,18 @@ impl Sandboxes {
     }
 
     /// Destroys every sandbox of `project`, returning the processes that ended with each agent's.
+    /// Removes what the daemon made for builds, its shim and its own slots, once every sandbox
+    /// that ran them is gone: like the sandboxes' own directories, it does not outlive the
+    /// daemon. A folder the settings name for the slots is the builder's and stays.
+    pub fn remove_builds(&self) {
+        if let Some(builds) = &self.containment.builds
+            && let Err(e) = std::fs::remove_dir_all(builds)
+            && e.kind() != std::io::ErrorKind::NotFound
+        {
+            eprintln!("x100: could not remove {}: {e}", builds.display());
+        }
+    }
+
     pub async fn destroy_project(&self, project: ProjectId) -> Vec<(AgentId, Vec<ProcessName>)> {
         let gone: Vec<(AgentId, Arc<AgentBox>)> = {
             let mut boxes = self.boxes.lock().await;
@@ -1152,6 +1285,8 @@ pub(crate) struct EvalBox {
     pub wrap: CommandWrapper,
     /// Its own home: inside the sandbox, or beside the copy of main when it runs uncontained.
     pub home: PathBuf,
+    /// What its builds are given ([`Sandboxes::build_env`]), before the project's own variables.
+    pub build_env: Vec<(String, String)>,
     sandbox: Option<Sandbox>,
     name: String,
     registry: Arc<ProcessRegistry>,
@@ -1423,5 +1558,43 @@ mod login_tests {
             found.push(p);
         }
         found
+    }
+}
+
+#[cfg(test)]
+mod toolchain_tests {
+    use std::path::PathBuf;
+
+    use super::toolchain_env;
+
+    /// Cargo and rustup are pointed at what the sandbox shows of the builder's, and at nothing
+    /// it does not show.
+    #[test]
+    fn cargo_and_rustup_are_pointed_at_the_builders_toolchain_only_when_it_is_shown() {
+        let shown: Vec<PathBuf> = [
+            "/home/b/.cargo/bin",
+            "/home/b/.cargo/git",
+            "/home/b/.cargo/registry",
+            "/home/b/.local/bin/claude",
+            "/home/b/.rustup",
+        ]
+        .iter()
+        .map(PathBuf::from)
+        .collect();
+        assert_eq!(
+            toolchain_env(&shown),
+            vec![
+                ("CARGO_HOME".to_owned(), "/home/b/.cargo".to_owned()),
+                ("RUSTUP_HOME".to_owned(), "/home/b/.rustup".to_owned()),
+            ]
+        );
+        let other: Vec<PathBuf> = ["/home/b/.cargo/bin", "/home/b/.local/bin/claude"]
+            .iter()
+            .map(PathBuf::from)
+            .collect();
+        assert!(toolchain_env(&other).is_empty());
+        // A name that only ends the same way is not the registry.
+        let like = vec![PathBuf::from("/home/b/x.cargo/registry")];
+        assert!(toolchain_env(&like).is_empty());
     }
 }

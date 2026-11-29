@@ -9,7 +9,7 @@
 //! | 2 | The builder allows its harness in the project | `NothingAllowed` |
 //! | 3 | Its harness is not blocked for a reason only the builder can fix | `HarnessBlocked` |
 //! | 4 | Its harness and model are not cooling off | `CoolingOff` |
-//! | 5 | Every usage window of the account it runs on is below where this work stops, by its [`crate::Rank`] | `Allowance` |
+//! | 5 | Every usage window of the account it runs on that covers its model is below where this work stops, by its [`crate::Rank`] | `Allowance` |
 //! | 6 | Its machine is under its cap on live drivers and above its floors of free memory and disk, with the project's build room for it and each of the project's live drivers, and a terminal driver's login under its cap | `MachineFull`, `MemoryLow`, `DiskLow`, `BuildRoom`, `LoginFull` |
 //! | 7 | The budget that pays for it, the project's total and the objective's round admit another turn | `Budget`, `RoundOver` |
 //!
@@ -213,8 +213,8 @@ pub(crate) fn cool_off(ask: &Ask, c: &Candidate) -> Result<(), Incompatible> {
     }
 }
 
-/// The window that holds this work back, if any: of those at or past where it stops, the one
-/// that resets last, since the work waits for all of them.
+/// The window that holds this work back, if any: of those that cover its model and are at or
+/// past where it stops, the one that resets last, since the work waits for all of them.
 pub(crate) fn allowance(ask: &Ask, c: &Candidate) -> Result<(), Incompatible> {
     let Some(account) = &c.account else {
         return Ok(());
@@ -226,6 +226,7 @@ pub(crate) fn allowance(ask: &Ask, c: &Candidate) -> Result<(), Incompatible> {
         .daemon
         .windows(account)
         .iter()
+        .filter(|w| w.window.covers(c.model))
         .filter(|w| w.used_at(now, fallback) >= ask.stops_at)
         .max_by_key(|w| w.clears_at(fallback));
     match held {
