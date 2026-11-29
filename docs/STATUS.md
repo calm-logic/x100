@@ -5,6 +5,65 @@ for the session that orchestrates it. The full running log, run by run, is in `g
 
 ## Where the build stands
 
+- **A Done builder task's work reaches main again (real_e2e red main, 2026-11-28, built, reviewed by Tech).**
+  x100-app `real_e2e` `the_same_run_goes_through_on_the_fake_provider` failed at real_e2e.rs:470 from keep-session's
+  merge (a38017d7) on, for two causes. Claude Code 2.1.332 in a terminal moves an MCP call still open after 114 s
+  into the background, so a held `wait` stopped holding the turn and the chief reported the builder's task with
+  its lead's work still open: both Claude Code drivers now set `CLAUDE_CODE_MCP_AUTO_BACKGROUND_MS=0` and
+  `CLAUDE_CODE_DISABLE_MCP_TASK_BACKGROUND=1` (`HELD`). And a turn whose held wait was answered inside it, then
+  ended without `report` or `wait`, counted as having waited and was never nudged; it is now a turn without
+  progress (`turns::unfinished`). New x100d `done_on_main` checks by commit that a Done builder task's work is on
+  main; it fails on 4a9dd5f3. The worker's real_e2e fake-provider runs: 3 of 3 idle, 2 of 2 under load, up to and
+  including the main check; the headless-Chromium step after it was SKIPPED (no `/snap/bin/chromium` in
+  sandboxes). Tech's rerun after the merge (`X100_SKIP=browser,containers`, nice'd): x100-drivers lib 48 and
+  `claude_terminal` 8, x100-orch 271, x100d `done_on_main` 1, `keep_session` 6, `handoff` 4, `review` 8 and
+  `beginning` 1 pass, real_e2e as above with its browser step SKIPPED; clippy on drivers, orch and x100d and fmt
+  clean. Not checked here: real_e2e's browser step and x100d `dogfood` (needs a network), both for the builder's
+  host run. Open: a completed `report` is not refused while a task delegated under it is still open (follow-up
+  raised). Not verified on macOS.
+- **The container backend's `stop_process` returns only once the process has ended inside (2026-11-28, built,
+  reviewed by Tech). Touches sandboxing.** The load flake in `container::a_served_port_is_reachable_on_the_hosts_loopback_only`
+  ("from a" at contract.rs:976) was a real bug: a stopped server still answered in its container. The helper's
+  `exec` now takes the stop signal first and treats a runtime client killed by it as a stop too, `kill` waits until
+  `run` has ended the command and all it started, and the host gives a container's `exec` 26 s (bubblewrap keeps
+  3 s) before killing it; a normal stop returns as soon as the command ends. The contract test changed only in its
+  message. New `x100-sandbox --test container_stop` drives the real `Container` backend on a stand-in runtime:
+  base 0 of 3 runs, fixed 5 of 5 idle and 5 of 5 beside 48 busy loops (the worker's runs), 3 of 3 in Tech's rerun.
+  Tech's rerun of the merged tree (`X100_SKIP=containers`): workspace build, clippy on x100-sandbox and fmt clean;
+  bubblewrap contract 18 passed, 3 failed for want of a network in the sandbox (`contained`,
+  `the_network_is_there_only_when_asked_for`, `a_served_port_is_reachable_on_the_hosts_loopback_only` at
+  contract.rs:945), 20 container tests SKIPPED and not checked; x100d `sandbox` 1 and `daemon_socket` 2 pass. Not
+  verified on a real Docker or Podman runtime, nor on macOS: the builder's run is `cargo test -p x100-sandbox --test
+  contract container::` and `--test container_stop`. A driver in a container is still stopped on x100-drivers'
+  own grace, which may be shorter than the runtime needs (follow-up raised).
+- **A limit nothing gives a reset for backs off instead of holding the account an hour (owner, 2026-11-28, built,
+  reviewed by Tech). Touches drivers and logins (how long a spent account is held).** A Gemini key's
+  `RESOURCE_EXHAUSTED` 429, or any limit whose words and reported windows give no reset, holds the account 2
+  minutes, doubling on each repeat up to `limit_fallback` (60 minutes); a turn that completes on the account resets
+  it. Logins follow the same rule, since it applies only when nothing gives a reset. The backoff is recorded with
+  the limit (`UsageReported.backoff`, `BackoffReset`, both read by default from older logs), so it survives a
+  restart, and the Log line names the account, the cool-off and its count, never a key. Tests: router
+  `a_limit_with_no_reset_backs_off_from_two_minutes_doubling_to_the_fallback_until_a_turn_completes`, orch
+  `a_keys_limit_with_no_reset_cools_off_two_minutes_doubling_to_an_hour` and
+  `a_turn_completed_on_the_key_starts_its_cool_off_again_from_two_minutes`, store
+  `a_keys_backoff_and_its_reset_read_back_after_a_reopen`. Fixtures `stored_logs/71379007` (expose and dogfood
+  left out for want of a network). Rerun by Tech after the merge (`X100_SKIP=browser,containers`): workspace build,
+  clippy and fmt clean; core 236, router 35, store 60, client lib 44, drivers 96, orch 271, x100d `capacity` 4,
+  `process` 12 and `handoff` 4 pass, at load 34 to 86. No whole-workspace test run. Not verified on macOS; no real
+  Gemini key was used.
+- **No client answers from a snapshot the daemon has moved on from (2026-11-28, built, reviewed by Tech).**
+  `x100-client` `Client::stale` says once whether the state a client holds is the daemon's now: the connection is
+  lost, or the daemon is another build. `Stale::says` writes the shared words, ending with how that client is
+  started again. The builder's MCP server refuses every tool call while the client is stale, including a call the
+  connection went down under; that was the cause of a project shown "paused" after it was resumed on a new
+  daemon, and of MCP `inbox` saying "Nothing waits for you" while `x100 waiting` listed the chief's question. The
+  terminal's full screen and the app show the words above everything until their own build is back. Tests:
+  x100-mcp `a_daemon_gone_or_of_another_build_is_never_answered_from_the_last_snapshot` and
+  `the_terminal_and_mcp_list_the_same_waiting_items`, x100-tui and x100-app `stale`; capture `capture-stale.sh`.
+  Rerun by Tech after the merge with the driver-pin and per-agent-branch changes: x100-client lib 44, x100-mcp
+  `builder` 6, x100-tui `stale` 1, x100-app `stale` 1, `other_build` 1 and `connecting` 3 pass; clippy on the four
+  crates and `cargo fmt --check` are clean. The WSL relay is not exercised by a test. Not verified on macOS or
+  Windows.
 - **No driver pin: a task's list of models, and the chat pick (PRD-83, with T-005 / PRD-13, 2026-11-28, built,
   reviewed by Tech). Touches drivers (routing).** `DriverPin`, `set_driver` and every `driver` field are gone, with
   no compatibility form. `delegate` takes `models`, an ordered list of model and effort pairs checked against what

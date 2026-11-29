@@ -225,9 +225,13 @@ fn carries_on(
 /// The agent's current task if a turn that just ended left it neither reported nor waited on. A
 /// task that has not reached the agent yet, such as the one setting the project up just opened,
 /// brings its own turn, so it is not one of these. A turn that `waited` did wait, even if its wait
-/// is closed by now: what it waited for came before the turn ended, and is in the inbox for the
-/// next one. For a driver pinned to a specific task (under `max_concurrency > 1`), only that task
-/// is checked so another concurrent task does not get nudged by mistake.
+/// is closed by now, while what it waited for is in the inbox for the next turn. A wait held and
+/// answered inside the turn gave the turn what came, so nothing is left to bring the next one: a
+/// turn that read it and ended without a report or another wait left its task like any other.
+/// Counting it as waiting left an agent idle for ever with its task open
+/// (tsk_01M8JJVSTY92NFNZE6SKAFR9BD). For a driver pinned to a specific task (under
+/// `max_concurrency > 1`), only that task is checked so another concurrent task does not get
+/// nudged by mistake.
 fn unfinished(
     state: &ProjectState,
     agent: AgentId,
@@ -244,7 +248,8 @@ fn unfinished(
         .inbox
         .waiting()
         .any(|i| a.items.get(&i) == Some(&InboxItem::Task { task }));
-    (!waited && a.waits.is_empty() && !to_come).then_some(task)
+    let answer_to_come = waited && a.inbox.waiting().next().is_some();
+    (!answer_to_come && a.waits.is_empty() && !to_come).then_some(task)
 }
 
 /// How many waits `driver`'s calls have opened so far. Counted at both ends of a turn, it says

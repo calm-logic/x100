@@ -1061,12 +1061,22 @@ above. The hold is four minutes because Claude Code ends a call after 60 s unles
 otherwise and Codex's `exec` gives its model a running cell after about 31 s (both measured on the fake provider,
 2026-11-28, by the `#[ignore]`d `how_long_*_keeps_a_tool_call_open` tests). So the drivers set
 `MCP_TOOL_TIMEOUT` and `tool_timeout_sec` to ten minutes, and the guide asks a model whose tools run inside
-`exec` to start a `wait` with `// @exec: {"yield_time_ms": 300000}`. Four minutes is also inside the providers'
+`exec` to start a `wait` with `// @exec: {"yield_time_ms": 300000}`. Claude Code 2.1.332 in a terminal also
+moves a call still open after about two minutes (114 s measured, in `x100-app`'s `real_e2e`) into the
+background, tells the model to keep working, and brings the answer in later outside any turn the daemon gave: a
+chief whose held `wait` was moved went on to report with its lead's work still open. So both Claude Code drivers
+also set `CLAUDE_CODE_MCP_AUTO_BACKGROUND_MS=0`, which turns that timer off, and
+`CLAUDE_CODE_DISABLE_MCP_TASK_BACKGROUND=1`, which turns off moving a call aside when a message arrives (read
+in its code, not measured); `HELD` in `crates/x100-drivers/src/claude/mod.rs` lists them. Four minutes is also inside the providers'
 five-minute prompt cache and the warm period, so a `wait` called again reads its context from the cache, and far
 inside the stall limit while a tool runs. The hold answers early when its driver's desk is closed or its turn is
 over. A daemon that stops drops the open call; the wait stays recorded, and the next item starts a turn as
 above. With turns run one at a time (`serial`, on the fake clock) nothing is held, since a held call would keep
-every other turn from starting.
+every other turn from starting. A turn that waited is one without progress again once its wait was answered
+inside it: what came was given to the turn, so nothing is left in the inbox to bring the next one, and a model
+that read it and ended its turn without a report or another `wait` has left its task. It is nudged like any
+such turn (`turns::unfinished`); counting it as waiting left a lead idle for ever with its worker's report read
+and its task open (tsk_01M8JJVSTY92NFNZE6SKAFR9BD, `x100d/tests/done_on_main.rs`).
 
 **proposed (2026-11-28)** While an agent is busy on such a harness, a comment on its task from its
 supervisor or the builder rides on its next tool result, after the line "STEER (act on this now):", and is
@@ -1975,6 +1985,16 @@ driver that takes over finds the files as the last one left them. Processes the 
 background, such as a dev server, belong to the sandbox and keep running through a handoff. Destroying the
 sandbox stops them. A harness stops its own background commands when it stops, so such a process is started with
 the daemon's `start_process` tool, which runs it in the sandbox outside any driver.
+
+**proposed (2026-11-28)** Stopping such a process returns once it, and everything it started, has ended inside,
+so a server stopped there no longer answers and its port is free for the next. A container runtime does not end
+what an `exec` started when that `exec`'s client dies, so on containers the helper's `exec` on the host ends the
+command through the helper's `kill` inside, which returns only when the helper's `run` has ended it. The stop
+signal reaches the runtime's client too, so `exec` stops whether it sees the signal or the client dying of it
+first. The host gives `exec` up to 26 seconds (`helper::STOP_TAKES` and one more) before it kills it, rather than
+bubblewrap's 3: a runtime under load can take seconds to start the `kill`, and killed before then, `exec` leaves
+the command running in the container. `x100-sandbox --test container_stop` checks this on a stand-in runtime,
+which runs each `exec` on the host and, like Docker and Podman, does not end it when its client dies.
 
 **proposed** A sandbox has no network of its own. Sandboxes reach the outside only through the vault's proxy,
 which is what makes the next section true, and a harness's own traffic to its provider takes the same route. The
