@@ -19,7 +19,7 @@ use x100_core::id::TaskId;
 use x100_core::party::Actor;
 use x100_core::project::SettingChange;
 use x100_core::review::MergeReview;
-use x100_core::task::TaskState;
+use x100_core::task::{Outcome, TaskState};
 use x100_core::transcript::Item;
 
 const SCRIPT: &str = r#"
@@ -250,11 +250,13 @@ async fn a_lead_that_follows_a_merge_which_deleted_a_file_reports_without_a_refu
         .unwrap();
     w.send("Ship it").await;
 
-    w.until("Tech's task is reported", |s| {
+    // Completed, with the scripted summary: a failed report, or another one, keeps the wait open.
+    w.until("Tech's task is reported completed", |s| {
         task_titled(s, "Ship both").is_some_and(|t| {
             matches!(
-                s.task(t).unwrap().state,
-                TaskState::InReview(..) | TaskState::Done(..)
+                &s.task(t).unwrap().state,
+                TaskState::InReview(_, r) | TaskState::Done(_, r)
+                    if r.outcome == Outcome::Completed && r.summary == "Tech ships both."
             )
         })
     })
