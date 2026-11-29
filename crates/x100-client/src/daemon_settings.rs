@@ -616,7 +616,7 @@ pub mod decision {
         let (Some(model), Some(state), None) = (parts.next(), parts.next(), parts.next()) else {
             return Err(format!(
                 "{} is not a decision model and on or off: write it as gemini off",
-                super::quoted(text)
+                crate::wording::quote(text)
             ));
         };
         let provider = ALL
@@ -625,15 +625,11 @@ pub mod decision {
             .ok_or_else(|| {
                 format!(
                     "{} is not a decision model: write gemini, openai or jev",
-                    super::quoted(model)
+                    crate::wording::quote(model)
                 )
             })?;
         Ok((provider, super::switch(state)?))
     }
-}
-
-fn quoted(text: &str) -> String {
-    format!("\u{201c}{text}\u{201d}")
 }
 
 fn share(text: &str) -> Result<Percent, String> {
@@ -645,21 +641,21 @@ fn share(text: &str) -> Result<Percent, String> {
         .ok_or_else(|| {
             format!(
                 "{} is not a share: write a whole number from 0 to 100",
-                quoted(text)
+                crate::wording::quote(text)
             )
         })
 }
 
 fn count(text: &str) -> Result<u32, String> {
     text.parse()
-        .map_err(|_| format!("{} is not a whole number", quoted(text)))
+        .map_err(|_| format!("{} is not a whole number", crate::wording::quote(text)))
 }
 
 fn time(text: &str) -> Result<Duration, String> {
     words::parse_duration(text).ok_or_else(|| {
         format!(
             "{} is not a length of time: write it as 10m, 2h or 90s",
-            quoted(text)
+            crate::wording::quote(text)
         )
     })
 }
@@ -671,7 +667,7 @@ fn folder(text: &str) -> Result<PathBuf, String> {
     } else {
         Err(format!(
             "{} is not an absolute path: write it from /",
-            quoted(text)
+            crate::wording::quote(text)
         ))
     }
 }
@@ -698,7 +694,10 @@ fn switch(text: &str) -> Result<bool, String> {
     match text.to_ascii_lowercase().as_str() {
         "on" | "yes" | "y" => Ok(true),
         "off" | "no" | "n" => Ok(false),
-        _ => Err(format!("{} is neither on nor off", quoted(text))),
+        _ => Err(format!(
+            "{} is neither on nor off",
+            crate::wording::quote(text)
+        )),
     }
 }
 
@@ -732,7 +731,12 @@ pub fn parse_bytes(text: &str) -> Result<ByteCount, String> {
         .ok()
         .and_then(|n| n.checked_mul(1 << shift))
         .map(ByteCount)
-        .ok_or_else(|| format!("{} is not a size: write it as 50G or 512M", quoted(text)))
+        .ok_or_else(|| {
+            format!(
+                "{} is not a size: write it as 50G or 512M",
+                crate::wording::quote(text)
+            )
+        })
 }
 
 #[cfg(test)]

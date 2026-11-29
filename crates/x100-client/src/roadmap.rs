@@ -119,9 +119,6 @@ pub struct Row {
     pub branch: Phase,
     /// An agent is at work on it.
     pub live: bool,
-    /// The builder can stop it, or start it again: it is in progress and either no stop covers
-    /// it or one of its own does.
-    pub stoppable: bool,
     /// The signals about it, oldest first, in words: "sent back", "accepted first time".
     pub signals: Vec<String>,
     pub part: String,
@@ -307,8 +304,6 @@ impl Walk<'_> {
             status: Status::of(p, t),
             branch: rollup.phase,
             live: p.task_is_live(id),
-            stoppable: matches!(t.state, TaskState::InProgress(_))
-                && (p.stop_covering(id).is_none() || p.stops().contains_key(&StopTarget::Task(id))),
             signals: p
                 .signals()
                 .iter()

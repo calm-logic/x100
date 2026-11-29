@@ -1124,7 +1124,7 @@ fn trial_event(n: &Names, trial: TrialId, event: &TrialEvent) -> String {
     }
 }
 
-fn quote(s: &str) -> String {
+pub(crate) fn quote(s: &str) -> String {
     format!("\u{201c}{s}\u{201d}")
 }
 

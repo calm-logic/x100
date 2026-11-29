@@ -12,6 +12,7 @@ use x100_core::fold::{DaemonState, ProjectState};
 use x100_core::money::Usage;
 use x100_core::transcript::{Item, TurnEnd};
 
+use crate::wording::snippet;
 use crate::words;
 
 const DIM: &str = "\x1b[2m";
@@ -23,9 +24,6 @@ const GREEN: &str = "\x1b[32m";
 const RED: &str = "\x1b[31m";
 const YELLOW: &str = "\x1b[33m";
 const RESET: &str = "\x1b[0m";
-
-/// How a tool's input or result is shortened to one line.
-const BRIEF: usize = 90;
 
 /// "Claude Code · sonnet · Medium".
 pub fn driver_label(daemon: &DaemonState, d: &Driver) -> String {
@@ -246,7 +244,7 @@ impl LogWriter {
             Item::TurnEnded { how } => out.push_str(&match how {
                 TurnEnd::Completed => format!("{DIM}── turn ended ──{RESET}\r\n\r\n"),
                 TurnEnd::Failed { detail } => {
-                    format!("{RED}── turn failed: {} ──{RESET}\r\n\r\n", clip(detail))
+                    format!("{RED}── turn failed: {} ──{RESET}\r\n\r\n", snippet(detail))
                 }
                 TurnEnd::Interrupted => format!("{YELLOW}── turn interrupted ──{RESET}\r\n\r\n"),
             }),
@@ -263,15 +261,6 @@ pub fn notice(text: &str) -> String {
 fn lines(text: &str, indent: &str) -> String {
     text.replace("\r\n", "\n")
         .replace('\n', &format!("\r\n{indent}"))
-}
-
-fn clip(s: &str) -> String {
-    let line = s.lines().next().unwrap_or("").trim();
-    if line.chars().count() > BRIEF {
-        format!("{}…", line.chars().take(BRIEF).collect::<String>())
-    } else {
-        line.to_owned()
-    }
 }
 
 /// The fields that say what a call is about, most telling first: a daemon tool's input is a
@@ -294,12 +283,12 @@ fn telling(value: &serde_json::Value) -> Option<&str> {
 /// A tool's input in one line: what it is about, or else its JSON.
 fn brief_input(input: &serde_json::Value) -> String {
     match input {
-        serde_json::Value::String(s) => clip(s),
+        serde_json::Value::String(s) => snippet(s),
         serde_json::Value::Object(map) if map.len() == 1 => match map.values().next() {
-            Some(serde_json::Value::String(s)) => clip(s),
-            _ => clip(telling(input).unwrap_or(&input.to_string())),
+            Some(serde_json::Value::String(s)) => snippet(s),
+            _ => snippet(telling(input).unwrap_or(&input.to_string())),
         },
-        _ => clip(telling(input).unwrap_or(&input.to_string())),
+        _ => snippet(telling(input).unwrap_or(&input.to_string())),
     }
 }
 
@@ -307,13 +296,13 @@ fn brief_input(input: &serde_json::Value) -> String {
 /// field of it is shown.
 fn brief_output(output: &str) -> String {
     if let Ok(json @ serde_json::Value::Object(_)) = serde_json::from_str(output) {
-        return telling(&json).map_or_else(|| format!("{DIM}done{RESET}"), clip);
+        return telling(&json).map_or_else(|| format!("{DIM}done{RESET}"), snippet);
     }
     let lines: Vec<&str> = output.lines().filter(|l| !l.trim().is_empty()).collect();
     match lines.as_slice() {
         [] => format!("{DIM}no output{RESET}"),
-        [one] => clip(one),
-        [first, rest @ ..] => format!("{} {DIM}(+{} lines){RESET}", clip(first), rest.len()),
+        [one] => snippet(one),
+        [first, rest @ ..] => format!("{} {DIM}(+{} lines){RESET}", snippet(first), rest.len()),
     }
 }
 
