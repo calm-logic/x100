@@ -109,6 +109,13 @@ pub enum ToolCall {
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         codebases: Vec<CodebaseId>,
     },
+    /// List planned tasks and their stable roadmap numbers.
+    ListPlannedTasks {},
+    /// Close a planned task and any planned tasks under it, retaining the reason in history.
+    DiscardTask {
+        task: TaskId,
+        reason: String,
+    },
     /// The chief only. Take up a planned task as the builder's work: a task at the top of the
     /// tree, or a follow-up under finished work. The chief holds it, and its report goes to the
     /// builder and merges into the project's main branch.

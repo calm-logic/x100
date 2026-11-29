@@ -384,6 +384,11 @@ Each item is tagged:
   desktop app, terminal interface or protocol; the builder communicates through the project chat or comments, and
   the chief or leads organise the work into tasks. Workers do not raise tasks either: their own steps go to
   `update_task`, and bugs or follow-ups they discover go to their lead via `message`, `comment` or their `report`.
+- **v1** Use `list_planned_tasks` to find a planned task's roadmap number and id. The chief can
+  call `discard_task` anywhere, and other managers can discard tasks in a branch they hold or
+  where they hand out the task. Discard the planned task and its planned descendants with a
+  reason. They leave the roadmap, and the reason remains in the Log and task details. Numbers
+  keep their original opening order, including discarded tasks.
 - **v1** Finished work comes with evidence. **Decided (owner, 2026-11-14).** Evidence items link directly to their
   task and optionally to the comment that posted them. A worker can post a comment with attached evidence and
   `request_review: true` (or attach evidence directly to `report`) in one atomic call so the task owner receives a

@@ -836,7 +836,11 @@ fn recent_tasks(state: &ProjectState, agent: AgentId) -> String {
 /// The latest tasks at the top of the tree, with how each branch stands and what it serves, so
 /// the chief can tell whether the builder's message belongs to work it already has.
 fn epics(state: &ProjectState) -> String {
-    let roots = state.roots();
+    let roots: Vec<_> = state
+        .roots()
+        .into_iter()
+        .filter(|t| !matches!(t.state, TaskState::Discarded))
+        .collect();
     let skip = roots.len().saturating_sub(EPICS);
     let mut out = String::new();
     for t in &roots[skip..] {
