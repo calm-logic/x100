@@ -21,7 +21,7 @@ use x100_core::event::{Envelope, ProjectEvent, Seq};
 use x100_core::fold::ProjectPart;
 use x100_core::id::{AgentId, FileId, ProjectId};
 
-pub use wording::{Line, Names, kind, line, request, request_details};
+pub use wording::{Names, kind, line, request, request_details};
 
 use crate::face;
 use crate::notice::{self, Outcome};

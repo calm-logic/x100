@@ -406,7 +406,7 @@ pub fn display_model_name(raw: &str) -> String {
     if parts.len() >= 3 && parts[0].eq_ignore_ascii_case("gpt") {
         let mut segs = vec!["GPT".to_owned()];
         for &p in &parts[1..] {
-            segs.push(title_case(p));
+            segs.push(crate::notice::capital(p));
         }
         return segs.join("-");
     }
@@ -430,20 +430,12 @@ pub fn display_model_name(raw: &str) -> String {
             "oss" => "OSS".to_owned(),
             "o1" | "o3" | "o4" => part.to_ascii_lowercase(),
             "mini" => "Mini".to_owned(),
-            _ => title_case(part),
+            _ => crate::notice::capital(part),
         };
         out.push(formatted);
         i += 1;
     }
     out.join(" ")
-}
-
-fn title_case(part: &str) -> String {
-    let mut chars = part.chars();
-    match chars.next() {
-        Some(first) => first.to_uppercase().chain(chars).collect(),
-        None => String::new(),
-    }
 }
 
 fn short_model_name(label: &str) -> String {

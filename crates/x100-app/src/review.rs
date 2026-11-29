@@ -152,14 +152,6 @@ impl ReviewView {
         (advance > px(0.)).then(|| ((width - px(LINE_INSET)) / advance).floor().max(8.) as usize)
     }
 
-    pub fn comment_input(&self) -> &Entity<TextInput> {
-        &self.comment
-    }
-
-    pub fn note_input(&self) -> &Entity<TextInput> {
-        &self.note
-    }
-
     fn candidate(&self, cx: &Context<Self>) -> Option<String> {
         let task = self.task;
         self.session

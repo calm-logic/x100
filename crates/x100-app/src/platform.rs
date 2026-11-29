@@ -345,17 +345,6 @@ pub fn expand_home(path: &str) -> String {
     }
 }
 
-/// A folder typed for a project to start on, as a path on the daemon's machine, which the daemon
-/// checks. On Windows the daemon is inside WSL, so a project's paths are WSL paths everywhere in
-/// the app.
-pub fn project_folder(typed: &str) -> String {
-    if cfg!(windows) {
-        wsl_path(typed)
-    } else {
-        expand_home(typed)
-    }
-}
-
 /// A path from Windows, made the path WSL knows it by: `\\wsl$\Ubuntu\home\ada` or
 /// `\\wsl.localhost\Ubuntu\home\ada` is `/home/ada`, and `C:\code` is `/mnt/c/code`. Anything else
 /// is taken as a WSL path already.

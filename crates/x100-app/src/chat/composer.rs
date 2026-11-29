@@ -261,11 +261,6 @@ impl Composer {
         &self.model
     }
 
-    pub fn set_model_selection(&mut self, selection: ModelSelection, cx: &mut Context<Self>) {
-        self.model = selection;
-        cx.notify();
-    }
-
     /// Takes the project's pick into the picker whenever the daemon reports it changed: on
     /// opening the project, after a restart, and when any client sends with another pick.
     fn follow_pick(&mut self, cx: &mut Context<Self>) {
