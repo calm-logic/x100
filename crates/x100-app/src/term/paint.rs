@@ -16,7 +16,7 @@ use alacritty_terminal::term::cell::{Cell, Flags};
 use alacritty_terminal::vte::ansi::{Color, CursorShape, NamedColor};
 use gpui::{
     Bounds, Font, FontId, FontStyle, FontWeight, GlyphId, Hsla, Pixels, TextRun, Window, fill,
-    font, point, px, size,
+    font, point, size,
 };
 
 use super::palette::{self, resolve};
@@ -62,8 +62,8 @@ impl Metrics {
         let width = text
             .advance(id, font_size, 'm')
             .map(|s| s.width)
-            .unwrap_or(px(0.));
-        let cell_width = if width > px(0.) {
+            .unwrap_or(crate::theme::px(0.));
+        let cell_width = if width > crate::theme::px(0.) {
             width
         } else {
             font_size * 0.6
@@ -72,7 +72,7 @@ impl Metrics {
         let descent = text.descent(id, font_size).abs();
         // The font's own height, so box-drawing lines meet from one row to the next.
         let natural = (ascent + descent).ceil();
-        let line_height = if natural > px(0.) {
+        let line_height = if natural > crate::theme::px(0.) {
             natural
         } else {
             (font_size * 1.2).ceil()
@@ -244,7 +244,7 @@ pub fn build_row<T>(
             let dx = if shaped.width < room {
                 ((room - shaped.width) / 2.).floor()
             } else {
-                px(0.)
+                crate::theme::px(0.)
             };
             out.glyphs.extend(shaped.glyphs.iter().map(|g| PlacedGlyph {
                 col: span.col,
@@ -435,7 +435,7 @@ pub fn paint(frame: &Frame, window: &mut Window) {
                         window.paint_glyph(at, g.glyph.font, g.glyph.id, m.font_size, color)
                     };
                 }
-                let thin = px(1.).max((m.font_size / 14.).round());
+                let thin = crate::theme::px(1.).max((m.font_size / 14.).round());
                 for (span, color, stroke) in &row.strokes {
                     let b = cell(i, usize::from(span.col), usize::from(span.len));
                     let ys: &[Pixels] = match stroke {
@@ -456,7 +456,7 @@ pub fn paint(frame: &Frame, window: &mut Window) {
             }
             if let Some(c) = frame.cursor {
                 let b = cell(c.row, c.col, if c.wide { 2 } else { 1 });
-                let thin = px(1.).max((m.font_size / 8.).round());
+                let thin = crate::theme::px(1.).max((m.font_size / 8.).round());
                 match c.shape {
                     CursorShape::Beam => window.paint_quad(fill(
                         Bounds {

@@ -3,7 +3,7 @@
 
 use std::collections::BTreeSet;
 
-use gpui::{AnyElement, Context, Entity, SharedString, Subscription, Window, div, prelude::*, px};
+use gpui::{AnyElement, Context, Entity, SharedString, Subscription, Window, div, prelude::*};
 use x100_client::Change;
 use x100_core::credential::{CredentialScope, Projects, VaultScope};
 use x100_core::fold::DaemonPart;
@@ -319,7 +319,7 @@ impl Credentials {
         div()
             .flex()
             .flex_col()
-            .gap(px(6.))
+            .gap(crate::theme::px(6.))
             .child(ui::input_box(
                 format!("{key}-hosts"),
                 None,
@@ -335,10 +335,10 @@ impl Credentials {
                     .flex()
                     .flex_wrap()
                     .items_center()
-                    .gap(px(6.))
+                    .gap(crate::theme::px(6.))
                     .child(
                         div()
-                            .text_size(px(theme::TINY))
+                            .text_size(crate::theme::px(theme::TINY))
                             .text_color(theme::muted())
                             .child("Projects"),
                     )
@@ -485,7 +485,7 @@ impl Render for Credentials {
                             .flex()
                             .items_center()
                             .justify_end()
-                            .gap(px(6.))
+                            .gap(crate::theme::px(6.))
                             .child(btn("cred-replace", "Replace", EditKind::Replace, cx))
                             .child(btn("cred-scope", "Limit", EditKind::Scope, cx))
                             .child(btn("cred-remove", "Remove", EditKind::Remove, cx)),
@@ -498,7 +498,7 @@ impl Render for Credentials {
                             }
                             Edit::Scope(editor) => self.scope_controls(editor, "cred-edit", cx),
                             Edit::Remove => div()
-                                .text_size(px(theme::TINY))
+                                .text_size(crate::theme::px(theme::TINY))
                                 .text_color(theme::error())
                                 .child(
                                     "Remove this credential and its value? Agents holding a \
@@ -510,15 +510,15 @@ impl Render for Credentials {
                             div()
                                 .flex()
                                 .flex_col()
-                                .gap(px(6.))
-                                .pb(px(8.))
+                                .gap(crate::theme::px(6.))
+                                .pb(crate::theme::px(8.))
                                 .child(body)
                                 .child(
                                     div()
                                         .flex()
                                         .items_center()
                                         .justify_end()
-                                        .gap(px(6.))
+                                        .gap(crate::theme::px(6.))
                                         .children(self.outcome.as_ref().map(notice::line))
                                         .child(ui::button(("cred-cancel", i), "Cancel").on_click(
                                             cx.listener(|this, _, _, cx| {
@@ -565,12 +565,12 @@ impl Render for Credentials {
 
         let add_form =
             self.adding.as_ref().map(|a| {
-                div().mb(px(6.)).child(ui::card(vec![
+                div().mb(crate::theme::px(6.)).child(ui::card(vec![
                     div()
                         .flex()
                         .flex_col()
-                        .gap(px(6.))
-                        .py(px(8.))
+                        .gap(crate::theme::px(6.))
+                        .py(crate::theme::px(8.))
                         .child(ui::input_box("cred-name".into(), None, a.name.clone()))
                         .child(ui::input_box("cred-value".into(), None, a.value.clone()))
                         .child(self.scope_controls(&a.scope, "cred-add", cx))
@@ -579,7 +579,7 @@ impl Render for Credentials {
                                 .flex()
                                 .items_center()
                                 .justify_end()
-                                .gap(px(6.))
+                                .gap(crate::theme::px(6.))
                                 .children(
                                     self.outcome
                                         .as_ref()

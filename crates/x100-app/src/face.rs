@@ -8,7 +8,7 @@ use std::collections::HashMap;
 use std::f32::consts::{FRAC_PI_2, PI, TAU};
 use std::time::Instant;
 
-use gpui::{Bounds, Div, PathBuilder, Pixels, Point, Window, canvas, div, point, prelude::*, px};
+use gpui::{Bounds, Div, PathBuilder, Pixels, Point, Window, canvas, div, point, prelude::*};
 use x100_core::appearance::{Appearance, Outline};
 
 use crate::{theme, words};
@@ -27,7 +27,7 @@ pub fn face(size: f32, look: Appearance) -> Div {
 /// A face `size` pixels across in `look` that animates its outer perimeter line with a randomized
 /// physics-simulated wave effect while `working` is true.
 pub fn face_working(size: f32, look: Appearance, working: bool, seed: u64) -> Div {
-    div().flex_none().size(px(size)).child(
+    div().flex_none().size(crate::theme::px(size)).child(
         div().debug_selector(|| "face".into()).size_full().child(
             div()
                 .debug_selector(move || selector(look))
@@ -51,7 +51,7 @@ pub fn face_working(size: f32, look: Appearance, working: bool, seed: u64) -> Di
 
 /// The room a face takes, for a row whose actor is not an agent.
 pub fn blank(size: f32) -> Div {
-    div().flex_none().size(px(size))
+    div().flex_none().size(crate::theme::px(size))
 }
 
 pub fn selector(look: Appearance) -> String {
@@ -65,11 +65,11 @@ fn paint(bounds: Bounds<Pixels>, look: Appearance, window: &mut Window) {
     // Thin enough for a row, heavy enough to read at the Team tab's size.
     let line = (s / 24.).clamp(1.25, 2.5);
     let o = bounds.origin;
-    let at = |x: f32, y: f32| point(o.x + px(x * s), o.y + px(y * s));
+    let at = |x: f32, y: f32| point(o.x + crate::theme::px(x * s), o.y + crate::theme::px(y * s));
     // The line is centred on the outline, so the outline sits half a line inside the bounds.
     let m = (line / 2. + 0.5) / s;
     let shape = outline(look.outline, m);
-    let mut path = PathBuilder::stroke(px(line));
+    let mut path = PathBuilder::stroke(crate::theme::px(line));
     let points: Vec<Point<Pixels>> = shape.iter().map(|(x, y)| at(*x, *y)).collect();
     path.add_polygon(&points, true);
     if let Ok(path) = path.build() {
@@ -83,7 +83,7 @@ fn paint_working(bounds: Bounds<Pixels>, look: Appearance, seed: u64, window: &m
     let s = f32::from(bounds.size.width.min(bounds.size.height));
     let line = (s / 24.).clamp(1.25, 2.5);
     let o = bounds.origin;
-    let at = |x: f32, y: f32| point(o.x + px(x * s), o.y + px(y * s));
+    let at = |x: f32, y: f32| point(o.x + crate::theme::px(x * s), o.y + crate::theme::px(y * s));
     // Reserve room for outward wave crests so the animated perimeter never clips its bounds.
     let amp = if s >= 56. { MAX_AMP } else { MAX_AMP * 0.72 };
     let m = ((line / 2. + 0.5) / s + amp).min(0.18);
@@ -114,7 +114,7 @@ fn paint_working(bounds: Bounds<Pixels>, look: Appearance, seed: u64, window: &m
             )
         })
         .collect();
-    let mut path = PathBuilder::stroke(px(line));
+    let mut path = PathBuilder::stroke(crate::theme::px(line));
     path.add_polygon(&points, true);
     if let Ok(path) = path.build() {
         window.paint_path(path, colour);
@@ -126,15 +126,15 @@ fn paint_working(bounds: Bounds<Pixels>, look: Appearance, seed: u64, window: &m
 fn paint_eyes(bounds: Bounds<Pixels>, look: Appearance, colour: gpui::Rgba, window: &mut Window) {
     let s = f32::from(bounds.size.width.min(bounds.size.height));
     let o = bounds.origin;
-    let at = |x: f32, y: f32| point(o.x + px(x * s), o.y + px(y * s));
+    let at = |x: f32, y: f32| point(o.x + crate::theme::px(x * s), o.y + crate::theme::px(y * s));
     let eyes = eyes(look.outline);
     for x in [0.5 - eyes.apart / 2., 0.5 + eyes.apart / 2.] {
         let (w, h) = (eyes.w * s, eyes.h * s);
         let b = Bounds::new(
             at(x - eyes.w / 2., eyes.y - eyes.h / 2.),
-            gpui::size(px(w), px(h)),
+            gpui::size(crate::theme::px(w), crate::theme::px(h)),
         );
-        window.paint_quad(gpui::fill(b, colour).corner_radii(px(w / 2.)));
+        window.paint_quad(gpui::fill(b, colour).corner_radii(crate::theme::px(w / 2.)));
     }
 }
 

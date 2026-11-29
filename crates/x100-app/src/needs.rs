@@ -4,7 +4,7 @@
 
 use std::collections::HashMap;
 
-use gpui::{Context, Entity, FontWeight, SharedString, Subscription, Window, div, prelude::*, px};
+use gpui::{Context, Entity, FontWeight, SharedString, Subscription, Window, div, prelude::*};
 use x100_client::waiting::{self, Item};
 use x100_core::action::Decision;
 use x100_core::control::StopTarget;
@@ -257,17 +257,17 @@ impl Render for NeedsView {
                 .debug_selector(move || format!("need-{i}"))
                 .flex()
                 .flex_col()
-                .gap(px(5.))
-                .px(px(14.))
-                .py(px(10.))
-                .rounded(px(12.))
+                .gap(crate::theme::px(5.))
+                .px(crate::theme::px(14.))
+                .py(crate::theme::px(10.))
+                .rounded(crate::theme::px(12.))
                 .bg(theme::raised())
                 .child(
                     div()
                         .flex()
                         .items_center()
-                        .gap(px(8.))
-                        .text_size(px(theme::TINY))
+                        .gap(crate::theme::px(8.))
+                        .text_size(crate::theme::px(theme::TINY))
                         .child(
                             div()
                                 .text_color(theme::ask())
@@ -287,19 +287,19 @@ impl Render for NeedsView {
                 )
                 .child(
                     div()
-                        .text_size(px(theme::TEXT))
+                        .text_size(crate::theme::px(theme::TEXT))
                         .text_color(theme::text())
                         .child(select::text(row.title.clone())),
                 )
                 .children(row.detail.clone().map(|d| {
                     div()
                         .debug_selector(|| "needs-detail".into())
-                        .px(px(10.))
-                        .py(px(6.))
-                        .rounded(px(8.))
+                        .px(crate::theme::px(10.))
+                        .py(crate::theme::px(6.))
+                        .rounded(crate::theme::px(8.))
                         .bg(theme::theirs())
                         .font_family(theme::MONO)
-                        .text_size(px(theme::TINY))
+                        .text_size(crate::theme::px(theme::TINY))
                         .text_color(theme::muted())
                         .children(
                             d.lines()
@@ -311,7 +311,7 @@ impl Render for NeedsView {
                     div()
                         .flex()
                         .items_center()
-                        .gap(px(8.))
+                        .gap(crate::theme::px(8.))
                         .children(acts)
                         .children(self.outcomes.get(&row.item.key()).map(notice::line)),
                 )
@@ -328,17 +328,17 @@ impl Render for NeedsView {
             .overflow_y_scroll()
             .flex()
             .flex_col()
-            .gap(px(10.))
-            .p(px(18.))
+            .gap(crate::theme::px(10.))
+            .p(crate::theme::px(18.))
             .child(
                 div()
                     .flex()
                     .items_center()
-                    .gap(px(10.))
+                    .gap(crate::theme::px(10.))
                     .child(
                         div()
                             .flex_1()
-                            .text_size(px(theme::ROW_TEXT))
+                            .text_size(crate::theme::px(theme::ROW_TEXT))
                             .font_weight(FontWeight::SEMIBOLD)
                             .child(format!("Needs you · {}", rows.len())),
                     )
@@ -368,8 +368,8 @@ impl Render for NeedsView {
             .when(rows.is_empty(), |d| {
                 d.child(
                     div()
-                        .pt(px(24.))
-                        .text_size(px(theme::TEXT))
+                        .pt(crate::theme::px(24.))
+                        .text_size(crate::theme::px(theme::TEXT))
                         .text_color(theme::dim())
                         .child("Nothing waits for you."),
                 )

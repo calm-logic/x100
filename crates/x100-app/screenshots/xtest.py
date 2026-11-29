@@ -81,14 +81,14 @@ def send(code, down, state):
     x11.XSendEvent(d, TARGET[0], 1, mask, ctypes.byref(e))
 
 
-def press(keysym_name, shift=False):
+def press(keysym_name, shift=False, control=False):
     keysym = x11.XStringToKeysym(keysym_name.encode())
     code = x11.XKeysymToKeycode(d, keysym)
     if not code:
         sys.exit(f"no key for {keysym_name}")
     # A keysym that is not the key's unshifted one needs Shift.
     shift = shift or x11.XKeycodeToKeysym(d, code, 0) != keysym
-    state = 1 if shift else 0
+    state = (1 if shift else 0) | (4 if control else 0)
     send(code, True, state)
     send(code, False, state)
     x11.XFlush(d)
@@ -137,7 +137,7 @@ def main():
             args = args[1:]
         elif cmd == "key":
             parts = args[0].split("+")
-            press(parts[-1], shift="shift" in parts[:-1])
+            press(parts[-1], shift="shift" in parts[:-1], control="ctrl" in parts[:-1])
             args = args[1:]
         elif cmd == "sleep":
             time.sleep(float(args[0]))

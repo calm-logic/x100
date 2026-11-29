@@ -3472,6 +3472,14 @@ are on something other than time. Only a wait's deadline is a job.
 
 ## Interface
 
+The desktop app keeps its browser-style zoom as a local preference, not daemon state. `x100-app::zoom`
+installs one GPUI keystroke interceptor before focused input dispatch, maps the platform secondary modifier
+and main/keypad `+`, `-` and `0` keys, clamps levels from 70% to 200% in 10-point steps, and writes the
+selected percentage under the user's app configuration directory. The app's pixel-length helper multiplies
+text sizes and layout lengths by that level, so the sidebar, chat, tabs and terminal scale together. The
+interceptor stops propagation after handling a shortcut, which prevents an editor or terminal from receiving
+the character.
+
 **decided (owner, 2026-11-11)** GPUI. It was chosen because the product needs many live terminals and a dense,
 animated layout, which is what Zed already does with it. **decided (owner, 2026-11-14)** Target platforms are
 Linux, macOS and Windows. On Windows the desktop app and the terminal interface run as native Windows programs,

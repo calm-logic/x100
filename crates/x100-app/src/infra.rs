@@ -1,7 +1,7 @@
 //! The Infra tab: shown only when the project has remote infrastructure (Homebox link or
 //! non-local environments). Displays the linked Homebox project and remote environments.
 
-use gpui::{Context, Entity, FontWeight, Subscription, Window, div, prelude::*, px};
+use gpui::{Context, Entity, FontWeight, Subscription, Window, div, prelude::*};
 use x100_client::Change;
 use x100_core::environment::{Environment, EnvironmentKind};
 use x100_core::fold::{ProjectPart, ProjectState};
@@ -99,34 +99,34 @@ impl Render for InfraView {
             .overflow_y_scroll()
             .flex()
             .flex_col()
-            .gap(px(14.))
-            .p(px(20.))
+            .gap(crate::theme::px(14.))
+            .p(crate::theme::px(20.))
             .when_some(self.model.homebox.clone(), |d, link| {
                 d.child(
                     div()
                         .flex()
                         .flex_col()
-                        .gap(px(6.))
-                        .p(px(14.))
-                        .rounded(px(10.))
+                        .gap(crate::theme::px(6.))
+                        .p(crate::theme::px(14.))
+                        .rounded(crate::theme::px(10.))
                         .bg(theme::raised())
                         .child(
                             div()
-                                .text_size(px(theme::TINY))
+                                .text_size(crate::theme::px(theme::TINY))
                                 .font_weight(FontWeight::MEDIUM)
                                 .text_color(theme::dim())
                                 .child("HOMEBOX"),
                         )
                         .child(
                             div()
-                                .text_size(px(theme::ROW_TEXT))
+                                .text_size(crate::theme::px(theme::ROW_TEXT))
                                 .font_weight(FontWeight::SEMIBOLD)
                                 .text_color(theme::text())
                                 .child(select::text(link.project_name.clone())),
                         )
                         .child(
                             div()
-                                .text_size(px(theme::SMALL))
+                                .text_size(crate::theme::px(theme::SMALL))
                                 .text_color(theme::muted())
                                 .child(select::text(format!(
                                     "{} \u{b7} {} \u{b7} {}",
@@ -140,10 +140,10 @@ impl Render for InfraView {
                     div()
                         .flex()
                         .flex_col()
-                        .gap(px(8.))
+                        .gap(crate::theme::px(8.))
                         .child(
                             div()
-                                .text_size(px(theme::TINY))
+                                .text_size(crate::theme::px(theme::TINY))
                                 .font_weight(FontWeight::MEDIUM)
                                 .text_color(theme::dim())
                                 .child("ENVIRONMENTS"),
@@ -153,10 +153,10 @@ impl Render for InfraView {
                                 .flex()
                                 .items_center()
                                 .justify_between()
-                                .gap(px(10.))
-                                .px(px(12.))
-                                .py(px(10.))
-                                .rounded(px(10.))
+                                .gap(crate::theme::px(10.))
+                                .px(crate::theme::px(12.))
+                                .py(crate::theme::px(10.))
+                                .rounded(crate::theme::px(10.))
                                 .bg(theme::raised())
                                 .child(
                                     div()
@@ -164,10 +164,10 @@ impl Render for InfraView {
                                         .min_w_0()
                                         .flex()
                                         .flex_col()
-                                        .gap(px(2.))
+                                        .gap(crate::theme::px(2.))
                                         .child(
                                             div()
-                                                .text_size(px(theme::TEXT))
+                                                .text_size(crate::theme::px(theme::TEXT))
                                                 .font_weight(FontWeight::SEMIBOLD)
                                                 .text_color(theme::text())
                                                 .child(select::text(env.name.clone())),
@@ -175,7 +175,7 @@ impl Render for InfraView {
                                         .when_some(env.url.clone(), |d, url| {
                                             d.child(
                                                 div()
-                                                    .text_size(px(theme::SMALL))
+                                                    .text_size(crate::theme::px(theme::SMALL))
                                                     .text_color(theme::muted())
                                                     .child(select::text(url)),
                                             )

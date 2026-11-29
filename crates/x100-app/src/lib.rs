@@ -53,6 +53,7 @@ pub mod term;
 pub mod theme;
 pub mod thread;
 pub mod widgets;
+pub mod zoom;
 pub use x100_client::words;
 
 use std::cell::Cell;
@@ -83,6 +84,7 @@ pub fn init(cx: &mut App) {
     {
         ::log::warn!("could not load the bundled Inter font: {e}");
     }
+    zoom::install(cx);
     input::bind_keys(cx);
     cx.set_global(platform::FileDialog::here());
     if let Some(helper) = preview::PageHelper::here() {

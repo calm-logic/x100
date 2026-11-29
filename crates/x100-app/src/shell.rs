@@ -10,7 +10,7 @@ use std::rc::Rc;
 use gpui::{
     Bounds, Context, CursorStyle, DispatchPhase, Entity, MouseButton, MouseDownEvent,
     MouseMoveEvent, MouseUpEvent, Pixels, StyleRefinement, Subscription, Window, canvas, div,
-    prelude::*, px, relative,
+    prelude::*, relative,
 };
 use x100_client::Change;
 use x100_core::fold::ProjectPart;
@@ -370,10 +370,14 @@ impl Render for Shell {
                     .flex()
                     .items_center()
                     .justify_center()
-                    .p(px(32.))
-                    .text_size(px(theme::ROW_TEXT))
+                    .p(crate::theme::px(32.))
+                    .text_size(crate::theme::px(theme::ROW_TEXT))
                     .text_color(theme::muted())
-                    .child(div().max_w(px(560.)).child(select::text(text))),
+                    .child(
+                        div()
+                            .max_w(crate::theme::px(560.))
+                            .child(select::text(text)),
+                    ),
             ),
             _ if aside == Some(Aside::Needs) => {
                 let session = self.session.clone();
@@ -466,15 +470,15 @@ impl Render for Shell {
                         .top_0()
                         .bottom_0()
                         .left(relative(share))
-                        .ml(px(-4.))
-                        .w(px(8.))
+                        .ml(crate::theme::px(-4.))
+                        .w(crate::theme::px(8.))
                         .cursor(CursorStyle::ResizeColumn)
                         .flex()
                         .justify_center()
                         .on_mouse_down(MouseButton::Left, cx.listener(Self::on_divider_down))
                         .child(
                             div()
-                                .w(px(2.))
+                                .w(crate::theme::px(2.))
                                 .h_full()
                                 .when(is_resizing, |d| d.bg(theme::muted()))
                                 .group_hover("chat-resize", |s| s.bg(gpui::rgba(0xffffff44))),
@@ -510,10 +514,10 @@ impl Render for Shell {
                         div()
                             .debug_selector(|| "connection-notice".into())
                             .flex_none()
-                            .px(px(14.))
-                            .py(px(6.))
+                            .px(crate::theme::px(14.))
+                            .py(crate::theme::px(6.))
                             .bg(gpui::rgb(0x2a1f10))
-                            .text_size(px(theme::SMALL))
+                            .text_size(crate::theme::px(theme::SMALL))
                             .text_color(theme::ask())
                             .child(select::text(down)),
                     )
@@ -527,7 +531,7 @@ impl Render for Shell {
                         .child(
                             div()
                                 .debug_selector(|| "sidebar-panel".into())
-                                .w(px(sidebar_width))
+                                .w(crate::theme::px(sidebar_width))
                                 .flex_none()
                                 .h_full()
                                 .child(self.sidebar.clone()),
@@ -582,8 +586,8 @@ impl Render for Shell {
                                 .absolute()
                                 .top_0()
                                 .bottom_0()
-                                .left(px(sidebar_width - 4.))
-                                .w(px(8.))
+                                .left(crate::theme::px(sidebar_width - 4.))
+                                .w(crate::theme::px(8.))
                                 .cursor(CursorStyle::ResizeColumn)
                                 .flex()
                                 .justify_center()
@@ -593,7 +597,7 @@ impl Render for Shell {
                                 )
                                 .child(
                                     div()
-                                        .w(px(2.))
+                                        .w(crate::theme::px(2.))
                                         .h_full()
                                         .when(is_resizing_sidebar, |d| d.bg(theme::muted()))
                                         .group_hover("sidebar-resize", |s| {

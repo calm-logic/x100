@@ -5,7 +5,7 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use gpui::{AnyElement, Image, ObjectFit, div, img, prelude::*, px};
+use gpui::{AnyElement, Image, ObjectFit, div, img, prelude::*};
 use x100_client::Client;
 use x100_core::file::FileRef;
 use x100_core::id::ProjectId;
@@ -46,12 +46,12 @@ pub fn pending(path: &std::path::Path) -> AnyElement {
         .unwrap_or_else(|| path.display().to_string());
     div()
         .flex_none()
-        .max_w(px(220.))
-        .px(px(10.))
-        .py(px(7.))
-        .rounded(px(8.))
+        .max_w(crate::theme::px(220.))
+        .px(crate::theme::px(10.))
+        .py(crate::theme::px(7.))
+        .rounded(crate::theme::px(8.))
         .bg(gpui::rgb(0x0a0a0b))
-        .text_size(px(theme::SMALL))
+        .text_size(crate::theme::px(theme::SMALL))
         .text_color(theme::text())
         .whitespace_nowrap()
         .overflow_hidden()
@@ -64,25 +64,25 @@ pub fn pending(path: &std::path::Path) -> AnyElement {
 pub fn preview(file: &FileRef, image: Option<Arc<Image>>) -> AnyElement {
     let frame = div()
         .flex_none()
-        .rounded(px(8.))
+        .rounded(crate::theme::px(8.))
         .bg(gpui::rgb(0x0a0a0b))
         .overflow_hidden();
     match image {
         Some(image) => frame
-            .w(px(64.))
-            .h(px(56.))
+            .w(crate::theme::px(64.))
+            .h(crate::theme::px(56.))
             .child(img(image).size_full().object_fit(ObjectFit::Cover))
             .into_any_element(),
         None => frame
-            .max_w(px(220.))
-            .px(px(10.))
-            .py(px(7.))
+            .max_w(crate::theme::px(220.))
+            .px(crate::theme::px(10.))
+            .py(crate::theme::px(7.))
             .flex()
             .flex_col()
-            .gap(px(2.))
+            .gap(crate::theme::px(2.))
             .child(
                 div()
-                    .text_size(px(theme::SMALL))
+                    .text_size(crate::theme::px(theme::SMALL))
                     .text_color(theme::text())
                     .whitespace_nowrap()
                     .overflow_hidden()
@@ -91,7 +91,7 @@ pub fn preview(file: &FileRef, image: Option<Arc<Image>>) -> AnyElement {
             )
             .child(
                 div()
-                    .text_size(px(theme::TINY))
+                    .text_size(crate::theme::px(theme::TINY))
                     .text_color(theme::muted())
                     .child(format!(
                         "{} · {}",

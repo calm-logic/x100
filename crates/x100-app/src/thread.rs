@@ -7,7 +7,7 @@ use std::collections::HashMap;
 
 use gpui::{
     Context, Entity, EventEmitter, Focusable, FontWeight, ListAlignment, ListState, ObjectFit,
-    SharedString, Subscription, Window, div, img, list, prelude::*, px,
+    SharedString, Subscription, Window, div, img, list, prelude::*,
 };
 use x100_client::Change;
 use x100_client::roadmap::{AttachedEvidence, Entry, Thread, What, Who};
@@ -110,7 +110,7 @@ impl ThreadView {
             on,
             model: None,
             looks: HashMap::new(),
-            list: ListState::new(0, ListAlignment::Bottom, px(400.)),
+            list: ListState::new(0, ListAlignment::Bottom, crate::theme::px(400.)),
             parsed: HashMap::new(),
             input,
             sending: None,
@@ -253,12 +253,12 @@ impl ThreadView {
                     .when(!tail.is_empty(), |d| {
                         d.child(
                             div()
-                                .px(px(8.))
-                                .py(px(6.))
-                                .rounded(px(6.))
+                                .px(crate::theme::px(8.))
+                                .py(crate::theme::px(6.))
+                                .rounded(crate::theme::px(6.))
                                 .bg(gpui::rgb(0x111113))
                                 .font_family(theme::MONO)
-                                .text_size(px(theme::TINY))
+                                .text_size(crate::theme::px(theme::TINY))
                                 .text_color(theme::muted())
                                 .children(
                                     tail.into_iter()
@@ -293,7 +293,7 @@ impl ThreadView {
                     .when(*recordings > 0, |d| {
                         d.child(
                             div()
-                                .text_size(px(theme::TINY))
+                                .text_size(crate::theme::px(theme::TINY))
                                 .text_color(theme::dim())
                                 .child(select::text(match recordings {
                                     1 => "With 1 recording".to_owned(),
@@ -316,14 +316,14 @@ impl ThreadView {
                     self.project,
                     file,
                     media_type,
-                    px(200.),
+                    crate::theme::px(200.),
                     cx,
                 );
                 card(&e, "recorded the work")
                     .child(shot)
                     .child(
                         div()
-                            .text_size(px(theme::TINY))
+                            .text_size(crate::theme::px(theme::TINY))
                             .text_color(theme::muted())
                             .child(select::text(format!("{name} \u{b7} {how}"))),
                     )
@@ -332,8 +332,8 @@ impl ThreadView {
         };
         div()
             .w_full()
-            .px(px(14.))
-            .py(px(5.))
+            .px(crate::theme::px(14.))
+            .py(crate::theme::px(5.))
             .child(body)
             .into_any_element()
     }
@@ -345,12 +345,12 @@ fn card(e: &Entry, did: &str) -> gpui::Div {
         .w_full()
         .flex()
         .flex_col()
-        .gap(px(5.))
-        .px(px(11.))
-        .py(px(9.))
-        .rounded(px(10.))
+        .gap(crate::theme::px(5.))
+        .px(crate::theme::px(11.))
+        .py(crate::theme::px(9.))
+        .rounded(crate::theme::px(10.))
         .bg(theme::raised())
-        .text_size(px(theme::TEXT))
+        .text_size(crate::theme::px(theme::TEXT))
         .text_color(theme::body())
         .child(byline(e, did))
 }
@@ -358,8 +358,8 @@ fn card(e: &Entry, did: &str) -> gpui::Div {
 fn byline(e: &Entry, did: &str) -> gpui::Div {
     div()
         .flex()
-        .gap(px(6.))
-        .text_size(px(theme::TINY))
+        .gap(crate::theme::px(6.))
+        .text_size(crate::theme::px(theme::TINY))
         .child(
             div()
                 .font_weight(FontWeight::SEMIBOLD)
@@ -392,7 +392,7 @@ fn render_evidence(
                 project,
                 f.id,
                 &f.media_type,
-                px(180.),
+                crate::theme::px(180.),
                 cx,
             ))
         } else {
@@ -400,9 +400,9 @@ fn render_evidence(
                 .update(cx, |s, cx| s.image(project, f.id, &f.media_type, cx))
                 .map(|image| {
                     div()
-                        .h(px(160.))
+                        .h(crate::theme::px(160.))
                         .w_full()
-                        .rounded(px(6.))
+                        .rounded(crate::theme::px(6.))
                         .overflow_hidden()
                         .child(img(image).size_full().object_fit(ObjectFit::Contain))
                         .into_any_element()
@@ -413,16 +413,16 @@ fn render_evidence(
         .debug_selector(|| "comment-evidence".into())
         .flex()
         .flex_col()
-        .gap(px(4.))
-        .p(px(8.))
-        .rounded(px(8.))
+        .gap(crate::theme::px(4.))
+        .p(crate::theme::px(8.))
+        .rounded(crate::theme::px(8.))
         .bg(theme::bg())
         .child(
             div()
                 .flex()
                 .items_center()
-                .gap(px(6.))
-                .text_size(px(theme::TINY))
+                .gap(crate::theme::px(6.))
+                .text_size(crate::theme::px(theme::TINY))
                 .child(widgets::pill(ev.kind.clone()))
                 .child(
                     div()
@@ -432,19 +432,19 @@ fn render_evidence(
         )
         .child(
             div()
-                .text_size(px(theme::SMALL))
+                .text_size(crate::theme::px(theme::SMALL))
                 .text_color(theme::text())
                 .child(select::text(ev.summary.clone())),
         )
         .when_some(ev.detail.clone(), |d, detail| {
             d.child(
                 div()
-                    .px(px(6.))
-                    .py(px(3.))
-                    .rounded(px(5.))
+                    .px(crate::theme::px(6.))
+                    .py(crate::theme::px(3.))
+                    .rounded(crate::theme::px(5.))
                     .bg(gpui::rgb(0x111113))
                     .font_family(theme::MONO)
-                    .text_size(px(theme::TINY))
+                    .text_size(crate::theme::px(theme::TINY))
                     .text_color(theme::muted())
                     .child(select::text(detail)),
             )
@@ -453,7 +453,7 @@ fn render_evidence(
         .when_some(ev.file.as_ref(), |d, f| {
             d.child(
                 div()
-                    .text_size(px(theme::TINY))
+                    .text_size(crate::theme::px(theme::TINY))
                     .text_color(theme::dim())
                     .child(select::text(format!("{} \u{b7} {}", f.name, f.media_type))),
             )
@@ -472,8 +472,8 @@ fn comment(
 ) -> gpui::AnyElement {
     let quote = answers.map(|a| {
         div()
-            .pl(px(8.))
-            .text_size(px(theme::TINY))
+            .pl(crate::theme::px(8.))
+            .text_size(crate::theme::px(theme::TINY))
             .text_color(theme::muted())
             .whitespace_nowrap()
             .overflow_hidden()
@@ -484,11 +484,11 @@ fn comment(
         .max_w(gpui::relative(0.88))
         .flex()
         .flex_col()
-        .gap(px(6.))
-        .px(px(11.))
-        .py(px(8.))
-        .rounded(px(14.))
-        .text_size(px(theme::TEXT))
+        .gap(crate::theme::px(6.))
+        .px(crate::theme::px(11.))
+        .py(crate::theme::px(8.))
+        .rounded(crate::theme::px(14.))
+        .text_size(crate::theme::px(theme::TEXT))
         .text_color(theme::text())
         .children(quote)
         .children(text)
@@ -499,17 +499,17 @@ fn comment(
             .flex()
             .flex_col()
             .items_end()
-            .gap(px(3.))
+            .gap(crate::theme::px(3.))
             .child(
                 div()
-                    .text_size(px(theme::TINY))
+                    .text_size(crate::theme::px(theme::TINY))
                     .text_color(theme::dim())
                     .child(select::text(format!("You \u{b7} {}", e.at))),
             )
             .child(
                 bubble
                     .debug_selector(|| "thread-mine".into())
-                    .rounded_br(px(4.))
+                    .rounded_br(crate::theme::px(4.))
                     .bg(theme::mine()),
             )
             .into_any_element(),
@@ -518,13 +518,13 @@ fn comment(
             .flex()
             .flex_col()
             .items_start()
-            .gap(px(3.))
+            .gap(crate::theme::px(3.))
             .child(
                 div()
                     .flex()
                     .items_center()
-                    .gap(px(6.))
-                    .text_size(px(theme::TINY))
+                    .gap(crate::theme::px(6.))
+                    .text_size(crate::theme::px(theme::TINY))
                     .child(match &e.who {
                         Who::Agent { id, .. } => looks
                             .get(id)
@@ -546,7 +546,7 @@ fn comment(
             .child(
                 bubble
                     .debug_selector(|| "thread-theirs".into())
-                    .rounded_bl(px(4.))
+                    .rounded_bl(crate::theme::px(4.))
                     .bg(theme::theirs()),
             )
             .into_any_element(),
@@ -558,8 +558,8 @@ impl Render for ThreadView {
         self.laid = 0;
         let Some(t) = self.model.clone() else {
             return div()
-                .p(px(16.))
-                .text_size(px(theme::TEXT))
+                .p(crate::theme::px(16.))
+                .text_size(crate::theme::px(theme::TEXT))
                 .text_color(theme::dim())
                 .child("This is gone from the project.")
                 .into_any_element();
@@ -587,110 +587,133 @@ impl Render for ThreadView {
                     .flex_none()
                     .flex()
                     .items_start()
-                    .gap(px(10.))
-                    .px(px(14.))
-                    .py(px(10.))
+                    .gap(crate::theme::px(10.))
+                    .px(crate::theme::px(14.))
+                    .py(crate::theme::px(10.))
                     .child(
                         div()
                             .flex_1()
                             .min_w_0()
                             .flex()
                             .flex_col()
-                            .gap(px(2.))
+                            .gap(crate::theme::px(2.))
                             .child(
                                 div()
                                     .debug_selector(|| "thread-title".into())
-                                    .text_size(px(theme::ROW_TEXT))
+                                    .text_size(crate::theme::px(theme::ROW_TEXT))
                                     .font_weight(FontWeight::SEMIBOLD)
                                     .text_color(theme::text())
                                     .child(select::text(t.title.clone())),
                             )
                             .child(
                                 div()
-                                    .text_size(px(theme::TINY))
+                                    .text_size(crate::theme::px(theme::TINY))
                                     .text_color(theme::muted())
                                     .child(select::text(t.about.clone())),
                             )
                             .when(!t.spec_links.is_empty(), |d| {
-                                d.child(div().flex().flex_wrap().gap(px(5.)).pt(px(4.)).children(
-                                    t.spec_links.iter().enumerate().map(|(idx, link)| {
-                                        let label = if link.missing {
-                                            format!("{} (removed from spec)", link.label)
-                                        } else {
-                                            link.label.clone()
-                                        };
-                                        let spec = link.spec;
-                                        let section = link.section.clone();
-                                        let item = link.item.clone();
-                                        widgets::clickable(("task-spec-link", idx))
-                                            .debug_selector(move || format!("task-spec-link-{idx}"))
-                                            .px(px(7.))
-                                            .py(px(2.))
-                                            .rounded(px(6.))
-                                            .bg(theme::raised())
-                                            .text_size(px(theme::TINY))
-                                            .text_color(if link.missing {
-                                                theme::ask()
-                                            } else {
-                                                theme::text()
-                                            })
-                                            .on_click(cx.listener(move |_, _, _, cx| {
-                                                cx.emit(ThreadEvent::OpenSpec {
-                                                    spec,
-                                                    section: section.clone(),
-                                                    item: item.clone(),
-                                                });
-                                            }))
-                                            .child(select::label(label))
-                                    }),
-                                ))
+                                d.child(
+                                    div()
+                                        .flex()
+                                        .flex_wrap()
+                                        .gap(crate::theme::px(5.))
+                                        .pt(crate::theme::px(4.))
+                                        .children(t.spec_links.iter().enumerate().map(
+                                            |(idx, link)| {
+                                                let label = if link.missing {
+                                                    format!("{} (removed from spec)", link.label)
+                                                } else {
+                                                    link.label.clone()
+                                                };
+                                                let spec = link.spec;
+                                                let section = link.section.clone();
+                                                let item = link.item.clone();
+                                                widgets::clickable(("task-spec-link", idx))
+                                                    .debug_selector(move || {
+                                                        format!("task-spec-link-{idx}")
+                                                    })
+                                                    .px(crate::theme::px(7.))
+                                                    .py(crate::theme::px(2.))
+                                                    .rounded(crate::theme::px(6.))
+                                                    .bg(theme::raised())
+                                                    .text_size(crate::theme::px(theme::TINY))
+                                                    .text_color(if link.missing {
+                                                        theme::ask()
+                                                    } else {
+                                                        theme::text()
+                                                    })
+                                                    .on_click(cx.listener(move |_, _, _, cx| {
+                                                        cx.emit(ThreadEvent::OpenSpec {
+                                                            spec,
+                                                            section: section.clone(),
+                                                            item: item.clone(),
+                                                        });
+                                                    }))
+                                                    .child(select::label(label))
+                                            },
+                                        )),
+                                )
                             })
                             .when(!t.active_tasks.is_empty(), |d| {
                                 d.child(
                                     div()
                                         .flex()
                                         .flex_col()
-                                        .gap(px(4.))
-                                        .pt(px(6.))
+                                        .gap(crate::theme::px(4.))
+                                        .pt(crate::theme::px(6.))
                                         .child(
                                             div()
-                                                .text_size(px(theme::TINY))
+                                                .text_size(crate::theme::px(theme::TINY))
                                                 .font_weight(FontWeight::MEDIUM)
                                                 .text_color(theme::dim())
                                                 .child("ACTIVE TASKS"),
                                         )
-                                        .child(div().flex().flex_wrap().gap(px(5.)).children(
-                                            t.active_tasks.iter().enumerate().map(|(idx, task)| {
-                                                let task_id = task.id;
-                                                let colour = tasks::status_colour(task.status);
-                                                widgets::clickable(("spec-active-task", idx))
-                                                    .debug_selector(move || {
-                                                        format!("spec-active-task-{idx}")
-                                                    })
-                                                    .flex()
-                                                    .items_center()
-                                                    .gap(px(5.))
-                                                    .px(px(7.))
-                                                    .py(px(3.))
-                                                    .rounded(px(6.))
-                                                    .bg(theme::raised())
-                                                    .text_size(px(theme::TINY))
-                                                    .on_click(cx.listener(move |_, _, _, cx| {
-                                                        cx.emit(ThreadEvent::OpenTask(task_id));
-                                                    }))
-                                                    .child(widgets::dot(6., colour))
-                                                    .child(
-                                                        div().text_color(theme::muted()).child(
-                                                            select::label(task.code.clone()),
-                                                        ),
-                                                    )
-                                                    .child(
-                                                        div().text_color(theme::text()).child(
-                                                            select::label(task.title.clone()),
-                                                        ),
-                                                    )
-                                            }),
-                                        )),
+                                        .child(
+                                            div()
+                                                .flex()
+                                                .flex_wrap()
+                                                .gap(crate::theme::px(5.))
+                                                .children(t.active_tasks.iter().enumerate().map(
+                                                    |(idx, task)| {
+                                                        let task_id = task.id;
+                                                        let colour =
+                                                            tasks::status_colour(task.status);
+                                                        widgets::clickable((
+                                                            "spec-active-task",
+                                                            idx,
+                                                        ))
+                                                        .debug_selector(move || {
+                                                            format!("spec-active-task-{idx}")
+                                                        })
+                                                        .flex()
+                                                        .items_center()
+                                                        .gap(crate::theme::px(5.))
+                                                        .px(crate::theme::px(7.))
+                                                        .py(crate::theme::px(3.))
+                                                        .rounded(crate::theme::px(6.))
+                                                        .bg(theme::raised())
+                                                        .text_size(crate::theme::px(theme::TINY))
+                                                        .on_click(cx.listener(
+                                                            move |_, _, _, cx| {
+                                                                cx.emit(ThreadEvent::OpenTask(
+                                                                    task_id,
+                                                                ));
+                                                            },
+                                                        ))
+                                                        .child(widgets::dot(6., colour))
+                                                        .child(
+                                                            div().text_color(theme::muted()).child(
+                                                                select::label(task.code.clone()),
+                                                            ),
+                                                        )
+                                                        .child(
+                                                            div().text_color(theme::text()).child(
+                                                                select::label(task.title.clone()),
+                                                            ),
+                                                        )
+                                                    },
+                                                )),
+                                        ),
                                 )
                             }),
                     )
@@ -709,13 +732,13 @@ impl Render for ThreadView {
                             .flex_none()
                             .flex()
                             .items_center()
-                            .gap(px(10.))
-                            .px(px(14.))
-                            .py(px(8.))
+                            .gap(crate::theme::px(10.))
+                            .px(crate::theme::px(14.))
+                            .py(crate::theme::px(8.))
                             .child(
                                 div()
                                     .flex_1()
-                                    .text_size(px(theme::SMALL))
+                                    .text_size(crate::theme::px(theme::SMALL))
                                     .text_color(theme::ask())
                                     .child(words),
                             )
@@ -744,8 +767,8 @@ impl Render for ThreadView {
                     .when(t.entries.is_empty(), |d| {
                         d.child(
                             div()
-                                .p(px(14.))
-                                .text_size(px(theme::SMALL))
+                                .p(crate::theme::px(14.))
+                                .text_size(crate::theme::px(theme::SMALL))
                                 .text_color(theme::dim())
                                 .child("No comments yet."),
                         )
@@ -756,23 +779,23 @@ impl Render for ThreadView {
                     .flex_none()
                     .flex()
                     .flex_col()
-                    .gap(px(6.))
-                    .px(px(14.))
-                    .py(px(10.))
+                    .gap(crate::theme::px(6.))
+                    .px(crate::theme::px(14.))
+                    .py(crate::theme::px(10.))
                     .child(
                         div()
                             .flex()
                             .items_end()
-                            .gap(px(8.))
+                            .gap(crate::theme::px(8.))
                             .child(
                                 div()
                                     .id("thread-input")
                                     .debug_selector(|| "thread-input".into())
                                     .flex_1()
                                     .min_w_0()
-                                    .px(px(10.))
-                                    .py(px(7.))
-                                    .rounded(px(10.))
+                                    .px(crate::theme::px(10.))
+                                    .py(crate::theme::px(7.))
+                                    .rounded(crate::theme::px(10.))
                                     .bg(gpui::rgb(0x18181a))
                                     .cursor_text()
                                     .on_click(
@@ -816,22 +839,22 @@ fn preview(
     match image {
         Some(_) if media_type == "image/gif" => div()
             .flex_none()
-            .px(px(14.))
-            .pt(px(10.))
+            .px(crate::theme::px(14.))
+            .pt(crate::theme::px(10.))
             .child(crate::files::recording(
                 session,
                 project,
                 file,
                 media_type,
-                px(160.),
+                crate::theme::px(160.),
                 cx,
             ))
             .into_any_element(),
         Some(image) => div()
             .flex_none()
-            .px(px(14.))
-            .pt(px(10.))
-            .h(px(170.))
+            .px(crate::theme::px(14.))
+            .pt(crate::theme::px(10.))
+            .h(crate::theme::px(170.))
             .child(img(image).size_full().object_fit(ObjectFit::Contain))
             .into_any_element(),
         None => div().into_any_element(),

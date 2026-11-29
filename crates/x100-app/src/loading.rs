@@ -14,7 +14,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use gpui::{
-    App, Bounds, Context, Corners, Hsla, RenderImage, Window, canvas, hsla, point, prelude::*, px,
+    App, Bounds, Context, Corners, Hsla, RenderImage, Window, canvas, hsla, point, prelude::*,
     quad, size,
 };
 
@@ -249,10 +249,10 @@ impl LiquidRenderer {
                 };
                 let bg = Hsla::from(theme::bg());
                 window.paint_quad(quad(
-                    Bounds::new(point(px(0.), px(0.)), view),
-                    Corners::all(px(CORNER)),
+                    Bounds::new(point(crate::theme::px(0.), crate::theme::px(0.)), view),
+                    Corners::all(crate::theme::px(CORNER)),
                     hsla(bg.h, bg.s, bg.l, opacity),
-                    px(0.),
+                    crate::theme::px(0.),
                     theme::transparent(),
                     Default::default(),
                 ));
@@ -275,7 +275,10 @@ impl LiquidRenderer {
             (s.ex + s.ro + pad).min(vw * 0.5),
             (s.ey + s.ro + pad).min(vh * 0.5),
         );
-        let at = point(px(vw * 0.5 - hw), px(vh * 0.5 - hh));
+        let at = point(
+            crate::theme::px(vw * 0.5 - hw),
+            crate::theme::px(vh * 0.5 - hh),
+        );
         let span = (hw * 2.0, hh * 2.0);
         let density = scale.min(MOST / span.0.max(span.1));
         let target = Target {
@@ -284,7 +287,7 @@ impl LiquidRenderer {
             origin: (f32::from(at.x), f32::from(at.y)),
             span,
         };
-        let dst = Bounds::new(at, size(px(span.0), px(span.1)));
+        let dst = Bounds::new(at, size(crate::theme::px(span.0), crate::theme::px(span.1)));
 
         let bytes = render_liquid_pixels(target, (vw, vh), orb_r, frame);
         let rgba = image::RgbaImage::from_raw(target.pw, target.ph, bytes)
@@ -295,7 +298,14 @@ impl LiquidRenderer {
         {
             log::warn!("could not release the opening's previous frame: {e}");
         }
-        if let Err(e) = window.paint_image(dst, dst, Corners::all(px(0.)), image, 0, false) {
+        if let Err(e) = window.paint_image(
+            dst,
+            dst,
+            Corners::all(crate::theme::px(0.)),
+            image,
+            0,
+            false,
+        ) {
             log::warn!("could not paint the opening's frame: {e}");
         }
     }

@@ -1,7 +1,7 @@
 //! Settings, Integrations: Homebox, where projects are deployed, and GitHub, where their code is
 //! hosted so Homebox can deploy it.
 
-use gpui::{AnyElement, Context, Entity, SharedString, Subscription, Window, div, prelude::*, px};
+use gpui::{AnyElement, Context, Entity, SharedString, Subscription, Window, div, prelude::*};
 use x100_client::Change;
 use x100_core::fold::DaemonState;
 use x100_core::integration::{GitHubConnection, GitHubWay, HomeboxConnection, HomeboxWay};
@@ -304,7 +304,7 @@ impl IntegrationsPart {
                         .flex()
                         .items_center()
                         .justify_end()
-                        .gap(px(6.))
+                        .gap(crate::theme::px(6.))
                         .children(self.homebox_outcome.as_ref().map(notice::line))
                         .child(ui::value_text(c.address.clone(), theme::muted()))
                         .child(
@@ -378,7 +378,7 @@ impl IntegrationsPart {
                     .flex()
                     .items_center()
                     .justify_end()
-                    .gap(px(6.))
+                    .gap(crate::theme::px(6.))
                     .children(self.homebox_outcome.as_ref().map(notice::line))
                     .child(way_dropdown)
                     .when(
@@ -401,13 +401,13 @@ impl IntegrationsPart {
                     div()
                         .flex()
                         .items_center()
-                        .gap(px(8.))
-                        .py(px(7.))
+                        .gap(crate::theme::px(8.))
+                        .py(crate::theme::px(7.))
                         .child(
                             div()
                                 .flex_1()
                                 .min_w_0()
-                                .text_size(px(theme::TINY))
+                                .text_size(crate::theme::px(theme::TINY))
                                 .text_color(theme::muted())
                                 .child(format!(
                                     "x100 will run homebox-admin in Homebox's container to mint an \
@@ -440,7 +440,7 @@ impl IntegrationsPart {
                             .flex()
                             .items_center()
                             .justify_end()
-                            .gap(px(6.))
+                            .gap(crate::theme::px(6.))
                             .child(ui::input_box(
                                 "homebox-address".into(),
                                 Some(180.),
@@ -485,7 +485,7 @@ impl IntegrationsPart {
                         .flex()
                         .items_center()
                         .justify_end()
-                        .gap(px(6.))
+                        .gap(crate::theme::px(6.))
                         .children(self.github_outcome.as_ref().map(notice::line))
                         .child(ui::value_text(g.account.clone(), theme::muted()))
                         .child(
@@ -519,7 +519,7 @@ impl IntegrationsPart {
                         .flex()
                         .items_center()
                         .justify_end()
-                        .gap(px(6.))
+                        .gap(crate::theme::px(6.))
                         .children(self.github_outcome.as_ref().map(notice::line))
                         .child(ui::value_text("Not connected", theme::ask())),
                 )
@@ -575,7 +575,7 @@ impl IntegrationsPart {
                     .flex()
                     .items_center()
                     .justify_end()
-                    .gap(px(6.))
+                    .gap(crate::theme::px(6.))
                     .children(self.github_outcome.as_ref().map(notice::line))
                     .child(way_dropdown)
                     .child(

@@ -2,7 +2,7 @@
 //! the view opened on it. Each is an entity of its own, drawn as a cached view, and redraws only
 //! when what it shows has changed, so a change to one agent never redraws another.
 
-use gpui::{Context, Entity, EventEmitter, FontWeight, Window, div, prelude::*, px};
+use gpui::{Context, Entity, EventEmitter, FontWeight, Window, div, prelude::*};
 use x100_core::agent::Position;
 use x100_core::effort::{Effort, EffortRange};
 use x100_core::fold::{DaemonState, ProjectState};
@@ -162,13 +162,13 @@ impl Render for AgentRow {
         };
         div()
             .id("agent-row")
-            .h(px(ROW_HEIGHT))
+            .h(crate::theme::px(ROW_HEIGHT))
             .w_full()
             .flex()
             .items_center()
-            .gap(px(12.))
-            .px(px(12.))
-            .rounded(px(12.))
+            .gap(crate::theme::px(12.))
+            .px(crate::theme::px(12.))
+            .rounded(crate::theme::px(12.))
             .bg(theme::raised())
             .cursor_pointer()
             .hover(|s| s.bg(theme::hover()))
@@ -185,15 +185,15 @@ impl Render for AgentRow {
                     .min_w_0()
                     .flex()
                     .flex_col()
-                    .gap(px(2.))
+                    .gap(crate::theme::px(2.))
                     .child(
                         div()
                             .flex()
                             .items_center()
-                            .gap(px(6.))
+                            .gap(crate::theme::px(6.))
                             .child(
                                 div()
-                                    .text_size(px(theme::ROW_TEXT))
+                                    .text_size(crate::theme::px(theme::ROW_TEXT))
                                     .font_weight(FontWeight::SEMIBOLD)
                                     .text_color(theme::text())
                                     .child(select::label(m.name.clone())),
@@ -205,7 +205,7 @@ impl Render for AgentRow {
                     )
                     .child(
                         div()
-                            .text_size(px(theme::SMALL))
+                            .text_size(crate::theme::px(theme::SMALL))
                             .text_color(theme::muted())
                             .whitespace_nowrap()
                             .overflow_hidden()
@@ -214,7 +214,7 @@ impl Render for AgentRow {
                     )
                     .child(
                         div()
-                            .mt(px(5.))
+                            .mt(crate::theme::px(5.))
                             .child(widgets::meter(m.progress.unwrap_or(0))),
                     ),
             )
@@ -231,7 +231,7 @@ fn driver(m: &AgentModel) -> impl IntoElement {
         .flex()
         .flex_col()
         .items_end()
-        .gap(px(6.))
+        .gap(crate::theme::px(6.))
         .child(widgets::pill(label))
         .child(widgets::pips(m.range, m.driver_effort))
 }
@@ -287,7 +287,7 @@ impl Render for AgentHeader {
         let head = div()
             .id("head")
             .debug_selector(|| "head".into())
-            .mb(px(6.))
+            .mb(crate::theme::px(6.))
             .rounded_full()
             .when(!m.retired, |d| {
                 d.cursor_pointer()
@@ -300,24 +300,24 @@ impl Render for AgentHeader {
                 agent_seed(self.agent),
             ));
         div()
-            .h(px(HEADER_HEIGHT))
+            .h(crate::theme::px(HEADER_HEIGHT))
             .w_full()
             .flex()
             .flex_col()
             .items_center()
             .justify_end()
-            .gap(px(3.))
-            .text_size(px(theme::ROW_TEXT))
+            .gap(crate::theme::px(3.))
+            .text_size(crate::theme::px(theme::ROW_TEXT))
             .child(head)
             .child(
                 div()
                     .flex()
                     .items_center()
-                    .gap(px(6.))
+                    .gap(crate::theme::px(6.))
                     .child(
                         div()
                             .debug_selector(|| "drill-name".into())
-                            .text_size(px(theme::ROW_TEXT))
+                            .text_size(crate::theme::px(theme::ROW_TEXT))
                             .font_weight(FontWeight::SEMIBOLD)
                             .text_color(theme::text())
                             .child(select::text(m.name.clone())),
@@ -329,18 +329,18 @@ impl Render for AgentHeader {
             )
             .child(
                 div()
-                    .text_size(px(theme::SMALL))
+                    .text_size(crate::theme::px(theme::SMALL))
                     .text_color(theme::muted())
                     .child(select::text(m.doing.clone())),
             )
             .when_some(m.driver.clone(), |d, label| {
                 d.child(
                     div()
-                        .mt(px(8.))
+                        .mt(crate::theme::px(8.))
                         .flex()
                         .flex_col()
                         .items_center()
-                        .gap(px(6.))
+                        .gap(crate::theme::px(6.))
                         .child(widgets::pill(label))
                         .child(widgets::pips(m.range, m.driver_effort)),
                 )

@@ -1,7 +1,7 @@
 //! Settings, Homebox project: the project of the connected Homebox this project deploys to,
 //! picked from a dropdown of that Homebox's projects, and Unlink.
 
-use gpui::{Context, Entity, SharedString, Subscription, Window, div, prelude::*, px};
+use gpui::{Context, Entity, SharedString, Subscription, Window, div, prelude::*};
 use x100_client::Change;
 use x100_core::fold::ProjectPart;
 use x100_core::id::ProjectId;
@@ -231,7 +231,7 @@ impl Render for HomeboxPart {
             .flex()
             .items_center()
             .justify_end()
-            .gap(px(6.))
+            .gap(crate::theme::px(6.))
             .children(self.outcome.as_ref().map(notice::line))
             .when(!managed.is_empty(), |d| {
                 let current_label = m
@@ -323,7 +323,7 @@ impl Render for HomeboxPart {
             .flex()
             .items_center()
             .justify_end()
-            .gap(px(8.))
+            .gap(crate::theme::px(8.))
             .children(self.remote_outcome.as_ref().map(notice::line))
             .child(ui::value_text(remote_label, theme::muted()))
             .child(
