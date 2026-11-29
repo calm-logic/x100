@@ -361,6 +361,11 @@ impl Sandbox {
         &self.home
     }
 
+    /// What it shows read-only of the programs drivers run, as it was made with.
+    pub fn programs(&self) -> &[PathBuf] {
+        &self.spec.programs
+    }
+
     /// Whether the sandbox is still there: false once destroyed, or if its anchor died.
     pub fn is_alive(&self) -> bool {
         self.alive.load(Ordering::SeqCst)

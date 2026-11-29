@@ -175,9 +175,9 @@ impl Git {
         Ok(path)
     }
 
-    /// The repository's refs as a sandboxed git sees them, in `packed-refs` form: every ref but
-    /// the agents' branches and x100's checkpoints. The branch's own ref is the store's, loose,
-    /// and `refs/x100`, where the settled refs are, is read-only inside.
+    /// The repository's refs as a sandboxed git sees them, in `packed-refs` form: every ref but the
+    /// agents' branches, x100's checkpoints and the builder's stash. The branch's own ref is the
+    /// store's, loose, and `refs/x100`, where the settled refs are, is read-only inside.
     fn packed_view(&self) -> String {
         let o = run_raw(
             &self.project,
@@ -194,7 +194,10 @@ impl Git {
             // resets to; the checkpoints hold other agents' uncommitted work.
             let x100_own =
                 refname.starts_with("refs/x100/") && !refname.starts_with("refs/x100/settled/");
-            if refname.starts_with("refs/heads/x100/") || x100_own {
+            // The builder's own stash is their uncommitted work, and a sandbox that saw it with no
+            // reflog of it took it for a broken stash: `git stash` deleted it first, which needs
+            // the lock on `packed-refs` that the read-only common directory refuses.
+            if refname.starts_with("refs/heads/x100/") || x100_own || refname == "refs/stash" {
                 continue;
             }
             text.push_str(line);
@@ -237,6 +240,11 @@ impl Git {
         }
         let config = self.sanitized_config()?;
         let config = fs::read_to_string(&config).map_err(io(&config))?;
+        // A sandbox shows none of the builder's own git config, so without a name of its own a
+        // worker's `git commit` fails. The branch names the agent, or the task of a swarm.
+        let who = branch.rsplit('/').next().unwrap_or(&branch);
+        let config =
+            format!("{config}[user]\n\tname = x100 {who}\n\temail = {who}@x100.localhost\n");
         write_new(&common.join("config"), &config)?;
         let real = self.project.join(".git");
         let head = read_trim(&real.join("HEAD")).unwrap_or_else(|| "ref: refs/heads/main".into());
@@ -362,7 +370,7 @@ impl Git {
         };
         let refuse = |why: String| Error::Git {
             args: "symbolic-ref HEAD".into(),
-            stderr: why,
+            said: why,
         };
         let admin = out(
             worktree,
@@ -480,7 +488,7 @@ impl Git {
     fn import(&self, dir: &Path, branch: &str, tip: &str) -> Result<()> {
         let refuse = |why: String| Error::Git {
             args: format!("import {branch}"),
-            stderr: why,
+            said: why,
         };
         if !hex(tip) {
             // Never what it holds: whatever it holds came from the sandbox.
@@ -588,7 +596,7 @@ impl Git {
         .unwrap_or_default();
         Err(Error::Git {
             args: format!("commit {branch}"),
-            stderr: format!(
+            said: format!(
                 "the commits on {branch} in your sandbox were not taken ({why}). x100 takes only \
                  commits that follow the branch as it has it, {real}. Put your work on top of it, \
                  for example with `git reset --soft {real}` and a new commit, then try again."
@@ -624,8 +632,8 @@ fn piped(
     let _ = writer.join();
     if !o.status.success() {
         return Err(Error::Git {
-            args: args.join(" "),
-            stderr: String::from_utf8_lossy(&o.stderr).trim().to_owned(),
+            args: super::cut_urls(&args.join(" ")),
+            said: super::said(&o),
         });
     }
     Ok(o.stdout)
