@@ -84,8 +84,8 @@ fn a_budget_and_a_question_wait_until_the_budget_is_raised_and_the_builder_write
 /// The questions of the chief's the builder never saw (2026-11-29): one is listed only while the
 /// chief waits on its reply, and a message of the builder's about anything answered them all. Now
 /// each one waits, waited on or asked in words, until the builder answers it: a message sent in
-/// reply answers its own, one sent in reply to nothing the chief's newest. A message that asks
-/// nothing, or says it needs no reply, never waits.
+/// reply answers its own. Clients select the chief's newest for an ordinary send, while a new
+/// thread answers none. A message that asks nothing, or says it needs no reply, never waits.
 #[test]
 fn every_question_of_the_chiefs_waits_until_the_builder_answers_it() {
     let f = fernleaf();
@@ -158,8 +158,16 @@ fn every_question_of_the_chiefs_waits_until_the_builder_answers_it() {
     assert_eq!(questions(b.state()), [waited, revoke, disk]);
     assert_eq!(open(b.state()), [waited, revoke, disk], "one rule for both");
 
-    // A message in reply to nothing answers the newest; one in reply answers its own.
-    say(&mut b, 90, Route::BuilderToCeo, "It is off now.", None);
+    // An unrelated thread answers none. Clients supply a reply-to for an ordinary send.
+    say(&mut b, 89, Route::BuilderToCeo, "A separate task.", None);
+    assert_eq!(questions(b.state()), [waited, revoke, disk]);
+    say(
+        &mut b,
+        90,
+        Route::BuilderToCeo,
+        "It is off now.",
+        Some(disk),
+    );
     assert_eq!(questions(b.state()), [waited, revoke]);
     say(
         &mut b,
@@ -169,7 +177,13 @@ fn every_question_of_the_chiefs_waits_until_the_builder_answers_it() {
         Some(waited),
     );
     assert_eq!(questions(b.state()), [revoke]);
-    say(&mut b, 92, Route::BuilderToCeo, "The admin's first.", None);
+    say(
+        &mut b,
+        92,
+        Route::BuilderToCeo,
+        "The admin's first.",
+        Some(revoke),
+    );
     assert!(questions(b.state()).is_empty());
 }
 

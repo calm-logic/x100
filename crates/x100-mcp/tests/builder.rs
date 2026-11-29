@@ -1040,6 +1040,16 @@ async fn every_question_the_chief_asks_waits_until_the_builder_answers_it() {
     );
     assert_eq!(terminal_waiting(&daemon), mcp_waiting(&inbox), "{inbox}");
 
+    // Starting a new thread must leave all three questions open.
+    call(
+        &mcp,
+        "send",
+        json!({ "message": "A separate update.", "new_thread": true }),
+    )
+    .await;
+    let separate = call(&mcp, "inbox", json!({})).await;
+    assert_eq!(questions(&separate), questions(&inbox), "{separate}");
+
     // Answered with no reply named, the newest is answered and the other two wait.
     let answered = call(&mcp, "send", json!({ "message": "Yes, restart." })).await;
     assert!(answered.contains("answering msg_"), "{answered}");

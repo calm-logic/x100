@@ -387,8 +387,8 @@ impl ProjectState {
     /// or if it asks something in words ([`crate::message::asks_in_words`]) and does not say it
     /// needs no reply ([`crate::message::asks_nothing`], the words the owner's decision of
     /// 2026-11-28 reads in the builder's messages). It is answered by a message of the builder's
-    /// sent in reply to it, or, by one sent in reply to nothing, if it was the chief's newest open
-    /// question then: the rule the clients send by (`x100_client::waiting::question_answered`).
+    /// sent in reply to it. Clients supply the newest open question when no reply is selected,
+    /// unless the builder starts a new thread (`x100_client::waiting::question_answered`).
     pub fn open_questions(&self) -> impl Iterator<Item = &MessageRecord> {
         let mut open: Vec<MessageId> = Vec::new();
         for e in &self.chat {
@@ -400,12 +400,11 @@ impl ProjectState {
             };
             match m.message.route {
                 Route::CeoToBuilder if asks(m) => open.push(id),
-                Route::BuilderToCeo => match m.message.in_reply_to {
-                    Some(q) => open.retain(|o| *o != q),
-                    None => {
-                        open.pop();
+                Route::BuilderToCeo => {
+                    if let Some(q) = m.message.in_reply_to {
+                        open.retain(|o| *o != q);
                     }
-                },
+                }
                 _ => {}
             }
         }
