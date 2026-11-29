@@ -50,7 +50,7 @@ pub struct ThreadView {
     model: Option<Thread>,
     looks: HashMap<AgentId, Appearance>,
     list: ListState,
-    parsed: HashMap<(usize, bool), Markdown>,
+    parsed: HashMap<usize, Markdown>,
     input: Entity<TextInput>,
     sending: Option<Outcome>,
     /// Entries laid out in the last frame.
@@ -192,21 +192,11 @@ impl ThreadView {
     }
 
     fn markdown(&mut self, i: usize, body: &str, cx: &mut Context<Self>) -> gpui::AnyElement {
-        self.named_markdown((i, false), body, cx)
-    }
-
-    /// Quotes and bodies need separate cached parses when they belong to the same entry.
-    fn named_markdown(
-        &mut self,
-        key: (usize, bool),
-        body: &str,
-        cx: &mut Context<Self>,
-    ) -> gpui::AnyElement {
-        let id: SharedString = format!("thread-md-{}-{}", key.0, key.1).into();
+        let id: SharedString = format!("thread-md-{i}").into();
         let this = cx.entity().downgrade();
         let (session, project) = (&self.session, self.project);
         self.parsed
-            .entry(key)
+            .entry(i)
             .or_insert_with(|| crate::refs::parse(session, project, body, cx))
             .render_with_refs(
                 &id,
@@ -242,10 +232,7 @@ impl ThreadView {
                     .map(|ev| render_evidence(&self.session, self.project, ev, cx))
                     .collect();
                 let quote = line.as_ref().map(|l| format!("On {l}")).or(answers.clone());
-                let quote = quote
-                    .as_deref()
-                    .map(|q| self.named_markdown((i, true), q, cx));
-                comment(&e, quote, text, ev_cards, &self.looks)
+                comment(&e, quote.as_deref(), text, ev_cards, &self.looks)
             }
             What::Check {
                 passed,
@@ -478,7 +465,7 @@ fn render_evidence(
 /// left, under its face.
 fn comment(
     e: &Entry,
-    answers: Option<gpui::AnyElement>,
+    answers: Option<&str>,
     text: Option<gpui::AnyElement>,
     evidence: Vec<gpui::AnyElement>,
     looks: &HashMap<AgentId, Appearance>,
@@ -491,7 +478,7 @@ fn comment(
             .whitespace_nowrap()
             .overflow_hidden()
             .text_ellipsis()
-            .child(a)
+            .child(select::text(a.to_owned()))
     });
     let bubble = div()
         .max_w(gpui::relative(0.88))

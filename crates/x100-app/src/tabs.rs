@@ -347,12 +347,7 @@ impl MainPanel {
                 entity.into()
             }
             Tab::Budget => cx.new(|cx| BudgetTab::new(session, project, cx)).into(),
-            Tab::Log => {
-                let entity = cx.new(|cx| LogView::new(session, project, cx));
-                let sub = cx.subscribe(&entity, |this, _, found, cx| this.open_ref(*found, cx));
-                self.tab_subs.insert(Tab::Log, sub);
-                entity.into()
-            }
+            Tab::Log => cx.new(|cx| LogView::new(session, project, cx)).into(),
             Tab::Preview => cx.new(|cx| PreviewView::new(session, project, cx)).into(),
             Tab::Infra => cx.new(|cx| InfraView::new(session, project, cx)).into(),
             Tab::Settings => cx.new(|cx| SettingsView::new(session, project, cx)).into(),

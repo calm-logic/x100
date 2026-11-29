@@ -163,14 +163,10 @@ Each item is tagged:
   model sees. So a screenshot the builder attaches is one the chief, and any worker it hands it to, can look at.
   Large files and other kinds are refused, saying why.
 - **v1 (owner, 2026-11-28, PRD-92)** Wherever the app shows what an agent or the builder wrote, in the chat and
-  in task, file, spec and merge-line comments, reports and progress notes in the Log, each id it names is
-  drawn as a link to what it names: an agent
+  in task, file, spec and merge-line comments, each id it names is drawn as a link to what it names: an agent
   by its name (`@agt_…` as `@` and the name), a task by its number and title, and a comment, message, spec, file
   or evidence item by a short label. An id the project does not know stays as written. The stored text keeps
-  the ids, so agents and the builder's MCP server read them unchanged. This includes table cells, list items,
-  bold text and ids beside punctuation. In a table a task keeps its number and at most 28 characters of its
-  title, including an ellipsis when shortened; hovering the cell shows its full label. An id alone in
-  backticks is a link; one among other code stays code.
+  the ids, so agents and the builder's MCP server read them unchanged.
 - **v1** The main panel has tabs, in this order: Team, Specs, Tasks, Budget, Log, Preview, Infra,
   Settings. The Infra tab is hidden while the project has no Homebox link or non-local environments. Evidence and
   attachments live inline inside task comment threads rather than a separate Files tab. A tab shows a dot when

@@ -3653,13 +3653,8 @@ Neither interface holds logic of its own beyond drawing and input.
   puts each id a message or a comment names (`tsk_`, `agt_`, `cmt_`, `msg_`, `spc_`, `fil_`, `evi_`) by the name
   `refs::named` gives it: an agent by its role, a task by its number and title, the others by a short label.
   Each is a link that `MainPanel::open_ref` opens where `refs::place` says. The chat, the task, file and spec
-  threads (`ThreadView`), a merge's line comments (`ReviewView`) and the Log all draw bodies through
-  `refs::parse`; progress notes currently appear in the Log. The Log caches parsed visible rows by `Seq`,
-  invalidates those names on project changes, and sends a clicked ref to `MainPanel::open_ref`, as threads
-  and review do. `refs::parse` is also the entry point for task timeline callers and for reply quotes.
-  A task label in a table retains its number
-  and at most 28 Unicode characters of title, including the ellipsis; the cell's tooltip holds each shortened
-  label in full. An id the project does not hold, or one among other code
+  threads (`ThreadView`) and a merge's line comments (`ReviewView`) all draw bodies this way; the threads and
+  the review send a click up as an `OpenRef` event. An id the project does not hold, or one among other code
   in backticks, stays as written; an id alone in backticks is drawn by name. Only the window changes: the
   stored text keeps its ids. The binary starts the client with
   `Client::start`, which returns at once, and opens the opening first: `loading::Splash` on a see-through
