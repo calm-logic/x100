@@ -35,6 +35,7 @@ use x100_store::{Git, ProjectStore};
 pub use items::{describe, turn_input};
 pub(crate) use why::last_turn;
 
+pub(crate) use items::failure;
 use items::party;
 
 use crate::branches;
