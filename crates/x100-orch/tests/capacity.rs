@@ -161,6 +161,14 @@ async fn moves_to_a_key(limit: &str) {
     // The login is spent until 11pm in the machine's time zone, with a job to say when it resets,
     // and nothing cooled off: a limit is not an outage.
     let until = spent_until(limit);
+    // The failure is recorded with that reset, so its Log line says until when.
+    assert!(matches!(
+        &ds[0].state,
+        DriverState::Failed(Failure::Error {
+            provider: Some(ProviderFailure::UsageLimit { resets_at: Some(at), .. }),
+            ..
+        }) if *at == until
+    ));
     w.daemon.with_state(|d| {
         let windows = d.windows(&account());
         assert_eq!(windows.len(), 1);
@@ -303,6 +311,71 @@ steps = [{ fail = "run", detail = "broken" }]
             .iter()
             .all(|d| matches!(s.driver(*d).unwrap().state, DriverState::Failed(_)))
     );
+    w.finish().await;
+}
+
+/// T-011: the chief stopped between requests when its cheapest model kept failing, because with
+/// no task the failed harness and model were not held against its next driver, which took the
+/// same cheapest one again. Now the next driver goes to the other harness and the turn is done.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_chief_with_no_task_moves_off_a_harness_and_model_that_failed() {
+    let broken = r#"
+[harness]
+name = "fake-broken"
+
+[[model]]
+model = "broken"
+context_window = 200000
+efforts = ["low", "medium", "high"]
+price = { input = 1.0, output = 5.0 }
+
+[[turn]]
+repeat = true
+steps = [{ fail = "run", detail = "broken" }]
+"#;
+    let healthy = r#"
+[harness]
+name = "fake-healthy"
+
+[[model]]
+model = "healthy"
+context_window = 200000
+efforts = ["low", "medium", "high"]
+price = { input = 1.5, output = 7.5 }
+
+[[turn]]
+repeat = true
+steps = [{ text = "Hello." }]
+"#;
+    let providers = [healthy];
+    let mut setup = Setup::new(broken);
+    setup.providers = &providers;
+    setup.start = Start::New;
+    let w = World::new(setup).await;
+    let (broken_on, healthy_on) = (w.harnesses[0], w.harnesses[1]);
+    w.say("hello").await;
+    let ceo = w.ceo;
+    w.until("a driver on the healthy harness ran", move |s| {
+        s.agent(ceo).unwrap().drivers.iter().any(|d| {
+            let r = s.driver(*d).unwrap();
+            r.driver.harness == healthy_on && r.turns > 0
+        })
+    })
+    .await;
+    w.settle().await;
+    let s = w.state();
+    let drivers: Vec<_> = s
+        .agent(ceo)
+        .unwrap()
+        .drivers
+        .iter()
+        .map(|d| s.driver(*d).unwrap())
+        .collect();
+    assert_eq!(drivers.len(), 2, "one failed, the next went elsewhere");
+    assert_eq!(drivers[0].driver.harness, broken_on, "the cheaper one first");
+    assert!(matches!(drivers[0].state, DriverState::Failed(_)));
+    assert_eq!(drivers[1].driver.harness, healthy_on);
+    assert!(!matches!(drivers[1].state, DriverState::Failed(_)));
     w.finish().await;
 }
 

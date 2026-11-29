@@ -5,7 +5,8 @@ use x100_core::driver::{
     DriverEvent, Failure, Handoff, HandoffCause, InFlight, Incompatible, PlannedReason,
     RetireReason, StopReason, TakeoverCause, Unfit,
 };
-use x100_core::harness::{OneOffCall, OneOffPurpose};
+use x100_core::capacity::Account;
+use x100_core::harness::{OneOffCall, OneOffPurpose, ProviderFailure};
 use x100_core::id::DriverId;
 use x100_core::ledger::BudgetReached;
 use x100_core::money::Percent;
@@ -170,6 +171,28 @@ pub(super) fn driver_event(n: &Names, driver: DriverId, event: &DriverEvent) -> 
         ),
         DriverEvent::Stopped(reason) => {
             format!("Stopped {who}'s driver: {}", stop_reason(*reason))
+        }
+        DriverEvent::Failed(Failure::Error {
+            provider: Some(ProviderFailure::UsageLimit { said, resets_at }),
+            ..
+        }) => {
+            let account = n
+                .project
+                .driver(driver)
+                .and_then(|d| n.daemon.harness(d.driver.harness))
+                .map_or_else(
+                    || "its account".into(),
+                    |h| format!("the {}", words::account(n.daemon, &Account::of(h))),
+                );
+            let until = resets_at.map_or_else(
+                || "until it resets, at a time it did not give".into(),
+                |at| format!("until {}", words::moment(at)),
+            );
+            format!(
+                "{who}'s driver stopped because {account} is out of usage, and it is skipped \
+                 {until}: {}",
+                snippet(said)
+            )
         }
         DriverEvent::Failed(f) => format!("{who}'s driver failed: {}", failure(f)),
     }
