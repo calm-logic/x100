@@ -100,6 +100,9 @@ pub enum Field {
     MinimumRepeat,
     SandboxPrograms,
     RunWithoutSandbox,
+    BuildSlots,
+    BuildSlotsDir,
+    BuildMemoryFloor,
     DecisionThreshold,
     DesktopNotifications,
 }
@@ -107,9 +110,12 @@ pub enum Field {
 /// What the daemon's own default for the projects root is, which the client cannot see.
 const DAEMON_ROOT: &str = "~/x100, or the folder the daemon was started with";
 
+/// What the build slots' folder is when none is set.
+const OWN_SLOTS: &str = "x100's own, in its data folder";
+
 impl Field {
     /// Every one, in the order they are shown: group by group, as [`Group::ALL`] orders them.
-    pub const ALL: [Field; 22] = [
+    pub const ALL: [Field; 25] = [
         Field::RetireAtContext,
         Field::CompactAtContext,
         Field::RetireAfterTasks,
@@ -130,6 +136,9 @@ impl Field {
         Field::MinimumRepeat,
         Field::SandboxPrograms,
         Field::RunWithoutSandbox,
+        Field::BuildSlots,
+        Field::BuildSlotsDir,
+        Field::BuildMemoryFloor,
         Field::DecisionThreshold,
         Field::DesktopNotifications,
     ];
@@ -150,7 +159,11 @@ impl Field {
             F::NewWorkBelow | F::ChiefAndLeadsBelow | F::LimitFallback => Group::Windows,
             F::MemoryFloor | F::DiskFloor | F::ProjectsRoot => Group::Room,
             F::DefaultWaitDeadline | F::MinimumRepeat => Group::Scheduling,
-            F::SandboxPrograms | F::RunWithoutSandbox => Group::Sandbox,
+            F::SandboxPrograms
+            | F::RunWithoutSandbox
+            | F::BuildSlots
+            | F::BuildSlotsDir
+            | F::BuildMemoryFloor => Group::Sandbox,
             F::DecisionThreshold => Group::Decision,
             F::DesktopNotifications => Group::App,
         }
@@ -165,9 +178,10 @@ impl Field {
             | F::NewWorkBelow
             | F::ChiefAndLeadsBelow
             | F::DecisionThreshold => Kind::Share,
-            F::RetireAfterTasks | F::TurnsWithoutProgress | F::TerminalDriversPerLogin => {
-                Kind::Count
-            }
+            F::RetireAfterTasks
+            | F::TurnsWithoutProgress
+            | F::TerminalDriversPerLogin
+            | F::BuildSlots => Kind::Count,
             F::RetireAfterAge
             | F::StallTimeout
             | F::LastTurnLimit
@@ -175,8 +189,8 @@ impl Field {
             | F::LimitFallback
             | F::DefaultWaitDeadline
             | F::MinimumRepeat => Kind::Time,
-            F::MemoryFloor | F::DiskFloor => Kind::Bytes,
-            F::ProjectsRoot => Kind::Folder,
+            F::MemoryFloor | F::DiskFloor | F::BuildMemoryFloor => Kind::Bytes,
+            F::ProjectsRoot | F::BuildSlotsDir => Kind::Folder,
             F::SandboxPrograms => Kind::Paths,
             F::RunWithoutSandbox | F::DesktopNotifications => Kind::Switch,
         }
@@ -205,6 +219,9 @@ impl Field {
             F::MinimumRepeat => "Shortest repeat",
             F::SandboxPrograms => "Also shown to every sandbox",
             F::RunWithoutSandbox => "Run drivers without a sandbox (unsafe)",
+            F::BuildSlots => "Builds at once, at most",
+            F::BuildSlotsDir => "Build slots' folder",
+            F::BuildMemoryFloor => "Free memory before a build",
             F::DecisionThreshold => "Raise the risk when it is less sure than",
             F::DesktopNotifications => "Desktop notifications",
         }
@@ -278,6 +295,18 @@ impl Field {
                 "Drivers run as you, with your files, your logins and your network. Anything an \
                  agent runs can read or change them."
             }
+            F::BuildSlots => {
+                "The most builds that run at once in all sandboxes together. Each takes one \
+                 slot file for as long as cargo runs; the rest wait. 0 limits nothing."
+            }
+            F::BuildSlotsDir => {
+                "The folder of the slot files, slot0 and on, which every sandbox shows \
+                 read-only. A cargo wrapper of yours that takes the same files with flock -n \
+                 shares the slots. A sandbox made before a change keeps x100's own."
+            }
+            F::BuildMemoryFloor => {
+                "A build that has its slot waits until the machine has this much free memory."
+            }
             F::DecisionThreshold => {
                 "A decision model's answer less sure than this has its risk raised one level. \
                  From 50 to 95."
@@ -326,6 +355,12 @@ impl Field {
             F::SandboxPrograms if s.sandbox_programs.is_empty() => "none".to_owned(),
             F::SandboxPrograms => paths(&s.sandbox_programs),
             F::RunWithoutSandbox => on(s.run_without_sandbox),
+            F::BuildSlots => s.build_slots.to_string(),
+            F::BuildSlotsDir => s
+                .build_slots_dir
+                .as_ref()
+                .map_or_else(|| OWN_SLOTS.to_owned(), |p| p.display().to_string()),
+            F::BuildMemoryFloor => bytes(s.build_memory_floor),
             F::DecisionThreshold => share(s.decision_threshold),
             F::DesktopNotifications => on(s.desktop_notifications),
         }
@@ -336,6 +371,7 @@ impl Field {
         match self {
             Field::ProjectsRoot if s.projects_root.is_none() => String::new(),
             Field::SandboxPrograms if s.sandbox_programs.is_empty() => String::new(),
+            Field::BuildSlotsDir if s.build_slots_dir.is_none() => String::new(),
             _ => self.shown(s),
         }
     }
@@ -364,6 +400,9 @@ impl Field {
             F::MinimumRepeat => "minimum_repeat",
             F::SandboxPrograms => "sandbox_programs",
             F::RunWithoutSandbox => "run_without_sandbox",
+            F::BuildSlots => "build_slots",
+            F::BuildSlotsDir => "build_slots_dir",
+            F::BuildMemoryFloor => "build_memory_floor",
             F::DecisionThreshold => "decision_threshold",
             F::DesktopNotifications => "desktop_notifications",
         }
@@ -413,6 +452,9 @@ impl Field {
             F::MinimumRepeat => S::MinimumRepeat(s.minimum_repeat),
             F::SandboxPrograms => S::SandboxPrograms(s.sandbox_programs.clone()),
             F::RunWithoutSandbox => S::RunWithoutSandbox(s.run_without_sandbox),
+            F::BuildSlots => S::BuildSlots(s.build_slots),
+            F::BuildSlotsDir => S::BuildSlotsDir(s.build_slots_dir.clone()),
+            F::BuildMemoryFloor => S::BuildMemoryFloor(s.build_memory_floor),
             F::DecisionThreshold => S::DecisionThreshold(s.decision_threshold),
             F::DesktopNotifications => S::DesktopNotifications(s.desktop_notifications),
         })
@@ -458,6 +500,10 @@ impl Field {
             ),
             F::SandboxPrograms => S::SandboxPrograms(path_list(text)),
             F::RunWithoutSandbox => S::RunWithoutSandbox(switch(text)?),
+            F::BuildSlots => S::BuildSlots(count(text)?),
+            F::BuildSlotsDir if text.is_empty() => S::BuildSlotsDir(None),
+            F::BuildSlotsDir => S::BuildSlotsDir(Some(folder(text)?)),
+            F::BuildMemoryFloor => S::BuildMemoryFloor(parse_bytes(text)?),
             F::DecisionThreshold => S::DecisionThreshold(share(text)?),
             F::DesktopNotifications => S::DesktopNotifications(switch(text)?),
         })
@@ -716,6 +762,9 @@ mod tests {
             projects_root: Some("/srv/x100".into()),
             run_without_sandbox: true,
             sandbox_programs: vec!["/opt/tool".into()],
+            build_slots: 3,
+            build_slots_dir: Some("/srv/slots".into()),
+            build_memory_floor: ByteCount::gib(4),
             // Each of these has a method of its own, so no field here sets it.
             decision_model: None,
             decision_models: Vec::new(),

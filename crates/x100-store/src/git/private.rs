@@ -237,6 +237,11 @@ impl Git {
         }
         let config = self.sanitized_config()?;
         let config = fs::read_to_string(&config).map_err(io(&config))?;
+        // A sandbox shows none of the builder's own git config, so without a name of its own a
+        // worker's `git commit` fails. The branch names the agent, or the task of a swarm.
+        let who = branch.rsplit('/').next().unwrap_or(&branch);
+        let config =
+            format!("{config}[user]\n\tname = x100 {who}\n\temail = {who}@x100.localhost\n");
         write_new(&common.join("config"), &config)?;
         let real = self.project.join(".git");
         let head = read_trim(&real.join("HEAD")).unwrap_or_else(|| "ref: refs/heads/main".into());

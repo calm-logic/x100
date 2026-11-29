@@ -16,6 +16,7 @@ on_both!(
     contained,
     sandboxes_are_apart,
     git_commits_inside_and_merges_outside,
+    an_agent_commits_under_a_name_of_its_own,
     git_inside_cannot_touch_the_repository,
     a_ref_pack_on_the_host_leaves_commits_inside_working,
     next_driver_finds_files_and_server,
@@ -178,6 +179,34 @@ async fn git_commits_inside_and_merges_outside(backend: &dyn Backend) {
     assert_eq!(
         std::fs::read_to_string(project.join("feature.txt")).unwrap(),
         "from the agent\n"
+    );
+    sandbox.destroy().await.unwrap();
+}
+
+/// A plain `git commit` inside works with no identity given: the private store's config names
+/// the agent by its branch, so a worker that commits or merges itself needs no `-c user.*`.
+async fn an_agent_commits_under_a_name_of_its_own(backend: &dyn Backend) {
+    let base = scratch();
+    let project = dir(base.path().join("project"));
+    std::fs::write(project.join("README"), "a project\n").unwrap();
+    let git = Git::new(&project);
+    git.prepare().unwrap();
+    let agent = AgentId::from_u128(3);
+    let branch = format!("x100/{agent}");
+    let wt = git.create_worktree(agent, &branch, "main").unwrap();
+    let mut spec = spec("who", base.path(), &wt);
+    spec.paths = git_paths(&wt, &private(&git, &wt, &branch)).unwrap();
+    let sandbox = backend.create(spec).await.unwrap();
+    let out = run(
+        &sandbox,
+        "git commit -q --allow-empty -m mine && git log -1 --format='%an <%ae>'",
+    )
+    .await;
+    assert_eq!(
+        stdout(&out),
+        format!("x100 {agent} <{agent}@x100.localhost>"),
+        "{}",
+        text(&out)
     );
     sandbox.destroy().await.unwrap();
 }

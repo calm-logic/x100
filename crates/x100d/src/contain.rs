@@ -26,6 +26,118 @@ pub fn tag(config: &Config) -> String {
     format!("x{:08x}", hash as u32)
 }
 
+/// The `cargo` every sandbox finds first on its `PATH`, made by [`build_shim`] with `{real}`, the
+/// cargo it runs. What it limits builds by comes from the command's environment, which the
+/// daemon sets from its settings (`x100_orch::sandbox`, `build_env`): the slots' folder
+/// (`X100_BUILD_SLOTS`), how many (`X100_BUILD_SLOT_COUNT`) and the free memory a build waits
+/// for (`X100_BUILD_MEMORY_FLOOR`, bytes).
+///
+/// A command that compiles takes the first free `slot<i>` there with `flock -n`, exclusive, the
+/// way the builder's own wrapper does, so the two can share a folder. It holds it for as long as
+/// cargo runs; `-o` keeps the lock from what cargo starts, so a server a test left running holds
+/// nothing. Inside the slot it waits for the memory floor, then runs cargo at the lowest CPU and
+/// IO priority. While every slot is held it says so once and tries again every two seconds. The
+/// held slot is passed down as `X100_BUILD_SLOT`, so a cargo started under it takes no second
+/// one and never waits on its own. Anything that compiles nothing goes straight through, and so
+/// does `cargo run`, which would hold a slot as long as what it runs. Without `flock`, or with no
+/// slots, it runs cargo as is.
+const SHIM: &str = r#"#!/bin/sh
+# Made by x100d (ADD-29): builds in all of its sandboxes together take a slot.
+real={real}
+if [ -n "${X100_BUILD_SLOT_TAKEN:-}" ]; then
+  unset X100_BUILD_SLOT_TAKEN
+  floor=${X100_BUILD_MEMORY_FLOOR:-0}
+  total=$(awk '/^MemTotal:/ {print $2 * 1024}' /proc/meminfo 2>/dev/null)
+  if [ -n "$total" ] && [ "$total" -ge "$floor" ]; then
+    told=
+    while :; do
+      free=$(awk '/^MemAvailable:/ {print $2 * 1024}' /proc/meminfo 2>/dev/null)
+      [ -z "$free" ] || [ "$free" -ge "$floor" ] && break
+      if [ -z "$told" ]; then
+        echo "x100: this build waits until $floor bytes of memory are free" >&2
+        told=1
+      fi
+      sleep 2
+    done
+  fi
+  set -- "$real" "$@"
+  command -v ionice >/dev/null 2>&1 && set -- ionice -c 2 -n 7 "$@"
+  command -v nice >/dev/null 2>&1 && set -- nice -n 19 "$@"
+  exec "$@"
+fi
+sub=
+for a in "$@"; do
+  case "$a" in
+    +*|-*) ;;
+    *) sub=$a; break ;;
+  esac
+done
+case "$sub" in
+  build|b|check|c|clippy|test|t|bench|doc|d|rustc|fix) ;;
+  *) exec "$real" "$@" ;;
+esac
+slots=${X100_BUILD_SLOTS:-}
+n=${X100_BUILD_SLOT_COUNT:-0}
+if [ -n "${X100_BUILD_SLOT:-}" ] || [ -z "$slots" ] || [ "$n" -lt 1 ] \
+  || ! command -v flock >/dev/null 2>&1; then
+  exec "$real" "$@"
+fi
+told=
+while :; do
+  i=0
+  while [ "$i" -lt "$n" ]; do
+    slot="$slots/slot$i"
+    if [ -f "$slot" ]; then
+      X100_BUILD_SLOT=$slot X100_BUILD_SLOT_TAKEN=1 flock -n -o -E 249 "$slot" "$0" "$@"
+      rc=$?
+      [ "$rc" -ne 249 ] && exit "$rc"
+    fi
+    i=$((i + 1))
+  done
+  if [ -z "$told" ]; then
+    echo "x100: all $n build slots in $slots are taken; this build waits for one" >&2
+    told=1
+  fi
+  sleep 2
+done
+"#;
+
+/// Where x100's own build slots and the shim that takes them go: beside the sandboxes' own
+/// directories, so they are no sandbox's.
+pub fn builds_dir_of(data: &Path) -> PathBuf {
+    data.join("sb").join("builds")
+}
+
+/// Makes `builds/bin/cargo`, the shim every sandbox runs for cargo, after [`backend`] has
+/// cleared the sandboxes' directory, for the cargo in `~/.cargo/bin`, which every sandbox
+/// shows, or else the first on `PATH`, with x100's own `n` slots beside it. `None` where there
+/// is no cargo. Returns `builds`, where the slots are taken from when no folder is set for them.
+pub fn build_shim(config: &Config, n: u32) -> Option<PathBuf> {
+    let home = std::env::var_os("HOME").map(PathBuf::from);
+    let real = home
+        .map(|h| h.join(".cargo/bin/cargo"))
+        .filter(|p| p.is_file())
+        .or_else(|| on_path("cargo"))?;
+    let at = builds_dir_of(&config.data_dir);
+    match write_shim(&at, &real).and_then(|()| x100_orch::ensure_slots(&at, n)) {
+        Ok(()) => Some(at),
+        Err(e) => {
+            eprintln!("x100: no build slots, so sandboxes' builds are not limited: {e}");
+            None
+        }
+    }
+}
+
+/// Writes the shim that runs `real` as `at/bin/cargo`.
+pub fn write_shim(at: &Path, real: &Path) -> std::io::Result<()> {
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::create_dir_all(at.join("bin"))?;
+    let quoted = format!("'{}'", real.display().to_string().replace('\'', "'\\''"));
+    let shim = at.join("bin").join("cargo");
+    std::fs::write(&shim, SHIM.replace("{real}", &quoted))?;
+    std::fs::set_permissions(&shim, std::fs::Permissions::from_mode(0o755))
+}
+
 /// The backend this machine can make sandboxes with, or why it cannot: it makes one and destroys
 /// it. Before that, whatever a daemon killed on this data directory left is removed: the
 /// directories of its sandboxes, and the containers of a container backend, whose client's death
@@ -92,14 +204,7 @@ pub fn programs(names: &[&str], extra: &[PathBuf]) -> Vec<PathBuf> {
         .filter_map(|n| on_path(n))
         .flat_map(|p| x100_sandbox::program_paths(&p))
         .collect();
-    if let Some(home) = std::env::var_os("HOME").map(PathBuf::from) {
-        out.extend(
-            [".cargo/bin", ".cargo/registry", ".cargo/git", ".rustup"]
-                .iter()
-                .map(|d| home.join(d))
-                .filter(|d| d.is_dir()),
-        );
-    }
+    out.extend(toolchain());
     out.extend(extra.iter().filter(|p| p.exists()).cloned());
     out.sort();
     out.dedup();
@@ -119,6 +224,19 @@ pub fn programs(names: &[&str], extra: &[PathBuf]) -> Vec<PathBuf> {
     compact
 }
 
+/// The parts of the builder's Rust toolchain every sandbox shows read-only, those there are: never
+/// the whole of `~/.cargo`, which can hold a registry token.
+pub fn toolchain() -> Vec<PathBuf> {
+    let Some(home) = std::env::var_os("HOME").map(PathBuf::from) else {
+        return Vec::new();
+    };
+    [".cargo/bin", ".cargo/registry", ".cargo/git", ".rustup"]
+        .iter()
+        .map(|d| home.join(d))
+        .filter(|d| d.is_dir())
+        .collect()
+}
+
 pub fn on_path(name: &str) -> Option<PathBuf> {
     use std::os::unix::fs::PermissionsExt;
     std::env::split_paths(&std::env::var_os("PATH")?)
@@ -127,4 +245,198 @@ pub fn on_path(name: &str) -> Option<PathBuf> {
             p.metadata()
                 .is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
         })
+}
+
+#[cfg(test)]
+mod slot_tests {
+    use std::os::unix::process::CommandExt;
+    use std::path::{Path, PathBuf};
+    use std::process::{Child, Command, Stdio};
+    use std::time::{Duration, Instant};
+
+    use super::write_shim;
+
+    /// Long enough for anything here that happens at once; only a failure waits this long.
+    const LIMIT: Duration = Duration::from_secs(60);
+
+    /// A stand-in for cargo: a build named `hold…` writes down that it started and runs until
+    /// the test releases it; anything else ends at once. Each says what it ran.
+    fn fake_cargo(dir: &Path) -> PathBuf {
+        use std::os::unix::fs::PermissionsExt;
+        let at = dir.join("real-cargo");
+        std::fs::write(
+            &at,
+            format!(
+                "#!/bin/sh\nd='{d}'\nfor a in \"$@\"; do case \"$a\" in hold*) \
+                 touch \"$d/started-$a\"; while [ ! -e \"$d/release\" ]; do sleep 0.05; done ;; \
+                 esac; done\necho \"ran $*\"\n",
+                d = dir.display()
+            ),
+        )
+        .unwrap();
+        std::fs::set_permissions(&at, std::fs::Permissions::from_mode(0o755)).unwrap();
+        at
+    }
+
+    fn shim(at: &Path, slots: &Path, n: u32, floor: u64) -> Command {
+        let mut c = Command::new(at.join("bin/cargo"));
+        c.env("X100_BUILD_SLOTS", slots)
+            .env("X100_BUILD_SLOT_COUNT", n.to_string())
+            .env("X100_BUILD_MEMORY_FLOOR", floor.to_string())
+            .env_remove("X100_BUILD_SLOT")
+            .env_remove("X100_BUILD_SLOT_TAKEN")
+            .stdin(Stdio::null())
+            .process_group(0);
+        c
+    }
+
+    fn until(what: &str, mut done: impl FnMut() -> bool) {
+        let end = Instant::now() + LIMIT;
+        while !done() {
+            assert!(Instant::now() < end, "{what}");
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    }
+
+    fn started(dir: &Path) -> usize {
+        std::fs::read_dir(dir)
+            .unwrap()
+            .flatten()
+            .filter(|e| e.file_name().to_string_lossy().starts_with("started-"))
+            .count()
+    }
+
+    /// How many of the slots are held now, read with the lock itself.
+    fn held(slots: &Path, n: u32) -> usize {
+        (0..n)
+            .filter(|i| {
+                let f = std::fs::File::open(slots.join(format!("slot{i}"))).unwrap();
+                f.try_lock().is_err()
+            })
+            .count()
+    }
+
+    fn wait_out(child: Child) -> std::process::Output {
+        let id = child.id();
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || tx.send(child.wait_with_output()));
+        rx.recv_timeout(LIMIT)
+            .unwrap_or_else(|_| panic!("{id} ended"))
+            .unwrap()
+    }
+
+    /// Three builds for two slots: two run, each holding a slot as the lock shows, and the third
+    /// says it waits and does not start until one ends. A cargo that builds nothing, and one
+    /// started under a held slot, run at once with every slot held, so neither waits on itself.
+    /// Then all three finish, each with what cargo said.
+    #[test]
+    fn three_builds_for_two_slots_run_two_at_a_time_and_a_nested_one_takes_none() {
+        let dir = tempfile::tempdir().unwrap();
+        let d = dir.path();
+        let real = fake_cargo(d);
+        let at = d.join("builds");
+        write_shim(&at, &real).unwrap();
+        x100_orch::ensure_slots(&at, 2).unwrap();
+        let builds: Vec<Child> = (0..3)
+            .map(|i| {
+                let err = std::fs::File::create(d.join(format!("err-{i}"))).unwrap();
+                shim(&at, &at, 2, 0)
+                    .args(["+stable", "build", &format!("hold{i}")])
+                    .stdout(Stdio::piped())
+                    .stderr(err)
+                    .spawn()
+                    .unwrap()
+            })
+            .collect();
+        let waits = || {
+            (0..3).any(|i| {
+                std::fs::read_to_string(d.join(format!("err-{i}")))
+                    .unwrap()
+                    .contains("this build waits for one")
+            })
+        };
+        until("two builds start and the third waits", || {
+            started(d) == 2 && waits()
+        });
+        assert_eq!(started(d), 2, "only two run");
+        assert_eq!(held(&at, 2), 2, "each running build holds a slot");
+
+        let quick = shim(&at, &at, 2, 0)
+            .arg("--version")
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap();
+        assert_eq!(
+            String::from_utf8_lossy(&wait_out(quick).stdout),
+            "ran --version\n"
+        );
+        let nested = shim(&at, &at, 2, 0)
+            .env("X100_BUILD_SLOT", at.join("slot0"))
+            .args(["build", "nested"])
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap();
+        assert_eq!(
+            String::from_utf8_lossy(&wait_out(nested).stdout),
+            "ran build nested\n"
+        );
+        assert_eq!(started(d), 2, "still only two run");
+
+        std::fs::write(d.join("release"), "").unwrap();
+        let mut ran: Vec<String> = builds
+            .into_iter()
+            .map(|b| {
+                let out = wait_out(b);
+                assert!(out.status.success());
+                String::from_utf8_lossy(&out.stdout).into_owned()
+            })
+            .collect();
+        ran.sort();
+        assert_eq!(
+            ran,
+            [
+                "ran +stable build hold0\n",
+                "ran +stable build hold1\n",
+                "ran +stable build hold2\n"
+            ]
+        );
+        assert_eq!(started(d), 3);
+        assert_eq!(held(&at, 2), 0, "every slot is free again");
+    }
+
+    /// A build that has its slot waits while the machine has less free memory than the floor,
+    /// holding the slot, and says so.
+    #[test]
+    fn a_build_waits_in_its_slot_for_the_memory_floor() {
+        let dir = tempfile::tempdir().unwrap();
+        let d = dir.path();
+        let real = fake_cargo(d);
+        let at = d.join("builds");
+        write_shim(&at, &real).unwrap();
+        x100_orch::ensure_slots(&at, 1).unwrap();
+        let meminfo = std::fs::read_to_string("/proc/meminfo").unwrap();
+        let total: u64 = meminfo
+            .lines()
+            .find_map(|l| l.strip_prefix("MemTotal:"))
+            .and_then(|v| v.trim().trim_end_matches("kB").trim().parse().ok())
+            .unwrap();
+        // All of it but one kilobyte: never free while the machine runs anything.
+        let floor = total * 1024 - 1024;
+        let err = d.join("err");
+        let child = shim(&at, &at, 1, floor)
+            .args(["build", "quick"])
+            .stdout(Stdio::null())
+            .stderr(std::fs::File::create(&err).unwrap())
+            .spawn()
+            .unwrap();
+        until("it says it waits for memory", || {
+            std::fs::read_to_string(&err)
+                .unwrap()
+                .contains("waits until")
+        });
+        assert_eq!(held(&at, 1), 1, "it waits holding its slot");
+        let group = nix::unistd::Pid::from_raw(child.id() as i32);
+        nix::sys::signal::killpg(group, nix::sys::signal::Signal::SIGKILL).unwrap();
+        let _ = wait_out(child);
+    }
 }

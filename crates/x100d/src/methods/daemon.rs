@@ -1,3 +1,4 @@
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use x100_core::driver::View;
@@ -117,6 +118,11 @@ pub async fn set_setting(hub: &Hub, p: SetDaemonSetting) -> Result<Done, RpcErro
     if let Some(why) = invalid(&p.setting) {
         return Err(RpcError::new(ErrorCode::Rejected, why));
     }
+    if let DaemonSetting::BuildSlotsDir(Some(dir)) = &p.setting
+        && let Some(why) = slots_shown_wrongly(dir, &hub.config.data_dir)
+    {
+        return Err(RpcError::new(ErrorCode::Rejected, why));
+    }
     let order = hub.log.with_state(|d| {
         let s = d.settings();
         match &p.setting {
@@ -146,6 +152,25 @@ pub async fn set_setting(hub: &Hub, p: SetDaemonSetting) -> Result<Done, RpcErro
     Ok(Done {})
 }
 
+/// Why the build slots' folder, which every sandbox shows read-only, may not be `dir`: one that
+/// holds or is inside a credential location of the builder's, or x100's own data folder or a
+/// folder holding it. Its own `sb/builds` is allowed, since that is where the slots are made.
+fn slots_shown_wrongly(dir: &Path, data: &Path) -> Option<String> {
+    if let Some(home) = std::env::var_os("HOME").map(PathBuf::from)
+        && let Some(c) = x100_core::sandbox::shows_credentials(dir, &home)
+    {
+        return Some(format!(
+            "the build slots' folder would show {} to every sandbox",
+            c.display()
+        ));
+    }
+    let own = crate::contain::builds_dir_of(data);
+    (dir != own && (dir.starts_with(data) || data.starts_with(dir))).then(|| {
+        "the build slots' folder would show x100's own data to every sandbox; leave it unset          for x100's own"
+            .to_owned()
+    })
+}
+
 /// A threshold of zero would stop a driver the moment it started or keep one forever.
 fn invalid(setting: &DaemonSetting) -> Option<&'static str> {
     let zero = |d: &Duration| d.is_zero();
@@ -168,6 +193,9 @@ fn invalid(setting: &DaemonSetting) -> Option<&'static str> {
         | DaemonSetting::TerminalDriversPerLogin(0) => Some("a count must be above zero"),
         DaemonSetting::SandboxPrograms(paths) if paths.iter().any(|p| !p.is_absolute()) => {
             Some("a program's path must be absolute")
+        }
+        DaemonSetting::BuildSlotsDir(Some(dir)) if !dir.is_absolute() => {
+            Some("the build slots' folder must be an absolute path")
         }
         // Under half, the model's answer is more likely wrong than right, so the threshold would
         // not mean "sure". Above 95, nearly every answer is raised, which for a write is the same

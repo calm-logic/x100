@@ -148,6 +148,9 @@ impl Daemon {
         let rescan_tools = Arc::clone(&desk);
         // The daemon log's job clock: the orchestrator tells it of each cool-off it starts.
         let daemon_jobs = x100_jobs::Scheduler::new(log.clone(), Arc::clone(&clock));
+        // Made before the first sandbox, so a build the builder's own wrapper starts finds x100's
+        // own slots there from the start.
+        let builds = contain::build_shim(&config, settings().build_slots);
         let orch = Orchestrator::new(x100_orch::Config {
             clock: Arc::clone(&clock),
             dice: Arc::clone(&config.dice),
@@ -163,6 +166,7 @@ impl Daemon {
                 dir: contain::dir(&config),
                 tag: contain::tag(&config),
                 programs: found.programs,
+                builds,
                 proxy: Some((opened.proxy.clone(), opened.certificate.clone())),
                 private: x100_orch::Private(vec![(config.data_dir.clone(), "x100's own data")]),
             },

@@ -78,6 +78,7 @@ pub(crate) fn carry_out_process(
     requester: Requester,
     task: Option<x100_core::id::TaskId>,
     process: &ProcessPlan,
+    settings: &x100_core::settings::DaemonSettings,
 ) -> Result<Carried, String> {
     let sandboxes = sandboxes.ok_or("this daemon runs no sandboxes")?;
     let runtime = tokio::runtime::Handle::current();
@@ -95,6 +96,7 @@ pub(crate) fn carry_out_process(
                 command,
                 *port,
                 ctx.sandbox_setup().vars().collect(),
+                settings,
             ))?;
             runtime.spawn(record_exit(
                 Arc::clone(ctx),
