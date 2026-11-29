@@ -52,6 +52,7 @@ pub mod team;
 pub mod term;
 pub mod theme;
 pub mod thread;
+pub mod viewer;
 pub mod widgets;
 pub mod zoom;
 pub use x100_client::words;
