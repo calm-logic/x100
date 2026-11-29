@@ -5,6 +5,22 @@ for the session that orchestrates it. The full running log, run by run, is in `g
 
 ## Where the build stands
 
+- **A task handed on between agents running several tasks keeps each agent's work apart (2026-11-28, built,
+  reviewed by Tech, PRD-89, T-064). Touches git handling.** Each agent's branch for a task is
+  `x100/<agent>-<task>` in `.x100/worktrees/<agent>-<task>` (the owner agreed to the name on 2026-11-28), not one
+  `x100/<task>` shared by every agent the task passes through. The worker's branch starts from the hander's branch
+  for the task, so earlier work moves down with it; an accept merges into the hander's branch for the task
+  (`branches::Target::Task`) and a report merges the reporter's own, so each merge carries only its own task's
+  commits. A failed merge of a handed task tells the accepting agent it is back with the worker to resolve, and the
+  worker that it is back with it; `pack::items::describe` words each item for its reader, so a task item read
+  after the task moved on no longer tells the worker it is its to report. A `wait` on a merge that gave a handed
+  task back to the caller is over at once. Tests: x100-orch `task_branches` and `handed_merge`, both failing before
+  the change. Tech's rerun on the merge (`X100_SKIP=browser,containers`, none skipped): x100-orch 268, x100-store
+  59, x100-core 236, x100d `review` 8, `keep_session` 6, `handoff` 4, all pass. Still open: an agent with
+  `max_concurrency = 1` keeps one branch for all its tasks (approved follow-up). A task running on an old
+  `x100/<task>` branch when the daemon starts on this build is not carried over to the new name. Not verified on
+  macOS.
+
 - **Load flakes, part two (2026-11-28, built, reviewed by Tech).** The x100d `beginning` restart test read the chat
   by message id, and ids made in the same millisecond do not sort by time, so the answer could come first; it now
   reads the chat's order and waits with `until` (under 96 busy loops on 32 cores, base 78 of 80, fixed 40 of 40).

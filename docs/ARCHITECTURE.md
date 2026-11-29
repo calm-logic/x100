@@ -294,11 +294,11 @@ on lives in the daemon, in a form no provider owns, so any compatible driver can
 warm driver keeps the cache, compaction shrinks it, retirement drops it, and a handoff rebuilds it on another
 driver.
 
-**decided (owner, 2026-11-26)** A driver works for one worker for its whole life and is never moved to another, since its context is that worker's. By default (`max_concurrency == 1`), a worker has at most one active driver at a time (`Slot = (AgentId, None)`). A manager can configure a durable worker with `max_concurrency > 1` (for example, `Optimizer` with `max_concurrency: 3`) to run competing or parallel tasks concurrently: each concurrent task gets its own `Slot = (AgentId, Some(TaskId))`, its own driver (`Driver.task = Some(task)`), its own `(Worker, Task)` sandbox, and its own per-task git branch (`x100/<task>`), while sharing the worker's serialized memories and skills. When competing strategies report back, the manager accepts the winner (`Verdict::Accept`, merging its branch) and discards losing strategies (`Verdict::Discard { reason }`, closing them without merging and marking their branches `BranchStatus::Discarded`).
+**decided (owner, 2026-11-26)** A driver works for one worker for its whole life and is never moved to another, since its context is that worker's. By default (`max_concurrency == 1`), a worker has at most one active driver at a time (`Slot = (AgentId, None)`). A manager can configure a durable worker with `max_concurrency > 1` (for example, `Optimizer` with `max_concurrency: 3`) to run competing or parallel tasks concurrently: each concurrent task gets its own `Slot = (AgentId, Some(TaskId))`, its own driver (`Driver.task = Some(task)`), its own `(Worker, Task)` sandbox, and its own per-task git branch (`x100/<agent>-<task>`, as below), while sharing the worker's serialized memories and skills. When competing strategies report back, the manager accepts the winner (`Verdict::Accept`, merging its branch) and discards losing strategies (`Verdict::Discard { reason }`, closing them without merging and marking their branches `BranchStatus::Discarded`).
 
-**proposed (2026-11-28, PRD-89, needs the owner's agreement on the name)** A task handed on whole between two
+**decided (owner, 2026-11-28, PRD-89)** A task handed on whole between two
 agents that each run several tasks at once has a branch for each of them: an agent's branch for a task is
-`x100/<agent>-<task>`, in `.x100/worktrees/<agent>-<task>`, so neither works on the other's checkout and each
+`x100/<agent>-<task>` (the name the owner agreed to on 2026-11-28), in `.x100/worktrees/<agent>-<task>`, so neither works on the other's checkout and each
 merge carries only its own task's commits. (`x100/<task>/<agent>` would clash with the `x100/<task>` refs in
 existing repositories, and `x100/<agent>/<task>` with the agent branch `x100/<agent>`.) The worker's branch
 starts from the hander's branch for the task, so the work begun before the hand-on moves down with the task.
@@ -307,7 +307,7 @@ The worker's accepted work merges into the hander's branch for the task when it 
 hander's other tasks goes with it. A send-back leaves the worker on its branch, and its next report merges
 from there. An agent with `max_concurrency == 1` still has one branch for all its tasks, so a merge of one of
 them carries the others' commits; giving every task a branch of its own for such agents would change the
-decided default above.
+decided default above. The owner approved that change on 2026-11-28; it is not built yet.
 
 ## Harnesses
 
