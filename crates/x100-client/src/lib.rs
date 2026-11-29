@@ -359,8 +359,7 @@ impl Client {
     pub fn stale(&self) -> Option<link::Stale> {
         use std::sync::atomic::Ordering;
         let shared = &self.inner.shared;
-        if !shared.have_snapshot.load(Ordering::SeqCst) || shared.connected.load(Ordering::SeqCst)
-        {
+        if !shared.have_snapshot.load(Ordering::SeqCst) || shared.connected.load(Ordering::SeqCst) {
             return None;
         }
         Some(match self.mismatch() {

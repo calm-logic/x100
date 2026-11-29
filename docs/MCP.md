@@ -39,6 +39,12 @@ Ids carry their kind: `prj_` project, `msg_` message, `tsk_` task (or its number
 `act_` held action, `cmt_` comment, `sdc_` spec document, `spc_` specification, `fil_` file, `evi_` evidence.
 A tool that takes `project` may leave it out when there is only one project, or name the project.
 
+No tool answers from what the server held before it lost the daemon. While the connection is down, or the
+daemon now runs another build, every call is refused with what is wrong and how to recover: a daemon that
+stopped is started again (`x100d`), and a daemon of another build means restarting the MCP server so it is the
+daemon's build. A call the connection went down under says so too, with what it had answered. Once a daemon of
+the server's own build answers again, the calls answer from it.
+
 ## Tools
 
 | Tool | What it does |

@@ -900,7 +900,6 @@ async fn an_unsafe_switch_never_turns_on_in_one_call_over_mcp() {
     );
 }
 
-
 /// The x100 terminal's `waiting`, run against `daemon`: its rows' kind and what each is, the
 /// columns every interface lists alike.
 fn terminal_waiting(daemon: &Daemon) -> Vec<(String, String)> {
@@ -946,7 +945,12 @@ async fn the_terminal_and_mcp_list_the_same_waiting_items() {
         mut server,
         mcp,
     } = session(SCRIPT).await;
-    call(&mcp, "new_project", json!({ "message": "Build the MCP demo" })).await;
+    call(
+        &mcp,
+        "new_project",
+        json!({ "message": "Build the MCP demo" }),
+    )
+    .await;
     let question = wait_for(&mcp, "inbox", "The chief asks: Blue or green?").await;
     assert!(question.contains("Blue or green?"), "{question}");
     let inbox = call(&mcp, "inbox", json!({})).await;
@@ -973,7 +977,12 @@ async fn a_daemon_gone_or_of_another_build_is_never_answered_from_the_last_snaps
         mut server,
         mcp,
     } = session(SCRIPT).await;
-    let created = call(&mcp, "new_project", json!({ "message": "Build the MCP demo" })).await;
+    let created = call(
+        &mcp,
+        "new_project",
+        json!({ "message": "Build the MCP demo" }),
+    )
+    .await;
     let project = id_in(&created, "Created project", "prj_");
     wait_for(&mcp, "inbox", "The chief asks: Blue or green?").await;
     call(&mcp, "pause", json!({ "project": project })).await;
@@ -985,9 +994,15 @@ async fn a_daemon_gone_or_of_another_build_is_never_answered_from_the_last_snaps
     for tool in ["projects", "inbox"] {
         let (said, is_error) = try_call(&mcp, tool, json!({})).await;
         assert!(is_error, "{tool} answered from before: {said}");
-        assert!(said.contains("The connection to the daemon is lost"), "{said}");
+        assert!(
+            said.contains("The connection to the daemon is lost"),
+            "{said}"
+        );
         assert!(said.contains("restart the MCP server"), "{said}");
-        assert!(!said.contains("paused") && !said.contains("Nothing waits for you"), "{said}");
+        assert!(
+            !said.contains("paused") && !said.contains("Nothing waits for you"),
+            "{said}"
+        );
     }
 
     // Another build takes the socket. The server's client tries again until it is answered, and
@@ -1000,8 +1015,14 @@ async fn a_daemon_gone_or_of_another_build_is_never_answered_from_the_last_snaps
         if said.contains("another build") {
             break said;
         }
-        assert!(said.contains("The connection to the daemon is lost"), "{said}");
-        assert!(Instant::now() < deadline, "never told of the other build: {said}");
+        assert!(
+            said.contains("The connection to the daemon is lost"),
+            "{said}"
+        );
+        assert!(
+            Instant::now() < deadline,
+            "never told of the other build: {said}"
+        );
         tokio::time::sleep(Duration::from_millis(50)).await;
     };
     assert!(said.contains("restart the MCP server"), "{said}");
@@ -1030,7 +1051,10 @@ async fn a_daemon_gone_or_of_another_build_is_never_answered_from_the_last_snaps
             said.contains("The connection to the daemon is lost") || said.contains("paused"),
             "{said}"
         );
-        assert!(Instant::now() < deadline, "never answered from the daemon again: {said}");
+        assert!(
+            Instant::now() < deadline,
+            "never answered from the daemon again: {said}"
+        );
         tokio::time::sleep(Duration::from_millis(50)).await;
     };
     assert!(listed.contains(&project), "{listed}");

@@ -125,7 +125,11 @@ impl ServerHandler for Server {
         };
         // A client that lost the daemon still holds its last snapshot: nothing is answered from
         // it, before the call or from one the connection went down under, such as a `wait`.
-        let stale = || client.stale().map(|s| s.says(x100_client::link::RESTART_MCP));
+        let stale = || {
+            client
+                .stale()
+                .map(|s| s.says(x100_client::link::RESTART_MCP))
+        };
         if let Some(why) = stale() {
             return Ok(result(why, true));
         }
