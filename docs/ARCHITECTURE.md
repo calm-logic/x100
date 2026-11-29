@@ -1534,6 +1534,16 @@ is still on its way into its branch, since the report would carry the branch up 
 it waits (its check, the builder's review) and to wait on the merge. An agent with such a merge counts as at
 work, so no team change retires or demotes it ([The chief reshapes the team](#the-chief-reshapes-the-team)).
 
+**A report waits for the work delegated under it** (2026-11-29, after a real_e2e run in which the chief reported
+the builder's task done while its lead's task was in progress, so the work never reached main). A completed
+`report` is refused while a task under the reported one is in progress or reported and not yet reviewed. The
+refusal names each by number (`T-007`), id, title and assignee, and says what to do: wait on its report, or
+review it, or, for one under a task already done, who reviews it. Open means delegated and not finished: a task
+only planned (`NewIdea`) holds no work, and a discarded one is done with, so neither keeps the report back. The
+walk stops at an open task, since what is under it is its assignee's to bring in before that task can be
+reported. One merging into the reporter's branch is the rule above. A failed report always goes, so an agent can
+give up with work still out; that work stays with its assignee and its report comes to the delegator as before.
+
 **Pause, stop and the team.** No merge is started in a pause: made ready, ruled or landed. A check already
 running when the builder pauses, stops work or stops everything is let end, since it holds no driver and ends by
 its own limit, and its result is kept; what it calls for waits for the resume, when every merge underway is
