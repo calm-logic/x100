@@ -246,6 +246,12 @@ async fn jev_routes_follow_up_turn_effort_and_runs_classify_batch() {
         p.messages().any(|m| m.message.body == "ok").then_some(())
     })
     .await;
+    // The message comes mid-turn. A daemon stopped before the turn ends gives its items to a new
+    // driver as it starts again, which is then warm for the next message, so no route is asked.
+    until(&r.client, project, "the turn that said ok ends", |p| {
+        (!common::working(p)).then_some(())
+    })
+    .await;
 
     // Restart so the next turn is cold (triggers `triage::route_turn`).
     r.daemon.terminate();
