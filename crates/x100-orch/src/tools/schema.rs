@@ -293,6 +293,7 @@ pub(crate) fn schema(tool: Tool) -> Value {
             ],
             &[],
         ),
+        Tool::ReadFile => object(&[("file", id("fil", "The file to read."))], &[]),
         Tool::AddFile => object(
             &[
                 ("name", text("The file's name.")),

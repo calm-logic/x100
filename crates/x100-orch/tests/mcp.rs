@@ -200,7 +200,7 @@ async fn two_drivers_reach_their_own_tools_over_http_at_once() {
     expected.sort();
     got.sort();
     assert_eq!(got, expected, "a lead gets every other tool the CEO gets");
-    assert_eq!(ceo_names.len(), 52, "every tool is offered to the CEO");
+    assert_eq!(ceo_names.len(), 53, "every tool is offered to the CEO");
 
     assert_eq!(parsed(&spec)["revision"], 1);
     assert_eq!(parsed(&update)["task"], json!(tech_task));
@@ -319,6 +319,96 @@ async fn a_replaced_driver_is_fenced_off_and_its_successor_acts() {
         !calls_by(&s, w.ceo)
             .iter()
             .any(|(d, t)| *d == first && t == "write_spec")
+    );
+    w.finish().await;
+}
+
+/// One of the project's files put in its store, as an upload does.
+fn stored(
+    w: &World,
+    id: u128,
+    name: &str,
+    media_type: &str,
+    bytes: &[u8],
+) -> x100_core::id::FileId {
+    use x100_core::event::ProjectEvent;
+    use x100_core::file::FileRef;
+    use x100_core::party::{Actor, Party};
+    let hash = w.store.files.put(bytes).unwrap();
+    let file = x100_core::id::FileId::from_u128(id);
+    let added = ProjectEvent::FileAdded(FileRef {
+        id: file,
+        name: name.into(),
+        media_type: media_type.into(),
+        size: bytes.len() as u64,
+        hash,
+        added_by: Party::Builder,
+        attached_to: None,
+        evidence: None,
+    });
+    w.store.log.append(Actor::Builder, added).unwrap();
+    file
+}
+
+/// `read_file` over MCP: a text file comes back as its text, a PNG as an MCP image block after a
+/// line naming it, and an id that is no file of the project is refused, saying so (Tech,
+/// cmt_01M8M13C46TJRP3QJFE7VKKSZT).
+#[tokio::test(flavor = "multi_thread")]
+async fn read_file_gives_a_text_file_as_text_and_an_image_as_an_image() {
+    let (w, _) = world("Get started.").await;
+    let notes = stored(
+        &w,
+        901,
+        "notes.md",
+        "text/markdown",
+        b"# Notes\nThe plan.\n",
+    );
+    let png: &[u8] = b"\x89PNG\r\n\x1a\nnot really a png";
+    let shot = stored(&w, 902, "shot.png", "image/png", png);
+    let tool = Client::new(&endpoint(&w, acting(&w.state(), w.ceo)));
+    tool.initialize().await;
+
+    let text = tool.call("read_file", json!({ "file": notes })).await;
+    assert!(!text.is_error, "{text:?}");
+    assert_eq!(
+        text.text,
+        format!("notes.md ({notes}), text/markdown, 18 bytes:\n# Notes\nThe plan.\n")
+    );
+
+    let (status, answer) = tool
+        .request(
+            "tools/call",
+            json!({ "name": "read_file", "arguments": { "file": shot } }),
+        )
+        .await;
+    assert_eq!(status, http::StatusCode::OK, "{answer}");
+    let content = answer["result"]["content"].as_array().expect("content");
+    assert_eq!(content.len(), 2, "{answer}");
+    assert_eq!(content[0]["type"], "text");
+    assert_eq!(
+        content[0]["text"],
+        format!(
+            "shot.png ({shot}), image/png, {} bytes. The image follows.",
+            png.len()
+        )
+    );
+    assert_eq!(content[1]["type"], "image");
+    assert_eq!(content[1]["mimeType"], "image/png");
+    use base64::Engine as _;
+    assert_eq!(
+        base64::engine::general_purpose::STANDARD
+            .decode(content[1]["data"].as_str().unwrap())
+            .unwrap(),
+        png,
+        "the image block holds the file's bytes"
+    );
+
+    let missing = x100_core::id::FileId::from_u128(903);
+    let refused = tool.call("read_file", json!({ "file": missing })).await;
+    assert!(refused.is_error, "{refused:?}");
+    assert_eq!(
+        refused.text,
+        format!("there is no file {missing} in this project")
     );
     w.finish().await;
 }

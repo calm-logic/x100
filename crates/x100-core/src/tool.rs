@@ -163,6 +163,10 @@ pub enum ToolCall {
         status: SpecStatus,
         body: String,
     },
+    /// Read one of the project's files by its id: a text file as text, an image as an image.
+    ReadFile {
+        file: FileId,
+    },
     /// The bytes are already in the file store under `hash`.
     AddFile {
         name: String,

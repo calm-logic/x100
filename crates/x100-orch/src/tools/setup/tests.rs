@@ -111,6 +111,7 @@ fn call(
         own_changes: &[],
         pages: &[],
         found: None,
+        file_read: None,
         daemon: None,
         suppress_comment_wake: false,
     };
