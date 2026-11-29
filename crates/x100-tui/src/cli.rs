@@ -165,14 +165,9 @@ pub async fn run(client: Client, command: Command, remember: &Remember) -> Resul
                 return Err(Stop::Usage("the message is empty".into()));
             }
             // A message answers the question the CEO is waiting on, as in the full screen.
-            let reply = client.project(id).and_then(|p| {
-                let mut open: Vec<_> = p
-                    .open_questions()
-                    .filter(|m| m.message.route == Route::CeoToBuilder)
-                    .collect();
-                open.sort_by_key(|m| m.at);
-                open.first().map(|m| m.message.id)
-            });
+            let reply = client
+                .project(id)
+                .and_then(|p| x100_client::waiting::question_answered(&p));
             let sent = client.send_chat(id, body, vec![], reply).await?;
             out(&sent.to_string())
         }

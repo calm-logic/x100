@@ -17,6 +17,15 @@ use x100_core::task::TaskFailure;
 use crate::wording::{self, Names};
 use crate::words;
 
+/// The question a message from the builder answers unless it says otherwise: the oldest the chief
+/// has open. The terminal and the builder's MCP server send by this rule.
+pub fn question_answered(p: &ProjectState) -> Option<x100_core::id::MessageId> {
+    p.open_questions()
+        .filter(|m| m.message.route == x100_core::message::Route::CeoToBuilder)
+        .min_by_key(|m| m.at)
+        .map(|m| m.message.id)
+}
+
 /// One item of the list, and the project it is in: `None` for the daemon's own, a blocked
 /// harness.
 #[derive(Debug, Clone, PartialEq, Eq)]

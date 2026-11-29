@@ -15,7 +15,6 @@ use x100_core::id::{AgentId, FileId, ProjectId, SpecDocId, TaskId};
 use x100_core::message::Route;
 use x100_core::party::Party;
 use x100_core::spec::SpecStatus;
-use x100_core::task::Level;
 use x100_core::transcript::{Item, TurnEnd};
 use x100_proto::{PositionedEntry, Snapshot};
 
@@ -55,14 +54,6 @@ fn status_words(s: SpecStatus) -> &'static str {
     match s {
         SpecStatus::Draft => "Draft",
         SpecStatus::Approved => "Approved",
-    }
-}
-
-fn level_words(l: Level) -> &'static str {
-    match l {
-        Level::Epic => "Epic",
-        Level::Story => "Story",
-        Level::Task => "Task",
     }
 }
 
@@ -466,7 +457,7 @@ pub fn tasks(p: &ProjectState, finished: bool) -> String {
             "  ".repeat(r.depth),
             r.code(),
             r.id,
-            level_words(r.level),
+            r.level.label(),
             r.status.label(),
             r.title,
             if extra.is_empty() {
