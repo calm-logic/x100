@@ -117,6 +117,14 @@ fn the_list_spans_projects_and_the_desktop_hears_of_each_new_item_once() {
     vcx.update(|window, _| window.activate_window());
     pump(&mut vcx);
 
+    // Settings covers the project, so its new items still notify the builder.
+    session.update(&mut vcx, |s, cx| s.open_settings(cx));
+    pump(&mut vcx);
+    readd(&mut vcx, "the front project is paused behind Settings");
+    assert_eq!(sent.lock().unwrap().len(), 3, "Settings covers the project");
+    session.update(&mut vcx, |s, cx| s.close_settings(cx));
+    pump(&mut vcx);
+
     // With notifications off, a new item is listed and nothing is sent.
     run.rt
         .block_on(client.request(SetDaemonSetting {
@@ -132,7 +140,7 @@ fn the_list_spans_projects_and_the_desktop_hears_of_each_new_item_once() {
     pump_until(&mut vcx, "the third project's pause is listed", |vcx| {
         vcx.read(|cx| window.read(cx).unwrap().session().read(cx).needs().len()) == 3
     });
-    assert_eq!(sent.lock().unwrap().len(), 2, "notifications are off");
+    assert_eq!(sent.lock().unwrap().len(), 3, "notifications are off");
 
     // Each project's row counts its own items: one pause each, and the daemon has none.
     let counts = vcx.read(|cx| {

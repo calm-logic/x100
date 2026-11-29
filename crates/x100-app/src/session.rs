@@ -369,7 +369,10 @@ impl Session {
             .client
             .with_state(|s| s.daemon.settings().desktop_notifications);
         for item in &added {
-            let looking = self.active && item.project.is_some() && self.selected == item.project;
+            let looking = self.active
+                && item.project.is_some()
+                && self.selected == item.project
+                && !self.settings_open;
             if looking {
                 continue;
             }
