@@ -5,6 +5,12 @@ for the session that orchestrates it. The full running log, run by run, is in `g
 
 ## Where the build stands
 
+- **Warm-driver stop and handoff (2026-11-29).** A stopped warm driver's slot stays reserved until
+  the project loop receives its exit and prepares the successor's handoff. A wake during cleanup stays
+  pending. The held-cleanup regression recorded Wake in all 20 baseline runs and Handoff in all 20
+  fixed runs on the worker's test base. On landed main plus the isolated fix, 148 orchestrator and
+  18 daemon tests passed, including the unchanged long-wait test. Scoped build, Clippy and formatting
+  passed. `X100_SKIP=browser,containers` emitted zero skips in that run. macOS and Windows remain unverified.
 - **Planned work can be discarded (2026-11-29, PRD-6 and PRD-90).** The chief and branch managers can
   discard planned work with a reason. `list_planned_tasks` uses the same opening-order numbers as the
   roadmap. Discarded tasks leave the roadmap and retain their number, thread and reason. The existing
