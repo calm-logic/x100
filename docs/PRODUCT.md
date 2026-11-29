@@ -155,6 +155,11 @@ Each item is tagged:
   app runs inside WSL, the system's own on macOS, and the desktop portal's on Linux. Files dragged onto the message
   box from a file manager are attached too, and the box lights up while they are over it. Only where no dialog
   opens does "+" show a field to type a file's path instead.
+- **v1 (owner, 2026-11-28, PRD-92)** Wherever the app shows what an agent or the builder wrote, in the chat and
+  in task, file, spec and merge-line comments, each id it names is drawn as a link to what it names: an agent
+  by its name (`@agt_…` as `@` and the name), a task by its number and title, and a comment, message, spec, file
+  or evidence item by a short label. An id the project does not know stays as written. The stored text keeps
+  the ids, so agents and the builder's MCP server read them unchanged.
 - **v1** The main panel has tabs, in this order: Team, Specs, Tasks, Budget, Log, Preview, Infra,
   Settings. The Infra tab is hidden while the project has no Homebox link or non-local environments. Evidence and
   attachments live inline inside task comment threads rather than a separate Files tab. A tab shows a dot when

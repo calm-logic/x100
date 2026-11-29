@@ -3597,8 +3597,13 @@ Neither interface holds logic of its own beyond drawing and input.
   of their own, at most `activity::VISIBLE_STEPS` (25) lines high, scrolled by the turn's `ScrollHandle`, which
   is sent to its foot on each render only while it was there at the last one; a fold button sits under it. A
   step's line is `x100_client::words::step`, which says a verb once when the target already opens with it. `markdown::Markdown::parse_naming`
-  puts each `tsk_` and `agt_` id a message names by the task's title or the agent's role, as a link that
-  `ChatView` opens on its project's `MainPanel`. The binary starts the client with
+  puts each id a message or a comment names (`tsk_`, `agt_`, `cmt_`, `msg_`, `spc_`, `fil_`, `evi_`) by the name
+  `refs::named` gives it: an agent by its role, a task by its number and title, the others by a short label.
+  Each is a link that `MainPanel::open_ref` opens where `refs::place` says. The chat, the task, file and spec
+  threads (`ThreadView`) and a merge's line comments (`ReviewView`) all draw bodies this way; the threads and
+  the review send a click up as an `OpenRef` event. An id the project does not hold, or one among other code
+  in backticks, stays as written; an id alone in backticks is drawn by name. Only the window changes: the
+  stored text keeps its ids. The binary starts the client with
   `Client::start`, which returns at once, and opens the opening first: `loading::Splash` on a see-through
   `WindowKind::PopUp` with no frame (on X11 a window the window manager leaves alone; on Windows the desktop
   window manager is also told, through `winsafe`, to draw no frame, border or shadow round it). Its ball follows
