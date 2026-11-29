@@ -17,12 +17,12 @@ for the session that orchestrates it. The full running log, run by run, is in `g
   Tech). Touches stored logs.** `python3 scripts/drop-driver-set.py <data dir>`, run with the daemon stopped and
   first of the migrations. A project's log is the `events` table of `projects/<id>/store.sqlite`, not
   `events.jsonl`, which is only the fixtures' dump. In every project it replaces each `driver_set` event and each
-  `set_driver` action's events in place with the new additive `ProjectEvent::Removed { what }`, keeping every seq,
+  `set_driver` action's events in place with the new additive `ProjectEvent::Removed { migration, what }`, keeping every seq,
   time and actor, so citations of seqs stay exact. The Log names the migration date and what it removed.
   The script keeps and lists inbox items, waits and driver records that refer to a removed action. A wait on
   a removed decision ends at the daemon's next settle. The script refuses a held daemon or project lock and
-  a reference it cannot account for, backs each changed log up to
-  `store.sqlite.pre-driver-set` with sqlite's backup API, and changes it in one transaction. The owner's
+  a reference it cannot account for. It backs up each changed log to `store.sqlite.pre-driver-set` with
+  sqlite's backup API and changes it in one transaction. The owner's
   migration rule (decided 2026-11-29) is in AGENTS.md, CONTRIBUTING.md and ARCHITECTURE. Test: x100-store
   `driver_set_migration`, on fernleaf with hand-written rows in the pre-PRD-83 shape (not written by that build):
   today's build refuses them before, opens them after with the same state, and a second run changes nothing.
