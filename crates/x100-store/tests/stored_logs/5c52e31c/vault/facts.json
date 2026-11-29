@@ -1,0 +1,320 @@
+{
+  "daemon": {
+    "cool_offs": 0,
+    "credentials": {},
+    "events": 6,
+    "harnesses": {
+      "hns_01M8JY98QW1D623VKQYX4B70WN": {
+        "kind": {
+          "custom": {
+            "name": "fake-anthropic"
+          }
+        },
+        "models": [
+          "fake-small"
+        ],
+        "tiers": [
+          "mid"
+        ]
+      }
+    },
+    "jobs": {},
+    "machines": {
+      "mch_01M8JY98QW5FB3TWXSWWN8ANE2": {
+        "cap": 16,
+        "harnesses": 1,
+        "name": "local"
+      }
+    },
+    "projects": [
+      "prj_01M8JY97PBDWZ2WJY030W8QDFR"
+    ],
+    "settings": {
+      "accounts": [],
+      "build_memory_floor": 8589934592,
+      "build_slots": 2,
+      "build_slots_dir": null,
+      "chief_and_leads_below": 97,
+      "compact_at_context": 50,
+      "cool_off": {
+        "nanos": 0,
+        "secs": 600
+      },
+      "decision_model": null,
+      "decision_threshold": 70,
+      "default_wait_deadline": {
+        "nanos": 0,
+        "secs": 86400
+      },
+      "desktop_notifications": true,
+      "disk_floor": 53687091200,
+      "github": null,
+      "homebox": null,
+      "last_turn_limit": {
+        "nanos": 0,
+        "secs": 180
+      },
+      "limit_fallback": {
+        "nanos": 0,
+        "secs": 3600
+      },
+      "memory_floor": 2147483648,
+      "minimum_repeat": {
+        "nanos": 0,
+        "secs": 300
+      },
+      "new_work_below": 90,
+      "projects_root": null,
+      "retire_after_age": {
+        "nanos": 0,
+        "secs": 14400
+      },
+      "retire_after_tasks": 10,
+      "retire_at_context": 70,
+      "run_without_sandbox": false,
+      "sandbox_programs": [],
+      "stall_timeout": {
+        "nanos": 0,
+        "secs": 300
+      },
+      "start_pack_share": 50,
+      "terminal_drivers_per_login": 4,
+      "turns_without_progress": 1
+    }
+  },
+  "projects": {
+    "prj_01M8JY97PBDWZ2WJY030W8QDFR": {
+      "actions": {
+        "act_01M8JY98WG81PYEKKWQ9CYZ3H3": {
+          "agent": "agt_01M8JY98CNDEWHF1EN2JNK8HYX",
+          "error": null,
+          "request": "egress",
+          "state": "CarriedOut"
+        },
+        "act_01M8JY98YCGTB16TYGGY7YBJBM": {
+          "agent": "agt_01M8JY98CNDEWHF1EN2JNK8HYX",
+          "error": null,
+          "request": "egress",
+          "state": "CarriedOut"
+        },
+        "act_01M8JY990V46GRMD79818A51PN": {
+          "agent": "agt_01M8JY98CNDEWHF1EN2JNK8HYX",
+          "error": null,
+          "request": "tool",
+          "state": "CarriedOut"
+        },
+        "act_01M8JY9A087Y9VAQYJ4Q1XVNXQ": {
+          "agent": "agt_01M8JY98CNDEWHF1EN2JNK8HYX",
+          "error": null,
+          "request": "egress",
+          "state": "CarriedOut"
+        },
+        "act_01M8JY9A16TSQG5KS5R8N007CS": {
+          "agent": "agt_01M8JY98CNDEWHF1EN2JNK8HYX",
+          "error": null,
+          "request": "egress",
+          "state": "CarriedOut"
+        },
+        "act_01M8JY9A2DSE6ZKAHSWPB5YWC5": {
+          "agent": "agt_01M8JY98CNDEWHF1EN2JNK8HYX",
+          "error": null,
+          "request": "tool",
+          "state": "CarriedOut"
+        },
+        "act_01M8JY9AB78TDYE853BV4X9ZSB": {
+          "agent": "agt_01M8JY98CNDEWHF1EN2JNK8HYX",
+          "error": null,
+          "request": "egress",
+          "state": "CarriedOut"
+        },
+        "act_01M8JY9ADEZ4ZEZD7369YVAA89": {
+          "agent": "agt_01M8JY98CNDEWHF1EN2JNK8HYX",
+          "error": null,
+          "request": "egress",
+          "state": "CarriedOut"
+        },
+        "act_01M8JY9AFX62PG3ENP8WTRDBYW": {
+          "agent": "agt_01M8JY98CNDEWHF1EN2JNK8HYX",
+          "error": null,
+          "request": "tool",
+          "state": "CarriedOut"
+        }
+      },
+      "agents": {
+        "agt_01M8JY98CNDEWHF1EN2JNK8HYX": {
+          "cost": 0,
+          "drivers": 2,
+          "memories": [],
+          "open_tasks": 0,
+          "parent": null,
+          "position": "ceo",
+          "processes": [],
+          "retired": false,
+          "role": null,
+          "skills": 0,
+          "state": "Working",
+          "waits": 0
+        }
+      },
+      "chat": [
+        "message",
+        "message",
+        "message",
+        "message",
+        "message",
+        "message"
+      ],
+      "chief": "agt_01M8JY98CNDEWHF1EN2JNK8HYX",
+      "chief_rating": {
+        "effort": null,
+        "message": "msg_01M8JY98DZVSS72ASRST0W1WHD",
+        "rated": "not_connected",
+        "tier": "mid"
+      },
+      "code_dir": "/work/test/calls",
+      "drivers": {
+        "drv_01M8JY98G32X6X1D3KHAS9RDJ0": {
+          "agent": "agt_01M8JY98CNDEWHF1EN2JNK8HYX",
+          "cost": 0,
+          "ended": true,
+          "harness": "hns_01M8JY98QW1D623VKQYX4B70WN",
+          "model": "fake-small",
+          "purpose": "work",
+          "state": "Ended",
+          "turns": 1,
+          "why": "wake"
+        },
+        "drv_01M8JY99V469MZDQ99ERH5D4RZ": {
+          "agent": "agt_01M8JY98CNDEWHF1EN2JNK8HYX",
+          "cost": 0,
+          "ended": true,
+          "harness": "hns_01M8JY98QW1D623VKQYX4B70WN",
+          "model": "fake-small",
+          "purpose": "work",
+          "state": "Failed",
+          "turns": 2,
+          "why": "wake"
+        }
+      },
+      "events": 55,
+      "files": {},
+      "grants": [],
+      "homebox": false,
+      "intent": null,
+      "jobs": {
+        "job_01M8JY996WSM1EBKV69846871D": {
+          "does": "routine",
+          "fired": 0,
+          "state": "Cancelled"
+        },
+        "job_01M8JY9A6288YR03KKXKS351B8": {
+          "does": "routine",
+          "fired": 0,
+          "state": "Cancelled"
+        }
+      },
+      "messages": {
+        "msg_01M8JY98DZVSS72ASRST0W1WHD": {
+          "attachments": 0,
+          "awaited": false,
+          "body": "CALL\nRef: ref_01M8JY97E743NSKDMXM5R7DT16\nPort: 44889",
+          "in_reply_to": null,
+          "reply": null,
+          "route": "builder_to_ceo"
+        },
+        "msg_01M8JY990VYBTMM473QFMQ3RDE": {
+          "attachments": 0,
+          "awaited": false,
+          "body": "called",
+          "in_reply_to": null,
+          "reply": null,
+          "route": "ceo_to_builder"
+        },
+        "msg_01M8JY99T7P27ZHD1WYQ08ZGE9": {
+          "attachments": 0,
+          "awaited": false,
+          "body": "CALL\nRef: ref_01M8JY97E743NSKDMXM5R7DT16\nPort: 44889",
+          "in_reply_to": null,
+          "reply": null,
+          "route": "builder_to_ceo"
+        },
+        "msg_01M8JY9A2D25Z4A0W7EJRMHF3X": {
+          "attachments": 0,
+          "awaited": false,
+          "body": "called",
+          "in_reply_to": null,
+          "reply": null,
+          "route": "ceo_to_builder"
+        },
+        "msg_01M8JY9A7AZ410PA9NB0A332BP": {
+          "attachments": 0,
+          "awaited": false,
+          "body": "CALL\nRef: ref_01M8JY97E743NSKDMXM5R7DT16\nPort: 44889",
+          "in_reply_to": null,
+          "reply": null,
+          "route": "builder_to_ceo"
+        },
+        "msg_01M8JY9AFY8P9W5J4D08FGMZ3Y": {
+          "attachments": 0,
+          "awaited": false,
+          "body": "called",
+          "in_reply_to": null,
+          "reply": null,
+          "route": "ceo_to_builder"
+        }
+      },
+      "name": null,
+      "preview": null,
+      "rating_due": false,
+      "reflections": [],
+      "repository": null,
+      "settings": {
+        "allowed": [
+          "hns_01M8JY98QW1D623VKQYX4B70WN"
+        ],
+        "ask_me_about": "high_risk_only",
+        "budget": 100000000,
+        "lab_share": 10,
+        "reflection": {
+          "after_accepted": true,
+          "at_round_end": true,
+          "every": "off",
+          "reshape_team": false,
+          "when_stalled": true
+        },
+        "remote_repo": false,
+        "review": {
+          "check": null,
+          "merges": null
+        },
+        "sandbox": {
+          "build_room": null,
+          "env": {},
+          "show": []
+        },
+        "trial_before_commit": false
+      },
+      "signals": {},
+      "skills": [
+        {
+          "name": "executive-summary",
+          "scope": "shared"
+        }
+      ],
+      "specs": {},
+      "tasks": {},
+      "terminals": {},
+      "transcripts": {
+        "agt_01M8JY98CNDEWHF1EN2JNK8HYX": {
+          "driver_changed": 2,
+          "start_pack": 2,
+          "tool_call": 6,
+          "tool_result": 5,
+          "turn_ended": 3,
+          "turn_started": 3
+        }
+      },
+      "trials": {}
+    }
+  }
+}
