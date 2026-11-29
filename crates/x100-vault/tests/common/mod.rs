@@ -51,6 +51,8 @@ pub const ALLOWED: &str = "allowed.x100.test";
 pub const OTHER: &str = "other.x100.test";
 /// Where the real harnesses' fake provider is reached, behind TLS from the test authority.
 pub const PROVIDER: &str = "provider.x100.test";
+/// Google's Gemini API host, resolved to loopback like the others.
+pub const GEMINI: &str = "generativelanguage.googleapis.com";
 pub const PROJECT: ProjectId = ProjectId::from_u128(70);
 
 pub fn requester(purpose: Purpose) -> Requester {
@@ -375,7 +377,7 @@ pub fn setup_with(hosts: &[&str], projects: Projects, upstream: Option<UpstreamT
     let local = IpAddr::V4(Ipv4Addr::LOCALHOST);
     let config = ProxyConfig {
         upstream: upstream.unwrap_or_else(|| UpstreamTrust::Only(vec![ca.cert.clone()])),
-        resolve: [ALLOWED, OTHER, PROVIDER]
+        resolve: [ALLOWED, OTHER, PROVIDER, GEMINI]
             .into_iter()
             .map(|h| (h.to_owned(), local.into()))
             .collect(),

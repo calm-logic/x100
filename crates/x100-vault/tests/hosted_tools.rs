@@ -20,7 +20,7 @@ type Received = Arc<Mutex<Vec<String>>>;
 
 async fn provider(s: &Setup, seen: Received) -> TestServer {
     TestServer::https(
-        Some(s.ca.server_config(&[PROVIDER])),
+        Some(s.ca.server_config(&[PROVIDER, GEMINI])),
         move |req: Request<hyper::body::Incoming>| {
             let seen = Arc::clone(&seen);
             async move {
@@ -41,8 +41,14 @@ async fn provider(s: &Setup, seen: Received) -> TestServer {
 }
 
 fn call(s: &Setup, path: &str, body: TestBody) -> Request<TestBody> {
-    Request::post(path)
-        .header("host", PROVIDER)
+    call_to(s, PROVIDER, "POST", path, body)
+}
+
+fn call_to(s: &Setup, host: &str, method: &str, path: &str, body: TestBody) -> Request<TestBody> {
+    Request::builder()
+        .method(method)
+        .uri(path)
+        .header("host", host)
         .header("content-type", "application/json")
         .header("x-goog-api-key", s.reference.to_string())
         .body(body)
@@ -214,4 +220,125 @@ async fn a_gemini_request_the_proxy_cannot_read_is_refused() {
         );
     }
     assert_eq!(*seen.lock().unwrap(), Vec::<String>::new());
+}
+
+/// Two ways past a check that reads the path as written and a body's last key only: Google
+/// decodes `%3A` in the path, and its parser may take the first of two equal keys. Each is
+/// refused before anything of it goes out, as is a call on Google's own host that the proxy
+/// cannot account for. The plain calls agy makes there still go (PRD-87).
+#[tokio::test]
+async fn a_gemini_call_disguised_in_its_path_or_its_keys_is_refused_and_nothing_goes_out() {
+    let mut s = setup_with(&[PROVIDER, GEMINI], Projects::All, None);
+    let seen = Received::default();
+    let upstream = provider(&s, Arc::clone(&seen)).await;
+    let route = s
+        .proxy
+        .open_route(requester(Purpose::Work), &[], &[PROVIDER, GEMINI])
+        .await
+        .unwrap();
+    let model = "/v1beta/models/gemini-3.8-flash";
+    let search = with_tools("[{\"googleSearch\":{}}]");
+    let twice = "{\"contents\":[],\"tools\":[{\"googleSearch\":{}}],\"tools\":[]}".to_owned();
+    let nested =
+        "{\"tools\":[{\"functionDeclarations\":[],\"googleSearch\":{},\"googleSearch\":{}}]}"
+            .to_owned();
+    let mut refused = vec![
+        (
+            PROVIDER,
+            "POST",
+            format!("{model}%3AgenerateContent"),
+            search.clone(),
+        ),
+        (
+            GEMINI,
+            "POST",
+            format!("{model}%3AgenerateContent"),
+            search.clone(),
+        ),
+        (
+            GEMINI,
+            "POST",
+            format!("{model}%3aStreamGenerateContent"),
+            with_tools("[]"),
+        ),
+        (
+            GEMINI,
+            "POST",
+            format!("{model}:generateContent;alt=sse"),
+            search.clone(),
+        ),
+        (
+            PROVIDER,
+            "POST",
+            format!("{model}:streamGenerateContent;"),
+            search.clone(),
+        ),
+        (
+            GEMINI,
+            "POST",
+            format!("{model}:generateContent/"),
+            search.clone(),
+        ),
+        (
+            GEMINI,
+            "POST",
+            "/v1beta/tunedModels".to_owned(),
+            search.clone(),
+        ),
+        (
+            GEMINI,
+            "POST",
+            "/upload/v1beta/files".to_owned(),
+            "{}".to_owned(),
+        ),
+    ];
+    for host in [PROVIDER, GEMINI] {
+        refused.push((
+            host,
+            "POST",
+            format!("{model}:generateContent"),
+            twice.clone(),
+        ));
+        refused.push((
+            host,
+            "POST",
+            format!("{model}:generateContent"),
+            nested.clone(),
+        ));
+    }
+    for (host, method, path, body) in refused {
+        let request = call_to(&s, host, method, &path, full(body.clone()));
+        let answer = https_via(&route, &s.authority, host, upstream.port, request).await;
+        assert_eq!(
+            answer.status,
+            403,
+            "{host} {path} {body}: {}",
+            answer.text()
+        );
+        let report = s.report().await;
+        assert!(
+            matches!(&report.outcome, EgressOutcome::Refused(_)),
+            "{host} {path}: {report:?}"
+        );
+        assert!(report.uses.is_empty(), "no credential was used: {report:?}");
+    }
+    assert_eq!(*seen.lock().unwrap(), Vec::<String>::new());
+
+    // What agy sends there that runs no hosted tool goes on, with the key.
+    let declared = with_tools("[{\"functionDeclarations\":[]}]");
+    for (method, path, body) in [
+        ("GET", "/v1beta/models".to_owned(), String::new()),
+        ("POST", format!("{model}:countTokens"), declared.clone()),
+        (
+            "POST",
+            format!("{model}:streamGenerateContent"),
+            declared.clone(),
+        ),
+    ] {
+        let request = call_to(&s, GEMINI, method, &path, full(body));
+        let answer = https_via(&route, &s.authority, GEMINI, upstream.port, request).await;
+        assert_eq!(answer.status, 200, "{path}: {}", answer.text());
+        assert_eq!(s.report().await.outcome, EgressOutcome::Answered(200));
+    }
+    assert_eq!(seen.lock().unwrap().len(), 3);
 }

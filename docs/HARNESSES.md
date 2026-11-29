@@ -392,8 +392,10 @@ programs against the fake provider.
     `:streamGenerateContent` or `cachedContents`, on any API version) carry only `functionDeclarations`, in
     either spelling. Any other tool is refused with 403 and the reason, before anything of it goes out:
     `googleSearch`, `urlContext`, `codeExecution` (which `agy` does not use) and any Google adds later, in camel
-    or snake case. So is a body the proxy cannot read whole: compressed, over 4 MiB, not JSON, or a batch or live
-    session. The model is told `search_web` failed, with the proxy's reason, and the turn goes on to its end
+    or snake case. So is a body the proxy cannot read whole: compressed, over 4 MiB, not JSON, giving a key twice
+    at any depth, or a batch or live session. The path is read percent-decoded, and a call named in a form not
+    recognised is refused; on `generativelanguage.googleapis.com` every call but a read, `countTokens`,
+    `embedContent` and `batchEmbedContents` must be one whose tools are read. The model is told `search_web` failed, with the proxy's reason, and the turn goes on to its end
     (`x100-vault --test real_tools antigravity_on_a_key_has_its_hosted_search_refused_and_the_turn_goes_on`).
     The Log records the refused request with the harness, the tool and why, never the key
     (`x100-vault --test hosted_tools`).

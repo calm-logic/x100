@@ -294,7 +294,7 @@ async fn forward(
     let (mut parts, body) = req.into_parts();
     // Read whole and checked before any credential is swapped in, so a refused request has
     // used none.
-    let body = match hosted::checked(parts.uri.path()) {
+    let body = match hosted::checked(&target.host, parts.method.as_str(), parts.uri.path()) {
         None => Payload::Stream(body),
         Some(how) => {
             let encoding = parts
@@ -306,7 +306,7 @@ async fn forward(
                 .await
                 .map(|b| b.to_bytes());
             let why = match &read {
-                Ok(bytes) => hosted::refused(how, encoding.as_deref(), bytes),
+                Ok(bytes) => hosted::refused(&how, encoding.as_deref(), bytes),
                 Err(_) => Some(format!(
                     "the proxy refuses a Gemini request it cannot read whole (over {} MiB, or \
                      broken)",
