@@ -305,15 +305,14 @@ impl ProjectState {
                 _ => {}
             }
         }
-        let current = self
-            .agents
-            .get(&agent)
-            .and_then(|a| a.open_tasks.last().copied());
+        let (current, limit) = self.agents.get(&agent).map_or((None, 1), |a| {
+            (a.open_tasks.last().copied(), a.max_concurrency)
+        });
         let rec = self.drivers.get_mut(&id).ok_or(unknown(record))?;
         match event {
             DriverEvent::TurnStarted { .. } => {
                 rec.turns += 1;
-                rec.task = current;
+                rec.task = driver::acts_for(limit, rec.driver.task, current);
             }
             DriverEvent::ContextReported(fill) => rec.context = Some(*fill),
             _ => {}

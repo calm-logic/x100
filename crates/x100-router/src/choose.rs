@@ -106,7 +106,15 @@ pub fn choose(world: &World, need: &Need) -> Result<Decision, Vec<Incompatible>>
         ask.list = rules::task_list(world.project, need.agent);
     }
     let mut ending = None;
-    if let Some(warm) = &need.warm {
+    // The loop hears that a driver ended after its end is in the log and its room is back, so it
+    // may still offer it as warm: a driver that has ended takes no turn and frees no room again.
+    let warm = need.warm.as_ref().filter(|w| {
+        world
+            .project
+            .driver(w.driver)
+            .is_some_and(|r| r.state.is_live())
+    });
+    if let Some(warm) = warm {
         match keep(&ask, need.agent, warm) {
             Ok(compact) => {
                 return ask

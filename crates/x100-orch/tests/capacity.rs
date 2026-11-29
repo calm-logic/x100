@@ -277,6 +277,10 @@ async fn the_floors_hold_a_driver_back_while_free_space_looks_low_and_start_it_o
     w.finish().await;
 }
 
+/// Three failures in a row and the chief stops asking for a driver until something new reaches
+/// it. Nothing here waits on the wall clock: the test waits for the third driver to have failed
+/// and for the loop to have seen its task end, then sends something new, and reads in the log that
+/// no driver started between the third failure and the new message.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_chief_with_no_task_whose_drivers_fail_stops_after_three() {
     let script = r#"
@@ -290,6 +294,11 @@ efforts = ["low", "medium", "high"]
 price = { input = 1.0, output = 5.0 }
 
 [[turn]]
+when = { input_contains = "again" }
+repeat = true
+steps = [{ text = "Back." }]
+
+[[turn]]
 repeat = true
 steps = [{ fail = "run", detail = "broken" }]
 "#;
@@ -298,19 +307,59 @@ steps = [{ fail = "run", detail = "broken" }]
     let w = World::new(setup).await;
     w.say("hello").await;
     let ceo = w.ceo;
-    w.until("three drivers failed", move |s| {
-        s.agent(ceo).unwrap().drivers.len() >= 3
-    })
-    .await;
-    tokio::time::sleep(Duration::from_millis(500)).await;
+    let failed = move |s: &ProjectState| {
+        let drivers = &s.agent(ceo).unwrap().drivers;
+        drivers.len() == 3
+            && drivers
+                .iter()
+                .all(|d| matches!(s.driver(*d).unwrap().state, DriverState::Failed(_)))
+    };
+    w.until("the third driver failed", failed).await;
+    // The loop has seen the third driver's task end. Had it not given up, it would have started
+    // a fourth before, and that task would still be running.
+    w.drivers_done().await;
+    assert_eq!(
+        w.state().agent(ceo).unwrap().drivers.len(),
+        3,
+        "no fourth driver"
+    );
+    w.say("again").await;
+    w.settle().await;
+    let log = w.log();
+    let third_failed = log
+        .iter()
+        .filter(|e| {
+            matches!(
+                &e.event,
+                x100_core::event::ProjectEvent::Driver {
+                    event: x100_core::driver::DriverEvent::Failed(_),
+                    ..
+                }
+            )
+        })
+        .nth(2)
+        .expect("three failures")
+        .seq;
+    let sent = log
+        .iter()
+        .filter(|e| matches!(&e.event, x100_core::event::ProjectEvent::MessageSent(_)))
+        .filter(|e| e.by == x100_core::party::Actor::Builder)
+        .map(|e| e.seq)
+        .nth(1)
+        .expect("the new message is in the log");
+    let started_between: Vec<_> = log
+        .iter()
+        .filter(|e| e.seq > third_failed && e.seq < sent)
+        .filter(|e| matches!(e.event, x100_core::event::ProjectEvent::DriverStarted(_)))
+        .collect();
+    assert!(
+        started_between.is_empty(),
+        "no fourth driver before something new: {started_between:?}"
+    );
     let s = w.state();
     let drivers = &s.agent(ceo).unwrap().drivers;
-    assert_eq!(drivers.len(), 3, "no fourth driver");
-    assert!(
-        drivers
-            .iter()
-            .all(|d| matches!(s.driver(*d).unwrap().state, DriverState::Failed(_)))
-    );
+    assert_eq!(drivers.len(), 4, "the new message brought one driver");
+    assert!(s.driver(drivers[3]).unwrap().turns > 0);
     w.finish().await;
 }
 
