@@ -29,7 +29,9 @@ pub fn question_answered(
     let mut open = p.open_questions();
     match replying_to {
         Some(id) => open.find(|m| m.message.id == id),
-        None => open.max_by_key(|m| (m.at, m.message.id)),
+        // The fold's list is in the order the chat has them, which a shared moment cannot
+        // tie: the chief's newest is its last.
+        None => open.last(),
     }
 }
 
