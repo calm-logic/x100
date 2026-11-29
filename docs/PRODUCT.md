@@ -109,7 +109,10 @@ These are the product's behaviour, not suggestions. Other documents cite them by
    block them from editing code themselves. Non-manager workers (`manager: false`) cannot create workers, raise
    tasks, delegate, or review reports in x100 (their driving coding agent may still use internal subagents inside
    its sandbox).
-8. Work reports up: worker to its manager, manager to chief, chief to builder.
+8. Work reports up: worker to its manager, manager to chief, chief to builder. A manager reports a task done only
+   once the work it delegated under it is in: while a task under it is in progress or waits for its review, a
+   completed report is refused, naming each such task and what to do. A failed report always goes, so an agent
+   can always give up.
 9. Direct worker-to-worker messages are disallowed: `message` is between the builder and the chief in main chat
    only. All worker-to-worker communication happens through comments on task or specification threads (alerting
    assignees, the task's supervisor when the assignee comments, the chief on spec comments, and any `@mentioned`
