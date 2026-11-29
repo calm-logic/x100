@@ -136,6 +136,7 @@ fn every_tool(f: &x100_core::testing::Fernleaf) -> Vec<(ToolCall, &'static str)>
                 evidence: vec![],
                 request_review: false,
                 no_evidence: None,
+                stop: false,
             },
             "tool.routine",
         ),

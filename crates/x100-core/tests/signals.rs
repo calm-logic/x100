@@ -746,6 +746,7 @@ fn comment(p: &mut P, id: u128, on: Target, by: Party, reply: Option<u128>, body
             at: None,
             mentions: vec![],
             evidence: vec![],
+            stop: false,
         }),
     );
 }

@@ -34,6 +34,18 @@ fn main() {
     if let Some(home) = std::env::var_os("HOME") {
         rename.push((text(Path::new(&home)), "/home/builder".into()));
     }
+    // A title or a line clipped for its length can end inside one of those paths, so a path cut
+    // off by the clip's ellipsis is replaced too, by its stand-in cut off the same way.
+    let clipped: Vec<(String, String)> = rename
+        .iter()
+        .flat_map(|(from, to)| {
+            from.char_indices()
+                .map(|(i, _)| i)
+                .filter(|&i| i >= MIN_CLIPPED)
+                .map(move |i| (format!("{}…", &from[..i]), format!("{to}…")))
+        })
+        .collect();
+    rename.extend(clipped);
     // A path inside another is replaced first, so the outer one's stand-in does not swallow it.
     rename.sort_by_key(|(from, _)| std::cmp::Reverse(from.len()));
 
@@ -47,6 +59,9 @@ fn main() {
     std::fs::write(to.join(fixture::FACTS), text).unwrap();
     println!("saved {}", to.display());
 }
+
+/// The shortest clipped path replaced: long enough that `/home/x…` is a path, not prose.
+const MIN_CLIPPED: usize = 6;
 
 fn text(p: &Path) -> String {
     p.to_string_lossy().into_owned()

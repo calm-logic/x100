@@ -41,6 +41,9 @@ pub(crate) struct ProjectCtx {
     /// before it ends.
     pub check_lanes:
         Mutex<std::collections::HashMap<crate::branches::Target, Arc<tokio::sync::Mutex<()>>>>,
+    /// The project's loop, once it runs, for what a tool call asks of a running driver. Weak, so
+    /// the loop still ends when its project's handle goes.
+    pub ctl: std::sync::OnceLock<tokio::sync::mpsc::WeakUnboundedSender<crate::project::Ctl>>,
 }
 
 impl ProjectCtx {
@@ -61,7 +64,16 @@ impl ProjectCtx {
             lab: tokio::sync::Mutex::new(()),
             checking: Mutex::new(Default::default()),
             check_lanes: Mutex::new(Default::default()),
+            ctl: std::sync::OnceLock::new(),
         })
+    }
+
+    /// Stops `agent`'s running turn, if it has one, without waiting for it to stop.
+    pub fn interrupt(&self, agent: x100_core::id::AgentId) {
+        if let Some(ctl) = self.ctl.get().and_then(|c| c.upgrade()) {
+            let (ack, _) = tokio::sync::oneshot::channel();
+            let _ = ctl.send(crate::project::Ctl::Interrupt { agent, ack });
+        }
     }
 
     /// Git for the project's code directory, once it has one. A new project has none until its

@@ -113,6 +113,32 @@ pub(crate) struct Plan {
     /// A batch classification to run in parallel against the connected decision model outside the
     /// project's writer lock.
     pub classify_batch: Option<ClassifyBatchJob>,
+    /// An agent whose running turn stops once the events are appended, at its supervisor's
+    /// `comment` with `stop`.
+    pub interrupt: Option<AgentId>,
+}
+
+/// The assignee of the task `on` names, whose turn the caller may stop: the caller is its
+/// supervisor.
+fn stop_target(at: &At, on: &x100_core::comment::Target) -> Result<AgentId, Refusal> {
+    let x100_core::comment::Target::Task(task) = on else {
+        return Err(
+            "`stop` is for a comment on a task (`tsk_...`): it stops its assignee's turn".into(),
+        );
+    };
+    let assignee = at
+        .state
+        .task(*task)
+        .and_then(|t| t.state.assignment())
+        .map(|a| a.assignee)
+        .ok_or_else(|| format!("task {task} has no assignee whose turn could stop"))?;
+    let supervisor = at.state.project().and_then(|p| p.team.parent(assignee));
+    if supervisor != Some(at.id()) {
+        return Err(format!(
+            "only the supervisor of task {task}'s assignee stops its turn: you are not"
+        ));
+    }
+    Ok(assignee)
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -294,7 +320,19 @@ pub(crate) fn plan(state: &ProjectState, ctx: &Ctx, call: &ToolCall) -> Result<P
             evidence,
             request_review,
             no_evidence,
+            stop,
         } => {
+            // A stop ends the assignee's turn, so it is its supervisor's alone to ask for, and it
+            // always wakes the assignee: the comment is what its next turn starts with.
+            let stops = if *stop {
+                if *request_review {
+                    return Err("`stop` and `request_review` do not go together".into());
+                }
+                Some(stop_target(&at, on)?)
+            } else {
+                None
+            };
+            let suppress = ctx.suppress_comment_wake && stops.is_none();
             if *request_review {
                 work::comment_and_request_review(
                     &at,
@@ -316,12 +354,22 @@ pub(crate) fn plan(state: &ProjectState, ctx: &Ctx, call: &ToolCall) -> Result<P
                     None,
                     mentions,
                     evidence,
-                    ctx.suppress_comment_wake,
+                    suppress,
                     None,
                 )
-                .map(|(_, _, events)| Plan {
-                    events,
-                    ..Plan::default()
+                .map(|(_, _, mut events)| {
+                    if stops.is_some() {
+                        for (_, e) in &mut events {
+                            if let ProjectEvent::Commented(c) = e {
+                                c.stop = true;
+                            }
+                        }
+                    }
+                    Plan {
+                        events,
+                        interrupt: stops,
+                        ..Plan::default()
+                    }
                 })
             }
         }
