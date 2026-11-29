@@ -63,6 +63,7 @@ the server's own build answers again, the calls answer from it.
 | `specs` | Lists the spec documents and their specifications. |
 | `spec` | Reads a document whole, or one specification with its thread. |
 | `comment` | Comments on a task, a specification, a legacy spec item, a file, or a line of a merge. |
+| `prioritize` | Changes a task priority to urgent, normal or later; records its author and values in the timeline and notifies the assignee. |
 | `tasks` | Reads the task tree as the Tasks tab shows it. |
 | `task` | Reads a task: assignee, status, progress, thread, evidence and merge. |
 | `merge_diff` | Reads a page of a task's merge with the comments on its lines. |

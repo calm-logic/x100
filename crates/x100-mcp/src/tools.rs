@@ -18,6 +18,7 @@ pub enum Tool {
     Specs,
     Spec,
     Comment,
+    Prioritize,
     Tasks,
     Task,
     MergeDiff,
@@ -328,6 +329,20 @@ pub const TOOLS: &[Spec] = &[
                 "removed",
                 Kind::Flag,
                 "With `file`: the line is one the merge removes.",
+            ),
+        ],
+    },
+    Spec {
+        tool: Tool::Prioritize,
+        name: "prioritize",
+        about: "Change a task priority to urgent, normal or later. The change stays in its timeline and reaches its assignee.",
+        params: &[
+            PROJECT,
+            req("task", Kind::Text, "The task id (tsk_...) or number."),
+            req(
+                "priority",
+                Kind::OneOf(&["urgent", "normal", "later"]),
+                "The task priority.",
             ),
         ],
     },

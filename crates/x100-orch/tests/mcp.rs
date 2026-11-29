@@ -200,7 +200,7 @@ async fn two_drivers_reach_their_own_tools_over_http_at_once() {
     expected.sort();
     got.sort();
     assert_eq!(got, expected, "a lead gets every other tool the CEO gets");
-    assert_eq!(ceo_names.len(), 55, "every tool is offered to the CEO");
+    assert_eq!(ceo_names.len(), 56, "every tool is offered to the CEO");
     for name in ["list_planned_tasks", "discard_task"] {
         assert!(ceo_names.contains(&name), "the CEO is offered {name}");
     }

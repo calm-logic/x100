@@ -318,6 +318,9 @@ methods! {
     /// worktree, and the task's delegator is told. Answered once those drivers have ended.
     StopWork, "projects.stop", StopWork => Done, [NotFound, WrongState];
 
+    /// The builder changes a task priority and notifies its assignee.
+    PrioritizeTask, "task.prioritize", PrioritizeTask => Done, [NotFound, Rejected];
+
     /// The builder starts stopped work again: the same agents carry on with the same tasks.
     StartWorkAgain, "projects.start_again", StartWorkAgain => Done, [NotFound, WrongState];
 

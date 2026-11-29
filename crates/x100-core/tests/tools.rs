@@ -239,6 +239,7 @@ fn every_tool_call_round_trips_inside_an_action() {
             signals: Vec::new(),
         }),
         ToolCall::SetUpProject {
+            priority: x100_core::capacity::Priority::Normal,
             name: "Fernleaf".into(),
             intent: "A waitlist page for a plant shop.".into(),
             brief: Some("A landing page with a waitlist.".into()),

@@ -70,6 +70,27 @@ pub async fn call(
             })
         }
         Tool::Comment => comment(c, a).await,
+        Tool::Prioritize => {
+            let project = project(c, a)?;
+            let task = read(c, a, |p, _| task_id(p, a.needed("task")))?;
+            let priority: x100_core::capacity::Priority =
+                serde_json::from_value(Value::String(a.needed("priority").to_owned()))
+                    .map_err(|e| e.to_string())?;
+            c.request(x100_proto::PrioritizeTask {
+                project,
+                task,
+                priority,
+            })
+            .await
+            .map_err(failed)?;
+            c.wait_for(SETTLE, |s| {
+                let now = s.projects.get(&project)?.task(task)?;
+                (now.priority == priority).then_some(())
+            })
+            .await
+            .map_err(failed)?;
+            Ok(format!("Changed {task} priority to {priority}."))
+        }
         Tool::Tasks => {
             let finished = a.flag("finished").unwrap_or(true);
             read(c, a, |p, _| Ok(view::tasks(p, finished)))

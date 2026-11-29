@@ -1170,7 +1170,8 @@ acts on one of the [API resources](#api-resources):
 | Acts on | All workers (incl. non-managers) | Managers (Chief, Leads, `manager: true`) | Chief only |
 |---|---|---|---|
 | `/projects/` | `set_preview` | `update_project_settings` (Tier 1: name, intent, preview) | `set_up_project`, `initialize_project` |
-| `/tasks/` | `update_task`, `report`, `comment`, `list_planned_tasks` | `raise_task`, `discard_task`, `delegate`, `review` (`Accept`, `SendBack`, `Discard`) | `start_task` |
+| `/tasks/` | `update_task`, `report`, `comment`, `list_planned_tasks` | `raise_task`, `discard_task`, `delegate`, `review` (`Accept`, `SendBack`, `Discard`), `prioritize` | `start_task` |
+| `prioritize` | The builder, delegator, or a manager above the assignee sets urgent, normal or later priority. A planned task's creator or future delegator may set it before assignment. It leaves lifecycle state unchanged and records the actor and old/new values in its timeline, with a notice to the assignee. |
 | `/messages/` | | | `message` (Chief <-> Builder only; worker DMs disallowed) |
 | Waits & jobs | `wait`, `schedule` (Wake self), `cancel_job` | `schedule` (Wake/Delegate children) | |
 | `/specs/` | `read_spec`, `list_spec_docs`, `read_spec_doc` | | `write_spec`, `write_spec_doc`, `delete_spec_doc`, `upsert_spec`, `delete_spec`, `reorder_specs` |
@@ -1202,6 +1203,24 @@ the chief reshape its team and the change comes from a reflection (R3, see
 [The chief reshapes the team](#the-chief-reshapes-the-team)).
 
 ## The task tree and threads
+
+**Task priority (owner, 2026-11-29, PRD-95).** `ProjectState::ordered_tasks` sorts an agent's open tasks by
+priority descending, then by task opening sequence, so a shared clock or random id cannot break oldest-first
+order. Reflection stays beside ordinary work and does not preempt it, as before. The first ordinary task is
+current, and both the start pack and turn input show priorities. Turn input lists ids and priorities; full
+titles stay in the start pack and task-arrival items so the list cannot read as a fresh assignment. An
+urgent task's inbox text tells the agent to checkpoint other work before taking it up at the next turn.
+Existing driver queue ranking still uses task priority, with its ranking algorithm unchanged.
+
+`prioritize { task, priority }` is a manager tool. The builder uses `task.prioritize` (`PrioritizeTask`),
+also exposed as `prioritize` by the builder MCP server. Both use the same event planner: the builder, the
+delegator, or a manager above the assignee may change a priority. A planned task's creator may set it before
+assignment. The first builder task takes `set_up_project.priority`, defaulting to normal, so an urgent first
+request also opens an urgent task. `TaskEvent::PrioritySet` changes no lifecycle state, so it also works on
+planned, reported and finished tasks. The fold adds `Said::PriorityChanged` with actor and old/new values to
+the task thread. A change also delivers `InboxItem::PriorityChanged` to its assignee. Repeating the current
+value makes no change and sends no notice. The notification reaches the next turn without stopping a running
+turn.
 
 **decided (owner, 2026-11-14 and 2026-11-17)** Tasks are a tree the chief organises: epics, such as product
 surfaces, made of stories, each a flow. Every task is tied to the project's specs, directly or through a task

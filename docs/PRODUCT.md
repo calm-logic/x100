@@ -343,6 +343,15 @@ Each item is tagged:
 
 ### Tasks
 
+- **v1, decided (owner, 2026-11-29, PRD-95)** Tasks have urgent, normal or later priority. Agents see and
+  work their open tasks in that order, oldest first within a priority. An urgent arrival takes precedence at
+  the next turn: the agent checkpoints other work in a commit or progress note before taking it up. The start
+  pack and every turn input show the order and each priority. Managers use the priority field, not prose; an
+  urgent builder request becomes an urgent task. The builder, the delegator, or a manager above the assignee
+  can change priority at any time. Each change reaches the assignee and stays in the task's timeline with its
+  author and both values. A planned task's creator or future delegator can set its initial priority before it is taken up. The first
+  builder task takes the `set_up_project` priority field, including for an urgent first request.
+
 - **v1** Tasks form a tree tied to the specs. **Decided (owner, 2026-11-14 and 2026-11-17).** In the owner's
   words: "high-level epic size task like new product surfaces consisting of multiple story/flow size tasks",
   and "I want tasks to represent meaningful work that is either directly related to a spec or is a subtask or

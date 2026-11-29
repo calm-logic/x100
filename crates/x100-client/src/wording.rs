@@ -973,6 +973,9 @@ fn agent_event(n: &Names, agent: AgentId, event: &AgentEvent) -> String {
 
 pub fn inbox(n: &Names, item: &InboxItem) -> String {
     match item {
+        InboxItem::PriorityChanged { task, priority, .. } => {
+            format!("word that {} is now {priority}", n.task(*task))
+        }
         InboxItem::Task { task } => format!("the task {}", n.task(*task)),
         InboxItem::Message { .. } => "a message".into(),
         InboxItem::Report { task } => format!("the report on {}", n.task(*task)),
