@@ -133,6 +133,7 @@ pub(crate) fn builder_task(
         assignee: ceo,
         effort: builder_effort(state, ceo),
         models: vec![],
+        parent_tier: None,
         handed_from: None,
     });
     (

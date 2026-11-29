@@ -280,6 +280,7 @@ fn a_proposal_cites_signals_and_one_made_in_a_reflection_given_signals_must() {
             assignee: s.f.ceo,
             effort: x100_core::effort::Effort::Medium,
             models: vec![],
+            parent_tier: None,
             handed_from: None,
         }),
     };
@@ -329,6 +330,7 @@ fn no_work_is_delegated_under_a_reflection() {
             assignee: s.f.ceo,
             effort: x100_core::effort::Effort::Medium,
             models: vec![],
+            parent_tier: None,
             handed_from: None,
         }),
     };

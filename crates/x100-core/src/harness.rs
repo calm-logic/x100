@@ -186,7 +186,7 @@ pub struct Support {
 }
 
 /// How capable a model is, in classes every provider's catalogue maps onto, so a choice made by
-/// class holds whatever the harness calls its models. The chief's model is chosen by tier.
+/// class holds whatever the harness calls its models.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Tier {
@@ -200,6 +200,14 @@ pub enum Tier {
 
 impl Tier {
     pub const ALL: [Tier; 3] = [Tier::Small, Tier::Mid, Tier::Top];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Tier::Small => "Small",
+            Tier::Mid => "Mid",
+            Tier::Top => "Top",
+        }
+    }
 
     /// A harness recorded before catalogues stated tiers is read as mid tier, which bars none of
     /// its models from the chief, as nothing did then. The daemon states every harness's catalogue

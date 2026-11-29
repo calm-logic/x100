@@ -4,13 +4,16 @@
 mod common;
 
 use common::*;
-use x100_core::driver::{Incompatible, Purpose, RetireReason, Unfit};
+use x100_core::agent::{Agent, Position};
+use x100_core::driver::{DriverEvent, Incompatible, Purpose, RetireReason, StartReason, Unfit};
 use x100_core::effort::{Effort, EffortRange};
+use x100_core::event::ProjectEvent;
 use x100_core::harness::HarnessModel;
 use x100_core::harness::Login;
 use x100_core::id::{HarnessId, TrialId};
 use x100_core::ledger::{BudgetReached, Payer};
 use x100_core::money::Money;
+use x100_core::party::{Actor, Party};
 use x100_core::testing::START;
 use x100_core::trial::Arm;
 use x100_router::{Decision, Need, choose, slot};
@@ -156,6 +159,7 @@ fn run(s: &Setup) -> Expect {
     }
     let need = Need {
         agent: p.lead,
+        task: None,
         purpose: if s.lab {
             Purpose::Lab {
                 trial: TrialId::from_u128(1),
@@ -170,6 +174,7 @@ fn run(s: &Setup) -> Expect {
         in_flight: false,
         model: s.model.clone(),
         effort: s.effort,
+        advisory_effort: None,
     };
     let w = world(&daemon, p.state(), &installed, &occupancy, START);
     let model = |c: &x100_router::Choice| HarnessModel {
@@ -196,9 +201,9 @@ fn the_choice_follows_the_table() {
     let budget = |r| Incompatible::Budget(r);
     let cases: Vec<(&str, Setup, Expect)> = vec![
         (
-            "a low task runs on the cheapest model",
+            "a legacy lead assignment targets Mid even when Small is cheaper",
             base(),
-            Expect::Start(small(), Low),
+            Expect::Start(mid(), Medium),
         ),
         (
             "a task needing high runs on the cheapest model that offers it",
@@ -223,7 +228,7 @@ fn the_choice_follows_the_table() {
                 needs: Max,
                 ..base()
             },
-            Expect::Start(small(), Medium),
+            Expect::Start(mid(), Medium),
         ),
         (
             "a task below the range runs at its floor",
@@ -265,7 +270,7 @@ fn the_choice_follows_the_table() {
                 avoid: vec![small(), mid()],
                 ..base()
             },
-            Expect::Start(small(), Low),
+            Expect::Start(mid(), Medium),
         ),
         (
             "a skip never makes a driver that fails a rule compatible",
@@ -277,8 +282,8 @@ fn the_choice_follows_the_table() {
             },
             Expect::Waits(vec![
                 Incompatible::NothingAllowed,
-                Incompatible::CoolingOff(small()),
                 Incompatible::CoolingOff(mid()),
+                Incompatible::CoolingOff(small()),
             ]),
         ),
         (
@@ -295,7 +300,7 @@ fn the_choice_follows_the_table() {
                 cheap_login: Some((4, 3)),
                 ..base()
             },
-            Expect::Start(small(), Low),
+            Expect::Start(mid(), Medium),
         ),
         (
             "the cap per login is the daemon's setting",
@@ -357,8 +362,8 @@ fn the_choice_follows_the_table() {
             },
             Expect::Waits(vec![
                 Incompatible::NothingAllowed,
-                Incompatible::CoolingOff(small()),
                 Incompatible::CoolingOff(mid()),
+                Incompatible::CoolingOff(small()),
             ]),
         ),
         (
@@ -375,7 +380,7 @@ fn the_choice_follows_the_table() {
                 lead_spent: 9_999_999,
                 ..base()
             },
-            Expect::Start(small(), Low),
+            Expect::Start(mid(), Medium),
         ),
         (
             "a project at its total starts nothing, whatever the lead has left",
@@ -398,16 +403,16 @@ fn the_choice_follows_the_table() {
         (
             "a compatible warm driver is reused",
             Setup {
-                warm: Some((small(), Low, 10_000)),
+                warm: Some((mid(), Medium, 10_000)),
                 ..base()
             },
             Expect::Reuse,
         ),
         (
-            "a warm driver is reused for more effort while its range allows its level",
+            "a warm driver above the new task's required effort stays warm",
             Setup {
-                warm: Some((large(), Max, 10_000)),
-                needs: High,
+                warm: Some((mid(), High, 10_000)),
+                needs: Medium,
                 ..base()
             },
             Expect::Reuse,
@@ -436,7 +441,7 @@ fn the_choice_follows_the_table() {
                 warm: Some((small(), Low, 150_000)),
                 ..base()
             },
-            Expect::Replace(small(), Low, RetireReason::ContextFull),
+            Expect::Replace(mid(), Medium, RetireReason::ContextFull),
         ),
         (
             "a warm driver whose harness was turned off gets a new driver",
@@ -445,7 +450,7 @@ fn the_choice_follows_the_table() {
                 allowed: vec![CHEAP],
                 ..base()
             },
-            Expect::Replace(small(), Low, RetireReason::Unfit(Unfit::Disallowed)),
+            Expect::Replace(mid(), Medium, RetireReason::Unfit(Unfit::Disallowed)),
         ),
         (
             "a warm driver whose model cools off gets a new driver",
@@ -459,7 +464,7 @@ fn the_choice_follows_the_table() {
         (
             "a warm driver on a full machine is still reused: it holds its room",
             Setup {
-                warm: Some((small(), Low, 10_000)),
+                warm: Some((mid(), Medium, 10_000)),
                 cap: 1,
                 ..base()
             },
@@ -468,7 +473,7 @@ fn the_choice_follows_the_table() {
         (
             "after a task it carried was accepted, a warm driver below compact_at_context is reused without compacting",
             Setup {
-                warm: Some((small(), Low, 10_000)),
+                warm: Some((mid(), Medium, 10_000)),
                 accepted: true,
                 ..base()
             },
@@ -477,7 +482,7 @@ fn the_choice_follows_the_table() {
         (
             "after an accepted task, a warm driver at or past compact_at_context compacts before its next turn",
             Setup {
-                warm: Some((small(), Low, 110_000)),
+                warm: Some((mid(), Medium, 110_000)),
                 accepted: true,
                 ..base()
             },
@@ -486,7 +491,7 @@ fn the_choice_follows_the_table() {
         (
             "after an accepted task with compact_at_context at 0, even a lightly filled warm driver compacts",
             Setup {
-                warm: Some((small(), Low, 10_000)),
+                warm: Some((mid(), Medium, 10_000)),
                 accepted: true,
                 compact_at: Some(0),
                 ..base()
@@ -496,7 +501,7 @@ fn the_choice_follows_the_table() {
         (
             "after an accepted task below compact_at_context, one whose harness cannot compact is still reused",
             Setup {
-                warm: Some((small(), Low, 10_000)),
+                warm: Some((mid(), Medium, 10_000)),
                 accepted: true,
                 compaction: false,
                 ..base()
@@ -506,17 +511,17 @@ fn the_choice_follows_the_table() {
         (
             "after an accepted task past compact_at_context, one whose harness cannot compact is retired for a new one",
             Setup {
-                warm: Some((small(), Low, 110_000)),
+                warm: Some((mid(), Medium, 110_000)),
                 accepted: true,
                 compaction: false,
                 ..base()
             },
-            Expect::Replace(small(), Low, RetireReason::CannotCompact),
+            Expect::Replace(mid(), Medium, RetireReason::CannotCompact),
         ),
         (
             "a warm driver takes no turn once the budget is reached",
             Setup {
-                warm: Some((small(), Low, 10_000)),
+                warm: Some((mid(), Medium, 10_000)),
                 lead_spent: 10_000_000,
                 ..base()
             },
@@ -550,8 +555,8 @@ fn the_choice_follows_the_table() {
 
 #[test]
 fn ties_go_to_the_lower_effort_then_the_harness_then_the_model() {
-    // `small` at Low and at Medium cost the same: Low wins.
-    assert_eq!(run(&base()), Expect::Start(small(), Low));
+    // `mid` at Medium and High cost the same: Medium wins.
+    assert_eq!(run(&base()), Expect::Start(mid(), Medium));
     // Two harnesses with the same price at the same effort: the lower harness id wins, every time.
     let first = run(&Setup {
         cooling: vec![small()],
@@ -573,7 +578,7 @@ fn changing_a_range_or_a_budget_changes_the_next_decision() {
         needs: Max,
         ..base()
     });
-    assert_eq!(before, Expect::Start(small(), Medium));
+    assert_eq!(before, Expect::Start(mid(), Medium));
     assert_eq!(after, Expect::Start(large(), Max));
     let stopped = run(&Setup {
         lead_spent: 10_000_000,
@@ -585,15 +590,15 @@ fn changing_a_range_or_a_budget_changes_the_next_decision() {
         ..base()
     });
     assert!(matches!(stopped, Expect::Waits(_)));
-    assert_eq!(raised, Expect::Start(small(), Low));
+    assert_eq!(raised, Expect::Start(mid(), Medium));
 }
 
 #[test]
 fn explicit_model_and_effort_override_auto_and_retire_mismatched_warm_driver() {
-    // Auto chooses the cheapest model (`small` at Low).
-    assert_eq!(run(&base()), Expect::Start(small(), Low));
+    // This legacy assignment targets Mid in Auto.
+    assert_eq!(run(&base()), Expect::Start(mid(), Medium));
 
-    // Picking `large` explicitly starts `large` even when `small` is cheaper, using its lowest
+    // Picking `large` explicitly starts it, using its lowest
     // effort that meets the turn's need (`Low`).
     assert_eq!(
         run(&Setup {
@@ -657,6 +662,80 @@ fn explicit_model_and_effort_override_auto_and_retire_mismatched_warm_driver() {
     );
 }
 
+#[test]
+fn legacy_assignments_recover_parent_tier_from_ended_driver_history() {
+    // This models a restart: the assignment predates `parent_tier`, while the ended parent
+    // driver remains in the project log and identifies the parent's Top model.
+    let mut p = Project::new(
+        &[CHEAP, DEAR],
+        EffortRange::FULL,
+        Money::from_dollars(10),
+        Money::from_dollars(50),
+    );
+    let parent_driver = p.b.start_driver(p.ceo, large(), High, StartReason::Wake);
+    p.b.turn(parent_driver, 0, |_| {});
+    p.b.push(
+        Actor::Daemon,
+        ProjectEvent::Driver {
+            driver: parent_driver,
+            event: DriverEvent::Retired(RetireReason::WarmTooLong),
+        },
+    );
+
+    let manager_task = p.task(Low);
+    let leaf = x100_core::id::AgentId::from_u128(3);
+    p.b.push(
+        Actor::Agent(p.ceo),
+        ProjectEvent::AgentAdded(Agent {
+            id: leaf,
+            role: "Leaf".into(),
+            charter: "c".into(),
+            position: Position::Worker {
+                parent: p.ceo,
+                effort: Some(EffortRange::FULL),
+                manager: false,
+                budget: None,
+            },
+            appearance: Default::default(),
+            max_concurrency: 1,
+        }),
+    );
+    let leaf_task =
+        p.b.open_delegated(Party::Agent(p.ceo), leaf, "leaf", "a", Low);
+    let daemon = daemon(8, &[]);
+    let installed = installed();
+    let occupancy = occupied(0, None);
+    let pick = |agent, task| {
+        choose(
+            &world(&daemon, p.state(), &installed, &occupancy, START),
+            &Need {
+                agent,
+                task: Some(task),
+                purpose: Purpose::Work,
+                warm: None,
+                avoid: Default::default(),
+                in_flight: false,
+                model: None,
+                effort: None,
+                advisory_effort: None,
+            },
+        )
+        .unwrap()
+    };
+    let manager = match pick(p.lead, manager_task) {
+        Decision::Start { choice, .. } => choice,
+        other => panic!("expected a manager start, got {other:?}"),
+    };
+    let leaf = match pick(leaf, leaf_task) {
+        Decision::Start { choice, .. } => choice,
+        other => panic!("expected a leaf start, got {other:?}"),
+    };
+    assert_eq!(manager.model, large().model);
+    assert_eq!(manager.effort, Low);
+    assert_eq!(leaf.model, mid().model);
+    assert_eq!(leaf.effort, Medium);
+}
+
 fn entry(of: HarnessModel, effort: Effort) -> x100_core::harness::ModelChoice {
     x100_core::harness::ModelChoice {
         harness: Some(of.harness),
@@ -704,20 +783,28 @@ fn a_tasks_list_is_followed_in_order_and_fails_over_down_it() {
         }),
         Expect::Start(mid(), Medium)
     );
-    // No entry can run it: the router chooses the cheapest.
+    // No entry can run it: automatic routing targets Mid.
     assert_eq!(
         run(&Setup {
             allowed: vec![CHEAP],
             list: vec![entry(large(), High)],
             ..base()
         }),
-        Expect::Start(small(), Low)
+        Expect::Start(mid(), Medium)
     );
-    // A warm driver on an entry is reused; one off the list is retired for the first entry.
+    // A warm driver yields to an earlier eligible entry.
     assert_eq!(
         run(&Setup {
             warm: Some((mid(), Medium, 10_000)),
             list: vec![entry(large(), High), entry(mid(), Medium)],
+            ..base()
+        }),
+        Expect::Replace(large(), High, RetireReason::Unfit(Unfit::PreferredModel))
+    );
+    assert_eq!(
+        run(&Setup {
+            warm: Some((mid(), Medium, 10_000)),
+            list: vec![entry(mid(), Medium), entry(large(), High)],
             ..base()
         }),
         Expect::Reuse
@@ -750,15 +837,17 @@ fn a_warm_driver_that_has_ended_is_neither_reused_nor_its_room_freed_again() {
         Money::from_dollars(50),
     );
     p.task(Low);
-    let warm = p.warm(small(), Low, 10_000);
+    let warm = p.warm(mid(), Medium, 10_000);
     let need = Need {
         agent: p.lead,
+        task: None,
         purpose: Purpose::Work,
         warm: Some(warm.clone()),
         avoid: Default::default(),
         in_flight: false,
         model: None,
         effort: None,
+        advisory_effort: None,
     };
     // While it is live it holds its room, one of the cap's two, and takes the next turn.
     let installed = installed();

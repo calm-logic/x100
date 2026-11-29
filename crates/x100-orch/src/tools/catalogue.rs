@@ -385,7 +385,9 @@ impl Tool {
                  urgent and background work later. Choose the models it runs on with `models`: \
                  an ordered list of model and effort pairs, one per harness you want used, from \
                  ALLOWED HARNESSES & MODELS; the task runs on the first that can and fails over \
-                 down the list. Leave it out and the daemon picks the cheapest that fits. Nothing \
+                 down the list. Without an eligible entry the daemon tries your model's tier for \
+                 child managers and a lower tier for leaf workers, choosing by price within each tier. \
+                 A new leaf's effort range defaults to Low through High. Nothing \
                  pins an agent to a model; only the builder's pick in the chat pins the chief. \
                  Link new delegated tasks to specific BRD, PRD \
                  or ADD line items with `spec_links` when applicable. Returns the task's id and \
@@ -703,7 +705,9 @@ impl Tool {
                 "Managers only (chief, leads, and manager workers). Create a new worker under you \
                  without delegating a task right away. Set `manager: true` if this worker may \
                  create its own workers, raise tasks, delegate, and review reports; leave it \
-                 false for a non-manager worker. Set `max_concurrency` above 1 for a worker that \
+                 false for a non-manager worker, whose effort range defaults to Low through High. \
+                 Manager workers inherit your effort range by default. Set `max_concurrency` above 1 \
+                 for a worker that \
                  should run multiple parallel tasks in separate branches and sandboxes (for \
                  example, an Optimizer running competing strategies in parallel). Returns the new \
                  worker's id."
