@@ -21,11 +21,14 @@ for the session that orchestrates it. The full running log, run by run, is in `g
   "third-party" window over the login's non-Gemini models until the reset read from the packed delay (`d`, `h`,
   `m`, `s`), and work moves to the login's Gemini model or another account. Gemini's 429 `RESOURCE_EXHAUSTED`
   spends the account for `limit_fallback` instead of cooling one model off; on a Gemini key harness a per-minute
-  429 therefore holds the key for an hour. Codex 0.171.0's `warning` "Code Mode is unavailable because …" (seen
-  with `codex-code-mode-host` missing) blocks the harness as a missing program; the model's own words are not
-  classified. A chief with no task avoids its failed harness and model on its next driver. A usage-limit failure
+  429 therefore holds the key for an hour, since the documented shape can't tell per-minute from daily. Codex
+  0.171.0's `warning` "Code Mode is unavailable because … Code mode will fail closed" (seen with
+  `codex-code-mode-host` missing, and for any other reason it fails closed) blocks the harness, and its Log line
+  says the model cannot reach x100's tools; "Falling back to direct tools" is passed on as a warning only. The
+  model's own words are not classified. A chief with no task avoids its failed harness and model on its next driver. A usage-limit failure
   is recorded with its reset, and its Log line names the account, the words and the time. `UsageWindow` has an
-  optional `models` scope; fixtures from this build come with the driver-pin change. Failure texts with their
+  optional `models` scope, checked by round trips through serde, a store reopen and the orchestrator's stored
+  report; fixtures from this build come with the driver-pin change. Failure texts with their
   sources are in `crates/x100-drivers/fixtures/failures/`: the Antigravity one is the builder's recording, the
   Codex one was recorded against x100's fake provider, and the Gemini one is the shape in docs/HARNESSES.md, not a
   recording. Not verified on macOS; no real Antigravity, Gemini or Codex provider call.

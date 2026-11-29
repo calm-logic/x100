@@ -1167,6 +1167,21 @@ fn daemon_events() -> Vec<DaemonEvent> {
             }],
             limit: Some("You've hit your 5-hour limit \u{b7} resets 11pm".into()),
         },
+        // A window that holds back only some of the account's models.
+        D::UsageReported {
+            account: Account::Login(Login("/home/b/.gemini/antigravity-cli".into())),
+            windows: vec![UsageWindow {
+                name: "third-party".into(),
+                used: Percent::ALL,
+                resets_at: Some(at(455_385_000)),
+                models: Some(
+                    ["claude-opus-5-5", "claude-sonnet-5-5"]
+                        .map(|m| ModelName(m.into()))
+                        .into(),
+                ),
+            }],
+            limit: Some("\u{26a0} Third-party quota reached. Resets in 126h29m45s.".into()),
+        },
         D::WindowReset {
             account: Account::Login(Login("/home/b/.claude".into())),
             window: "5-hour".into(),

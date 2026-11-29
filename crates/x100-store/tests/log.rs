@@ -495,3 +495,54 @@ fn a_log_from_before_initialization_opens_with_its_team_and_takes_no_new_agent_u
     assert!(project.is_initialized());
     assert!(project.team.members().any(|(m, _)| m == second.id));
 }
+
+/// A usage window that holds back only some models, as Antigravity's third-party quota records
+/// it, reads back from the stored daemon log after a reopen with its models.
+#[test]
+fn a_window_over_some_models_reads_back_with_them_after_a_reopen() {
+    use x100_core::capacity::{Account, UsageWindow};
+    use x100_core::harness::{Login, ModelName};
+    use x100_core::money::Percent;
+
+    let dir = tempfile::tempdir().unwrap();
+    let (fake, clock) = common::clock();
+    let account = Account::Login(Login("/home/b/.gemini/antigravity-cli".into()));
+    let window = UsageWindow {
+        name: "third-party".into(),
+        used: Percent::ALL,
+        resets_at: Some(Timestamp::from_millis(455_386_000)),
+        models: Some(
+            ["claude-opus-5-5", "claude-sonnet-5-5"]
+                .map(|m| ModelName(m.into()))
+                .into(),
+        ),
+    };
+    {
+        let log = open_daemon_log(dir.path(), clock.clone()).unwrap();
+        fake.set(Timestamp::from_millis(1_000)).unwrap();
+        log.append(
+            Actor::Daemon,
+            DaemonEvent::UsageReported {
+                account: account.clone(),
+                windows: vec![window.clone()],
+                limit: Some("\u{26a0} Third-party quota reached. Resets in 126h29m45s.".into()),
+            },
+        )
+        .unwrap();
+    }
+    let reopened = open_daemon_log(dir.path(), clock).unwrap();
+    let state = reopened.state();
+    let windows = state.windows(&account);
+    assert_eq!(windows.len(), 1);
+    assert_eq!(windows[0].window, window);
+    assert!(
+        windows[0]
+            .window
+            .covers(&ModelName("claude-opus-5-5".into()))
+    );
+    assert!(
+        !windows[0]
+            .window
+            .covers(&ModelName("gemini-4-argon".into()))
+    );
+}

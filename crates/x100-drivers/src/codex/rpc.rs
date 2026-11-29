@@ -20,8 +20,11 @@ use crate::protocol::{Effects, Input, Protocol, Ready};
 use crate::terminal::{Reported, Status};
 
 /// The start of the `warning` Codex 0.171.0 sends when code mode cannot run, recorded with its
-/// `codex-code-mode-host` left out (`fixtures/failures/codex-code-mode-host-missing.jsonl`).
+/// `codex-code-mode-host` left out (`fixtures/failures/codex-code-mode-host-missing.jsonl`), and
+/// the words that say no `exec` is left. The program's other ending for the same warning is
+/// "Falling back to direct tools", which still reaches x100's tools.
 const CODE_MODE_UNAVAILABLE: &str = "Code Mode is unavailable because";
+const FAILS_CLOSED: &str = "Code mode will fail closed";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Request {
@@ -433,17 +436,24 @@ impl CodexRpc {
                 )));
             }
             Some("account/rateLimits/updated") => self.on_limits(&params["rateLimits"], fx),
-            // Without its code-mode host Codex offers no `exec`, which is how its models reach
+            // When code mode fails closed Codex offers no `exec`, which is how its models reach
             // x100's tools, and it says so only in this warning: the model goes on and answers in
-            // its own words, and the turn ends as completed. No wait mends a missing program, so
-            // the harness is kept out until the builder puts it back.
+            // its own words, and the turn ends as completed. Whatever the reason, a missing host
+            // or the feature off, no wait mends it, so the harness is kept out until the builder
+            // acts. Code mode that falls back to direct tools still reaches them, and is only
+            // passed on.
             Some("warning") => {
                 let message = params["message"].as_str().unwrap_or_default();
-                if message.contains(CODE_MODE_UNAVAILABLE) {
+                if message.contains(CODE_MODE_UNAVAILABLE) && message.contains(FAILS_CLOSED) {
                     fx.emit(DriverOutput::Failed(Failure::Unusable {
                         why: Blocked::ProgramMissing,
-                        detail: message.to_owned(),
+                        detail: format!(
+                            "Codex is blocked until you act: its code mode failed closed, so its \
+                             model cannot reach x100's tools. Codex said: {message}"
+                        ),
                     }));
+                } else if message.contains(CODE_MODE_UNAVAILABLE) {
+                    fx.emit(DriverOutput::Warning(format!("Codex: {message}")));
                 }
             }
             Some("configWarning") => fx.emit(DriverOutput::Warning(format!(
@@ -654,12 +664,34 @@ mod tests {
         let mut fx = Effects::default();
         rpc.line(recorded.trim(), &mut fx);
         let message: Value = serde_json::from_str(recorded.trim()).unwrap();
+        let said = message["params"]["message"].as_str().unwrap();
         assert_eq!(
             fx.emit,
             vec![DriverOutput::Failed(Failure::Unusable {
                 why: Blocked::ProgramMissing,
-                detail: message["params"]["message"].as_str().unwrap().into(),
+                detail: format!(
+                    "Codex is blocked until you act: its code mode failed closed, so its model \
+                     cannot reach x100's tools. Codex said: {said}"
+                ),
             })]
+        );
+        // The same warning ending in a fallback to direct tools is only passed on: x100's tools
+        // are still reached. These words are the program's, not a recording.
+        let fallback = said.replace(
+            "Code mode will fail closed; enable `features.code_mode_host` and install \
+             `codex-code-mode-host`.",
+            "Falling back to direct tools; enable `features.code_mode_host` and install \
+             `codex-code-mode-host`.",
+        );
+        assert_ne!(fallback, said);
+        let mut fx = Effects::default();
+        rpc.line(
+            &json!({ "method": "warning", "params": { "message": fallback } }).to_string(),
+            &mut fx,
+        );
+        assert_eq!(
+            fx.emit,
+            vec![DriverOutput::Warning(format!("Codex: {fallback}"))]
         );
         let words =
             include_str!("../../fixtures/failures/codex-code-mode-host-missing-model-text.txt");
