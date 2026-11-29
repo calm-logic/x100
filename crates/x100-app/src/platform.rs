@@ -261,10 +261,15 @@ pub fn choose_folder(cx: &mut App, prompt: &'static str) -> Task<Result<Option<P
     }
 }
 
-/// Converts a path returned by a native dialog into the path the daemon sees. On Windows the
-/// daemon runs inside WSL, so Windows paths become WSL paths.
+/// Converts a path the app found on this machine, from a dialog, the `@` picker's listing or a
+/// folder typed into it, into the path the daemon sees. On Windows the daemon runs inside WSL, so
+/// Windows paths become WSL paths.
 pub fn daemon_path(path: PathBuf) -> PathBuf {
-    if cfg!(windows) {
+    path_for_daemon(path, cfg!(windows))
+}
+
+fn path_for_daemon(path: PathBuf, on_windows: bool) -> PathBuf {
+    if on_windows {
         PathBuf::from(wsl_path(&path.to_string_lossy()))
     } else {
         path
@@ -504,7 +509,7 @@ fn application() -> Result<gpui::Application, String> {
 mod tests {
     use std::path::PathBuf;
 
-    use super::{chosen_in_windows, wsl_path};
+    use super::{chosen_in_windows, path_for_daemon, wsl_path};
 
     #[test]
     fn the_windows_dialogs_files_are_read_at_their_wsl_paths_in_its_order() {
@@ -529,6 +534,25 @@ mod tests {
     fn a_cancelled_windows_dialog_chose_nothing() {
         assert_eq!(chosen_in_windows(""), None);
         assert_eq!(chosen_in_windows("\r\n"), None);
+    }
+
+    #[test]
+    fn a_path_found_on_windows_is_named_to_the_daemon_by_its_wsl_path_and_left_alone_elsewhere() {
+        let found = |p: &str, windows| path_for_daemon(PathBuf::from(p), windows);
+        assert_eq!(
+            found(r"C:\Users\Ada\code", true),
+            PathBuf::from("/mnt/c/Users/Ada/code")
+        );
+        assert_eq!(
+            found(r"\\wsl.localhost\Ubuntu\home\ada", true),
+            PathBuf::from("/home/ada")
+        );
+        assert_eq!(found("/home/ada", true), PathBuf::from("/home/ada"));
+        assert_eq!(
+            found(r"C:\Users\Ada", false),
+            PathBuf::from(r"C:\Users\Ada")
+        );
+        assert_eq!(found("/home/ada", false), PathBuf::from("/home/ada"));
     }
 
     #[test]

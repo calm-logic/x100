@@ -319,7 +319,8 @@ impl Composer {
         let picker = cx.new(|cx| Picker::new(session, project, cx));
         let events = cx.subscribe(&picker, |this, _, event, cx| {
             if let PickEvent::Chosen(path) = event {
-                this.name(path, cx);
+                // The picker browses this machine; the mention names the path the daemon grants.
+                this.name(&crate::platform::daemon_path(path.clone()), cx);
             }
             this.picking = None;
             cx.notify();
