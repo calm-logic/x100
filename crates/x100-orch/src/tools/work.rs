@@ -698,7 +698,7 @@ pub(super) fn raise(
             return Err(format!("there is no codebase {cid}"));
         }
     }
-    let (parent, links) = crate::tree::raised(at.state, at.id(), parent, spec_links)?;
+    let (parent, links) = crate::tree::raised(at.state, at.id(), parent, spec_links, spec_ids)?;
     let level = crate::tree::what_it_is(at.state, parent, level, produces)?;
     let (serves, also_serves) = Task::split_links(links);
     let task = Task {

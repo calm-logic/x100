@@ -129,7 +129,11 @@ fn tool(n: &Names, call: &ToolCall) -> String {
         ToolCall::WriteSpecDoc { title, .. } => {
             format!("write specification document {}", quote(title))
         }
-        ToolCall::ChangeSpecDiagram { doc, source, preview } => match (source, preview) {
+        ToolCall::ChangeSpecDiagram {
+            doc,
+            source,
+            preview,
+        } => match (source, preview) {
             (Some(_), Some(_)) => format!("set the diagram on {}", n.spec_doc(*doc)),
             (None, None) => format!("remove the diagram from {}", n.spec_doc(*doc)),
             _ => format!("change the diagram on {}", n.spec_doc(*doc)),

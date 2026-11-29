@@ -546,7 +546,11 @@ fn text(event: &ProjectEvent, n: &Names) -> String {
         P::SpecDocumentRemoved { doc } => {
             format!("Removed specification document {}", n.spec_doc(*doc))
         }
-        P::SpecDiagramChanged { doc, source, preview } => match (source, preview) {
+        P::SpecDiagramChanged {
+            doc,
+            source,
+            preview,
+        } => match (source, preview) {
             (Some(_), Some(_)) => format!("Set the diagram on {}", n.spec_doc(*doc)),
             (None, None) => format!("Removed the diagram from {}", n.spec_doc(*doc)),
             _ => format!("Changed the diagram on {}", n.spec_doc(*doc)),

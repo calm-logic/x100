@@ -5,7 +5,7 @@
 //! detached from what the project is for.
 
 use x100_core::fold::ProjectState;
-use x100_core::id::{AgentId, TaskId};
+use x100_core::id::{AgentId, SpecId, TaskId};
 use x100_core::spec::{ItemLookupError, SpecKind, SpecPart};
 use x100_core::task::{Level, Output};
 
@@ -108,15 +108,21 @@ pub(crate) fn raised(
     by: AgentId,
     parent: Option<TaskId>,
     links: &[SpecPart],
+    spec_ids: &[SpecId],
 ) -> Result<(Option<TaskId>, Vec<SpecPart>), String> {
     if is_worker(state, by) {
         return Err(ONLY_MANAGERS_RAISE.into());
     }
     let links = spec_parts(state, links)?;
+    for id in spec_ids {
+        if state.spec_entity(*id).is_none() {
+            return Err(format!("there is no specification {id}"));
+        }
+    }
     let Some(parent) = parent else {
         return match (is_chief(state, by), links.is_empty()) {
             (false, _) => Err(not_at_the_top(state, by)),
-            (true, true) => Err(TOP_NEEDS_A_SPEC.into()),
+            (true, true) if spec_ids.is_empty() => Err(TOP_NEEDS_A_SPEC.into()),
             (true, false) => Ok((None, links)),
         };
     };
