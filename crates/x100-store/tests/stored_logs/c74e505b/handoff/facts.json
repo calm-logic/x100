@@ -1,0 +1,384 @@
+{
+  "daemon": {
+    "cool_offs": 0,
+    "credentials": {},
+    "events": 5,
+    "harnesses": {
+      "hns_01M6SBQ500R361HH8PQVBDT7MV": {
+        "kind": {
+          "custom": {
+            "name": "fake-anthropic"
+          }
+        },
+        "models": [
+          "fake-a"
+        ],
+        "tiers": [
+          "mid"
+        ]
+      },
+      "hns_01M6SBQ500VM1RRX93RA78E9MV": {
+        "kind": {
+          "custom": {
+            "name": "fake-openai"
+          }
+        },
+        "models": [
+          "fake-o"
+        ],
+        "tiers": [
+          "mid"
+        ]
+      }
+    },
+    "jobs": {},
+    "machines": {
+      "mch_01M6SBQ500MAHYNCJFDJTC5FC7": {
+        "cap": 16,
+        "harnesses": 2,
+        "name": "local"
+      }
+    },
+    "projects": [
+      "prj_01M6SBQ500W2R5RMCD728JDQQ3"
+    ],
+    "settings": {
+      "accounts": [],
+      "build_memory_floor": 8589934592,
+      "build_slots": 2,
+      "build_slots_dir": null,
+      "chief_and_leads_below": 97,
+      "compact_at_context": 50,
+      "cool_off": {
+        "nanos": 0,
+        "secs": 600
+      },
+      "decision_model": null,
+      "decision_threshold": 70,
+      "default_wait_deadline": {
+        "nanos": 0,
+        "secs": 86400
+      },
+      "desktop_notifications": true,
+      "disk_floor": 53687091200,
+      "github": null,
+      "homebox": null,
+      "last_turn_limit": {
+        "nanos": 0,
+        "secs": 180
+      },
+      "limit_fallback": {
+        "nanos": 0,
+        "secs": 3600
+      },
+      "memory_floor": 2147483648,
+      "minimum_repeat": {
+        "nanos": 0,
+        "secs": 300
+      },
+      "new_work_below": 90,
+      "projects_root": null,
+      "retire_after_age": {
+        "nanos": 0,
+        "secs": 14400
+      },
+      "retire_after_tasks": 10,
+      "retire_at_context": 70,
+      "run_without_sandbox": false,
+      "sandbox_programs": [],
+      "stall_timeout": {
+        "nanos": 0,
+        "secs": 300
+      },
+      "start_pack_share": 50,
+      "terminal_drivers_per_login": 4,
+      "turns_without_progress": 5
+    }
+  },
+  "projects": {
+    "prj_01M6SBQ500W2R5RMCD728JDQQ3": {
+      "actions": {
+        "act_01M6SBQ5000G7DKFR0CPK09JVH": {
+          "agent": "agt_01M6SBQ500GZYZ57PRSBPVMHNH",
+          "error": null,
+          "request": "tool",
+          "state": "CarriedOut"
+        },
+        "act_01M6SBQ500CGKA3RGR14P7390N": {
+          "agent": "agt_01M6SBQ500GZYZ57PRSBPVMHNH",
+          "error": null,
+          "request": "tool",
+          "state": "CarriedOut"
+        },
+        "act_01M6SBQ500DZDVS4WCFX24W3Z4": {
+          "agent": "agt_01M6SBQ500GZYZ57PRSBPVMHNH",
+          "error": null,
+          "request": "merge",
+          "state": "CarriedOut"
+        },
+        "act_01M6SBQ500HSJ0FZYYQZJWZMPB": {
+          "agent": "agt_01M6SBQ500GZYZ57PRSBPVMHNH",
+          "error": null,
+          "request": "tool",
+          "state": "CarriedOut"
+        },
+        "act_01M6SBQ500NQ5PR62QK13VSD9Z": {
+          "agent": "agt_01M6SBQ500GZYZ57PRSBPVMHNH",
+          "error": null,
+          "request": "tool",
+          "state": "CarriedOut"
+        },
+        "act_01M6SBQ500TFRV2ZGT4YXQR6XJ": {
+          "agent": "agt_01M6SBQ500GZYZ57PRSBPVMHNH",
+          "error": null,
+          "request": "tool",
+          "state": "CarriedOut"
+        },
+        "act_01M6SBQ500W4PNNY2SDX10S1NY": {
+          "agent": "agt_01M6SBQ500GZYZ57PRSBPVMHNH",
+          "error": null,
+          "request": "tool",
+          "state": "CarriedOut"
+        },
+        "act_01M6SBQ500WMJQSW6P7D78TZTH": {
+          "agent": "agt_01M6SBQ500GZYZ57PRSBPVMHNH",
+          "error": null,
+          "request": "tool",
+          "state": "CarriedOut"
+        }
+      },
+      "agents": {
+        "agt_01M6SBQ500FWC7HMBSA9DG0DHV": {
+          "cost": 0,
+          "drivers": 0,
+          "memories": [],
+          "open_tasks": 1,
+          "parent": "agt_01M6SBQ500GZYZ57PRSBPVMHNH",
+          "position": "lead",
+          "processes": [],
+          "retired": false,
+          "role": "Helper",
+          "skills": 0,
+          "state": "Working",
+          "waits": 0
+        },
+        "agt_01M6SBQ500GZYZ57PRSBPVMHNH": {
+          "cost": 0,
+          "drivers": 3,
+          "memories": [],
+          "open_tasks": 1,
+          "parent": null,
+          "position": "ceo",
+          "processes": [],
+          "retired": false,
+          "role": null,
+          "skills": 0,
+          "state": "Working",
+          "waits": 0
+        }
+      },
+      "chat": [
+        "message",
+        "message",
+        "report"
+      ],
+      "chief": "agt_01M6SBQ500GZYZ57PRSBPVMHNH",
+      "chief_rating": {
+        "effort": null,
+        "message": "msg_01M6SBQ5002QFE639ZJ6CE3JHE",
+        "rated": "not_connected",
+        "tier": "mid"
+      },
+      "code_dir": "/work/test/kill",
+      "drivers": {
+        "drv_01M6SBQ5009EXCCD6QAHNHXR2G": {
+          "agent": "agt_01M6SBQ500GZYZ57PRSBPVMHNH",
+          "cost": 0,
+          "ended": true,
+          "harness": "hns_01M6SBQ500R361HH8PQVBDT7MV",
+          "model": "fake-a",
+          "purpose": "work",
+          "state": "Ended",
+          "turns": 1,
+          "why": "wake"
+        },
+        "drv_01M6SBQ500HNBS4HV2ZF176SEE": {
+          "agent": "agt_01M6SBQ500GZYZ57PRSBPVMHNH",
+          "cost": 0,
+          "ended": true,
+          "harness": "hns_01M6SBQ500R361HH8PQVBDT7MV",
+          "model": "fake-a",
+          "purpose": "work",
+          "state": "Failed",
+          "turns": 1,
+          "why": "new_task"
+        },
+        "drv_01M6SBQ500Z8EDRNR1TTGNY85R": {
+          "agent": "agt_01M6SBQ500GZYZ57PRSBPVMHNH",
+          "cost": 0,
+          "ended": true,
+          "harness": "hns_01M6SBQ500VM1RRX93RA78E9MV",
+          "model": "fake-o",
+          "purpose": "work",
+          "state": "Failed",
+          "turns": 1,
+          "why": "handoff"
+        }
+      },
+      "events": 71,
+      "files": {},
+      "grants": [],
+      "homebox": false,
+      "intent": "Hand work between drivers.",
+      "jobs": {
+        "job_01M6SBQ5002JBEJ3PK9R5780WB": {
+          "does": "wake",
+          "fired": 0,
+          "state": "Scheduled"
+        },
+        "job_01M6SBQ5003V3V6P4AD6BNG3XC": {
+          "does": "routine",
+          "fired": 0,
+          "state": "Cancelled"
+        }
+      },
+      "messages": {
+        "msg_01M6SBQ5002QFE639ZJ6CE3JHE": {
+          "attachments": 0,
+          "awaited": false,
+          "body": "SCENARIO KILL",
+          "in_reply_to": null,
+          "reply": null,
+          "route": "builder_to_ceo"
+        },
+        "msg_01M6SBQ500P4MSSH9SCK87SFQP": {
+          "attachments": 0,
+          "awaited": false,
+          "body": "KILL-MESSAGE",
+          "in_reply_to": null,
+          "reply": null,
+          "route": "ceo_to_builder"
+        }
+      },
+      "name": "Handoff",
+      "preview": null,
+      "rating_due": false,
+      "reflections": [
+        {
+          "proposals": 0,
+          "signals": 1,
+          "trigger": "accepted"
+        }
+      ],
+      "repository": null,
+      "settings": {
+        "allowed": [
+          "hns_01M6SBQ500R361HH8PQVBDT7MV",
+          "hns_01M6SBQ500VM1RRX93RA78E9MV"
+        ],
+        "ask_me_about": "high_risk_only",
+        "budget": 100000000,
+        "lab_share": 10,
+        "reflection": {
+          "after_accepted": true,
+          "at_round_end": true,
+          "every": "off",
+          "reshape_team": false,
+          "when_stalled": true
+        },
+        "remote_repo": false,
+        "review": {
+          "check": null,
+          "merges": null
+        },
+        "sandbox": {
+          "build_room": null,
+          "env": {},
+          "show": []
+        },
+        "trial_before_commit": false
+      },
+      "signals": {
+        "handed_off": 1
+      },
+      "skills": [
+        {
+          "name": "executive-summary",
+          "scope": "shared"
+        }
+      ],
+      "specs": {},
+      "tasks": {
+        "tsk_01M6SBQ500PYCE4YJ127DDSSS8": {
+          "ask": "Reflect on “SCENARIO KILL”\n\nWhy now: your report on the builder's task was accepted.\n\nSIGNALS SINCE THE LAST REFLECTION: 1 in all, 1 that went badly and 0 that went well, strongest and newest first. x100 records no kind of task, so an agent's role stands for one. Cite a signal by its event number.\n\nBy agent:\n- Chief (agt_01M6SBQ500GZYZ57PRSBPVMHNH) (agt_01M6SBQ500GZYZ57PRSBPVMHNH): 1 went badly, 0 went well\n  - #54 handed off after a crash (Weak) on tsk_01M6SBQ500XJJNW8JB208DPBZN “SCENARIO KILL”: its driver was killed\n\nBy model and effort (events):\n- fake-a at High effort: #54\n\nBy kind: handed off after a crash 1\n\nRead the log of the work, events 1 to 65, with `read_log`, and what your agents remember, with `read_memories`. The log is the ground truth. Then:\n- Check each note against the log. Correct a note the log shows to be wrong with `propose_change` (a correction), citing the events that show it. Corrections are never put on trial.\n- Compact a memory that has grown, keeping what is used: `propose_change` (a trial of compact_memory), with probe questions whose answers are in the notes now.\n- Improve a skill that would have helped, or write a new one: `propose_change` (a trial of edit_skill or new_skill), with past tasks that ended accepted and checks to run on them.\n- Propose a change to the team only with the telemetry that shows the need: `propose_change` (team): add a lead, fold one into another, promote a worker, retire one, or rewrite a charter. The builder decides it.\nEach proposal names in `signals` the events of the signals above that prompted it, so the builder can see why. The project's \"trial before commit\" setting is off: each skill change or compaction you propose is committed at once, as a commit the builder can see and revert. Quote decisions and terms word for word rather than summarise them.\nThis reflection runs beside your other work and never comes before the builder: a message or a task from the builder is answered first. You change notes and skills and propose team changes; the project's work stays with your leads. Report this task when you are done, saying what you changed and which signals prompted it.\n\nTasks that ended accepted, newest first, which a trial can replay:\nAccepted: tsk_01M6SBQ500XJJNW8JB208DPBZN (SCENARIO KILL)\n",
+          "assignee": "agt_01M6SBQ500GZYZ57PRSBPVMHNH",
+          "delegator": "builder",
+          "level": "task",
+          "merged": false,
+          "outcome": null,
+          "parent": null,
+          "produces": [],
+          "progress": false,
+          "raised_by": "builder",
+          "serves": null,
+          "state": "InProgress",
+          "summary": null,
+          "thread": 0,
+          "title": "Reflect on “SCENARIO KILL”"
+        },
+        "tsk_01M6SBQ500QTZP9Q5SBJFAAJT0": {
+          "ask": "Help out.",
+          "assignee": "agt_01M6SBQ500FWC7HMBSA9DG0DHV",
+          "delegator": {
+            "agent": "agt_01M6SBQ500GZYZ57PRSBPVMHNH"
+          },
+          "level": "task",
+          "merged": false,
+          "outcome": null,
+          "parent": "tsk_01M6SBQ500XJJNW8JB208DPBZN",
+          "produces": [
+            "code"
+          ],
+          "progress": false,
+          "raised_by": {
+            "agent": "agt_01M6SBQ500GZYZ57PRSBPVMHNH"
+          },
+          "serves": null,
+          "state": "InProgress",
+          "summary": null,
+          "thread": 0,
+          "title": "Help"
+        },
+        "tsk_01M6SBQ500XJJNW8JB208DPBZN": {
+          "ask": "KILL: the work.",
+          "assignee": "agt_01M6SBQ500GZYZ57PRSBPVMHNH",
+          "delegator": "builder",
+          "level": "task",
+          "merged": true,
+          "outcome": "completed",
+          "parent": null,
+          "produces": [],
+          "progress": true,
+          "raised_by": "builder",
+          "serves": "BRD",
+          "state": "Done",
+          "summary": "KILL finished after the takeover.",
+          "thread": 1,
+          "title": "SCENARIO KILL"
+        }
+      },
+      "terminals": {},
+      "transcripts": {
+        "agt_01M6SBQ500GZYZ57PRSBPVMHNH": {
+          "driver_changed": 3,
+          "start_pack": 3,
+          "tool_call": 10,
+          "tool_result": 8,
+          "turn_ended": 3,
+          "turn_started": 3
+        }
+      },
+      "trials": {}
+    }
+  }
+}

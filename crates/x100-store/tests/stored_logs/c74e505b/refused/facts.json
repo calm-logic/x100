@@ -1,0 +1,279 @@
+{
+  "daemon": {
+    "cool_offs": 0,
+    "credentials": {},
+    "events": 8,
+    "harnesses": {
+      "hns_01M6SBQ500G3RGVPSN3MHS960N": {
+        "kind": {
+          "custom": {
+            "name": "fake-openai"
+          }
+        },
+        "models": [
+          "fake-o"
+        ],
+        "tiers": [
+          "mid"
+        ]
+      },
+      "hns_01M6SBQ500JMGTT89B1SJ6HGVV": {
+        "kind": {
+          "custom": {
+            "name": "fake-anthropic"
+          }
+        },
+        "models": [
+          "fake-a"
+        ],
+        "tiers": [
+          "mid"
+        ]
+      }
+    },
+    "jobs": {},
+    "machines": {
+      "mch_01M6SBQ500GDFHQ8K92CZSQPDG": {
+        "cap": 16,
+        "harnesses": 2,
+        "name": "local"
+      }
+    },
+    "projects": [
+      "prj_01M6SBQ500GZNT6F3F8Y5PVQBA"
+    ],
+    "settings": {
+      "accounts": [],
+      "build_memory_floor": 8589934592,
+      "build_slots": 2,
+      "build_slots_dir": null,
+      "chief_and_leads_below": 97,
+      "compact_at_context": 50,
+      "cool_off": {
+        "nanos": 0,
+        "secs": 600
+      },
+      "decision_model": null,
+      "decision_threshold": 70,
+      "default_wait_deadline": {
+        "nanos": 0,
+        "secs": 86400
+      },
+      "desktop_notifications": true,
+      "disk_floor": 53687091200,
+      "github": null,
+      "homebox": null,
+      "last_turn_limit": {
+        "nanos": 0,
+        "secs": 180
+      },
+      "limit_fallback": {
+        "nanos": 0,
+        "secs": 3600
+      },
+      "memory_floor": 2147483648,
+      "minimum_repeat": {
+        "nanos": 0,
+        "secs": 300
+      },
+      "new_work_below": 90,
+      "projects_root": null,
+      "retire_after_age": {
+        "nanos": 0,
+        "secs": 14400
+      },
+      "retire_after_tasks": 10,
+      "retire_at_context": 70,
+      "run_without_sandbox": false,
+      "sandbox_programs": [],
+      "stall_timeout": {
+        "nanos": 0,
+        "secs": 300
+      },
+      "start_pack_share": 50,
+      "terminal_drivers_per_login": 4,
+      "turns_without_progress": 5
+    }
+  },
+  "projects": {
+    "prj_01M6SBQ500GZNT6F3F8Y5PVQBA": {
+      "actions": {
+        "act_01M6W1HQM01BKNB8VG568HRTER": {
+          "agent": "agt_01M6SBQ500CW8FSCNSB3FGFY9Z",
+          "error": null,
+          "request": "tool",
+          "state": "CarriedOut"
+        }
+      },
+      "agents": {
+        "agt_01M6SBQ500CW8FSCNSB3FGFY9Z": {
+          "cost": 0,
+          "drivers": 3,
+          "memories": [],
+          "open_tasks": 0,
+          "parent": null,
+          "position": "ceo",
+          "processes": [],
+          "retired": false,
+          "role": null,
+          "skills": 0,
+          "state": "Idle",
+          "waits": 0
+        }
+      },
+      "chat": [
+        "message",
+        "message",
+        "message",
+        "message"
+      ],
+      "chief": "agt_01M6SBQ500CW8FSCNSB3FGFY9Z",
+      "chief_rating": {
+        "effort": null,
+        "message": "msg_01M6SBQ500TK99K2X33B4JS8JH",
+        "rated": "not_connected",
+        "tier": "mid"
+      },
+      "code_dir": "/work/test/refused",
+      "drivers": {
+        "drv_01M6SBQ500DN9HQR2MTJMESVWX": {
+          "agent": "agt_01M6SBQ500CW8FSCNSB3FGFY9Z",
+          "cost": 0,
+          "ended": true,
+          "harness": "hns_01M6SBQ500JMGTT89B1SJ6HGVV",
+          "model": "fake-a",
+          "purpose": "work",
+          "state": "Failed",
+          "turns": 1,
+          "why": "wake"
+        },
+        "drv_01M6SBQ500SBAAJVBBGDY8WGQC": {
+          "agent": "agt_01M6SBQ500CW8FSCNSB3FGFY9Z",
+          "cost": 0,
+          "ended": true,
+          "harness": "hns_01M6SBQ500G3RGVPSN3MHS960N",
+          "model": "fake-o",
+          "purpose": "work",
+          "state": "Failed",
+          "turns": 1,
+          "why": "wake"
+        },
+        "drv_01M6W1HQM069BME0XVYG07K24S": {
+          "agent": "agt_01M6SBQ500CW8FSCNSB3FGFY9Z",
+          "cost": 0,
+          "ended": true,
+          "harness": "hns_01M6SBQ500JMGTT89B1SJ6HGVV",
+          "model": "fake-a",
+          "purpose": "work",
+          "state": "Ended",
+          "turns": 1,
+          "why": "wake"
+        }
+      },
+      "events": 34,
+      "files": {},
+      "grants": [],
+      "homebox": false,
+      "intent": null,
+      "jobs": {
+        "job_01M6SBQ500AZ330FJCHTV97A75": {
+          "does": "routine",
+          "fired": 1,
+          "state": "Done"
+        },
+        "job_01M6W1HQM018HXVC3C4RKQVZTP": {
+          "does": "routine",
+          "fired": 0,
+          "state": "Cancelled"
+        }
+      },
+      "messages": {
+        "msg_01M6SBQ5008N6RXFNRHDPF0FMT": {
+          "attachments": 0,
+          "awaited": false,
+          "body": "The chief is waiting for a driver: fake-anthropic cannot be used until the builder acts on it, as the list of what needs the builder says; fake-openai cannot be used until the builder acts on it, as the list of what needs the builder says.",
+          "in_reply_to": null,
+          "reply": null,
+          "route": "daemon_to_builder"
+        },
+        "msg_01M6SBQ500TK99K2X33B4JS8JH": {
+          "attachments": 0,
+          "awaited": false,
+          "body": "Hello.",
+          "in_reply_to": null,
+          "reply": null,
+          "route": "builder_to_ceo"
+        },
+        "msg_01M6W1HQM02VYYH2XK41YNN6JA": {
+          "attachments": 0,
+          "awaited": false,
+          "body": "Heard.",
+          "in_reply_to": null,
+          "reply": null,
+          "route": "ceo_to_builder"
+        },
+        "msg_01M6W1HQM0E4VVMZCCDFN1YVA2": {
+          "attachments": 0,
+          "awaited": false,
+          "body": "No driver was found for the chief in time: fake-anthropic cannot be used until the builder acts on it, as the list of what needs the builder says; fake-openai cannot be used until the builder acts on it, as the list of what needs the builder says. It has stopped trying, and what you wrote waits unread in its inbox until a driver is found; the list of what needs you says what would help.",
+          "in_reply_to": null,
+          "reply": null,
+          "route": "daemon_to_builder"
+        }
+      },
+      "name": null,
+      "preview": null,
+      "rating_due": false,
+      "reflections": [],
+      "repository": null,
+      "settings": {
+        "allowed": [
+          "hns_01M6SBQ500G3RGVPSN3MHS960N",
+          "hns_01M6SBQ500JMGTT89B1SJ6HGVV"
+        ],
+        "ask_me_about": "high_risk_only",
+        "budget": 100000000,
+        "lab_share": 10,
+        "reflection": {
+          "after_accepted": true,
+          "at_round_end": true,
+          "every": "off",
+          "reshape_team": false,
+          "when_stalled": true
+        },
+        "remote_repo": false,
+        "review": {
+          "check": null,
+          "merges": null
+        },
+        "sandbox": {
+          "build_room": null,
+          "env": {},
+          "show": []
+        },
+        "trial_before_commit": false
+      },
+      "signals": {},
+      "skills": [
+        {
+          "name": "executive-summary",
+          "scope": "shared"
+        }
+      ],
+      "specs": {},
+      "tasks": {},
+      "terminals": {},
+      "transcripts": {
+        "agt_01M6SBQ500CW8FSCNSB3FGFY9Z": {
+          "driver_changed": 3,
+          "start_pack": 3,
+          "tool_call": 1,
+          "tool_result": 1,
+          "turn_ended": 3,
+          "turn_started": 3
+        }
+      },
+      "trials": {}
+    }
+  }
+}
