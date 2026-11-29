@@ -3209,7 +3209,17 @@ showing an error. If another client is connected or an agent turn is running, th
 and one fails when the handshake's shape changes until the version is raised. The client names both builds and
 what to do: stop the daemon and start x100 again, which starts the daemon built with it, or use the x100 built
 with the daemon. The terminal interface prints that and exits 5. The desktop app shows it in a window of its own
-at the start, and in place of "Reconnecting to the daemon" if a daemon of another build takes the socket later.
+at the start.
+
+**proposed (2026-11-28)** Once a client has held a snapshot, a connection that goes down, or a daemon of another
+build that takes the socket later, leaves the client holding state the daemon has moved on from. `Client::stale`
+says so in one place (`x100-client` `link`): the connection is lost, or the daemon is another build, and `None`
+while the client follows the daemon. Every client reads it, and says it in the words of `Stale::says`, which end
+with how that client is started again. The builder's MCP server answers no tool call while it holds: each call
+is refused with those words, before it runs and after one the connection went down under, since a snapshot that
+said a project was paused after it had been resumed on a new daemon once misled the builder. The terminal's full
+screen and the desktop app show the words above whatever they show, until a daemon of their own build is back
+and they follow it again.
 
 | Option | For | Against |
 |---|---|---|

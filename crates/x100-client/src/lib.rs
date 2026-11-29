@@ -23,6 +23,7 @@ pub mod chrome;
 /// The daemon's own settings, those for every project, as both interfaces show and change them.
 pub mod daemon_settings;
 pub mod history;
+pub mod link;
 /// An agent's transcript as log text, and the words for its drivers.
 pub mod loglines;
 /// The objective's rounds, its curve and its form, as both interfaces show them.
@@ -197,6 +198,9 @@ pub(crate) struct Shared {
     pub changes: broadcast::Sender<Change>,
     /// Why the last attempt to reconnect was refused, while the daemon is another build.
     pub mismatch: Mutex<Option<Mismatch>>,
+    /// Whether a session is up and following the daemon's logs, as the last
+    /// [`Change::Connection`] said.
+    pub connected: std::sync::atomic::AtomicBool,
 }
 
 pub(crate) enum Cmd {
@@ -282,6 +286,7 @@ impl Client {
             last_error: Mutex::new(None),
             changes,
             mismatch: Mutex::new(None),
+            connected: false.into(),
         });
         let (cmds, rx) = mpsc::unbounded_channel();
         let (ready_tx, ready) = oneshot::channel();
@@ -345,6 +350,22 @@ impl Client {
             .lock()
             .expect("mismatch lock")
             .clone()
+    }
+
+    /// Why the state held is not the daemon's now, once a snapshot was held: the connection is
+    /// down, or the daemon is now another build. `None` while it is followed, and before the
+    /// first snapshot, which [`Client::awaiting`] says. Every client reads this one answer, so
+    /// none answers from a snapshot the daemon has moved on from.
+    pub fn stale(&self) -> Option<link::Stale> {
+        use std::sync::atomic::Ordering;
+        let shared = &self.inner.shared;
+        if !shared.have_snapshot.load(Ordering::SeqCst) || shared.connected.load(Ordering::SeqCst) {
+            return None;
+        }
+        Some(match self.mismatch() {
+            Some(m) => link::Stale::OtherBuild(m),
+            None => link::Stale::Lost,
+        })
     }
 
     /// Reads the held state: the daemon's and every project's.
