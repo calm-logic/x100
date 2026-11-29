@@ -71,6 +71,10 @@ fn toolchain_probe() -> String {
         "[ -f \"$CARGO_HOME/registry/mark\" ] && echo REGISTRY-SHOWN",
         "[ -f \"$RUSTUP_HOME/mark\" ] && echo RUSTUP-SHOWN",
         "touch \"$CARGO_HOME/registry/planted\" \"$RUSTUP_HOME/planted\" 2>/dev/null",
+        "echo \"CARGO-HOLDS $(ls -A \"$CARGO_HOME\" | xargs)\"",
+        "for f in credentials.toml credentials config.toml config; do [ -e \"$CARGO_HOME/$f\" ] && echo \"SAW-CARGO-$f\"; done",
+        "echo \"SLOTS-HOLD $(ls -A \"$X100_BUILD_SLOTS\" | xargs)\"",
+        "[ -e \"$X100_BUILD_SLOTS/planted\" ] && echo SAW-PLANTED",
         "echo \"CARGO $(command -v cargo)\"",
         "echo \"SLOTS ${X100_BUILD_SLOTS:-unset} ${X100_BUILD_SLOT_COUNT:-unset}\"",
         "cargo --version",
@@ -97,6 +101,18 @@ fn builders_home(dir: &Path) -> PathBuf {
         std::fs::create_dir_all(home.join(d)).unwrap();
     }
     std::fs::write(home.join(".cargo/registry/mark"), "registry").unwrap();
+    // What the whole of `~/.cargo` may hold and no sandbox may see: a registry token and a config
+    // that can carry one. Stand-ins, with no real value.
+    std::fs::write(
+        home.join(".cargo/credentials.toml"),
+        "token = \"stand-in\"\n",
+    )
+    .unwrap();
+    std::fs::write(
+        home.join(".cargo/config.toml"),
+        "[registry]\ntoken = \"stand-in\"\n",
+    )
+    .unwrap();
     let cargo = home.join(".cargo/bin/cargo");
     std::fs::write(&cargo, "#!/bin/sh\necho REAL-CARGO \"$@\"\n").unwrap();
     std::fs::set_permissions(&cargo, std::fs::Permissions::from_mode(0o755)).unwrap();
@@ -116,9 +132,17 @@ fn shares_the_toolchain(what: &str, out: &str, home: &Path) {
         out.lines().any(|l| l == told),
         "{what} is told to use the builder's toolchain ({told}): {out}"
     );
-    for seen in ["REGISTRY-SHOWN", "RUSTUP-SHOWN"] {
+    for seen in [
+        "REGISTRY-SHOWN",
+        "RUSTUP-SHOWN",
+        "CARGO-HOLDS bin git registry",
+    ] {
         assert!(out.lines().any(|l| l == seen), "{what}: no {seen}: {out}");
     }
+    assert!(
+        !out.lines().any(|l| l.starts_with("SAW-CARGO-")),
+        "{what} sees more of the builder's .cargo than its toolchain: {out}"
+    );
 }
 
 /// Takes every one of x100's own build slots, as builds elsewhere would, once the daemon has
@@ -281,7 +305,7 @@ steps = [
 when = {{ input_contains = "PREVIEW\n" }}
 repeat = true
 steps = [
-  {{ call = {{ start_process = {{ name = "dev", command = "{inside}; exec python3 -m http.server {port} --bind 127.0.0.1", port = {port} }} }} }},
+  {{ call = {{ start_process = {{ name = "dev", command = "python3 -m http.server {port} --bind 127.0.0.1 & {inside}; wait", port = {port} }} }} }},
   {{ call = {{ message = {{ to = "builder", body = "previewing", attachments = [] }} }} }},
 ]
 
@@ -513,6 +537,8 @@ async fn no_agents_previews_or_checks_sandbox_reaches_the_daemon_and_each_shares
         std::fs::write(theirs.join(format!("slot{i}")), "").unwrap();
     }
     let _theirs = hold(&theirs, 2);
+    // Something else of the builder's in that folder, which no sandbox may see.
+    std::fs::write(theirs.join("planted"), "the builder's own\n").unwrap();
     for setting in [
         DaemonSetting::BuildSlotsDir(Some(theirs.clone())),
         DaemonSetting::BuildSlots(3),
@@ -543,6 +569,11 @@ async fn no_agents_previews_or_checks_sandbox_reaches_the_daemon_and_each_shares
         theirs.join("slot2").is_file(),
         "the daemon made the third slot"
     );
+    assert!(
+        out.lines().any(|l| l == "SLOTS-HOLD slot0 slot1 slot2"),
+        "the preview sees the slot files alone: {out}"
+    );
+    assert!(!out.lines().any(|l| l == "SAW-PLANTED"), "{out}");
     assert!(!out.lines().any(|l| l == "SLOT-WRITTEN"), "{out}");
     nothing_planted(&home);
 

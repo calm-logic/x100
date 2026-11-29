@@ -36,7 +36,8 @@ pub fn tag(config: &Config) -> String {
 /// way the builder's own wrapper does, so the two can share a folder. It holds it for as long as
 /// cargo runs; `-o` keeps the lock from what cargo starts, so a server a test left running holds
 /// nothing. Inside the slot it waits for the memory floor, then runs cargo at the lowest CPU and
-/// IO priority. While every slot is held it says so once and tries again every two seconds. The
+/// IO priority: `nice` and `ionice` on Linux, `taskpolicy -b` where there is no `ionice`, as on
+/// macOS (not tried there), and as it is where neither is found. While every slot is held it says so once and tries again every two seconds. The
 /// held slot is passed down as `X100_BUILD_SLOT`, so a cargo started under it takes no second
 /// one and never waits on its own. Anything that compiles nothing goes straight through, and so
 /// does `cargo run`, which would hold a slot as long as what it runs. Without `flock`, or with no
@@ -61,7 +62,11 @@ if [ -n "${X100_BUILD_SLOT_TAKEN:-}" ]; then
     done
   fi
   set -- "$real" "$@"
-  command -v ionice >/dev/null 2>&1 && set -- ionice -c 2 -n 7 "$@"
+  if command -v ionice >/dev/null 2>&1; then
+    set -- ionice -c 2 -n 7 "$@"
+  elif command -v taskpolicy >/dev/null 2>&1; then
+    set -- taskpolicy -b "$@"
+  fi
   command -v nice >/dev/null 2>&1 && set -- nice -n 19 "$@"
   exec "$@"
 fi
@@ -268,7 +273,7 @@ mod slot_tests {
             &at,
             format!(
                 "#!/bin/sh\nd='{d}'\nfor a in \"$@\"; do case \"$a\" in hold*) \
-                 touch \"$d/started-$a\"; while [ ! -e \"$d/release\" ]; do sleep 0.05; done ;; \
+                 echo \"$X100_BUILD_SLOT\" > \"$d/started-$a\"; while [ ! -e \"$d/release\" ]; do sleep 0.05; done ;; \
                  esac; done\necho \"ran $*\"\n",
                 d = dir.display()
             ),
@@ -402,6 +407,79 @@ mod slot_tests {
         );
         assert_eq!(started(d), 3);
         assert_eq!(held(&at, 2), 0, "every slot is free again");
+    }
+
+    /// The builder's own wrapper and the shim share one folder: a stand-in for the wrapper takes
+    /// `slot0` with `flock -n`, and a build in a sandbox skips it and takes `slot1`; the wrapper
+    /// then finds `slot1` taken, and a second build waits until one is free.
+    #[test]
+    fn the_builders_wrapper_and_the_shim_share_the_slots() {
+        let dir = tempfile::tempdir().unwrap();
+        let d = dir.path();
+        let real = fake_cargo(d);
+        let at = d.join("theirs");
+        write_shim(&d.join("builds"), &real).unwrap();
+        x100_orch::ensure_slots(&at, 2).unwrap();
+        let wrapper = Command::new("flock")
+            .arg("-n")
+            .arg(at.join("slot0"))
+            .args([
+                "sh",
+                "-c",
+                "touch \"$0/wrapper-holds\"; while [ ! -e \"$0/release\" ]; do sleep 0.05; done",
+            ])
+            .arg(d)
+            .spawn()
+            .unwrap();
+        until("the wrapper holds slot0", || {
+            d.join("wrapper-holds").exists()
+        });
+        assert_eq!(held(&at, 2), 1);
+        let shim_at = d.join("builds");
+        let first = shim(&shim_at, &at, 2, 0)
+            .args(["build", "hold0"])
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap();
+        until("the build starts", || started(d) == 1);
+        let took = std::fs::read_to_string(d.join("started-hold0")).unwrap();
+        assert_eq!(
+            took.trim(),
+            at.join("slot1").display().to_string(),
+            "it skipped slot0"
+        );
+        assert_eq!(held(&at, 2), 2, "the wrapper's slot and the build's");
+        let theirs = Command::new("flock")
+            .args(["-n", "-E", "249"])
+            .arg(at.join("slot1"))
+            .arg("true")
+            .status()
+            .unwrap();
+        assert_eq!(
+            theirs.code(),
+            Some(249),
+            "the wrapper finds the build's slot taken"
+        );
+        let err = d.join("err");
+        let second = shim(&shim_at, &at, 2, 0)
+            .args(["build", "hold1"])
+            .stdout(Stdio::piped())
+            .stderr(std::fs::File::create(&err).unwrap())
+            .spawn()
+            .unwrap();
+        until("the second build waits", || {
+            std::fs::read_to_string(&err)
+                .unwrap()
+                .contains("this build waits for one")
+        });
+        assert_eq!(started(d), 1, "only one build of the shim's runs");
+        std::fs::write(d.join("release"), "").unwrap();
+        for b in [first, second] {
+            assert!(wait_out(b).status.success());
+        }
+        assert!(wait_out(wrapper).status.success());
+        assert_eq!(started(d), 2);
+        assert_eq!(held(&at, 2), 0);
     }
 
     /// A build that has its slot waits while the machine has less free memory than the floor,

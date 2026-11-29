@@ -118,10 +118,22 @@ pub async fn set_setting(hub: &Hub, p: SetDaemonSetting) -> Result<Done, RpcErro
     if let Some(why) = invalid(&p.setting) {
         return Err(RpcError::new(ErrorCode::Rejected, why));
     }
-    if let DaemonSetting::BuildSlotsDir(Some(dir)) = &p.setting
-        && let Some(why) = slots_shown_wrongly(dir, &hub.config.data_dir)
-    {
-        return Err(RpcError::new(ErrorCode::Rejected, why));
+    if let DaemonSetting::BuildSlotsDir(Some(dir)) = &p.setting {
+        let ids: Vec<_> = hub
+            .log
+            .with_state(|d| d.projects().map(|(id, _)| id).collect());
+        let code: Vec<PathBuf> = ids
+            .into_iter()
+            .filter_map(|id| {
+                let store = hub.project(id)?;
+                store
+                    .log
+                    .with_state(|p| p.project().and_then(|p| p.code_dir.clone()))
+            })
+            .collect();
+        if let Some(why) = slots_shown_wrongly(dir, &hub.config.data_dir, &code) {
+            return Err(RpcError::new(ErrorCode::Rejected, why));
+        }
     }
     let order = hub.log.with_state(|d| {
         let s = d.settings();
@@ -152,23 +164,72 @@ pub async fn set_setting(hub: &Hub, p: SetDaemonSetting) -> Result<Done, RpcErro
     Ok(Done {})
 }
 
-/// Why the build slots' folder, which every sandbox shows read-only, may not be `dir`: one that
-/// holds or is inside a credential location of the builder's, or x100's own data folder or a
-/// folder holding it. Its own `sb/builds` is allowed, since that is where the slots are made.
-fn slots_shown_wrongly(dir: &Path, data: &Path) -> Option<String> {
-    if let Some(home) = std::env::var_os("HOME").map(PathBuf::from)
-        && let Some(c) = x100_core::sandbox::shows_credentials(dir, &home)
-    {
+/// Why the build slots' folder may not be `dir`. Its slot files are shown read-only to every
+/// sandbox, so it must be a real folder of its own, reached by no link; no broad tree such as
+/// `/`, a folder at the top of it, the home or one holding it; nothing in a `.git`; not one that
+/// holds or is inside a credential location of the builder's, x100's data (but its own
+/// `sb/builds`) or a project's folder, its worktrees among it.
+fn slots_shown_wrongly(dir: &Path, data: &Path, projects: &[PathBuf]) -> Option<String> {
+    let named = dir.display();
+    match std::fs::symlink_metadata(dir) {
+        Err(_) => return Some(format!("the build slots' folder {named} does not exist")),
+        Ok(m) if m.file_type().is_symlink() => {
+            return Some(format!(
+                "the build slots' folder {named} is a link: name the folder itself"
+            ));
+        }
+        Ok(m) if !m.is_dir() => {
+            return Some(format!("the build slots' folder {named} is not a folder"));
+        }
+        Ok(_) => {}
+    }
+    if dir.canonicalize().ok().as_deref() != Some(dir) {
         return Some(format!(
-            "the build slots' folder would show {} to every sandbox",
-            c.display()
+            "the build slots' folder {named} is reached through a link: name it as it is"
         ));
     }
+    if dir.parent().is_none_or(|p| p.parent().is_none()) {
+        return Some(format!(
+            "the build slots' folder {named} is too broad: name a folder of its own for the slots"
+        ));
+    }
+    if dir.components().any(|c| c.as_os_str() == ".git") {
+        return Some(format!(
+            "the build slots' folder {named} is inside a git directory"
+        ));
+    }
+    if let Some(home) = std::env::var_os("HOME").map(PathBuf::from) {
+        let home = home.canonicalize().unwrap_or(home);
+        if home.starts_with(dir) {
+            return Some(format!(
+                "the build slots' folder {named} would show your home to every sandbox"
+            ));
+        }
+        if let Some(c) = x100_core::sandbox::shows_credentials(dir, &home) {
+            return Some(format!(
+                "the build slots' folder {named} would show {} to every sandbox",
+                c.display()
+            ));
+        }
+    }
     let own = crate::contain::builds_dir_of(data);
-    (dir != own && (dir.starts_with(data) || data.starts_with(dir))).then(|| {
-        "the build slots' folder would show x100's own data to every sandbox; leave it unset          for x100's own"
-            .to_owned()
-    })
+    let data = data.canonicalize().unwrap_or_else(|_| data.to_owned());
+    if dir != own && (dir.starts_with(&data) || data.starts_with(dir)) {
+        return Some(format!(
+            "the build slots' folder {named} would show x100's own data to every sandbox; leave \
+             it unset for x100's own"
+        ));
+    }
+    for code in projects {
+        let code = code.canonicalize().unwrap_or_else(|_| code.clone());
+        if dir.starts_with(&code) || code.starts_with(dir) {
+            return Some(format!(
+                "the build slots' folder {named} would show the project in {} to every sandbox",
+                code.display()
+            ));
+        }
+    }
+    None
 }
 
 /// A threshold of zero would stop a driver the moment it started or keep one forever.

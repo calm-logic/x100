@@ -2183,7 +2183,12 @@ Why a project setting and not only the daemon's `sandbox_programs`: what to show
 machine, but a variable such as `CARGO_HOME` is useless without the paths, and the build settings that keep a
 machine standing (`CARGO_BUILD_JOBS`, `CARGO_INCREMENTAL`) belong to the project that builds.
 
-**The builder's toolchain, shared read-only (ADD-29, 2026-11-28).** A daemon on real harnesses shows
+**The builder's toolchain, shared read-only (ADD-29, 2026-11-28).** Never the whole of `~/.cargo`, which can
+hold a registry token (`credentials.toml`) or a `config.toml` that carries one: `x100d --test daemon_socket`
+plants both in a stand-in builder's home and finds `CARGO_HOME` holding only `bin`, `git` and `registry` from
+inside every kind of sandbox. `~/.rustup` is shown whole; on this machine it holds the toolchains, `downloads`,
+`tmp`, `update-hashes` and a `settings.toml` naming only the default toolchain, the profile and its version.
+A daemon on real harnesses shows
 `~/.cargo/bin`, `registry`, `git` and `~/.rustup` read-only in every sandbox (`x100d::contain::programs`), and
 tells cargo and rustup where they are: every agent's, lab driver's, check's and preview's sandbox, and every
 process an agent starts, gets `CARGO_HOME` naming the `.cargo` and `RUSTUP_HOME` naming the `.rustup` it shows
@@ -2216,8 +2221,12 @@ and cargo inside a sandbox never saw the builder's own two-slot wrapper. A slot 
 `slot<n-1>`, taken with an exclusive `flock -n`, the same shape as the builder's wrapper, so the two can share
 one folder. Three daemon settings, shown with the others in `daemon_settings`:
 - `build_slots`, how many (2; 0 limits nothing);
-- `build_slots_dir`, their folder (unset: x100's own, `sb/builds` in its data folder). It may not hold a
-  credential location of the builder's or x100's data, since every sandbox shows it read-only;
+- `build_slots_dir`, their folder (unset: x100's own, `sb/builds` in its data folder). Of a folder the builder
+  names, every sandbox shows only `slot0` to `slot<n-1>`, each read-only, so nothing else kept there is seen.
+  `daemon.set_setting` refuses a folder that does not exist, is not a folder, is a link or is reached through
+  one; `/` or a folder at the top of it; the home or a folder holding it; anything in a `.git`; one holding or
+  inside a credential location of the builder's, x100's data (but its own `sb/builds`) or a project's folder,
+  its worktrees among it (x100d `build_slots` tests each);
 - `build_memory_floor`, the free memory a build waits for once it has its slot (8 GB).
 
 At start the daemon writes `sb/builds/bin/cargo`, a shim that runs the cargo in `~/.cargo/bin`
@@ -2228,7 +2237,8 @@ the shim's `bin` first on its `PATH` and the slots, their number and the floor i
 `X100_BUILD_SLOT_COUNT` and `X100_BUILD_MEMORY_FLOOR` (`Sandboxes::build_env`). For a command that compiles
 (`build`, `check`, `clippy`, `test`, `bench`, `doc`, `rustc`, `fix`) the shim takes the first free slot and holds
 it with `flock -o` while cargo runs. Inside it, it waits for the memory floor (not on a machine with less memory
-than that in all), then runs cargo under `nice -n 19` and `ionice -c 2 -n 7`. While every slot is held it says so
+than that in all), then runs cargo under `nice -n 19` and `ionice -c 2 -n 7`, or `taskpolicy -b` where there is no `ionice`, as
+on macOS (not tried there); without them it runs cargo as it is. While every slot is held it says so
 and tries again every two seconds. The held slot goes down as `X100_BUILD_SLOT`, so a cargo started under it
 takes no second one. Anything else goes straight through, and so does `cargo run`, which would hold a slot as
 long as the server it runs. `flock` needs only a read-only open, so an agent can take a slot but not remove,

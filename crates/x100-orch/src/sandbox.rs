@@ -349,7 +349,7 @@ impl Sandboxes {
             return env;
         }
         // A sandbox made before the folder was set shows x100's own slots, and keeps taking them.
-        let dir = if shown.contains(&dir) {
+        let dir = if shown.contains(&dir.join("slot0")) {
             dir
         } else {
             builds.clone()
@@ -404,7 +404,13 @@ impl Sandboxes {
         let mut programs = self.programs.read().expect("programs lock").clone();
         programs.extend(settings.sandbox_programs.iter().cloned());
         programs.extend(self.containment.builds.iter().cloned());
-        programs.extend(self.slots(settings).map(|(dir, _)| dir));
+        // Of a folder the builder names, the slot files alone, each read-only: nothing else the
+        // builder keeps there is shown. x100's own folder is shown whole above.
+        if let Some((dir, n)) = self.slots(settings)
+            && self.containment.builds.as_ref() != Some(&dir)
+        {
+            programs.extend((0..n).map(|i| dir.join(format!("slot{i}"))));
+        }
         programs.retain(|p| p.exists());
         programs.sort();
         programs.dedup();

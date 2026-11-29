@@ -300,9 +300,10 @@ impl Field {
                  slot file for as long as cargo runs; the rest wait. 0 limits nothing."
             }
             F::BuildSlotsDir => {
-                "The folder of the slot files, slot0 and on, which every sandbox shows \
-                 read-only. A cargo wrapper of yours that takes the same files with flock -n \
-                 shares the slots. A sandbox made before a change keeps x100's own."
+                "The folder of the slot files, slot0 and on. Every sandbox shows those files \
+                 alone, read-only. A cargo wrapper of yours that takes the same files with \
+                 flock -n shares the slots. A sandbox made before a change keeps x100's own \
+                 until it is made again, as the daemon's restart does."
             }
             F::BuildMemoryFloor => {
                 "A build that has its slot waits until the machine has this much free memory."
