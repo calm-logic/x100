@@ -38,6 +38,11 @@ pub mod testing;
 mod version;
 mod wire;
 
+/// How long a harness may keep one of the daemon's tool calls open, in milliseconds, set on every
+/// driver that holds calls: well past the daemon's hold on a `wait` (four minutes), so the daemon
+/// answers first.
+pub const MCP_TOOL_TIMEOUT_MS: u64 = 600_000;
+
 pub use failure::{classify_antigravity, classify_claude, classify_codex};
 pub use handle::{DriverControl, DriverHandle, DriverInfo, InputError};
 pub use harness::{

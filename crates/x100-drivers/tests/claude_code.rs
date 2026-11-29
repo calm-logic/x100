@@ -407,3 +407,62 @@ async fn claude_reports_each_provider_error_as_the_right_provider_failure() {
         s.assert_nothing_left_the_machine();
     }
 }
+
+/// By hand, to choose the daemon's bound on a blocking `wait`: how long Claude Code keeps a call
+/// of one of the daemon's tools open, measured on the fake provider (no model is paid for). The
+/// tool answers after `X100_HOLD_SECS` seconds (900 by default); the test prints when, and with
+/// what, Claude Code took the call's result.
+#[tokio::test]
+#[ignore = "by hand: holds a tool call open for many minutes to measure Claude Code's limit"]
+async fn how_long_claude_code_keeps_a_tool_call_open() {
+    let Some(s) = setup().await else { return };
+    let hold: u64 = std::env::var("X100_HOLD_SECS")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(900);
+    s.provider.reply(Reply::Tool {
+        name: "mcp__x100__hold".into(),
+        input: json!({ "secs": hold }),
+    });
+    s.provider.reply(Reply::Text("Done.".into()));
+    let mut spec = s.spec(1);
+    spec.tools = Some(endpoint(&s.provider.mcp_url()));
+    // Claude Code's own setting for the limit, in milliseconds, to see that it moves it.
+    if let Ok(ms) = std::env::var("X100_MCP_TOOL_TIMEOUT") {
+        spec.env.push(("MCP_TOOL_TIMEOUT".into(), ms));
+    }
+    let mut handle = s.start(spec).await;
+    let began = std::time::Instant::now();
+    handle.turn("Hold.").await.unwrap();
+    let limit = std::time::Duration::from_secs(hold + 300);
+    loop {
+        let Ok(output) = tokio::time::timeout(limit, handle.next()).await else {
+            panic!("MEASURED claude: nothing after {} s", limit.as_secs());
+        };
+        let Some(output) = output else {
+            panic!(
+                "MEASURED claude: the driver ended after {} s",
+                began.elapsed().as_secs()
+            );
+        };
+        eprintln!(
+            "OUTPUT claude at {} s: {}",
+            began.elapsed().as_secs(),
+            format!("{output:?}").chars().take(300).collect::<String>()
+        );
+        if let DriverOutput::ToolResult {
+            is_error, output, ..
+        } = &output
+        {
+            eprintln!(
+                "MEASURED claude: held {hold} s, the result came after {} s, is_error {is_error}: {}",
+                began.elapsed().as_secs(),
+                output.chars().take(300).collect::<String>()
+            );
+        }
+        if matches!(output, DriverOutput::TurnEnded(_)) {
+            break;
+        }
+    }
+    handle.stop().await;
+}
