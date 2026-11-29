@@ -547,7 +547,7 @@ pub(crate) fn thread_lines(state: &ProjectState, thread: &[ThreadEntry], n: usiz
                         .evidence
                         .iter()
                         .filter_map(|eid| state.evidence(*eid))
-                        .map(|ev| format!("{} ({})", ev.item.summary, ev.item.id))
+                        .map(|ev| evidence_words(state, &ev.item))
                         .collect();
                     if !summaries.is_empty() {
                         line.push_str(&format!(" [Evidence: {}]", summaries.join("; ")));
@@ -558,9 +558,13 @@ pub(crate) fn thread_lines(state: &ProjectState, thread: &[ThreadEntry], n: usiz
             Said::Evidence { file, .. } => state
                 .file(*file)
                 .map(|f| format!("- Recording {} ({file})", f.file.name)),
-            Said::EvidenceItem { evidence, .. } => state
-                .evidence(*evidence)
-                .map(|e| format!("- Evidence ({evidence}): {}", e.item.summary)),
+            Said::EvidenceItem { evidence, .. } => state.evidence(*evidence).map(|e| {
+                format!(
+                    "- Evidence ({evidence}): {}{}",
+                    e.item.summary,
+                    file_words(state, e.item.file)
+                )
+            }),
             Said::Report { by, report } => Some(format!(
                 "- Report by {}: {}",
                 who(state, Party::Agent(*by)),
@@ -637,25 +641,45 @@ fn shown(state: &ProjectState, shown: &Shown) -> String {
 }
 
 fn format_evidence(state: &ProjectState, item: &x100_core::evidence::EvidenceItem) -> String {
-    let mut line = format!("- {} ({})", item.summary, item.id);
-    if let Some(f) = item.file
-        && let Some(rec) = state.file(f)
-    {
-        line.push_str(&format!(" [file: {} ({f})]", rec.file.name));
-    }
-    line
+    format!("- {}", evidence_words(state, item))
 }
 
-fn attachments(state: &ProjectState, files: &[FileId]) -> String {
-    let names: Vec<_> = files
-        .iter()
-        .filter_map(|f| state.file(*f).map(|f| f.file.name.clone()))
-        .collect();
-    if names.is_empty() {
-        String::new()
-    } else {
-        format!("\nAttached: {}", names.join(", "))
+/// A piece of evidence by its summary and id, and the file it holds by name and id, so the reader
+/// can pass the file on as its own evidence or attachment.
+fn evidence_words(state: &ProjectState, item: &x100_core::evidence::EvidenceItem) -> String {
+    format!(
+        "{} ({}){}",
+        item.summary,
+        item.id,
+        file_words(state, item.file)
+    )
+}
+
+fn file_words(state: &ProjectState, file: Option<FileId>) -> String {
+    file.map_or(String::new(), |f| {
+        format!(" [file: {}]", file_named(state, f))
+    })
+}
+
+/// A file as `name (fil_…)`, or its id alone when the log has no record of it.
+pub(crate) fn file_named(state: &ProjectState, file: FileId) -> String {
+    match state.file(file) {
+        Some(rec) => format!("{} ({file})", rec.file.name),
+        None => file.to_string(),
     }
+}
+
+/// A message's or a task's files, one line each with the id first, as in `Task: tsk_… (title)`:
+/// the id is what `delegate`, `message` and `comment` take, and a name alone gave the agent
+/// nothing to pass on.
+pub(crate) fn attachments(state: &ProjectState, files: &[FileId]) -> String {
+    files
+        .iter()
+        .map(|f| match state.file(*f) {
+            Some(rec) => format!("\nAttached: {f} ({})", rec.file.name),
+            None => format!("\nAttached: {f}"),
+        })
+        .collect()
 }
 
 /// What a builder's message did and did not give the agents: the paths its `@`s granted, and the

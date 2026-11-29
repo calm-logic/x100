@@ -443,6 +443,13 @@ two parts so the provider's prompt cache stays hot across agents and restarts (R
   5. Running sandbox processes, the daemon tool calls made in the task with their results, the worktree's diff
      since the task began, and as much of the transcript's tail as fits.
 
+**proposed (2026-11-28, tsk_01M8JSPG12S5G1Y1P6Z1SRF5FP)** Every file the pack or an inbox item shows is named
+with its id, so the agent can pass it on in `attachments` or as `comment` evidence: a message's or a task's files
+as one line each, `Attached: fil_… (name)`, the id first as in `Task: tsk_… (title)`; a file on a piece of
+evidence, in a comment's item and in thread lines, as `[file: name (fil_…)]`; and a chat message's files in the
+chief's recent chat as `[attached: name (fil_…), …]`. The current task lists its own files after its ask. No agent
+tool reads a file's bytes: an agent passes a file on, and cannot open it.
+
 The pack takes at most a set share of the new model's context window, and no section can push it past that.
 The tool calls take at most 10% of it: the latest 20 are shown with their arguments and results clipped to
 300 characters, and earlier ones are counted by tool (a brief lives in its task, so clipping loses nothing
@@ -2201,6 +2208,19 @@ A tip that does not follow the branch, because the agent rewound or rewrote its 
 and not dropped unsaid: the next commit of the worktree, at the agent's report, is refused with words the agent
 gets back, naming the branch's tip and how to put the work on top of it (`git reset --soft <tip>` and a new
 commit). The daemon's error output says it once per tip.
+
+**proposed (2026-11-29, T-091)** The daemon never makes the commit that throws merged work away. Before it
+commits a worktree, at the agent's `delegate` or `report` (`branches::commit`, `commit_task`), it asks git which
+files the commit would put back as they were before a merge into the branch (`Git::undone_merges`): for each file
+the commit changes, the latest of the branch's last 100 first-parent merges that changed it, if nothing changed it
+since and the worktree has it as it was before that merge. Any such file refuses the commit and the call, with
+words naming the files and merges, how to keep the work (`git checkout HEAD -- <files>`), and that a revert meant
+on purpose is the agent's own commit to make, saying why. When an accept lands on a delegator whose worktree would
+undo merged work, the worktree is left uncommitted and the merge lands on the branch as committed. Before, a lead
+whose worktree was reset to an older commit had that reset committed as `x100: work of <agent>` at its next call
+or at the landing of a worker's accept, and the merge it undid was gone from the branch without a word, as
+keep-session nearly was from Tech's (`undone_merge`). An edit that changes a file a merge brought, rather than
+putting it back, is the agent's own work and is committed as before.
 
 The cost, measured on this repository (45 branches, 665 commits) in an agent's sandbox on a loaded machine, 20
 worktrees each with a private store: a checkpoint takes about 24 ms against 11 ms with no store, 43 ms when the

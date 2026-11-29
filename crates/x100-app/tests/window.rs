@@ -212,6 +212,38 @@ fn the_first_message_creates_the_project_and_the_team_tab_follows_the_organisati
         "the files went with it"
     );
     run.settle(&client, project);
+    // The chief is given each file by its id, to pass on (tsk_01M8JSPG12S5G1Y1P6Z1SRF5FP).
+    let named: Vec<String> = first
+        .attachments
+        .iter()
+        .map(|f| format!("{} ({f})", p.file(*f).unwrap().file.name))
+        .collect();
+    let line = format!(
+        "- The builder: Launch Fernleaf\n  A landing page for Fernleaf, a plant shop, with a \
+         waitlist. [attached: {}]",
+        named.join(", ")
+    );
+    let ceo = state(&client, project).project().unwrap().ceo;
+    let packs: Vec<String> = run
+        .rt
+        .block_on(client.request(x100_proto::ReadTranscript {
+            project,
+            agent: ceo,
+            after: None,
+            limit: 10_000,
+        }))
+        .expect("the CEO's transcript")
+        .entries
+        .into_iter()
+        .filter_map(|e| match e.entry.item {
+            x100_core::transcript::Item::StartPack { text } => Some(text),
+            _ => None,
+        })
+        .collect();
+    assert!(
+        packs.iter().any(|s| s.contains(&line)),
+        "the CEO's start pack names the files by their ids, {line:?}: {packs:#?}"
+    );
     pump_until(&mut vcx, "the main panel opens", |vcx| {
         bounds(vcx, "tab-Team").is_some()
     });
