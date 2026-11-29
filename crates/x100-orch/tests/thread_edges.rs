@@ -359,6 +359,7 @@ async fn a_chief_that_ends_its_turn_without_taking_up_a_request_is_woken_and_tak
     );
     let told = x100_orch::pack::describe(
         &s,
+        w.ceo,
         &InboxItem::Unanswered {
             messages: vec![asked],
             turns: 1,

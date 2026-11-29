@@ -114,7 +114,7 @@ fn a_report_whose_recording_was_removed_says_so_to_its_reviewer() {
         Actor::Builder,
         ProjectEvent::FileRemoved { file: gone },
     );
-    let told = describe(&s, &InboxItem::Report { task: f.api });
+    let told = describe(&s, f.tech, &InboxItem::Report { task: f.api });
     assert!(
         told.contains(&format!("Evidence: {kept}.gif ({kept}"))
             && told.contains("; 1 removed since it was reported")
@@ -158,6 +158,7 @@ fn a_comment_on_a_file_removed_since_says_there_is_nothing_to_answer() {
     );
     let told = describe(
         &s,
+        f.tech,
         &InboxItem::Comment {
             on: Target::File(png),
             comment,
@@ -628,7 +629,7 @@ fn chief_and_lead_packs_enforce_internal_send_back_and_worker_reuse() {
             event: TaskEvent::Reported(failed),
         },
     );
-    let told = describe(&s, &InboxItem::Report { task: f.api });
+    let told = describe(&s, f.tech, &InboxItem::Report { task: f.api });
     assert!(
         told.contains("Send it back with `review` (`send_back`"),
         "{told}"

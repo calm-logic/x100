@@ -54,11 +54,17 @@ impl Git {
         run(&self.project, ["worktree", "remove", "--force", &p], &[]).map(drop)
     }
 
-    /// Creates `.x100/worktrees/<task>/` on a new branch `branch` starting at `from`.
-    pub fn create_task_worktree(&self, task: TaskId, branch: &str, from: &str) -> Result<PathBuf> {
+    /// Creates `.x100/worktrees/<agent>-<task>/` on a new branch `branch` starting at `from`.
+    pub fn create_task_worktree(
+        &self,
+        agent: AgentId,
+        task: TaskId,
+        branch: &str,
+        from: &str,
+    ) -> Result<PathBuf> {
         name_ok(branch)?;
         name_ok(from)?;
-        let path = self.task_worktree_path(task);
+        let path = self.task_worktree_path(agent, task);
         if path.exists() {
             return Err(Error::WorktreeExists(path));
         }
@@ -73,14 +79,14 @@ impl Git {
         Ok(path)
     }
 
-    /// Removes a task's worktree, with whatever is uncommitted in it. The branch stays.
-    pub fn remove_task_worktree(&self, task: TaskId) -> Result<()> {
-        self.forget_private(&self.task_worktree_path(task));
-        self.remove_task_worktree_now(task)
+    /// Removes an agent's worktree for a task, with whatever is uncommitted in it. The branch stays.
+    pub fn remove_task_worktree(&self, agent: AgentId, task: TaskId) -> Result<()> {
+        self.forget_private(&self.task_worktree_path(agent, task));
+        self.remove_task_worktree_now(agent, task)
     }
 
-    fn remove_task_worktree_now(&self, task: TaskId) -> Result<()> {
-        let path = self.task_worktree_path(task);
+    fn remove_task_worktree_now(&self, agent: AgentId, task: TaskId) -> Result<()> {
+        let path = self.task_worktree_path(agent, task);
         let p = path.to_string_lossy();
         run(&self.project, ["worktree", "remove", "--force", &p], &[]).map(drop)
     }

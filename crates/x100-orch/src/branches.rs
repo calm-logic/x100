@@ -34,15 +34,17 @@ pub(crate) fn branch(agent: AgentId) -> String {
     format!("x100/{agent}")
 }
 
-/// Branch name for a task-scoped worktree (used by workers with `max_concurrency > 1`).
-pub(crate) fn task_branch(task: TaskId) -> String {
-    format!("x100/{task}")
+/// The branch of an agent's work on one task, for an agent that runs several tasks at once. Named
+/// for the agent as well as the task, so a task handed on between two such agents has a branch for
+/// each: each agent's work stays its own, and comes up only through a merge.
+pub(crate) fn task_branch(agent: AgentId, task: TaskId) -> String {
+    format!("x100/{agent}-{task}")
 }
 
 /// Working directory for a driver: task worktree when `task` is set, otherwise agent worktree.
 pub(crate) fn worktree_dir(git: &Git, agent: AgentId, task: Option<TaskId>) -> PathBuf {
     match task {
-        Some(t) => git.task_worktree_path(t),
+        Some(t) => git.task_worktree_path(agent, t),
         None => git.worktree_path(agent),
     }
 }
@@ -122,8 +124,23 @@ pub(crate) fn own_changes_words(agent: AgentId, files: &[String]) -> String {
 pub(crate) enum Target {
     /// The delegator's worktree.
     Agent(AgentId),
+    /// The delegator's branch for the task, when it handed on a task it ran on a branch of its own:
+    /// the work comes back to the task it was handed on from, and to no other of the delegator's.
+    Task(AgentId, TaskId),
     /// The project's own checkout, for the builder's tasks.
     Main,
+}
+
+impl Target {
+    /// Where `delegator`'s accept of `task` merges: its branch for the task if it has one, as an
+    /// agent running several tasks at once that handed this one on, otherwise its own branch.
+    pub(crate) fn accepting(state: &ProjectState, delegator: AgentId, task: TaskId) -> Target {
+        if state.task_branches(task).any(|b| b.worker == delegator) {
+            Target::Task(delegator, task)
+        } else {
+            Target::Agent(delegator)
+        }
+    }
 }
 
 /// Commits everything in the agent's worktree to its branch, if it has a worktree and anything to
@@ -149,7 +166,7 @@ pub(crate) fn commit_task(
     branch_id: Option<BranchId>,
     clock: &dyn Clock,
 ) -> Result<Option<CommitRecord>, String> {
-    let dir = git.task_worktree_path(task);
+    let dir = git.task_worktree_path(agent, task);
     if !dir.exists() {
         return Ok(None);
     }
@@ -168,8 +185,10 @@ pub(crate) fn commit_task(
     }))
 }
 
-/// Makes sure a task-scoped worktree `.x100/worktrees/<task>/` exists on branch `x100/<task>`,
-/// branching from `from`'s current branch, and emits `BranchCreated` when newly created.
+/// Makes sure the agent's worktree for a task, `.x100/worktrees/<agent>-<task>/`, exists on its
+/// branch [`task_branch`], and emits `BranchCreated` when newly created. It branches from `from`'s
+/// branch for the task when `from` handed the task on from one, so the work begun before the
+/// hand-on moves down with the task; otherwise from `from`'s branch.
 pub(crate) fn ready_task(
     git: Option<&Git>,
     scratch: &Path,
@@ -183,13 +202,16 @@ pub(crate) fn ready_task(
             .map(|()| Ready::default())
             .map_err(|e| format!("could not make the scratch directory: {e}"));
     };
-    let path = git.task_worktree_path(task);
+    let path = git.task_worktree_path(agent, task);
     let mut ready = Ready::default();
     if !path.exists() {
-        let base_ref = branch_of(git, from)?;
+        let base_ref = match from {
+            Party::Agent(d) if git.resolve(&task_branch(d, task)).is_ok() => task_branch(d, task),
+            _ => branch_of(git, from)?,
+        };
         let base_commit = head_of(git, &base_ref)?;
-        let name = task_branch(task);
-        git.create_task_worktree(task, &name, &base_ref)
+        let name = task_branch(agent, task);
+        git.create_task_worktree(agent, task, &name, &base_ref)
             .map_err(|e| format!("could not create the task worktree: {e}"))?;
         let head = head_of(git, &name)?;
         ready.events.push(ProjectEvent::BranchCreated(Branch {
@@ -211,13 +233,15 @@ pub(crate) fn ready_task(
 fn target_rev(git: &Git, into: Target) -> String {
     match into {
         Target::Agent(a) => work_of(git, a),
+        Target::Task(a, t) => task_branch(a, t),
         Target::Main => "HEAD".to_owned(),
     }
 }
 
 /// Makes `from`'s merge into `into` ready in a worktree of its own under `scratch`, so nothing
-/// moves until it lands. When `task` has its own task branch (`x100/<task>`), merges that branch
-/// instead of `from`'s agent branch. A conflict is a result, stated as git found it.
+/// moves until it lands. When `from` has a branch of its own for `task` ([`task_branch`]), merges
+/// that branch instead of `from`'s agent branch, so the merge carries that task's work and no
+/// other's. A conflict is a result, stated as git found it.
 pub(crate) fn prepare(
     git: &Git,
     from: AgentId,
@@ -226,7 +250,7 @@ pub(crate) fn prepare(
     scratch: &Path,
 ) -> Result<Prepared, String> {
     let from_rev = match task {
-        Some(t) if git.resolve(&task_branch(t)).is_ok() => task_branch(t),
+        Some(t) if git.resolve(&task_branch(from, t)).is_ok() => task_branch(from, t),
         _ => work_of(git, from),
     };
     git.prepare_merge(&target_rev(git, into), &from_rev, scratch)
@@ -264,6 +288,14 @@ pub(crate) fn land(
             }
             commit(git, a)?;
             git.worktree_path(a)
+        }
+        // What the agent left in its worktree for the task is committed to its branch first, as
+        // for its own branch.
+        Target::Task(a, t) => {
+            let dir = git.task_worktree_path(a, t);
+            git.commit(&dir, &format!("x100: work of {a} on {t}"))
+                .map_err(|e| format!("could not commit {a}'s work on {t}: {e}"))?;
+            dir
         }
         Target::Main => git.project_dir().to_path_buf(),
     };
@@ -458,8 +490,8 @@ pub(crate) fn pages(
     delegator: Party,
 ) -> Result<Vec<String>, String> {
     let (dir, rev) = match task {
-        Some(t) if git.task_worktree_path(t).exists() => {
-            (git.task_worktree_path(t), task_branch(t))
+        Some(t) if git.task_worktree_path(agent, t).exists() => {
+            (git.task_worktree_path(agent, t), task_branch(agent, t))
         }
         _ => (git.worktree_path(agent), work_of(git, agent)),
     };
