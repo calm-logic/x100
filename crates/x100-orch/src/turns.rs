@@ -31,8 +31,9 @@ use crate::route;
 use crate::settle::deliver;
 use crate::tools::report_failed;
 
-/// The events that begin a turn: the branch refreshes made for it, the end of the driver's warm
-/// period being called off, and the turn with the items it is given. `None` when a round of the
+/// The events that begin a turn: the branch refreshes made for it, the end of the agent's wait for
+/// a driver if it had one, the end of the driver's warm period being called off, and the turn
+/// with the items it is given. `None` when a round of the
 /// objective has stopped since the turn was decided: the router decided it on what the log held
 /// then, and another driver's charge can end the round before the turn is written. The same rule
 /// is read again here, under the project's writer, so no turn starts in a round that has stopped;
@@ -48,6 +49,12 @@ pub(crate) fn started(
         return None;
     }
     let mut out: Events = refreshed.into_iter().map(|e| (Actor::Daemon, e)).collect();
+    // An agent that waited for a driver has found one only once its turn is written: said
+    // earlier, a turn that then never started left it reading as working, with nothing to bring
+    // a turn and its wait's deadline called off.
+    if let Some(agent) = state.driver(driver).map(|d| d.driver.agent) {
+        out.extend(route::found(state, agent));
+    }
     if let Some(job) = warm_period_job(state, driver) {
         out.push((
             Actor::Daemon,

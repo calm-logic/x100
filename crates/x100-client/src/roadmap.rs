@@ -354,6 +354,11 @@ pub fn waits_on(p: &ProjectState, w: &Waiting) -> Option<TaskId> {
             why: Stuck::GaveUp { task, .. },
             ..
         } => Some(*task),
+        // The project's, not the work the chief is on.
+        WaitingKind::Stuck {
+            why: Stuck::NotInitialized,
+            ..
+        } => None,
         WaitingKind::Stopped {
             target: StopTarget::Task(t),
         } => Some(*t),

@@ -290,6 +290,15 @@ pub(crate) fn found(state: &ProjectState, agent: AgentId) -> Events {
     out
 }
 
+/// The start of `driver`, and with it the end of its agent's wait for a driver, in one append: a
+/// start the log refuses then refuses the end of the wait too, so the agent goes on waiting, with
+/// its deadline, as the builder sees it.
+pub(crate) fn started(state: &ProjectState, driver: x100_core::driver::Driver) -> Events {
+    let mut out = found(state, driver.agent);
+    out.push((Actor::Daemon, ProjectEvent::DriverStarted(driver)));
+    out
+}
+
 fn cancelled(jobs: &[(JobId, x100_core::time::Timestamp)]) -> Events {
     jobs.iter()
         .map(|(job, _)| {
@@ -668,6 +677,82 @@ mod tests {
             .iter()
             .any(|(_, e)| matches!(e, ProjectEvent::JobScheduled(_)));
         (told, deadline)
+    }
+
+    /// `events` as the store appends them: all, or none if the fold refuses one.
+    fn appended(state: &ProjectState, events: &Events) -> Result<ProjectState, ()> {
+        let mut next = state.clone();
+        for (by, event) in events {
+            let e = x100_core::event::Envelope {
+                seq: Seq(next.seq().map_or(1, |s| s.0 + 1)),
+                at: Timestamp::from_millis(2),
+                by: *by,
+                event: event.clone(),
+            };
+            next.admit(&e).map_err(drop)?;
+            next.apply(&e).map_err(drop)?;
+        }
+        Ok(next)
+    }
+
+    /// tsk_01M8JRAKEYP74HZM6WKJ7KB25K: the end of a wait for a driver was written before the
+    /// driver's start, which the log then refused, so the agent read as working with no driver,
+    /// its deadline called off, and nothing brought it a turn. Written with the start, a refused
+    /// start leaves the agent waiting with its deadline; one that goes in ends the wait.
+    #[test]
+    fn a_refused_start_leaves_the_agent_waiting_for_a_driver_with_its_deadline() {
+        let (state, agent) = working();
+        let clock = FakeClock::new(Timestamp::from_millis(1));
+        let full = vec![Incompatible::LoginFull {
+            login: x100_core::harness::Login("/home/builder/.claude".into()),
+        }];
+        // Its driver failed, so the next turn needs a new one.
+        let failed: Events = state
+            .acting_drivers(agent)
+            .into_iter()
+            .map(|driver| {
+                let event =
+                    x100_core::driver::DriverEvent::Failed(x100_core::driver::Failure::StreamBroke);
+                (Actor::Daemon, ProjectEvent::Driver { driver, event })
+            })
+            .collect();
+        let state = appended(&state, &failed).unwrap();
+        let queued = no_driver(
+            &state,
+            &DaemonState::default(),
+            &clock,
+            agent,
+            full,
+            std::time::Duration::from_secs(3600),
+        );
+        let waiting = appended(&state, &queued).unwrap();
+        let deadline = || deadlines(&waiting, agent);
+        assert_eq!(deadline().len(), 1, "the wait has its deadline");
+        let range = waiting.project().unwrap().team.effort(agent).unwrap();
+        let record = |effort| x100_core::driver::Driver {
+            id: x100_core::id::DriverId::from_u128(0xd0),
+            agent,
+            harness: x100_core::id::HarnessId::from_u128(1),
+            model: x100_core::harness::ModelName("m".into()),
+            effort,
+            machine: x100_core::id::MachineId::from_u128(1),
+            purpose: x100_core::driver::Purpose::Work,
+            view: x100_core::driver::View::Headless,
+            why: x100_core::driver::StartReason::Wake,
+            chosen: Default::default(),
+            task: None,
+        };
+        let outside = x100_core::effort::Effort::ALL
+            .into_iter()
+            .find(|e| !range.contains(*e))
+            .expect("a range narrower than every effort");
+        assert!(
+            appended(&waiting, &started(&waiting, record(outside))).is_err(),
+            "the log refuses the start, and the wait's end with it"
+        );
+        let started = appended(&waiting, &started(&waiting, record(range.min()))).unwrap();
+        assert_eq!(started.agent(agent).unwrap().state, AgentState::Working);
+        assert!(deadlines(&started, agent).is_empty(), "its deadline is off");
     }
 
     #[test]

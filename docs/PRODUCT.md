@@ -109,7 +109,10 @@ These are the product's behaviour, not suggestions. Other documents cite them by
    block them from editing code themselves. Non-manager workers (`manager: false`) cannot create workers, raise
    tasks, delegate, or review reports in x100 (their driving coding agent may still use internal subagents inside
    its sandbox).
-8. Work reports up: worker to its manager, manager to chief, chief to builder.
+8. Work reports up: worker to its manager, manager to chief, chief to builder. A manager reports a task done only
+   once the work it delegated under it is in: while a task under it is in progress or waits for its review, a
+   completed report is refused, naming each such task and what to do. A failed report always goes, so an agent
+   can always give up.
 9. Direct worker-to-worker messages are disallowed: `message` is between the builder and the chief in main chat
    only. All worker-to-worker communication happens through comments on task or specification threads (alerting
    assignees, the task's supervisor when the assignee comments, the chief on spec comments, and any `@mentioned`
@@ -155,6 +158,10 @@ Each item is tagged:
   app runs inside WSL, the system's own on macOS, and the desktop portal's on Linux. Files dragged onto the message
   box from a file manager are attached too, and the box lights up while they are over it. Only where no dialog
   opens does "+" show a field to type a file's path instead.
+- **proposed (Tech, 2026-11-29)** Every agent a file reaches is told its id with its name, as
+  `Attached: fil_… (name)`, and can open it with `read_file`: a text file as text, an image as an image the
+  model sees. So a screenshot the builder attaches is one the chief, and any worker it hands it to, can look at.
+  Large files and other kinds are refused, saying why.
 - **v1 (owner, 2026-11-28, PRD-92)** Wherever the app shows what an agent or the builder wrote, in the chat and
   in task, file, spec and merge-line comments, each id it names is drawn as a link to what it names: an agent
   by its name (`@agt_…` as `@` and the name), a task by its number and title, and a comment, message, spec, file
@@ -240,7 +247,8 @@ Each item is tagged:
   then no lead or worker joins the team: `form_team`, `create_worker`, `delegate` to a new worker and a team change
   that adds a lead are refused, and the refusal names what is missing. Every project is held to this. A project
   whose team was formed before the rule existed keeps that team at work, and reads as not initialized until its
-  chief calls `initialize_project`. The terminal's Settings, the app's Settings, and the `projects` and `settings`
+  chief calls `initialize_project`. When the daemon starts on such a project, it wakes the chief with a note to
+  initialize it, and the list of what needs the builder shows the project until it is initialized. The terminal's Settings, the app's Settings, and the `projects` and `settings`
   the builder's MCP server shows each say whether the project is not set up, not initialized or initialized, in the
   same words from `x100_client::words::Initialization`.
 - **v1** **decided (owner, 2026-11-28)** The chief invents any lead role it needs, each described in a short
@@ -740,7 +748,8 @@ say whether its teams climb better than a lone agent or a team that never change
 - **v1** One list, across every project, shows everything that waits for the builder (the owner's decision of
   2026-11-17): held actions, questions the chief asked, merges to review, budgets reached, agents stuck (an agent
   nothing allowed can run, a task the daemon gave up for its agent, an agent whose wait for a driver ran out or
-  whose drivers kept failing with what reached it unread, a chief that stopped without answering), a harness
+  whose drivers kept failing with what reached it unread, a chief that stopped without answering, a project with a
+  team that was never initialized), a harness
   that cannot be used until the builder acts (a refused key, no login, its program gone), work the builder
   stopped, paused projects, and a merge whose check could not run. Each says its project, what it
   concerns and since when, and carries what the builder can do: Approve or Deny, Review, Send back, Check again,
