@@ -246,6 +246,7 @@ impl Run {
                 assignee: ceo,
                 effort: x100_core::effort::Effort::High,
                 models: vec![],
+                parent_tier: None,
                 handed_from: None,
             }),
         };

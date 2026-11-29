@@ -409,6 +409,18 @@ impl DaemonState {
         self.harnesses.get(&id)
     }
 
+    pub fn model_tier(
+        &self,
+        harness: HarnessId,
+        model: &crate::harness::ModelName,
+    ) -> Option<crate::harness::Tier> {
+        self.harness(harness)?
+            .models
+            .iter()
+            .find(|offer| offer.model == *model)
+            .map(|offer| offer.tier)
+    }
+
     /// The cool-offs in force.
     pub fn cool_offs(&self) -> &[CoolOffRecord] {
         &self.cool_offs
