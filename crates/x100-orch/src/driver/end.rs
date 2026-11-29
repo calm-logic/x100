@@ -48,6 +48,10 @@ pub(crate) enum Exit {
     },
     /// It handed its agent's task off after its last turn.
     HandedOff(PlannedReason),
+    /// The log refused its start, decided on a state that changed before the start was written:
+    /// nothing ran, so nothing failed or is handed on, and its agent is tried again once
+    /// something of its changes.
+    Refused,
 }
 
 impl Actor_ {

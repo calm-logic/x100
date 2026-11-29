@@ -36,6 +36,10 @@ impl Loop {
         let failed_at = self.failed_at.remove(&driver);
         let (cause, in_flight) = match &exit {
             Exit::Quiet => return,
+            Exit::Refused => {
+                self.refused.insert(agent);
+                return;
+            }
             Exit::Failed { failure, in_flight } => {
                 self.resumable.remove(&slot);
                 (

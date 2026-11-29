@@ -196,6 +196,20 @@ turn and Warm between turns.
 - Warm → Ended when retired. Any state that is not final → Ended when stopped, or → Failed.
 - Ended and Failed are final and record why. A **live** driver is one in any state that is not final, Warm
   included, since it still holds a process. A machine's cap counts live drivers.
+- A start's room on the machine and on its login is taken when the router decides it, inside the same lock as
+  the decision (`x100-orch` `fleet.rs`), before the driver's task writes `DriverStarted`, and given back after
+  the driver's end is in the log. So two starts decided against one free slot cannot both be admitted. A turn
+  loop hears that a driver ended only after that, and may still offer it to the router as the agent's warm
+  driver; a warm driver whose end is in the log is no warm driver, so it is neither reused nor its room freed a
+  second time for the driver that replaces it (tsk_01M8J21K21AWCJDCW1KP2QWSP6).
+- The task a work driver acts for is one rule, `x100_core::driver::acts_for`, which the orchestrator's driver
+  slots and the fold's refusal of a second driver for a task both read. A driver started for a task (a worker
+  with `max_concurrency > 1` starts one per task) acts for that task alone, whatever its agent took up last. One
+  started for no task acts for its agent's current task when the agent runs one driver at a time, and for none
+  when it runs several. Each turn's cost is charged to the task its driver acts for.
+- A start the log refuses, decided on a state that changed before the start was written, is no failure:
+  nothing ran, so it does not count toward the three that give a task up and hands nothing on. The agent is
+  tried again once one of its drivers ends, something new reaches it, or something that could help happens.
 
 **Task.** New idea → In progress → In review → Promoting → Done.
 
@@ -1793,7 +1807,11 @@ set minimum is refused, and a repeating job that wakes agents is an action the g
 **proposed** One clock in the daemon fires every job, so everything time-based in x100 takes one path: it is in
 the log, it survives a restart, and in tests it runs on a fake clock that the test moves by hand. The one timer
 that is not a job is stall detection on a running driver, which `x100-drivers` keeps on the same clock. A job
-that fell due while the daemon was stopped fires once when it starts, however many times it was due. While a project is
+that fell due while the daemon was stopped fires once when it starts, however many times it was due. A job's
+`Fired` is appended under the same lock as the project's other writers hold while they read, decide and append
+(`Scheduler::writer`), so no job fires between a writer's read and its append. Without it, a driver's end, which
+cancels its warm period's job in the same append, was refused whole when that job fired in between: the end never
+reached the log, and the driver stayed live there after its room went back (tsk_01M8J21K21AWCJDCW1KP2QWSP6). While a project is
 paused, its jobs wait, but for a warm period's end (see [What needs the builder](#what-needs-the-builder-pause-and-stop)).
 
 A job firing costs nothing. The work it causes is charged as usual.
@@ -1865,6 +1883,10 @@ by something no agent can reach.
   the next round on their branches.
 - **Between rounds.** From a round's end until its score is recorded, no turn starts (the router's rule 7
   answers `Incompatible::RoundOver`), and an open round whose spend has reached its budget starts none either.
+  A turn is decided on what the log holds and written later by its driver's task, and another driver's charge
+  can end the round in between, so the same rule is read again when the turn is written, under the project's
+  writer. A turn held there is not written: the driver stays warm, its items wait, and the loop decides again,
+  which queues the agent for the next round.
   An agent stopped by this and by no budget or capacity, even with other drivers left out because they are
   not allowed, run at no effort in its range or are on a blocked harness (`DriverWait::RoundEnd`), waits for
   a driver with no deadline and tells nobody, since its wait ends within the eval's time limit; the next round
