@@ -898,6 +898,108 @@ impl Sandboxes {
         })
     }
 
+    /// A throwaway sandbox for running one harness's program as a driver of it would run, but
+    /// for no project, such as to ask it for its models (PRD-87). It shows the programs, a home of
+    /// its own, what the harness needs of `login` laid out as a driver's is, and the proxy's
+    /// certificate, and no grant, project folder or worktree. Its route is a driver's of that
+    /// harness: `login_hosts` relayed, `provider` let through, every other host asked of the gate,
+    /// which refuses it, since the requester's project is none that is open. Unlike a driver,
+    /// it is never run uncontained, whatever `run_without_sandbox` says: where no sandbox can be
+    /// made this refuses. [`Sandboxes::end_probe`] destroys it.
+    pub async fn place_probe(
+        &self,
+        settings: &DaemonSettings,
+        requester: Requester,
+        login: Option<Login>,
+        login_hosts: &[String],
+        provider: &[String],
+    ) -> Result<ProbeBox, String> {
+        let backend = self
+            .containment
+            .backend
+            .as_ref()
+            .map_err(|why| format!("no sandbox can be made on this machine ({why})"))?;
+        let id = short(requester.driver);
+        let name = format!("{}-models-{id}", self.containment.tag);
+        let probe_dir = self.containment.dir.join(format!("models-{id}"));
+        let work = self.containment.dir.join(format!("models-{id}-work"));
+        let made = |e: std::io::Error| format!("the probe's sandbox could not be made: {e}");
+        std::fs::create_dir_all(&work).map_err(made)?;
+        let (mut paths, login_place) =
+            login_view(&self.containment.dir, login.as_ref(), &probe_dir).map_err(made)?;
+        if let Some((_, cert)) = &self.containment.proxy {
+            paths.push(Mount::read_only(cert));
+        }
+        let spec = SandboxSpec {
+            dir: probe_dir,
+            name: name.clone(),
+            worktree: work.clone(),
+            programs: self.programs_with(settings),
+            paths,
+            endpoints: Vec::new(),
+            network: false,
+        };
+        let sandbox = match backend.create(spec).await {
+            Ok(sandbox) => sandbox,
+            Err(e) => {
+                let _ = std::fs::remove_dir_all(&work);
+                return Err(format!("the probe's sandbox could not be made: {e}"));
+            }
+        };
+        if let Err(e) = self.registry.record_named(&key(&name), sandbox.anchor()) {
+            eprintln!("x100: could not write down sandbox {name}'s process: {e}");
+        }
+        let mut probe = ProbeBox {
+            wrap: sandbox.wrap(),
+            state: PathBuf::new(),
+            env: Vec::new(),
+            login: login_place,
+            sandbox,
+            name,
+            work,
+            way: None,
+        };
+        let placed = async {
+            let (way, env) = self
+                .route(requester, login_hosts, provider, Some(&probe.sandbox))
+                .await?;
+            let state = driver_dir(probe.sandbox.home(), requester.driver)?;
+            std::fs::create_dir_all(&state).map_err(|e| e.to_string())?;
+            Ok::<_, String>((way, env, state))
+        }
+        .await;
+        match placed {
+            Ok((way, env, state)) => {
+                probe.way = way;
+                probe.env = env;
+                probe.state = state;
+                Ok(probe)
+            }
+            Err(e) => {
+                self.end_probe(probe).await;
+                Err(e)
+            }
+        }
+    }
+
+    /// Destroys a probe's sandbox, with everything still running in it, closes its route and
+    /// removes its empty working directory.
+    pub async fn end_probe(&self, probe: ProbeBox) {
+        let ProbeBox {
+            sandbox,
+            name,
+            work,
+            way,
+            ..
+        } = probe;
+        drop(way);
+        if let Err(e) = sandbox.destroy().await {
+            eprintln!("x100: the probe's sandbox {name} could not be removed: {e}");
+        }
+        let _ = self.registry.forget_named(&key(&name));
+        let _ = std::fs::remove_dir_all(&work);
+    }
+
     /// A sandbox of its own for one run of the objective's eval, made fresh: `run_in` (the
     /// directory the command starts in) inside `checkout` (the copy of main) read-write, the
     /// hidden files read-only, the programs agents have read-only, a home and a `/tmp` of its own,
@@ -1295,6 +1397,23 @@ pub(crate) struct StartedPreview {
 }
 
 /// One lab run's place: its driver's, and the sandbox made for it alone.
+/// A probe's sandbox: see [`Sandboxes::place_probe`].
+pub struct ProbeBox {
+    /// How a command line is run inside.
+    pub wrap: CommandWrapper,
+    /// A directory of the probe's own in its sandbox's home, writable inside at the same path,
+    /// for the home its harness lays out.
+    pub state: PathBuf,
+    /// The proxy's variables for its route.
+    pub env: Vec<(String, String)>,
+    /// Where the program finds the login, if it runs on one.
+    pub login: Option<LoginPlace>,
+    sandbox: Sandbox,
+    name: String,
+    work: PathBuf,
+    way: Option<Way>,
+}
+
 pub(crate) struct LabBox {
     pub placed: Placed,
     sandbox: Option<Sandbox>,

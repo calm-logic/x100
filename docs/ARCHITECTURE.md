@@ -339,6 +339,21 @@ automatic compaction are turned off. `docs/HARNESSES.md` records how each behave
 is one more implementation of the trait. Antigravity uses the Agent Client Protocol (`agy acp` on stdio) for both
 its Gemini API key harness and its local Google login harness.
 
+(2026-11-29, PRD-87) A harness's models are what its installed program last listed (`initialize`, `model/list`,
+`agy models`), kept in `model-cache.json` under the data directory with the binary's size and time, or the static
+catalogs. Discovery, at start and at a rescan, only reads that; it never runs a program. Once the orchestrator is
+up, each program whose list is older than six hours, or every one at a rescan, is asked again through
+`Orchestrator::probe_models`, in a throwaway sandbox of its own (`Sandboxes::place_probe`): the programs, a home of
+its own laid out by the harness as a driver's is (`Harness::probe_command`), the login its drivers run on as a
+sandbox shows a login, and the proxy's certificate; no grant, project folder or worktree, and nothing of the
+daemon's environment but `PATH`. Its route is a driver's of that harness, with no key: the login's hosts relayed,
+the provider's let through, every other host refused, since the route's project is none that is open. The probe is
+ended by the process it started after 8 s, and its sandbox is destroyed after it, on a failure too; the last list
+stands, and the daemon's log says why. Where no sandbox can be made no program is asked, `run_without_sandbox` or
+not. The harnesses are then found again by the path a rescan takes, and the orchestrator takes the new list whole
+(`set_harnesses`). A rescan waits for its probes; the start does not. `x100d --test probes` checks each of these.
+The probe sandbox is one call, for anything else that runs a program for no project.
+
 **decided (owner, 2026-11-12)** x100 runs the builder's local agents on their own subscriptions, the way Orca,
 herdr and T3 Code do. Such a driver is the harness's own terminal interface, run in a terminal of its own. The
 builder reaches that terminal from the Team tab by opening the agent.

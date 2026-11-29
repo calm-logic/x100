@@ -310,6 +310,27 @@ impl Harness for ClaudeTerminal {
         LOGIN_FILES
     }
 
+    /// Asked in a home laid out as a driver's: `.claude` is the login it is given.
+    fn probe_command(
+        &self,
+        state: &Path,
+        login: Option<&crate::LoginPlace>,
+    ) -> std::io::Result<Option<crate::catalog::ProbeCommand>> {
+        let Some(login) = login else {
+            return Ok(None);
+        };
+        let mut env = Vec::new();
+        let home = crate::catalog::probe_home(&mut env, state)?;
+        make_home(&home, &login.inside, state)?;
+        let mut env = self.environment(&home);
+        crate::catalog::probe_home(&mut env, state)?;
+        Ok(Some(crate::catalog::ProbeCommand {
+            provider: x100_core::harness::HarnessProvider::ClaudeCode,
+            program: self.config.program.clone(),
+            env,
+        }))
+    }
+
     async fn start(&self, spec: DriverSpec) -> Result<DriverHandle, StartError> {
         check_offered(self.kind(), &self.config.models, &spec, self.supports())?;
         let login = spec.login.clone().ok_or(StartError::NoLogin)?;

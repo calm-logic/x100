@@ -47,6 +47,7 @@ mod mcp;
 mod merging;
 mod oneoff;
 pub mod pack;
+mod probe;
 mod processes;
 mod project;
 mod rate;

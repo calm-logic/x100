@@ -287,6 +287,29 @@ impl Harness for Codex {
         }
     }
 
+    /// Asked with a `CODEX_HOME` of its own, empty, as a new driver's is but for its key.
+    fn probe_command(
+        &self,
+        state: &std::path::Path,
+        _login: Option<&crate::LoginPlace>,
+    ) -> std::io::Result<Option<crate::catalog::ProbeCommand>> {
+        let codex_home = state.join("codex-home");
+        std::fs::create_dir_all(&codex_home)?;
+        let mut env: Vec<(String, String)> = self
+            .config
+            .inherit_env
+            .iter()
+            .filter_map(|k| std::env::var(k).ok().map(|v| (k.clone(), v)))
+            .collect();
+        env.push(("CODEX_HOME".into(), codex_home.display().to_string()));
+        crate::catalog::probe_home(&mut env, state)?;
+        Ok(Some(crate::catalog::ProbeCommand {
+            provider: x100_core::harness::HarnessProvider::Codex,
+            program: self.config.program.clone(),
+            env,
+        }))
+    }
+
     fn api_key(&self) -> Option<ApiKey> {
         Some(ApiKey {
             env: self.config.key_env.clone(),

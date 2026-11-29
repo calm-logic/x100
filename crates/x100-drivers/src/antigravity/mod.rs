@@ -260,6 +260,24 @@ fn prepare_home(
     Ok(home)
 }
 
+/// `agy models` asked in a home under `state` laid out as a driver's, on `login` if given.
+fn probe_command(
+    program: &Path,
+    inherit: &[String],
+    base_url: Option<&str>,
+    state: &Path,
+    login: Option<&Path>,
+) -> std::io::Result<Option<crate::catalog::ProbeCommand>> {
+    let home = prepare_home(state, login, None)?;
+    let mut env = build_env(inherit, &home, base_url, &[]);
+    crate::catalog::probe_home(&mut env, state)?;
+    Ok(Some(crate::catalog::ProbeCommand {
+        provider: x100_core::harness::HarnessProvider::Antigravity,
+        program: program.to_path_buf(),
+        env,
+    }))
+}
+
 fn build_env(
     inherit: &[String],
     home: &Path,
@@ -325,6 +343,21 @@ impl Harness for Antigravity {
 
     fn supports(&self) -> Support {
         support()
+    }
+
+    /// Asked in a home of its own with no login, as a new driver's but for its key.
+    fn probe_command(
+        &self,
+        state: &Path,
+        _login: Option<&crate::LoginPlace>,
+    ) -> std::io::Result<Option<crate::catalog::ProbeCommand>> {
+        probe_command(
+            &self.config.program,
+            &self.config.inherit_env,
+            self.config.base_url.as_deref(),
+            state,
+            None,
+        )
     }
 
     fn api_key(&self) -> Option<ApiKey> {
@@ -413,6 +446,24 @@ impl Harness for AntigravityLogin {
         let mut hosts: Vec<String> = LOGIN_HOSTS.iter().map(|h| (*h).to_owned()).collect();
         hosts.extend(self.config.base_url.as_deref().and_then(url_host));
         hosts
+    }
+
+    /// Asked in a home laid out as a driver's, whose token file is the login's.
+    fn probe_command(
+        &self,
+        state: &Path,
+        login: Option<&crate::LoginPlace>,
+    ) -> std::io::Result<Option<crate::catalog::ProbeCommand>> {
+        let Some(login) = login else {
+            return Ok(None);
+        };
+        probe_command(
+            &self.config.program,
+            &self.config.inherit_env,
+            self.config.base_url.as_deref(),
+            state,
+            Some(&login.inside),
+        )
     }
 
     /// Only the token file, bound alone: a program that renames over it on a refresh gets

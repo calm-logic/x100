@@ -200,8 +200,9 @@ The real binaries, run with a dummy key and their base URL on localhost. No prov
   the chat, since a project may run every model a harness reports.
 - Asking a program for its models (`model/list`, `initialize`, `agy models`) makes its home directory where it
   runs: `~/.codex`, `~/.claude`, `~/.gemini/antigravity-cli`. The daemon takes such a directory for a login, so
-  it looks for each login first and asks a program with none in a home of its own under the data directory.
-  `agy models` lists nothing without a login.
+  it looks for each login first. Since 2026-11-29 (PRD-87) a program is asked only in a sandbox of its own, in a
+  home its harness lays out there as a driver's, on the login its drivers run on if it has one and with no key
+  otherwise; see ARCHITECTURE's Harnesses. `agy models` lists nothing without a login.
 
 Still unknown: the certificate-authority settings (they need M11's proxy), reaping of stdio MCP children (x100
 uses HTTP MCP), and everything on the paid list below.

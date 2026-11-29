@@ -239,6 +239,23 @@ impl Harness for ClaudeCode {
         }
     }
 
+    /// Asked with a configuration directory of its own, empty, as a new driver's is.
+    fn probe_command(
+        &self,
+        state: &Path,
+        _login: Option<&crate::LoginPlace>,
+    ) -> std::io::Result<Option<crate::catalog::ProbeCommand>> {
+        let config_dir = state.join("claude-config");
+        std::fs::create_dir_all(&config_dir)?;
+        let mut env = self.environment(&config_dir);
+        crate::catalog::probe_home(&mut env, state)?;
+        Ok(Some(crate::catalog::ProbeCommand {
+            provider: x100_core::harness::HarnessProvider::ClaudeCode,
+            program: self.config.program.clone(),
+            env,
+        }))
+    }
+
     fn api_key(&self) -> Option<ApiKey> {
         let host = match &self.config.base_url {
             Some(url) => url_host(url)?,

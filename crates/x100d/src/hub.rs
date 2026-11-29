@@ -115,6 +115,9 @@ pub struct Hub {
     pub integrations: Arc<x100_integrations::Integrations>,
     /// Why no sandbox can be made on this machine, if none can.
     pub no_sandbox: Option<String>,
+    /// Held while the harnesses are found again and their programs asked for models, so two
+    /// rescans never record the same harness twice.
+    pub discovering: tokio::sync::Mutex<()>,
     /// Live client connections currently served by the daemon.
     connections: AtomicUsize,
     /// Signals the daemon's main loop to shut down cleanly.
@@ -160,6 +163,7 @@ impl Hub {
             vault,
             integrations,
             no_sandbox,
+            discovering: tokio::sync::Mutex::new(()),
             connections: AtomicUsize::new(0),
             stop,
             exe: ExeIdentity::current(),

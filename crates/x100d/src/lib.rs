@@ -143,7 +143,9 @@ impl Daemon {
         desk.attach_integrations(Arc::clone(&integrations));
         desk.attach_recorder(Arc::new(x100_recorder::Chromium::default()));
         let tools = ToolServer::start(Arc::clone(&desk)).await?;
+        // From what is known of each program's models: they are asked below, in sandboxes.
         let found = discover::discover(&config, &log, desk.clone(), no_sandbox.as_deref())?;
+        let stale = found.stale.clone();
         // A rescan makes harnesses again, which reach the tools through the same desk.
         let rescan_tools = Arc::clone(&desk);
         // The daemon log's job clock: the orchestrator tells it of each cool-off it starts.
@@ -197,6 +199,10 @@ impl Daemon {
             stop.clone(),
         ));
         hub.keep(reports);
+        hub.keep(tokio::spawn(methods::daemon::probe_at_start(
+            Arc::clone(&hub),
+            stale,
+        )));
 
         let projects: Vec<_> = hub
             .log

@@ -29,6 +29,18 @@ pub struct Found {
     pub harnesses: HashMap<HarnessId, Arc<dyn x100_drivers::Harness>>,
     pub machine: MachineId,
     pub programs: Vec<PathBuf>,
+    /// The programs whose models are to be asked again, each by the harness to ask it through.
+    /// Discovery itself asks none: see [`crate::methods::daemon::probe`].
+    pub stale: Vec<Stale>,
+}
+
+/// A program whose cached models are not fresh, and the registered harness of it whose drivers'
+/// sandbox and login the probe takes.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Stale {
+    pub provider: HarnessProvider,
+    pub program: PathBuf,
+    pub harness: HarnessId,
 }
 
 /// A harness this run can start, with its stable id (for builder-connected accounts), optional
@@ -39,6 +51,8 @@ struct Candidate {
     login: Option<Login>,
     label: Option<String>,
     credential: Option<CredentialRef>,
+    /// The program to ask for its models through this harness, its cached list being stale.
+    probe: Option<(HarnessProvider, PathBuf)>,
 }
 
 /// `sandbox` is why no sandbox can be made here, if none can: then every harness is passed over
@@ -53,8 +67,8 @@ pub fn discover(
     discover_with_refresh(config, log, tools, sandbox, false)
 }
 
-/// Like [`discover`], but when `refresh_models` is true, bypasses the on-disk model cache TTL and
-/// re-queries each installed agent CLI for its current models and effort levels.
+/// Like [`discover`], but when `refresh_models` is true, every program's models are stale
+/// whatever the cache's age, so the next probe asks each again.
 pub fn discover_with_refresh(
     config: &Config,
     log: &DaemonLog,
@@ -113,12 +127,14 @@ pub fn discover_with_refresh(
     let mut found = HashMap::new();
     // Appended together after the loop, so a crash during discovery leaves the log as it was.
     let mut events = Vec::new();
+    let mut stale = Vec::new();
     for Candidate {
         id: fixed_id,
         harness,
         login,
         label,
         credential,
+        probe,
     } in candidates
     {
         let record = Harness {
@@ -161,6 +177,13 @@ pub fn discover_with_refresh(
                 old.id
             }
         };
+        if let Some((provider, program)) = probe {
+            stale.push(Stale {
+                provider,
+                program,
+                harness: id,
+            });
+        }
         found.insert(id, harness);
     }
     let mut ids: Vec<HarnessId> = found.keys().copied().collect();
@@ -199,6 +222,7 @@ pub fn discover_with_refresh(
         harnesses: found,
         machine,
         programs,
+        stale,
     })
 }
 
@@ -238,6 +262,7 @@ fn fakes(
                 login: None,
                 label: None,
                 credential: None,
+                probe: None,
             })
             .map_err(|e| Error::Script(script, e.to_string()))
         })
@@ -331,6 +356,7 @@ fn build_account(
                 login: Some(dir.clone()),
                 label: account.label.clone(),
                 credential: None,
+                probe: None,
             })
         }
         HarnessAuth::ApiKey(cred) => {
@@ -371,14 +397,17 @@ fn build_account(
                 login: None,
                 label: account.label.clone(),
                 credential: Some(*cred),
+                probe: None,
             })
         }
     }
 }
 
 /// Claude Code, Codex and Antigravity when their programs are on the path, plus every
-/// builder-connected provider account. Models and effort levels are read from each installed
-/// binary's runtime listing and cached on disk under the daemon's data directory.
+/// builder-connected provider account. Models and effort levels are what each installed binary
+/// last listed, cached on disk under the daemon's data directory, or the static catalogs; no
+/// program is run here. A stale list is asked again through the harness on the builder's
+/// default login if there is one, else the one on a key, in a sandbox (PRD-87).
 fn real(
     config: &Config,
     accounts: &[HarnessAccount],
@@ -398,6 +427,7 @@ fn real(
             login,
             label: None,
             credential: None,
+            probe: None,
         });
     };
 
@@ -405,8 +435,6 @@ fn real(
     let codex_bin = on_path("codex").map(resolve_program);
     let agy_bin = on_path("agy");
 
-    // Each login is looked for before its program is asked for models, and a program with none
-    // is asked in a home of x100's, since asking makes the program's directory where it runs.
     let claude_login = login(
         HarnessKind::ClaudeCodeTerminal,
         config.claude_login.as_deref(),
@@ -416,28 +444,18 @@ fn real(
         HarnessKind::AntigravityLogin,
         config.antigravity_login.as_deref(),
     );
-    let probe_home = |logged_in: bool| (!logged_in).then(|| config.data_dir.join("probe-home"));
-    let mut to_probe: Vec<x100_drivers::catalog::Probe> = Vec::new();
-    for (provider, bin, logged_in) in [
-        (
-            HarnessProvider::ClaudeCode,
-            &claude_bin,
-            claude_login.is_ok(),
-        ),
-        (HarnessProvider::Codex, &codex_bin, codex_login.is_ok()),
-        (HarnessProvider::Antigravity, &agy_bin, agy_login.is_ok()),
-    ] {
-        if let Some(program) = bin {
-            to_probe.push(x100_drivers::catalog::Probe {
-                provider,
-                program: program.clone(),
-                home: probe_home(logged_in),
-            });
-        }
-    }
+    let installed: Vec<(HarnessProvider, PathBuf)> = [
+        (HarnessProvider::ClaudeCode, &claude_bin),
+        (HarnessProvider::Codex, &codex_bin),
+        (HarnessProvider::Antigravity, &agy_bin),
+    ]
+    .into_iter()
+    .filter_map(|(provider, bin)| bin.clone().map(|b| (provider, b)))
+    .collect();
     let cache_path = config.data_dir.join("model-cache.json");
-    let discovered = x100_drivers::catalog::discover_all(&cache_path, &to_probe, refresh_models);
-
+    let known = x100_drivers::catalog::known(&cache_path, &installed, refresh_models);
+    let discovered: HashMap<HarnessProvider, Vec<x100_core::harness::ModelOffer>> =
+        known.iter().map(|(p, k)| (*p, k.models.clone())).collect();
     if let Some(program) = claude_bin {
         let models = discovered.get(&HarnessProvider::ClaudeCode);
         let mut c = ClaudeCodeConfig::new();
@@ -513,6 +531,18 @@ fn real(
                 }
             }
             Err(p) => passed_over.push(p),
+        }
+    }
+    // A stale list is asked through the provider's last harness found here: the one on the
+    // builder's login, which is added after the one on a key.
+    for (provider, program) in &installed {
+        if known.get(provider).is_some_and(|k| k.stale)
+            && let Some(c) = out
+                .iter_mut()
+                .rev()
+                .find(|c| c.harness.kind().provider() == Some(*provider))
+        {
+            c.probe = Some((*provider, program.clone()));
         }
     }
     for account in accounts {
