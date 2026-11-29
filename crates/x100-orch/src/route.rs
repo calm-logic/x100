@@ -712,8 +712,8 @@ mod tests {
     }
 
     /// tsk_01M8M15ZGX03ETJM0P8Q6FGCE1: a second failure while a harness cools off restarts the
-    /// cool-off and calls off the old end, which the daemon's job clock fires meanwhile, from
-    /// another thread. Unlocked, the job fired between the writer's read and its append, and the
+    /// cool-off and calls off the old end, which the daemon's job clock could fire meanwhile.
+    /// Unlocked, the job fires between the writer's read and its append, and the
     /// whole append was refused ("Job in state Done does not accept Cancelled"). Under the daemon
     /// writer the job clock waits for the append, and then finds the old end called off.
     #[test]
@@ -737,8 +737,7 @@ mod tests {
             .expect("a cool-off in force");
         let due = daemon.with_state(|d| d.cooling_off(&of).unwrap().cool_off.until);
         clock.set(due).unwrap();
-        let fired = Arc::new(std::sync::Mutex::new(Vec::new()));
-        let (pass, done) = std::sync::mpsc::channel();
+        let mut fired = Vec::new();
         let decide = |d: &DaemonState| {
             x100_router::cool_off(
                 d,
@@ -748,24 +747,19 @@ mod tests {
                 JobId::from_u128(0xc0),
             )
         };
-        // Between the read and the append, the job clock's pass, from its own thread. It is over
-        // at once unless the writer holds it back.
+        // The scheduler can append a firing here only if the writer is free.
         let between = || {
-            let (jobs, fired, pass) = (jobs.clone(), Arc::clone(&fired), pass.clone());
-            std::thread::spawn(move || {
-                jobs.fire_due(|f| fired.lock().unwrap().push(f.job.id))
-                    .unwrap();
-                let _ = pass.send(());
-            });
-            let _ = done.recv_timeout(std::time::Duration::from_secs(2));
+            let unlocked = jobs.try_writer().is_some();
+            if unlocked {
+                jobs.fire_due(|f| fired.push(f.job.id)).unwrap();
+            }
         };
         let restarted = daemon_commit_with(&daemon, &jobs, decide, between);
         assert!(restarted.is_ok(), "the restart is recorded: {restarted:?}");
-        // The pass held back goes on now, and finds the old end called off.
-        let _ = done.recv_timeout(std::time::Duration::from_secs(60));
+        jobs.fire_due(|f| fired.push(f.job.id)).unwrap();
         let old = daemon.with_state(|d| d.jobs().find(|j| j.job.id == old_end).map(|j| j.state));
         assert_eq!(old, Some(JobState::Cancelled));
-        assert!(!fired.lock().unwrap().contains(&old_end));
+        assert!(!fired.contains(&old_end));
     }
 
     /// `events` as the store appends them: all, or none if the fold refuses one.

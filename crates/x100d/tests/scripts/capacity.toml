@@ -17,14 +17,29 @@ steps = [{ call = { set_up_project = { name = "Capacity", intent = "Many workers
 when = { start_pack_contains = "ROLE: Chief\n", input_contains = "Start: " }
 steps = [
   { call = { form_team = { leads = [{ role = "Dev", charter = "Does the work.", effort = { min = "low", max = "high" }, budget = 5000000 }] } }, save = "team" },
-  { call = { delegate = { to = { child = "{{team.Dev}}" }, task = { new = { title = "plan", ask = "Hand out the work.", attachments = [] } }, effort = "low" } } },
-  { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "Handed to Dev." } } },
+  { call = { delegate = { to = { child = "{{team.Dev}}" }, task = { new = { title = "plan", ask = "Plan the four builds.", attachments = [] } }, effort = "low" } }, save = "plan" },
+  { call = { wait = { on = { report = "{{plan.task}}" }, task = "{{input:Current task}}", progress = { note = "Waiting on Dev's plan.", done = 10 } } } },
+]
+
+# Finish the plan before dispatch so its review can be checked while workers are still queued.
+[[turn]]
+when = { start_pack_contains = "ROLE: Dev\n", input_contains = "Plan the four builds." }
+steps = [{ call = { report = { task = "{{input:Task}}", outcome = "completed", summary = "The four builds are planned." } } }]
+
+[[turn]]
+when = { start_pack_contains = "ROLE: Chief\n", input_contains = "A report on plan:" }
+steps = [
+  { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
+  { call = { delegate = { to = { child = "{{input:From}}" }, task = { new = { title = "builds", ask = "Hand out the work.", attachments = [] } }, effort = "low" } }, save = "builds" },
+  { call = { wait = { on = { report = "{{builds.task}}" }, task = "{{input:Current task}}", progress = { note = "Waiting on the builds.", done = 25 } } } },
 ]
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Chief\n", input_contains = "Report on: " }
-repeat = true
-steps = [{ call = { review = { task = "{{input:Report on}}", verdict = "accept" } } }]
+when = { start_pack_contains = "ROLE: Chief\n", input_contains = "A report on builds:" }
+steps = [
+  { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
+  { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "The builds are reviewed." } } },
+]
 
 [[turn]]
 when = { start_pack_contains = "ROLE: Chief\n" }
@@ -38,7 +53,9 @@ steps = [
   { call = { delegate = { to = { new_worker = { role = "Later", charter = "Builds." } }, task = { new = { title = "w-later", ask = "Build it.", attachments = [] } }, effort = "low", priority = "later" } } },
   { call = { delegate = { to = { new_worker = { role = "Urgent", charter = "Builds." } }, task = { new = { title = "w-urgent", ask = "Build it.", attachments = [] } }, effort = "low", priority = "urgent" } } },
   { call = { delegate = { to = { new_worker = { role = "Normal", charter = "Builds." } }, task = { new = { title = "w-normal", ask = "Build it.", attachments = [] } }, effort = "low" } } },
-  { call = { report = { task = "{{input:Task}}", outcome = "completed", summary = "Handed out." } } },
+  # The fixture ends after the capacity queue drains, before Dev's build review.
+  { call = { schedule = { when = { once = { at = 1894387600000 } }, does = { wake = { agent = "{{pack:Your id}}", note = "Review the queued builds." } } } }, save = "build_review" },
+  { call = { wait = { on = { job = "{{build_review.job}}" }, task = "{{input:Task}}", progress = { note = "Waiting for the build review.", done = 30 } } } },
 ]
 
 [[turn]]

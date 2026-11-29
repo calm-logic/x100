@@ -277,8 +277,8 @@ carry the reason.
   read the builder's home, write outside its scratch space or reach the network unless the builder allows it.
 - An agent has exactly one parent and the tree has one root.
 - At most one driver acts for an agent at any time, and a driver acts for one agent only, for its whole life.
-  A lab driver is not counted, since nothing it does reaches the project. Every driver that ends has its end in
-  the log, a lab driver's whose turn the log refused to start included: it is written as failed there.
+  A lab driver is not counted, since nothing it does reaches the project. If the log refuses to start a lab
+  driver's turn, the orchestrator records the driver as failed so it no longer counts as live.
 - Every driver is compatible when it starts: inside its agent's effort range, at or above its task's effort, on
   a harness the builder allows, on a model that harness offers.
 - Nothing delivered to an agent is lost. Every inbox item is handled by a turn that completed.
@@ -1874,12 +1874,12 @@ that fell due while the daemon was stopped fires once when it starts, however ma
 `Fired` is appended under the same lock as the project's other writers hold while they read, decide and append
 (`Scheduler::writer`), so no job fires between a writer's read and its append. Without it, a driver's end, which
 cancels its warm period's job in the same append, was refused whole when that job fired in between: the end never
-reached the log, and the driver stayed live there after its room went back (tsk_01M8J21K21AWCJDCW1KP2QWSP6). The
-daemon's log is held to the same lock: its writers that read and decide, a cool-off, a usage report and the end of
-a cool-off or a usage window, append through `route::daemon_commit` under its job clock's lock, since a cool-off
-restarted by a second failure calls off the old end, which was refused whole when that job fired in between
-(tsk_01M8M15ZGX03ETJM0P8Q6FGCE1). While a project is
-paused, its jobs wait, but for a warm period's end (see [What needs the builder](#what-needs-the-builder-pause-and-stop)).
+reached the log, and the driver stayed live there after its room went back (tsk_01M8J21K21AWCJDCW1KP2QWSP6).
+The daemon's writers also hold their scheduler's lock while recording usage, starting or ending a cool-off, or
+resetting a usage window. A second failure restarts the cool-off and cancels the old end job in one append.
+Without the lock, that append could be refused if the job fired in between (tsk_01M8M15ZGX03ETJM0P8Q6FGCE1).
+While a project is paused, its jobs wait, but for a warm period's end
+(see [What needs the builder](#what-needs-the-builder-pause-and-stop)).
 
 A job firing costs nothing. The work it causes is charged as usual.
 

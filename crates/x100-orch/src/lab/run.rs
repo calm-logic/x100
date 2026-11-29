@@ -609,7 +609,7 @@ mod tests {
     use std::sync::Arc;
 
     use x100_core::dice::SeededDice;
-    use x100_core::driver::{DriverEvent, DriverState};
+    use x100_core::driver::{DriverEvent, DriverState, Purpose};
     use x100_core::event::ProjectEvent;
     use x100_core::id::ProjectId;
     use x100_core::testing::fernleaf;
@@ -625,12 +625,34 @@ mod tests {
     #[tokio::test]
     async fn a_lab_turn_the_log_refuses_ends_its_driver() {
         let f = fernleaf();
+        let driver = f
+            .log
+            .iter()
+            .find_map(|e| match &e.event {
+                ProjectEvent::DriverStarted(d) if matches!(d.purpose, Purpose::Lab { .. }) => {
+                    Some(d.id)
+                }
+                _ => None,
+            })
+            .expect("a lab driver");
         let dir = tempfile::tempdir().unwrap();
         let clock: Arc<dyn Clock> = Arc::new(FakeClock::new(f.log.last().unwrap().at));
         let store = ProjectStore::open(dir.path(), Arc::clone(&clock)).unwrap();
         for e in &f.log {
             store.log.append(e.by, e.event.clone()).unwrap();
+            if matches!(&e.event, ProjectEvent::Driver {
+                driver: id,
+                event: DriverEvent::TurnStarted { .. },
+            } if *id == driver)
+            {
+                break;
+            }
         }
+        assert!(
+            store
+                .log
+                .with_state(|s| s.driver(driver).unwrap().state == DriverState::Running)
+        );
         let jobs = Scheduler::new(store.log.clone(), Arc::clone(&clock));
         let ctx = ProjectCtx::new(
             ProjectId::from_u128(1),
@@ -639,25 +661,6 @@ mod tests {
             Arc::new(SeededDice::new(7)),
             jobs,
         );
-        let (driver, state) = ctx.store.log.with_state(|s| {
-            let d = s
-                .drivers()
-                .find(|d| d.state.is_live())
-                .expect("a live driver");
-            (d.driver.id, d.state.clone())
-        });
-        if state != DriverState::Running {
-            let turn = DriverEvent::TurnStarted { given: Vec::new() };
-            ctx.writer()
-                .append(vec![(
-                    x100_core::party::Actor::Daemon,
-                    ProjectEvent::Driver {
-                        driver,
-                        event: turn,
-                    },
-                )])
-                .unwrap();
-        }
         assert!(!super::turn_started(&ctx, driver).await);
         let after = ctx
             .store

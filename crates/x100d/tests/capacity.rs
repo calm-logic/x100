@@ -344,9 +344,13 @@ async fn a_nearly_spent_window_queues_new_workers_until_its_reset_then_starts_th
 /// second, so the machine's cap of six is what paces the workers.
 fn twenty() -> String {
     let mut lead = String::new();
+    let mut waits = String::new();
     for n in 1..=18 {
         lead.push_str(&format!(
-            "  {{ call = {{ delegate = {{ to = {{ new_worker = {{ role = \"W{n}\", charter = \"Builds.\" }} }}, task = {{ new = {{ title = \"part-{n}\", ask = \"Build part {n}.\", attachments = [] }} }}, effort = \"low\" }} }} }},\n"
+            "  {{ call = {{ delegate = {{ to = {{ new_worker = {{ role = \"W{n}\", charter = \"Builds.\" }} }}, task = {{ new = {{ title = \"part-{n}\", ask = \"Build part {n}.\", attachments = [] }} }}, effort = \"low\" }} }}, save = \"part-{n}\" }},\n"
+        ));
+        waits.push_str(&format!(
+            "  {{ call = {{ wait = {{ on = {{ report = \"{{{{part-{n}.task}}}}\" }}, task = \"{{{{input:Task}}}}\", progress = {{ note = \"Waiting on the builds.\", done = 20 }} }} }} }},\n"
         ));
     }
     format!(
@@ -369,14 +373,17 @@ steps = [{{ call = {{ set_up_project = {{ name = "Twenty", intent = "Twenty agen
 when = {{ start_pack_contains = "ROLE: Chief\n", input_contains = "Start: " }}
 steps = [
   {{ call = {{ form_team = {{ leads = [{{ role = "Dev", charter = "Does the work.", effort = {{ min = "low", max = "high" }}, budget = 20000000 }}] }} }}, save = "team" }},
-  {{ call = {{ delegate = {{ to = {{ child = "{{{{team.Dev}}}}" }}, task = {{ new = {{ title = "plan", ask = "Hand out the work.", attachments = [] }} }}, effort = "low" }} }} }},
-  {{ call = {{ report = {{ task = "{{{{input:Current task}}}}", outcome = "completed", summary = "Handed to Dev." }} }} }},
+  {{ call = {{ delegate = {{ to = {{ child = "{{{{team.Dev}}}}" }}, task = {{ new = {{ title = "plan", ask = "Hand out the work.", attachments = [] }} }}, effort = "low" }} }}, save = "dev" }},
+  {{ call = {{ wait = {{ on = {{ report = "{{{{dev.task}}}}" }}, task = "{{{{input:Current task}}}}", progress = {{ note = "Waiting on Dev.", done = 10 }} }} }} }},
 ]
 
 [[turn]]
 when = {{ start_pack_contains = "ROLE: Chief\n", input_contains = "Report on: " }}
 repeat = true
-steps = [{{ call = {{ review = {{ task = "{{{{input:Report on}}}}", verdict = "accept" }} }} }}]
+steps = [
+  {{ call = {{ review = {{ task = "{{{{input:Report on}}}}", verdict = "accept" }} }} }},
+  {{ call = {{ report = {{ task = "{{{{input:Current task}}}}", outcome = "completed", summary = "Dev's work is reviewed." }} }} }},
+]
 
 [[turn]]
 when = {{ start_pack_contains = "ROLE: Chief\n" }}
@@ -386,7 +393,7 @@ steps = [{{ text = "Noted." }}]
 [[turn]]
 when = {{ start_pack_contains = "ROLE: Dev\n", input_contains = "Hand out the work." }}
 steps = [
-{lead}  {{ call = {{ report = {{ task = "{{{{input:Task}}}}", outcome = "completed", summary = "Handed out." }} }} }},
+{lead}{waits}
 ]
 
 [[turn]]
@@ -645,8 +652,16 @@ steps = [{ call = { set_up_project = { name = "Limited", intent = "One login, us
 when = { start_pack_contains = "ROLE: Chief\n", input_contains = "Start: " }
 steps = [
   { call = { form_team = { leads = [{ role = "Dev", charter = "Does the work.", effort = { min = "low", max = "high" }, budget = 5000000 }] } }, save = "team" },
-  { call = { delegate = { to = { child = "{{team.Dev}}" }, task = { new = { title = "build", ask = "Build it.", attachments = [] } }, effort = "low" } } },
-  { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "Handed to Dev." } } },
+  { call = { delegate = { to = { child = "{{team.Dev}}" }, task = { new = { title = "build", ask = "Build it.", attachments = [] } }, effort = "low" } }, save = "dev" },
+  { call = { wait = { on = { report = "{{dev.task}}" }, task = "{{input:Current task}}", progress = { note = "Waiting on Dev.", done = 10 } } } },
+]
+
+[[turn]]
+when = { start_pack_contains = "ROLE: Chief\n", input_contains = "Report on: " }
+repeat = true
+steps = [
+  { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
+  { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "Dev's report is reviewed." } } },
 ]
 
 [[turn]]
