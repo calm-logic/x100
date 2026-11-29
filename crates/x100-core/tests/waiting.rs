@@ -33,7 +33,7 @@ fn some_driver(s: &ProjectState) -> DriverId {
 }
 
 #[test]
-fn a_budget_and_a_question_wait_until_the_budget_is_raised_and_the_builder_writes() {
+fn a_budget_and_a_question_wait_until_the_budget_is_raised_and_the_builder_answers() {
     let f = fernleaf();
     let mut b = LogBuilder::after(f.log);
     let marketing = Key::Budget(BudgetReached::Lead(f.marketing));
@@ -50,7 +50,7 @@ fn a_budget_and_a_question_wait_until_the_budget_is_raised_and_the_builder_write
     };
     assert!(spent >= limit);
 
-    // A message from the builder after the question answers it.
+    // Clients send the chosen question as the reply-to when the builder answers it.
     b.push(
         Actor::Builder,
         ProjectEvent::MessageSent(Message {
@@ -58,7 +58,7 @@ fn a_budget_and_a_question_wait_until_the_budget_is_raised_and_the_builder_write
             route: Route::BuilderToCeo,
             body: "Spend what it needs.".into(),
             attachments: vec![],
-            in_reply_to: None,
+            in_reply_to: Some(f.budget_question),
         }),
     );
     assert!(!has(b.state(), question));
