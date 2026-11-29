@@ -428,8 +428,9 @@ impl Harness for ClaudeTerminal {
             "--strict-mcp-config".into(),
             "--exclude-dynamic-system-prompt-sections".into(),
             // Nobody answers a question asked on the terminal; agents ask through the daemon.
+            // WebSearch is searched by the provider, off the machine and past the gate (PRD-87).
             "--disallowedTools".into(),
-            "AskUserQuestion".into(),
+            "AskUserQuestion,WebSearch".into(),
         ];
         if resuming {
             args.extend(["--resume".into(), session.clone()]);

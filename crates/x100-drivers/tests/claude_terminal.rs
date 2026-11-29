@@ -506,6 +506,16 @@ async fn claude_in_a_terminal_loads_nothing_of_the_builders_setup() {
         !tools.iter().any(|t| t == "AskUserQuestion"),
         "nobody answers a question asked on the terminal: {tools:?}"
     );
+    // WebSearch is searched by the provider, past the gate (PRD-87). Claude lists the tools it
+    // can load later one to a line, WebFetch among them, so the list is there to be read.
+    assert!(
+        request.contains("\\nWebFetch\\n"),
+        "no list of tools to load later: {tools:?}"
+    );
+    assert!(
+        !tools.iter().any(|t| t == "WebSearch") && !request.contains("\\nWebSearch\\n"),
+        "the provider's web search is offered: {tools:?}"
+    );
     for marker in [
         "MARKER-BUILDER-ENV",
         "MARKER-BUILDER-CLAUDE-MD",

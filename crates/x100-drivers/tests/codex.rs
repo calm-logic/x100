@@ -34,6 +34,11 @@ struct Setup {
 }
 
 async fn setup() -> Option<Setup> {
+    setup_offering(&[]).await
+}
+
+/// As [`setup`], with `extra` offered besides the catalogue's models, each priced as the first.
+async fn setup_offering(extra: &[&str]) -> Option<Setup> {
     let program = installed("codex")?;
     let dir = tempfile::tempdir().unwrap();
     let work = dir.path().join("work");
@@ -43,6 +48,11 @@ async fn setup() -> Option<Setup> {
     }
     let provider = FakeProvider::start().await.unwrap();
     let mut config = CodexConfig::new();
+    for model in extra {
+        let mut offer = config.models[0].clone();
+        offer.model = x100_core::harness::ModelName((*model).to_owned());
+        config.models.push(offer);
+    }
     config.program = program;
     config.base_url = format!("{}/v1", provider.url());
     config.inherit_env = vec!["PATH".into()];
@@ -529,4 +539,31 @@ async fn how_long_codex_keeps_a_tool_call_open() {
         eprintln!("MEASURED codex: its model was given {outputs:?}");
     }
     handle.stop().await;
+}
+
+/// Codex offers some models its own web search, which the provider runs off the machine and past
+/// the gate (`external_web_access`). gpt-5.5 is one, so a driver on it is offered none (PRD-87).
+#[tokio::test]
+async fn codex_offers_no_hosted_web_search_on_a_model_that_has_one() {
+    let Some(s) = setup_offering(&["gpt-5.5"]).await else {
+        return;
+    };
+    s.provider.reply(Reply::Text("Hi.".into()));
+    let mut spec = s.spec(11);
+    spec.model = x100_core::harness::ModelName("gpt-5.5".into());
+    let mut handle = s.start(spec).await;
+    handle.turn("Say hi.").await.unwrap();
+    until_end(&mut handle).await;
+    handle.stop().await;
+    let requests = s.provider.requests();
+    let body = requests.first().expect("a request").body.to_string();
+    assert!(
+        body.contains("exec_command"),
+        "no tools were offered: {body}"
+    );
+    assert!(
+        !body.contains("\"type\":\"web_search\""),
+        "the provider's web search is offered: {body}"
+    );
+    s.assert_nothing_left_the_machine();
 }

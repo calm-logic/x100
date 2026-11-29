@@ -366,6 +366,29 @@ host no rule covers, and there is no rule that lets a telemetry host through: wh
   `"none"`, which 0.171 accepts (it refuses an unknown exporter by name).
 - **Antigravity**: `agy acp --disable-telemetry`, its one switch for it.
 
+### Hosted web tools (PRD-87, 2026-11-28)
+
+A hosted web tool is one the provider runs: the search leaves from the provider, not through the proxy, so the
+gate never sees it. Each is off where x100 can turn it off. Every finding below was seen with the installed
+programs against the fake provider.
+
+- **Codex** 0.171 offers `{"type":"web_search","external_web_access":true}` to gpt-5.5 and gpt-5.4 (not to
+  gpt-6-luna or gpt-6.1-sol). Each driver's `config.toml` sets `web_search = "disabled"` at the top level, and
+  with it the tool is gone. `codex::quiet_tests::every_codex_driver_starts_with_hosted_web_search_off` and
+  `x100-drivers --test codex codex_offers_no_hosted_web_search_on_a_model_that_has_one` check it.
+- **Claude Code in a terminal** lists `WebSearch` among the tools it can load later (through `ToolSearch`). It
+  starts with `--disallowedTools AskUserQuestion,WebSearch`, and the list no longer has it
+  (`x100-drivers --test claude_terminal claude_in_a_terminal_loads_nothing_of_the_builders_setup`). `WebFetch`
+  stays: Claude Code fetches the page itself, through the proxy. **Headless Claude Code** runs under `--bare`,
+  which offers only Bash, Edit and Read.
+- **Antigravity** 1.5 offers `search_web`, which it answers with a side request to
+  `gemini-3.1-flash-lite-preview` carrying `tools: [{"googleSearch":{}}]`: Google searches, off the machine. **Not
+  turned off yet.** No switch was found: `settings.json` under `~/.gemini/antigravity-cli/` with
+  `permissions.deny` (`search_web`, `search_web(*)`), `excludeTools`, `tools.exclude`, `disabledTools` or
+  `toolPermission: "strict"` changes nothing in `agy acp`, and `agy` asks no permission before `search_web` even
+  without `--dangerously-skip-permissions`. On a login the proxy relays its hosts untouched, so it cannot strip the
+  tool either.
+
 The builder denied a `POST http-intake.logs.us5.datadoghq.com` on 2026-11-28 (action `act_01M8HN7ZJZ8HE73HP6MDN6DZMS`,
 12:03:56 CST). It was not a driver's: an agent ran the real `claude -p` by hand in its sandbox with a clean
 environment and none of these variables, to check a login, seconds before. Anyone who runs a harness by hand in a

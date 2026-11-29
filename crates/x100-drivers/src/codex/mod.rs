@@ -178,7 +178,8 @@ pub(crate) fn config_toml(provider: &Provider, spec: &DriverSpec) -> String {
          sandbox_mode = \"danger-full-access\"\n\
          check_for_update_on_startup = false\n\
          project_doc_max_bytes = 0\n\
-         model_auto_compact_token_limit = 1000000000000\n",
+         model_auto_compact_token_limit = 1000000000000\n\
+         web_search = \"disabled\"\n",
         model = toml_str(&spec.model.0),
     );
     match provider {
@@ -387,6 +388,32 @@ mod quiet_tests {
             ] {
                 assert!(toml.contains(line), "{line} in\n{toml}");
             }
+        }
+    }
+
+    /// Codex's own web search runs at the provider, off the machine and past the gate, so every
+    /// Codex driver's configuration turns it off at the top level, where Codex reads it (PRD-87).
+    #[test]
+    fn every_codex_driver_starts_with_hosted_web_search_off() {
+        let spec = crate::harness::test_spec();
+        for provider in [
+            super::Provider::Login {
+                base_url: None,
+                retries: 1,
+            },
+            super::Provider::Keyed {
+                base_url: "https://api.openai.com/v1",
+                key_env: "OPENAI_API_KEY",
+                retries: 1,
+            },
+        ] {
+            let toml = super::config_toml(&provider, &spec);
+            let parsed: toml::Table = toml.parse().expect("the configuration is TOML");
+            assert_eq!(
+                parsed.get("web_search").and_then(|v| v.as_str()),
+                Some("disabled"),
+                "{toml}"
+            );
         }
     }
 }
