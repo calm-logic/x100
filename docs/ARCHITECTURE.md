@@ -2187,6 +2187,19 @@ and not dropped unsaid: the next commit of the worktree, at the agent's report, 
 gets back, naming the branch's tip and how to put the work on top of it (`git reset --soft <tip>` and a new
 commit). The daemon's error output says it once per tip.
 
+**proposed (2026-11-29, T-091)** The daemon never makes the commit that throws merged work away. Before it
+commits a worktree, at the agent's `delegate` or `report` (`branches::commit`, `commit_task`), it asks git which
+files the commit would put back as they were before a merge into the branch (`Git::undone_merges`): for each file
+the commit changes, the latest of the branch's last 100 first-parent merges that changed it, if nothing changed it
+since and the worktree has it as it was before that merge. Any such file refuses the commit and the call, with
+words naming the files and merges, how to keep the work (`git checkout HEAD -- <files>`), and that a revert meant
+on purpose is the agent's own commit to make, saying why. When an accept lands on a delegator whose worktree would
+undo merged work, the worktree is left uncommitted and the merge lands on the branch as committed. Before, a lead
+whose worktree was reset to an older commit had that reset committed as `x100: work of <agent>` at its next call
+or at the landing of a worker's accept, and the merge it undid was gone from the branch without a word, as
+keep-session nearly was from Tech's (`undone_merge`). An edit that changes a file a merge brought, rather than
+putting it back, is the agent's own work and is committed as before.
+
 The cost, measured on this repository (45 branches, 665 commits) in an agent's sandbox on a loaded machine, 20
 worktrees each with a private store: a checkpoint takes about 24 ms against 11 ms with no store, 43 ms when the
 store has a new commit to take in, and a `resolve` 2.5 ms against 1 ms. The taking walks only what the
