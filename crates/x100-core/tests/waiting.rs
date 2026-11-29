@@ -33,7 +33,7 @@ fn some_driver(s: &ProjectState) -> DriverId {
 }
 
 #[test]
-fn a_budget_and_a_question_wait_until_the_budget_is_raised_and_the_builder_writes() {
+fn a_budget_and_a_question_wait_until_the_budget_is_raised_and_the_builder_answers() {
     let f = fernleaf();
     let mut b = LogBuilder::after(f.log);
     let marketing = Key::Budget(BudgetReached::Lead(f.marketing));
@@ -50,7 +50,7 @@ fn a_budget_and_a_question_wait_until_the_budget_is_raised_and_the_builder_write
     };
     assert!(spent >= limit);
 
-    // A message from the builder after the question answers it.
+    // Clients send the chosen question as the reply-to when the builder answers it.
     b.push(
         Actor::Builder,
         ProjectEvent::MessageSent(Message {
@@ -58,7 +58,7 @@ fn a_budget_and_a_question_wait_until_the_budget_is_raised_and_the_builder_write
             route: Route::BuilderToCeo,
             body: "Spend what it needs.".into(),
             attachments: vec![],
-            in_reply_to: None,
+            in_reply_to: Some(f.budget_question),
         }),
     );
     assert!(!has(b.state(), question));
@@ -79,6 +79,112 @@ fn a_budget_and_a_question_wait_until_the_budget_is_raised_and_the_builder_write
         },
     );
     assert!(!has(b.state(), marketing), "{:?}", keys(b.state()));
+}
+
+/// The questions of the chief's the builder never saw (2026-11-29): one is listed only while the
+/// chief waits on its reply, and a message of the builder's about anything answered them all. Now
+/// each one waits, waited on or asked in words, until the builder answers it: a message sent in
+/// reply answers its own. Clients select the chief's newest for an ordinary send, while a new
+/// thread answers none. A message that asks nothing, or says it needs no reply, never waits.
+#[test]
+fn every_question_of_the_chiefs_waits_until_the_builder_answers_it() {
+    let f = fernleaf();
+    let mut b = LogBuilder::after(f.log);
+    let questions = |s: &ProjectState| -> Vec<x100_core::id::MessageId> {
+        s.waiting()
+            .iter()
+            .filter_map(|w| match w.kind {
+                WaitingKind::Question { message } => Some(message),
+                _ => None,
+            })
+            .collect()
+    };
+    let open = |s: &ProjectState| -> Vec<x100_core::id::MessageId> {
+        s.open_questions().map(|m| m.message.id).collect()
+    };
+    let say = |b: &mut LogBuilder,
+               id: u128,
+               route: Route,
+               body: &str,
+               reply: Option<x100_core::id::MessageId>| {
+        let id = x100_core::id::MessageId::from_u128(id);
+        let by = match route {
+            Route::BuilderToCeo => Actor::Builder,
+            _ => Actor::Agent(f.ceo),
+        };
+        b.push(
+            by,
+            ProjectEvent::MessageSent(Message {
+                id,
+                route,
+                body: body.into(),
+                attachments: vec![],
+                in_reply_to: reply,
+            }),
+        );
+        id
+    };
+    // Fernleaf's chief waits on its budget question; the next two it asks and does not wait on.
+    let waited = f.budget_question;
+    let revoke = say(
+        &mut b,
+        81,
+        Route::CeoToBuilder,
+        "Which revoke case comes first?",
+        None,
+    );
+    say(&mut b, 82, Route::CeoToBuilder, "The header is in.", None);
+    say(
+        &mut b,
+        83,
+        Route::CeoToBuilder,
+        "Shall I go on with the footer? No reply needed: I will unless you say.",
+        None,
+    );
+    say(
+        &mut b,
+        84,
+        Route::CeoToBuilder,
+        "The layout is at https://x100.dev/page?id=3 now.",
+        None,
+    );
+    let disk = say(
+        &mut b,
+        85,
+        Route::CeoToBuilder,
+        "Is the disk alert still on?",
+        None,
+    );
+    assert_eq!(questions(b.state()), [waited, revoke, disk]);
+    assert_eq!(open(b.state()), [waited, revoke, disk], "one rule for both");
+
+    // An unrelated thread answers none. Clients supply a reply-to for an ordinary send.
+    say(&mut b, 89, Route::BuilderToCeo, "A separate task.", None);
+    assert_eq!(questions(b.state()), [waited, revoke, disk]);
+    say(
+        &mut b,
+        90,
+        Route::BuilderToCeo,
+        "It is off now.",
+        Some(disk),
+    );
+    assert_eq!(questions(b.state()), [waited, revoke]);
+    say(
+        &mut b,
+        91,
+        Route::BuilderToCeo,
+        "Spend what it needs.",
+        Some(waited),
+    );
+    assert_eq!(questions(b.state()), [revoke]);
+    say(
+        &mut b,
+        92,
+        Route::BuilderToCeo,
+        "The admin's first.",
+        Some(revoke),
+    );
+    assert!(questions(b.state()).is_empty());
 }
 
 #[test]

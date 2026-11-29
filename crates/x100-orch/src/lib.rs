@@ -829,16 +829,13 @@ impl Orchestrator {
         let shared = Arc::clone(&self.shared);
         blocking(move || {
             let now = shared.clock.now();
-            let over = route::daemon_commit(&shared.daemon, &shared.daemon_jobs, |d| {
-                match &job.does {
-                    DaemonJob::EndCoolOff(_) => x100_router::cool_off_over(d, &job),
-                    DaemonJob::ResetWindow { .. } => x100_router::window_reset(d, &job, now),
-                }
-                .map(|event| (Actor::Daemon, event))
-                .into_iter()
-                .collect()
+            let over = shared.daemon.with_state(|d| match &job.does {
+                DaemonJob::EndCoolOff(_) => x100_router::cool_off_over(d, &job),
+                DaemonJob::ResetWindow { .. } => x100_router::window_reset(d, &job, now),
             });
-            if let Err(e) = over {
+            if let Some(event) = over
+                && let Err(e) = shared.daemon.append(Actor::Daemon, event)
+            {
                 eprintln!("x100: the end of a cool-off or a window could not be recorded: {e}");
             }
         })
