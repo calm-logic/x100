@@ -95,6 +95,7 @@ pub fn rule(
         | T::SearchLog { .. }
         | T::ListSecrets {}
         | T::ListSpecDocs {}
+        | T::ListPlannedTasks {}
         | T::ReadSpecDoc { .. }
         | T::ListCodebases {}
         | T::ListEnvironments {} => &rule::RECALL,
@@ -126,6 +127,7 @@ pub fn rule(
         | T::Wait { .. }
         | T::CancelJob { .. }
         | T::RaiseTask { .. }
+        | T::DiscardTask { .. }
         | T::StartTask { .. }
         | T::Comment { .. }
         | T::UpdateTask { .. }

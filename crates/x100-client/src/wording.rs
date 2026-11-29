@@ -1045,6 +1045,7 @@ fn task_event(n: &Names, task: TaskId, event: &TaskEvent) -> String {
         TaskEvent::Reviewed(Verdict::Discard { reason }) => {
             format!("Discarded {title} without merging: {}", snippet(reason))
         }
+        TaskEvent::Discarded { reason } => format!("Discarded {title}: {}", snippet(reason)),
         TaskEvent::Merged { .. } => format!("Merged the work on {title}"),
         TaskEvent::MergeFailed { conflict } => {
             format!("The merge of {title} did not happen: {}", snippet(conflict))

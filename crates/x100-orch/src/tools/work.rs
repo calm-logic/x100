@@ -665,10 +665,7 @@ fn handed_on(at: &At, task: TaskId) -> Result<(), Refusal> {
 fn delegated_parent(at: &At, parent: Option<TaskId>) -> Result<TaskId, Refusal> {
     let me = at.id();
     if let Some(p) = parent {
-        let rec = at
-            .state
-            .task(p)
-            .ok_or_else(|| format!("there is no task {p} to put it under"))?;
+        let rec = crate::tree::parent_task(at.state, p)?;
         if at
             .state
             .ancestry(p)
