@@ -276,6 +276,12 @@ pub enum ProjectEvent {
     SpecDocumentRemoved {
         doc: SpecDocId,
     },
+    /// Set, replace or remove the document's durable source and inert preview diagram.
+    SpecDiagramChanged {
+        doc: SpecDocId,
+        source: Option<FileId>,
+        preview: Option<FileId>,
+    },
     /// A first-class specification created or updated by the chief.
     SpecificationWritten(Specification),
     SpecificationRemoved {

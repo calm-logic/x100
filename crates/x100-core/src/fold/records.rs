@@ -327,6 +327,8 @@ pub struct SpecDocRecord {
     pub at: Timestamp,
 }
 
+pub use crate::spec::SpecDiagramRecord;
+
 /// A first-class specification item in folded project state, with its own comment thread.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SpecItemRecord {

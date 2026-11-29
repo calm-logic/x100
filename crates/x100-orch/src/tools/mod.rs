@@ -483,6 +483,11 @@ pub(crate) fn plan(state: &ProjectState, ctx: &Ctx, call: &ToolCall) -> Result<P
             description,
             status,
         } => entities::write_spec_doc(&at, *id, title, description, *status),
+        ToolCall::ChangeSpecDiagram {
+            doc,
+            source,
+            preview,
+        } => entities::change_spec_diagram(&at, *doc, *source, *preview),
         ToolCall::DeleteSpecDoc { doc } => entities::delete_spec_doc(&at, *doc),
         ToolCall::UpsertSpec {
             id,
@@ -924,6 +929,18 @@ pub(crate) fn reply(state: &ProjectState, call: &ToolCall, events: &[ProjectEven
                 _ => None,
             })
             .unwrap_or_else(|| json!({})),
+        ToolCall::ChangeSpecDiagram { doc, .. } => json!({
+            "doc": doc,
+            "diagram": events
+                .iter()
+                .find_map(|e| match e {
+                    ProjectEvent::SpecDiagramChanged { source, preview, .. } => {
+                        Some(json!({"source": source, "preview": preview}))
+                    }
+                    _ => None,
+                })
+                .unwrap_or_else(|| json!({}))
+        }),
         ToolCall::DeleteSpecDoc { doc } => json!({ "doc": doc, "deleted": true }),
         ToolCall::UpsertSpec { .. } => events
             .iter()

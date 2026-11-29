@@ -2391,3 +2391,10 @@ The view closes, and the client ends the transcript subscription.
 ```
 
 
+### Specification diagrams
+
+`read_spec_doc` includes an optional `diagram` object with `current.source` and
+`current.preview` durable `FileId`s and a `history` list. The chief-only
+`change_spec_diagram` call sets or replaces both ids, or removes the current diagram when both
+are omitted. Source bytes and the inert preview are separate files; current and historical
+references retain both files, and `read_file` remains the way to read them.

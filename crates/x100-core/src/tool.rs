@@ -344,6 +344,15 @@ pub enum ToolCall {
         description: String,
         status: SpecStatus,
     },
+    /// Chief only. Set, replace or remove a specification document diagram. Files must already
+    /// be durable project files: rendering and file import happen before this event is appended.
+    ChangeSpecDiagram {
+        doc: SpecDocId,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        source: Option<FileId>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        preview: Option<FileId>,
+    },
     /// Chief only. Delete a specification document and its specifications.
     DeleteSpecDoc {
         doc: SpecDocId,

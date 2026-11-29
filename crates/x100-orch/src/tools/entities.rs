@@ -75,6 +75,16 @@ pub(super) fn read_spec_doc(at: &At, doc: SpecDocId) -> Result<Plan, Refusal> {
             "status": rec.doc.status,
             "revision": rec.doc.revision,
         },
+        "diagram": at.state.spec_diagram(doc).map(|d| json!({
+            "current": d.current.as_ref().map(|x| json!({"source": x.source, "preview": x.preview})),
+            "history": d.history.iter().map(|h| json!({
+                "source": h.diagram.source,
+                "preview": h.diagram.preview,
+                "removed": h.removed,
+                "by": h.by,
+                "at": h.at,
+            })).collect::<Vec<_>>(),
+        })),
         "specs": specs,
     });
     Ok(Plan {
@@ -120,6 +130,36 @@ pub(super) fn delete_spec_doc(at: &At, doc: SpecDocId) -> Result<Plan, Refusal> 
         return Err(format!("there is no specification document {doc}"));
     }
     Ok(one(at, ProjectEvent::SpecDocumentRemoved { doc }))
+}
+
+pub(super) fn change_spec_diagram(
+    at: &At,
+    doc: SpecDocId,
+    source: Option<FileId>,
+    preview: Option<FileId>,
+) -> Result<Plan, Refusal> {
+    if at.state.spec_doc(doc).is_none() {
+        return Err(format!("there is no specification document {doc}"));
+    }
+    match (source, preview) {
+        (None, None) => {}
+        (Some(source), Some(preview)) if source != preview => {
+            for file in [source, preview] {
+                if at.state.file(file).is_none() {
+                    return Err(format!("there is no durable file {file}"));
+                }
+            }
+        }
+        _ => return Err("a diagram needs distinct source and preview file ids".into()),
+    }
+    Ok(one(
+        at,
+        ProjectEvent::SpecDiagramChanged {
+            doc,
+            source,
+            preview,
+        },
+    ))
 }
 
 #[allow(clippy::too_many_arguments)]

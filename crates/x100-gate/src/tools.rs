@@ -142,6 +142,7 @@ pub fn rule(
         | T::InitializeProject {}
         | T::UpdateProjectSettings { .. }
         | T::WriteSpecDoc { .. }
+        | T::ChangeSpecDiagram { .. }
         | T::DeleteSpecDoc { .. }
         | T::UpsertSpec { .. }
         | T::DeleteSpec { .. }

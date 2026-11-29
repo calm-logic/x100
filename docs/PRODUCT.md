@@ -68,7 +68,7 @@ Every client is a view onto the same daemon, so each shows the same projects, ch
 | Model | A provider's LLM that a harness runs, for example a Claude model. |
 | Environment | A first-class local or Homebox remote environment attached to a project for sandbox compute, live preview, dev/staging/production deployment, and evidence capture. |
 | Codebase / Branch / Commit | First-class git repositories (`0..*` per project), per-task branches (one per agent working on the task, `x100/<agent>-<task>`), and commit records linked to `(Codebase, Branch, Task, Worker)`. |
-| SpecDocument / Specification | Chief-owned living specification documents (`0..*` per project) containing free-form categorized, subcategorized, and ordered specifications, each with its own comment thread. |
+| SpecDocument / Specification | Chief-owned living specification documents (`0..*` per project) containing free-form categorized, subcategorized, and ordered specifications, each with its own comment thread. A document may also hold one durable diagram, with source and inert preview files plus replacement history. |
 | Evidence | First-class verification artifacts (`BrowserRecording`, `Screenshot`, `CommandLog`, `Metric`, `Artifact`) linked to a task and the environment they were captured on. |
 | Vault / Secret | Global vault (shared across projects) and per-project vaults storing encrypted secrets. Workers read only placeholder references via `list_secrets`, never raw values. |
 | Machine | A computer or VM that runs drivers. In v1, the builder's own plus Homebox remote environments. |

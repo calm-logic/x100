@@ -1351,6 +1351,7 @@ fn project_variant(e: &ProjectEvent) -> &'static str {
         P::AccessRevoked { .. } => "AccessRevoked",
         P::SpecDocumentWritten(_) => "SpecDocumentWritten",
         P::SpecDocumentRemoved { .. } => "SpecDocumentRemoved",
+        P::SpecDiagramChanged { .. } => "SpecDiagramChanged",
         P::SpecificationWritten(_) => "SpecificationWritten",
         P::SpecificationRemoved { .. } => "SpecificationRemoved",
         P::SpecificationReordered { .. } => "SpecificationReordered",

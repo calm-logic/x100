@@ -2,7 +2,9 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::id::{AgentId, SpecDocId, SpecId};
+use crate::id::{AgentId, FileId, SpecDocId, SpecId};
+use crate::party::Actor;
+use crate::time::Timestamp;
 
 /// A first-class specification document belonging to a project (0..* per project).
 /// Owned and edited exclusively by the chief; other workers read, comment, and @mention.
@@ -16,6 +18,31 @@ pub struct SpecDocument {
     pub author: AgentId,
     /// 1 for the first revision, incremented by the daemon on each update.
     pub revision: u32,
+}
+
+/// The durable source and inert preview of a document diagram. The source remains readable by
+/// its file id even when the preview is replaced.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct SpecDiagram {
+    pub source: FileId,
+    pub preview: FileId,
+}
+
+/// A diagram that was replaced or removed, retained for document history and file retention.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct SpecDiagramHistory {
+    pub diagram: SpecDiagram,
+    pub removed: bool,
+    pub by: Actor,
+    pub at: Timestamp,
+}
+
+/// Folded diagram state for one specification document.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SpecDiagramRecord {
+    pub current: Option<SpecDiagram>,
+    #[serde(default)]
+    pub history: Vec<SpecDiagramHistory>,
 }
 
 /// A first-class individual specification inside a [`SpecDocument`] (0..* per document).

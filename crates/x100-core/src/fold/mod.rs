@@ -186,6 +186,8 @@ pub enum Corrupt {
     Budgets(#[from] LeadsOverTotal),
     #[error("no such record")]
     Unknown,
+    #[error("{0}")]
+    Invalid(String),
     #[error("the record already exists")]
     Duplicate,
     #[error("{0} already acts for this agent")]

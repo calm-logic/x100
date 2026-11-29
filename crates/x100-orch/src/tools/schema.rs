@@ -578,6 +578,16 @@ pub(crate) fn schema(tool: Tool) -> Value {
                 ),
             ],
         ),
+        Tool::ChangeSpecDiagram => object(
+            &[("doc", id(SpecDocId::PREFIX, "The specification document."))],
+            &[
+                ("source", id(FileId::PREFIX, "Durable source file id.")),
+                (
+                    "preview",
+                    id(FileId::PREFIX, "Durable inert raster preview file id."),
+                ),
+            ],
+        ),
         Tool::DeleteSpecDoc => object(
             &[(
                 "doc",

@@ -15,7 +15,10 @@ use crate::fold::{Corrupt, Fail, Record, unknown};
 use crate::git::CommitId;
 use crate::id::{BranchId, CodebaseId, EnvironmentId, EvidenceId, SpecDocId, SpecId, TaskId};
 use crate::integration::HomeboxLink;
-use crate::spec::{SpecDocument, SpecKind, SpecRevision, Specification};
+use crate::spec::{
+    SpecDiagram, SpecDiagramHistory, SpecDiagramRecord, SpecDocument, SpecKind, SpecRevision,
+    Specification,
+};
 
 impl ProjectState {
     // --- SpecDocument & Specification ---
@@ -47,6 +50,55 @@ impl ProjectState {
             .remove(&doc)
             .ok_or(unknown(Record::SpecDoc(doc)))?;
         self.spec_items.retain(|_, r| r.spec.doc != doc);
+        ch.part(ProjectPart::Specs).record(Record::SpecDoc(doc));
+        Ok(())
+    }
+
+    pub(super) fn spec_diagram_changed(
+        &mut self,
+        s: Stamp,
+        doc: SpecDocId,
+        source: Option<crate::id::FileId>,
+        preview: Option<crate::id::FileId>,
+        ch: &mut Ch,
+    ) -> Result<(), Fail> {
+        if !self.spec_docs.contains_key(&doc) {
+            return Err(unknown(Record::SpecDoc(doc)));
+        }
+        let next = match (source, preview) {
+            (None, None) => None,
+            (Some(source), Some(preview)) if source != preview => {
+                if !self.files.contains_key(&source) {
+                    return Err(unknown(Record::File(source)));
+                }
+                if !self.files.contains_key(&preview) {
+                    return Err(unknown(Record::File(preview)));
+                }
+                Some(SpecDiagram { source, preview })
+            }
+            _ => {
+                return Err((
+                    None,
+                    Corrupt::Invalid("a diagram needs distinct source and preview files".into()),
+                ));
+            }
+        };
+        let rec = self
+            .spec_diagrams
+            .entry(doc)
+            .or_insert_with(|| SpecDiagramRecord {
+                current: None,
+                history: Vec::new(),
+            });
+        if let Some(previous) = rec.current.take() {
+            rec.history.push(SpecDiagramHistory {
+                diagram: previous,
+                removed: next.is_none(),
+                by: s.by,
+                at: s.at,
+            });
+        }
+        rec.current = next;
         ch.part(ProjectPart::Specs).record(Record::SpecDoc(doc));
         Ok(())
     }

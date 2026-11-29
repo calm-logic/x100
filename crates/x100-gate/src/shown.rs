@@ -385,6 +385,17 @@ fn describe(state: &ProjectState, call: &ToolCall) -> String {
         T::WriteSpecDoc { title, .. } => {
             format!("Write specification document \"{}\"", shorten(title, 120))
         }
+        T::ChangeSpecDiagram {
+            doc,
+            source,
+            preview,
+        } => match (source, preview) {
+            (Some(source), Some(preview)) => {
+                format!("Set diagram on {doc} from {source} with preview {preview}")
+            }
+            (None, None) => format!("Remove diagram from {doc}"),
+            _ => format!("Change diagram on {doc}"),
+        },
         T::DeleteSpecDoc { doc } => state.spec_doc(*doc).map_or_else(
             || format!("Delete specification document {doc}"),
             |d| {

@@ -1,9 +1,10 @@
 //! Whole-document curation must keep the records the chief curated individually.
 
 use x100_core::event::{Envelope, ProjectEvent, Seq};
+use x100_core::file::{ContentHash, FileRef};
 use x100_core::fold::ProjectState;
-use x100_core::id::{SpecDocId, SpecId};
-use x100_core::party::Actor;
+use x100_core::id::{FileId, SpecDocId, SpecId};
+use x100_core::party::{Actor, Party};
 use x100_core::spec::{SpecKind, SpecRevision, SpecStatus};
 use x100_core::testing::fernleaf;
 
@@ -142,4 +143,78 @@ fn a_rewrite_matches_individually_written_specs_by_code_and_keeps_their_ids() {
             .into_iter()
             .all(|s| s.spec.code != spec.code)
     );
+}
+
+fn file(id: u128, name: &str, media_type: &str) -> ProjectEvent {
+    ProjectEvent::FileAdded(FileRef {
+        id: FileId::from_u128(id),
+        name: name.into(),
+        media_type: media_type.into(),
+        size: 4,
+        hash: ContentHash(format!("hash-{id}")),
+        added_by: Party::Builder,
+        attached_to: None,
+        evidence: None,
+    })
+}
+
+#[test]
+fn a_diagram_set_replace_remove_keeps_files_and_history_through_replay_and_snapshot() {
+    let mut state = scene();
+    let doc = SpecDocId::legacy(SpecKind::Brd);
+    push(&mut state, file(101, "diagram-source.mmd", "text/plain"));
+    push(&mut state, file(102, "diagram-preview.png", "image/png"));
+    push(
+        &mut state,
+        ProjectEvent::SpecDiagramChanged {
+            doc,
+            source: Some(FileId::from_u128(101)),
+            preview: Some(FileId::from_u128(102)),
+        },
+    );
+    let current = state.spec_diagram(doc).unwrap();
+    assert_eq!(
+        current.current.as_ref().unwrap().source,
+        FileId::from_u128(101)
+    );
+    assert!(current.history.is_empty());
+
+    push(
+        &mut state,
+        file(103, "diagram-source.dot", "text/vnd.graphviz"),
+    );
+    push(&mut state, file(104, "diagram-preview-2.png", "image/png"));
+    push(
+        &mut state,
+        ProjectEvent::SpecDiagramChanged {
+            doc,
+            source: Some(FileId::from_u128(103)),
+            preview: Some(FileId::from_u128(104)),
+        },
+    );
+    let replaced = state.spec_diagram(doc).unwrap();
+    assert_eq!(replaced.history.len(), 1);
+    assert!(!replaced.history[0].removed);
+    assert_eq!(replaced.history[0].diagram.preview, FileId::from_u128(102));
+
+    push(
+        &mut state,
+        ProjectEvent::SpecDiagramChanged {
+            doc,
+            source: None,
+            preview: None,
+        },
+    );
+    let removed = state.spec_diagram(doc).unwrap();
+    assert!(removed.current.is_none());
+    assert!(removed.history.last().unwrap().removed);
+    assert!(state.file(FileId::from_u128(101)).is_some());
+    assert!(state.file(FileId::from_u128(104)).is_some());
+
+    let restored: ProjectState =
+        serde_json::from_str(&serde_json::to_string(&state).unwrap()).unwrap();
+    let history = restored.spec_diagram(doc).unwrap();
+    assert!(history.current.is_none());
+    assert_eq!(history.history.len(), 2);
+    assert!(restored.file(FileId::from_u128(101)).is_some());
 }

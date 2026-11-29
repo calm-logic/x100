@@ -52,6 +52,7 @@ pub(crate) enum Tool {
     ListSpecDocs,
     ReadSpecDoc,
     WriteSpecDoc,
+    ChangeSpecDiagram,
     DeleteSpecDoc,
     UpsertSpec,
     DeleteSpec,
@@ -96,7 +97,7 @@ pub(crate) const ON_MAIN: &str = "Your work is on the project's main branch now.
      inbox.";
 
 impl Tool {
-    pub const ALL: [Tool; 54] = [
+    pub const ALL: [Tool; 55] = [
         Tool::Delegate,
         Tool::Review,
         Tool::Report,
@@ -141,6 +142,7 @@ impl Tool {
         Tool::ListSpecDocs,
         Tool::ReadSpecDoc,
         Tool::WriteSpecDoc,
+        Tool::ChangeSpecDiagram,
         Tool::DeleteSpecDoc,
         Tool::UpsertSpec,
         Tool::DeleteSpec,
@@ -199,6 +201,7 @@ impl Tool {
             ToolCall::ListSpecDocs {} => Tool::ListSpecDocs,
             ToolCall::ReadSpecDoc { .. } => Tool::ReadSpecDoc,
             ToolCall::WriteSpecDoc { .. } => Tool::WriteSpecDoc,
+            ToolCall::ChangeSpecDiagram { .. } => Tool::ChangeSpecDiagram,
             ToolCall::DeleteSpecDoc { .. } => Tool::DeleteSpecDoc,
             ToolCall::UpsertSpec { .. } => Tool::UpsertSpec,
             ToolCall::DeleteSpec { .. } => Tool::DeleteSpec,
@@ -263,6 +266,7 @@ impl Tool {
             Tool::ListSpecDocs => "list_spec_docs",
             Tool::ReadSpecDoc => "read_spec_doc",
             Tool::WriteSpecDoc => "write_spec_doc",
+            Tool::ChangeSpecDiagram => "change_spec_diagram",
             Tool::DeleteSpecDoc => "delete_spec_doc",
             Tool::UpsertSpec => "upsert_spec",
             Tool::DeleteSpec => "delete_spec",
@@ -285,6 +289,7 @@ impl Tool {
                 | Tool::StartTask
                 | Tool::WriteSpec
                 | Tool::WriteSpecDoc
+                | Tool::ChangeSpecDiagram
                 | Tool::DeleteSpecDoc
                 | Tool::UpsertSpec
                 | Tool::DeleteSpec
@@ -735,6 +740,11 @@ impl Tool {
                 "Chief only. Create or update a specification document (`id` omitted creates a \
                  new document; `id` provided updates it). Documents are free-form (not restricted \
                  to BRD/PRD/ADD)."
+            }
+            Tool::ChangeSpecDiagram => {
+                "Chief only. Set, replace or remove a specification document diagram using \
+                 durable source and inert preview file ids. Omit both file ids to remove it; \
+                 rendering and file import must complete before this call."
             }
             Tool::DeleteSpecDoc => {
                 "Chief only. Delete a specification document and all specifications inside it."

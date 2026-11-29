@@ -148,6 +148,21 @@ impl ProjectState {
     }
 
     pub(super) fn file_removed(&mut self, file: &FileId, ch: &mut Ch) -> Result<(), Fail> {
+        if self.spec_diagrams.values().any(|diagram| {
+            diagram
+                .current
+                .as_ref()
+                .is_some_and(|d| d.source == *file || d.preview == *file)
+                || diagram
+                    .history
+                    .iter()
+                    .any(|h| h.diagram.source == *file || h.diagram.preview == *file)
+        }) {
+            return Err((
+                Some(Record::File(*file)),
+                Corrupt::Invalid("a specification diagram still retains this file".into()),
+            ));
+        }
         let removed = self
             .files
             .remove(file)

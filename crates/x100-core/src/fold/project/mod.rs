@@ -31,8 +31,8 @@ use self::gate::GateIndex;
 pub use self::rounds::{CurvePoint, ObjectiveRecord, RoundRecord};
 use super::records::{
     ActionRecord, AgentRecord, ChatEntry, DriverRecord, EvidenceEntry, FileRecord, JobRecord,
-    MessageRecord, ReflectionRecord, SkillRecord, SpecDocRecord, SpecItemRecord, SpecRecord, Spent,
-    TaskRecord, TrialRecord,
+    MessageRecord, ReflectionRecord, SkillRecord, SpecDiagramRecord, SpecDocRecord, SpecItemRecord,
+    SpecRecord, Spent, TaskRecord, TrialRecord,
 };
 use super::{Changes, Corrupt, Fail, FoldError, Record, expected_after, on, unknown};
 use crate::agent::AgentState;
@@ -151,6 +151,9 @@ pub struct ProjectState {
     pub(super) actions: BTreeMap<ActionId, ActionRecord>,
     pub(super) specs: BTreeMap<SpecKind, SpecRecord>,
     pub(super) files: BTreeMap<FileId, FileRecord>,
+    /// Current and historical diagrams, retained independently of spec-document rewrites.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub(super) spec_diagrams: BTreeMap<SpecDocId, SpecDiagramRecord>,
     pub(super) trials: BTreeMap<TrialId, TrialRecord>,
     pub(super) skills: Vec<SkillRecord>,
     pub(super) spend: Spend,
@@ -509,6 +512,11 @@ impl ProjectState {
             P::AccessRevoked { path } => self.access_revoked(s, path, ch),
             P::SpecDocumentWritten(doc) => self.spec_document_written(s, doc, ch),
             P::SpecDocumentRemoved { doc } => self.spec_document_removed(*doc, ch),
+            P::SpecDiagramChanged {
+                doc,
+                source,
+                preview,
+            } => self.spec_diagram_changed(s, *doc, *source, *preview, ch),
             P::SpecificationWritten(spec) => self.specification_written(s, spec, ch),
             P::SpecificationRemoved { spec } => self.specification_removed(*spec, ch),
             P::SpecificationReordered { doc, order } => {

@@ -12,13 +12,15 @@ use crate::agent::{AgentState, Position};
 use crate::driver::{Purpose, StartReason};
 use crate::effort::EffortRange;
 use crate::event::Seq;
-use crate::id::{ActionId, AgentId, DriverId, FileId, JobId, MessageId, TaskId, TrialId};
+use crate::id::{
+    ActionId, AgentId, DriverId, FileId, JobId, MessageId, SpecDocId, TaskId, TrialId,
+};
 use crate::job::{JobState, ProjectJob};
 use crate::ledger::{Budgets, Payer};
 use crate::memory::SkillScope;
 use crate::message::Route;
 use crate::money::{Money, Percent, Usage};
-use crate::spec::SpecKind;
+use crate::spec::{SpecDiagramRecord, SpecKind};
 use crate::task::TaskState;
 use crate::trial::TrialChange;
 
@@ -220,6 +222,11 @@ impl ProjectState {
 
     pub fn file(&self, id: FileId) -> Option<&FileRecord> {
         self.files.get(&id)
+    }
+
+    /// The active and historical diagram references for a specification document.
+    pub fn spec_diagram(&self, doc: SpecDocId) -> Option<&SpecDiagramRecord> {
+        self.spec_diagrams.get(&doc)
     }
 
     pub fn trials(&self) -> impl Iterator<Item = &TrialRecord> {

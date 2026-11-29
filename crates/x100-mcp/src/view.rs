@@ -259,6 +259,13 @@ pub fn spec_doc(p: &ProjectState, doc: SpecDocId) -> Option<String> {
     if !d.doc.description.is_empty() {
         let _ = writeln!(out, "{}", d.doc.description);
     }
+    if let Some(diagram) = p.spec_diagram(doc).and_then(|d| d.current.as_ref()) {
+        let _ = writeln!(
+            out,
+            "\nDiagram source {}, preview {} (read with `read_file`)",
+            diagram.source, diagram.preview
+        );
+    }
     for s in p.specs_in_doc(doc) {
         let _ = writeln!(out, "\n{}\n    {}", spec_line(s), block(&s.spec.body));
     }
