@@ -5,6 +5,29 @@ for the session that orchestrates it. The full running log, run by run, is in `g
 
 ## Where the build stands
 
+- **One-off migration of the driver pin (Core worker, tsk_01M8M0Q1VAPF87HY7S0CCTDPCT, 2026-11-29, reviewed by
+  Tech). Touches stored logs.** `python3 scripts/drop-driver-set.py <data dir>`, run with the daemon stopped and
+  first of the migrations. A project's log is the `events` table of `projects/<id>/store.sqlite`, not
+  `events.jsonl`, which is only the fixtures' dump. In every project it replaces each `driver_set` event and each
+  `set_driver` action's events in place with the new additive `ProjectEvent::Removed { what }`, keeping every seq,
+  time and actor, so citations of seqs stay exact. It refuses a held daemon or project lock, refuses a project
+  where the removed action's id appears anywhere it does not know how to take out, backs each changed log up to
+  `store.sqlite.pre-driver-set` with sqlite's backup API, and changes it in one transaction. The owner's
+  migration rule (decided 2026-11-29) is in AGENTS.md, CONTRIBUTING.md and ARCHITECTURE. Test: x100-store
+  `driver_set_migration`, on fernleaf with hand-written rows in the pre-PRD-83 shape (not written by that build):
+  today's build refuses them before, opens them after with the same state, and a second run changes nothing.
+  Not verified on macOS. The script is deleted in the next change after the builder has run it.
+- **A turn queued for a driver now starts once a driver is found or a wait ends (Router worker,
+  tsk_01M8JRAKEYP74HZM6WKJ7KB25K, 2026-11-29, reviewed by Tech). Touches drivers and turns.** ML Tutor's chief
+  on 02765793: the router ran the chief at the builder's last chat pick, and the fold let an out-of-range effort
+  start only while a builder message waited, so every chief start that a report, a comment or a wait's end
+  brought was refused three times and given up on silently, after its wait for a driver was marked found. PRD-83's
+  `chat_pick` already fixed the refusal. Now the end of a wait for a driver is written in the same append as the
+  start or the turn; a queued agent is put to the router again when a driver goes warm, so it can take that room;
+  and on the daemon's start a project with a team that was never initialized wakes its chief to initialize it,
+  shown in the needs-you list (`Stuck::NotInitialized`). Tests: orch `queued_turns` (3, two failing on
+  02765793 and one on the tip without the warm-room fix), `beginning`'s upgrade test, two unit tests. Not
+  verified on macOS.
 - **Sweep: x100-app, x100-tui, x100-client, x100-mcp (App worker, tsk_01M8JPM3WT20G6C4YFJKHK30DR, 2026-11-29,
   reviewed by Tech).**
   - Dead code, trivial and redundant tests, and copies go: 73,474 to 73,019 lines of Rust. Tests: app 124 to 123,
