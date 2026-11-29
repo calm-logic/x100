@@ -1,13 +1,12 @@
 //! The Log's lines, shared by the app's Log tab, the terminal's Log tab and `x100 log`: one line
-//! per event, except that a run of routine requests out of the sandbox shows as one line with a
-//! count. Installing packages alone sends hundreds and would bury everything else. Only the lines
-//! fold: every event stays in the log as it was written.
+//! per event, except that a successful low-risk action shows as one outcome line and repeated
+//! routine actions show as one line with a count. Installing packages alone sends hundreds and
+//! would bury everything else. Only the lines fold: every event stays in the log as it was written.
 //!
-//! A run is egress by one agent, with one method to one host, each request let through without
-//! asking and carried out, with nothing else of that agent's in between: no event by the agent and
-//! no step of another of its actions. Lines of other agents and of x100 may fall between. An
-//! action that was held, decided by the builder or failed never folds, nor does one still under
-//! way, and each ends its agent's run. A run of one keeps its own lines. A run shows where it
+//! A run is a successful low-risk action by one agent, with nothing else of that agent's in
+//! between: no event by the agent and no step of another of its actions. Lines of other agents and
+//! of x100 may fall between. An action that was held, approved by the builder, denied or failed
+//! never folds, nor does one still under way, and each ends its agent's run. A run shows where it
 //! began, so lines already read do not move as it grows.
 //!
 //! A request the rules let through at low risk is one `RoutineEgress` event. Any other, and every
@@ -118,6 +117,14 @@ impl LogLines {
         self.shown.iter().map(|s| self.row(s))
     }
 
+    /// Every event's line, newest first, without the presentation folding.
+    ///
+    /// The normal iterator is intentionally compact, but callers that need an audit view can
+    /// still inspect every event. The stored events themselves are never changed by folding.
+    pub fn raw_iter(&self) -> impl DoubleEndedIterator<Item = &Row> + ExactSizeIterator {
+        self.made.iter().map(|m| &m.row)
+    }
+
     fn row<'a>(&'a self, s: &'a Shown) -> &'a Row {
         match s {
             Shown::Made(i) => &self.made[*i].row,
@@ -149,7 +156,7 @@ impl LogLines {
                         continue;
                     };
                     let i = match open.get(&r.agent) {
-                        Some(&i) if (runs[i].method, runs[i].host) == (r.method, r.host) => i,
+                        Some(&i) if runs[i].same_action(&r) => i,
                         _ => {
                             runs.push(Run { count: 0, ..r });
                             runs.len() - 1
@@ -174,16 +181,13 @@ impl LogLines {
         let mut placed = vec![false; runs.len()];
         let mut shown = Vec::with_capacity(self.made.len());
         for (i, m) in self.made.iter().enumerate().rev() {
-            let run = m
-                .action
-                .and_then(|(id, _)| run_of.get(&id).copied())
-                .filter(|r| runs[*r].count > 1);
+            let run = m.action.and_then(|(id, _)| run_of.get(&id).copied());
             match run {
                 None => shown.push(Shown::Made(i)),
                 Some(r) if !placed[r] => {
                     placed[r] = true;
                     let run = &runs[r];
-                    let line = wording::egress_run(n, run.agent, run.method, run.host, run.count);
+                    let line = run.line(n);
                     shown.push(Shown::Run(Row {
                         seq: m.row.seq,
                         at: m.row.at.clone(),
@@ -201,32 +205,60 @@ impl LogLines {
 }
 
 /// A run, or a routine action that may start or join one.
-#[derive(Clone, Copy)]
-struct Run<'a> {
+#[derive(Clone)]
+struct Run {
     /// Its first action.
     id: ActionId,
     agent: AgentId,
-    method: &'a str,
-    host: &'a str,
+    kind: RunKind,
     count: usize,
 }
 
+#[derive(Clone, PartialEq, Eq)]
+enum RunKind {
+    Egress { method: String, host: String },
+    Action { what: String },
+}
+
+impl Run {
+    fn same_action(&self, other: &Self) -> bool {
+        self.kind == other.kind
+    }
+
+    fn line(&self, n: &Names<'_>) -> wording::Line {
+        match &self.kind {
+            RunKind::Egress { method, host } => {
+                wording::egress_run(n, self.agent, method, host, self.count)
+            }
+            RunKind::Action { what } => wording::successful_action(n, self.agent, what, self.count),
+        }
+    }
+}
+
 /// The action as a member of a run, if it is egress let through without asking and carried out.
-fn routine<'a>(n: &Names<'a>, seen: &HashMap<ActionId, Step>, id: ActionId) -> Option<Run<'a>> {
+fn routine(n: &Names<'_>, seen: &HashMap<ActionId, Step>, id: ActionId) -> Option<Run> {
     let r = n.project.action(id)?;
-    let Request::Egress { method, host, .. } = &r.action.request else {
-        return None;
-    };
     let seen = seen.get(&id).copied().unwrap_or(Step::UnderWay);
     let unasked = r.decided.is_none()
         && !matches!(r.state, ActionState::Held | ActionState::Failed)
         && seen != Step::NeverFolds;
     let done = r.state == ActionState::CarriedOut || seen == Step::CarriedOut;
-    (unasked && done).then_some(Run {
+    if !unasked || !done || r.classification.as_ref()?.risk != x100_core::action::Risk::Low {
+        return None;
+    }
+    let kind = match &r.action.request {
+        Request::Egress { method, host, .. } => RunKind::Egress {
+            method: method.clone(),
+            host: host.clone(),
+        },
+        request => RunKind::Action {
+            what: wording::request(n, request),
+        },
+    };
+    Some(Run {
         id,
         agent: r.action.agent,
-        method,
-        host,
+        kind,
         count: 1,
     })
 }
