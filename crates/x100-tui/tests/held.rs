@@ -56,9 +56,7 @@ fn approve_and_deny_on_the_held_tab_reach_the_daemon() {
     assert!(!chat_from_ceo(&state()));
 
     // Both are listed with who wants what, as the Log words them.
-    let text = screen.wait_for(&run.rt, "both are listed", |s| {
-        s.matches(" wants to ").count() == 2
-    });
+    let text = screen.wait_for("both are listed", |s| s.matches(" wants to ").count() == 2);
     let daemon = run.client.state().daemon;
     let p = state();
     let files = Default::default();
@@ -88,11 +86,11 @@ fn approve_and_deny_on_the_held_tab_reach_the_daemon() {
     };
     select(&mut screen, message);
     screen.press(KeyCode::Char('a'));
-    screen.wait_for(&run.rt, "the approved call is carried out", |_| {
+    screen.wait_for("the approved call is carried out", |_| {
         let s = state();
         s.action(message).unwrap().state == ActionState::CarriedOut && chat_from_ceo(&s)
     });
-    let text = screen.wait_for(&run.rt, "it leaves the tab", |s| {
+    let text = screen.wait_for("it leaves the tab", |s| {
         s.matches(" wants to ").count() == 1
     });
     assert!(text.contains("set the project up as"), "{text}");
@@ -100,12 +98,10 @@ fn approve_and_deny_on_the_held_tab_reach_the_daemon() {
     // Deny: nothing is done, and it leaves the tab too.
     select(&mut screen, set_up);
     screen.press(KeyCode::Char('d'));
-    screen.wait_for(&run.rt, "the denied call is dropped", |_| {
+    screen.wait_for("the denied call is dropped", |_| {
         state().action(set_up).unwrap().state == ActionState::Denied
     });
-    let text = screen.wait_for(&run.rt, "nothing waits", |s| {
-        s.contains("Nothing waits for you.")
-    });
+    let text = screen.wait_for("nothing waits", |s| s.contains("Nothing waits for you."));
     assert!(!text.contains(" wants to "));
     assert!(
         state().project().unwrap().identity.is_none(),

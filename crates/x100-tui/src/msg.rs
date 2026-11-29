@@ -60,7 +60,7 @@ pub enum Msg {
     },
     /// A project was made and its first message sent.
     Started(Result<ProjectId, ClientError>),
-    Uploaded(Result<FileRef, ClientError>),
+    Uploaded(FileRef),
     Notice(String),
     /// The daemon's answer to a change of one of its own settings.
     DaemonSetting {

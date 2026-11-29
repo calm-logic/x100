@@ -1006,6 +1006,10 @@ fn project_events() -> Vec<ProjectEvent> {
         P::EvidenceRemoved {
             evidence: x100_core::id::EvidenceId::from_u128(1),
         },
+        P::Removed {
+            migration: "2026-11-29".into(),
+            what: "driver_set".into(),
+        },
         P::ActionProposed(Action {
             id: ActionId::from_u128(2),
             agent: AgentId::from_u128(1),
@@ -1375,6 +1379,7 @@ fn project_variant(e: &ProjectEvent) -> &'static str {
         P::EnvironmentRemoved { .. } => "EnvironmentRemoved",
         P::EvidenceRecorded(_) => "EvidenceRecorded",
         P::EvidenceRemoved { .. } => "EvidenceRemoved",
+        P::Removed { .. } => "Removed",
     }
 }
 

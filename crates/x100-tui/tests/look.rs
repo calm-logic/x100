@@ -92,13 +92,13 @@ fn the_tree_draws_each_agents_look_and_l_changes_it_through_the_daemon() {
         hue: Some(Hue::Teal),
     };
     let client = run.client.clone();
-    screen.wait_for(&run.rt, "the daemon has Product's new look", |_| {
+    screen.wait_for("the daemon has Product's new look", |_| {
         client
             .project(project)
             .and_then(|p| p.agent(product).map(|a| a.appearance))
             == Some(want)
     });
-    let text = screen.wait_for(&run.rt, "the look is confirmed", |t| {
+    let text = screen.wait_for("the look is confirmed", |t| {
         t.contains("It is a teal hexagon now")
     });
     assert!(text.contains("Product"), "{text}");
@@ -115,7 +115,7 @@ fn the_tree_draws_each_agents_look_and_l_changes_it_through_the_daemon() {
     screen.press(KeyCode::Char('l'));
     screen.press(KeyCode::Enter);
     screen.press(KeyCode::Enter);
-    screen.wait_for(&run.rt, "the kept look is confirmed", |t| {
+    screen.wait_for("the kept look is confirmed", |t| {
         t.contains("It is a teal hexagon now")
     });
     assert_eq!(

@@ -5,6 +5,66 @@ for the session that orchestrates it. The full running log, run by run, is in `g
 
 ## Where the build stands
 
+- **Agents read the project's files (Core worker, tsk_01M8M35NF9CMK5FHQQAM4F3XPA, 2026-11-29, reviewed by Tech).**
+  A new agent tool, `read_file { file }`, **proposed (Tech, 2026-11-29)**. A text file comes back as text, at
+  most 256 KiB; a PNG, JPEG, GIF or WebP image as an MCP image block, at most 5 MiB. Other kinds, larger files
+  and ids of no file of the project are refused, saying why. Ruled `tool.recall`, like `read_spec`. So a
+  screenshot or patch the builder attaches can be opened by the chief and by the worker it is handed to, by the
+  id their items now give. The fake harness and Antigravity's ACP get text only. Stored shape: one additive
+  `ToolCall` variant; fixtures not regenerated. Tests: x100d `attachments` (fails without the tool) and x100-orch
+  `mcp` `read_file_gives_a_text_file_as_text_and_an_image_as_an_image`. Not verified on macOS.
+- **One-off migration of the driver pin (Core worker, tsk_01M8M0Q1VAPF87HY7S0CCTDPCT, 2026-11-29, reviewed by
+  Tech). Touches stored logs.** `python3 scripts/drop-driver-set.py <data dir>`, run with the daemon stopped and
+  first of the migrations. A project's log is the `events` table of `projects/<id>/store.sqlite`, not
+  `events.jsonl`, which is only the fixtures' dump. In every project it replaces each `driver_set` event and each
+  `set_driver` action's events in place with the new additive `ProjectEvent::Removed { migration, what }`, keeping every seq,
+  time and actor, so citations of seqs stay exact. The Log names the migration date and what it removed.
+  The script keeps and lists inbox items, waits and driver records that refer to a removed action. A wait on
+  a removed decision ends at the daemon's next settle. The script refuses a held daemon or project lock and
+  an action link it cannot replay. A comment or other text quoting an action id is kept byte for byte.
+  It backs up each changed log to `store.sqlite.pre-driver-set` with
+  sqlite's backup API and changes it in one transaction. The owner's
+  migration rule (decided 2026-11-29) is in AGENTS.md, CONTRIBUTING.md and ARCHITECTURE. Test: x100-store
+  `driver_set_migration`, on fernleaf with hand-written rows in the pre-PRD-83 shape (not written by that build):
+  today's build refuses them before, opens them after with the same state, and a second run changes nothing.
+  Driver effort is checked at admission, using the chief's sticky chat pick as the override. Older starts
+  admitted under the builder-message override still replay, as checked in `x100-core --test fold_replay`
+  and the store migration test.
+  Not verified on macOS. The script is deleted in the next change after the builder has run it.
+  During development, the Core worker's sandbox tokens appeared in its hosted model transcript. The builder
+  confirmed the tokens are local to this machine and the planned restart retires them.
+- **A turn queued for a driver now starts once a driver is found or a wait ends (Router worker,
+  tsk_01M8JRAKEYP74HZM6WKJ7KB25K, 2026-11-29, reviewed by Tech). Touches drivers and turns.** ML Tutor's chief
+  on 02765793: the router ran the chief at the builder's last chat pick, and the fold let an out-of-range effort
+  start only while a builder message waited, so every chief start that a report, a comment or a wait's end
+  brought was refused three times and given up on silently, after its wait for a driver was marked found. PRD-83's
+  `chat_pick` already fixed the refusal. Now the end of a wait for a driver is written in the same append as the
+  start or the turn; a queued agent is put to the router again when a driver goes warm, so it can take that room;
+  and on the daemon's start a project with a team that was never initialized wakes its chief to initialize it,
+  shown in the needs-you list (`Stuck::NotInitialized`). Tests: orch `queued_turns` (3, two failing on
+  02765793 and one on the tip without the warm-room fix), `beginning`'s upgrade test, two unit tests. Not
+  verified on macOS.
+- **Sweep: x100-app, x100-tui, x100-client, x100-mcp (App worker, tsk_01M8JPM3WT20G6C4YFJKHK30DR, 2026-11-29,
+  reviewed by Tech).**
+  - Dead code, trivial and redundant tests, and copies go: 73,474 to 73,019 lines of Rust. Tests: app 124 to 123,
+    others unchanged. Each removed redundant test names its covering test in its commit message.
+  - **One rule for the question a builder's message answers, in x100-client** (`waiting::question_answered`): its
+    reply-to, else the chief's newest open question (proposed, chief, 2026-11-28). The app, the terminal and MCP
+    all use it; before, the terminal and MCP took the oldest.
+  - Task numbers and the Log's file names are each worked out once in x100-client. Copied words in the clients
+    now take x100-client's shared words: trial state and transcript end reasons in the terminal, evidence kinds
+    and the chat pick in MCP.
+  - The app names an `@`-picked Windows path by its WSL path (not verified on Windows).
+  - The app rig's settle waits on events instead of a 60 s cap. Stale capture scripts `capture-output.sh` and
+    `capture-reshape.sh` go.
+  - **Gaps found, not changed:** the app has no team History, which PRODUCT promises; "in Files" for a check's
+    full log names something neither client can open; the app works out why a driver ended and never shows it.
+  - **Checked:** the App worker's whole-workspace run with `X100_SKIP=browser,containers`: 1,369 passed, 9 failed
+    (this sandbox's network, access, dogfood and expose tests, which fail on base), 39 SKIPPED and not run.
+    On Tech's merge, the tui test `attach` (from the attachment ids) no longer compiled against the sweep's
+    `Screen::wait_for`, fixed in the merge's follow-up. Tech reran the app, terminal, client and MCP tests
+    with `X100_SKIP=browser,containers`. Two app access tests failed as on base. The recorded-page evidence
+    test and the fake-provider end-to-end run's browser verification were skipped.
 - **The owner's 14 decisions of 2026-11-28 (builder msg_01M8JNBADW5A78DSWXJB1QFDVZ), recorded, and the three that
   differed built (Turns worker, tsk_01M8JNCKNFANGFA3K45TEANVC5, 2026-11-29, reviewed by Tech).** Each is marked
   **decided (owner, 2026-11-28)** in PRODUCT, ARCHITECTURE and BENCHMARK, and removed from both Open questions lists.
@@ -24,7 +84,10 @@ for the session that orchestrates it. The full running log, run by run, is in `g
       workspace: 1416 passed, 9 failed, 39 skipped and not run. The 9 failures are this sandbox's: dogfood,
       expose ×2, objective's network eval (no `/etc/resolv.conf`), app access ×2, and the 3 bubblewrap network
       tests. x100-bench with a browser: 37/37.
-    - Tech reran the changed crates on the accept: RERUN_RESULTS.
+    - On Tech's merge, the workspace build, Clippy and formatting passed. Core, orch, client, router, proto,
+      store and bench passed with `X100_SKIP=browser,containers`. The 14 skipped bench tests ran in the
+      browser-enabled rerun, which passed 37 tests. The daemon run had 158 passes and four failures:
+      dogfood, expose (two tests) and the network eval.
     - Not verified on macOS.
 - **The daemon never commits away merged work (T-091, tsk_01M8JE4MK4DF7SADFVX8C8RB5Q, 2026-11-29, built by the
   Core worker, reviewed by Tech). Touches git handling.** Before the daemon commits an agent's worktree at

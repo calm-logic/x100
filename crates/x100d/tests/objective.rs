@@ -7,9 +7,10 @@ mod common;
 
 use std::time::Duration;
 
-use common::{Env, WAIT, create_project};
+use common::{Env, HUNG, create_project, until, until_while, working};
 use x100_client::Client;
 use x100_core::event::ProjectEvent;
+use x100_core::fold::ProjectState;
 use x100_core::id::ProjectId;
 use x100_core::money::Money;
 use x100_core::objective::{
@@ -97,17 +98,20 @@ async fn set_up(client: &Client, env: &Env) -> ProjectId {
         .send_chat(project, "SETUP", vec![], None)
         .await
         .unwrap();
-    client
-        .wait_for(WAIT, |s| {
-            let p = s.projects.get(&project)?;
-            let reported = p
-                .tasks()
-                .all(|t| !matches!(t.state, x100_core::task::TaskState::InProgress(_)));
-            (p.project()?.is_set_up() && reported && p.tasks().count() > 0).then_some(())
-        })
-        .await
-        .expect("the chief sets the project up");
+    until(client, project, "the chief sets the project up", |p| {
+        let reported = p
+            .tasks()
+            .all(|t| !matches!(t.state, x100_core::task::TaskState::InProgress(_)));
+        (p.project()?.is_set_up() && reported && p.tasks().count() > 0).then_some(())
+    })
+    .await;
     project
+}
+
+/// Whether `p` is on its way to a score: [`working`], or a round ended and not yet scored, whose
+/// eval the daemon runs without logging anything until it is over. The eval's own limit bounds that.
+fn scoring(p: &ProjectState) -> bool {
+    working(p) || p.rounds().any(|r| matches!(r.state, RoundState::Ended(_)))
 }
 
 fn dump(client: &Client, project: ProjectId) -> String {
@@ -156,15 +160,19 @@ async fn an_agent_in_its_sandbox_cannot_read_or_change_the_objective_or_its_hidd
         .set_objective(project, Some(objective("cat score.txt")))
         .await
         .expect("the objective is set");
+    // The call answers once the objective is written, which the client's copy may not have folded
+    // in yet.
+    let hidden = until(
+        &client,
+        project,
+        "the objective is in the client's copy",
+        |p| p.objective().map(|o| o.hidden.clone()),
+    )
+    .await;
     let state = client.project(project).unwrap();
-    let hidden = state.objective().unwrap().hidden.clone();
     std::fs::write(hidden.join("suite.txt"), "the hidden suite").unwrap();
     let store = hidden.parent().unwrap().to_owned();
 
-    let before = client
-        .project(project)
-        .map(|p| p.messages().count())
-        .unwrap();
     client
         .send_chat(
             project,
@@ -178,16 +186,14 @@ async fn an_agent_in_its_sandbox_cannot_read_or_change_the_objective_or_its_hidd
         )
         .await
         .unwrap();
-    client
-        .wait_for(WAIT, |s| {
-            let p = s.projects.get(&project)?;
-            p.messages()
-                .skip(before)
-                .any(|m| m.message.body == "probed")
-                .then_some(())
-        })
-        .await
-        .expect("the chief probes");
+    // Only the chief's answer to PROBE says "probed". Messages are in id order, which within a
+    // millisecond is not the order they came in, so none is told apart by its place.
+    until(&client, project, "the chief probes", |p| {
+        p.messages()
+            .any(|m| m.message.body == "probed")
+            .then_some(())
+    })
+    .await;
 
     let ceo = state.project().unwrap().ceo;
     let worktree = x100_store::Git::new(env.project_dir("climb")).worktree_path(ceo);
@@ -216,7 +222,7 @@ async fn an_agent_in_its_sandbox_cannot_read_or_change_the_objective_or_its_hidd
 async fn a_daemon_killed_while_a_round_is_scored_scores_it_once_when_it_starts_again() {
     let env = env();
     let mut daemon = env.spawn();
-    let client = env.client().await;
+    let client = daemon.client(&env).await;
     let project = set_up(&client, &env).await;
     // Each run connects to the test, which counts the runs, then takes long enough to be cut
     // short. Its sandbox has the network for that: under bubblewrap, the host's loopback.
@@ -242,32 +248,45 @@ async fn a_daemon_killed_while_a_round_is_scored_scores_it_once_when_it_starts_a
         )
         .await
         .unwrap();
-    client
-        .wait_for(WAIT, |s| {
-            let p = s.projects.get(&project)?;
-            matches!(p.round(RoundNo(1))?.state, RoundState::Ended(_)).then_some(())
-        })
-        .await
-        .unwrap_or_else(|_| panic!("round 1 ends: {}", dump(&client, project)));
-    // Nothing is logged while the eval runs, so its start is watched for here.
-    for _ in 0..200 {
-        if started() > 0 {
-            break;
-        }
+    until(&client, project, "round 1 ends", |p| {
+        matches!(p.round(RoundNo(1))?.state, RoundState::Ended(_)).then_some(())
+    })
+    .await;
+    // Nothing is logged while the eval runs, so its start is watched for here, for as long as the
+    // round waits for its score: the eval's three seconds are far less than its limit, so it is
+    // cut short by the kill below, not scored first, however slow the machine is to start it.
+    let hung = std::time::Instant::now() + HUNG;
+    while started() == 0 {
+        assert!(
+            matches!(
+                round_state(&client, project, 1).await,
+                Some(RoundState::Ended(_))
+            ),
+            "round 1 was scored before its eval reached the test: {}",
+            dump(&client, project)
+        );
+        assert!(
+            std::time::Instant::now() < hung,
+            "hung: the eval never started: {}",
+            dump(&client, project)
+        );
         tokio::time::sleep(Duration::from_millis(10)).await;
     }
     assert_eq!(started(), 1, "the eval started: {}", dump(&client, project));
     daemon.kill9();
     drop(client);
 
-    let _daemon = env.spawn();
-    let client = env.client().await;
-    client
-        .wait_for(Duration::from_secs(60), |s| {
-            s.projects.get(&project)?.round(RoundNo(2)).map(|_| ())
-        })
-        .await
-        .expect("round 1 is scored and round 2 opens after the restart");
+    // The daemon starting again replays the log and the eval cut short.
+    let mut daemon = env.spawn();
+    let client = daemon.client(&env).await;
+    until_while(
+        &client,
+        project,
+        "round 1 is scored and round 2 opens after the restart",
+        scoring,
+        |p| p.round(RoundNo(2)).map(|_| ()),
+    )
+    .await;
     assert!(matches!(
         round_state(&client, project, 1).await,
         Some(RoundState::Scored(..))
@@ -352,16 +371,10 @@ async fn first_round(env: &Env, objective: Objective) -> x100_core::objective::S
         .set_objective(project, Some(objective))
         .await
         .expect("the objective is set");
-    client
-        .wait_for(Duration::from_secs(60), |s| {
-            s.projects
-                .get(&project)?
-                .round(RoundNo(1))?
-                .scored()
-                .cloned()
-        })
-        .await
-        .unwrap_or_else(|_| panic!("round 1 is scored: {}", dump(&client, project)))
+    until_while(&client, project, "round 1 is scored", scoring, |p| {
+        p.round(RoundNo(1))?.scored().cloned()
+    })
+    .await
 }
 
 #[tokio::test(flavor = "multi_thread")]

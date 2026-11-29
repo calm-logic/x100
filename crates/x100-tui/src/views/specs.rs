@@ -3,7 +3,7 @@
 use x100_client::roadmap;
 use x100_client::words;
 use x100_core::comment::Target as CommentTarget;
-use x100_core::spec::{SpecKind, SpecStatus};
+use x100_core::spec::SpecKind;
 
 use super::Ctx;
 use crate::page::{ACCENT, BOLD, DIM, Page, Target, clip, span, spans};
@@ -44,10 +44,7 @@ pub fn page(c: &Ctx, open: SpecKind) -> Page {
                     words::spec_name(open),
                     super::role(c.p, s.author),
                     s.revision,
-                    match s.status {
-                        SpecStatus::Draft => "Draft",
-                        SpecStatus::Approved => "Approved",
-                    }
+                    words::spec_status(s.status)
                 ),
                 BOLD,
             );

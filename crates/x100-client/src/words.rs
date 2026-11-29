@@ -12,7 +12,7 @@ use x100_core::harness::Tier;
 use x100_core::id::{HarnessId, MachineId};
 use x100_core::money::Money;
 use x100_core::rating::Difficulty;
-use x100_core::spec::SpecKind;
+use x100_core::spec::{SpecKind, SpecStatus};
 use x100_core::time::Timestamp;
 
 pub fn effort(e: Effort) -> &'static str {
@@ -305,6 +305,47 @@ pub fn spec_name(kind: SpecKind) -> &'static str {
         SpecKind::Prd => "Product requirements",
         SpecKind::Add => "Architecture design",
     }
+}
+
+/// A spec's status as every client names it.
+pub fn spec_status(status: SpecStatus) -> &'static str {
+    match status {
+        SpecStatus::Draft => "Draft",
+        SpecStatus::Approved => "Approved",
+    }
+}
+
+/// Where a trial stands, in the app's reflection view and the terminal's: a dropped trial is
+/// "Dropped", as the Log says.
+pub fn trial_state(state: x100_core::trial::TrialState) -> &'static str {
+    use x100_core::trial::{TrialState as S, Verdict};
+    match state {
+        S::Proposed => "Proposed",
+        S::Running => "Running",
+        S::Scored(Verdict::Supports) => "Scored: supports the change",
+        S::Scored(Verdict::DoesNotSupport) => "Scored: does not support the change",
+        S::Committed => "Committed",
+        S::Discarded => "Dropped",
+        S::Stopped => "Stopped",
+    }
+}
+
+/// The chief's chat pick: a model and effort the builder chose, or Auto. A pick may leave either
+/// to the router.
+pub fn chat_pick(pick: Option<&x100_core::message::ChatPick>) -> String {
+    let Some(pick) = pick else {
+        return "Auto, the router chooses".into();
+    };
+    let model = pick
+        .model
+        .as_ref()
+        .map_or("the router's choice of model".to_owned(), |m| m.0.clone());
+    let effort = pick
+        .effort
+        .map_or("the router's choice of effort".to_owned(), |e| {
+            format!("{} effort", effort(e).to_lowercase())
+        });
+    format!("{model} at {effort}")
 }
 
 pub fn spec_short(kind: SpecKind) -> &'static str {

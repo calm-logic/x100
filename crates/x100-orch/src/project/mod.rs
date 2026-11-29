@@ -288,6 +288,7 @@ impl Loop {
             events.extend(crate::decide::unfinished(s, clock));
             events.extend(crate::lab::unfinished(s));
             events.extend(crate::reflect::schedule_job(s, clock));
+            events.extend(crate::tools::setup::remind_to_initialize(s, clock));
             events
         })
         .await;
@@ -468,6 +469,10 @@ impl Loop {
             if let Some(until) = until {
                 l.warm_until = Some(until);
             }
+            // A warm driver can be retired for an agent queued on the room it holds, so the
+            // queued agents are put to the router again now, not when its warm period ends: for
+            // the chief's warm driver, kept open while work is under way, that was never.
+            self.no_driver.clear();
         }
     }
 
@@ -986,12 +991,19 @@ impl Loop {
                 }
                 true
             }
+            // The wait for a driver, if the agent had one, ends when the turn is written.
             Ok(Planned::Reuse { compact: false }) => {
                 // The router was asked since the sandbox was checked above, and a grant can be
                 // taken back meanwhile. So the turn is checked again and sent under the project's
                 // writer lock, which the revoke is committed under too: it reaches this driver
                 // only if its sandbox still shows what the project shows. A revoke after that
                 // finds the turn under way, and `take_back` stops it.
+                enum Dispatch {
+                    SandboxChanged,
+                    ReceiverClosed,
+                    Enqueued,
+                }
+
                 let shown = self.shared.sandboxes.shown(agent, slot_task).await;
                 let Some(live) = self.live.get_mut(&slot) else {
                     return false;
@@ -1001,35 +1013,33 @@ impl Loop {
                 let (cmds, ctx) = (live.cmds.clone(), Arc::clone(&self.ctx));
                 let (turn_items, turn_carried) = (items.clone(), carried.clone());
                 let sent = blocking(move || {
-                    ctx.commit(|s, _| {
-                        if shown.is_some_and(|m| m != crate::access::mounts(s)) {
-                            return (Vec::new(), false);
-                        }
-                        let _ = cmds.send(Cmd::Turn {
-                            items: turn_items,
-                            carried: turn_carried,
-                        });
-                        (route::found(s, agent), true)
-                    })
+                    let writer = ctx.writer();
+                    if shown.is_some_and(|m| writer.read(|s| m != crate::access::mounts(s))) {
+                        return Dispatch::SandboxChanged;
+                    }
+                    match cmds.send(Cmd::Turn {
+                        items: turn_items,
+                        carried: turn_carried,
+                    }) {
+                        Ok(()) => Dispatch::Enqueued,
+                        Err(_) => Dispatch::ReceiverClosed,
+                    }
                 })
                 .await;
                 match sent {
-                    Ok(false) => {
+                    Dispatch::SandboxChanged => {
                         self.end(slot, RetireReason::SandboxChanged).await;
-                        return Box::pin(self.turn(slot, items)).await;
+                        Box::pin(self.turn(slot, items)).await
                     }
-                    Ok(true) => {}
-                    Err(e) => eprintln!(
-                        "x100: project {} could not record a turn's start: {e}",
-                        self.ctx.id
-                    ),
+                    // Exited removes this driver and evaluates its still-pending items again.
+                    Dispatch::ReceiverClosed => false,
+                    Dispatch::Enqueued => {
+                        live.busy = true;
+                        live.warm_since = None;
+                        live.carried = carried;
+                        true
+                    }
                 }
-                if let Some(live) = self.live.get_mut(&slot) {
-                    live.busy = true;
-                    live.warm_since = None;
-                    live.carried = carried;
-                }
-                true
             }
             Ok(Planned::Start {
                 driver,
@@ -1039,7 +1049,7 @@ impl Loop {
                 if let Some(e) = ending {
                     self.end(slot, e.why).await;
                 }
-                self.commit(move |s, _| route::found(s, agent)).await;
+                // The wait for a driver, if the agent had one, ends when the driver is written.
                 self.start(slot, driver, choice, items, task);
                 true
             }

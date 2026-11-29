@@ -55,26 +55,10 @@ impl ProjectState {
                 TeamError::Retired(d.agent).into(),
             ));
         }
-        // The half of "every driver is compatible when it starts" that the log alone can
-        // show. Allow-lists, cool-offs and budgets are the router's to check.
-        let range = team
-            .effort(d.agent)
+        // The agent must be on the team. Whether the start is within its effort range is a rule
+        // of admission (`ProjectState::admit`), which its override changed in PRD-83.
+        team.effort(d.agent)
             .ok_or(unknown(Record::Agent(d.agent)))?;
-        // The builder's chat pick may run the chief at an effort beyond its standing range
-        // without widening the range.
-        let builder_override = self.project.as_ref().is_some_and(|p| {
-            p.ceo == d.agent
-                && p.chat_pick
-                    .as_ref()
-                    .is_some_and(|c| c.effort == Some(d.effort))
-        });
-        if !range.contains(d.effort) && !builder_override {
-            let cause = Corrupt::OutOfRange {
-                effort: d.effort,
-                range,
-            };
-            return Err((Some(Record::Driver(id)), cause));
-        }
         if d.purpose == Purpose::Work {
             let limit = self
                 .agents

@@ -3,7 +3,6 @@
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
 use x100_core::action::Decision;
 use x100_core::id::AgentId;
-use x100_core::message::Route;
 use x100_proto::{ReplaceDriver, StopDriver};
 
 use crate::app::{AgentMode, AgentUi, App, Prompt, TABS, Tab, Then, Where};
@@ -100,7 +99,8 @@ impl App {
         }
     }
 
-    fn project_ids(&self) -> Vec<x100_core::id::ProjectId> {
+    /// The projects in the order they were made, as the list shows them.
+    pub(crate) fn project_ids(&self) -> Vec<x100_core::id::ProjectId> {
         let mut ids: Vec<_> = self.client.with_state(|s| {
             s.projects
                 .iter()
@@ -365,15 +365,11 @@ impl App {
         ui.off.insert(Tab::Chat, 0);
         let files: Vec<_> = ui.attachments.drain(..).map(|f| f.id).collect();
         let project = ui.id;
-        // A message answers the question the CEO is waiting on, the oldest first.
-        let reply = self.client.project(project).and_then(|p| {
-            let mut open: Vec<_> = p
-                .open_questions()
-                .filter(|m| m.message.route == Route::CeoToBuilder)
-                .collect();
-            open.sort_by_key(|m| m.at);
-            open.first().map(|m| m.message.id)
-        });
+        // A message answers the chief's newest open question, the one on screen.
+        let reply = self
+            .client
+            .project(project)
+            .and_then(|p| x100_client::waiting::question_answered(&p, None).map(|m| m.message.id));
         let (client, tx) = (self.client.clone(), self.tx.clone());
         self.handle.spawn(async move {
             if let Err(e) = client.send_chat(project, body.clone(), files, reply).await {
@@ -634,10 +630,7 @@ impl App {
                     }
                 }
             }
-            (Some(a), KeyCode::Esc) => {
-                let _ = a;
-                self.close_agent();
-            }
+            (Some(_), KeyCode::Esc) => self.close_agent(),
             (Some(a), KeyCode::Enter) if a.mode == AgentMode::Children => {
                 if let Some(Target::Agent(id)) = self.selected() {
                     self.open_agent(id);
