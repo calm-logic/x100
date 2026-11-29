@@ -593,6 +593,9 @@ fn text(event: &ProjectEvent, n: &Names) -> String {
             snippet(&ev.summary)
         ),
         P::EvidenceRemoved { evidence } => format!("Removed evidence {}", n.evidence(*evidence)),
+        P::Removed { what } => {
+            format!("A migration removed an event of a kind x100 no longer has: {what}")
+        }
         P::CredentialUsed(u) => {
             let name = n
                 .daemon

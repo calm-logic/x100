@@ -5,7 +5,7 @@
 //! The builder sends a brief with `plan.txt` attached. The chief's message item and its start
 //! pack's chat name the file's id; the builder's task in its next start pack does too. The chief
 //! delegates with that id as an attachment, and Tech, reading the id from its own task item,
-//! reports with the file as evidence. Last, the builder comments on the finished task with a
+//! reads the file's bytes with `read_file` and reports them, with the file as evidence. Last, the builder comments on the finished task with a
 //! screenshot, and the chief, alerted, reads the screenshot's id in its item, and again in the
 //! thread a second comment's item shows.
 //!
@@ -77,11 +77,13 @@ steps = [
   { call = { message = { to = "builder", body = "{{input}}", attachments = [] } } },
 ]
 
-# Tech passes on the id its own task item gave it.
+# Tech reads the file by the id its own task item gave it, reports what it read, and passes the
+# id on as evidence.
 [[turn]]
 when = { start_pack_contains = "ROLE: Tech\n", input_contains = "A task for you: Read the plan" }
 steps = [
-  { call = { report = { task = "{{input:Task}}", outcome = "completed", summary = "Read.", evidence = [{ kind = { artifact = { media_type = "text/plain" } }, file = "{{input:Attached}}", summary = "The plan I read" }] } } },
+  { call = { read_file = { file = "{{input:Attached}}" } }, save = "read" },
+  { call = { report = { task = "{{input:Task}}", outcome = "completed", summary = "{{read}}", evidence = [{ kind = { artifact = { media_type = "text/plain" } }, file = "{{input:Attached}}", summary = "The plan I read" }] } } },
 ]
 
 [[turn]]
@@ -188,6 +190,21 @@ async fn the_builders_attachments_reach_agents_with_their_ids_and_are_passed_on(
         shown,
         vec![plan],
         "Tech gave the id it was given as evidence"
+    );
+    let reported: Vec<String> = read
+        .thread
+        .iter()
+        .filter_map(|e| match &e.said {
+            Said::Report { report, .. } => Some(report.summary.clone()),
+            _ => None,
+        })
+        .collect();
+    assert!(
+        reported
+            .iter()
+            .any(|r| r.contains(&format!("plan.txt ({plan}), text/plain"))
+                && r.contains("plan.txt's bytes")),
+        "Tech read the file's bytes with `read_file`: {reported:?}"
     );
 
     // The chief's start packs: the chat with the builder, and its current task.

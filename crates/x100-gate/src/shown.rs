@@ -218,6 +218,10 @@ fn describe(state: &ProjectState, call: &ToolCall) -> String {
         T::UpdateTask { task, .. } => format!("Update the progress of {}", title(state, *task)),
         T::ReadSpec { spec } => format!("Read the {spec:?} document"),
         T::WriteSpec { spec, .. } => format!("Write the {spec:?} document"),
+        T::ReadFile { file } => match state.file(*file) {
+            Some(f) => format!("Read the file {}", shorten(&f.file.name, 120)),
+            None => format!("Read the file {file}"),
+        },
         T::AddFile { name, .. } => format!("Add the file {}", shorten(name, 120)),
         T::SetPreview { url } => format!("Point the preview at {}", shorten(url, 200)),
         T::LoadSkill { skill } => format!("Load the skill {}", skill.name.0),

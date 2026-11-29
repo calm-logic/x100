@@ -12,7 +12,7 @@ use x100_core::fold::ProjectState;
 use x100_core::id::{AgentId, FileId, TaskId};
 use x100_core::party::{Actor, Party};
 use x100_core::process::{Exposed, Process, ProcessName};
-use x100_core::task::TaskState;
+use x100_core::task::{TaskState, Verdict};
 use x100_core::tool::{AgentOutcome, ToolCall};
 use x100_recorder::Start;
 use x100_store::Git;
@@ -37,11 +37,35 @@ fn record(task: TaskId, target: Target) -> ToolCall {
     }
 }
 
-/// Appends events to the scene's state at the scenario's last moment.
-/// Fernleaf leaves Tech's accepted landing page merging; Tech reports once it has landed, since a
-/// report waits for the work it accepted (R7).
-fn landed(s: &mut Scene) {
-    let task = s.f.landing;
+/// Tech's report of its story, folded on the scene as it would be once the work under the story is
+/// in, the scene itself left as it was. Fernleaf leaves Tech's accepted landing page merging, and
+/// Backend's API under the story in progress or reported: a report waits for the work it accepted
+/// (R7) and for the work delegated under it, so the landing page lands, and Backend's API is
+/// reported if it is not yet, accepted and landed.
+fn tech_reports(s: &mut Scene) -> ProjectState {
+    let before = s.state.clone();
+    let api = s.f.api;
+    if matches!(s.state.task(api).unwrap().state, TaskState::InProgress(_)) {
+        s.state = s.folds(s.f.backend, &report(api, None));
+    }
+    s.state = s.folds(
+        s.f.tech,
+        &ToolCall::Review {
+            task: api,
+            verdict: Verdict::Accept,
+        },
+    );
+    for task in [s.f.landing, api] {
+        if matches!(s.state.task(task).unwrap().state, TaskState::Promoting(..)) {
+            merged(s, task);
+        }
+    }
+    let after = s.folds(s.f.tech, &report(s.f.site, None));
+    s.state = before;
+    after
+}
+
+fn merged(s: &mut Scene, task: TaskId) {
     push(
         s,
         vec![(
@@ -167,8 +191,7 @@ fn a_recording_in_the_reported_branch_is_the_reports_evidence() {
     assert_eq!(reported(&after, s.f.api), Shown::Recorded(vec![file]));
 
     // Backend's task is under Tech's story, so its recording is evidence for Tech's report too.
-    landed(&mut s);
-    let after = s.folds(s.f.tech, &report(s.f.site, None));
+    let after = tech_reports(&mut s);
     assert_eq!(reported(&after, s.f.site), Shown::Recorded(vec![file]));
 
     // A recording of work elsewhere in the tree is not this report's evidence.
@@ -201,8 +224,7 @@ fn a_removed_recording_is_no_reports_evidence() {
     );
     let after = s.folds(s.f.backend, &report(s.f.api, None));
     assert_eq!(reported(&after, s.f.api), Shown::Recorded(vec![kept]));
-    landed(&mut s);
-    let after = s.folds(s.f.tech, &report(s.f.site, None));
+    let after = tech_reports(&mut s);
     assert_eq!(
         reported(&after, s.f.site),
         Shown::Recorded(vec![kept]),
@@ -225,8 +247,7 @@ fn a_reason_given_below_holds_for_the_report_above_it() {
     let mut s = scene();
     s.pages = vec!["web/index.html".into()];
     s.state = s.folds(s.f.backend, &report(s.f.api, Some("No browser here.")));
-    landed(&mut s);
-    let after = s.folds(s.f.tech, &report(s.f.site, None));
+    let after = tech_reports(&mut s);
     assert_eq!(
         reported(&after, s.f.site),
         Shown::Missing {

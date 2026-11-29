@@ -458,8 +458,8 @@ two parts so the provider's prompt cache stays hot across agents and restarts (R
 with its id, so the agent can pass it on in `attachments` or as `comment` evidence: a message's or a task's files
 as one line each, `Attached: fil_… (name)`, the id first as in `Task: tsk_… (title)`; a file on a piece of
 evidence, in a comment's item and in thread lines, as `[file: name (fil_…)]`; and a chat message's files in the
-chief's recent chat as `[attached: name (fil_…), …]`. The current task lists its own files after its ask. No agent
-tool reads a file's bytes: an agent passes a file on, and cannot open it.
+chief's recent chat as `[attached: name (fil_…), …]`. The current task lists its own files after its ask. The agent
+opens one by its id with `read_file`, among the agents' tools below.
 
 The pack takes at most a set share of the new model's context window, and no section can push it past that.
 The tool calls take at most 10% of it: the latest 20 are shown with their arguments and results clipped to
@@ -1153,12 +1153,21 @@ acts on one of the [API resources](#api-resources):
 | `/specs/` | `read_spec`, `list_spec_docs`, `read_spec_doc` | | `write_spec`, `write_spec_doc`, `delete_spec_doc`, `upsert_spec`, `delete_spec`, `reorder_specs` |
 | `/codebases/` | `list_codebases` | `add_codebase` | |
 | `/environments/` | `list_environments` | `upsert_environment` | |
-| `/evidence/` & `/files/` | `add_file`, `record_evidence`, `add_evidence` | | |
+| `/evidence/` & `/files/` | `read_file` (**proposed (Tech, 2026-11-29)**), `add_file`, `record_evidence`, `add_evidence` | | |
 | `/vault/` | `list_secrets` (placeholder refs only) | | |
 | Sandbox | `start_process`, `stop_process`, `request_access` | | |
 | `/memories/` & `/skills/` | `remember`, `read_note`, `search_notes`, `search_log`, `load_skill` | | `read_memories`, `read_log`, `propose_change` |
 | `/workers/` | | `create_worker` | `form_team`, `set_effort`, `set_budget` |
 | `/integrations/` | | | `list_integrations`, `link_project`, `deploy` |
+
+**proposed (Tech, 2026-11-29, cmt_01M8M13C46TJRP3QJFE7VKKSZT)** `read_file { file }` reads one of the project's
+files by its id, as an item or the start pack names it, so an agent given the builder's attachment or a
+screenshot can look at it. A text file comes back as its text, at most 256 KiB, after a line naming it
+(`name (fil_…), media type, size`); a PNG, JPEG, GIF or WebP image comes back as the image, at most 5 MiB, the
+providers' own limit on one image, as an MCP image block after that line. Any other kind, or a larger file, is
+refused, saying which limit, and so is an id that is no file of the project's: the record is looked up in the
+caller's project and the bytes in its store. It only reads, so the gate rules it as `read_spec` (`tool.recall`).
+The fake harness and Antigravity's ACP get the text alone. The builder or the chief may change any of it.
 
 `update_task` carries the progress note and, where the worker can say, the share of the task that is done. Direct worker-to-worker `message` calls are refused: only the chief calls `message` (to talk to the builder), and workers coordinate through `comment` on task or specification threads (using `@mentions` when needed). Non-manager workers are refused `create_worker`, `raise_task`, `delegate`, `review`, `update_project_settings`, `add_codebase`, `upsert_environment`, and `schedule(Delegate)`, though their driving coding agent may still use internal subagents inside its sandbox. Every tool call is an event and an `Action`, an entry in `/actions/`, which is where the gate sits.
 
@@ -1569,6 +1578,16 @@ builder's Send back does.
 is still on its way into its branch, since the report would carry the branch up without it; the refusal says why
 it waits (its check, the builder's review) and to wait on the merge. An agent with such a merge counts as at
 work, so no team change retires or demotes it ([The chief reshapes the team](#the-chief-reshapes-the-team)).
+
+**A report waits for the work delegated under it** (2026-11-29, after a real_e2e run in which the chief reported
+the builder's task done while its lead's task was in progress, so the work never reached main). A completed
+`report` is refused while a task under the reported one is in progress or reported and not yet reviewed. The
+refusal names each by number (`T-007`), id, title and assignee, and says what to do: wait on its report, or
+review it, or, for one under a task already done, who reviews it. Open means delegated and not finished: a task
+only planned (`NewIdea`) holds no work, and a discarded one is done with, so neither keeps the report back. The
+walk stops at an open task, since what is under it is its assignee's to bring in before that task can be
+reported. One merging into the reporter's branch is the rule above. A failed report always goes, so an agent can
+give up with work still out; that work stays with its assignee and its report comes to the delegator as before.
 
 **Pause, stop and the team.** No merge is started in a pause: made ready, ruled or landed. A check already
 running when the builder pauses, stops work or stops everything is let end, since it holds no driver and ends by
@@ -3254,6 +3273,16 @@ removed or given a new meaning, and a test replays saved logs from earlier build
 "nothing is kept for compatibility". It came from the evidence work, which added a required field to a report
 and left a real project's log unreadable until the field was given a default.
 
+**decided (owner, 2026-11-29)** "A change may break the log of a project in use, but only with a tested one-off
+migration in the same change, named in its report, which the builder runs before restarting." The script is
+deleted in the next change after it has been run. **proposed (2026-11-29, tsk_01M8M0Q1VAPF87HY7S0CCTDPCT)** A
+migration never deletes a row: the fold requires sequence numbers 1, 2, 3 with no gap (`Corrupt::OutOfOrder`),
+and events, notes and comments cite them. It replaces a row it takes out with `ProjectEvent::Removed { what }`
+in place, keeping its sequence number, time and actor; the fold does nothing with it, and the Log says what a
+migration removed. The first, `scripts/drop-driver-set.py`, takes out what PRD-83's removed driver pin wrote:
+each agent's `driver_set`, and each `set_driver` call with its action's events (test:
+`x100-store --test driver_set_migration`).
+
 **As built.** The saved logs are fixtures in `crates/x100-store/tests/stored_logs/<build>/<scenario>/`: each
 table's rows as JSON lines, the stored text unparsed, with the paths of the machine that made them replaced by
 neutral ones, and `facts.json`, what the writing build folded from them (each project's name, agents, drivers,
@@ -3617,8 +3646,13 @@ Neither interface holds logic of its own beyond drawing and input.
   of their own, at most `activity::VISIBLE_STEPS` (25) lines high, scrolled by the turn's `ScrollHandle`, which
   is sent to its foot on each render only while it was there at the last one; a fold button sits under it. A
   step's line is `x100_client::words::step`, which says a verb once when the target already opens with it. `markdown::Markdown::parse_naming`
-  puts each `tsk_` and `agt_` id a message names by the task's title or the agent's role, as a link that
-  `ChatView` opens on its project's `MainPanel`. The binary starts the client with
+  puts each id a message or a comment names (`tsk_`, `agt_`, `cmt_`, `msg_`, `spc_`, `fil_`, `evi_`) by the name
+  `refs::named` gives it: an agent by its role, a task by its number and title, the others by a short label.
+  Each is a link that `MainPanel::open_ref` opens where `refs::place` says. The chat, the task, file and spec
+  threads (`ThreadView`) and a merge's line comments (`ReviewView`) all draw bodies this way; the threads and
+  the review send a click up as an `OpenRef` event. An id the project does not hold, or one among other code
+  in backticks, stays as written; an id alone in backticks is drawn by name. Only the window changes: the
+  stored text keeps its ids. The binary starts the client with
   `Client::start`, which returns at once, and opens the opening first: `loading::Splash` on a see-through
   `WindowKind::PopUp` with no frame (on X11 a window the window manager leaves alone; on Windows the desktop
   window manager is also told, through `winsafe`, to draw no frame, border or shadow round it). Its ball follows

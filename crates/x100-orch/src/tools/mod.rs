@@ -43,6 +43,7 @@ pub(crate) use memory::{MemoryPlan, QUERY_WORDS};
 pub(crate) use process::ProcessPlan;
 pub(crate) use reflect::{READ_LOG_MAX, TrialPlan};
 pub(crate) use schema::schema;
+pub(crate) use team::{read_as_image, unreadable};
 pub(crate) use work::{merged, report_failed};
 
 /// Who is calling, and what the call may assume about the world outside the log.
@@ -70,6 +71,9 @@ pub(crate) struct Ctx<'a> {
     pub pages: &'a [String],
     /// For `request_access`: what the daemon finds at the path now, or why it cannot be granted.
     pub found: Option<&'a Result<x100_core::access::Found, String>>,
+    /// For `read_file`: the file's bytes, read from the file store when the file is one the tool
+    /// reads, or why they could not be.
+    pub file_read: Option<&'a Result<Vec<u8>, String>>,
     /// The daemon's state when available, used to validate pinned harnesses and models.
     pub daemon: Option<&'a DaemonState>,
     /// For `comment`: whether the decision model judged this worker comment as FYI-only so its
@@ -406,6 +410,7 @@ pub(crate) fn plan(state: &ProjectState, ctx: &Ctx, call: &ToolCall) -> Result<P
         ToolCall::SetEffort { agent, range } => team::set_effort(&at, *agent, *range),
         ToolCall::SetBudget { lead, budget } => team::set_budget(&at, *lead, *budget),
         ToolCall::ReadSpec { spec } => team::read_spec(&at, *spec),
+        ToolCall::ReadFile { file } => team::read_file(&at, *file),
         ToolCall::WriteSpec { spec, status, body } => team::write_spec(&at, *spec, *status, body),
         ToolCall::AddFile {
             name,
