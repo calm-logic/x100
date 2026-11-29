@@ -182,7 +182,8 @@ impl Inbox {
         back
     }
 
-    fn held_by(&self, driver: DriverId) -> impl Iterator<Item = InboxItemId> + '_ {
+    /// What the running turn on `driver` has been given, at its start and since.
+    pub fn held_by(&self, driver: DriverId) -> impl Iterator<Item = InboxItemId> + '_ {
         self.items
             .iter()
             .filter(move |(_, slot)| slot.given == Some(driver))

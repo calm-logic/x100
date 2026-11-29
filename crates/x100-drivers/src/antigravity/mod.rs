@@ -230,6 +230,7 @@ fn support() -> Support {
         context_fill: true,
         permission_hook: true,
         session_resume: true,
+        holds_calls: false,
     }
 }
 

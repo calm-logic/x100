@@ -93,6 +93,7 @@ use x100_store::{DaemonLog, ProjectStore};
 
 pub use access::Private;
 pub use builder::{Refused, Sent};
+pub use desk::hold::HOLD as WAIT_HOLD;
 pub use desk::{Desk, Refusal};
 pub use egress::EgressEnd;
 pub use ids::{OsDice, new_id};
@@ -180,6 +181,8 @@ pub struct Config {
     /// How often an agent waiting for memory or disk is tried again. Room can free by itself,
     /// as another program on the machine ends, so the end of a driver is not the only cue.
     pub room_recheck: std::time::Duration,
+    /// How long a `wait` is held open in the turn: [`WAIT_HOLD`], or shorter in tests.
+    pub wait_hold: std::time::Duration,
 }
 
 pub(crate) struct Shared {
@@ -199,6 +202,7 @@ pub(crate) struct Shared {
     pub serial: bool,
     pub room: RoomProbe,
     pub room_recheck: std::time::Duration,
+    pub wait_hold: std::time::Duration,
     /// Requests out the gate let go whose report must do more than end an action already
     /// recorded: one using an approval, and one recorded only once it has ended.
     pub in_flight: Mutex<HashMap<ActionId, admit::LetOut>>,
@@ -293,6 +297,7 @@ impl Orchestrator {
                 serial: config.serial,
                 room: config.room,
                 room_recheck: config.room_recheck,
+                wait_hold: config.wait_hold,
                 in_flight: Mutex::new(HashMap::new()),
                 checks: tokio::sync::Semaphore::new(check::AT_ONCE),
             }),
@@ -315,6 +320,7 @@ impl Orchestrator {
             jobs,
         );
         let (ctl, task) = project::spawn(Arc::clone(&self.shared), Arc::clone(&ctx));
+        let _ = ctx.ctl.set(ctl.downgrade());
         if let Some(integrations) = self.shared.desk.integrations() {
             let ctx_pull = Arc::clone(&ctx);
             let settings = (self.shared.settings)();
@@ -588,6 +594,23 @@ impl Orchestrator {
         let driver = acting.ok_or(DriverError::NotLive)?;
         self.stop_driver(project, driver).await?;
         Ok(driver)
+    }
+
+    /// Stops `agent`'s running turn now, as the builder asks, keeping its driver. What the turn was
+    /// given waits for its next. `WrongState` when no turn of the agent's is running.
+    pub async fn interrupt_turn(
+        &self,
+        project: ProjectId,
+        agent: x100_core::id::AgentId,
+    ) -> Result<(), DriverError> {
+        let ctl = self.ctl(project).ok_or(DriverError::NotFound)?;
+        let (ack, done) = oneshot::channel();
+        ctl.send(project::Ctl::Interrupt { agent, ack })
+            .map_err(|_| DriverError::NotLive)?;
+        match done.await {
+            Ok(true) => Ok(()),
+            _ => Err(DriverError::NotLive),
+        }
     }
 
     /// Stops a driver the builder chose, and records it. Whatever turn it was in is lost and its
