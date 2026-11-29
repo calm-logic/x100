@@ -1,9 +1,9 @@
 use x100_drivers::terminal::Size;
 use x100_orch::DriverError;
 use x100_proto::{
-    CancelJob, DecideAction, Done, ErrorCode, Inbox, InboxEntry, ReadInbox, ReadStartPack,
-    ReadWaits, ReplaceDriver, ResizeTerminal, RevertTeamChange, RpcError, SetAppearance,
-    SetEffortRange, SetLeadBudget, StartPack, StopDriver, Waits,
+    CancelJob, DecideAction, Done, ErrorCode, Inbox, InboxEntry, InterruptTurn, ReadInbox,
+    ReadStartPack, ReadWaits, ReplaceDriver, ResizeTerminal, RevertTeamChange, RpcError,
+    SetAppearance, SetEffortRange, SetLeadBudget, StartPack, StopDriver, Waits,
 };
 
 use super::{project, refused, terminal_of};
@@ -87,6 +87,27 @@ pub async fn stop_driver(hub: &Hub, p: StopDriver) -> Result<Done, RpcError> {
         .stop_driver(p.project, p.driver)
         .await
         .map_err(driver_error)?;
+    Ok(Done {})
+}
+
+/// Stops the agent's running turn now, as the builder asks; its driver stays, and what the turn
+/// was given starts the next.
+pub async fn interrupt_turn(hub: &Hub, p: InterruptTurn) -> Result<Done, RpcError> {
+    let store = project(hub, p.project)?;
+    store
+        .log
+        .with_state(|s| s.agent(p.agent).map(|_| ()))
+        .ok_or_else(|| RpcError::new(ErrorCode::NotFound, format!("no agent {}", p.agent)))?;
+    hub.orch
+        .interrupt_turn(p.project, p.agent)
+        .await
+        .map_err(|e| match e {
+            DriverError::NotLive => RpcError::new(
+                ErrorCode::WrongState,
+                format!("{} has no turn running to stop", p.agent),
+            ),
+            e => driver_error(e),
+        })?;
     Ok(Done {})
 }
 

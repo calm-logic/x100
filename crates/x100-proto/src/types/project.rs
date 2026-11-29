@@ -297,6 +297,12 @@ pub struct ReplaceDriver {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct InterruptTurn {
+    pub project: ProjectId,
+    pub agent: AgentId,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct StopDriver {
     pub project: ProjectId,
     pub driver: DriverId,

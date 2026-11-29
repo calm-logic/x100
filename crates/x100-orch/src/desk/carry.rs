@@ -489,6 +489,10 @@ pub(super) fn execute(
     if let (ToolCall::WriteSpec { spec, body, .. }, Some(git)) = (call, &git) {
         crate::workdir::write_spec_file(git, *spec, body);
     }
+    // The comment that asked for it is in the log first, so it waits for the next turn.
+    if let Some(agent) = plan.interrupt {
+        ctx.interrupt(agent);
+    }
     Ok(Done::Reply(reply))
 }
 

@@ -2093,6 +2093,25 @@ Errors: not_found, wrong_state
 {}
 ```
 
+### `agents.interrupt_turn`
+
+Stops an agent's running turn now, keeping its driver. What the turn was given waits for its next turn. `wrong_state` when no turn of the agent's is running.
+
+Params type `InterruptTurn`, result type `Done`.
+
+Errors: not_found, wrong_state
+
+```json params
+{
+  "agent": "agt_01M74XBRM00000000000000002",
+  "project": "prj_01M74XBRM00000000000000001"
+}
+```
+
+```json result
+{}
+```
+
 ### `drivers.start_pack`
 
 The start pack a driver was given.

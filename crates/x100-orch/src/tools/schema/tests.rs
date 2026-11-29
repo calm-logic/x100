@@ -299,6 +299,7 @@ fn samples(tool: Tool) -> Vec<ToolCall> {
                 evidence: vec![],
                 request_review: false,
                 no_evidence: None,
+                stop: false,
             },
             ToolCall::Comment {
                 on: CommentTarget::File(FileId::from_u128(3)),
@@ -308,6 +309,7 @@ fn samples(tool: Tool) -> Vec<ToolCall> {
                 evidence: vec![],
                 request_review: false,
                 no_evidence: None,
+                stop: false,
             },
             ToolCall::Comment {
                 on: CommentTarget::SpecItem {
@@ -320,6 +322,7 @@ fn samples(tool: Tool) -> Vec<ToolCall> {
                 evidence: vec![],
                 request_review: false,
                 no_evidence: None,
+                stop: false,
             },
             ToolCall::Comment {
                 on: CommentTarget::Spec(x100_core::id::SpecId::from_u128(11)),
@@ -329,6 +332,7 @@ fn samples(tool: Tool) -> Vec<ToolCall> {
                 evidence: vec![],
                 request_review: false,
                 no_evidence: None,
+                stop: false,
             },
             ToolCall::Comment {
                 on: CommentTarget::Task(task),
@@ -347,6 +351,7 @@ fn samples(tool: Tool) -> Vec<ToolCall> {
                 }],
                 request_review: true,
                 no_evidence: None,
+                stop: false,
             },
         ],
         Tool::UpdateTask => vec![

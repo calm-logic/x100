@@ -58,6 +58,9 @@ pub(crate) enum Cmd {
     Compact,
     /// A viewer's pane for its terminal. Answered with whether the terminal took it.
     Resize(Size, oneshot::Sender<bool>),
+    /// Stop the running turn now, keeping the driver: its supervisor or the builder asked.
+    /// Answered with whether a turn was running to stop.
+    Interrupt(oneshot::Sender<bool>),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -132,6 +135,8 @@ struct Actor_ {
     handing_off: Option<(PlannedReason, Timestamp)>,
     /// Observed extended prompt cache TTL (set to 1h once any request reports `cache_write_long`).
     observed_cache_ttl: Option<Duration>,
+    /// Its running turn was asked to stop, so the turn's end as interrupted is expected.
+    interrupting: bool,
 }
 
 /// Reports how the driver ended, so the loop can count failures in a row and tell the next driver
@@ -161,6 +166,7 @@ pub(crate) async fn run(
         open: Vec::new(),
         handing_off: None,
         observed_cache_ttl: None,
+        interrupting: false,
     };
     let exit = actor.drive(start, &mut cmds, &msgs).await;
     if let Some(rest) = actor.screen.finish(actor.ctx.clock.now()) {
@@ -402,6 +408,11 @@ impl Actor_ {
                     Some(Cmd::Resize(size, ack)) => {
                         let _ = ack.send(control.resize(size).await.is_ok());
                     }
+                    Some(Cmd::Interrupt(ack)) => {
+                        let running = self.turn.is_some() && self.handing_off.is_none();
+                        self.interrupting = running && control.interrupt().await.is_ok();
+                        let _ = ack.send(self.interrupting);
+                    }
                     // The loop that owns this driver is gone, so nothing can use it.
                     None => return self.stopped(How::Shutdown, &control).await,
                 },
@@ -456,46 +467,8 @@ impl Actor_ {
     async fn ready(&self, items: &[InboxItemId]) -> Result<Ready, String> {
         let (ctx, agent, task, items) =
             (Arc::clone(&self.ctx), self.agent, self.task, items.to_vec());
-        blocking(move || {
-            let (git, hands_out, home, delegators, task_from) = ctx.store.log.with_state(|s| {
-                let home = match s.project().and_then(|p| p.team.parent(agent)) {
-                    Some(parent) => Party::Agent(parent),
-                    None => Party::Builder,
-                };
-                let hands_out = branches::hands_out(s, agent);
-                let task_from = task
-                    .and_then(|t| s.task(t)?.state.assignment().map(|a| a.delegator))
-                    .unwrap_or(home);
-                (
-                    git_of(s),
-                    hands_out,
-                    home,
-                    branches::delegators(s, agent, &items),
-                    task_from,
-                )
-            });
-            if let Some(t) = task {
-                return branches::ready_task(
-                    git.as_ref(),
-                    &ctx.store.scratch(),
-                    agent,
-                    t,
-                    task_from,
-                    &*ctx.clock,
-                );
-            }
-            branches::ready(
-                git.as_ref(),
-                &ctx.store.scratch(),
-                agent,
-                hands_out,
-                home,
-                &delegators,
-            )
-        })
-        .await
+        blocking(move || ready_for(&ctx, agent, task, &items)).await
     }
-
     async fn start_pack(&self, why: StartReason, workspace: String) -> pack::Split {
         let (ctx, agent, shared) = (Arc::clone(&self.ctx), self.agent, Arc::clone(&self.shared));
         let window = self.offer.as_ref().map_or(200_000, |o| o.context_window);
@@ -654,6 +627,11 @@ impl Actor_ {
                 }
                 self.finish_turn(control, msgs).await?;
             }
+            DriverOutput::TurnEnded(TurnEnd::Interrupted) if self.interrupting => {
+                self.interrupting = false;
+                self.open.clear();
+                self.turn_interrupted(msgs).await?;
+            }
             DriverOutput::TurnEnded(TurnEnd::Interrupted) => {
                 return Err("a turn was interrupted that nobody asked to interrupt".into());
             }
@@ -704,6 +682,57 @@ impl Actor_ {
         }
     }
 
+    /// The turn stopped on request. What it was given goes back to the inbox, so the comment that
+    /// asked for the stop, and anything given with it, starts the next turn, and the driver is
+    /// warm for it as after a turn that completed.
+    async fn turn_interrupted(&mut self, msgs: &mpsc::UnboundedSender<Msg>) -> Result<(), String> {
+        if self.turn.take().is_none() {
+            return Ok(());
+        }
+        self.transcript(Item::TurnEnded {
+            how: Ended::Interrupted,
+        })
+        .await;
+        let (ctx, driver) = (Arc::clone(&self.ctx), self.driver);
+        let lifetime = self
+            .observed_cache_ttl
+            .map_or(x100_router::DEFAULT_WARM, |o| {
+                x100_router::DEFAULT_WARM.max(o)
+            });
+        let until = blocking(move || {
+            ctx.commit(|_, clock| {
+                let until = clock.now() + lifetime;
+                let job = x100_core::job::Job {
+                    id: crate::ids::new_id(clock, x100_core::id::JobId::new),
+                    when: x100_core::job::Schedule::Once { at: until },
+                    does: x100_core::job::ProjectJob::Routine(
+                        x100_core::job::ProjectRoutine::EndWarmPeriod { driver },
+                    ),
+                };
+                let events = vec![
+                    (
+                        Actor::Daemon,
+                        ProjectEvent::Driver {
+                            driver,
+                            event: DriverEvent::TurnInterrupted,
+                        },
+                    ),
+                    (Actor::Daemon, ProjectEvent::JobScheduled(job)),
+                ];
+                (events, until)
+            })
+        })
+        .await
+        .map_err(|e| format!("the log refused the stop of a turn: {e}"))?;
+        let _ = msgs.send(Msg::TurnEnded {
+            agent: self.agent,
+            driver: self.driver,
+            task: self.task,
+            after: turns::After::Warm { until },
+        });
+        Ok(())
+    }
+
     /// A task it carried was accepted: it compacts, and is warm again once it says so.
     async fn compact(&mut self, control: &DriverControl) -> Result<(), String> {
         self.event(DriverEvent::CompactionStarted).await?;
@@ -744,6 +773,12 @@ impl Actor_ {
             observed_cache_ttl: self.observed_cache_ttl,
         };
         let after = blocking(move || {
+            // Everything the turn was given, at its start and since, as answers to its calls.
+            close.given = ctx.store.log.with_state(|s| {
+                s.agent(agent)
+                    .map(|a| a.inbox.held_by(driver).collect())
+                    .unwrap_or_default()
+            });
             close.checkpoint = end::checkpoint(&ctx, agent);
             ctx.commit(|s, clock| turns::close(&shared, s, clock, close))
         })
@@ -761,6 +796,52 @@ impl Actor_ {
         }
         Ok(())
     }
+}
+
+/// Makes sure the agent's worktree is there and its branch holds the latest work of each party
+/// that delegated it a task among `items`, before those items are given to a turn: at a turn's
+/// start, or to a `wait` held open inside one. Blocks.
+pub(crate) fn ready_for(
+    ctx: &ProjectCtx,
+    agent: AgentId,
+    task: Option<TaskId>,
+    items: &[InboxItemId],
+) -> Result<Ready, String> {
+    let (git, hands_out, home, delegators, task_from) = ctx.store.log.with_state(|s| {
+        let home = match s.project().and_then(|p| p.team.parent(agent)) {
+            Some(parent) => Party::Agent(parent),
+            None => Party::Builder,
+        };
+        let hands_out = branches::hands_out(s, agent);
+        let task_from = task
+            .and_then(|t| s.task(t)?.state.assignment().map(|a| a.delegator))
+            .unwrap_or(home);
+        (
+            git_of(s),
+            hands_out,
+            home,
+            branches::delegators(s, agent, items),
+            task_from,
+        )
+    });
+    if let Some(t) = task {
+        return branches::ready_task(
+            git.as_ref(),
+            &ctx.store.scratch(),
+            agent,
+            t,
+            task_from,
+            &*ctx.clock,
+        );
+    }
+    branches::ready(
+        git.as_ref(),
+        &ctx.store.scratch(),
+        agent,
+        hands_out,
+        home,
+        &delegators,
+    )
 }
 
 fn error(detail: String) -> Failure {
