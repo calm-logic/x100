@@ -28,7 +28,7 @@ async fn decision_cards_and_their_options_survive_restart_and_only_the_answered_
             .iter()
             .all(|c| c.options.len() == 2 && c.options[0].recommended)
     );
-    daemon.stop();
+    daemon.terminate();
     daemon = env.spawn();
     let client = env.client().await;
     until(&client, project, "the cards after restart", |p| {
@@ -69,5 +69,5 @@ async fn decision_cards_and_their_options_survive_restart_and_only_the_answered_
             .then_some(())
     })
     .await;
-    daemon.stop();
+    daemon.terminate();
 }
