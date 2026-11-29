@@ -47,9 +47,7 @@ fn a_file_attached_in_the_terminal_reaches_the_chief_with_its_id() {
     screen.ctrl('a');
     screen.type_text(&plan.display().to_string());
     screen.press(KeyCode::Enter);
-    screen.wait_for("the file is attached", |s| {
-        s.contains("Attached plan.txt")
-    });
+    screen.wait_for("the file is attached", |s| s.contains("Attached plan.txt"));
     screen.type_text("Read the plan");
     screen.press(KeyCode::Enter);
 
