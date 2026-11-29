@@ -6,11 +6,15 @@ to open a project whose log holds what the pin wrote:
 
 - an agent's `driver_set` event (`{"agent":{"agent":…,"event":{"driver_set":…}}}`);
 - a `set_driver` tool call, in the request of an `action_proposed` event, and the events of
-  that action after it (`{"action":{"action":<its id>,…}}`).
+  that action after it (`{"action":{"action":<its id>,…}}`), whether it went through, was held
+  and decided, or is still held. Other events that name such an action (an inbox item with its
+  decision, a `wait` on it, a call in flight) are kept: the fold does not look the action up for
+  them, and the daemon ends a wait on a decision that can no longer come.
 
 A row cannot simply be deleted: the log's sequence numbers must run 1, 2, 3 with no gap, and
 events, notes and comments cite them. So each such row is replaced in place by
-`{"removed":{"what":…}}`, which the build reads and folds as nothing, keeping its sequence
+`{"removed":{"migration":"2026-11-29","what":…}}`, which the build reads and folds as nothing,
+and the Log shows as "Removed by the migration of 2026-11-29: …", keeping its sequence
 number, time and actor. Every other row is left byte for byte. The `driver` field PRD-83 removed
 from agents, leads and new workers needs nothing: the build ignores a field it does not know.
 
@@ -89,21 +93,50 @@ def action_of(event):
     return action.get("action") if isinstance(action, dict) else None
 
 
+# The migration's name in the log, by the day the owner decided it.
+MIGRATION = "2026-11-29"
+
+
 def tombstone(what):
-    return json.dumps({"removed": {"what": what}}, separators=(",", ":"))
+    return json.dumps(
+        {"removed": {"migration": MIGRATION, "what": what}}, separators=(",", ":")
+    )
+
+
+# Typed ActionId fields in the project event schema. ActionProposed.id and Action.action
+# are handled separately. Prose and the textual results of tool calls can quote any id.
+# The remaining links below are kept only where the fold can read them without the action.
+SAFE_ACTION_LINKS = (
+    "agent.event.delivered.what.decision.action",
+    "agent.event.delivered.what.finished.action",
+    "agent.event.wait_opened.on.decision",
+    "driver_started.why.handoff.in_flight.tool_call.action",
+    "one_off_called.purpose.classify.action",
+)
+REFUSED_ACTION_LINKS = (
+    "access_granted.given.request.action",
+    "team_changed.action",
+    "routine_egress.action",
+)
+
+
+def action_link(event, path):
+    for key in path.split("."):
+        if not isinstance(event, dict):
+            return None
+        event = event.get(key)
+    return event if isinstance(event, str) else None
 
 
 def plan(conn):
-    """The rows to replace, as (seq, what), and the number of rows kept."""
+    """The rows to replace, as (seq, what); the rows kept that name a removed action, as
+    (seq, kind); and the number of rows kept."""
     rows = conn.execute("SELECT seq, event FROM events ORDER BY seq").fetchall()
-    parsed = [(seq, text, json.loads(text)) for seq, text in rows]
-    actions = {}
-    for seq, _, event in parsed:
-        action = set_driver_action(event)
-        if action:
-            actions[action] = seq
+    parsed = [(seq, json.loads(text)) for seq, text in rows]
+    actions = {action for _, event in parsed if (action := set_driver_action(event))}
     replace = []
-    for seq, text, event in parsed:
+    naming = []
+    for seq, event in parsed:
         if is_driver_set(event):
             replace.append((seq, "driver_set"))
         elif set_driver_action(event) or action_of(event) in actions:
@@ -111,13 +144,16 @@ def plan(conn):
             kind = next(iter(event))
             replace.append((seq, f"set_driver action {act}: {kind}"))
         else:
-            mention = next((a for a in actions if a in text), None)
-            if mention:
-                raise Refused(
-                    f"event {seq} names the set_driver action {mention} in a way this script "
-                    "does not know how to take out, so nothing was changed in this project"
-                )
-    return replace, len(rows) - len(replace)
+            for path in REFUSED_ACTION_LINKS:
+                if (mention := action_link(event, path)) in actions:
+                    raise Refused(
+                        f"event {seq} ({path}) links to the set_driver action {mention}, so "
+                        "nothing was changed in this project"
+                    )
+            for path in SAFE_ACTION_LINKS:
+                if (mention := action_link(event, path)) in actions:
+                    naming.append((seq, f"{path}, naming {mention}"))
+    return replace, naming, len(rows) - len(replace)
 
 
 def project_name(conn):
@@ -141,7 +177,7 @@ def migrate(project_dir):
             tables = {r[0] for r in conn.execute("SELECT name FROM sqlite_master")}
             if "events" not in tables:
                 raise Refused(f"{db} has no events table: it is not an x100 project's store")
-            replace, kept = plan(conn)
+            replace, naming, kept = plan(conn)
             name = project_name(conn)
             label = f"{os.path.basename(project_dir)} ({name})"
             if not replace:
@@ -166,6 +202,8 @@ def migrate(project_dir):
             )
             for seq, what in replace:
                 print(f"  event {seq}: {what}")
+            for seq, what in naming:
+                print(f"  event {seq} kept as it was: {what}")
             return len(replace)
         finally:
             conn.close()
