@@ -5,6 +5,32 @@ for the session that orchestrates it. The full running log, run by run, is in `g
 
 ## Where the build stands
 
+- **The daemon never commits away merged work (T-091, tsk_01M8JE4MK4DF7SADFVX8C8RB5Q, 2026-11-29, built by the
+  Core worker, reviewed by Tech). Touches git handling.** Before the daemon commits an agent's worktree at
+  `delegate` or `report`, x100-store's `Git::undone_merges` checks whether the commit would put files back as
+  they were before a merge into the branch. If so, the commit is refused, naming the files and merges, with
+  `git checkout HEAD -- <files>` to keep the work. An accept landing on such a delegator lands on the branch as
+  committed and leaves the worktree alone. Tests: x100-orch `undone_merge`, which fails before the fix, and x100-store
+  `git` `a_worktree_put_back_before_a_merge_names_what_committing_it_would_undo`. How checkpoint 2b689d78
+  became Tech's branch head on 2026-11-28 is still unexplained. Not verified on macOS.
+- **The builder's attachments reach agents with their file ids (tsk_01M8JSPG12S5G1Y1P6Z1SRF5FP, 2026-11-29, built by
+  the Core worker, reviewed by Tech).** Inbox items and the start pack name each file by id:
+  `Attached: fil_… (name)` on a message or task, `[attached: name (fil_…)]` in the chief's chat, the current
+  task's files after its ask, and `[file: name (fil_…)]` on evidence in thread lines. Agents still can't read a
+  file's bytes. Tests, each failing before: x100d `attachments`, x100-mcp
+  `a_file_sent_over_mcp_reaches_the_chief_with_its_id`, x100-tui `attach` and x100-app `window`.
+- **A failed merge of a handed-on task's accept is told to the right agents (T-064, tsk_01M8J2E1C2DHSB9GX0788PGK1T,
+  2026-11-29, reviewed by Tech).** The worker is told it is back with it to resolve, and the lead that it is back
+  with the worker. Items are worded for whoever reads them (2606cf34, dc6a21bb, 9e48addd). Test: x100-orch
+  `handed_merge`, which fails before the fix.
+- **T-005, the sticky chat pick, is done with PRD-83 (f1102949, merge d918b63b).** The daemon keeps the builder's
+  pick per project (`ChatPickSet`). It survives a client restart, is set and shown over MCP `send` and `settings`
+  (with no MCP test yet), and goes back to Auto. The terminal's view and setting of it wait for
+  `x100 send --model/--effort`.
+- Tech's rerun of the four above on merge d0f467f6 (`X100_SKIP=browser,containers`, none SKIPPED): x100-store 61,
+  x100-orch 274, x100d `attachments` 1, `protocol` 11, `review` 8, `keep_session` 6, `done_on_main` 1, x100-mcp
+  `builder` 7, x100-tui `attach` 1, x100-app `window` 3, all passed; clippy `-D warnings` on the six crates and fmt
+  clean. Not verified on macOS or Windows.
 - **x100d `dogfood` passes again: a sandbox's cargo no longer depends on the daemon's PATH (2026-11-29, built by
   Tech). Touches sandboxing (the build-slot cargo shim).** From the build slots (c098cbe4, f44d6fa7) on, the shim in
   `sb/builds/bin/cargo` ran the first cargo on the daemon's `PATH` when `~/.cargo/bin` had none. A sandbox that
