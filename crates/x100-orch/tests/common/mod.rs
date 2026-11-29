@@ -721,6 +721,7 @@ pub fn uncontained(dir: &Path) -> Containment {
         dir: dir.join("sb"),
         tag: "t".into(),
         programs: Vec::new(),
+        builds: None,
         proxy: None,
         private: x100_orch::Private::default(),
     }

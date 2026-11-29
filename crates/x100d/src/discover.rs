@@ -66,7 +66,9 @@ pub fn discover_with_refresh(
     let (candidates, mut passed_over, programs) = match &config.scripts_dir {
         Some(dir) => {
             let program = fake_program(config)?;
+            // The toolchain too, as on real harnesses, so a sandbox's builds run the same way.
             let mut shown = vec![program.clone(), dir.clone()];
+            shown.extend(crate::contain::toolchain());
             let mut out = fakes(config, &program, dir, tools)?;
             let mut extra_passed = Vec::new();
             let empty_models = HashMap::new();

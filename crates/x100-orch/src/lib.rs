@@ -101,7 +101,7 @@ pub use mcp::ToolServer;
 pub use processes::{ProcessRegistry, Reaped};
 pub use recover::recover;
 pub use room::{RoomProbe, measure_room};
-pub use sandbox::Containment;
+pub use sandbox::{Containment, ensure_slots};
 
 use ctx::ProjectCtx;
 use store::blocking;
@@ -1123,6 +1123,7 @@ impl Orchestrator {
             let ended = self.shared.sandboxes.destroy_project(p.ctx.id).await;
             processes_ended(&p.ctx, ended).await;
         }
+        self.shared.sandboxes.remove_builds();
     }
 }
 
