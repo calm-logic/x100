@@ -59,8 +59,6 @@ fn a_budget_and_a_question_wait_until_the_budget_is_raised_and_the_builder_write
             body: "Spend what it needs.".into(),
             attachments: vec![],
             in_reply_to: None,
-            model: None,
-            effort: None,
         }),
     );
     assert!(!has(b.state(), question));
@@ -774,8 +772,6 @@ fn the_builders_own_task_given_up_waits_until_the_builder_writes_to_the_chief() 
             body: "The brief stalled.".into(),
             attachments: vec![],
             in_reply_to: None,
-            model: None,
-            effort: None,
         }),
     );
     assert!(has(b.state(), gave_up));
@@ -787,8 +783,6 @@ fn the_builders_own_task_given_up_waits_until_the_builder_writes_to_the_chief() 
             body: "Start it over, smaller.".into(),
             attachments: vec![],
             in_reply_to: None,
-            model: None,
-            effort: None,
         }),
     );
     assert!(!has(b.state(), gave_up), "{:?}", keys(b.state()));

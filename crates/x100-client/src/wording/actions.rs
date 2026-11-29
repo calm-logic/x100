@@ -170,14 +170,6 @@ fn tool(n: &Names, call: &ToolCall) -> String {
                 words::money(*budget)
             )
         }
-        ToolCall::SetDriver { agent, driver } => match driver.as_ref().filter(|d| !d.is_empty()) {
-            Some(pin) => format!(
-                "assign {} to {}",
-                n.agent(*agent),
-                words::driver_pin(n.daemon, pin)
-            ),
-            None => format!("reset {} to automatic harness selection", n.agent(*agent)),
-        },
         ToolCall::ReadLog { .. } => "read the log".into(),
         ToolCall::ReadMemories { agent } => format!("read {}'s memories", n.agent(*agent)),
         ToolCall::ProposeChange(p) => {
@@ -228,11 +220,7 @@ fn team_change_short(n: &Names, change: &x100_core::team::TeamChange) -> String 
     use x100_core::team::TeamChange as C;
     match change {
         C::AddLead(lead) => {
-            let mut meta = vec![words::money(lead.budget)];
-            if let Some(pin) = lead.driver.as_ref().filter(|d| !d.is_empty()) {
-                meta.push(words::driver_pin(n.daemon, pin));
-            }
-            format!("add lead {} ({})", lead.role, meta.join(", "))
+            format!("add lead {} ({})", lead.role, words::money(lead.budget))
         }
         C::Fold { lead, into } => format!("fold {} into {}", n.agent(*lead), n.agent(*into)),
         C::Promote { worker, budget, .. } => {
@@ -261,7 +249,7 @@ pub fn request_details(n: &Names, r: &Request) -> Vec<String> {
             for change in changes {
                 match change {
                     x100_core::team::TeamChange::AddLead(lead) => {
-                        let mut parts = vec![
+                        let parts = [
                             format!("Add lead {}", lead.role),
                             format!("budget {}", words::money(lead.budget)),
                             format!(
@@ -270,9 +258,6 @@ pub fn request_details(n: &Names, r: &Request) -> Vec<String> {
                                 words::effort(lead.effort.max())
                             ),
                         ];
-                        if let Some(pin) = lead.driver.as_ref().filter(|d| !d.is_empty()) {
-                            parts.push(format!("harness {}", words::driver_pin(n.daemon, pin)));
-                        }
                         lines.push(parts.join(" \u{b7} "));
                         let charter = clip_detail(&lead.charter, 200);
                         if !charter.is_empty() {
@@ -314,7 +299,7 @@ pub fn request_details(n: &Names, r: &Request) -> Vec<String> {
         }
         ToolCall::FormTeam { leads } => {
             for lead in leads {
-                let mut parts = vec![
+                let parts = [
                     format!("Lead {}", lead.role),
                     format!("budget {}", words::money(lead.budget)),
                     format!(
@@ -323,9 +308,6 @@ pub fn request_details(n: &Names, r: &Request) -> Vec<String> {
                         words::effort(lead.effort.max())
                     ),
                 ];
-                if let Some(pin) = lead.driver.as_ref().filter(|d| !d.is_empty()) {
-                    parts.push(format!("harness {}", words::driver_pin(n.daemon, pin)));
-                }
                 lines.push(parts.join(" \u{b7} "));
                 let charter = clip_detail(&lead.charter, 180);
                 if !charter.is_empty() {
@@ -344,19 +326,11 @@ pub fn request_details(n: &Names, r: &Request) -> Vec<String> {
                         words::effort(*effort)
                     ));
                 }
-                Delegatee::NewWorker {
-                    role,
-                    charter,
-                    driver,
-                    ..
-                } => {
-                    let mut parts = vec![
+                Delegatee::NewWorker { role, charter, .. } => {
+                    let parts = [
                         format!("New worker {role}"),
                         format!("effort {}", words::effort(*effort)),
                     ];
-                    if let Some(pin) = driver.as_deref().filter(|d| !d.is_empty()) {
-                        parts.push(format!("harness {}", words::driver_pin(n.daemon, pin)));
-                    }
                     lines.push(parts.join(" \u{b7} "));
                     let charter = clip_detail(charter, 180);
                     if !charter.is_empty() {

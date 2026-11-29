@@ -99,7 +99,6 @@ impl Log {
                 charter: "Work.".into(),
                 position,
                 appearance: Appearance::default(),
-                driver: None,
                 max_concurrency: 1,
             }));
         }
@@ -145,6 +144,7 @@ impl Log {
                     delegator,
                     assignee,
                     effort: Effort::Medium,
+                    models: vec![],
                     handed_from: None,
                 }),
                 None => Opening::Raised,
@@ -413,6 +413,7 @@ fn a_finished_branch_folds_once_everything_under_it_is_done_and_comes_back_with_
             delegator: Party::Builder,
             assignee: CHIEF,
             effort: Effort::Medium,
+            models: vec![],
             handed_from: None,
         }),
     );
@@ -498,6 +499,7 @@ fn tasks_from_a_log_before_the_tree_sit_at_the_top() {
                 delegator: Party::Builder,
                 assignee: CHIEF,
                 effort: Effort::Medium,
+                models: vec![],
                 handed_from: None,
             }),
         });
@@ -558,6 +560,7 @@ fn tasks_expose_multi_spec_line_item_links_and_specs_list_linked_tasks() {
             delegator: Party::Builder,
             assignee: CHIEF,
             effort: Effort::High,
+            models: vec![],
             handed_from: None,
         }),
     });

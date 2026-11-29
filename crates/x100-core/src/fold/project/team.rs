@@ -24,7 +24,6 @@ impl ProjectState {
         };
         self.change_team(&op, Record::Agent(a.id))?;
         let mut rec = AgentRecord::new(a.id, &a.role, &a.charter, s.at, a.appearance);
-        rec.driver = a.driver.clone();
         rec.max_concurrency = a.max_concurrency.max(1);
         self.agents.insert(a.id, rec);
         ch.part(ProjectPart::Team)
@@ -61,19 +60,13 @@ impl ProjectState {
         let range = team
             .effort(d.agent)
             .ok_or(unknown(Record::Agent(d.agent)))?;
-        // A builder chat message may override the chief's effort for that turn beyond its
-        // standing effort range without widening the standing range permanently.
-        let builder_override = self.agent(d.agent).is_some_and(|a| {
-            a.inbox.waiting().any(|item_id| {
-                matches!(
-                    a.items.get(&item_id),
-                    Some(crate::inbox::InboxItem::Message { message })
-                        if self.message(*message).is_some_and(|m| {
-                            m.message.route == crate::message::Route::BuilderToCeo
-                                && m.message.effort == Some(d.effort)
-                        })
-                )
-            })
+        // The builder's chat pick may run the chief at an effort beyond its standing range
+        // without widening the range.
+        let builder_override = self.project.as_ref().is_some_and(|p| {
+            p.ceo == d.agent
+                && p.chat_pick
+                    .as_ref()
+                    .is_some_and(|c| c.effort == Some(d.effort))
         });
         if !range.contains(d.effort) && !builder_override {
             let cause = Corrupt::OutOfRange {
@@ -252,10 +245,6 @@ impl ProjectState {
             AgentEvent::AppearanceSet(look) => {
                 rec.appearance = *look;
                 ch.part(ProjectPart::Looks);
-            }
-            AgentEvent::DriverSet(pin) => {
-                rec.driver = pin.clone();
-                ch.part(ProjectPart::Team).part(ProjectPart::Settings);
             }
             AgentEvent::MaxConcurrencySet(limit) => {
                 rec.max_concurrency = (*limit).max(1);

@@ -14,8 +14,7 @@ fn say(project: x100_core::id::ProjectId, body: &str) -> SendChat {
         body: body.into(),
         attachments: vec![],
         in_reply_to: None,
-        model: None,
-        effort: None,
+        pick: None,
     }
 }
 

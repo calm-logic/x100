@@ -52,6 +52,18 @@ fn every_tool_call_round_trips_inside_an_action() {
             task: Delegated::Raised(TaskId::from_u128(3)),
             effort: Effort::Low,
             priority: Default::default(),
+            models: vec![
+                x100_core::harness::ModelChoice {
+                    harness: Some(x100_core::id::HarnessId::from_u128(2)),
+                    model: x100_core::harness::ModelName("claude-opus-5-5".into()),
+                    effort: Effort::High,
+                },
+                x100_core::harness::ModelChoice {
+                    harness: None,
+                    model: x100_core::harness::ModelName("gpt-6-luna".into()),
+                    effort: Effort::Medium,
+                },
+            ],
         },
         ToolCall::Review {
             task: TaskId::from_u128(1),
@@ -184,20 +196,11 @@ fn every_tool_call_round_trips_inside_an_action() {
                 charter: "c".into(),
                 effort: range,
                 budget: Money::from_dollars(5),
-                driver: None,
             }],
         },
         ToolCall::SetEffort {
             agent: agent(1),
             range,
-        },
-        ToolCall::SetDriver {
-            agent: agent(1),
-            driver: Some(x100_core::harness::DriverPin {
-                provider: Some(x100_core::harness::HarnessProvider::Codex),
-                harness: None,
-                model: Some(x100_core::harness::ModelName("gpt-5.4".into())),
-            }),
         },
         ToolCall::SetBudget {
             lead: agent(1),

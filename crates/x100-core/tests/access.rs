@@ -79,8 +79,6 @@ impl Log {
             body: body.into(),
             attachments: Vec::new(),
             in_reply_to: None,
-            model: None,
-            effort: None,
         };
         self.push(by, ProjectEvent::MessageSent(message)).unwrap();
         id

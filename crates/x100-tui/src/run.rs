@@ -95,10 +95,6 @@ async fn event_loop(
     });
     let mut tui = Tui::new(client.clone(), tokio::runtime::Handle::current(), remember);
     loop {
-        // The daemon was started again from another build: nothing on screen can be kept up.
-        if let Some(m) = client.mismatch() {
-            return Err(std::io::Error::other(m));
-        }
         terminal.draw(|f| tui.app.draw(f))?;
         if tui.app.quit {
             return Ok(());

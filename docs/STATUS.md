@@ -5,6 +5,81 @@ for the session that orchestrates it. The full running log, run by run, is in `g
 
 ## Where the build stands
 
+- **The container backend's `stop_process` returns only once the process has ended inside (2026-11-28, built,
+  reviewed by Tech). Touches sandboxing.** The load flake in `container::a_served_port_is_reachable_on_the_hosts_loopback_only`
+  ("from a" at contract.rs:976) was a real bug: a stopped server still answered in its container. The helper's
+  `exec` now takes the stop signal first and treats a runtime client killed by it as a stop too, `kill` waits until
+  `run` has ended the command and all it started, and the host gives a container's `exec` 26 s (bubblewrap keeps
+  3 s) before killing it; a normal stop returns as soon as the command ends. The contract test changed only in its
+  message. New `x100-sandbox --test container_stop` drives the real `Container` backend on a stand-in runtime:
+  base 0 of 3 runs, fixed 5 of 5 idle and 5 of 5 beside 48 busy loops (the worker's runs), 3 of 3 in Tech's rerun.
+  Tech's rerun of the merged tree (`X100_SKIP=containers`): workspace build, clippy on x100-sandbox and fmt clean;
+  bubblewrap contract 18 passed, 3 failed for want of a network in the sandbox (`contained`,
+  `the_network_is_there_only_when_asked_for`, `a_served_port_is_reachable_on_the_hosts_loopback_only` at
+  contract.rs:945), 20 container tests SKIPPED and not checked; x100d `sandbox` 1 and `daemon_socket` 2 pass. Not
+  verified on a real Docker or Podman runtime, nor on macOS: the builder's run is `cargo test -p x100-sandbox --test
+  contract container::` and `--test container_stop`. A driver in a container is still stopped on x100-drivers'
+  own grace, which may be shorter than the runtime needs (follow-up raised).
+- **A limit nothing gives a reset for backs off instead of holding the account an hour (owner, 2026-11-28, built,
+  reviewed by Tech). Touches drivers and logins (how long a spent account is held).** A Gemini key's
+  `RESOURCE_EXHAUSTED` 429, or any limit whose words and reported windows give no reset, holds the account 2
+  minutes, doubling on each repeat up to `limit_fallback` (60 minutes); a turn that completes on the account resets
+  it. Logins follow the same rule, since it applies only when nothing gives a reset. The backoff is recorded with
+  the limit (`UsageReported.backoff`, `BackoffReset`, both read by default from older logs), so it survives a
+  restart, and the Log line names the account, the cool-off and its count, never a key. Tests: router
+  `a_limit_with_no_reset_backs_off_from_two_minutes_doubling_to_the_fallback_until_a_turn_completes`, orch
+  `a_keys_limit_with_no_reset_cools_off_two_minutes_doubling_to_an_hour` and
+  `a_turn_completed_on_the_key_starts_its_cool_off_again_from_two_minutes`, store
+  `a_keys_backoff_and_its_reset_read_back_after_a_reopen`. Fixtures `stored_logs/71379007` (expose and dogfood
+  left out for want of a network). Rerun by Tech after the merge (`X100_SKIP=browser,containers`): workspace build,
+  clippy and fmt clean; core 236, router 35, store 60, client lib 44, drivers 96, orch 271, x100d `capacity` 4,
+  `process` 12 and `handoff` 4 pass, at load 34 to 86. No whole-workspace test run. Not verified on macOS; no real
+  Gemini key was used.
+- **No client answers from a snapshot the daemon has moved on from (2026-11-28, built, reviewed by Tech).**
+  `x100-client` `Client::stale` says once whether the state a client holds is the daemon's now: the connection is
+  lost, or the daemon is another build. `Stale::says` writes the shared words, ending with how that client is
+  started again. The builder's MCP server refuses every tool call while the client is stale, including a call the
+  connection went down under; that was the cause of a project shown "paused" after it was resumed on a new
+  daemon, and of MCP `inbox` saying "Nothing waits for you" while `x100 waiting` listed the chief's question. The
+  terminal's full screen and the app show the words above everything until their own build is back. Tests:
+  x100-mcp `a_daemon_gone_or_of_another_build_is_never_answered_from_the_last_snapshot` and
+  `the_terminal_and_mcp_list_the_same_waiting_items`, x100-tui and x100-app `stale`; capture `capture-stale.sh`.
+  Rerun by Tech after the merge with the driver-pin and per-agent-branch changes: x100-client lib 44, x100-mcp
+  `builder` 6, x100-tui `stale` 1, x100-app `stale` 1, `other_build` 1 and `connecting` 3 pass; clippy on the four
+  crates and `cargo fmt --check` are clean. The WSL relay is not exercised by a test. Not verified on macOS or
+  Windows.
+- **No driver pin: a task's list of models, and the chat pick (PRD-83, with T-005 / PRD-13, 2026-11-28, built,
+  reviewed by Tech). Touches drivers (routing).** `DriverPin`, `set_driver` and every `driver` field are gone, with
+  no compatibility form. `delegate` takes `models`, an ordered list of model and effort pairs checked against what
+  the allowed harnesses offer inside the assignee's range; the router follows it in order, skips pairs that failed
+  on the task, fails over on spent, cooling, disallowed or failed entries, and falls back to the cheapest past its
+  end. The builder's chat pick belongs to the project (`ChatPickSet`, `Project::chat_pick`), set by `chat.send`
+  `pick`, MCP `send` `model`/`effort`/`auto` and the app's picker, which follows it across restarts; it is the
+  chief's only pin, and Auto keeps the warm picked driver until its warm period ends. Each driver records what chose
+  it (`Driver::chosen`), and the Log says so. Fixtures: `stored_logs/f1102949` (expose and dogfood left out, no
+  network). Evidence: `capture-chat-pick.sh` (Xvfb, OpenGL). Tech's rerun on the merge with PRD-89
+  (`X100_SKIP=browser,containers`, none skipped): workspace build, clippy and fmt pass; core 236, router 34, gate
+  80, client 54, mcp 7, proto 27, drivers 96, store 59, all pass; x100-orch 268 passed, 1 failed under load
+  (`capacity` `a_chief_with_no_task_whose_drivers_fail_stops_after_three`, a 500 ms wall-clock sleep, 6 of 6 alone
+  after); x100d `review`, `keep_session`, `handoff`, `rating`, `beginning`, `protocol`, `process` and `capacity`
+  pass. No whole-workspace test run. Not verified on macOS.
+
+- **A task handed on between agents running several tasks keeps each agent's work apart (2026-11-28, built,
+  reviewed by Tech, PRD-89, T-064). Touches git handling.** Each agent's branch for a task is
+  `x100/<agent>-<task>` in `.x100/worktrees/<agent>-<task>` (the owner agreed to the name on 2026-11-28), not one
+  `x100/<task>` shared by every agent the task passes through. The worker's branch starts from the hander's branch
+  for the task, so earlier work moves down with it; an accept merges into the hander's branch for the task
+  (`branches::Target::Task`) and a report merges the reporter's own, so each merge carries only its own task's
+  commits. A failed merge of a handed task tells the accepting agent it is back with the worker to resolve, and the
+  worker that it is back with it; `pack::items::describe` words each item for its reader, so a task item read
+  after the task moved on no longer tells the worker it is its to report. A `wait` on a merge that gave a handed
+  task back to the caller is over at once. Tests: x100-orch `task_branches` and `handed_merge`, both failing before
+  the change. Tech's rerun on the merge (`X100_SKIP=browser,containers`, none skipped): x100-orch 268, x100-store
+  59, x100-core 236, x100d `review` 8, `keep_session` 6, `handoff` 4, all pass. Still open: an agent with
+  `max_concurrency = 1` keeps one branch for all its tasks (approved follow-up). A task running on an old
+  `x100/<task>` branch when the daemon starts on this build is not carried over to the new name. Not verified on
+  macOS.
+
 - **Load flakes, part two (2026-11-28, built, reviewed by Tech).** The x100d `beginning` restart test read the chat
   by message id, and ids made in the same millisecond do not sort by time, so the answer could come first; it now
   reads the chat's order and waits with `until` (under 96 busy loops on 32 cores, base 78 of 80, fixed 40 of 40).

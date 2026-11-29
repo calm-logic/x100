@@ -72,8 +72,6 @@ impl LogBuilder {
                 body: body.into(),
                 attachments: vec![],
                 in_reply_to,
-                model: None,
-                effort: None,
             };
             b.push(Actor::Agent(from), ProjectEvent::MessageSent(m));
         });
@@ -101,8 +99,6 @@ impl LogBuilder {
             body: body.into(),
             attachments: vec![],
             in_reply_to,
-            model: None,
-            effort: None,
         };
         self.push(Actor::Builder, ProjectEvent::MessageSent(m));
         let ceo = self.state.project().expect("created").ceo;
@@ -160,7 +156,6 @@ impl LogBuilder {
             role: role.into(),
             charter: charter.clone(),
             effort: None,
-            driver: None,
             manager: false,
             max_concurrency: None,
         };
@@ -178,7 +173,6 @@ impl LogBuilder {
                     budget: None,
                 },
                 appearance: b.child_look(from, worker),
-                driver: None,
                 max_concurrency: 1,
             };
             b.push(Actor::Agent(from), ProjectEvent::AgentAdded(agent));
@@ -201,9 +195,25 @@ impl LogBuilder {
             Party::Agent(a) => self.state.current_task(a).map(|t| t.task.id),
             Party::Builder => None,
         };
-        self.open_under(from, to, title, ask, effort, parent)
+        self.open_under(from, to, title, ask, effort, parent, Vec::new())
     }
 
+    /// The same, to run on `models` in that order.
+    pub fn open_delegated_on(
+        &mut self,
+        from: Party,
+        to: AgentId,
+        effort: Effort,
+        models: Vec<crate::harness::ModelChoice>,
+    ) -> TaskId {
+        let parent = match from {
+            Party::Agent(a) => self.state.current_task(a).map(|t| t.task.id),
+            Party::Builder => None,
+        };
+        self.open_under(from, to, "t", "a", effort, parent, models)
+    }
+
+    #[allow(clippy::too_many_arguments)]
     fn open_under(
         &mut self,
         from: Party,
@@ -212,6 +222,7 @@ impl LogBuilder {
         ask: &str,
         effort: Effort,
         parent: Option<TaskId>,
+        models: Vec<crate::harness::ModelChoice>,
     ) -> TaskId {
         let id = self.id(TaskId::new);
         let task = Task {
@@ -231,6 +242,7 @@ impl LogBuilder {
             delegator: from,
             assignee: to,
             effort,
+            models,
             handed_from: None,
         });
         self.push(from.into(), ProjectEvent::TaskOpened { task, opening });
@@ -376,7 +388,7 @@ impl LogBuilder {
                 parent,
             } => {
                 let from = Party::Agent(scheduled_by);
-                Some(self.open_under(from, to, &title, &ask, effort, parent))
+                Some(self.open_under(from, to, &title, &ask, effort, parent, Vec::new()))
             }
             ProjectJob::Routine(_) => None,
         }
@@ -415,5 +427,6 @@ fn delegate_call(to: Delegatee, title: &str, ask: &str, effort: Effort) -> ToolC
         },
         effort,
         priority: Default::default(),
+        models: vec![],
     }
 }

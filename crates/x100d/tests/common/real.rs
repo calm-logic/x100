@@ -231,8 +231,10 @@ impl Real {
                 body,
                 vec![],
                 None,
-                Some(ModelName(self.program.model().into())),
-                None,
+                Some(x100_core::message::ChatPick {
+                    model: Some(ModelName(self.program.model().into())),
+                    effort: None,
+                }),
             )
             .await
             .unwrap();

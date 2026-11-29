@@ -36,8 +36,7 @@ async fn answered(client: &Client, project: ProjectId, body: &str) {
             body: body.into(),
             attachments: vec![],
             in_reply_to: None,
-            model: None,
-            effort: None,
+            pick: None,
         })
         .await
         .expect("the message is taken");

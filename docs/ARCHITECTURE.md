@@ -294,11 +294,11 @@ on lives in the daemon, in a form no provider owns, so any compatible driver can
 warm driver keeps the cache, compaction shrinks it, retirement drops it, and a handoff rebuilds it on another
 driver.
 
-**decided (owner, 2026-11-26)** A driver works for one worker for its whole life and is never moved to another, since its context is that worker's. By default (`max_concurrency == 1`), a worker has at most one active driver at a time (`Slot = (AgentId, None)`). A manager can configure a durable worker with `max_concurrency > 1` (for example, `Optimizer` with `max_concurrency: 3`) to run competing or parallel tasks concurrently: each concurrent task gets its own `Slot = (AgentId, Some(TaskId))`, its own driver (`Driver.task = Some(task)`), its own `(Worker, Task)` sandbox, and its own per-task git branch (`x100/<task>`), while sharing the worker's serialized memories and skills. When competing strategies report back, the manager accepts the winner (`Verdict::Accept`, merging its branch) and discards losing strategies (`Verdict::Discard { reason }`, closing them without merging and marking their branches `BranchStatus::Discarded`).
+**decided (owner, 2026-11-26)** A driver works for one worker for its whole life and is never moved to another, since its context is that worker's. By default (`max_concurrency == 1`), a worker has at most one active driver at a time (`Slot = (AgentId, None)`). A manager can configure a durable worker with `max_concurrency > 1` (for example, `Optimizer` with `max_concurrency: 3`) to run competing or parallel tasks concurrently: each concurrent task gets its own `Slot = (AgentId, Some(TaskId))`, its own driver (`Driver.task = Some(task)`), its own `(Worker, Task)` sandbox, and its own per-task git branch (`x100/<agent>-<task>`, as below), while sharing the worker's serialized memories and skills. When competing strategies report back, the manager accepts the winner (`Verdict::Accept`, merging its branch) and discards losing strategies (`Verdict::Discard { reason }`, closing them without merging and marking their branches `BranchStatus::Discarded`).
 
-**proposed (2026-11-28, PRD-89, needs the owner's agreement on the name)** A task handed on whole between two
+**decided (owner, 2026-11-28, PRD-89)** A task handed on whole between two
 agents that each run several tasks at once has a branch for each of them: an agent's branch for a task is
-`x100/<agent>-<task>`, in `.x100/worktrees/<agent>-<task>`, so neither works on the other's checkout and each
+`x100/<agent>-<task>` (the name the owner agreed to on 2026-11-28), in `.x100/worktrees/<agent>-<task>`, so neither works on the other's checkout and each
 merge carries only its own task's commits. (`x100/<task>/<agent>` would clash with the `x100/<task>` refs in
 existing repositories, and `x100/<agent>/<task>` with the agent branch `x100/<agent>`.) The worker's branch
 starts from the hander's branch for the task, so the work begun before the hand-on moves down with the task.
@@ -307,7 +307,7 @@ The worker's accepted work merges into the hander's branch for the task when it 
 hander's other tasks goes with it. A send-back leaves the worker on its branch, and its next report merges
 from there. An agent with `max_concurrency == 1` still has one branch for all its tasks, so a merge of one of
 them carries the others' commits; giving every task a branch of its own for such agents would change the
-decided default above.
+decided default above. The owner approved that change on 2026-11-28; it is not built yet.
 
 ## Harnesses
 
@@ -447,8 +447,31 @@ cache expires (`StartReason::Resumed`), falling back to a fresh start pack if re
 
 ## Finding a driver
 
-**decided (owner, 2026-11-11)** The daemon finds or allocates a compatible driver for all work. No agent and no
-builder picks one by hand.
+**decided (owner, 2026-11-11)** The daemon finds or allocates a compatible driver for all work. Nothing pins an
+agent to a harness or model.
+
+**decided (owner, 2026-11-28, PRD-83)** Two choices come before the router's cheapest, and neither is a pin on an
+agent:
+
+- **The builder's pick in the chat**, which the chief runs on. The builder sends a message with a model, an
+  effort or both picked, and the project keeps the pick (`ProjectEvent::ChatPickSet`, the builder's only, read by
+  every client from `Project::chat_pick`) for every later turn of the chief until the builder picks again or
+  picks Auto. A message sent with no pick leaves it as it is. It is the only pin. A warm chief driver on another
+  model is retired (`Unfit::NotPicked`), and one mid-task hands off (`PlannedReason::Picked`). Switching to Auto
+  retires nothing: the warm driver on the picked model keeps the chief's turns until its warm period ends, and
+  only the chief's next new driver is the router's.
+- **A task's list of models.** A manager hands a task on with `delegate` `models`, an ordered list of model and
+  effort pairs, one per harness it wants used, each optionally naming the harness (the account). The list is
+  checked against what the allowed harnesses offer, at the efforts they offer and inside the assignee's range,
+  and kept with the assignment (`Assignment::models`). The router starts the first entry every rule passes,
+  passing over the entries whose harness and model failed on the task while a later one fits: a spent account, a
+  cool-off, a disallowed harness or a failure moves the task down the list. Past the end the router chooses the
+  cheapest as for any task. A warm driver on any entry keeps the task's turns; one off the list is retired
+  (`Unfit::OffTheList`).
+
+What chose each driver is in its record (`Driver::chosen`: `Router`, `Pick`, `List { entry }`, `PastList`), and the
+Log line of its start says so: "as the builder picked in the chat", "entry 2 of its task's list of models", or
+"the cheapest that fits, as no entry of its task's list of models could run it".
 
 **proposed** Each harness publishes the models it runs, each at one or more effort levels (Low to Max) with a
 price. The delegator states the effort a task needs when it delegates it. A driver is compatible with an agent's
@@ -537,10 +560,9 @@ effort. With no decision model connected, the chief gets the mid tier at a defau
   | Very hard | Top | Max |
   | Not rated | Mid | The chief's range as it stands: Medium to High for a new project |
 
-- **Sticky builder model selection.** When the builder picks a specific model or effort in the chat selector
-  (rather than Auto), the latest builder-to-chief message's `(model, effort)` sticks across all subsequent chief
-  turns (including worker reports, comments, waits, handoffs and cold starts) and overrides router/triage
-  downgrades until the builder sends a later message on Auto.
+- **The builder's pick.** A model or effort the builder picked in the chat holds for every turn of the chief
+  (worker reports, comments, waits, handoffs and cold starts included) and comes before the rating's tier and
+  any triage of effort, until the builder picks Auto (see [Finding a driver](#finding-a-driver)).
 - **When.** Before the chief's turn on the builder's first message, so its first driver already fits. The fold
   keeps where the rating stands: awaited, due once the builder writes, rated, or passed when the chief had a
   driver after the first message with no rating, which is every log written before R5 whose chief had started.
@@ -667,7 +689,16 @@ the account to, and its Log line names the account, the harness's words and that
 zone this machine's database does not know, a delay longer than 31 days or below zero, or a time out of range
 makes the time unreadable; the parser never panics on the provider's words. Words that name no window are taken
 to mean the account's fullest window that resets later; words with no time it can read fall back on that
-window's reset, and failing that on the daemon's `limit_fallback` (an hour), after which one turn tries again.
+window's reset. When nothing gives a reset, the account is held for its backoff (owner, 2026-11-28): two
+minutes for the first such limit, doubling on each repeat (4, 8, 16, 32) up to the daemon's `limit_fallback`
+(an hour), after which one turn tries again. Google's `RESOURCE_EXHAUSTED` on a Gemini key is the case it is
+for: it does not say whether a per-minute or a daily quota ran out, so a per-minute one costs minutes and a
+spent daily quota still ends up held for the hour. Logins take the same backoff, for the same reason: a
+login's limit nearly always names its reset or has a reported window that does, and when neither does, x100
+knows no more of it than of a key's. A turn that completes on the account ends the backoff with
+`BackoffReset`, so the next limit starts again from two minutes. Each hold is recorded with its limit in
+`UsageReported` (`backoff`: its count and length), so it survives a restart as the hold itself does, and the
+failure's Log line names the account, the cool-off and its count.
 The agent's next driver is a takeover as for any failure: the router skips every harness on the spent login, so
 the work goes to another allowed harness if one fits, or is queued until the reset. Nothing retries in a loop: a
 spent login is out of every choice until its reset job fires.
@@ -1933,6 +1964,16 @@ background, such as a dev server, belong to the sandbox and keep running through
 sandbox stops them. A harness stops its own background commands when it stops, so such a process is started with
 the daemon's `start_process` tool, which runs it in the sandbox outside any driver.
 
+**proposed (2026-11-28)** Stopping such a process returns once it, and everything it started, has ended inside,
+so a server stopped there no longer answers and its port is free for the next. A container runtime does not end
+what an `exec` started when that `exec`'s client dies, so on containers the helper's `exec` on the host ends the
+command through the helper's `kill` inside, which returns only when the helper's `run` has ended it. The stop
+signal reaches the runtime's client too, so `exec` stops whether it sees the signal or the client dying of it
+first. The host gives `exec` up to 26 seconds (`helper::STOP_TAKES` and one more) before it kills it, rather than
+bubblewrap's 3: a runtime under load can take seconds to start the `kill`, and killed before then, `exec` leaves
+the command running in the container. `x100-sandbox --test container_stop` checks this on a stand-in runtime,
+which runs each `exec` on the host and, like Docker and Podman, does not end it when its client dies.
+
 **proposed** A sandbox has no network of its own. Sandboxes reach the outside only through the vault's proxy,
 which is what makes the next section true, and a harness's own traffic to its provider takes the same route. The
 backend maps endpoints into the sandbox: the daemon's tool address, and for each driver its own route on the
@@ -3197,7 +3238,17 @@ showing an error. If another client is connected or an agent turn is running, th
 and one fails when the handshake's shape changes until the version is raised. The client names both builds and
 what to do: stop the daemon and start x100 again, which starts the daemon built with it, or use the x100 built
 with the daemon. The terminal interface prints that and exits 5. The desktop app shows it in a window of its own
-at the start, and in place of "Reconnecting to the daemon" if a daemon of another build takes the socket later.
+at the start.
+
+**proposed (2026-11-28)** Once a client has held a snapshot, a connection that goes down, or a daemon of another
+build that takes the socket later, leaves the client holding state the daemon has moved on from. `Client::stale`
+says so in one place (`x100-client` `link`): the connection is lost, or the daemon is another build, and `None`
+while the client follows the daemon. Every client reads it, and says it in the words of `Stale::says`, which end
+with how that client is started again. The builder's MCP server answers no tool call while it holds: each call
+is refused with those words, before it runs and after one the connection went down under, since a snapshot that
+said a project was paused after it had been resumed on a new daemon once misled the builder. The terminal's full
+screen and the desktop app show the words above whatever they show, until a daemon of their own build is back
+and they follow it again.
 
 | Option | For | Against |
 |---|---|---|

@@ -51,6 +51,18 @@ pub struct UsageWindow {
     pub models: Option<BTreeSet<ModelName>>,
 }
 
+/// How long an account is held after a limit nothing gave a reset for, and how many such limits
+/// it has had in a row since a turn last completed on it. Google's `RESOURCE_EXHAUSTED` on a
+/// Gemini key says neither whether a per-minute or a daily quota ran out nor when it comes back, so
+/// the hold starts short and doubles on each repeat up to the daemon's `limit_fallback`: a
+/// per-minute limit costs minutes, and a spent daily quota still ends up held.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct Backoff {
+    /// Which limit in a row this is: 1 for the first since a turn last completed on the account.
+    pub count: u32,
+    pub lasts: std::time::Duration,
+}
+
 impl UsageWindow {
     /// Whether it holds back `model`.
     pub fn covers(&self, model: &ModelName) -> bool {

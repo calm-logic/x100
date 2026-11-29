@@ -111,6 +111,10 @@ pub struct Project {
     /// Since when the builder has had it paused, while it is.
     #[serde(default)]
     pub paused: Option<Timestamp>,
+    /// The model and effort the builder picked in the chat for the chief, until set back to
+    /// Auto, which is `None`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub chat_pick: Option<crate::message::ChatPick>,
 }
 
 impl Project {
@@ -286,7 +290,6 @@ impl AgentRecord {
             skills: Vec::new(),
             processes: BTreeMap::new(),
             spent: Spent::default(),
-            driver: None,
             max_concurrency: 1,
         }
     }
@@ -444,6 +447,13 @@ impl ProjectState {
             P::MergeApproved { task, approval } => self.merge_approved(*task, approval, ch),
             P::MergeRemade(r) => self.merge_remade(s, r, ch),
             P::MessageSent(m) => self.message_sent(s, m, ch),
+            P::ChatPickSet(_) if s.by != Actor::Builder => Err((None, Corrupt::BuildersOnly)),
+            P::ChatPickSet(pick) => {
+                self.project_mut()?.chat_pick = pick.clone().and_then(|p| p.normalized());
+                ch.part(ProjectPart::Settings);
+                ch.part(ProjectPart::Chat);
+                Ok(())
+            }
             P::JobScheduled(j) => self.job_scheduled(s, j, ch),
             P::Job { job, event } => self.job_event(job, event, ch),
             P::ActionProposed(a) => self.action_proposed(s, a, ch),
@@ -563,6 +573,7 @@ impl ProjectState {
             repository: None,
             objective: None,
             paused: None,
+            chat_pick: None,
         });
         self.agents.insert(
             ceo,

@@ -297,10 +297,7 @@ impl Render for Shell {
         let aside = session.aside();
         let settings_open = session.settings_open();
         let selected = session.selected();
-        let down = (*session.link() == Link::Down).then(|| match session.client().mismatch() {
-            Some(m) => crate::other_build::says(&m),
-            None => "Reconnecting to the daemon…".into(),
-        });
+        let down = session.connection_notice();
         let instead = self.says(cx);
         self.started = self.selected_started(cx);
         let title = self.title_of(cx);
@@ -511,6 +508,7 @@ impl Render for Shell {
                 .when_some(down, |d, down| {
                     d.child(
                         div()
+                            .debug_selector(|| "connection-notice".into())
                             .flex_none()
                             .px(px(14.))
                             .py(px(6.))

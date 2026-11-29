@@ -301,8 +301,7 @@ impl Run {
                 body: body.into(),
                 attachments: vec![],
                 in_reply_to: None,
-                model: None,
-                effort: None,
+                pick: None,
             })
             .await
             .map_err(|e| e.to_string())

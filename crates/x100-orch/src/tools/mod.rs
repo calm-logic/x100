@@ -266,7 +266,8 @@ pub(crate) fn plan(state: &ProjectState, ctx: &Ctx, call: &ToolCall) -> Result<P
             task,
             effort,
             priority,
-        } => work::delegate(&at, to, task, *effort, *priority),
+            models,
+        } => work::delegate(&at, to, task, *effort, *priority, models),
         ToolCall::Review { task, verdict } => work::review(&at, *task, verdict),
         ToolCall::Report {
             task,
@@ -404,7 +405,6 @@ pub(crate) fn plan(state: &ProjectState, ctx: &Ctx, call: &ToolCall) -> Result<P
         ToolCall::FormTeam { leads } => team::form(&at, leads),
         ToolCall::SetEffort { agent, range } => team::set_effort(&at, *agent, *range),
         ToolCall::SetBudget { lead, budget } => team::set_budget(&at, *lead, *budget),
-        ToolCall::SetDriver { agent, driver } => team::set_driver(&at, *agent, driver.clone()),
         ToolCall::ReadSpec { spec } => team::read_spec(&at, *spec),
         ToolCall::WriteSpec { spec, status, body } => team::write_spec(&at, *spec, *status, body),
         ToolCall::AddFile {
@@ -445,7 +445,6 @@ pub(crate) fn plan(state: &ProjectState, ctx: &Ctx, call: &ToolCall) -> Result<P
             effort,
             budget,
             max_concurrency,
-            driver,
         } => team::create_worker(
             &at,
             role,
@@ -454,7 +453,6 @@ pub(crate) fn plan(state: &ProjectState, ctx: &Ctx, call: &ToolCall) -> Result<P
             *effort,
             *budget,
             *max_concurrency,
-            driver.as_deref(),
         ),
         ToolCall::ListSecrets {} => team::list_secrets(&at),
         ToolCall::UpdateProjectSettings {
@@ -816,7 +814,6 @@ pub(crate) fn reply(call: &ToolCall, events: &[ProjectEvent]) -> String {
         }
         ToolCall::SetEffort { agent, .. } => json!({ "agent": agent }),
         ToolCall::SetBudget { lead, .. } => json!({ "agent": lead }),
-        ToolCall::SetDriver { agent, driver } => json!({ "agent": agent, "driver": driver }),
         ToolCall::CreateWorker { .. } => {
             let added = events.iter().find_map(|e| match e {
                 ProjectEvent::AgentAdded(a) => Some(json!({

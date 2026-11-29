@@ -10,7 +10,7 @@ use crate::environment::{EnvironmentKind, EnvironmentPurpose, EnvironmentStatus}
 use crate::event::Seq;
 use crate::evidence::{EvidenceDraft, EvidenceKind, Step, Target};
 use crate::file::ContentHash;
-use crate::harness::DriverPin;
+use crate::harness::ModelChoice;
 use crate::id::{
     AgentId, CodebaseId, CommentId, EnvironmentId, FileId, JobId, MessageId, SpecDocId, SpecId,
     TaskId,
@@ -38,6 +38,10 @@ pub enum ToolCall {
         /// existed made it normal.
         #[serde(default, skip_serializing_if = "Priority::is_normal")]
         priority: Priority,
+        /// The models and efforts to run it on, in the order to try them, one per harness the
+        /// delegator wants used. Empty leaves the choice to the router.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        models: Vec<ModelChoice>,
     },
     /// Accept a report on a task the agent delegated, or send the task back.
     Review {
@@ -220,13 +224,6 @@ pub enum ToolCall {
         lead: AgentId,
         budget: Money,
     },
-    /// Chief or lead. Pin an agent to a specific allowed harness, provider, and/or model, or pass
-    /// `None` to return it to automatic routing.
-    SetDriver {
-        agent: AgentId,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        driver: Option<DriverPin>,
-    },
     /// The CEO only, for reflection: the project's log between two points.
     ReadLog {
         from: Seq,
@@ -298,8 +295,6 @@ pub enum ToolCall {
         budget: Option<Money>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         max_concurrency: Option<u32>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        driver: Option<Box<DriverPin>>,
     },
     /// List placeholder secret references available to this project (never raw values).
     ListSecrets {},
@@ -424,9 +419,6 @@ pub enum Delegatee {
         role: String,
         charter: String,
         effort: Option<EffortRange>,
-        /// Optional harness, provider, and/or model pinned to this worker (`None` = automatic).
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        driver: Option<Box<DriverPin>>,
         /// Whether this new worker is a manager who may create workers, raise tasks, delegate, and
         /// review reports.
         #[serde(default, skip_serializing_if = "is_false")]

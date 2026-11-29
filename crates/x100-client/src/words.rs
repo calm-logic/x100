@@ -53,24 +53,6 @@ pub fn harness(daemon: &DaemonState, id: HarnessId) -> String {
     }
 }
 
-/// A pinned harness/provider/model selection, in plain words.
-pub fn driver_pin(daemon: &DaemonState, pin: &x100_core::harness::DriverPin) -> String {
-    let mut parts = Vec::new();
-    if let Some(id) = pin.harness {
-        parts.push(harness(daemon, id));
-    } else if let Some(provider) = pin.provider {
-        parts.push(provider.name().to_owned());
-    }
-    if let Some(model) = &pin.model {
-        parts.push(model.0.clone());
-    }
-    if parts.is_empty() {
-        "Auto".into()
-    } else {
-        parts.join(" \u{b7} ")
-    }
-}
-
 /// Concise label for a configured harness account in Settings: provider name plus account label,
 /// login path, or auth method when needed to distinguish accounts.
 pub fn harness_account(daemon: &DaemonState, h: &x100_core::harness::Harness) -> String {
