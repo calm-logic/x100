@@ -621,23 +621,38 @@ async fn the_eval_time_and_the_spend_recorded_are_what_the_clock_and_the_ledger_
         .set_objective(
             w.project,
             Some(objective(
-                "touch \"$X100_HIDDEN/started\"; sleep 2; cat score.txt",
+                "touch \"$X100_HIDDEN/started\"; until [ -e \"$X100_HIDDEN/go\" ]; do sleep 0.05; done; cat score.txt",
             )),
         )
         .await
         .unwrap();
     // These tests run uncontained, so the eval can say through its hidden directory that it has
-    // started.
-    let started = w.state().objective().unwrap().hidden.join("started");
-    for _ in 0..600 {
-        if started.exists() {
-            break;
-        }
+    // started, and wait there until the clock has moved: a fixed sleep would let a slow machine
+    // see it start only once it had ended.
+    let hidden = w.state().objective().unwrap().hidden.clone();
+    let started = hidden.join("started");
+    let hung = std::time::Instant::now() + HUNG;
+    while !started.exists() {
+        // The eval runs once round 1 ends, after the turns that take it past its budget; until
+        // then something works towards it.
+        let s = w.state();
+        let open = s
+            .round(RoundNo(1))
+            .is_some_and(|r| r.state == RoundState::Open);
+        assert!(!(open && quiet(&s)), "round 1 never ended\n{}", w.summary());
+        assert!(
+            s.round(RoundNo(1)).is_none_or(|r| r.scored().is_none()),
+            "round 1 was scored before its eval started"
+        );
+        assert!(
+            std::time::Instant::now() < hung,
+            "hung: the eval never started"
+        );
         tokio::time::sleep(Duration::from_millis(50)).await;
     }
-    assert!(started.exists(), "the eval started");
     // The eval takes the time the clock says it took, not the machine's.
     w.clock.advance(Duration::from_secs(90));
+    std::fs::write(hidden.join("go"), "").unwrap();
     w.until("round 1 is scored", |s| {
         s.round(RoundNo(1)).is_some_and(|r| r.scored().is_some())
     })
