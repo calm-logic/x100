@@ -1069,3 +1069,62 @@ fn a_worktree_put_back_before_a_merge_names_what_committing_it_would_undo() {
     assert_eq!(sh(&lead, &["rev-parse", "x100/lead^"]).trim(), merge);
     let _ = main;
 }
+
+/// A merge that deletes a file a merge before it added leaves a clean worktree that undoes
+/// nothing: the deletion is the branch's work, not a put-back (T-091, the Turns false positive).
+#[test]
+fn a_merge_that_deletes_a_file_leaves_a_clean_worktree_that_undoes_nothing() {
+    let (dir, git) = project_with_history();
+    let _main = dir.path();
+    let lead = git
+        .create_worktree(AgentId::from_u128(6), "x100/lead2", "main")
+        .unwrap();
+    let first = git
+        .create_worktree(AgentId::from_u128(7), "x100/first2", "x100/lead2")
+        .unwrap();
+    write(&first.join("migration.txt"), "the migration\n");
+    write(&first.join("script.py"), "print('drop')\n");
+    git.commit(&first, "x100: work of first").unwrap();
+    sh(
+        &lead,
+        &[
+            "merge",
+            "--no-ff",
+            "-q",
+            "-m",
+            "x100: merge x100/first2",
+            "x100/first2",
+        ],
+    );
+    let added = sh(&lead, &["rev-parse", "HEAD"]).trim().to_owned();
+
+    // A later worker deletes both files, and the lead merges that deletion.
+    let second = git
+        .create_worktree(AgentId::from_u128(8), "x100/second2", "x100/lead2")
+        .unwrap();
+    fs::remove_file(second.join("migration.txt")).unwrap();
+    fs::remove_file(second.join("script.py")).unwrap();
+    git.commit(&second, "x100: work of second").unwrap();
+    sh(
+        &lead,
+        &[
+            "merge",
+            "--no-ff",
+            "-q",
+            "-m",
+            "x100: merge x100/second2",
+            "x100/second2",
+        ],
+    );
+    assert_ne!(sh(&lead, &["rev-parse", "HEAD"]).trim(), added);
+    assert_eq!(
+        sh(&lead, &["status", "--porcelain"]),
+        "",
+        "the worktree is clean"
+    );
+    assert_eq!(
+        git.undone_merges(&lead).unwrap(),
+        vec![],
+        "a clean worktree at a merge that deletes files undoes nothing"
+    );
+}

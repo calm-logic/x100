@@ -2595,6 +2595,11 @@ The paths are the machine's own, which is the daemon's on Linux and macOS.
 recording of it working, at least on the builder's machine, is made and kept with its task. It shows in Files,
 playable, tagged as evidence and linked to the task. This is enforced, not only asked for.
 
+**proposed (PRD-103, 2026-11-29)** Which evidence shows inline in chat is decided in `x100-core` (`evidence::shows_inline`,
+`evidence::inline_files`): a recording or a screenshot that has a file. A command log, a metric or a file-less item stays
+on its task's card. A file posted more than once is one card, in the order the evidence has it. The clients render it;
+the rule itself is the core's.
+
 **decided (owner, 2026-11-14)** The daemon records, not the agent. An agent calls `record_evidence` with its task,
 a target and steps. The daemon opens the target in a headless Chrome or Chromium on the builder's machine, plays
 the steps as a person would, and encodes the frames as a GIF. The agent's own sandbox has no network and no browser,

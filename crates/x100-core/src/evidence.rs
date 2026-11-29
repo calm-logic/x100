@@ -171,6 +171,33 @@ pub fn is_page(path: &str) -> bool {
     })
 }
 
+/// Whether an evidence item shows inline in chat, beside the task that cites it (PRD-103): a
+/// recording or a screenshot with a file the viewer can show. A command log, a metric or any
+/// other kind stays on its task's card.
+pub fn shows_inline(item: &EvidenceItem) -> bool {
+    item.file.is_some()
+        && matches!(
+            item.kind,
+            EvidenceKind::BrowserRecording { .. } | EvidenceKind::Screenshot { .. }
+        )
+}
+
+/// The files of a task's evidence to show inline, each once and in the order given, so one file
+/// posted with a report and again with a comment is one card.
+pub fn inline_files<'a>(items: impl IntoIterator<Item = &'a EvidenceItem>) -> Vec<FileId> {
+    let mut files: Vec<FileId> = Vec::new();
+    for file in items
+        .into_iter()
+        .filter(|item| shows_inline(item))
+        .filter_map(|item| item.file)
+    {
+        if !files.contains(&file) {
+            files.push(file);
+        }
+    }
+    files
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

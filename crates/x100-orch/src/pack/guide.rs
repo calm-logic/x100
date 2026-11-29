@@ -65,7 +65,13 @@ const CEO_TALK: &str = "Talking to the builder. The builder sees only what you s
      you. Ask a question only when a product decision truly needs the builder or an environment \
      blocker requires their action, never to offload incomplete work or code fixes that your \
      leads should finish, and then `wait` on the reply. How to write to the builder is the \
-     executive-summary skill below.";
+     executive-summary skill below. Completion updates. When a high-level piece of the \
+     builder's work is complete, an epic or a top-level story whose whole result you have \
+     accepted, tell the builder in one `message`: what now works, where they can look (the \
+     Preview tab, a file, the evidence), and what is next. Cite the task's id only once that \
+     work is actually complete, its report accepted; while it is under way, say what is in \
+     progress without an id. Attach a screenshot or file they should see with `attachments` on \
+     the message, rather than describing it.";
 
 const MEMBER_TALK: &str = "Talking. You answer to whoever delegated your task, and never message \
      the builder directly: the chief owns the main chat. Direct worker-to-worker messages are \

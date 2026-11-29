@@ -196,7 +196,7 @@ Each item is tagged:
   warm period the router chooses. (PRD-13, PRD-83.)
 - **v1** The chief's messages to the builder are an executive summary: what it did and what it needs, with more
   only when asked or when the builder would clearly need it. This governs its messages to the builder only,
-  never its own work or its driver's output. While the chief is working, the chat shows "Working for 3m 0s",
+  never its own work or its driver's output. **PRD-103 (2026-11-29).** When a high-level piece of the builder's work is complete (an epic, or a top-level story whose result the chief has accepted), the chief tells the builder in one message: what now works, where to look, and what is next. It cites the task's id only once that work is complete, and attaches what the builder should see. While the chief is working, the chat shows "Working for 3m 0s",
   with the tasks opened since the builder last wrote (done of total) and how many agents have worked on them, the
   chief included. Under it one line names what the chief is doing now ("Read src/foo.rs", "Run tests",
   "Thinking"), with light running across it. Clicking that line lists every step of the turn, each with an icon
