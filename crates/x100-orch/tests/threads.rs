@@ -217,6 +217,7 @@ async fn a_comment_on_a_story_and_one_on_a_file_each_wake_the_owner_who_answers_
     // What Tech was told: the comment, the thread before it, and to act and answer there.
     let told = x100_orch::pack::describe(
         &s,
+        tech,
         &InboxItem::Comment {
             on: Target::Task(story),
             comment: asked,

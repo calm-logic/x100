@@ -169,7 +169,7 @@ Core entities (aligned with the 20-entity organisation model; stored-log wire na
 | `Task` | Work item with parent in task tree, linked `spec_ids` (and legacy `serves`/`also_serves`), touched `codebases`, delegator, assignee, effort, status (`NewIdea`, `InProgress`, `InReview`, `Promoting`, `Done`), progress note, report, and thread. Supports `Verdict::Discard` for closing losing swarm tasks without merging. |
 | `Comment` | Note on a `Task` or `Specification` (`Target::Task`, `Target::Spec`, `Target::SpecItem`; standalone `Target::File` comments are refused for new writes while kept foldable for stored logs), with optional `in_reply_to` and explicit `mentions` / `@Role` parsing. Alerts assignees, supervisor on assignee comment, chief on spec comment, and mentioned workers. |
 | `EvidenceItem` | First-class verification evidence (`BrowserRecording`, `Screenshot`, `CommandLog`, `Metric`, `Artifact`) linked to a `Task` and the `Environment` it was captured on (`captured_on`). |
-| `Codebase`, `Branch`, `CommitRecord` | First-class git repositories (`0..*` per project), per-`(Task, Codebase)` branches (`x100/<task>` with status `Active`/`Merged`/`Discarded`), and commit records linked to `(Codebase, Branch, Task, Worker)`. |
+| `Codebase`, `Branch`, `CommitRecord` | First-class git repositories (`0..*` per project), per-`(Task, Codebase)` branches (one per agent that works on the task, `x100/<agent>-<task>`, with status `Active`/`Merged`/`Discarded`), and commit records linked to `(Codebase, Branch, Task, Worker)`. |
 | `Vault` & `Secret` (`Credential`) | Explicit `VaultScope::Global` and `VaultScope::Project(ProjectId)` vaults; workers see placeholder refs and scope via `list_secrets` and never raw secret values. |
 | `Action`, `Project`, `Harness`, `Machine`, `Message`, `Inbox`, `Job`, `Wait`, `FileRef`, `Ledger`, `Skill`, `Memory` | Described in the sections below. |
 
@@ -202,7 +202,12 @@ turn and Warm between turns.
 - A task delegated new starts In progress. `report` moves it to In review.
 - Accepting it moves it to Promoting while the assignee's branch is merged, then to Done.
 - In review → In progress when the delegator sends it back, a failed task included.
-- Promoting → In progress when the merge fails.
+- Promoting → In progress when the merge fails. **proposed (2026-11-28, T-064)** The task is back with its
+  assignee to resolve: the assignee is told why, and the agent that accepted it is told that it is back with
+  the assignee to resolve and that its next report comes to it. Only once that report is accepted and merged is a
+  task handed on back with the agent that handed it, to report in turn. Inbox items are worded when they are
+  read, so `pack::items::describe` takes its reader: a task item read after the task has moved on says who has it
+  now, and tells the reader nothing of it is its to do.
 - In progress → In progress when its assignee hands it on whole to one of its own agents (`delegate` with
   `task: { held }`). The new assignment keeps the one it was handed on from. Once the agent that handed it
   accepts the work and it is merged, or discards it, the task is In progress again under that earlier
@@ -289,7 +294,20 @@ on lives in the daemon, in a form no provider owns, so any compatible driver can
 warm driver keeps the cache, compaction shrinks it, retirement drops it, and a handoff rebuilds it on another
 driver.
 
-**decided (owner, 2026-11-26)** A driver works for one worker for its whole life and is never moved to another, since its context is that worker's. By default (`max_concurrency == 1`), a worker has at most one active driver at a time (`Slot = (AgentId, None)`). A manager can configure a durable worker with `max_concurrency > 1` (for example, `Optimizer` with `max_concurrency: 3`) to run competing or parallel tasks concurrently: each concurrent task gets its own `Slot = (AgentId, Some(TaskId))`, its own driver (`Driver.task = Some(task)`), its own `(Worker, Task)` sandbox, and its own per-task git branch (`x100/<task>`), while sharing the worker's serialized memories and skills. When competing strategies report back, the manager accepts the winner (`Verdict::Accept`, merging its branch) and discards losing strategies (`Verdict::Discard { reason }`, closing them without merging and marking their branches `BranchStatus::Discarded`).
+**decided (owner, 2026-11-26)** A driver works for one worker for its whole life and is never moved to another, since its context is that worker's. By default (`max_concurrency == 1`), a worker has at most one active driver at a time (`Slot = (AgentId, None)`). A manager can configure a durable worker with `max_concurrency > 1` (for example, `Optimizer` with `max_concurrency: 3`) to run competing or parallel tasks concurrently: each concurrent task gets its own `Slot = (AgentId, Some(TaskId))`, its own driver (`Driver.task = Some(task)`), its own `(Worker, Task)` sandbox, and its own per-task git branch (`x100/<agent>-<task>`, as below), while sharing the worker's serialized memories and skills. When competing strategies report back, the manager accepts the winner (`Verdict::Accept`, merging its branch) and discards losing strategies (`Verdict::Discard { reason }`, closing them without merging and marking their branches `BranchStatus::Discarded`).
+
+**decided (owner, 2026-11-28, PRD-89)** A task handed on whole between two
+agents that each run several tasks at once has a branch for each of them: an agent's branch for a task is
+`x100/<agent>-<task>` (the name the owner agreed to on 2026-11-28), in `.x100/worktrees/<agent>-<task>`, so neither works on the other's checkout and each
+merge carries only its own task's commits. (`x100/<task>/<agent>` would clash with the `x100/<task>` refs in
+existing repositories, and `x100/<agent>/<task>` with the agent branch `x100/<agent>`.) The worker's branch
+starts from the hander's branch for the task, so the work begun before the hand-on moves down with the task.
+The worker's accepted work merges into the hander's branch for the task when it has one
+(`branches::Target::Task`), and the hander's report merges its own branch for the task, so nothing of the
+hander's other tasks goes with it. A send-back leaves the worker on its branch, and its next report merges
+from there. An agent with `max_concurrency == 1` still has one branch for all its tasks, so a merge of one of
+them carries the others' commits; giving every task a branch of its own for such agents would change the
+decided default above. The owner approved that change on 2026-11-28; it is not built yet.
 
 ## Harnesses
 
