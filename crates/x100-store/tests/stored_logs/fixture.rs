@@ -392,7 +392,7 @@ fn project_facts(s: &ProjectState) -> Map<String, Value> {
         })))),
         "tasks": keyed(s.tasks().map(|t| {
             let (assignment, report) = match &t.state {
-                x100_core::task::TaskState::NewIdea => (None, None),
+                x100_core::task::TaskState::NewIdea | x100_core::task::TaskState::Discarded => (None, None),
                 x100_core::task::TaskState::InProgress(a) => (Some(a), None),
                 x100_core::task::TaskState::InReview(a, r)
                 | x100_core::task::TaskState::Promoting(a, r)
