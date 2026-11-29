@@ -429,6 +429,13 @@ two parts so the provider's prompt cache stays hot across agents and restarts (R
   5. Running sandbox processes, the daemon tool calls made in the task with their results, the worktree's diff
      since the task began, and as much of the transcript's tail as fits.
 
+**proposed (2026-11-28, tsk_01M8JSPG12S5G1Y1P6Z1SRF5FP)** Every file the pack or an inbox item shows is named
+with its id, so the agent can pass it on in `attachments` or as `comment` evidence: a message's or a task's files
+as one line each, `Attached: fil_… (name)`, the id first as in `Task: tsk_… (title)`; a file on a piece of
+evidence, in a comment's item and in thread lines, as `[file: name (fil_…)]`; and a chat message's files in the
+chief's recent chat as `[attached: name (fil_…), …]`. The current task lists its own files after its ask. No agent
+tool reads a file's bytes: an agent passes a file on, and cannot open it.
+
 The pack takes at most a set share of the new model's context window, and no section can push it past that.
 The tool calls take at most 10% of it: the latest 20 are shown with their arguments and results clipped to
 300 characters, and earlier ones are counted by tool (a brief lives in its task, so clipping loses nothing
