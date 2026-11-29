@@ -443,7 +443,7 @@ impl Composer {
                 panel = panel.child(
                     div()
                         .id(("question-option", i))
-                        .debug_selector(move || format!("question-option-{}", i + 1).into())
+                        .debug_selector(move || format!("question-option-{}", i + 1))
                         .cursor_pointer()
                         .p(px(6.))
                         .rounded(px(6.))
