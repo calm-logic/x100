@@ -17,6 +17,22 @@ use x100_core::task::TaskFailure;
 use crate::wording::{self, Names};
 use crate::words;
 
+/// The open question a message from the builder answers, the same in the app's composer, the
+/// terminal and the builder's MCP server (proposed, chief, 2026-11-28): sent as a reply, the
+/// question it replies to while that is still open; sent with none, the chief's newest open
+/// question, the one on screen as the builder types. Only the chief asks the builder, so every
+/// open question is the chief's.
+pub fn question_answered(
+    p: &ProjectState,
+    replying_to: Option<x100_core::id::MessageId>,
+) -> Option<&x100_core::fold::MessageRecord> {
+    let mut open = p.open_questions();
+    match replying_to {
+        Some(id) => open.find(|m| m.message.id == id),
+        None => open.max_by_key(|m| (m.at, m.message.id)),
+    }
+}
+
 /// One item of the list, and the project it is in: `None` for the daemon's own, a blocked
 /// harness.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -336,4 +352,59 @@ pub fn notification(
         format!("{} \u{b7} {}", place(project), label(&item.waiting)),
         title(project, daemon, &item.waiting),
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::Duration;
+
+    use x100_core::party::Party;
+    use x100_core::testing::LogBuilder;
+    use x100_core::tool::Recipient;
+    use x100_core::wait::WaitOn;
+
+    use super::question_answered;
+
+    #[test]
+    fn a_message_answers_the_question_it_replies_to_or_else_the_chiefs_newest() {
+        let f = x100_core::testing::fernleaf();
+        let mut b = LogBuilder::after(f.log.clone());
+        let chief = b
+            .state()
+            .live_drivers()
+            .find(|d| d.driver.agent == f.ceo)
+            .expect("the chief has a live driver")
+            .driver
+            .id;
+        b.advance(Duration::from_secs(60));
+        let mut newer = None;
+        b.turn(chief, 1_000, |b| {
+            let q = b.message(chief, Recipient::Builder, "And the colour?", None);
+            let on = WaitOn::Reply {
+                message: q,
+                from: Party::Builder,
+            };
+            b.wait(chief, f.brief, on, "Two questions open.", 60);
+            newer = Some(q);
+        });
+        let (older, newer) = (f.budget_question, newer.unwrap());
+        let p = b.state();
+        let open: Vec<_> = p.open_questions().map(|m| m.message.id).collect();
+        assert_eq!(open.len(), 2, "both are open: {open:?}");
+        assert!(open.contains(&older) && open.contains(&newer), "{open:?}");
+
+        let answered = |to| question_answered(p, to).map(|m| m.message.id);
+        assert_eq!(answered(None), Some(newer), "with no reply, the newest");
+        assert_eq!(
+            answered(Some(older)),
+            Some(older),
+            "a reply, the one it replies to"
+        );
+        assert_eq!(answered(Some(newer)), Some(newer));
+        assert_eq!(
+            answered(Some(f.question)),
+            None,
+            "a question answered already is not answered again"
+        );
+    }
 }

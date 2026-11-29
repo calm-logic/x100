@@ -406,18 +406,6 @@ impl Output {
             });
         }
     }
-
-    /// All the text shown, for a test: each segment's marker and rows.
-    pub fn text(&self) -> String {
-        self.segments
-            .iter()
-            .map(|s| match s {
-                Segment::Log(l) => l.text(),
-                Segment::Screen(s) => format!("{}\n{}", s.marker, s.rows().join("\n")),
-            })
-            .collect::<Vec<_>>()
-            .join("\n")
-    }
 }
 
 #[cfg(test)]

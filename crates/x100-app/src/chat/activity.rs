@@ -937,27 +937,13 @@ fn render_step_item(
     }
 }
 
-/// Formats an elapsed time as `14s`, `1m 24s`, or `1h 2m`; empty when under 1 second.
+/// An elapsed time as every client writes one, `14s`, `1m 24s` or `1h 2m`, and nothing under a
+/// second, when a turn has only begun.
 pub fn format_elapsed(d: Duration) -> String {
-    match d.as_secs() {
-        0 => String::new(),
-        s @ 1..60 => format!("{s}s"),
-        s @ 60..3_600 => {
-            let (m, r) = (s / 60, s % 60);
-            if r == 0 {
-                format!("{m}m")
-            } else {
-                format!("{m}m {r}s")
-            }
-        }
-        s => {
-            let (h, m) = (s / 3_600, (s % 3_600) / 60);
-            if m == 0 {
-                format!("{h}h")
-            } else {
-                format!("{h}h {m}m")
-            }
-        }
+    if d.as_secs() == 0 {
+        String::new()
+    } else {
+        x100_client::words::duration(d)
     }
 }
 

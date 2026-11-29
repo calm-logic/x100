@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 use alacritty_terminal::event::VoidListener;
 use alacritty_terminal::term::{Config, Term};
 use alacritty_terminal::vte::ansi::Processor;
-use gpui::{Bounds, Modifiers, Pixels, TestAppContext, VisualTestContext, prelude::*};
+use gpui::{Bounds, Pixels, TestAppContext, VisualTestContext, prelude::*};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::net::UnixListener;
 use tokio::sync::mpsc;
@@ -49,15 +49,6 @@ struct World {
 
 fn bounds(vcx: &mut VisualTestContext, selector: &'static str) -> Option<Bounds<Pixels>> {
     vcx.debug_bounds(selector)
-}
-
-#[allow(dead_code)]
-fn click(vcx: &mut VisualTestContext, selector: &'static str) {
-    let b = vcx
-        .debug_bounds(selector)
-        .unwrap_or_else(|| panic!("nothing drawn as {selector}"));
-    vcx.simulate_click(b.center(), Modifiers::none());
-    vcx.run_until_parked();
 }
 
 fn world() -> World {
