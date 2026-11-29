@@ -1,0 +1,490 @@
+From 3f772e3f7a404e665da470d658bd4b09ba49ed50 Mon Sep 17 00:00:00 2001
+From: Tasks worker <agt_01M8JPKRMJ67SMZFAEM4B5K6S2@x100>
+Date: Sun, 29 Nov 2026 13:18:18 -0600
+Subject: [PATCH] Use process-owned store locks and refuse linked lock files
+ before opening
+
+---
+ Cargo.lock                      |   1 +
+ crates/x100-store/Cargo.toml    |   4 +
+ crates/x100-store/src/db.rs     | 212 +++++++++++++++++++++++++++++++-
+ crates/x100-store/tests/lock.rs | 146 ++++++++++++++++++++++
+ docs/ARCHITECTURE.md            |  19 +++
+ scripts/drop-driver-set.py      |   4 +-
+ 6 files changed, 379 insertions(+), 7 deletions(-)
+ create mode 100644 crates/x100-store/tests/lock.rs
+
+diff --git a/Cargo.lock b/Cargo.lock
+index cde38c47..3fe9c46e 100644
+--- a/Cargo.lock
++++ b/Cargo.lock
+@@ -9205,6 +9205,7 @@ name = "x100-store"
+ version = "0.1.0-dev"
+ dependencies = [
+  "rusqlite",
++ "rustix 1.1.6",
+  "serde",
+  "serde_json",
+  "sha2 0.10.9",
+diff --git a/crates/x100-store/Cargo.toml b/crates/x100-store/Cargo.toml
+index 887bff32..ff71e6c7 100644
+--- a/crates/x100-store/Cargo.toml
++++ b/crates/x100-store/Cargo.toml
+@@ -19,6 +19,10 @@ thiserror = "2"
+ # Only the channels: no runtime, so the store works under any executor.
+ tokio = { version = "1", default-features = false, features = ["sync"] }
+ 
++[target.'cfg(unix)'.dependencies]
++# The store's lock is a POSIX record lock, which a forked child does not inherit (see `db::Lock`).
++rustix = { version = "1.1", features = ["fs"] }
++
+ [dev-dependencies]
+ x100-core = { path = "../x100-core", features = ["testing"] }
+ # `raw_value` so a stored-log fixture holds each row's stored text exactly as it was.
+diff --git a/crates/x100-store/src/db.rs b/crates/x100-store/src/db.rs
+index e851f7e9..1a3888a6 100644
+--- a/crates/x100-store/src/db.rs
++++ b/crates/x100-store/src/db.rs
+@@ -1,7 +1,9 @@
+ //! Opening a SQLite file the way every store here wants it.
+ 
++use std::collections::BTreeSet;
+ use std::fs::{File, OpenOptions};
+ use std::path::{Path, PathBuf};
++use std::sync::{Mutex, PoisonError};
+ use std::time::Duration;
+ 
+ use rusqlite::Connection;
+@@ -45,22 +47,222 @@ pub(crate) fn migrate(conn: &Connection, schema: &str) -> Result<()> {
+ 
+ /// An exclusive claim on a store, released when the process ends however it ends. A killed process
+ /// cannot leave it behind, which a lock file's mere existence would.
++///
++/// On Unix it is a POSIX record lock (`fcntl` `F_SETLK` on the whole file), which belongs to the
++/// process and is not inherited by a child it forks. A `flock` belongs to the open file instead,
++/// which every child shares from its fork until its exec closes it: a daemon killed while a child
++/// was between the two left the lock held by that child, and the daemon started after it was
++/// refused as one already running. A record lock has two catches, both kept from biting here. A
++/// second take in the same process would succeed, so [`HELD`] refuses it. And closing any
++/// descriptor of the file releases the process's lock, so nothing but the lock opens it, a second
++/// take is refused before it opens the file, and a lock is forgotten in [`HELD`] only after its
++/// descriptor is closed.
+ pub(crate) struct Lock {
+-    _file: File,
++    file: Option<File>,
++    key: PathBuf,
+ }
+ 
++/// The lock files this process holds, by their canonical path.
++static HELD: Mutex<BTreeSet<PathBuf>> = Mutex::new(BTreeSet::new());
++
+ impl Lock {
+     pub(crate) fn take(path: PathBuf) -> Result<Lock> {
++        let key = canonical(&path)?;
++        let mut held = HELD.lock().unwrap_or_else(PoisonError::into_inner);
++        if held.contains(&key) {
++            return Err(Error::Locked(path));
++        }
+         let file = OpenOptions::new()
+             .create(true)
+             .truncate(false)
+             .write(true)
+             .open(&path)
+             .map_err(io(&path))?;
+-        match file.try_lock() {
+-            Ok(()) => Ok(Lock { _file: file }),
+-            Err(std::fs::TryLockError::WouldBlock) => Err(Error::Locked(path)),
+-            Err(std::fs::TryLockError::Error(source)) => Err(Error::Io { path, source }),
++        match exclusive(&file) {
++            Ok(true) => {
++                held.insert(key.clone());
++                Ok(Lock {
++                    file: Some(file),
++                    key,
++                })
++            }
++            Ok(false) => Err(Error::Locked(path)),
++            Err(source) => Err(Error::Io { path, source }),
++        }
++    }
++}
++
++impl Drop for Lock {
++    fn drop(&mut self) {
++        // Closed first: forgotten first, another take in this process could lock the file and
++        // have this close release its lock.
++        drop(self.file.take());
++        HELD.lock()
++            .unwrap_or_else(PoisonError::into_inner)
++            .remove(&self.key);
++    }
++}
++
++/// `path` with its directory resolved, so two names of one lock file are one key. The file itself
++/// may not exist yet.
++fn canonical(path: &Path) -> Result<PathBuf> {
++    #[cfg(unix)]
++    {
++        use std::os::unix::fs::MetadataExt;
++
++        // Opening then refusing an alias would already be too late: closing that descriptor
++        // releases any record lock this process holds on the same file.
++        match std::fs::symlink_metadata(path) {
++            Ok(metadata) => {
++                let why = if metadata.file_type().is_symlink() || metadata.nlink() > 1 {
++                    Some("linked store lock files are not supported")
++                } else if !metadata.is_file() {
++                    Some("a store lock must be a regular file")
++                } else {
++                    None
++                };
++                if let Some(why) = why {
++                    return Err(io(path)(std::io::Error::new(
++                        std::io::ErrorKind::InvalidInput,
++                        why,
++                    )));
++                }
++            }
++            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
++            Err(e) => return Err(io(path)(e)),
++        }
++    }
++    let dir = match path.parent() {
++        Some(d) if !d.as_os_str().is_empty() => d,
++        _ => Path::new("."),
++    };
++    let name = path.file_name().ok_or_else(|| Error::Io {
++        path: path.to_owned(),
++        source: std::io::Error::new(std::io::ErrorKind::InvalidInput, "no file name"),
++    })?;
++    Ok(std::fs::canonicalize(dir).map_err(io(dir))?.join(name))
++}
++
++/// Takes the whole of `file` for this process without waiting: `Ok(false)` when another holds it.
++#[cfg(unix)]
++fn exclusive(file: &File) -> std::io::Result<bool> {
++    use rustix::fs::{FlockOperation, fcntl_lock};
++    match fcntl_lock(file, FlockOperation::NonBlockingLockExclusive) {
++        Ok(()) => Ok(true),
++        Err(e) if e == rustix::io::Errno::AGAIN || e == rustix::io::Errno::ACCESS => Ok(false),
++        Err(e) => Err(e.into()),
++    }
++}
++
++/// Elsewhere no process forks, so the open file's own lock serves.
++#[cfg(not(unix))]
++fn exclusive(file: &File) -> std::io::Result<bool> {
++    match file.try_lock() {
++        Ok(()) => Ok(true),
++        Err(std::fs::TryLockError::WouldBlock) => Ok(false),
++        Err(std::fs::TryLockError::Error(e)) => Err(e),
++    }
++}
++
++#[cfg(all(test, unix))]
++mod tests {
++    //! A daemon killed while a child it started shares its lock's open file must leave nothing a
++    //! new daemon is refused by. A child shares it from its fork until its exec closes the copy,
++    //! which is when the killed daemon's lock was found held (tsk_01M8JS87NVKCSQC259NCC6M0H4).
++    //! Holding a child in that window takes a `pre_exec` hook, which is `unsafe`, and the
++    //! workspace forbids that; so the child here keeps its copy of the open file past its exec,
++    //! as its stdout, and waits on a FIFO beside the lock until the test opens and closes it.
++    //! Nothing depends on timing. The daemon is this test binary run again with `HELPER` set.
++
++    use std::io::{BufRead, BufReader};
++    use std::path::PathBuf;
++    use std::process::{Command, Stdio};
++
++    use super::Lock;
++    use crate::error::Error;
++
++    const HELPER: &str = "X100_DB_LOCK_TEST";
++    const NAME: &str =
++        "db::tests::a_lock_left_only_with_a_child_of_a_killed_daemon_does_not_block_a_new_one";
++    const READY: &str = "x100-db-lock-test: the child holds the lock's open file";
++
++    /// As the daemon: takes the lock, starts a child holding a copy of its open file, says so,
++    /// and holds still until it is killed.
++    fn daemon(path: PathBuf) -> ! {
++        let fifo = path.with_extension("fifo");
++        let lock = Lock::take(path).expect("the daemon takes the lock");
++        let shared = lock.file.as_ref().unwrap().try_clone().unwrap();
++        // `read` ends when the test has opened the FIFO and closed it. The command is kept:
++        // dropping it would close the daemon's copy of `shared`, and closing any descriptor of
++        // the file lets go of a record lock, which no daemon does.
++        let mut sh = Command::new("sh");
++        sh.args(["-c", "read line < \"$0\" || true"])
++            .arg(&fifo)
++            .stdin(Stdio::null())
++            .stdout(Stdio::from(shared));
++        let mut child = sh.spawn().expect("sh starts");
++        std::thread::spawn(move || child.wait());
++        println!("\n{READY}");
++        loop {
++            std::thread::park();
+         }
+     }
++
++    /// The daemon, killed if the test ends before it does.
++    struct Killed(std::process::Child);
++
++    impl Drop for Killed {
++        fn drop(&mut self) {
++            let _ = self.0.kill();
++            let _ = self.0.wait();
++        }
++    }
++
++    #[test]
++    fn a_lock_left_only_with_a_child_of_a_killed_daemon_does_not_block_a_new_one() {
++        if let Some(path) = std::env::var_os(HELPER) {
++            daemon(path.into());
++        }
++        let dir = tempfile::tempdir().unwrap();
++        let path = dir.path().join("daemon.lock");
++        let fifo = path.with_extension("fifo");
++        assert!(
++            Command::new("mkfifo")
++                .arg(&fifo)
++                .status()
++                .unwrap()
++                .success()
++        );
++        let mut daemon = Killed(
++            Command::new(std::env::current_exe().unwrap())
++                .args(["--exact", NAME, "--nocapture", "--test-threads=1"])
++                .env(HELPER, &path)
++                .stdin(Stdio::null())
++                .stdout(Stdio::piped())
++                .spawn()
++                .unwrap(),
++        );
++        let mut out = BufReader::new(daemon.0.stdout.take().unwrap());
++        let mut line = String::new();
++        while line.trim() != READY {
++            line.clear();
++            assert!(out.read_line(&mut line).unwrap() > 0, "the daemon ended");
++        }
++        assert!(
++            matches!(Lock::take(path.clone()), Err(Error::Locked(_))),
++            "while the daemon lives its lock holds"
++        );
++
++        // Only the pid this test made is killed; its child lives on, holding the copy.
++        daemon.0.kill().unwrap();
++        daemon.0.wait().unwrap();
++        let after = Lock::take(path.clone());
++        // The child's `read` ends once the FIFO is opened and closed, and the child with it.
++        drop(std::fs::OpenOptions::new().write(true).open(&fifo).unwrap());
++        assert!(
++            after.is_ok(),
++            "a new daemon is refused while the killed one's child holds its open file: {:?}",
++            after.err()
++        );
++    }
+ }
+diff --git a/crates/x100-store/tests/lock.rs b/crates/x100-store/tests/lock.rs
+new file mode 100644
+index 00000000..bbf2af32
+--- /dev/null
++++ b/crates/x100-store/tests/lock.rs
+@@ -0,0 +1,146 @@
++//! The single-instance lock within one process. The lock is a POSIX record lock, which belongs to
++//! the process (see `db::Lock`), so a second take in the same process must be refused by the
++//! store itself, and must not let go of the first while it is refused. The other process is this
++//! test binary run again with `HELPER` set: that run tries the daemon's lock in `HELPER`'s
++//! directory and says whether it got it. A daemon killed with a child that shares its lock's
++//! descriptor is `db::tests`.
++
++#![cfg(unix)]
++
++mod common;
++
++use std::io::{BufRead, BufReader};
++use std::path::Path;
++use std::process::{Child, Command, Stdio};
++
++use x100_store::{Error, open_daemon_log};
++
++const HELPER: &str = "X100_LOCK_TEST_DIR";
++
++/// In a helper run, tries the lock, says how it went and exits; otherwise returns.
++fn helper() {
++    let Some(dir) = std::env::var_os(HELPER) else {
++        return;
++    };
++    let (_, clock) = common::clock();
++    let said = match open_daemon_log(Path::new(&dir), clock) {
++        Ok(_) => "opened",
++        Err(Error::Locked(_)) => "locked",
++        Err(e) => panic!("{e}"),
++    };
++    println!("\nx100-lock-test: {said}");
++    std::process::exit(0);
++}
++
++/// This binary run again as a helper for `test`, in `dir`.
++fn spawn_helper(test: &str, dir: &Path) -> Child {
++    Command::new(std::env::current_exe().unwrap())
++        .args(["--exact", test, "--nocapture", "--test-threads=1"])
++        .env(HELPER, dir)
++        .stdin(Stdio::piped())
++        .stdout(Stdio::piped())
++        .spawn()
++        .unwrap()
++}
++
++/// Reads `child`'s stdout until a line starting `x100-lock-test: `, and returns the rest of it.
++fn said(out: &mut impl BufRead) -> String {
++    let mut line = String::new();
++    loop {
++        line.clear();
++        assert!(
++            out.read_line(&mut line).unwrap() > 0,
++            "the helper ended without saying anything"
++        );
++        if let Some(rest) = line.trim().strip_prefix("x100-lock-test: ") {
++            return rest.to_owned();
++        }
++    }
++}
++
++/// Whether another process could take the lock in `dir` now.
++fn another_process_can_take(test: &str, dir: &Path) -> bool {
++    let mut other = spawn_helper(test, dir);
++    let mut out = BufReader::new(other.stdout.take().unwrap());
++    let answer = said(&mut out);
++    assert!(other.wait().unwrap().success());
++    match answer.as_str() {
++        "opened" => true,
++        "locked" => false,
++        other => panic!("the helper said {other}"),
++    }
++}
++
++#[test]
++fn a_second_take_in_the_same_process_is_refused_and_leaves_the_first_held() {
++    helper();
++    const NAME: &str = "a_second_take_in_the_same_process_is_refused_and_leaves_the_first_held";
++    let dir = tempfile::tempdir().unwrap();
++    let (_, clock) = common::clock();
++    let first = open_daemon_log(dir.path(), clock.clone()).unwrap();
++    assert!(matches!(
++        open_daemon_log(dir.path(), clock.clone()),
++        Err(Error::Locked(_))
++    ));
++    // Refusing the second never closed a descriptor of the file, which would have let go of
++    // the first: another process is still refused.
++    assert!(!another_process_can_take(NAME, dir.path()));
++    drop(first);
++    assert!(another_process_can_take(NAME, dir.path()));
++    open_daemon_log(dir.path(), clock).expect("taken again once let go");
++}
++
++enum Alias {
++    Symlink,
++    Hardlink,
++}
++
++fn linked_lock_is_refused(name: &str, alias: Alias) {
++    let original = tempfile::tempdir().unwrap();
++    let other = tempfile::tempdir().unwrap();
++    let (_, clock) = common::clock();
++    let first = open_daemon_log(original.path(), clock.clone()).unwrap();
++    let lock = original.path().join("daemon.lock");
++    let alias_path = other.path().join("daemon.lock");
++    match alias {
++        Alias::Symlink => std::os::unix::fs::symlink(&lock, &alias_path).unwrap(),
++        Alias::Hardlink => std::fs::hard_link(&lock, &alias_path).unwrap(),
++    }
++    let attempt = open_daemon_log(other.path(), clock);
++    let refused = matches!(&attempt, Err(Error::Io { source, .. })
++        if source.kind() == std::io::ErrorKind::InvalidInput
++            && source.to_string().contains("linked"));
++    let answer = attempt.as_ref().err().map(ToString::to_string);
++    drop(attempt);
++
++    // Remove the alias first: otherwise the probe's own link guard could hide a lost lock.
++    std::fs::remove_file(&alias_path).unwrap();
++    assert!(
++        !another_process_can_take(name, original.path()),
++        "an alias attempt released the original process's kernel lock"
++    );
++    assert!(
++        refused,
++        "linked lock files must be refused explicitly: {answer:?}"
++    );
++    drop(first);
++    assert!(another_process_can_take(name, original.path()));
++}
++
++#[test]
++fn a_symlinked_lock_is_refused_without_releasing_the_original() {
++    helper();
++    linked_lock_is_refused(
++        "a_symlinked_lock_is_refused_without_releasing_the_original",
++        Alias::Symlink,
++    );
++}
++
++#[test]
++fn a_hardlinked_lock_is_refused_without_releasing_the_original() {
++    helper();
++    linked_lock_is_refused(
++        "a_hardlinked_lock_is_refused_without_releasing_the_original",
++        Alias::Hardlink,
++    );
++}
+diff --git a/docs/ARCHITECTURE.md b/docs/ARCHITECTURE.md
+index 20337956..ae17177b 100644
+--- a/docs/ARCHITECTURE.md
++++ b/docs/ARCHITECTURE.md
+@@ -3304,6 +3304,25 @@ daemon's data directory. Attachments and generated files go in a content-address
+ credentials, the list of projects, and the jobs for the daemon's own routines) is in a daemon log of the same
+ form in the user's data directory, with the vault and the app's own settings.
+ 
++**As built (2026-11-29).** Each log is opened by one process at a time: opening `<name>.sqlite` takes
++`<name>.lock` beside it, so a second daemon on the same data directory is refused as one already running
++(`daemon.lock` for the daemon's log, `store.lock` in each project's directory), and the lock goes when the
++process ends however it ends. On Unix it is a POSIX record lock (`fcntl` `F_SETLK` on the whole file, through
++`rustix`), which belongs to the process. It was a `flock`, which belongs to the open file, and every child the
++daemon starts (drivers, sandboxes, git, a round's eval) holds a copy of that from its fork until its exec closes
++it; under load a child can wait there long enough to be seen, and a daemon killed in that window left its lock
++with the orphaned child, so a daemon started straight after was refused (tsk_01M8JS87NVKCSQC259NCC6M0H4). A
++record lock is not inherited by a fork. Its two catches are kept from biting: a second take in the same process
++would succeed, so the store keeps the lock files the process holds and refuses a second take before it opens
++the file; and closing any descriptor of the file releases the process's lock, so nothing but the lock opens it,
++and a lock is forgotten only after its descriptor is closed. Unix lock files must be regular files: symlinks
++and files with multiple hard links are refused before a descriptor is opened, because closing an alias would
++release the original record lock. The tests remove the alias before another process probes the original, so
++the link guard cannot hide a lost kernel lock. A close-on-exec flag does not close the fork-to-exec window.
++`x100-store`'s `db::tests` and `lock` tests pin these rules. Elsewhere than Unix the open file's own lock serves.
++Not verified on macOS, where POSIX record locks
++have the same per-process semantics.
++
+ **proposed** A client that finds no daemon on the socket starts one. The daemon keeps running when its clients
+ close. On Windows the relay (see Protocol) starts it inside WSL in the same way.
+ 
+diff --git a/scripts/drop-driver-set.py b/scripts/drop-driver-set.py
+index 93fbf288..836bb746 100755
+--- a/scripts/drop-driver-set.py
++++ b/scripts/drop-driver-set.py
+@@ -56,11 +56,11 @@ class Refused(Exception):
+ 
+ 
+ def locked(path):
+-    """Takes the lock the daemon takes on `path` (an exclusive `flock`, as Rust's
+-    `File::try_lock`), and keeps it until this process ends. Refuses if the daemon holds it."""
++    """Refuses a daemon holding either the former flock or the store's record lock."""
+     f = open(path, "a")
+     try:
+         fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
++        fcntl.lockf(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+     except BlockingIOError:
+         f.close()
+         raise Refused(
+
+base-commit: 8e333b02658a6cff1d513d99c8db14fe1945514a
+-- 
+2.34.1
+
