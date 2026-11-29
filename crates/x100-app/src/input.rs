@@ -15,7 +15,7 @@ use gpui::{
     actions, div, fill, point, prelude::*, px, size,
 };
 
-use crate::select;
+use crate::select::{self, DragMode};
 use crate::theme;
 
 actions!(
@@ -100,13 +100,6 @@ pub enum InputEvent {
     Changed,
     /// The input lost focus.
     Blur,
-}
-
-#[derive(Clone)]
-enum DragMode {
-    Char,
-    Word { anchor_word: Range<usize> },
-    Line { anchor_line: Range<usize> },
 }
 
 /// Shared layout snapshot captured during paint so mouse events and IME queries map points to
@@ -234,18 +227,6 @@ impl TextInput {
         self.marked = None;
         self.selecting = false;
         cx.notify();
-    }
-
-    pub fn set_placeholder(
-        &mut self,
-        placeholder: impl Into<SharedString>,
-        cx: &mut Context<Self>,
-    ) {
-        let placeholder = placeholder.into();
-        if self.placeholder != placeholder {
-            self.placeholder = placeholder;
-            cx.notify();
-        }
     }
 
     fn insert(&mut self, range: Range<usize>, new: &str) {

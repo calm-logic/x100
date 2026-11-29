@@ -204,7 +204,7 @@ pub const TOOLS: &[Spec] = &[
         tool: Tool::Send,
         name: "send",
         about: "Send a message to the project's chief, the only agent the builder talks to. It \
-                answers the chief's open question, the oldest if there are several, unless \
+                answers the chief's newest open question unless \
                 `in_reply_to` names another or `new_thread` is set. A path written with @ \
                 (@/a/path) is given to the project's agents to read and write. Returns the \
                 message's id; follow the answer with `wait`.",

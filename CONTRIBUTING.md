@@ -30,6 +30,13 @@ Follow [Getting started](README.md#getting-started) in the README: rustup, a few
 - **Stored data is not kept compatible before the first release.** Until x100 is released, the rule above
   covers what projects have stored too: a change may give an event kind or field a new shape or meaning, or
   remove it, and a log an earlier build wrote may stop being readable. Say so in the pull request.
+  **Decided by the owner, 2026-11-29:** "a change may break the log of a project in use, but only with a tested
+  one-off migration in the same change, named in its report, which the builder runs before restarting." The
+  migration is a script under `scripts/`, run on the daemon's data directory with the daemon stopped, with a test
+  that runs it on a copy of a log in the old shape. It is deleted in the next change after it has been run, and
+  each says its place in the order among the migrations not yet run. A row of the log is never deleted, since
+  its sequence numbers must run on with no gap and other events cite them: a migration replaces it in place with
+  `{"removed":{"what":…}}`, an event that changes nothing and that the Log shows as removed.
   `cargo test -p x100-store --test stored_logs` replays the fixtures in `crates/x100-store/tests/stored_logs/`.
   When your change alters the shape of a stored event, a transcript entry, a terminal chunk or the daemon's log,
   commit it, then run `scripts/save-stored-log.sh` on that commit with a clean tree. Add the new

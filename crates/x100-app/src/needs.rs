@@ -232,10 +232,6 @@ impl NeedsView {
     }
 }
 
-fn act_label(act: Act) -> &'static str {
-    waiting::act(act)
-}
-
 impl Render for NeedsView {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let rows = self.rows(cx);
@@ -250,9 +246,9 @@ impl Render for NeedsView {
                 let id: SharedString = format!("need-{i}-{j}").into();
                 let selector = format!(
                     "need-{i}-{}",
-                    act_label(act).to_lowercase().replace(' ', "-")
+                    waiting::act(act).to_lowercase().replace(' ', "-")
                 );
-                widgets::button(id, act_label(act))
+                widgets::button(id, waiting::act(act))
                     .debug_selector(move || selector.clone())
                     .when(j == 0, |b| b.bg(theme::selected()).opacity(1.0))
                     .on_click(cx.listener(move |this, _, _, cx| this.act(&item, act, cx)))

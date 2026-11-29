@@ -89,6 +89,7 @@ pub fn rule(
         }
         T::SetBudget { lead, budget } => return budget_rule(state, *lead, *budget),
         T::ReadSpec { .. }
+        | T::ReadFile { .. }
         | T::ReadNote { .. }
         | T::SearchNotes { .. }
         | T::SearchLog { .. }

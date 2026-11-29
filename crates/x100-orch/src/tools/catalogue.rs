@@ -21,6 +21,7 @@ pub(crate) enum Tool {
     UpdateTask,
     ReadSpec,
     WriteSpec,
+    ReadFile,
     AddFile,
     SetPreview,
     LoadSkill,
@@ -94,7 +95,7 @@ pub(crate) const ON_MAIN: &str = "Your work is on the project's main branch now.
      inbox.";
 
 impl Tool {
-    pub const ALL: [Tool; 52] = [
+    pub const ALL: [Tool; 53] = [
         Tool::Delegate,
         Tool::Review,
         Tool::Report,
@@ -108,6 +109,7 @@ impl Tool {
         Tool::UpdateTask,
         Tool::ReadSpec,
         Tool::WriteSpec,
+        Tool::ReadFile,
         Tool::AddFile,
         Tool::SetPreview,
         Tool::LoadSkill,
@@ -164,6 +166,7 @@ impl Tool {
             ToolCall::UpdateTask { .. } => Tool::UpdateTask,
             ToolCall::ReadSpec { .. } => Tool::ReadSpec,
             ToolCall::WriteSpec { .. } => Tool::WriteSpec,
+            ToolCall::ReadFile { .. } => Tool::ReadFile,
             ToolCall::AddFile { .. } => Tool::AddFile,
             ToolCall::SetPreview { .. } => Tool::SetPreview,
             ToolCall::LoadSkill { .. } => Tool::LoadSkill,
@@ -226,6 +229,7 @@ impl Tool {
             Tool::UpdateTask => "update_task",
             Tool::ReadSpec => "read_spec",
             Tool::WriteSpec => "write_spec",
+            Tool::ReadFile => "read_file",
             Tool::AddFile => "add_file",
             Tool::SetPreview => "set_preview",
             Tool::LoadSkill => "load_skill",
@@ -317,6 +321,7 @@ impl Tool {
             self,
             Tool::LoadSkill
                 | Tool::ReadSpec
+                | Tool::ReadFile
                 | Tool::ReadNote
                 | Tool::SearchNotes
                 | Tool::SearchLog
@@ -490,6 +495,13 @@ impl Tool {
                  line items (optionally prefixed with stable codes such as BRD-1, PRD-1, ADD-1) \
                  so tasks can link to them and the builder can comment on individual points. \
                  Returns the revision's number."
+            }
+            Tool::ReadFile => {
+                "Read one of the project's files by its id (`fil_...`), as a message, a task or a \
+                 comment names it: what the builder attached, a screenshot, a recording's file. A \
+                 text file comes back as its text, up to 256 KiB; a PNG, JPEG, GIF or WebP image \
+                 comes back as the image, up to 5 MiB. Any other kind, or a larger file, is \
+                 refused. Returns the file's name, media type and size, then its contents."
             }
             Tool::AddFile => {
                 "Record a file whose bytes are already in the project's file store, by name and \

@@ -124,6 +124,74 @@ pub(super) fn initialize(at: &At) -> Result<Plan, Refusal> {
     })
 }
 
+/// What the chief is told when the daemon starts on a project that has a team and was never
+/// initialized.
+pub(crate) const INITIALIZE_IT: &str = "This project was made before `initialize_project` \
+     existed and was never initialized, so no lead or worker can join its team until it is. Call \
+     `initialize_project` now. If it says something is missing, write that first, then call it \
+     again.";
+
+/// On the daemon's start: a project an earlier build made before `initialize_project` existed
+/// has a team and is not initialized, so its leads and workers are held and nothing would bring
+/// that up. Its chief is woken with a note to initialize it, as a job that fires at once, so the
+/// note is an item like any wake; the builder's list of what needs them shows the project until
+/// it is initialized. Nothing while such a note still waits in the chief's inbox.
+pub(crate) fn remind_to_initialize(
+    state: &x100_core::fold::ProjectState,
+    clock: &dyn x100_core::time::Clock,
+) -> crate::ctx::Events {
+    use x100_core::id::JobId;
+    use x100_core::inbox::InboxItem;
+    use x100_core::job::{Job, JobEvent, ProjectJob, Schedule};
+    let Some(project) = state.project() else {
+        return Vec::new();
+    };
+    let ceo = project.ceo;
+    let has_team = project.team.members().any(|(a, _)| a != ceo);
+    if project.is_initialized() || !has_team || project.team.is_retired(ceo) {
+        return Vec::new();
+    }
+    let told = state.agent(ceo).is_some_and(|a| {
+        a.inbox.waiting().any(|i| {
+            matches!(a.items.get(&i), Some(InboxItem::Job { note, .. }) if note == INITIALIZE_IT)
+        })
+    });
+    if told {
+        return Vec::new();
+    }
+    let now = clock.now();
+    let job = crate::new_id(clock, JobId::new);
+    vec![
+        (
+            Actor::Daemon,
+            ProjectEvent::JobScheduled(Job {
+                id: job,
+                when: Schedule::Once { at: now },
+                does: ProjectJob::Wake {
+                    scheduled_by: ceo,
+                    agent: ceo,
+                    note: INITIALIZE_IT.to_owned(),
+                },
+            }),
+        ),
+        (
+            Actor::Daemon,
+            ProjectEvent::Job {
+                job,
+                event: JobEvent::Fired { at: now },
+            },
+        ),
+        deliver(
+            clock,
+            ceo,
+            InboxItem::Job {
+                job,
+                note: INITIALIZE_IT.to_owned(),
+            },
+        ),
+    ]
+}
+
 /// The refusal for a team change before the project is initialized, naming what is missing.
 pub(super) fn uninitialized(at: &At) -> Refusal {
     let missing = at.state.initialization_missing();

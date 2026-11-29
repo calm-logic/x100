@@ -196,6 +196,30 @@ turn and Warm between turns.
 - Warm → Ended when retired. Any state that is not final → Ended when stopped, or → Failed.
 - Ended and Failed are final and record why. A **live** driver is one in any state that is not final, Warm
   included, since it still holds a process. A machine's cap counts live drivers.
+- A start's room on the machine and on its login is taken when the router decides it, inside the same lock as
+  the decision (`x100-orch` `fleet.rs`), before the driver's task writes `DriverStarted`, and given back after
+  the driver's end is in the log. So two starts decided against one free slot cannot both be admitted. A turn
+  loop hears that a driver ended only after that, and may still offer it to the router as the agent's warm
+  driver; a warm driver whose end is in the log is no warm driver, so it is neither reused nor its room freed a
+  second time for the driver that replaces it (tsk_01M8J21K21AWCJDCW1KP2QWSP6).
+- The task a work driver acts for is one rule, `x100_core::driver::acts_for`, which the orchestrator's driver
+  slots and the fold's refusal of a second driver for a task both read. A driver started for a task (a worker
+  with `max_concurrency > 1` starts one per task) acts for that task alone, whatever its agent took up last. One
+  started for no task acts for its agent's current task when the agent runs one driver at a time, and for none
+  when it runs several. Each turn's cost is charged to the task its driver acts for.
+- A start the log refuses, decided on a state that changed before the start was written, is no failure:
+  nothing ran, so it does not count toward the three that give a task up and hands nothing on. The agent is
+  tried again once one of its drivers ends, something new reaches it, or something that could help happens.
+- An agent waiting for a driver has found one only when the driver's start, or the turn on its warm driver, is
+  written: `DriverFound` and the cancel of its wait's deadline go in that same append. Written earlier, a start
+  the log then refused left the agent reading as working with no driver, its deadline called off, and nothing
+  to bring a turn (tsk_01M8JRAKEYP74HZM6WKJ7KB25K). Now a refused start leaves it waiting, as the builder sees
+  it, until it is tried again or its deadline reports the work failed.
+- A driver that goes warm can be retired for an agent queued on the room it holds, so every agent queued for a
+  driver is put to the router again when one of the project's drivers goes warm, not only when room comes
+  back. The chief's warm driver, kept open while work is under way, gave room back only when it ended, so an
+  agent queued behind it waited until its own deadline. A warm driver of another project is not retired for
+  this one: a queue behind it waits for its warm period to end.
 
 **Task.** New idea → In progress → In review → Promoting → Done.
 
@@ -428,6 +452,13 @@ two parts so the provider's prompt cache stays hot across agents and restarts (R
      failed and what was in flight.
   5. Running sandbox processes, the daemon tool calls made in the task with their results, the worktree's diff
      since the task began, and as much of the transcript's tail as fits.
+
+**proposed (2026-11-28, tsk_01M8JSPG12S5G1Y1P6Z1SRF5FP)** Every file the pack or an inbox item shows is named
+with its id, so the agent can pass it on in `attachments` or as `comment` evidence: a message's or a task's files
+as one line each, `Attached: fil_… (name)`, the id first as in `Task: tsk_… (title)`; a file on a piece of
+evidence, in a comment's item and in thread lines, as `[file: name (fil_…)]`; and a chat message's files in the
+chief's recent chat as `[attached: name (fil_…), …]`. The current task lists its own files after its ask. The agent
+opens one by its id with `read_file`, among the agents' tools below.
 
 The pack takes at most a set share of the new model's context window, and no section can push it past that.
 The tool calls take at most 10% of it: the latest 20 are shown with their arguments and results clipped to
@@ -978,7 +1009,11 @@ so a new project needs no second call; a later call, a rename, records none. The
 the fold, so a log written before them, with a team and no `ProjectInitialized`, opens with its team, and that
 team keeps taking turns, delegating to the workers it has and reporting. `Project::is_initialized` is
 `initialized.is_some()`, so such a project reads as not initialized until its chief calls `initialize_project`.
-Clients show the state from the folded project.
+Clients show the state from the folded project. Nothing else would bring such a project up, so when the daemon
+attaches one that has a team and is not initialized, it wakes the chief with a note to call `initialize_project`
+(a wake job scheduled and fired in one append, `tools::setup::remind_to_initialize`), unless such a note still
+waits in its inbox. The builder's list of what needs them shows the project as `Stuck::NotInitialized` for the
+chief, worked out from the fold, until it is initialized.
 
 **proposed** The builder's task is titled in the builder's own words, never the chief's. When the project is set
 up, the title comes from the longest of the builder's messages so far, so a greeting or a short answer does not
@@ -1117,12 +1152,21 @@ acts on one of the [API resources](#api-resources):
 | `/specs/` | `read_spec`, `list_spec_docs`, `read_spec_doc` | | `write_spec`, `write_spec_doc`, `delete_spec_doc`, `upsert_spec`, `delete_spec`, `reorder_specs` |
 | `/codebases/` | `list_codebases` | `add_codebase` | |
 | `/environments/` | `list_environments` | `upsert_environment` | |
-| `/evidence/` & `/files/` | `add_file`, `record_evidence`, `add_evidence` | | |
+| `/evidence/` & `/files/` | `read_file` (**proposed (Tech, 2026-11-29)**), `add_file`, `record_evidence`, `add_evidence` | | |
 | `/vault/` | `list_secrets` (placeholder refs only) | | |
 | Sandbox | `start_process`, `stop_process`, `request_access` | | |
 | `/memories/` & `/skills/` | `remember`, `read_note`, `search_notes`, `search_log`, `load_skill` | | `read_memories`, `read_log`, `propose_change` |
 | `/workers/` | | `create_worker` | `form_team`, `set_effort`, `set_budget` |
 | `/integrations/` | | | `list_integrations`, `link_project`, `deploy` |
+
+**proposed (Tech, 2026-11-29, cmt_01M8M13C46TJRP3QJFE7VKKSZT)** `read_file { file }` reads one of the project's
+files by its id, as an item or the start pack names it, so an agent given the builder's attachment or a
+screenshot can look at it. A text file comes back as its text, at most 256 KiB, after a line naming it
+(`name (fil_…), media type, size`); a PNG, JPEG, GIF or WebP image comes back as the image, at most 5 MiB, the
+providers' own limit on one image, as an MCP image block after that line. Any other kind, or a larger file, is
+refused, saying which limit, and so is an id that is no file of the project's: the record is looked up in the
+caller's project and the bytes in its store. It only reads, so the gate rules it as `read_spec` (`tool.recall`).
+The fake harness and Antigravity's ACP get the text alone. The builder or the chief may change any of it.
 
 `update_task` carries the progress note and, where the worker can say, the share of the task that is done. Direct worker-to-worker `message` calls are refused: only the chief calls `message` (to talk to the builder), and workers coordinate through `comment` on task or specification threads (using `@mentions` when needed). Non-manager workers are refused `create_worker`, `raise_task`, `delegate`, `review`, `update_project_settings`, `add_codebase`, `upsert_environment`, and `schedule(Delegate)`, though their driving coding agent may still use internal subagents inside its sandbox. Every tool call is an event and an `Action`, an entry in `/actions/`, which is where the gate sits.
 
@@ -1825,7 +1869,11 @@ set minimum is refused, and a repeating job that wakes agents is an action the g
 **proposed** One clock in the daemon fires every job, so everything time-based in x100 takes one path: it is in
 the log, it survives a restart, and in tests it runs on a fake clock that the test moves by hand. The one timer
 that is not a job is stall detection on a running driver, which `x100-drivers` keeps on the same clock. A job
-that fell due while the daemon was stopped fires once when it starts, however many times it was due. While a project is
+that fell due while the daemon was stopped fires once when it starts, however many times it was due. A job's
+`Fired` is appended under the same lock as the project's other writers hold while they read, decide and append
+(`Scheduler::writer`), so no job fires between a writer's read and its append. Without it, a driver's end, which
+cancels its warm period's job in the same append, was refused whole when that job fired in between: the end never
+reached the log, and the driver stayed live there after its room went back (tsk_01M8J21K21AWCJDCW1KP2QWSP6). While a project is
 paused, its jobs wait, but for a warm period's end (see [What needs the builder](#what-needs-the-builder-pause-and-stop)).
 
 A job firing costs nothing. The work it causes is charged as usual.
@@ -1897,6 +1945,10 @@ by something no agent can reach.
   the next round on their branches.
 - **Between rounds.** From a round's end until its score is recorded, no turn starts (the router's rule 7
   answers `Incompatible::RoundOver`), and an open round whose spend has reached its budget starts none either.
+  A turn is decided on what the log holds and written later by its driver's task, and another driver's charge
+  can end the round in between, so the same rule is read again when the turn is written, under the project's
+  writer. A turn held there is not written: the driver stays warm, its items wait, and the loop decides again,
+  which queues the agent for the next round.
   An agent stopped by this and by no budget or capacity, even with other drivers left out because they are
   not allowed, run at no effort in its range or are on a blocked harness (`DriverWait::RoundEnd`), waits for
   a driver with no deadline and tells nobody, since its wait ends within the eval's time limit; the next round
@@ -2212,6 +2264,19 @@ and not dropped unsaid: the next commit of the worktree, at the agent's report, 
 gets back, naming the branch's tip and how to put the work on top of it (`git reset --soft <tip>` and a new
 commit). The daemon's error output says it once per tip.
 
+**proposed (2026-11-29, T-091)** The daemon never makes the commit that throws merged work away. Before it
+commits a worktree, at the agent's `delegate` or `report` (`branches::commit`, `commit_task`), it asks git which
+files the commit would put back as they were before a merge into the branch (`Git::undone_merges`): for each file
+the commit changes, the latest of the branch's last 100 first-parent merges that changed it, if nothing changed it
+since and the worktree has it as it was before that merge. Any such file refuses the commit and the call, with
+words naming the files and merges, how to keep the work (`git checkout HEAD -- <files>`), and that a revert meant
+on purpose is the agent's own commit to make, saying why. When an accept lands on a delegator whose worktree would
+undo merged work, the worktree is left uncommitted and the merge lands on the branch as committed. Before, a lead
+whose worktree was reset to an older commit had that reset committed as `x100: work of <agent>` at its next call
+or at the landing of a worker's accept, and the merge it undid was gone from the branch without a word, as
+keep-session nearly was from Tech's (`undone_merge`). An edit that changes a file a merge brought, rather than
+putting it back, is the agent's own work and is committed as before.
+
 The cost, measured on this repository (45 branches, 665 commits) in an agent's sandbox on a loaded machine, 20
 worktrees each with a private store: a checkpoint takes about 24 ms against 11 ms with no store, 43 ms when the
 store has a new commit to take in, and a `resolve` 2.5 ms against 1 ms. The taking walks only what the
@@ -2330,8 +2395,11 @@ one folder. Three daemon settings, shown with the others in `daemon_settings`:
   its worktrees among it (x100d `build_slots` tests each);
 - `build_memory_floor`, the free memory a build waits for once it has its slot (8 GB).
 
-At start the daemon writes `sb/builds/bin/cargo`, a shim that runs the cargo in `~/.cargo/bin`
-(`x100d::contain::build_shim`), and its own slots beside it. Before a sandbox is made, the daemon makes any of
+At start the daemon writes `sb/builds/bin/cargo`, a shim that runs the cargo in `~/.cargo/bin`, else the first
+on the daemon's `PATH` (`x100d::contain::build_shim`), and its own slots beside it. A sandbox that does not show
+that cargo, such as a wrapper of the builder's earlier on the daemon's `PATH`, gets the one in `$CARGO_HOME/bin`,
+the toolchain its setup names, else the next `cargo` on its `PATH` that is not the shim; with none the shim says
+to show the toolchain and exits 127, as a missing command does. Before a sandbox is made, the daemon makes any of
 `slot0` to `slot<n-1>` missing in the folder (`ensure_slots`), leaving the others as they are. Every agent's, lab
 driver's, check's and preview's sandbox, and every process an agent starts, shows both folders read-only, with
 the shim's `bin` first on its `PATH` and the slots, their number and the floor in `X100_BUILD_SLOTS`,
@@ -3198,6 +3266,16 @@ field added to a stored event has a default that means what its absence meant, a
 removed or given a new meaning, and a test replays saved logs from earlier builds. This is the one exception to
 "nothing is kept for compatibility". It came from the evidence work, which added a required field to a report
 and left a real project's log unreadable until the field was given a default.
+
+**decided (owner, 2026-11-29)** "A change may break the log of a project in use, but only with a tested one-off
+migration in the same change, named in its report, which the builder runs before restarting." The script is
+deleted in the next change after it has been run. **proposed (2026-11-29, tsk_01M8M0Q1VAPF87HY7S0CCTDPCT)** A
+migration never deletes a row: the fold requires sequence numbers 1, 2, 3 with no gap (`Corrupt::OutOfOrder`),
+and events, notes and comments cite them. It replaces a row it takes out with `ProjectEvent::Removed { what }`
+in place, keeping its sequence number, time and actor; the fold does nothing with it, and the Log says what a
+migration removed. The first, `scripts/drop-driver-set.py`, takes out what PRD-83's removed driver pin wrote:
+each agent's `driver_set`, and each `set_driver` call with its action's events (test:
+`x100-store --test driver_set_migration`).
 
 **As built.** The saved logs are fixtures in `crates/x100-store/tests/stored_logs/<build>/<scenario>/`: each
 table's rows as JSON lines, the stored text unparsed, with the paths of the machine that made them replaced by

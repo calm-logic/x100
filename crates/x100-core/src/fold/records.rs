@@ -112,8 +112,8 @@ pub struct DriverRecord {
     pub turns: u32,
     pub context: Option<ContextFill>,
     pub spent: Spent,
-    /// Its agent's current task when its latest turn started, which that turn's cost is charged
-    /// to.
+    /// The task it acts for as its latest turn started, by [`crate::driver::acts_for`], which
+    /// that turn's cost is charged to.
     #[serde(default)]
     pub task: Option<TaskId>,
 }

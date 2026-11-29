@@ -102,10 +102,6 @@ impl ReviewPart {
         self.outcome.as_ref()
     }
 
-    pub fn command_input(&self) -> &Entity<TextInput> {
-        &self.command
-    }
-
     fn client(&self, cx: &Context<Self>) -> x100_client::Client {
         self.session.read(cx).client().clone()
     }

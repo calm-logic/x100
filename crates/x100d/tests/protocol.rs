@@ -611,7 +611,10 @@ async fn projects_files_tasks_and_settings_work_through_the_protocol() {
         .find(|m| m.message.route == Route::CeoToBuilder)
         .unwrap();
     assert!(
-        reply.message.body.contains("Attached: sketch.png"),
+        reply
+            .message
+            .body
+            .contains(&format!("Attached: {} (sketch.png)", up.file.id)),
         "{}",
         reply.message.body
     );
