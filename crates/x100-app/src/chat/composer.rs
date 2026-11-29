@@ -9,7 +9,7 @@ use std::rc::Rc;
 use gpui::{
     AnyElement, Bounds, BoxShadow, Context, DispatchPhase, Entity, ExternalPaths, Focusable,
     Modifiers, MouseButton, MouseMoveEvent, MouseUpEvent, PathBuilder, Pixels, PlatformInput,
-    Subscription, Window, canvas, div, hsla, point, prelude::*,
+    Subscription, Window, canvas, div, hsla, point, prelude::*, px,
 };
 use x100_core::file::FileRef;
 use x100_core::id::{MessageId, ProjectId};
@@ -28,7 +28,7 @@ use crate::theme;
 /// Which question a message answers.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Reply {
-    /// The chief's oldest open question, if there is one.
+    /// The CEO's latest open question, if there is one.
     Latest,
     /// None: the builder dismissed the question for this message.
     Nothing,
@@ -66,7 +66,6 @@ pub struct Composer {
     pending: Vec<PathBuf>,
     uploading: usize,
     reply: Reply,
-    folded_question: Option<MessageId>,
     sending: bool,
     error: Option<String>,
     adding: Adding,
@@ -133,7 +132,6 @@ impl Composer {
             pending: Vec::new(),
             uploading: 0,
             reply: Reply::Latest,
-            folded_question: None,
             sending: false,
             error: None,
             adding: Adding::Idle,
@@ -397,77 +395,6 @@ impl Composer {
             .flatten()
     }
 
-    fn card(&self, cx: &Context<Self>) -> Option<(x100_client::questions::Card, usize)> {
-        self.session
-            .read(cx)
-            .project(self.project()?, |p, _| {
-                let cards = x100_client::questions::cards(p);
-                let count = cards.len();
-                cards.into_iter().next().map(|c| (c, count))
-            })
-            .flatten()
-    }
-
-    fn question_card(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let (card, count) = self.card(cx)?;
-        let id = card.id;
-        let folded = self.folded_question == Some(id);
-        let mut panel = div()
-            .id("question-card")
-            .debug_selector(|| "question-card".into())
-            .flex()
-            .flex_col()
-            .gap(crate::theme::px(8.))
-            .p(crate::theme::px(10.))
-            .rounded(crate::theme::px(8.))
-            .bg(theme::raised())
-            .child(
-                div()
-                    .id("fold-question")
-                    .debug_selector(|| "fold-question".into())
-                    .cursor_pointer()
-                    .child(format!(
-                        "{} {} · 1 of {}",
-                        if folded { "▸" } else { "▾" },
-                        card.header,
-                        count
-                    ))
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        this.folded_question = if folded { None } else { Some(id) };
-                        cx.notify();
-                    })),
-            );
-        if !folded {
-            panel = panel.child(select::text(card.body));
-            for (i, option) in card.options.into_iter().enumerate() {
-                panel = panel.child(
-                    div()
-                        .id(("question-option", i))
-                        .debug_selector(move || format!("question-option-{}", i + 1))
-                        .cursor_pointer()
-                        .p(crate::theme::px(6.))
-                        .rounded(crate::theme::px(6.))
-                        .hover(|d| d.bg(theme::raised()))
-                        .child(format!(
-                            "○ {}. {}{}",
-                            i + 1,
-                            option.label,
-                            if option.recommended {
-                                " (Recommended)"
-                            } else {
-                                ""
-                            }
-                        ))
-                        .child(div().text_color(theme::muted()).child(option.description))
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            this.choose(id, i + 1, cx);
-                        })),
-                );
-            }
-        }
-        Some(panel.into_any_element())
-    }
-
     /// Uploads each file and attaches it once the daemon has it, one after another, so they are
     /// attached in the order they were chosen however long each takes.
     pub fn attach(&mut self, paths: Vec<PathBuf>, cx: &mut Context<Self>) {
@@ -507,20 +434,10 @@ impl Composer {
         cx.notify();
     }
 
-    /// Answer a particular visible option. The id remains explicit even if another client closes it.
-    pub fn choose(&mut self, question: MessageId, number: usize, cx: &mut Context<Self>) {
-        self.reply = Reply::To(question);
-        self.send_answer(Some(number), cx);
-    }
-
     pub fn send(&mut self, cx: &mut Context<Self>) {
-        self.send_answer(None, cx);
-    }
-
-    fn send_answer(&mut self, choice: Option<usize>, cx: &mut Context<Self>) {
-        let mut body = self.input.read(cx).text().trim().to_owned();
+        let body = self.input.read(cx).text().trim().to_owned();
         let empty = self.attachments.is_empty() && self.pending.is_empty();
-        if self.sending || (choice.is_none() && body.is_empty() && empty) {
+        if self.sending || (body.is_empty() && empty) {
             return;
         }
         if self.uploading > 0 {
@@ -530,36 +447,7 @@ impl Composer {
         }
         let client = self.session.read(cx).client().clone();
         let mut files: Vec<_> = self.attachments.iter().map(|f| f.id).collect();
-        let reply = self.reply;
-        let prepared =
-            self.project()
-                .and_then(|project| {
-                    self.session.read(cx).project(project, |p, _| {
-                        let target = match reply {
-                            Reply::Nothing => None,
-                            Reply::Latest => x100_client::waiting::question_answered(p, None)
-                                .map(|m| m.message.id),
-                            Reply::To(id) => Some(id),
-                        };
-                        x100_client::questions::prepare(p, target, choice, &body, !empty)
-                    })
-                })
-                .unwrap_or_else(|| {
-                    if choice.is_some() {
-                        Err("This question has already been answered. Your draft is kept.".into())
-                    } else {
-                        Ok((None, body.clone()))
-                    }
-                });
-        let (reply, answer) = match prepared {
-            Ok(answer) => answer,
-            Err(error) => {
-                self.error = Some(error);
-                cx.notify();
-                return;
-            }
-        };
-        body = answer;
+        let reply = self.answering(cx).map(|(id, _)| id);
         let catalog = read_catalog(&self.session, self.project(), cx);
         let chosen = catalog.sanitize(&self.model);
         let target = self.target.clone();
@@ -662,12 +550,12 @@ impl Composer {
             .flex()
             .flex_wrap()
             .items_center()
-            .gap(crate::theme::px(6.))
+            .gap(px(6.))
             .children(previews)
             .when(self.uploading > 0, |d| {
                 d.child(
                     div()
-                        .text_size(crate::theme::px(theme::TINY))
+                        .text_size(px(theme::TINY))
                         .text_color(theme::muted())
                         .child("Uploading…"),
                 )
@@ -706,17 +594,15 @@ fn pointing_while_dragging() -> impl IntoElement {
 
 /// A crisp plus icon for attaching files, drawn with strokes on a 16px square.
 fn plus_icon() -> impl IntoElement {
-    div().size(crate::theme::px(16.)).child(
+    div().size(px(16.)).child(
         canvas(
             |_, _, _| (),
             |bounds: Bounds<Pixels>, (), window, _| {
                 let s = f32::from(bounds.size.width.min(bounds.size.height));
                 let o = bounds.origin;
-                let at = |x: f32, y: f32| {
-                    point(o.x + crate::theme::px(x * s), o.y + crate::theme::px(y * s))
-                };
+                let at = |x: f32, y: f32| point(o.x + px(x * s), o.y + px(y * s));
                 let colour = theme::text();
-                let stroke = crate::theme::px(1.6);
+                let stroke = px(1.6);
 
                 let mut vertical = PathBuilder::stroke(stroke);
                 vertical.move_to(at(0.50, 0.18));
@@ -744,16 +630,14 @@ fn send_arrow_icon(sending: bool) -> impl IntoElement {
     } else {
         theme::text()
     };
-    div().size(crate::theme::px(14.)).child(
+    div().size(px(14.)).child(
         canvas(
             |_, _, _| (),
             move |bounds: Bounds<Pixels>, (), window, _| {
                 let s = f32::from(bounds.size.width.min(bounds.size.height));
                 let o = bounds.origin;
-                let at = |x: f32, y: f32| {
-                    point(o.x + crate::theme::px(x * s), o.y + crate::theme::px(y * s))
-                };
-                let stroke = crate::theme::px(1.7);
+                let at = |x: f32, y: f32| point(o.x + px(x * s), o.y + px(y * s));
+                let stroke = px(1.7);
 
                 let mut shaft = PathBuilder::stroke(stroke);
                 shaft.move_to(at(0.50, 0.84));
@@ -786,10 +670,10 @@ impl Composer {
             .id("composer-resize")
             .debug_selector(|| "composer-resize".into())
             .absolute()
-            .top(crate::theme::px(-3.))
-            .left(crate::theme::px(12.))
-            .right(crate::theme::px(12.))
-            .h(crate::theme::px(7.))
+            .top(px(-3.))
+            .left(px(12.))
+            .right(px(12.))
+            .h(px(7.))
             .cursor(gpui::CursorStyle::ResizeRow)
             .on_mouse_down(MouseButton::Left, {
                 let resizing = resizing.clone();
@@ -833,10 +717,10 @@ impl Composer {
             .child(
                 div()
                     .mx_auto()
-                    .mt(crate::theme::px(2.))
-                    .w(crate::theme::px(36.))
-                    .h(crate::theme::px(3.))
-                    .rounded(crate::theme::px(2.))
+                    .mt(px(2.))
+                    .w(px(36.))
+                    .h(px(3.))
+                    .rounded(px(2.))
                     .when(dragging, |d| d.bg(theme::muted()))
                     .hover(|s| s.bg(gpui::rgba(0xffffff44))),
             )
@@ -865,39 +749,25 @@ impl Render for Composer {
             || !self.attachments.is_empty()
             || !self.pending.is_empty()
             || self.sending;
-        let card = self.question_card(cx);
         div()
             .id("composer")
-            .capture_key_down(cx.listener(|this, e: &gpui::KeyDownEvent, _, cx| {
-                if this.input.read(cx).text().is_empty()
-                    && e.keystroke.modifiers == gpui::Modifiers::none()
-                    && let Ok(n) = e.keystroke.key.parse::<usize>()
-                    && let Some((card, _)) = this.card(cx)
-                    && n > 0
-                    && n <= card.options.len()
-                {
-                    this.choose(card.id, n, cx);
-                    cx.stop_propagation();
-                }
-            }))
-            .children(card)
             .relative()
             .w_full()
             .flex()
             .flex_col()
-            .gap(crate::theme::px(8.))
-            .px(crate::theme::px(12.))
-            .py(crate::theme::px(10.))
-            .rounded(crate::theme::px(12.))
+            .gap(px(8.))
+            .px(px(12.))
+            .py(px(10.))
+            .rounded(px(12.))
             // Opaque, so the first message's glow stays outside it.
             .bg(gpui::rgb(0x18181a))
             .when(first, |d| {
                 // As on the mock.
                 d.shadow(vec![BoxShadow {
                     color: hsla(0., 0., 1., 0.25),
-                    offset: point(crate::theme::px(0.), crate::theme::px(0.)),
-                    blur_radius: crate::theme::px(28.),
-                    spread_radius: crate::theme::px(0.),
+                    offset: point(px(0.), px(0.)),
+                    blur_radius: px(28.),
+                    spread_radius: px(0.),
                     inset: false,
                 }])
             })
@@ -914,7 +784,7 @@ impl Render for Composer {
                         .bottom_full()
                         .left_0()
                         .right_0()
-                        .pb(crate::theme::px(8.))
+                        .pb(px(8.))
                         .child(gpui::deferred(
                             div()
                                 .occlude()
@@ -923,12 +793,12 @@ impl Render for Composer {
                                         cx.notify();
                                     }
                                 }))
-                                .rounded(crate::theme::px(10.))
+                                .rounded(px(10.))
                                 .shadow(vec![BoxShadow {
                                     color: hsla(0., 0., 0., 0.6),
-                                    offset: point(crate::theme::px(0.), crate::theme::px(6.)),
-                                    blur_radius: crate::theme::px(20.),
-                                    spread_radius: crate::theme::px(0.),
+                                    offset: point(px(0.), px(6.)),
+                                    blur_radius: px(20.),
+                                    spread_radius: px(0.),
                                     inset: false,
                                 }])
                                 .child(picker),
@@ -941,7 +811,7 @@ impl Render for Composer {
                         .absolute()
                         .bottom_full()
                         .right_0()
-                        .pb(crate::theme::px(8.))
+                        .pb(px(8.))
                         .child(gpui::deferred(
                             div()
                                 .occlude()
@@ -950,12 +820,12 @@ impl Render for Composer {
                                         cx.notify();
                                     }
                                 }))
-                                .rounded(crate::theme::px(10.))
+                                .rounded(px(10.))
                                 .shadow(vec![BoxShadow {
                                     color: hsla(0., 0., 0., 0.65),
-                                    offset: point(crate::theme::px(0.), crate::theme::px(6.)),
-                                    blur_radius: crate::theme::px(24.),
-                                    spread_radius: crate::theme::px(0.),
+                                    offset: point(px(0.), px(6.)),
+                                    blur_radius: px(24.),
+                                    spread_radius: px(0.),
                                     inset: false,
                                 }])
                                 .child(picker),
@@ -967,8 +837,8 @@ impl Render for Composer {
                     div()
                         .flex()
                         .items_center()
-                        .gap(crate::theme::px(6.))
-                        .text_size(crate::theme::px(theme::TINY))
+                        .gap(px(6.))
+                        .text_size(px(theme::TINY))
                         .text_color(theme::ask())
                         .child(
                             div()
@@ -995,13 +865,9 @@ impl Render for Composer {
                     .id("composer-input")
                     .debug_selector(|| "composer-input".into())
                     .relative()
-                    .pr(crate::theme::px(24.))
-                    .when(first && self.height.is_none(), |d| {
-                        d.min_h(crate::theme::px(72.))
-                    })
-                    .when_some(self.height, |d, h| {
-                        d.h(crate::theme::px(h)).overflow_y_scroll()
-                    })
+                    .pr(px(24.))
+                    .when(first && self.height.is_none(), |d| d.min_h(px(72.)))
+                    .when_some(self.height, |d, h| d.h(px(h)).overflow_y_scroll())
                     .cursor_text()
                     // The box is taller than its first line: a click anywhere in it writes there.
                     .on_click(cx.listener(|this, _, window, cx| this.focus(window, cx)))
@@ -1010,10 +876,10 @@ impl Render for Composer {
                         crate::widgets::clickable("composer-maximize")
                             .debug_selector(|| "composer-maximize".into())
                             .absolute()
-                            .top(crate::theme::px(-2.))
-                            .right(crate::theme::px(-2.))
-                            .size(crate::theme::px(20.))
-                            .rounded(crate::theme::px(5.))
+                            .top(px(-2.))
+                            .right(px(-2.))
+                            .size(px(20.))
+                            .rounded(px(5.))
                             .flex()
                             .items_center()
                             .justify_center()
@@ -1040,7 +906,7 @@ impl Render for Composer {
                 d.child(
                     div()
                         .debug_selector(|| "drop-files".into())
-                        .text_size(crate::theme::px(theme::TINY))
+                        .text_size(px(theme::TINY))
                         .text_color(theme::live())
                         .child("Drop files here to attach them"),
                 )
@@ -1050,23 +916,23 @@ impl Render for Composer {
                 d.child(
                     div()
                         .debug_selector(|| "composer-error".into())
-                        .text_size(crate::theme::px(theme::TINY))
+                        .text_size(px(theme::TINY))
                         .text_color(theme::error())
                         .child(select::text(e)),
                 )
             })
             .child(
                 div()
-                    .min_h(crate::theme::px(28.))
+                    .min_h(px(28.))
                     .flex()
                     .items_center()
-                    .gap(crate::theme::px(8.))
+                    .gap(px(8.))
                     .child(
                         crate::widgets::clickable("add-files")
                             .debug_selector(|| "add-files".into())
                             .flex_none()
-                            .size(crate::theme::px(28.))
-                            .rounded(crate::theme::px(6.))
+                            .size(px(28.))
+                            .rounded(px(6.))
                             .flex()
                             .items_center()
                             .justify_center()
@@ -1079,15 +945,15 @@ impl Render for Composer {
                             Adding::Idle => d,
                             Adding::Choosing => d
                                 .debug_selector(|| "choosing-files".into())
-                                .text_size(crate::theme::px(theme::TINY))
+                                .text_size(px(theme::TINY))
                                 .text_color(theme::muted())
                                 .child("Choosing files…"),
                             Adding::ByPath { field, .. } => d.child(
                                 div()
                                     .debug_selector(|| "attach-path".into())
-                                    .px(crate::theme::px(8.))
-                                    .py(crate::theme::px(5.))
-                                    .rounded(crate::theme::px(6.))
+                                    .px(px(8.))
+                                    .py(px(5.))
+                                    .rounded(px(6.))
                                     .bg(theme::bg())
                                     .child(field.clone()),
                             ),
@@ -1098,14 +964,14 @@ impl Render for Composer {
                         crate::widgets::clickable_active("model-picker", model_open)
                             .debug_selector(|| "model-picker".into())
                             .flex_none()
-                            .max_w(crate::theme::px(210.))
-                            .h(crate::theme::px(28.))
-                            .px(crate::theme::px(8.))
-                            .rounded(crate::theme::px(7.))
+                            .max_w(px(210.))
+                            .h(px(28.))
+                            .px(px(8.))
+                            .rounded(px(7.))
                             .when(model_open, |d| d.bg(theme::selected()))
                             .flex()
                             .items_center()
-                            .gap(crate::theme::px(6.))
+                            .gap(px(6.))
                             .on_click(cx.listener(|this, _, window, cx| {
                                 this.toggle_model_picker(window, cx)
                             }))
@@ -1117,15 +983,10 @@ impl Render for Composer {
                                     .overflow_hidden()
                                     .whitespace_nowrap()
                                     .text_ellipsis()
-                                    .text_size(crate::theme::px(theme::TINY))
+                                    .text_size(px(theme::TINY))
                                     .child(model_label),
                             )
-                            .child(
-                                div()
-                                    .flex_none()
-                                    .text_size(crate::theme::px(10.))
-                                    .child("▾"),
-                            ),
+                            .child(div().flex_none().text_size(px(10.)).child("▾")),
                     )
                     .when(can_send, |d| {
                         d.child(

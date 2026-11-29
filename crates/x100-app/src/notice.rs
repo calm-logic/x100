@@ -4,7 +4,7 @@
 
 use std::future::Future;
 
-use gpui::{Context, Div, div, prelude::*};
+use gpui::{Context, Div, div, prelude::*, px};
 use x100_client::ClientError;
 use x100_proto::ErrorCode;
 
@@ -68,7 +68,7 @@ pub fn line(outcome: &Outcome) -> Div {
     // than running out of the row.
     div()
         .min_w_0()
-        .text_size(crate::theme::px(theme::TINY))
+        .text_size(px(theme::TINY))
         .text_color(colour)
         .child(select::text(text))
 }

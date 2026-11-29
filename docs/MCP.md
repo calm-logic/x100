@@ -25,7 +25,7 @@ longer for it. The server answers its client at once and reaches the daemon on t
 
 1. `new_project` with `dir` imports an existing folder, and with `message` sends the first message. Change
    what matters first with `settings` and `change_setting`.
-2. `send` talks to the chief. A message answers the chief's oldest open question unless `in_reply_to` names
+2. `send` talks to the chief. A message answers the chief's newest open question unless `in_reply_to` names
    another or `new_thread` is set, as the app and the terminal do (**proposed (chief, 2026-11-28)**).
 3. `wait` returns when something new happens: any event, a chat line that is not yours (`until=chat`),
    something new waiting for you (`until=inbox`), or the team going idle (`until=idle`). It reports the new chat
@@ -94,8 +94,3 @@ as the builder's, as one from the app is: the two cannot be told apart there.
 - Methods the daemon has that no tool wraps yet: renaming and archiving a project, the objective, a lead's
   budget, an agent's effort range and looks, reverting a team change, memories, skills and trials, reflecting
   now, previews and deploys, taking back a path, and cancelling a job.
-
-Decision cards carry their header, question and numbered options in `inbox`. Answer with
-`send {in_reply_to: "msg_…", choice: 1}` or `send {in_reply_to: "msg_…", message: "Another answer"}`.
-Choices start at one. Send one of `choice` and `message`; a choice records its option label and a typed
-card answer records `free-form: <text>`. With no explicit reply, the oldest open card is answered.

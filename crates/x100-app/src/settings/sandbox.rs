@@ -1,7 +1,7 @@
 //! Settings, Sandbox: whether drivers run contained, and the daemon's one setting that runs them
 //! without a sandbox, which asks before it turns on and is shown as unsafe whenever it is on.
 
-use gpui::{Context, Entity, SharedString, Subscription, Window, div, prelude::*};
+use gpui::{Context, Entity, SharedString, Subscription, Window, div, prelude::*, px};
 use x100_client::Change;
 use x100_client::daemon_settings::Field;
 use x100_core::fold::DaemonState;
@@ -140,12 +140,12 @@ impl Render for SandboxPart {
             .flex()
             .items_center()
             .justify_end()
-            .gap(crate::theme::px(6.))
+            .gap(px(6.))
             .children(self.outcome.as_ref().map(notice::line))
             .when(on, |d| {
                 d.child(
                     div()
-                        .text_size(crate::theme::px(theme::TINY))
+                        .text_size(px(theme::TINY))
                         .text_color(theme::error())
                         .child("Unsafe"),
                 )
@@ -153,7 +153,7 @@ impl Render for SandboxPart {
             .when(!on && m.missing.is_some(), |d| {
                 d.child(
                     div()
-                        .text_size(crate::theme::px(theme::TINY))
+                        .text_size(px(theme::TINY))
                         .text_color(theme::ask())
                         .child("Sandbox unavailable"),
                 )
@@ -180,13 +180,13 @@ impl Render for SandboxPart {
                 div()
                     .flex()
                     .items_center()
-                    .gap(crate::theme::px(8.))
-                    .py(crate::theme::px(7.))
+                    .gap(px(8.))
+                    .py(px(7.))
                     .child(
                         div()
                             .flex_1()
                             .min_w_0()
-                            .text_size(crate::theme::px(theme::TINY))
+                            .text_size(px(theme::TINY))
                             .text_color(theme::error())
                             .child(Field::RunWithoutSandbox.ask_before_on().unwrap_or("")),
                     )

@@ -72,10 +72,11 @@ pub(super) fn delegate(
             }
             if own.is_some() && !at.is_ceo() {
                 return Err(
-                    "leave `effort` out. The chief sets a worker's range with `set_effort`".into(),
+                    "a new worker has your effort range: leave `effort` out. The chief changes \
+                     a worker's range with `set_effort`"
+                        .into(),
                 );
             }
-            let own = super::team::worker_effort(*own, *manager);
             let max_concurrency = max_concurrency.unwrap_or(1);
             if max_concurrency == 0 {
                 return Err("`max_concurrency` must be at least 1".into());
@@ -87,7 +88,7 @@ pub(super) fn delegate(
                 charter: charter.clone(),
                 position: Position::Worker {
                     parent: me,
-                    effort: own,
+                    effort: *own,
                     manager: *manager,
                     budget: None,
                 },
@@ -96,7 +97,7 @@ pub(super) fn delegate(
             };
             events.push((Actor::Agent(me), ProjectEvent::AgentAdded(agent)));
             let effective_range = match own {
-                Some(r) => r,
+                Some(r) => *r,
                 None => team.effort(me).ok_or("you have no effort range")?,
             };
             (id, effective_range)
@@ -104,7 +105,6 @@ pub(super) fn delegate(
     };
     let mut assignment = Assignment::new(Party::Agent(me), assignee, range.clamp(effort));
     assignment.models = super::team::validate_models(at, models, range)?;
-    assignment.parent_tier = at.driver_tier();
     let id = match task {
         Delegated::New {
             title,
@@ -841,7 +841,6 @@ pub(super) fn start(at: &At, task: TaskId) -> Result<Plan, Refusal> {
         assignee: me,
         effort: crate::builder::builder_effort(at.state, me),
         models: vec![],
-        parent_tier: None,
         handed_from: None,
     };
     Ok(Plan {

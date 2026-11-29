@@ -402,11 +402,6 @@ pub(super) fn set_preview(at: &At, url: &str) -> Result<Plan, Refusal> {
     ))
 }
 
-/// Manager workers inherit their parent's range unless given a range of their own.
-pub(super) fn worker_effort(effort: Option<EffortRange>, manager: bool) -> Option<EffortRange> {
-    effort.or((!manager).then_some(EffortRange::LEAF_DEFAULT))
-}
-
 /// Chief or any manager. Create a new worker (manager or non-manager) under the caller.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn create_worker(
@@ -426,7 +421,11 @@ pub(super) fn create_worker(
         return Err("a new worker needs a role".into());
     }
     if effort.is_some() && !at.is_ceo() {
-        return Err("leave `effort` out. The chief sets a worker's range with `set_effort`".into());
+        return Err(
+            "a new worker inherits your effort range: leave `effort` out. The chief changes a \
+             worker's range with `set_effort`"
+                .into(),
+        );
     }
     if budget.is_some() && !manager {
         return Err("only a manager worker (`manager: true`) can have its own budget".into());
@@ -441,7 +440,7 @@ pub(super) fn create_worker(
     let id = new_id(at.ctx.clock, AgentId::new);
     let position = Position::Worker {
         parent: at.id(),
-        effort: worker_effort(effort, manager),
+        effort,
         manager,
         budget,
     };

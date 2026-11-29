@@ -98,10 +98,6 @@ pub fn upkeep(world: &World, warm: &Warm) -> Upkeep {
     let c = Candidate {
         harness: d.harness,
         model: &d.model,
-        tier: world
-            .daemon
-            .model_tier(d.harness, &d.model)
-            .unwrap_or(x100_core::harness::Tier::Mid),
         effort: d.effort,
         price: None,
         machine: d.machine,
@@ -143,10 +139,6 @@ pub fn hand_off(world: &World, driver: DriverId) -> Option<PlannedReason> {
     let c = Candidate {
         harness: d.harness,
         model: &d.model,
-        tier: world
-            .daemon
-            .model_tier(d.harness, &d.model)
-            .unwrap_or(x100_core::harness::Tier::Mid),
         effort: d.effort,
         price: None,
         machine: d.machine,

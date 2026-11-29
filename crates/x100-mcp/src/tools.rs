@@ -204,18 +204,13 @@ pub const TOOLS: &[Spec] = &[
         tool: Tool::Send,
         name: "send",
         about: "Send a message to the project's chief, the only agent the builder talks to. It \
-                answers the chief's oldest open question unless \
+                answers the chief's newest open question unless \
                 `in_reply_to` names another or `new_thread` is set. A path written with @ \
                 (@/a/path) is given to the project's agents to read and write. Returns the \
                 message's id; follow the answer with `wait`.",
         params: &[
             PROJECT,
-            opt("message", Kind::Text, "A free-form answer or message."),
-            opt(
-                "choice",
-                Kind::Number,
-                "The option number, starting at 1, instead of message.",
-            ),
+            req("message", Kind::Text, "What to say."),
             opt(
                 "in_reply_to",
                 Kind::Text,

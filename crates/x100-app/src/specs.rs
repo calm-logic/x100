@@ -7,6 +7,7 @@ use std::collections::HashMap;
 
 use gpui::{
     Context, Entity, EventEmitter, FontWeight, SharedString, Subscription, Window, div, prelude::*,
+    px,
 };
 use x100_client::Change;
 use x100_client::roadmap::{self, SpecItemRow};
@@ -339,11 +340,11 @@ fn status(status: SpecStatus) -> impl IntoElement {
     };
     div()
         .flex_none()
-        .px(crate::theme::px(9.))
-        .py(crate::theme::px(3.))
+        .px(px(9.))
+        .py(px(3.))
         .rounded_full()
         .bg(theme::bg())
-        .text_size(crate::theme::px(theme::TINY))
+        .text_size(px(theme::TINY))
         .text_color(colour)
         .child(select::text(label))
 }
@@ -375,8 +376,8 @@ impl Render for SpecsView {
         let open_target = self.thread().map(|t| t.read(cx).on());
         let doc = match self.model.clone() {
             None => div()
-                .p(crate::theme::px(8.))
-                .text_size(crate::theme::px(theme::TEXT))
+                .p(px(8.))
+                .text_size(px(theme::TEXT))
                 .text_color(theme::dim())
                 .child(format!(
                     "The {} is not written yet. The chief writes and updates the project's specs, incorporating proposals from its leads.",
@@ -420,12 +421,12 @@ impl Render for SpecsView {
                         let Some(pos) = matched_pos else {
                             return div()
                                 .flex()
-                                .pl(crate::theme::px(14. * depth as f32))
-                                .gap(crate::theme::px(6.))
+                                .pl(px(14. * depth as f32))
+                                .gap(px(6.))
                                 .child(
                                     div()
                                         .flex_none()
-                                        .min_w(crate::theme::px(14.))
+                                        .min_w(px(14.))
                                         .text_color(theme::muted())
                                         .child(select::text(marker.to_owned())),
                                 )
@@ -442,8 +443,8 @@ impl Render for SpecsView {
                             if marker == "\u{2022}" {
                                 div()
                                     .flex_none()
-                                    .min_w(crate::theme::px(14.))
-                                    .pt(crate::theme::px(6.))
+                                    .min_w(px(14.))
+                                    .pt(px(6.))
                                     .flex()
                                     .items_center()
                                     .debug_selector(move || format!("spec-item-unread-{idx}"))
@@ -452,10 +453,10 @@ impl Render for SpecsView {
                             } else {
                                 div()
                                     .flex_none()
-                                    .min_w(crate::theme::px(14.))
+                                    .min_w(px(14.))
                                     .flex()
                                     .items_center()
-                                    .gap(crate::theme::px(4.))
+                                    .gap(px(4.))
                                     .text_color(theme::live())
                                     .debug_selector(move || format!("spec-item-unread-{idx}"))
                                     .child(widgets::dot(6., theme::live()))
@@ -465,7 +466,7 @@ impl Render for SpecsView {
                         } else {
                             div()
                                 .flex_none()
-                                .min_w(crate::theme::px(14.))
+                                .min_w(px(14.))
                                 .text_color(if item.comments > 0 {
                                     theme::body()
                                 } else {
@@ -478,11 +479,11 @@ impl Render for SpecsView {
                             .debug_selector(move || format!("spec-item-{idx}"))
                             .flex()
                             .items_start()
-                            .pl(crate::theme::px(14. * depth as f32 + 6.))
-                            .pr(crate::theme::px(8.))
-                            .py(crate::theme::px(4.))
-                            .rounded(crate::theme::px(7.))
-                            .gap(crate::theme::px(6.))
+                            .pl(px(14. * depth as f32 + 6.))
+                            .pr(px(8.))
+                            .py(px(4.))
+                            .rounded(px(7.))
+                            .gap(px(6.))
                             .when(selected, |d| d.bg(theme::selected()))
                             .on_click(cx.listener(move |this, _, _, cx| {
                                 this.open_thread(target.clone(), cx);
@@ -493,11 +494,11 @@ impl Render for SpecsView {
                                 d.child(
                                     div()
                                         .flex_none()
-                                        .px(crate::theme::px(6.))
-                                        .py(crate::theme::px(1.))
+                                        .px(px(6.))
+                                        .py(px(1.))
                                         .rounded_full()
                                         .bg(theme::bg())
-                                        .text_size(crate::theme::px(theme::TINY))
+                                        .text_size(px(theme::TINY))
                                         .text_color(if unread {
                                             theme::live()
                                         } else {
@@ -513,16 +514,16 @@ impl Render for SpecsView {
                     .w_full()
                     .flex()
                     .flex_col()
-                    .gap(crate::theme::px(16.))
-                    .p(crate::theme::px(20.))
-                    .rounded(crate::theme::px(14.))
+                    .gap(px(16.))
+                    .p(px(20.))
+                    .rounded(px(14.))
                     .bg(theme::raised())
                     .child(
                         div()
                             .flex()
                             .items_center()
-                            .gap(crate::theme::px(12.))
-                            .pb(crate::theme::px(10.))
+                            .gap(px(12.))
+                            .pb(px(10.))
                             .child(face::face(32., m.look))
                             .child(
                                 div()
@@ -531,13 +532,13 @@ impl Render for SpecsView {
                                     .flex_col()
                                     .child(
                                         div()
-                                            .text_size(crate::theme::px(16.))
+                                            .text_size(px(16.))
                                             .font_weight(FontWeight::SEMIBOLD)
                                             .child(select::text(words::spec_name(m.kind))),
                                     )
                                     .child(
                                         div()
-                                            .text_size(crate::theme::px(theme::SMALL))
+                                            .text_size(px(theme::SMALL))
                                             .text_color(theme::muted())
                                             .child(select::text(format!(
                                                 "{} \u{b7} written by {} \u{b7} revision {}",
@@ -551,7 +552,7 @@ impl Render for SpecsView {
                     )
                     .child(
                         div()
-                            .text_size(crate::theme::px(theme::TEXT))
+                            .text_size(px(theme::TEXT))
                             .text_color(theme::body())
                             .children(body),
                     )
@@ -560,11 +561,11 @@ impl Render for SpecsView {
                             div()
                                 .flex()
                                 .flex_col()
-                                .gap(crate::theme::px(4.))
-                                .pt(crate::theme::px(10.))
+                                .gap(px(4.))
+                                .pt(px(10.))
                                 .child(
                                     div()
-                                        .text_size(crate::theme::px(theme::TINY))
+                                        .text_size(px(theme::TINY))
                                         .font_weight(FontWeight::SEMIBOLD)
                                         .text_color(theme::dim())
                                         .child("REMOVED ITEMS WITH COMMENTS"),
@@ -581,10 +582,10 @@ impl Render for SpecsView {
                                         .debug_selector(move || format!("spec-item-{idx}"))
                                         .flex()
                                         .items_center()
-                                        .gap(crate::theme::px(8.))
-                                        .px(crate::theme::px(8.))
-                                        .py(crate::theme::px(5.))
-                                        .rounded(crate::theme::px(7.))
+                                        .gap(px(8.))
+                                        .px(px(8.))
+                                        .py(px(5.))
+                                        .rounded(px(7.))
                                         .when(selected, |d| d.bg(theme::selected()))
                                         .on_click(cx.listener(move |this, _, _, cx| {
                                             this.open_thread(target.clone(), cx);
@@ -594,14 +595,14 @@ impl Render for SpecsView {
                                             div()
                                                 .flex_1()
                                                 .min_w_0()
-                                                .text_size(crate::theme::px(theme::SMALL))
+                                                .text_size(px(theme::SMALL))
                                                 .text_color(theme::muted())
                                                 .child(select::label(item.text.clone())),
                                         )
                                         .child(
                                             div()
                                                 .flex_none()
-                                                .text_size(crate::theme::px(theme::TINY))
+                                                .text_size(px(theme::TINY))
                                                 .text_color(if unread {
                                                     theme::live()
                                                 } else {
@@ -616,37 +617,40 @@ impl Render for SpecsView {
             }
         };
         let first_class_docs = (!self.docs.is_empty()).then(|| {
-            div().flex().flex_col().gap(crate::theme::px(12.)).children(
-                self.docs.iter().enumerate().map(|(di, doc)| {
+            div()
+                .flex()
+                .flex_col()
+                .gap(px(12.))
+                .children(self.docs.iter().enumerate().map(|(di, doc)| {
                     div()
                         .w_full()
                         .flex()
                         .flex_col()
-                        .gap(crate::theme::px(10.))
-                        .p(crate::theme::px(16.))
-                        .rounded(crate::theme::px(14.))
+                        .gap(px(10.))
+                        .p(px(16.))
+                        .rounded(px(14.))
                         .bg(theme::raised())
                         .child(
                             div()
                                 .flex()
                                 .items_center()
                                 .justify_between()
-                                .gap(crate::theme::px(8.))
+                                .gap(px(8.))
                                 .child(
                                     div()
                                         .flex()
                                         .flex_col()
-                                        .gap(crate::theme::px(2.))
+                                        .gap(px(2.))
                                         .child(
                                             div()
-                                                .text_size(crate::theme::px(15.))
+                                                .text_size(px(15.))
                                                 .font_weight(FontWeight::SEMIBOLD)
                                                 .text_color(theme::text())
                                                 .child(select::text(doc.title.clone())),
                                         )
                                         .child(
                                             div()
-                                                .text_size(crate::theme::px(theme::SMALL))
+                                                .text_size(px(theme::SMALL))
                                                 .text_color(theme::muted())
                                                 .child(select::text(format!(
                                                     "written by {} \u{b7} revision {}",
@@ -659,7 +663,7 @@ impl Render for SpecsView {
                         .when(!doc.description.is_empty(), |d| {
                             d.child(
                                 div()
-                                    .text_size(crate::theme::px(theme::SMALL))
+                                    .text_size(px(theme::SMALL))
                                     .text_color(theme::body())
                                     .child(select::text(doc.description.clone())),
                             )
@@ -679,29 +683,27 @@ impl Render for SpecsView {
                             widgets::clickable_active(("spec-entity", di * 1000 + si), selected)
                                 .flex()
                                 .items_start()
-                                .gap(crate::theme::px(10.))
-                                .px(crate::theme::px(10.))
-                                .py(crate::theme::px(7.))
-                                .rounded(crate::theme::px(8.))
+                                .gap(px(10.))
+                                .px(px(10.))
+                                .py(px(7.))
+                                .rounded(px(8.))
                                 .when(selected, |d| d.bg(theme::selected()))
                                 .on_click(cx.listener(move |this, _, _, cx| {
                                     this.open_thread(target.clone(), cx);
                                 }))
-                                .child(div().flex_none().pt(crate::theme::px(5.)).child(
-                                    if unread {
-                                        widgets::dot(7., theme::live()).into_any_element()
-                                    } else {
-                                        div()
-                                            .text_size(crate::theme::px(theme::SMALL))
-                                            .text_color(theme::muted())
-                                            .child("\u{2022}")
-                                            .into_any_element()
-                                    },
-                                ))
+                                .child(div().flex_none().pt(px(5.)).child(if unread {
+                                    widgets::dot(7., theme::live()).into_any_element()
+                                } else {
+                                    div()
+                                        .text_size(px(theme::SMALL))
+                                        .text_color(theme::muted())
+                                        .child("\u{2022}")
+                                        .into_any_element()
+                                }))
                                 .children(spec.code.clone().map(|code| {
                                     div()
                                         .flex_none()
-                                        .text_size(crate::theme::px(theme::SMALL))
+                                        .text_size(px(theme::SMALL))
                                         .font_weight(FontWeight::MEDIUM)
                                         .text_color(theme::body())
                                         .child(select::label(code))
@@ -712,16 +714,16 @@ impl Render for SpecsView {
                                         .min_w_0()
                                         .flex()
                                         .flex_col()
-                                        .gap(crate::theme::px(2.))
+                                        .gap(px(2.))
                                         .child(
                                             div()
-                                                .text_size(crate::theme::px(theme::SMALL))
+                                                .text_size(px(theme::SMALL))
                                                 .font_weight(FontWeight::MEDIUM)
                                                 .child(select::label(spec.title.clone())),
                                         )
                                         .child(
                                             div()
-                                                .text_size(crate::theme::px(theme::TINY))
+                                                .text_size(px(theme::TINY))
                                                 .text_color(theme::muted())
                                                 .child(select::label(format!(
                                                     "{taxonomy} \u{b7} {}",
@@ -733,7 +735,7 @@ impl Render for SpecsView {
                                     d.child(
                                         div()
                                             .flex_none()
-                                            .text_size(crate::theme::px(theme::TINY))
+                                            .text_size(px(theme::TINY))
                                             .text_color(if unread {
                                                 theme::live()
                                             } else {
@@ -743,8 +745,7 @@ impl Render for SpecsView {
                                     )
                                 })
                         }))
-                }),
-            )
+                }))
         });
         let content = div()
             .id("specs")
@@ -754,8 +755,8 @@ impl Render for SpecsView {
             .overflow_y_scroll()
             .flex()
             .flex_col()
-            .gap(crate::theme::px(16.))
-            .p(crate::theme::px(16.))
+            .gap(px(16.))
+            .p(px(16.))
             .child(div().flex().child(switch))
             .child(doc)
             .children(first_class_docs);
@@ -767,7 +768,7 @@ impl Render for SpecsView {
                 div()
                     .flex_none()
                     .w(gpui::relative(0.42))
-                    .min_w(crate::theme::px(340.))
+                    .min_w(px(340.))
                     .h_full()
                     .child(t.clone())
             }))

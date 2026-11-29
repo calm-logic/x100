@@ -82,12 +82,6 @@ pub enum Chosen {
     List { entry: u32 },
     /// The router, since no entry of the task's list could run it.
     PastList,
-    /// The router used the assignment's preferred tier order.
-    Delegated {
-        target: crate::harness::Tier,
-        actual: crate::harness::Tier,
-        past_list: bool,
-    },
 }
 
 impl Chosen {
@@ -297,8 +291,6 @@ pub enum Unfit {
     EffortChanged,
     /// Its agent's task is to run on a list of models it is not on.
     OffTheList,
-    /// A higher-priority model fits the task's list or preferred tier.
-    PreferredModel,
     /// The builder picked another model in the chat.
     NotPicked,
 }

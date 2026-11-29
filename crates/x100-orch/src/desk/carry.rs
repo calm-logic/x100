@@ -197,7 +197,6 @@ pub(super) fn plan(
         let ctx = Ctx {
             project_id: Some(ctx.id),
             agent: action.agent,
-            driver: Some(*driver),
             action: action.id,
             now: clock.now(),
             settings: &using.settings,

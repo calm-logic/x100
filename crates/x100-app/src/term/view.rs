@@ -27,7 +27,7 @@ use alacritty_terminal::index::Side;
 use gpui::{
     Bounds, ClipboardItem, Context, EventEmitter, FocusHandle, KeyDownEvent, MouseButton,
     MouseDownEvent, MouseMoveEvent, Pixels, Point, Render, ScrollEvent, Task, Window, canvas, div,
-    prelude::*,
+    prelude::*, px,
 };
 
 use x100_client::chrome::Chrome;
@@ -126,7 +126,7 @@ impl TerminalView {
             history: 0,
             placed: None,
             base: None,
-            pan: crate::theme::px(0.),
+            pan: px(0.),
             pane: None,
             announced: None,
             announce: None,
@@ -247,13 +247,13 @@ impl TerminalView {
     /// How tall the view is: every line it shows, inside its padding.
     pub fn height(&mut self, window: &Window) -> Pixels {
         let m = self.metrics(window);
-        m.line_height * self.lines() as f32 + crate::theme::px(2. * PAD)
+        m.line_height * self.lines() as f32 + px(2. * PAD)
     }
 
     fn metrics(&mut self, window: &Window) -> Metrics {
         *self
             .base
-            .get_or_insert_with(|| Metrics::measure(&self.fonts, crate::theme::px(FONT), window))
+            .get_or_insert_with(|| Metrics::measure(&self.fonts, px(FONT), window))
     }
 
     /// How far the grid is moved sideways within a room narrower than it.
@@ -298,10 +298,10 @@ impl TerminalView {
     ) -> Frame {
         self.stats.frames += 1;
         let inner = Bounds {
-            origin: bounds.origin + gpui::point(crate::theme::px(PAD), crate::theme::px(PAD)),
+            origin: bounds.origin + gpui::point(px(PAD), px(PAD)),
             size: gpui::size(
-                (bounds.size.width - crate::theme::px(2. * PAD)).max(crate::theme::px(0.)),
-                (bounds.size.height - crate::theme::px(2. * PAD)).max(crate::theme::px(0.)),
+                (bounds.size.width - px(2. * PAD)).max(px(0.)),
+                (bounds.size.height - px(2. * PAD)).max(px(0.)),
             ),
         };
         let room = window.content_mask().bounds;
@@ -324,7 +324,7 @@ impl TerminalView {
             }
             let room = gpui::size(
                 inner.size.width,
-                (room.size.height - crate::theme::px(2. * PAD)).max(crate::theme::px(0.)),
+                (room.size.height - px(2. * PAD)).max(px(0.)),
             );
             self.measure_pane(room, metrics, cx);
         }
@@ -333,9 +333,9 @@ impl TerminalView {
         if lines != lines_before {
             cx.notify();
         }
-        let overflow = (metrics.cell_width * self.grid.size().cols as f32 - inner.size.width)
-            .max(crate::theme::px(0.));
-        let origin = inner.origin - gpui::point(self.pan.min(overflow), crate::theme::px(0.));
+        let overflow =
+            (metrics.cell_width * self.grid.size().cols as f32 - inner.size.width).max(px(0.));
+        let origin = inner.origin - gpui::point(self.pan.min(overflow), px(0.));
         if self.placed.is_none_or(|p| p.metrics != metrics) {
             self.shapes.clear();
             dirty = Dirty::All;
@@ -437,11 +437,11 @@ impl TerminalView {
             return;
         };
         let delta = e.delta.pixel_delta(p.metrics.line_height);
-        if p.overflow == crate::theme::px(0.) || delta.x.abs() <= delta.y.abs() {
+        if p.overflow == px(0.) || delta.x.abs() <= delta.y.abs() {
             return;
         }
         let now = self.pan.min(p.overflow);
-        let to = (now - delta.x).clamp(crate::theme::px(0.), p.overflow);
+        let to = (now - delta.x).clamp(px(0.), p.overflow);
         if to != now {
             self.pan = to;
             cx.stop_propagation();
@@ -484,7 +484,7 @@ fn on_view(
 ) -> std::ops::Range<usize> {
     let from = room.top().max(inner.top());
     let to = room.bottom().min(inner.bottom());
-    if to <= from || line <= crate::theme::px(0.) {
+    if to <= from || line <= px(0.) {
         return 0..0;
     }
     let first = ((from - top) / line).floor().max(0.) as usize;

@@ -91,9 +91,6 @@ pub enum ProjectJob {
         /// job. `None` for a job an earlier build scheduled, whose tasks sit at the top.
         #[serde(default)]
         parent: Option<TaskId>,
-        /// The tier of the driver that scheduled this delegation.
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        parent_tier: Option<crate::harness::Tier>,
     },
     /// One of the daemon's own routines.
     Routine(ProjectRoutine),

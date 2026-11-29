@@ -473,10 +473,6 @@ impl Actor_ {
         let (ctx, agent, shared) = (Arc::clone(&self.ctx), self.agent, Arc::clone(&self.shared));
         let window = self.offer.as_ref().map_or(200_000, |o| o.context_window);
         let share = (self.shared.settings)().start_pack_share.value();
-        let driver_model = self
-            .record
-            .as_ref()
-            .map(|d| (d.model.clone(), self.offer.as_ref().map(|o| o.tier)));
         blocking(move || {
             let allowed_drivers = format_allowed_drivers(&ctx, &shared);
             let pack = pack::Pack {
@@ -484,7 +480,6 @@ impl Actor_ {
                 workspace,
                 window_tokens: window,
                 share_percent: share,
-                driver_model,
                 allowed_drivers,
             };
             crate::recall::ensure_shared(&ctx);
@@ -907,11 +902,7 @@ fn format_allowed_drivers(ctx: &ProjectCtx, shared: &Shared) -> String {
     shared.daemon.with_state(|d| {
         let mut lines = Vec::new();
         for h in d.harnesses().filter(|h| allowed.contains(&h.id)) {
-            let models: Vec<_> = h
-                .models
-                .iter()
-                .map(|m| format!("{} ({})", m.model.0, m.tier.name()))
-                .collect();
+            let models: Vec<&str> = h.models.iter().map(|m| m.model.0.as_str()).collect();
             let provider = h
                 .kind
                 .provider()

@@ -5,7 +5,7 @@
 
 use gpui::{
     Context, DismissEvent, EventEmitter, FocusHandle, Focusable, FontWeight, KeyDownEvent,
-    Subscription, Window, div, prelude::*,
+    Subscription, Window, div, prelude::*, px,
 };
 use x100_client::Change;
 use x100_core::appearance::{Appearance, Hue, Outline};
@@ -114,11 +114,11 @@ impl LookPicker {
     ) -> impl IntoElement {
         widgets::clickable_active(gpui::SharedString::from(selector.clone()), on)
             .debug_selector(move || selector.clone())
-            .size(crate::theme::px(42.))
+            .size(px(42.))
             .flex()
             .items_center()
             .justify_center()
-            .rounded(crate::theme::px(10.))
+            .rounded(px(10.))
             .when(on, |d| d.bg(theme::selected()))
             .on_click(cx.listener(move |this, _, _, cx| this.apply(look, cx)))
             .child(face::face(26., look))
@@ -171,33 +171,27 @@ impl Render for LookPicker {
             }))
             .on_mouse_down_out(cx.listener(|_, _, _, cx| cx.emit(DismissEvent)))
             .occlude()
-            .w(crate::theme::px(250.))
-            .p(crate::theme::px(12.))
+            .w(px(250.))
+            .p(px(12.))
             .flex()
             .flex_col()
-            .gap(crate::theme::px(10.))
-            .rounded(crate::theme::px(14.))
+            .gap(px(10.))
+            .rounded(px(14.))
             .bg(theme::raised())
             .shadow(vec![gpui::BoxShadow {
                 color: gpui::hsla(0., 0., 0., 0.6),
-                offset: gpui::point(crate::theme::px(0.), crate::theme::px(8.)),
-                blur_radius: crate::theme::px(24.),
-                spread_radius: crate::theme::px(0.),
+                offset: gpui::point(px(0.), px(8.)),
+                blur_radius: px(24.),
+                spread_radius: px(0.),
                 inset: false,
             }])
             .text_color(theme::text())
             .child(toggle)
-            .child(
-                div()
-                    .flex()
-                    .flex_wrap()
-                    .gap(crate::theme::px(4.))
-                    .children(choices),
-            )
+            .child(div().flex().flex_wrap().gap(px(4.)).children(choices))
             .child(
                 div()
                     .debug_selector(|| "look-now".into())
-                    .text_size(crate::theme::px(theme::TINY))
+                    .text_size(px(theme::TINY))
                     .font_weight(FontWeight::MEDIUM)
                     .text_color(theme::muted())
                     .child(format!(

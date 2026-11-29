@@ -19,7 +19,7 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 
 use gpui::{
-    AnyElement, Context, Entity, SharedString, Subscription, Task, Window, div, prelude::*,
+    AnyElement, Context, Entity, SharedString, Subscription, Task, Window, div, prelude::*, px,
 };
 use x100_client::Change;
 use x100_core::action::AskMeAbout;
@@ -807,7 +807,7 @@ impl SettingsView {
             .flex()
             .items_center()
             .justify_end()
-            .gap(crate::theme::px(6.))
+            .gap(px(6.))
             .children(self.outcomes.get(&control).map(notice::line))
             .child(ui::input_box(field_id, Some(width), field))
             .into_any_element()
@@ -938,8 +938,8 @@ impl SettingsView {
                 .flex()
                 .items_center()
                 .justify_end()
-                .gap(crate::theme::px(6.))
-                .py(crate::theme::px(7.))
+                .gap(px(6.))
+                .py(px(7.))
                 .children(self.outcomes.get(&Control::ConnectHarness).map(notice::line))
                 .child(
                     ui::button("connect-cancel", "Cancel")
@@ -957,10 +957,7 @@ impl SettingsView {
                 )
                 .into_any_element(),
         ];
-        div()
-            .mb(crate::theme::px(6.))
-            .child(ui::card(rows))
-            .into_any_element()
+        div().mb(px(6.)).child(ui::card(rows)).into_any_element()
     }
 }
 
@@ -972,8 +969,8 @@ impl Render for SettingsView {
             .overflow_y_scroll()
             .flex()
             .flex_col()
-            .px(crate::theme::px(16.))
-            .pb(crate::theme::px(20.));
+            .px(px(16.))
+            .pb(px(20.));
         let Some(m) = self.model.clone() else {
             return page;
         };
@@ -1046,7 +1043,7 @@ impl Render for SettingsView {
                 .flex()
                 .items_center()
                 .justify_end()
-                .gap(crate::theme::px(6.))
+                .gap(px(6.))
                 .children(outcome(self, Control::Ask))
                 .child(ask_dropdown),
         );
@@ -1123,7 +1120,7 @@ impl Render for SettingsView {
                         .flex()
                         .items_center()
                         .justify_end()
-                        .gap(crate::theme::px(6.))
+                        .gap(px(6.))
                         .children(outcome(self, Control::Harness(id)))
                         .when(removable, |d| {
                             d.child(
@@ -1190,7 +1187,7 @@ impl Render for SettingsView {
                     .flex()
                     .items_center()
                     .justify_end()
-                    .gap(crate::theme::px(6.))
+                    .gap(px(6.))
                     .children(outcome(self, Control::Archive))
                     .child(
                         ui::button("project-archive", archive_label)
@@ -1213,7 +1210,7 @@ impl Render for SettingsView {
                     .flex()
                     .items_center()
                     .justify_end()
-                    .gap(crate::theme::px(6.))
+                    .gap(px(6.))
                     .children(outcome(self, Control::Delete))
                     .child(
                         ui::danger_button("project-delete-open", "Delete\u{2026}")
@@ -1242,14 +1239,14 @@ impl Render for SettingsView {
                     .debug_selector(|| "project-delete-confirm-panel".into())
                     .flex()
                     .flex_col()
-                    .gap(crate::theme::px(8.))
-                    .py(crate::theme::px(10.))
-                    .pl(crate::theme::px(10.))
+                    .gap(px(8.))
+                    .py(px(10.))
+                    .pl(px(10.))
                     .border_l_2()
                     .border_color(theme::error())
                     .child(
                         div()
-                            .text_size(crate::theme::px(theme::SMALL))
+                            .text_size(px(theme::SMALL))
                             .text_color(theme::text())
                             .child(
                                 "Deleting this project permanently removes its x100 event log, \
@@ -1262,7 +1259,7 @@ impl Render for SettingsView {
                         div()
                             .flex()
                             .items_center()
-                            .gap(crate::theme::px(8.))
+                            .gap(px(8.))
                             .when(!has_infra, |d| d.opacity(0.5))
                             .child(
                                 ui::checkbox("delete-remote-infra", infra_on)
@@ -1278,7 +1275,7 @@ impl Render for SettingsView {
                             )
                             .child(
                                 div()
-                                    .text_size(crate::theme::px(theme::SMALL))
+                                    .text_size(px(theme::SMALL))
                                     .text_color(theme::body())
                                     .child(infra_hint),
                             ),
@@ -1287,7 +1284,7 @@ impl Render for SettingsView {
                         div()
                             .flex()
                             .items_center()
-                            .gap(crate::theme::px(8.))
+                            .gap(px(8.))
                             .when(!has_repo, |d| d.opacity(0.5))
                             .child(
                                 ui::checkbox("delete-remote-repo", repo_on)
@@ -1303,7 +1300,7 @@ impl Render for SettingsView {
                             )
                             .child(
                                 div()
-                                    .text_size(crate::theme::px(theme::SMALL))
+                                    .text_size(px(theme::SMALL))
                                     .text_color(theme::body())
                                     .child(repo_hint),
                             ),
@@ -1313,8 +1310,8 @@ impl Render for SettingsView {
                             .flex()
                             .items_center()
                             .justify_end()
-                            .gap(crate::theme::px(6.))
-                            .pt(crate::theme::px(4.))
+                            .gap(px(6.))
+                            .pt(px(4.))
                             .child(
                                 ui::button("project-delete-cancel", "Cancel")
                                     .debug_selector(|| "project-delete-cancel".into())
@@ -1374,10 +1371,10 @@ impl Render for SettingsView {
             .child(
                 div()
                     .debug_selector(|| "version-tag".into())
-                    .pt(crate::theme::px(14.))
+                    .pt(px(14.))
                     .flex()
                     .justify_center()
-                    .text_size(crate::theme::px(theme::TINY))
+                    .text_size(px(theme::TINY))
                     .text_color(theme::dim())
                     .child(self.version_tag.clone()),
             )

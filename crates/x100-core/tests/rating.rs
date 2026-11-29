@@ -51,7 +51,6 @@ fn message(b: &mut LogBuilder, n: u128) -> MessageId {
             body: "hello".into(),
             attachments: Vec::new(),
             in_reply_to: None,
-            question: None,
         }),
     );
     id
@@ -138,7 +137,6 @@ fn builder_task(b: &mut LogBuilder, n: u128) -> TaskId {
                 assignee: CEO,
                 effort: Effort::Low,
                 models: vec![],
-                parent_tier: None,
                 handed_from: None,
             }),
         },

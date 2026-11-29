@@ -247,7 +247,6 @@ mod tests {
                 assignee: CEO,
                 effort: Effort::Medium,
                 models: vec![],
-                parent_tier: None,
                 handed_from: None,
             });
             push(&mut state, ProjectEvent::TaskOpened { task, opening });

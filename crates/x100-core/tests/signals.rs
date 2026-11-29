@@ -933,7 +933,6 @@ fn the_builders_comment_on_an_upload_a_task_holds_steers_that_task() {
                 assignee: ceo,
                 effort: Effort::High,
                 models: vec![],
-                parent_tier: None,
                 handed_from: None,
             }),
         },

@@ -59,7 +59,7 @@ pub fn rank(project: &ProjectState, need: &Need) -> Rank {
             Position::Lead { .. } => Role::Lead,
             Position::Worker { .. } => Role::Worker,
         });
-    let task = need.task_in(project);
+    let task = project.current_task(need.agent);
     let begun = task.is_some_and(|t| {
         t.progress.is_some()
             || need

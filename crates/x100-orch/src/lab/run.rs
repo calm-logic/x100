@@ -90,14 +90,12 @@ fn choose(
                 };
                 let need = Need {
                     agent,
-                    task: None,
                     purpose,
                     warm: None,
                     avoid: Default::default(),
                     in_flight: false,
                     model: None,
                     effort: None,
-                    advisory_effort: None,
                 };
                 x100_router::choose(&world, &need).map(|decision| match decision {
                     x100_router::Decision::Start { choice, .. } => {

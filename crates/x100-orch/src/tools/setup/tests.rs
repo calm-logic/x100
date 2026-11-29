@@ -54,7 +54,6 @@ fn new_project() -> ProjectState {
             body: body.into(),
             attachments,
             in_reply_to: None,
-            question: None,
         })
     };
     let file = ProjectEvent::FileAdded(FileRef {
@@ -102,7 +101,6 @@ fn call(
         project_id: None,
         action: x100_core::id::ActionId::from_u128(1),
         agent,
-        driver: None,
         now: clock.now(),
         settings: &settings,
         clock: &clock,
@@ -179,7 +177,6 @@ fn says(state: &mut ProjectState, body: &str) {
         body: body.into(),
         attachments: vec![],
         in_reply_to: None,
-        question: None,
     });
     let at = Timestamp::from_millis(1_500);
     state

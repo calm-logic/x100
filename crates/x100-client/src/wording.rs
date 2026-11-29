@@ -249,26 +249,6 @@ fn text(event: &ProjectEvent, n: &Names) -> String {
                 x100_core::driver::Chosen::List { entry } => {
                     format!(", entry {} of its task's list of models", entry + 1)
                 }
-                x100_core::driver::Chosen::Delegated {
-                    target,
-                    actual,
-                    past_list,
-                } => {
-                    let priority = if actual == target {
-                        format!(", at its task's preferred {} tier", target.name())
-                    } else {
-                        format!(
-                            ", on {} after trying its task's preferred {} tier and any earlier fallbacks",
-                            words::tier(actual),
-                            target.name(),
-                        )
-                    };
-                    if past_list {
-                        format!("{priority}, after its task's list was exhausted")
-                    } else {
-                        priority
-                    }
-                }
                 x100_core::driver::Chosen::PastList => {
                     ", the cheapest that fits, as no entry of its task's list of models could \
                      run it"

@@ -436,30 +436,18 @@ async fn message_seq(c: &Client, project: ProjectId, message: MessageId) -> u64 
 
 async fn send(c: &Client, a: &Args) -> Result<String, String> {
     let id = project(c, a)?;
-    let mut body = a.needed("message").to_owned();
-    if a.number("choice").is_some() && !body.trim().is_empty() {
-        return Err("send either choice or message".into());
-    }
-    if body.trim().is_empty() && a.number("choice").is_none() {
+    let body = a.needed("message");
+    if body.trim().is_empty() {
         return Err("the message is empty".into());
     }
     let in_reply_to = match a.text("in_reply_to") {
         Some(r) => Some(parse::<MessageId>(r)?),
         None if a.flag("new_thread").unwrap_or(false) => None,
-        // As the app and the terminal do: the chief's oldest open question.
+        // As the app and the terminal do: the chief's newest open question.
         None => read(c, a, |p, _| {
             Ok(x100_client::waiting::question_answered(p, None).map(|m| m.message.id))
         })?,
     };
-    if let Some(card) = read(c, a, |p, _| {
-        Ok(x100_client::questions::cards(p)
-            .into_iter()
-            .find(|q| Some(q.id) == in_reply_to))
-    })? {
-        body = card.answer(a.number("choice").map(|n| n as usize), &body)?;
-    } else if a.number("choice").is_some() {
-        return Err("choice requires an open question".into());
-    }
     let mut attachments = Vec::new();
     for path in a.list("attach") {
         let path = PathBuf::from(path);

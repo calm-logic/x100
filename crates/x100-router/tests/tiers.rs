@@ -120,7 +120,6 @@ fn project(allowed: &[HarnessId]) -> LogBuilder {
             body: "build it".into(),
             attachments: Vec::new(),
             in_reply_to: None,
-            question: None,
         }),
     );
     b
@@ -164,14 +163,12 @@ fn chosen(daemon: &DaemonState, project: &ProjectState, agent: AgentId) -> (Stri
     let w = world(daemon, project, &installed, &occupancy, START);
     let need = Need {
         agent,
-        task: None,
         purpose: Purpose::Work,
         warm: None,
         avoid: Default::default(),
         in_flight: false,
         model: None,
         effort: None,
-        advisory_effort: None,
     };
     match choose(&w, &need) {
         Ok(Decision::Start { choice, .. }) => (choice.model.0, choice.effort),

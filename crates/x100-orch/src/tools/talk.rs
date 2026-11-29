@@ -26,11 +26,7 @@ pub(super) fn message(
     body: &str,
     attachments: &[FileId],
     in_reply_to: Option<MessageId>,
-    question: &Option<x100_core::message::Question>,
 ) -> Result<Plan, Refusal> {
-    if let Some(q) = question {
-        q.validate()?;
-    }
     let me = at.id();
     at.files_exist(attachments)?;
     if let Some(m) = in_reply_to
@@ -65,7 +61,6 @@ pub(super) fn message(
             body: body.to_owned(),
             attachments: attachments.to_vec(),
             in_reply_to,
-            question: question.clone(),
         }),
     )];
     if let Recipient::Agent(a) = to {
@@ -483,7 +478,6 @@ pub(super) fn schedule(at: &At, when: Schedule, does: &JobRequest) -> Result<Pla
                 ask,
                 effort,
                 parent: Some(parent),
-                parent_tier: at.driver_tier(),
             }
         }
     };

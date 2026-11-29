@@ -12,7 +12,7 @@ use gpui::{
     GlobalElementId, HighlightStyle, InspectorElementId, IntoElement, KeyBinding, LayoutId,
     MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels, Point, SharedString,
     StyledText, Subscription, TextAlign, TextLayout, UTF16Selection, UnderlineStyle, Window,
-    actions, div, fill, point, prelude::*, size,
+    actions, div, fill, point, prelude::*, px, size,
 };
 
 use crate::select::{self, DragMode};
@@ -737,7 +737,7 @@ impl EntityInputHandler for TextInput {
         if painted.empty {
             return Some(Bounds::new(
                 painted.bounds.origin,
-                size(crate::theme::px(2.), painted.line_height),
+                size(px(2.), painted.line_height),
             ));
         }
         let range = self.range_from_utf16(&range_utf16);
@@ -752,10 +752,7 @@ impl EntityInputHandler for TextInput {
         }
         let pos = select::position_for_index(layout, d_start, painted.text_align)
             .unwrap_or(painted.bounds.origin);
-        Some(Bounds::new(
-            pos,
-            size(crate::theme::px(2.), painted.line_height),
-        ))
+        Some(Bounds::new(pos, size(px(2.), painted.line_height)))
     }
 
     fn character_index_for_point(
@@ -868,7 +865,7 @@ impl Element for TextFieldElement {
                     .unwrap_or(bounds.origin)
             };
             window.paint_quad(fill(
-                Bounds::new(caret_origin, size(crate::theme::px(1.5), line_height)),
+                Bounds::new(caret_origin, size(px(1.5), line_height)),
                 theme::text(),
             ));
         }
@@ -936,7 +933,7 @@ impl Render for TextInput {
                 range,
                 HighlightStyle {
                     underline: Some(UnderlineStyle {
-                        thickness: crate::theme::px(1.),
+                        thickness: px(1.),
                         color: Some(theme::muted().into()),
                         wavy: false,
                     }),
@@ -1014,9 +1011,9 @@ impl Render for TextInput {
             }))
             .relative()
             .w_full()
-            .min_h(crate::theme::px(22.))
-            .text_size(crate::theme::px(theme::TEXT))
-            .line_height(crate::theme::px(22.))
+            .min_h(px(22.))
+            .text_size(px(theme::TEXT))
+            .line_height(px(22.))
             .text_color(if empty { theme::dim() } else { theme::text() })
             .when(!self.multiline, |d| d.whitespace_nowrap().overflow_hidden())
             .child(field)

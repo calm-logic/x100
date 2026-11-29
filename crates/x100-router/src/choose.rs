@@ -1,16 +1,14 @@
-//! Choose a compatible driver in task-list or tier order, then by price, keeping a warm driver
-//! at the same priority.
+//! The choice: the agent's warm driver if it is compatible, else the cheapest compatible new one,
+//! else every reason nothing is.
 
 use std::collections::BTreeSet;
 
 use x100_core::capacity::Account;
 use x100_core::driver::{Chosen, Incompatible, Purpose, RetireReason, Unfit};
 use x100_core::effort::Effort;
-use x100_core::fold::{ProjectState, TaskRecord};
-use x100_core::harness::{HarnessModel, ModelChoice, ModelName, Tier};
+use x100_core::harness::{HarnessModel, ModelName};
 use x100_core::id::{AgentId, DriverId, HarnessId, MachineId, TaskId};
 use x100_core::ledger::Payer;
-use x100_core::party::Party;
 
 use crate::rank::rank;
 use crate::rules::{self, Ask, Candidate, RULES};
@@ -43,8 +41,6 @@ pub struct Warm {
 #[derive(Debug, Clone)]
 pub struct Need {
     pub agent: AgentId,
-    /// A parallel driver's task, if pinned to a task's items.
-    pub task: Option<TaskId>,
     pub purpose: Purpose,
     pub warm: Option<Warm>,
     /// Harnesses and models whose drivers already failed on the agent's current task. A new
@@ -57,20 +53,6 @@ pub struct Need {
     /// `None` where the router chooses. It comes before the task's list.
     pub model: Option<ModelName>,
     pub effort: Option<Effort>,
-    /// The decision model's effort for an automatic choice.
-    pub advisory_effort: Option<Effort>,
-}
-
-impl Need {
-    pub(crate) fn task_in<'a>(&self, project: &'a ProjectState) -> Option<&'a TaskRecord> {
-        let concurrency = project.agent(self.agent)?.max_concurrency;
-        let current = project.current_task(self.agent).map(|t| t.task.id);
-        project.task(x100_core::driver::acts_for(
-            concurrency,
-            self.task,
-            current,
-        )?)
-    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -109,125 +91,49 @@ pub fn choose(world: &World, need: &Need) -> Result<Decision, Vec<Incompatible>>
     }
     .ok_or_else(|| vec![Incompatible::NothingAllowed])?;
     let stops_at = rank(world.project, need).stops_at(world.daemon.settings());
-    let task = need.task_in(world.project);
-    let assignment = task
-        .and_then(|task| match &task.state {
-            x100_core::task::TaskState::InProgress(assignment) => Some(assignment),
-            _ => None,
-        })
-        .filter(|a| a.assignee == need.agent);
-    let needs = assignment.map_or(range.min(), |a| range.clamp(a.effort));
-    let mut ask = Ask::new(*world, project, range, needs, payer, stops_at);
+    let mut ask = Ask::new(
+        *world,
+        project,
+        range,
+        rules::needs(world.project, need.agent, range),
+        payer,
+        stops_at,
+    );
     ask.floor = crate::tier::floor(world, need.agent, need.purpose);
-    ask.model.clone_from(&need.model);
+    ask.model = need.model.clone();
     ask.effort = need.effort;
-    let picked = ask.model.is_some() || ask.effort.is_some();
-    let list = assignment
-        .filter(|_| !picked)
-        .map_or(&[][..], |a| &a.models);
-    let target = assignment
-        .filter(|a| {
-            !picked && need.purpose == Purpose::Work && matches!(a.delegator, Party::Agent(_))
-        })
-        .map(|a| {
-            crate::tier::delegated(delegated_parent_tier(world, a), team.is_manager(need.agent))
-        });
-    if !picked && list.is_empty() {
-        ask.effort = need.advisory_effort.map(|e| range.clamp(e.max(needs)));
+    if ask.model.is_none() && ask.effort.is_none() {
+        ask.list = rules::task_list(world.project, need.agent);
     }
-
-    // The loop may still offer a warm driver that ended and already returned its room.
-    let warm = need.warm.as_ref().and_then(|warm| {
-        let rec = world.project.driver(warm.driver)?;
-        rec.state.is_live().then_some((warm, rec))
-    });
-    let task = task.map(|t| t.task.id);
     let mut ending = None;
-    let mut reuse = None;
-    if let Some((warm, rec)) = warm {
-        let d = &rec.driver;
-        let harness = world.daemon.harness(d.harness);
-        let offer = harness.and_then(|h| h.models.iter().find(|m| m.model == d.model));
-        let candidate = Candidate {
-            harness: d.harness,
-            model: &d.model,
-            tier: offer.map_or(Tier::Mid, |m| m.tier),
-            effort: d.effort,
-            price: None,
-            machine: d.machine,
-            login: None,
-            account: harness.map(Account::of),
-            holds_slot: true,
-        };
-        let kept = keep(&ask, &candidate, rec, warm, task, list.is_empty());
-        let why = match kept {
+    // The loop hears that a driver ended after its end is in the log and its room is back, so it
+    // may still offer it as warm: a driver that has ended takes no turn and frees no room again.
+    let warm = need.warm.as_ref().filter(|w| {
+        world
+            .project
+            .driver(w.driver)
+            .is_some_and(|r| r.state.is_live())
+    });
+    if let Some(warm) = warm {
+        match keep(&ask, need.agent, warm) {
             Ok(compact) => {
-                reuse = Some(OptionToRun {
-                    candidate,
-                    warm: Some((warm.driver, compact)),
-                });
-                RetireReason::Unfit(Unfit::PreferredModel)
+                return ask
+                    .budget()
+                    .map(|()| Decision::Reuse {
+                        driver: warm.driver,
+                        compact,
+                    })
+                    .map_err(|r| vec![r]);
             }
-            Err(why) => why,
-        };
-        ending = Some(Ending {
-            driver: warm.driver,
-            why,
-        });
-        // A replacement can take the room this driver gives back.
-        ask.occupancy
-            .free(&slot(world.daemon, d.harness, d.machine));
-    }
-    let mut decision = allocate(ask, list, target, picked, reuse.as_ref(), &need.avoid)?;
-    if let Decision::Start {
-        choice,
-        ending: replaced,
-    } = &mut decision
-    {
-        if let Some(ending) = &mut ending
-            && ending.why == RetireReason::Unfit(Unfit::PreferredModel)
-            && matches!(choice.chosen, Chosen::List { .. })
-            && let Some(warm) = &reuse
-            && !list
-                .iter()
-                .any(|e| e.is(warm.candidate.harness, warm.candidate.model))
-        {
-            ending.why = RetireReason::Unfit(Unfit::OffTheList);
-        }
-        *replaced = ending;
-    }
-    Ok(decision)
-}
-
-/// Return the tier that was in force when an older assignment was delegated.
-///
-/// New assignments carry this directly. Older logs do not, but they still retain the delegator's
-/// driver records, including ended drivers, so recover the most recent recorded work model before
-/// using the deterministic Mid fallback. Looking only at live drivers would make a restart erase
-/// a previously recorded Top parent and silently route its leaf at Small.
-fn delegated_parent_tier(world: &World, assignment: &x100_core::task::Assignment) -> Tier {
-    assignment
-        .parent_tier
-        .or_else(|| {
-            let Party::Agent(parent) = assignment.delegator else {
-                return None;
-            };
-            world
-                .project
-                .agent(parent)?
-                .drivers
-                .iter()
-                .rev()
-                .find_map(|id| {
-                    let driver = world.project.driver(*id)?;
-                    (driver.driver.purpose == Purpose::Work).then(|| {
-                        world
-                            .daemon
-                            .model_tier(driver.driver.harness, &driver.driver.model)
-                    })?
+            Err(why) => {
+                ending = Some(Ending {
+                    driver: warm.driver,
+                    why,
                 })
-        })
-        .unwrap_or(Tier::Mid)
+            }
+        }
+    }
+    allocate(ask, ending, &need.avoid)
 }
 
 /// Whether the warm driver may take the next turn: rules 1 to 5 (it holds its room, and the
@@ -235,24 +141,43 @@ fn delegated_parent_tier(world: &World, assignment: &x100_core::task::Assignment
 /// worn out by the daemon's thresholds. `Ok(true)` if it must compact first: a task it carried
 /// was accepted, and compaction waits for the next turn, so a driver never needed again is not
 /// paid to compact. One whose harness cannot compact is retired instead.
-fn keep(
-    ask: &Ask,
-    c: &Candidate,
-    rec: &x100_core::fold::DriverRecord,
-    warm: &Warm,
-    task: Option<TaskId>,
-    automatic: bool,
-) -> Result<bool, RetireReason> {
-    if ask.model.as_ref().is_some_and(|wanted| c.model != wanted) {
+fn keep(ask: &Ask, agent: AgentId, warm: &Warm) -> Result<bool, RetireReason> {
+    let Some(rec) = ask.world.project.driver(warm.driver) else {
+        return Err(RetireReason::Unfit(Unfit::Disallowed));
+    };
+    let d = &rec.driver;
+    let price = ask
+        .world
+        .daemon
+        .harness(d.harness)
+        .and_then(|h| h.models.iter().find(|m| m.model == d.model))
+        .and_then(|m| m.levels.iter().find(|(e, _)| *e == d.effort))
+        .map(|(_, p)| p);
+    let c = Candidate {
+        harness: d.harness,
+        model: &d.model,
+        effort: d.effort,
+        price,
+        machine: d.machine,
+        login: None,
+        account: ask.world.daemon.harness(d.harness).map(Account::of),
+        holds_slot: true,
+    };
+    if ask.model.as_ref().is_some_and(|wanted| d.model != *wanted) {
         return Err(RetireReason::Unfit(Unfit::NotPicked));
     }
-    if !ask.range.contains(c.effort) && ask.effort != Some(c.effort) {
-        return Err(RetireReason::Unfit(Unfit::RangeNarrowed));
+    if !rules::on_list(ask, d.harness, &d.model) {
+        return Err(RetireReason::Unfit(Unfit::OffTheList));
     }
-    if automatic && rules::effort(ask, c).is_err() {
-        return Err(RetireReason::Unfit(Unfit::EffortChanged));
+    if rules::effort(ask, &c).is_err() {
+        return Err(RetireReason::Unfit(if ask.range.contains(d.effort) {
+            Unfit::EffortChanged
+        } else {
+            Unfit::RangeNarrowed
+        }));
     }
-    unfit(ask, c)?;
+    unfit(ask, &c)?;
+    let task = ask.world.project.current_task(agent).map(|t| t.task.id);
     let new_task = task.is_none_or(|t| !warm.carried.contains(&t));
     if let Some(reason) = worn(&ask.world, rec, warm).filter(|_| new_task) {
         return Err(reason);
@@ -263,7 +188,7 @@ fn keep(
     let compacts = ask
         .world
         .daemon
-        .harness(c.harness)
+        .harness(d.harness)
         .is_some_and(|h| h.support.compaction);
     if compacts {
         Ok(true)
@@ -296,135 +221,115 @@ pub(crate) fn unfit(ask: &Ask, c: &Candidate) -> Result<(), RetireReason> {
     rules::allowance(ask, c).map_err(|_| RetireReason::Unfit(Unfit::Allowance))
 }
 
-#[derive(Clone)]
-struct OptionToRun<'a> {
-    candidate: Candidate<'a>,
-    warm: Option<(DriverId, bool)>,
-}
-
 fn allocate(
     mut ask: Ask,
-    list: &[ModelChoice],
-    target: Option<Tier>,
-    picked: bool,
-    warm: Option<&OptionToRun>,
+    ending: Option<Ending>,
     avoid: &BTreeSet<HarnessModel>,
 ) -> Result<Decision, Vec<Incompatible>> {
-    if let Some(warm) = warm
-        && rules::effort(&ask, &warm.candidate).is_ok()
-    {
-        // An otherwise usable warm driver has its room. When a budget or round stops it,
-        // the room or login caps on cold candidates cannot be what the agent is waiting for.
-        ask.budget().map_err(|why| vec![why])?;
-        if list.is_empty()
-            && target.is_none()
-            && let Some((driver, compact)) = warm.warm
-            && !avoid.contains(&warm.candidate.of())
-        {
-            return Ok(Decision::Reuse { driver, compact });
-        }
+    let world = ask.world;
+    // The warm driver's room is freed by ending it.
+    if let Some(d) = ending.and_then(|e| world.project.driver(e.driver)) {
+        ask.occupancy
+            .free(&slot(world.daemon, d.driver.harness, d.driver.machine));
     }
-    for (i, entry) in list.iter().enumerate() {
-        if !ask.range.contains(entry.effort) {
-            continue;
-        }
-        ask.model = Some(entry.model.clone());
-        ask.effort = Some(entry.effort);
-        let chosen = Chosen::List {
-            entry: u32::try_from(i).unwrap_or(u32::MAX),
-        };
-        let (mut options, no_level) = options(&ask, warm, None);
-        options.retain(|o| entry.is(o.candidate.harness, o.candidate.model));
-        if let Ok(decision) = first_compatible(&ask, &options, no_level, avoid, |_| chosen) {
-            return Ok(decision);
-        }
+    let picked = ask.model.is_some() || ask.effort.is_some();
+    if picked {
+        return cheapest(&ask, ending, avoid, Chosen::Pick);
     }
-    if !list.is_empty() {
-        ask.model = None;
-        ask.effort = None;
+    let list = std::mem::take(&mut ask.list);
+    if list.is_empty() {
+        return cheapest(&ask, ending, avoid, Chosen::Router);
     }
-    let (options, no_level) = options(&ask, warm, target);
-    let chosen = |actual| match target {
-        Some(target) => Chosen::Delegated {
-            target,
-            actual,
-            past_list: !list.is_empty(),
-        },
-        None if picked => Chosen::Pick,
-        None if !list.is_empty() => Chosen::PastList,
-        None => Chosen::Router,
+    // The task's list, in its order: the first entry that fits, passing over the ones that
+    // failed on the task while a later one fits, and then over none of them.
+    let tries = |ask: &mut Ask, skip_failed: bool| {
+        for (i, entry) in list.iter().enumerate() {
+            ask.model = Some(entry.model.clone());
+            ask.effort = Some(entry.effort);
+            let (candidates, _) = rules::candidates(ask);
+            let on: Vec<_> = candidates
+                .into_iter()
+                .filter(|c| entry.is(c.harness, c.model))
+                .filter(|c| {
+                    !skip_failed
+                        || !avoid.contains(&HarnessModel {
+                            harness: c.harness,
+                            model: c.model.clone(),
+                        })
+                })
+                .collect();
+            let chosen = Chosen::List {
+                entry: u32::try_from(i).unwrap_or(u32::MAX),
+            };
+            if let Ok(decision) = first_compatible(ask, &on, ending, false, chosen) {
+                return Some(decision);
+            }
+        }
+        None
     };
-    let first = first_compatible(&ask, &options, no_level, avoid, chosen);
-    if !avoid.is_empty() && first.is_err() {
-        return first_compatible(&ask, &options, no_level, &BTreeSet::new(), chosen);
+    if let Some(decision) = tries(&mut ask, true).or_else(|| tries(&mut ask, false)) {
+        return Ok(decision);
     }
-    first
+    // No entry can run it: the router chooses, and the Log says the list was passed.
+    ask.model = None;
+    ask.effort = None;
+    cheapest(&ask, ending, avoid, Chosen::PastList)
 }
 
-fn options<'a>(
-    ask: &Ask<'a>,
-    warm: Option<&OptionToRun<'a>>,
-    target: Option<Tier>,
-) -> (Vec<OptionToRun<'a>>, bool) {
+/// The cheapest compatible driver, passing over the harnesses and models that failed on the task
+/// while anything else fits.
+fn cheapest(
+    ask: &Ask,
+    ending: Option<Ending>,
+    avoid: &BTreeSet<HarnessModel>,
+    chosen: Chosen,
+) -> Result<Decision, Vec<Incompatible>> {
     let (candidates, no_level) = rules::candidates(ask);
-    let warm = warm.filter(|o| {
-        ask.model
-            .as_ref()
-            .is_none_or(|model| o.candidate.model == model)
-    });
-    let mut options: Vec<_> = warm
-        .into_iter()
+    let fresh: Vec<_> = candidates
+        .iter()
+        .filter(|c| {
+            !avoid.contains(&HarnessModel {
+                harness: c.harness,
+                model: c.model.clone(),
+            })
+        })
         .cloned()
-        .chain(candidates.into_iter().map(|candidate| OptionToRun {
-            candidate,
-            warm: None,
-        }))
         .collect();
-    // An entry can match more than one harness. A warm match already holds its room.
-    options.sort_by(|a, b| {
-        let tier = |c: &Candidate| target.map(|t| crate::tier::preference(t, c.tier));
-        tier(&a.candidate)
-            .cmp(&tier(&b.candidate))
-            .then_with(|| b.candidate.holds_slot.cmp(&a.candidate.holds_slot))
-            .then_with(|| a.candidate.cost_key().cmp(&b.candidate.cost_key()))
-    });
-    (options, no_level)
+    if fresh.len() < candidates.len()
+        && let Ok(decision) = first_compatible(ask, &fresh, ending, no_level, chosen)
+    {
+        return Ok(decision);
+    }
+    first_compatible(ask, &candidates, ending, no_level, chosen)
 }
 
-/// The first option that every rule passes, or every reason none does.
+/// The first of `candidates`, cheapest first, that every rule passes, or every reason none does.
 fn first_compatible(
     ask: &Ask,
-    options: &[OptionToRun],
+    candidates: &[Candidate],
+    ending: Option<Ending>,
     no_level: bool,
-    avoid: &BTreeSet<HarnessModel>,
-    chosen: impl Fn(Tier) -> Chosen,
+    chosen: Chosen,
 ) -> Result<Decision, Vec<Incompatible>> {
     let mut why: [Vec<Incompatible>; RULES.len()] = Default::default();
     if no_level {
         why[0].push(Incompatible::NoEffortInRange);
     }
-    for option in options {
-        let c = &option.candidate;
-        if !avoid.is_empty() && avoid.contains(&c.of()) {
-            continue;
-        }
+    for c in candidates {
         let Some((i, reason)) = RULES
             .iter()
             .enumerate()
             .find_map(|(i, rule)| rule(ask, c).err().map(|r| (i, r)))
         else {
-            if let Some((driver, compact)) = option.warm {
-                return Ok(Decision::Reuse { driver, compact });
-            }
             return Ok(Decision::Start {
                 choice: Choice {
                     harness: c.harness,
                     model: c.model.clone(),
                     effort: c.effort,
                     machine: c.machine,
-                    chosen: chosen(c.tier),
+                    chosen,
                 },
-                ending: None,
+                ending,
             });
         };
         if !why[i].contains(&reason) {
@@ -433,6 +338,7 @@ fn first_compatible(
     }
     let reasons: Vec<_> = why.into_iter().flatten().collect();
     if reasons.is_empty() {
+        // No harness on this machine offers anything at all.
         return Err(vec![Incompatible::NothingAllowed]);
     }
     Err(reasons)

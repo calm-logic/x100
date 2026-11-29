@@ -119,9 +119,10 @@ These are the product's behaviour, not suggestions. Other documents cite them by
    workers) or via the initial prompt of a delegated task. The builder interacts only via main chat or comments on
    tasks and specifications; standalone file comment threads are not created (evidence files share their task's
    thread).
-10. No agent is tied to a driver or a provider. A task runs within its assignee's effort range. New leaf workers
-    default to Low through High when the chief supplies no range. Manager workers inherit their parent's range
-    by default. The router can choose a different harness for each task and switch providers after a failure.
+10. No agent is tied to a driver or a provider. The chief gives each agent a minimum and a maximum effort. Each
+    task runs on the cheapest driver the builder allows that meets the effort the task needs. The same lead may
+    be driven by Claude Code for one task and Codex for the next. If its driver fails mid-task, another one,
+    from any provider, carries on.
 11. The chief can reshape the team after a piece of work: add a lead, fold one into another, or promote a worker
     to a lead.
 12. An agent acts when work is delegated to it, a message reaches it, or a job wakes it. It can wait for any of
@@ -138,11 +139,6 @@ Each item is tagged:
 ### The app window
 
 - **v1** A native desktop window with three areas: a projects sidebar, a chat with the chief, and a main panel.
-- **v1 (owner, 2026-11-29, PRD-101)** The desktop app has browser-style text and layout zoom. `Ctrl` on
-  Linux and Windows, or `Command` on macOS, with `=` or `+` zooms in, `-` zooms out, and `0` resets to
-  100%; keypad equivalents work too. Each step is 10 percentage points, clamped to 70% through 200%.
-  These shortcuts are handled before the focused editor, composer, tab or terminal, so they never insert
-  text or send a terminal command. The preference is local to the app and survives reopening it.
 - **v1** With no project open, the window shows the chief and a box to write in. There is no form. Sending the
   first message creates the project and opens the main panel. The project shows as "Untitled" until the chief
   names it. A small control starts a project on a folder that already exists.
@@ -216,13 +212,6 @@ Each item is tagged:
   then appear under it as it fades. None of it waits for the daemon: the app shows straight away, says it is
   connecting until the daemon answers, and its projects fill in when it does. A connection that fails is said in
   the app, where the projects would be.
-- **v1 (owner, 2026-11-29, PRD-94)** Decisions are cards above the composer. Each has a short header,
-  the question, and two to four numbered options with labels and descriptions. The first may be recommended.
-  Clicking a row or pressing its number sends its label as a reply to that question. Typing instead sends
-  `free-form: <text>`. Cards show oldest first, one at a time with a count, and fold to reveal the chat.
-  Plain questions still work. The terminal shows the same numbered choices; MCP `inbox` includes them and
-  `send` accepts `choice` or `message` with `in_reply_to`. Each open card counts separately in waiting marks
-  and notifications. The chief and leads are instructed to ask one decision per card with a recommendation.
 - **v1** The chief can ask the builder a question and wait for the answer without stopping other work.
   - **v1 (2026-11-29)** A message of the chief's to the builder is a question when the chief waits on its reply,
     or when it asks something in words (a question mark that ends a sentence) and does not say it needs no reply
@@ -232,7 +221,7 @@ Each item is tagged:
     and any message of the builder's took every question off the list.
   - **proposed (chief, 2026-11-28)** Which open question a builder's message answers is one rule in the app, the
     terminal interface and the builder's MCP server: a message sent as a reply answers the question it replies to;
-    one sent with none answers the chief's oldest open question, the one on screen as the builder types. The
+    one sent with none answers the chief's newest open question, the one on screen as the builder types. The
     builder can still send a message that answers nothing.
 - **v1 (owner, 2026-11-20, R16)** The builder gives the agents a file or folder of theirs outside the project by
   naming it with `@` in a message: `@~/photos/cat.png`, `@/home/projects/foo`. It is granted as the message
@@ -719,16 +708,12 @@ say whether its teams climb better than a lone agent or a team that never change
 
 ### Drivers and handoff
 
-- **v1 (PRD-83)** The builder's model and effort pick in chat stays in force for the chief until the builder
-  changes it. Managers can give each task an ordered list of model and effort pairs with `delegate.models`.
-  Include an entry for another allowed harness so a task can fail over when the first runs out or fails.
-- **v1 (owner, 2026-11-29)** With no list or once it is exhausted, child managers target the delegator's model
-  tier. Leaves target Mid under a Top-tier manager and Small under a Mid- or Small-tier manager. The router
-  looks across every allowed harness for the cheapest eligible model at the target tier, then steps down one
-  tier at a time, then steps up to the nearest higher tier that fits. The Log explains the tier and any
-  fallback when a driver starts. For difficult architecture, security, concurrency or merge work, managers can
-  explicitly choose stronger models. The builder can ask for Opus on all subtasks, or for Opus on manager tasks
-  and Sonnet on leaf tasks. Managers apply that instruction with per-task lists and pass it to their managers.
+- **v1** x100 picks the driver for all work itself: the cheapest one the builder allows that meets the effort
+  the work needs. No agent is pinned to a harness or model. Two choices come first (owner, 2026-11-28, PRD-83):
+  the builder's pick in the chat, which the chief runs on, and the list of models a manager gives a task it hands
+  on (`delegate` `models`: ordered model and effort pairs, one per harness it wants used), which the task runs on
+  in order, failing over down the list when one runs out or fails and to the cheapest past its end. The Log says
+  for each driver whether the builder's pick, which entry of the task's list, or the router chose it.
 - **v1 (owner, 2026-11-17, asked 2026-11-14)** The chief's model and effort fit what the builder asked for.
   Before the chief's first turn, the decision model rates the builder's first message for difficulty, and the
   chief's model is chosen from those the harnesses the builder allows offer: the mid tier (Sonnet's class) at

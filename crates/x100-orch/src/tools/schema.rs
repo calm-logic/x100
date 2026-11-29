@@ -46,8 +46,8 @@ pub(crate) fn schema(tool: Tool) -> Value {
                         "The models and efforts to run the task on, in the order to try them, \
                          one per harness you want used, from ALLOWED HARNESSES & MODELS. The \
                          task runs on the first that can, and moves down the list when one runs \
-                         out or fails. With no eligible entry, the daemon tries the task's \
-                         preferred tier first and chooses by price within each tier.",
+                         out or fails; past the end, the daemon chooses. Leave it out for the \
+                         daemon to choose the cheapest that fits.",
                     ),
                 ),
             ],
@@ -95,29 +95,10 @@ pub(crate) fn schema(tool: Tool) -> Value {
                 ("body", text("The message.")),
                 ("attachments", files()),
             ],
-            &[
-                (
-                    "in_reply_to",
-                    id(MessageId::PREFIX, "The message this answers, if any."),
-                ),
-                (
-                    "question",
-                    object(
-                        &[
-                            ("header", text("A short decision header.")),
-                            (
-                                "options",
-                                json!({"type":"array", "minItems":2, "maxItems":4,
-                        "items": object(&[
-                            ("label", text("Short answer label.")),
-                            ("description", text("One line explaining the effect or cost.")),
-                        ], &[("recommended", json!({"type":"boolean"}))])}),
-                            ),
-                        ],
-                        &[],
-                    ),
-                ),
-            ],
+            &[(
+                "in_reply_to",
+                id(MessageId::PREFIX, "The message this answers, if any."),
+            )],
         ),
         Tool::Wait => object(
             &[

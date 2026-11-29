@@ -1050,13 +1050,13 @@ async fn every_question_the_chief_asks_waits_until_the_builder_answers_it() {
     let separate = call(&mcp, "inbox", json!({})).await;
     assert_eq!(questions(&separate), questions(&inbox), "{separate}");
 
-    // Answered with no reply named, the oldest card is answered and the other two wait.
-    let answered = call(&mcp, "send", json!({ "message": "Start with revoke." })).await;
+    // Answered with no reply named, the newest is answered and the other two wait.
+    let answered = call(&mcp, "send", json!({ "message": "Yes, restart." })).await;
     assert!(answered.contains("answering msg_"), "{answered}");
     let deadline = Instant::now() + WAIT;
     let inbox = loop {
         let inbox = call(&mcp, "inbox", json!({})).await;
-        if !inbox.contains("Which revoke case comes first?") {
+        if !inbox.contains("Restart on current main?") {
             break inbox;
         }
         assert!(Instant::now() < deadline, "the answer never lands: {inbox}");
@@ -1066,7 +1066,7 @@ async fn every_question_the_chief_asks_waits_until_the_builder_answers_it() {
         questions(&inbox),
         [
             "The chief asks: Is the disk alert still on?",
-            "The chief asks: Restart on current main?",
+            "The chief asks: Which revoke case comes first?",
         ],
         "{inbox}"
     );
@@ -1266,133 +1266,6 @@ async fn a_file_sent_over_mcp_reaches_the_chief_with_its_id() {
             "- The builder: Read the plan [attached: plan.txt ({file})]"
         ))),
         "the chief's start pack names the file by its id: {packs:#?}"
-    );
-    mcp.cancel().await.unwrap();
-    let _ = server.wait().await;
-}
-
-#[tokio::test(flavor = "multi_thread")]
-async fn three_decision_cards_keep_their_options_and_answers_reach_the_chief() {
-    let script = include_str!("../../x100-orch/tests/scripts/questions.toml");
-    let Session {
-        daemon,
-        mut server,
-        mcp,
-    } = session(script).await;
-    let created = call(
-        &mcp,
-        "new_project",
-        json!({"message":"Ask me three things"}),
-    )
-    .await;
-    let project: x100_core::id::ProjectId =
-        id_in(&created, "Created project", "prj_").parse().unwrap();
-    let inbox = wait_for(&mcp, "inbox", "Restart on current main?").await;
-    assert!(
-        inbox.contains("1. Ready (Recommended)") && inbox.contains("2. Later"),
-        "{inbox}"
-    );
-    let client = Client::connect(Options::new(daemon.socket(), "cards-test"))
-        .await
-        .unwrap();
-    client
-        .wait_for(WAIT, |s| {
-            (x100_client::questions::cards(s.projects.get(&project)?).len() == 3).then_some(())
-        })
-        .await
-        .unwrap();
-    let original = x100_client::questions::cards(&client.project(project).unwrap());
-    assert_eq!(original[0].body, "Which revoke case comes first?");
-    for (i, expected) in ["Later", "free-form: Tomorrow at noon", "Ready"]
-        .iter()
-        .enumerate()
-    {
-        let mut args = json!({"in_reply_to":original[i].id});
-        if i == 1 {
-            args["message"] = json!("Tomorrow at noon");
-        } else {
-            args["choice"] = json!(if i == 0 { 2 } else { 1 });
-        }
-        call(&mcp, "send", args).await;
-        client
-            .wait_for(WAIT, |s| {
-                let p = s.projects.get(&project)?;
-                let reply = p.messages().find(|m| {
-                    m.message.in_reply_to == Some(original[i].id)
-                        && m.message.route == x100_core::message::Route::BuilderToCeo
-                })?;
-                assert_eq!(&reply.message.body, expected);
-                (x100_client::questions::cards(p).len() == 2 - i).then_some(())
-            })
-            .await
-            .unwrap();
-        client
-            .wait_for(WAIT, |s| {
-                let p = s.projects.get(&project)?;
-                p.messages()
-                    .any(|m| {
-                        m.message.route == x100_core::message::Route::CeoToBuilder
-                            && m.message
-                                .body
-                                .starts_with("Received A message from the builder")
-                            && m.message.body.contains(expected)
-                    })
-                    .then_some(())
-            })
-            .await
-            .expect("the asking chief reads and echoes each answer");
-    }
-    assert!(x100_client::questions::cards(&client.project(project).unwrap()).is_empty());
-    mcp.cancel().await.unwrap();
-    let _ = server.wait().await;
-}
-
-#[tokio::test(flavor = "multi_thread")]
-async fn wait_until_inbox_returns_when_a_new_decision_card_arrives() {
-    let script = SCRIPT.replace(
-        "body = \"Blue or green?\", attachments",
-        "body = \"Blue or green?\", question = { header = \"Colour\", options = [ { label = \"Green\", description = \"Use forest colours\", recommended = true }, { label = \"Blue\", description = \"Use cool colours\" } ] }, attachments",
-    );
-    let Session {
-        daemon: _daemon,
-        mut server,
-        mcp,
-    } = session(&script).await;
-    let created = call(&mcp, "new_project", json!({})).await;
-    let project = id_in(&created, "Created project", "prj_");
-    let before = call(&mcp, "inbox", json!({})).await;
-    assert!(
-        !before.contains("Blue or green?"),
-        "the card has not arrived: {before}"
-    );
-    let arrived = {
-        let waiter = call(
-            &mcp,
-            "wait",
-            json!({"project":project,"until":"inbox","timeout_secs":30}),
-        );
-        tokio::pin!(waiter);
-        // Send wait first, then a round trip on the same connection before the message that
-        // causes the card. No clock delay or polling of inbox can satisfy this check.
-        tokio::select! {
-            biased;
-            premature = &mut waiter => panic!("wait completed before any new card: {premature}"),
-            _ = call(&mcp,"projects",json!({})) => {},
-        }
-        call(
-            &mcp,
-            "send",
-            json!({"project":project,"message":"Build the MCP demo"}),
-        )
-        .await;
-        waiter.await
-    };
-    assert!(arrived.starts_with("New in "), "{arrived}");
-    assert!(
-        arrived.contains("Blue or green?")
-            && arrived.contains("1. Green (Recommended)")
-            && arrived.contains("2. Blue"),
-        "{arrived}"
     );
     mcp.cancel().await.unwrap();
     let _ = server.wait().await;

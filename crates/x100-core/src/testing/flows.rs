@@ -59,7 +59,6 @@ impl LogBuilder {
             body: body.into(),
             attachments: vec![],
             in_reply_to,
-            question: None,
         };
         let id = self.id(MessageId::new);
         let route = match to {
@@ -73,7 +72,6 @@ impl LogBuilder {
                 body: body.into(),
                 attachments: vec![],
                 in_reply_to,
-                question: None,
             };
             b.push(Actor::Agent(from), ProjectEvent::MessageSent(m));
         });
@@ -101,7 +99,6 @@ impl LogBuilder {
             body: body.into(),
             attachments: vec![],
             in_reply_to,
-            question: None,
         };
         self.push(Actor::Builder, ProjectEvent::MessageSent(m));
         let ceo = self.state.project().expect("created").ceo;
@@ -246,7 +243,6 @@ impl LogBuilder {
             assignee: to,
             effort,
             models,
-            parent_tier: None,
             handed_from: None,
         });
         self.push(from.into(), ProjectEvent::TaskOpened { task, opening });
@@ -390,7 +386,6 @@ impl LogBuilder {
                 ask,
                 effort,
                 parent,
-                ..
             } => {
                 let from = Party::Agent(scheduled_by);
                 Some(self.open_under(from, to, &title, &ask, effort, parent, Vec::new()))

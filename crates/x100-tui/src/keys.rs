@@ -358,36 +358,25 @@ impl App {
             return;
         };
         let body = ui.input.text().trim().to_owned();
-        if body.is_empty() && ui.attachments.is_empty() {
+        if body.is_empty() {
             return;
         }
-        let project = ui.id;
-        let unsent = body.clone();
-        let has_attachments = !ui.attachments.is_empty();
-        let snapshot = self.client.project(project);
-        let (reply, body) = match snapshot {
-            Some(p) => match x100_client::questions::terminal_answer(&p, &body, has_attachments) {
-                Ok(answer) => answer,
-                Err(error) => {
-                    self.fail(error);
-                    return;
-                }
-            },
-            None => (None, body),
-        };
-        let Where::Project(ui) = &mut self.at else {
-            return;
-        };
         ui.input.clear();
         ui.off.insert(Tab::Chat, 0);
         let files: Vec<_> = ui.attachments.drain(..).map(|f| f.id).collect();
+        let project = ui.id;
+        // A message answers the chief's newest open question, the one on screen.
+        let reply = self
+            .client
+            .project(project)
+            .and_then(|p| x100_client::waiting::question_answered(&p, None).map(|m| m.message.id));
         let (client, tx) = (self.client.clone(), self.tx.clone());
         self.handle.spawn(async move {
             if let Err(e) = client.send_chat(project, body.clone(), files, reply).await {
                 let error = e.to_string();
                 let _ = tx.send(Msg::Unsent {
                     project,
-                    body: unsent,
+                    body,
                     error,
                 });
             }

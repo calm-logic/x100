@@ -100,7 +100,6 @@ pub(super) fn opening(b: &mut LogBuilder) -> Opening {
             body: brief_text.into(),
             attachments: vec![sketch],
             in_reply_to: None,
-            question: None,
         }),
     );
     b.deliver(
@@ -159,7 +158,6 @@ pub(super) fn opening(b: &mut LogBuilder) -> Opening {
                         assignee: ceo,
                         effort: Effort::High,
                         models: vec![],
-                        parent_tier: None,
                         handed_from: None,
                     }),
                 },

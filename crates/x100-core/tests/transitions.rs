@@ -367,7 +367,6 @@ fn task_transitions() {
         assignee: AgentId::from_u128(1),
         effort: Effort::Medium,
         models: vec![],
-        parent_tier: None,
         handed_from: None,
     };
     let higher = Assignment {
@@ -470,20 +469,9 @@ fn a_task_handed_on_comes_back_to_whoever_handed_it() {
         AgentId::from_u128(3),
     );
     let held = Assignment::new(Party::Agent(chief), lead, Effort::Medium);
-    let given = Assignment {
-        models: vec![x100_core::harness::ModelChoice {
-            harness: None,
-            model: x100_core::harness::ModelName("test-model".into()),
-            effort: Effort::Low,
-        }],
-        parent_tier: Some(x100_core::harness::Tier::Top),
-        ..Assignment::new(Party::Agent(lead), worker, Effort::Low)
-    };
-    assert_eq!(
-        task::next(&S::NewIdea, &E::Delegated(given.clone())),
-        Ok(S::InProgress(given.clone()))
-    );
+    let given = Assignment::new(Party::Agent(lead), worker, Effort::Low);
     let handed = Assignment {
+        models: vec![],
         handed_from: Some(Box::new(held.clone())),
         ..given.clone()
     };

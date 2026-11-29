@@ -11,7 +11,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use gpui::{
     AnimationExt, AnyElement, FontWeight, MouseButton, MouseDownEvent, ScrollHandle, SharedString,
-    div, point, prelude::*,
+    div, point, prelude::*, px,
 };
 use std::cell::Cell;
 use std::rc::Rc;
@@ -391,8 +391,8 @@ fn working_header(elapsed: Duration, summary: WorkSummary) -> AnyElement {
     div()
         .flex()
         .items_center()
-        .gap(crate::theme::px(6.))
-        .text_size(crate::theme::px(theme::SMALL))
+        .gap(px(6.))
+        .text_size(px(theme::SMALL))
         .child(
             div()
                 .font_weight(FontWeight::MEDIUM)
@@ -405,7 +405,7 @@ fn working_header(elapsed: Duration, summary: WorkSummary) -> AnyElement {
                     .debug_selector(|| "chat-activity-summary".into())
                     .flex()
                     .items_center()
-                    .gap(crate::theme::px(4.))
+                    .gap(px(4.))
                     .text_color(theme::muted())
                     .child(select::label(format!(
                         "· {} / {} {}, {}",
@@ -468,10 +468,10 @@ fn current_line(
         .cursor_pointer()
         .flex()
         .items_center()
-        .gap(crate::theme::px(8.))
-        .py(crate::theme::px(1.))
-        .text_size(crate::theme::px(theme::SMALL))
-        .line_height(crate::theme::px(18.))
+        .gap(px(8.))
+        .py(px(1.))
+        .text_size(px(theme::SMALL))
+        .line_height(px(18.))
         .on_click(on_click)
         .child(icons::step(kind, 14.))
         .child(
@@ -506,7 +506,7 @@ pub fn format_step_time(at: Timestamp) -> String {
 /// Whether a list is scrolled to its foot, as it was last laid out. One never laid out, or too
 /// short to scroll, is.
 fn at_foot(scroll: &gpui::ScrollHandle) -> bool {
-    -scroll.offset().y >= scroll.max_offset().y - crate::theme::px(1.)
+    -scroll.offset().y >= scroll.max_offset().y - px(1.)
 }
 
 /// The icon-button under an expanded list that folds it, so a long list folds without scrolling
@@ -519,8 +519,8 @@ fn fold_button(
         .debug_selector(move || selector.clone())
         .flex_none()
         .self_start()
-        .size(crate::theme::px(22.))
-        .rounded(crate::theme::px(6.))
+        .size(px(22.))
+        .rounded(px(6.))
         .flex()
         .items_center()
         .justify_center()
@@ -543,10 +543,7 @@ fn scroll_to_track(scroll: &ScrollHandle, y: gpui::Pixels) {
     let travel = (height - thumb).max(0.);
     let local = (f32::from(y - bounds.top()) - thumb / 2.).clamp(0., travel);
     let fraction = if travel == 0. { 0. } else { local / travel };
-    scroll.set_offset(point(
-        crate::theme::px(0.),
-        crate::theme::px(-max * fraction),
-    ));
+    scroll.set_offset(point(px(0.), px(-max * fraction)));
 }
 
 /// A visible, draggable scrollbar for an expanded activity list. GPUI's scroll container handles
@@ -579,8 +576,8 @@ fn scrollbar(scroll: &ScrollHandle, selector: String) -> AnyElement {
         .top_0()
         .right_0()
         .h_full()
-        .w(crate::theme::px(8.))
-        .rounded(crate::theme::px(4.))
+        .w(px(8.))
+        .rounded(px(4.))
         .bg(theme::line())
         .child(
             div()
@@ -589,11 +586,11 @@ fn scrollbar(scroll: &ScrollHandle, selector: String) -> AnyElement {
                 ))
                 .debug_selector(move || format!("{selector_for_drag}-thumb"))
                 .absolute()
-                .top(crate::theme::px(thumb_top))
+                .top(px(thumb_top))
                 .right_0()
-                .w(crate::theme::px(8.))
-                .h(crate::theme::px(thumb_height))
-                .rounded(crate::theme::px(4.))
+                .w(px(8.))
+                .h(px(thumb_height))
+                .rounded(px(4.))
                 .bg(theme::muted()),
         )
         .on_mouse_down(MouseButton::Left, move |event: &MouseDownEvent, _, cx| {
@@ -626,22 +623,22 @@ impl Render for Tip {
         let selector = self.1;
         div()
             .when_some(selector, |d, s| d.debug_selector(move || s.into()))
-            .max_w(crate::theme::px(520.))
-            .px(crate::theme::px(9.))
-            .py(crate::theme::px(5.))
-            .rounded(crate::theme::px(7.))
+            .max_w(px(520.))
+            .px(px(9.))
+            .py(px(5.))
+            .rounded(px(7.))
             .bg(theme::raised())
             .border_1()
             .border_color(theme::line())
             .shadow(vec![gpui::BoxShadow {
                 color: gpui::hsla(0., 0., 0., 0.55),
-                offset: gpui::point(crate::theme::px(0.), crate::theme::px(4.)),
-                blur_radius: crate::theme::px(14.),
-                spread_radius: crate::theme::px(0.),
+                offset: gpui::point(px(0.), px(4.)),
+                blur_radius: px(14.),
+                spread_radius: px(0.),
                 inset: false,
             }])
-            .text_size(crate::theme::px(theme::TINY))
-            .line_height(crate::theme::px(15.))
+            .text_size(px(theme::TINY))
+            .line_height(px(15.))
             .text_color(theme::body())
             .child(self.0.clone())
     }
@@ -694,7 +691,7 @@ pub fn render_turn(
                 format!("Worked for {elapsed} · {steps}")
             };
             div()
-                .text_size(crate::theme::px(theme::SMALL))
+                .text_size(px(theme::SMALL))
                 .child(select::label(words))
                 .into_any_element()
         }
@@ -714,19 +711,19 @@ pub fn render_turn(
             div()
                 .flex()
                 .flex_col()
-                .gap(crate::theme::px(2.))
+                .gap(px(2.))
                 .child(
                     div()
                         .id(gpui::ElementId::Name(list_id.into()))
                         .debug_selector(|| "chat-activity-details".into())
-                        .mt(crate::theme::px(4.))
-                        .max_h(crate::theme::px(list_height(VISIBLE_STEPS)))
+                        .mt(px(4.))
+                        .max_h(px(list_height(VISIBLE_STEPS)))
                         .overflow_y_scroll()
                         .track_scroll(&turn.scroll)
                         .flex()
                         .flex_col()
-                        .pr(crate::theme::px(10.))
-                        .gap(crate::theme::px(STEP_GAP))
+                        .pr(px(10.))
+                        .gap(px(STEP_GAP))
                         .children(turn.steps.iter().enumerate().map(|(i, step)| {
                             let step_open = turn.expanded_steps.contains(&i);
                             let toggle = on_toggle_step.clone();
@@ -763,17 +760,17 @@ pub fn render_turn(
         .w_full()
         .max_w(gpui::relative(0.96))
         .self_start()
-        .py(crate::theme::px(4.))
+        .py(px(4.))
         .flex()
         .flex_col()
-        .gap(crate::theme::px(2.))
+        .gap(px(2.))
         .child(
             crate::widgets::clickable_active(
                 gpui::ElementId::Name(header_selector.clone().into()),
                 live.is_some(),
             )
             .debug_selector(move || header_selector.clone())
-            .py(crate::theme::px(2.))
+            .py(px(2.))
             .on_click(on_toggle_turn)
             .child(header),
         )
@@ -793,14 +790,14 @@ pub fn render_starting(
         .w_full()
         .max_w(gpui::relative(0.96))
         .self_start()
-        .py(crate::theme::px(4.))
+        .py(px(4.))
         .flex()
         .flex_col()
-        .gap(crate::theme::px(2.))
+        .gap(px(2.))
         .child(
             crate::widgets::clickable_active("chat-activity-live-header", true)
                 .debug_selector(|| "chat-activity-live-header".into())
-                .py(crate::theme::px(2.))
+                .py(px(2.))
                 .on_click(on_toggle.clone())
                 .child(working_header(working_since.elapsed(), summary)),
         )
@@ -867,11 +864,11 @@ fn render_step_item(
             .debug_selector(move || sel.clone())
             .flex()
             .items_center()
-            .gap(crate::theme::px(8.))
-            .py(crate::theme::px(1.))
-            .rounded(crate::theme::px(4.))
-            .text_size(crate::theme::px(theme::SMALL))
-            .line_height(crate::theme::px(18.))
+            .gap(px(8.))
+            .py(px(1.))
+            .rounded(px(4.))
+            .text_size(px(theme::SMALL))
+            .line_height(px(18.))
             .child(icons::step(StepKind::Think, 14.))
             .child(
                 div()
@@ -892,7 +889,7 @@ fn render_step_item(
                 d.child(
                     div()
                         .flex_none()
-                        .text_size(crate::theme::px(theme::TINY))
+                        .text_size(px(theme::TINY))
                         .child(if expanded { "▾" } else { "▸" }),
                 )
             });
@@ -904,19 +901,19 @@ fn render_step_item(
                 })
                 .flex()
                 .flex_col()
-                .gap(crate::theme::px(4.))
+                .gap(px(4.))
                 .child(row)
                 .when(expanded && expandable, |d| {
                     d.child(
                         div()
                             .debug_selector(move || detail_sel.clone())
-                            .ml(crate::theme::px(22.))
-                            .px(crate::theme::px(8.))
-                            .py(crate::theme::px(6.))
-                            .rounded(crate::theme::px(6.))
+                            .ml(px(22.))
+                            .px(px(8.))
+                            .py(px(6.))
+                            .rounded(px(6.))
                             .bg(theme::raised())
-                            .text_size(crate::theme::px(theme::SMALL))
-                            .line_height(crate::theme::px(18.))
+                            .text_size(px(theme::SMALL))
+                            .line_height(px(18.))
                             .text_color(theme::body())
                             .child(select::text(SharedString::from(text.trim().to_owned()))),
                     )
@@ -957,11 +954,11 @@ fn render_step_item(
             .debug_selector(move || sel.clone())
             .flex()
             .items_center()
-            .gap(crate::theme::px(8.))
-            .py(crate::theme::px(1.))
-            .rounded(crate::theme::px(4.))
-            .text_size(crate::theme::px(theme::SMALL))
-            .line_height(crate::theme::px(18.))
+            .gap(px(8.))
+            .py(px(1.))
+            .rounded(px(4.))
+            .text_size(px(theme::SMALL))
+            .line_height(px(18.))
             .when_some(why.clone(), |d, why| {
                 let tip: SharedString = why.into();
                 d.tooltip(move |_, cx| {
@@ -998,7 +995,7 @@ fn render_step_item(
                 d.child(
                     div()
                         .flex_none()
-                        .text_size(crate::theme::px(theme::TINY))
+                        .text_size(px(theme::TINY))
                         .child(if expanded { "▾" } else { "▸" }),
                 )
             });
@@ -1025,26 +1022,26 @@ fn render_step_item(
                 })
                 .flex()
                 .flex_col()
-                .gap(crate::theme::px(4.))
+                .gap(px(4.))
                 .child(row)
                 .when(expanded && expandable, |d| {
                     d.child(
                         div()
                             .debug_selector(move || detail_sel.clone())
-                            .ml(crate::theme::px(22.))
-                            .px(crate::theme::px(8.))
-                            .py(crate::theme::px(6.))
-                            .rounded(crate::theme::px(6.))
+                            .ml(px(22.))
+                            .px(px(8.))
+                            .py(px(6.))
+                            .rounded(px(6.))
                             .bg(theme::raised())
                             .flex()
                             .flex_col()
-                            .gap(crate::theme::px(6.))
+                            .gap(px(6.))
                             .when_some(error_text, |box_div, why| {
                                 box_div.child(
                                     div()
                                         .debug_selector(move || error_sel.clone())
-                                        .text_size(crate::theme::px(theme::SMALL))
-                                        .line_height(crate::theme::px(18.))
+                                        .text_size(px(theme::SMALL))
+                                        .line_height(px(18.))
                                         .text_color(theme::error())
                                         .child(select::text(why)),
                                 )
@@ -1053,8 +1050,8 @@ fn render_step_item(
                                 box_div.child(
                                     div()
                                         .font_family(theme::MONO)
-                                        .text_size(crate::theme::px(theme::TINY))
-                                        .line_height(crate::theme::px(16.))
+                                        .text_size(px(theme::TINY))
+                                        .line_height(px(16.))
                                         .text_color(theme::text())
                                         .child(select::text(cmd)),
                                 )
@@ -1063,8 +1060,8 @@ fn render_step_item(
                                 box_div.child(
                                     div()
                                         .font_family(theme::MONO)
-                                        .text_size(crate::theme::px(theme::TINY))
-                                        .line_height(crate::theme::px(15.))
+                                        .text_size(px(theme::TINY))
+                                        .line_height(px(15.))
                                         .text_color(theme::muted())
                                         .child(select::text(input_text)),
                                 )
@@ -1073,8 +1070,8 @@ fn render_step_item(
                                 box_div.child(
                                     div()
                                         .font_family(theme::MONO)
-                                        .text_size(crate::theme::px(theme::TINY))
-                                        .line_height(crate::theme::px(15.))
+                                        .text_size(px(theme::TINY))
+                                        .line_height(px(15.))
                                         .text_color(if is_error {
                                             theme::error()
                                         } else {

@@ -493,8 +493,8 @@ cache expires (`StartReason::Resumed`), falling back to a fresh start pack if re
 **decided (owner, 2026-11-11)** The daemon finds or allocates a compatible driver for all work. Nothing pins an
 agent to a harness or model.
 
-**decided (owner, 2026-11-28, PRD-83)** A builder's chat pick applies to the chief. A manager's model list applies
-to the task it delegates.
+**decided (owner, 2026-11-28, PRD-83)** Two choices come before the router's cheapest, and neither is a pin on an
+agent:
 
 - **The builder's pick in the chat**, which the chief runs on. The builder sends a message with a model, an
   effort or both picked, and the project keeps the pick (`ProjectEvent::ChatPickSet`, the builder's only, read by
@@ -507,23 +507,14 @@ to the task it delegates.
   effort pairs, one per harness it wants used, each optionally naming the harness (the account). The list is
   checked against what the allowed harnesses offer, at the efforts they offer and inside the assignee's range,
   and kept with the assignment (`Assignment::models`). The router starts the first entry every rule passes,
-  passing over harness and model pairs that failed on the task. A spent account, a cool-off, a disallowed
-  harness or a failure can move the task down the list.
+  passing over the entries whose harness and model failed on the task while a later one fits: a spent account, a
+  cool-off, a disallowed harness or a failure moves the task down the list. Past the end the router chooses the
+  cheapest as for any task. A warm driver on any entry keeps the task's turns; one off the list is retired
+  (`Unfit::OffTheList`).
 
-**decided (owner, 2026-11-29)** With no eligible list entry, the router follows the assignee's role and the
-delegator's tier. Child managers target the delegator's tier. Leaves target Mid under Top and Small under Mid
-or Small. The exact calling driver's catalogue tier is stored in `Assignment::parent_tier`. A scheduled
-delegation uses the tier at scheduling time. An agent-delegated assignment written without a tier assumes Mid,
-so replay and takeover give it a stable target. The router tries the target tier first, then lower tiers in
-descending order, then higher tiers in ascending order. It chooses the cheapest compatible model across the
-allowed harnesses within each tier. It retries a failed harness and model pair only when every fresh option
-is exhausted.
-
-A compatible warm driver can keep its turn at the same priority. An earlier eligible list entry or an eligible
-tier earlier in the fallback order can replace it. `Driver::chosen` records the builder pick, the selected list
-entry, or the automatic choice. The delegated choice records the target and selected tiers and whether the
-task's list was exhausted so the Log can explain the fallback. Manager start packs show the active model and
-tier, explain the automatic defaults and show how to use lists for hard work or builder instructions.
+What chose each driver is in its record (`Driver::chosen`: `Router`, `Pick`, `List { entry }`, `PastList`), and the
+Log line of its start says so: "as the builder picked in the chat", "entry 2 of its task's list of models", or
+"the cheapest that fits, as no entry of its task's list of models could run it".
 
 **proposed** Each harness publishes the models it runs, each at one or more effort levels (Low to Max) with a
 price. The delegator states the effort a task needs when it delegates it. A driver is compatible with an agent's
@@ -548,17 +539,15 @@ the next turn, not only the next driver. The chief's tier floor (see
 [The chief's model and effort](#the-chiefs-model-and-effort)) is not one of the seven: it chooses which models are
 candidates for the chief's new drivers before the rules are asked of them, and gives no reason of its own.
 
-**decided (owner, 2026-11-29)** A new leaf worker defaults to Low through High. A manager worker inherits its
-parent's range by default. The chief can supply an explicit range for either. A task's effort can change when
-its delegator sends it back asking for more or its assignee asks for more in `update_task`. Either is clamped
-into the agent's range.
+**proposed** A worker has its parent's effort range unless the chief sets one for it. A task's effort changes in
+two ways: its delegator sends it back asking for more, or its assignee says in `update_task` that it needs more.
+Either is clamped into the agent's range.
 
 The router looks in this order:
 
-1. **Find.** Reuse a compatible warm driver when it matches the highest eligible list entry or tier, or when
-   automatic routing has no task preference.
-2. **Allocate.** Start the least expensive eligible driver at the highest eligible priority. The choice and its
-   cost go in the log and the ledger.
+1. **Find.** The agent's warm driver, if it is compatible.
+2. **Allocate.** Start the cheapest compatible harness, model and effort level. The choice and its cost go in
+   the log and the ledger.
 3. **Wait.** If nothing is compatible, the agent waits for a driver and its parent is told why. A change that
    could help (a setting, a budget, a cool-off ending, a slot freeing) ends the wait. If the wait reaches its
    deadline, the daemon reports the task failed to its delegator.
@@ -1670,7 +1659,7 @@ a fact of the log, never by a mark the builder sets:
 | Held action | An action in Held. | It is approved or denied. | Approve, Deny |
 | Merge to review | A held action whose request is a merge, held as the project's review setting says (R7). | It is approved or sent back. | Review, Approve, Send back |
 | Check could not run | A merge into main whose check command could not run or ran past its limit (R7). | The check runs again, the merge is sent back, or it is made again on a main that moved. | Review, Check again, Send back |
-| Question | The chief's message to the builder that it waits on a reply to, or that asks something in words (a `?` that ends a sentence) and does not say it needs no reply (2026-11-29). Each is its own item, however many are open. | The builder answers it with a message in reply to it. Clients select the oldest open question for an ordinary send; a new thread answers none. | Answer |
+| Question | The chief's message to the builder that it waits on a reply to, or that asks something in words (a `?` that ends a sentence) and does not say it needs no reply (2026-11-29). Each is its own item, however many are open. | The builder answers it with a message in reply to it. Clients select the newest open question for an ordinary send; a new thread answers none. | Answer |
 | Budget reached | The project's, a lead's or the lab's line stops turns. | It is raised past what was spent: by the builder, or a lead's by the chief, within the project's total. | Raise the budget |
 | Stuck: no driver | An agent waits for a driver and only a setting clears the wait: nothing it may run on is allowed, or nothing runs in its effort range (`DriverWait::Setting`). | A driver is found, or the wait's reasons come to something that clears by itself or is an item of its own. | Look at the agent |
 | Stuck: wait ran out | An agent's wait for a driver ran out, and what reached it (the builder's message, for the chief) is still unread in its inbox. | A driver of its starts, or anything new reaches it. | Look at the agent |
@@ -3308,9 +3297,7 @@ the migration of <date>: <what>", so a reader knows it is no bug. Every later mi
 `driver_set`, and each `set_driver` call with its action's events, whether it went through, was held and
 decided, or is still held. What else names such an action stays: the fold looks an action up only for the
 action's own events, and the daemon ends a `wait` on a decision that can no longer come as one that cannot
-happen. The migration script and its one-off executable test were deleted after the builder ran them, as
-the owner's rule requires. Historical pre-migration rows and the migration result remain in the stored-log
-fixtures and task review record.
+happen (test: `x100-store --test driver_set_migration`).
 
 **As built.** The saved logs are fixtures in `crates/x100-store/tests/stored_logs/<build>/<scenario>/`: each
 table's rows as JSON lines, the stored text unparsed, with the paths of the machine that made them replaced by
@@ -3484,14 +3471,6 @@ what they do not: which of them an agent has been given and not yet handled. Wai
 are on something other than time. Only a wait's deadline is a job.
 
 ## Interface
-
-The desktop app keeps its browser-style zoom as a local preference, not daemon state. `x100-app::zoom`
-installs one GPUI keystroke interceptor before focused input dispatch, maps the platform secondary modifier
-and main/keypad `+`, `-` and `0` keys, clamps levels from 70% to 200% in 10-point steps, and writes the
-selected percentage under the user's app configuration directory. The app's pixel-length helper multiplies
-text sizes and layout lengths by that level, so the sidebar, chat, tabs and terminal scale together. The
-interceptor stops propagation after handling a shortcut, which prevents an editor or terminal from receiving
-the character.
 
 **decided (owner, 2026-11-11)** GPUI. It was chosen because the product needs many live terminals and a dense,
 animated layout, which is what Zed already does with it. **decided (owner, 2026-11-14)** Target platforms are
@@ -3809,18 +3788,3 @@ None of these blocks work. Each is built as written unless the owner says otherw
 
 One question is left for V2: whether a relay run by the x100 project is acceptable for phones (see
 [Multi-device and remote machines](#multi-device-and-remote-machines-later)).
-
-### Decision cards (PRD-94)
-
-`Message.question` and the message tool's `question` field carry an optional header and two to four
-`Choice` records (label, description, recommended). They default to absent and omit absent values on write,
-so existing logs still read. A recommendation is allowed only on the first option. A structured question
-counts as open even without punctuation or an explicit reply wait. `x100_client::questions` projects cards
-in chat order, formats numbered history and converts replies to the chosen label or `free-form: <text>`.
-The app, terminal and MCP use that projection; explicit reply ids select their question and an ordinary
-send selects the oldest. MCP accepts either message or choice, refusing both together and invalid numbers.
-
-Terminal sends resolve the target id and option label from one immutable project snapshot through
-`questions::terminal_answer`. `questions::prepare` rejects a choice when its card has closed, before
-an app send takes the draft or its attachments. A plain question still accepts an attachment alone;
-a decision with options needs a choice or nonempty text. Numeric shortcuts require unmodified keys.

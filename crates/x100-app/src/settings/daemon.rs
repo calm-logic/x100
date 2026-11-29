@@ -9,7 +9,7 @@ use std::path::PathBuf;
 
 use gpui::{
     AnyElement, BoxShadow, Context, Entity, FocusHandle, Focusable, FontWeight, KeyDownEvent,
-    MouseButton, SharedString, Subscription, Task, WeakEntity, Window, div, point, prelude::*,
+    MouseButton, SharedString, Subscription, Task, WeakEntity, Window, div, point, prelude::*, px,
     relative,
 };
 use x100_client::Change;
@@ -387,14 +387,14 @@ impl DaemonSettingsView {
         let outcome = self
             .outcomes
             .get(&field)
-            .map(|o| div().max_w(crate::theme::px(220.)).child(notice::line(o)));
+            .map(|o| div().max_w(px(220.)).child(notice::line(o)));
         let cluster = div()
             .debug_selector(move || format!("daemon-{name}-now"))
             .flex_none()
             .flex()
             .items_center()
             .justify_end()
-            .gap(crate::theme::px(6.))
+            .gap(px(6.))
             .children(outcome);
         match field.kind() {
             Kind::Switch => {
@@ -404,7 +404,7 @@ impl DaemonSettingsView {
                     .when(on && danger, |d| {
                         d.child(
                             div()
-                                .text_size(crate::theme::px(theme::TINY))
+                                .text_size(px(theme::TINY))
                                 .text_color(theme::error())
                                 .child("Unsafe"),
                         )
@@ -513,13 +513,13 @@ impl DaemonSettingsView {
                 div()
                     .flex()
                     .items_center()
-                    .gap(crate::theme::px(8.))
-                    .pb(crate::theme::px(8.))
+                    .gap(px(8.))
+                    .pb(px(8.))
                     .child(
                         div()
                             .flex_1()
                             .min_w_0()
-                            .text_size(crate::theme::px(theme::TINY))
+                            .text_size(px(theme::TINY))
                             .text_color(theme::error())
                             .child(question),
                     )
@@ -648,10 +648,10 @@ impl Render for DaemonSettingsView {
                 .debug_selector(move || format!("daemon-category-{slug}"))
                 .flex()
                 .items_center()
-                .px(crate::theme::px(9.))
-                .py(crate::theme::px(6.))
-                .rounded(crate::theme::px(6.))
-                .text_size(crate::theme::px(theme::SMALL))
+                .px(px(9.))
+                .py(px(6.))
+                .rounded(px(6.))
+                .text_size(px(theme::SMALL))
                 .font_weight(if active {
                     FontWeight::MEDIUM
                 } else {
@@ -663,31 +663,31 @@ impl Render for DaemonSettingsView {
         });
 
         let sidebar = div()
-            .w(crate::theme::px(210.))
+            .w(px(210.))
             .flex_none()
             .h_full()
             .bg(theme::raised())
             .flex()
             .flex_col()
-            .p(crate::theme::px(10.))
-            .gap(crate::theme::px(2.))
+            .p(px(10.))
+            .gap(px(2.))
             .child(
                 div()
                     .debug_selector(|| "daemon-settings-search".into())
                     .flex()
                     .items_center()
-                    .gap(crate::theme::px(6.))
-                    .px(crate::theme::px(8.))
-                    .py(crate::theme::px(4.))
-                    .mb(crate::theme::px(8.))
-                    .rounded(crate::theme::px(6.))
+                    .gap(px(6.))
+                    .px(px(8.))
+                    .py(px(4.))
+                    .mb(px(8.))
+                    .rounded(px(6.))
                     .bg(theme::bg())
                     .child(div().flex_1().min_w_0().child(self.search.clone()))
                     .when(searching, |d| {
                         d.child(
                             crate::widgets::clickable("daemon-search-clear")
                                 .debug_selector(|| "daemon-search-clear".into())
-                                .text_size(crate::theme::px(theme::SMALL))
+                                .text_size(px(theme::SMALL))
                                 .on_click(cx.listener(|this, _, _, cx| {
                                     this.search.update(cx, |s, cx| s.set_text("", cx));
                                     cx.notify();
@@ -725,8 +725,8 @@ impl Render for DaemonSettingsView {
 
         let header = div()
             .flex_none()
-            .h(crate::theme::px(42.))
-            .px(crate::theme::px(18.))
+            .h(px(42.))
+            .px(px(18.))
             .flex()
             .items_center()
             .justify_between()
@@ -734,8 +734,8 @@ impl Render for DaemonSettingsView {
                 div()
                     .flex()
                     .items_center()
-                    .gap(crate::theme::px(6.))
-                    .text_size(crate::theme::px(theme::SMALL))
+                    .gap(px(6.))
+                    .text_size(px(theme::SMALL))
                     .child(div().text_color(theme::muted()).child("Settings"))
                     .child(div().text_color(theme::dim()).child("/"))
                     .child(
@@ -757,8 +757,8 @@ impl Render for DaemonSettingsView {
             .flex_1()
             .min_h_0()
             .overflow_y_scroll()
-            .px(crate::theme::px(18.))
-            .pb(crate::theme::px(18.))
+            .px(px(18.))
+            .pb(px(18.))
             .flex()
             .flex_col()
             .children(sections)
@@ -767,8 +767,8 @@ impl Render for DaemonSettingsView {
                 |d| {
                     d.child(
                         div()
-                            .pt(crate::theme::px(24.))
-                            .text_size(crate::theme::px(theme::SMALL))
+                            .pt(px(24.))
+                            .text_size(px(theme::SMALL))
                             .text_color(theme::muted())
                             .child("No matching settings."),
                     )
@@ -780,18 +780,18 @@ impl Render for DaemonSettingsView {
             .debug_selector(|| "daemon-settings-modal".into())
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .w(relative(0.88))
-            .max_w(crate::theme::px(940.))
+            .max_w(px(940.))
             .h(relative(0.84))
-            .max_h(crate::theme::px(680.))
-            .rounded(crate::theme::px(12.))
+            .max_h(px(680.))
+            .rounded(px(12.))
             .bg(theme::bg())
             .overflow_hidden()
             .flex()
             .shadow(vec![BoxShadow {
                 color: gpui::hsla(0., 0., 0., 0.72),
-                offset: point(crate::theme::px(0.), crate::theme::px(16.)),
-                blur_radius: crate::theme::px(40.),
-                spread_radius: crate::theme::px(0.),
+                offset: point(px(0.), px(16.)),
+                blur_radius: px(40.),
+                spread_radius: px(0.),
                 inset: false,
             }])
             .child(sidebar)
@@ -826,7 +826,7 @@ impl Render for DaemonSettingsView {
             .flex()
             .items_center()
             .justify_center()
-            .p(crate::theme::px(24.))
+            .p(px(24.))
             .child(modal)
     }
 }
