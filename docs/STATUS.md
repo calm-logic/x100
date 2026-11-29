@@ -5,6 +5,24 @@ for the session that orchestrates it. The full running log, run by run, is in `g
 
 ## Where the build stands
 
+- **The bench's run tests pass from an agent's worktree (2026-11-28, built, not yet reviewed).** x100-bench's
+  tests made each run's directory under `CARGO_TARGET_TMPDIR`. Under `.x100/worktrees/<agent>/target`, the
+  run's daemon socket path went over the limit of about a hundred bytes, and climb and endings failed: "too
+  long a path for a socket". `tests/common`'s `dir()` now uses the system's temporary directory. From a
+  worktree's own target, with Playwright's Chromium, all 37 tests of x100-bench pass. At load average about 90,
+  climb failed once at climb.rs:66 (scores), and it passed alone. That case is with the load-flake task. Not
+  verified on macOS, where the limit is 104 bytes and `TMPDIR` is long.
+- **The bench's record of a held request names its host again (2026-11-28, built, not yet reviewed).** On
+  02765793, x100-bench `fair` `the_solo_agent_holds_no_key_and_reaches_nothing_off_the_allow_list` failed at
+  fair.rs:145. Its gate still held the off-list write and the script still denied it with a 403. Only the
+  operator's record changed: since 3f29b344 (egress, T-051) it read "POST / to off-list.invalid", the Log's
+  wording, where the test looks for "POST off-list.invalid". The record is the bench's own now, method then
+  address, host first ("POST off-list.invalid/"). The Log, the app and the terminal keep "POST /path to host".
+  `egress::tests::a_held_request_is_recorded_by_its_host_then_its_path` fails on the old wording with the
+  builder's message. With Playwright's Chromium in the sandbox, all of x100-bench passes: 21 unit tests, climb,
+  endings, fair, reach, report and suite, from a short `CARGO_TARGET_DIR`. From a worktree's own `target`,
+  climb and endings fail for a socket path over the limit. Our sandboxes' runs had skipped these tests as
+  needing a browser, which is how the change went unseen. Not verified on macOS.
 - **No sandbox can reach the daemon's socket (2026-11-28, built, not yet reviewed).** The builder's own tools were
   kept from agents by the tool catalogue alone, and no test pinned that no sandbox shows the daemon's socket.
   `x100d --test daemon_socket` runs one probe from inside an agent's, a preview's, a check's and a lab driver's
