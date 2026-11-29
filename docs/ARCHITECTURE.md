@@ -1,5 +1,10 @@
 # x100 architecture
 
+**PRD-23 (2026-11-29):** The daemon no longer owns project Objectives, eval commands, rounds or
+round-score events. `x100-bench` owns benchmark scoring and its scorer-output parser. Project folds,
+protocols and clients retain ordinary tasks, checks, evidence, waiting, usage/budget and independent
+lab/trial machinery; historical objective rows are replaced by the tested migration tombstone.
+
 How x100 is built, one section per area, for anyone changing it, person or agent. Read `docs/PRODUCT.md` first
 for what it does. This is the design for the first build, revised 2026-11-11 with the owner's answers. Later
 decisions carry their own dates.

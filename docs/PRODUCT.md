@@ -1,5 +1,9 @@
 # x100 product spec
 
+**PRD-23 (2026-11-29):** Objective settings and daemon-owned round scoring are removed from
+projects. Team scoring belongs to `x100-bench`; ordinary project budgets, tasks, checks, evidence,
+waiting, usage and independent lab trials remain project features.
+
 What x100 does, feature by feature, and which features are in v1. Read it before changing behaviour.
 `ARCHITECTURE.md` says how x100 is built and `V1_PLAN.md` what was built first.
 

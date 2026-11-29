@@ -85,9 +85,6 @@ pub(crate) fn fired(
         ProjectJob::Routine(ProjectRoutine::DriverWaitDeadline { agent }) => {
             out.extend(route::deadline_passed(state, daemon, clock, *agent));
         }
-        ProjectJob::Routine(ProjectRoutine::RoundTime { round }) => {
-            out.extend(crate::rounds::ended_by_time(state, *round));
-        }
         ProjectJob::Routine(ProjectRoutine::Reflect) => {
             let reflection = crate::reflect::scheduled(state, clock, &out);
             out.extend(reflection);

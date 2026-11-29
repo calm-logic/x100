@@ -156,9 +156,7 @@ fn a_reflection_reads_with_its_trigger_and_what_it_changed() {
             Actor::Daemon,
             ProjectEvent::ReflectionStarted(Reflection {
                 task,
-                trigger: Trigger::Stalled {
-                    round: x100_core::objective::RoundNo(3),
-                },
+                trigger: Trigger::Accepted { task },
             }),
         ),
         (

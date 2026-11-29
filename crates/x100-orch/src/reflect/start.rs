@@ -12,7 +12,6 @@ use x100_core::fold::ProjectState;
 use x100_core::id::{JobId, TaskId};
 use x100_core::inbox::InboxItem;
 use x100_core::job::{Job, JobEvent, JobState, ProjectJob, ProjectRoutine, Schedule};
-use x100_core::objective::RoundNo;
 use x100_core::party::Actor;
 use x100_core::signal::{ReflectEvery, Reflection, Signal, Trigger};
 use x100_core::time::Clock;
@@ -56,15 +55,6 @@ pub(crate) fn started(
 /// improved over two scored rounds, nor over two more since a reflection was told of it, and
 /// that trigger is on; or else the round's end. Both at once make one reflection, the stall's,
 /// since its ask says what a stall usually needs.
-pub(crate) fn at_score(after: &ProjectState, round: RoundNo) -> Option<Trigger> {
-    let settings = after.project()?.settings.reflection;
-    if settings.when_stalled && after.stall().is_some_and(Signal::fresh) {
-        Some(Trigger::Stalled { round })
-    } else {
-        settings.at_round_end.then_some(Trigger::RoundEnd { round })
-    }
-}
-
 /// The builder's schedule fired: the chief reflects if there is anything new.
 pub(crate) fn scheduled(state: &ProjectState, clock: &dyn Clock, pending: &Events) -> Events {
     started(state, clock, pending, |_| Some(Trigger::Schedule))
@@ -126,8 +116,6 @@ fn wanted(s: &ProjectState, trigger: Trigger) -> bool {
     };
     let on = match trigger {
         Trigger::Builder => true,
-        Trigger::RoundEnd { .. } => settings.at_round_end,
-        Trigger::Stalled { .. } => settings.when_stalled,
         Trigger::Accepted { .. } => settings.after_accepted,
         Trigger::Schedule => settings.every != ReflectEvery::Off,
     };

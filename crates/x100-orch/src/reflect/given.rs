@@ -24,8 +24,6 @@ const ACCEPTED: usize = 20;
 pub(crate) fn title(s: &ProjectState, trigger: Trigger) -> String {
     match trigger {
         Trigger::Builder => "Reflect on the last piece of work".into(),
-        Trigger::RoundEnd { round } => format!("Reflect on round {round}"),
-        Trigger::Stalled { round } => format!("Reflect: the score stalled at round {round}"),
         Trigger::Accepted { task } => match s.task(task) {
             Some(t) => format!("Reflect on \u{201c}{}\u{201d}", t.task.title),
             None => "Reflect on the builder's last task".into(),
@@ -34,30 +32,9 @@ pub(crate) fn title(s: &ProjectState, trigger: Trigger) -> String {
     }
 }
 
-fn why(s: &ProjectState, trigger: Trigger) -> String {
+fn why(_s: &ProjectState, trigger: Trigger) -> String {
     match trigger {
         Trigger::Builder => "the builder asked for it with Reflect now.".into(),
-        Trigger::RoundEnd { round } => format!("round {round} of the objective was scored."),
-        Trigger::Stalled { round } => {
-            let rounds = s
-                .signals()
-                .iter()
-                .rev()
-                .find_map(|g| g.stall.filter(|_| g.round == Some(round)))
-                .map_or(x100_core::signal::STALL_ROUNDS, |st| st.rounds);
-            let stall = s
-                .signals()
-                .iter()
-                .rev()
-                .find(|g| g.stall.is_some() && g.round == Some(round))
-                .map_or(String::new(), |g| format!("\nStall signal: #{}", g.seq.0));
-            format!(
-                "round {round} was scored and the best score has not improved for {rounds} \
-                 scored rounds. When a score stalls the fix is usually a different team: a new \
-                 role, a different split of the work, or a corrected measurement. Propose a team \
-                 change if the signals show where.{stall}"
-            )
-        }
         Trigger::Accepted { .. } => "your report on the builder's task was accepted.".into(),
         Trigger::Schedule => "the builder's schedule for reflection came round.".into(),
     }
@@ -223,9 +200,6 @@ fn line(s: &ProjectState, g: &Signal) -> String {
     let mut text = format!("#{} {} ({:?})", g.seq.0, g.kind.words(), g.strength);
     if let Some(t) = g.task.and_then(|t| s.task(t)) {
         let _ = write!(text, " on {} \u{201c}{}\u{201d}", t.task.id, t.task.title);
-    }
-    if let Some(r) = g.round {
-        let _ = write!(text, " in round {r}");
     }
     if !g.words.is_empty() {
         let _ = write!(text, ": {}", g.words);

@@ -331,7 +331,6 @@ impl ProjectState {
                 .record(Record::Agent(agent));
         }
         self.spend.charge(c.payer, c.cost);
-        self.round_charged(c.cost);
         self.usage += c.usage;
         ch.part(ProjectPart::Budget);
         Ok(())

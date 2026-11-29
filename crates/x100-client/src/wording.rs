@@ -17,7 +17,6 @@ use x100_core::id::{
 use x100_core::inbox::InboxItem;
 use x100_core::job::{JobEvent, ProjectJob, ProjectRoutine, Schedule};
 use x100_core::ledger::{BudgetReached, ChargeSource, Payer};
-use x100_core::objective::RoundEvent;
 use x100_core::party::{Actor, Party};
 use x100_core::process::ProcessEnd;
 use x100_core::project::SettingChange;
@@ -484,28 +483,6 @@ fn text(event: &ProjectEvent, n: &Names) -> String {
             n.agent(*agent),
             if trial.is_some() { "" } else { " directly" }
         ),
-        P::ObjectiveSet { objective, .. } => format!(
-            "Set the objective: {}, {}, scored in rounds of {}",
-            quote(&objective.command),
-            words::direction(objective.direction),
-            words::money(objective.round_budget)
-        ),
-        P::ObjectiveCleared => "Cleared the objective".into(),
-        P::RoundOpened(r) => format!(
-            "Opened round {} with a budget of {}",
-            r.number,
-            words::money(r.budget)
-        ),
-        P::Round { round, event } => match event {
-            RoundEvent::Ended(why) => format!("Ended round {round}: {}", words::round_end(why)),
-            RoundEvent::Scored(s) => format!(
-                "Scored round {round}: {}, best {}, after {} spent",
-                words::eval(&s.outcome),
-                s.best.map_or_else(|| "none yet".into(), words::score),
-                words::money(s.spent)
-            ),
-            RoundEvent::Dropped => format!("Dropped round {round} with the objective"),
-        },
         P::ReflectionStarted(r) => {
             let covered = n.project.reflection_of(r.task).map_or(0, |rec| rec.signals);
             format!(
@@ -830,10 +807,6 @@ fn trigger(n: &Names, t: x100_core::signal::Trigger) -> String {
     use x100_core::signal::Trigger as T;
     match t {
         T::Builder => "the builder asked".into(),
-        T::RoundEnd { round } => format!("round {round} was scored"),
-        T::Stalled { round } => {
-            format!("the score has not improved for two rounds, at round {round}")
-        }
         T::Accepted { task } => format!("{} was accepted", n.task(task)),
         T::Schedule => "the schedule came round".into(),
     }
@@ -955,7 +928,6 @@ pub fn inbox(n: &Names, item: &InboxItem) -> String {
             format!("word that {} reached its budget", n.agent(*lead))
         }
         InboxItem::Nudge { task, .. } => format!("a nudge on {}", n.task(*task)),
-        InboxItem::Scored { round } => format!("the score of round {round}"),
         InboxItem::TeamReverted { change } => {
             format!("word that the builder reverted team change #{}", change.0)
         }
@@ -1073,9 +1045,6 @@ pub fn job(n: &Names, does: &ProjectJob) -> String {
         }
         ProjectJob::Routine(ProjectRoutine::DriverWaitDeadline { agent }) => {
             format!("the deadline of {}'s wait for a driver", n.agent(*agent))
-        }
-        ProjectJob::Routine(ProjectRoutine::RoundTime { round }) => {
-            format!("the end of round {round}'s time")
         }
         ProjectJob::Routine(ProjectRoutine::Reflect) => "the scheduled reflection".into(),
     }

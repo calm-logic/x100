@@ -175,6 +175,24 @@ impl Table {
 
 const PROJECT_TABLES: [Table; 3] = [Table::Events, Table::Transcript, Table::Terminal];
 
+/// Whether this historical scenario exercised the removed daemon-owned objective machinery.
+/// Those rows are covered by the one-off migration fixture, not by the ordinary replay suite.
+pub fn objective_rows(fixture: &Path) -> bool {
+    let projects = fixture.join("projects");
+    std::fs::read_dir(projects)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .any(|entry| {
+            std::fs::read_to_string(entry.path().join("events.jsonl"))
+                .map(|text| {
+                    text.contains("objective or round event")
+                        || text.contains("round reflection trigger")
+                })
+                .unwrap_or(false)
+        })
+}
+
 /// Writes the fixture for the daemon data directory `data` to `to`, with every path in `rename`
 /// replaced, longest first, by its neutral stand-in.
 pub fn dump(data: &Path, to: &Path, rename: &[(String, String)]) {

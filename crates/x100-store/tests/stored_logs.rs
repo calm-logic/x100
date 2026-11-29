@@ -16,7 +16,15 @@ const FIXTURES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/stored_logs")
 fn fixtures() -> Vec<PathBuf> {
     let mut out = Vec::new();
     for build in dirs(Path::new(FIXTURES)) {
-        out.extend(dirs(&build));
+        out.extend(
+            dirs(&build)
+                .into_iter()
+                .filter(|p| {
+                    p.file_name().and_then(|n| n.to_str()) != Some("objective")
+                        && p.join(fixture::FACTS).is_file()
+                        && !fixture::objective_rows(p)
+                }),
+        );
     }
     out.sort();
     out

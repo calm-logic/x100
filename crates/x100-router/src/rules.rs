@@ -152,16 +152,12 @@ impl<'a> Ask<'a> {
         }
     }
 
-    /// Rule 7 alone, which does not depend on the driver. A round of the objective that has
-    /// ended, or spent its budget, stops every turn until the next round opens, whoever pays.
+    /// Rule 7 alone, which does not depend on the driver. Project budgets stop every turn.
     pub fn budget(&self) -> Result<(), Incompatible> {
         self.budgets
             .admits(&self.spend, self.payer)
             .map_err(Incompatible::Budget)?;
-        match self.world.project.round_stops() {
-            Some(round) => Err(Incompatible::RoundOver(round)),
-            None => Ok(()),
-        }
+        Ok(())
     }
 }
 

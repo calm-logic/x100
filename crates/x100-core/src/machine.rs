@@ -3,7 +3,7 @@
 //! Each machine is a pure function `next(&State, &Event) -> Result<State, Rejected>` in the module
 //! of the record it belongs to: [`crate::agent::next`], [`crate::driver::next`],
 //! [`crate::job::next`], [`crate::action::next`], [`crate::task::next`], [`crate::trial::next`]
-//! and [`crate::objective::next`].
+//! and the state-machine helpers for persisted domain records.
 //! An event a state does not accept is an error, never a silent no-op, so a log that replays
 //! without a rejection is a log the machines allow.
 
@@ -16,7 +16,6 @@ pub enum MachineKind {
     Action,
     Task,
     Trial,
-    Round,
 }
 
 /// An event that the machine's current state does not accept.

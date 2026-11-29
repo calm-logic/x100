@@ -33,9 +33,9 @@ pub use daemon::{
     BlockedRecord, CoolOffRecord, CredentialRecord, DaemonPart, DaemonState, ProjectEntry,
 };
 pub use project::{
-    Act, CannotRevert, ChangedBy, CurvePoint, Denial, FirstMessage, GrantRecord, Key, MergeStage,
-    MergeView, ObjectiveRecord, Project, ProjectPart, ProjectState, Rollup, RoundRecord,
-    StopRecord, Stuck, TeamChangeRecord, Waiting, WaitingKind, requested,
+    Act, CannotRevert, ChangedBy, Denial, FirstMessage, GrantRecord, Key, MergeStage, MergeView,
+    Project, ProjectPart, ProjectState, Rollup, StopRecord, Stuck, TeamChangeRecord, Waiting,
+    WaitingKind, requested,
 };
 pub use records::{
     ActionRecord, AgentRecord, Answer, Approved, Candidate, ChatEntry, ChatItem, DriverRecord,
@@ -194,14 +194,6 @@ pub enum Corrupt {
     OutOfRange { effort: Effort, range: EffortRange },
     #[error("only a committed trial changes skills and memories")]
     TrialNotCommitted,
-    #[error("the project has no objective")]
-    NoObjective,
-    #[error("round {expected} must open next")]
-    RoundOutOfOrder { expected: crate::objective::RoundNo },
-    #[error("the last round is still open, or not scored or dropped yet")]
-    RoundStillOn,
-    #[error("there is no round {0}")]
-    NoSuchRound(crate::objective::RoundNo),
     #[error("nothing of the builder's waits for this rating")]
     RatingNotDue,
     #[error("the project is paused already")]

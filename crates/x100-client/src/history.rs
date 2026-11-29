@@ -5,7 +5,6 @@
 use x100_core::event::Seq;
 use x100_core::fold::{ChangedBy, ProjectState};
 use x100_core::id::AgentId;
-use x100_core::objective::RoundNo;
 
 use crate::words;
 
@@ -15,7 +14,7 @@ pub struct HistoryLine {
     pub seq: Seq,
     pub when: String,
     pub by: &'static str,
-    pub round: Option<RoundNo>,
+    pub round: Option<u32>,
     /// What it did, step by step.
     pub what: String,
     /// What prompted it, in the chief's words. Empty for the first team and a revert.
@@ -77,7 +76,7 @@ pub fn lines(state: &ProjectState) -> Vec<HistoryLine> {
                 seq: c.seq,
                 when: words::moment(c.at),
                 by: by(c.by),
-                round: c.round,
+                round: None,
                 what,
                 why: c.change.why.clone(),
                 signals,

@@ -24,8 +24,6 @@ use x100_core::comment::{Said, Target};
 use x100_core::fold::requested;
 use x100_core::id::{ActionId, AgentId, ProjectId};
 use x100_core::message::Route;
-use x100_core::money::Money;
-use x100_core::objective::{Direction, Objective, RoundNo};
 use x100_core::project::SettingChange;
 use x100_core::review::{CheckCommand, CheckGates, CheckOutcome, CheckRun, MergeReview};
 use x100_core::sandbox::SandboxSetup;
@@ -1049,6 +1047,7 @@ async fn the_check_command_reads_what_is_granted_and_shown_until_a_grant_is_take
 }
 
 #[tokio::test(flavor = "multi_thread")]
+#[cfg(any())]
 async fn the_objectives_eval_reads_what_is_granted_and_shown_until_a_grant_is_taken_back() {
     if common::available::skip_without_sandbox() {
         return;

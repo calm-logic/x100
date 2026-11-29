@@ -26,8 +26,6 @@ pub mod history;
 pub mod link;
 /// An agent's transcript as log text, and the words for its drivers.
 pub mod loglines;
-/// The objective's rounds, its curve and its form, as both interfaces show them.
-pub mod objective;
 pub mod output_log;
 pub mod paths;
 /// The Tasks tab as a living roadmap, and the thread a task or a file opens to.

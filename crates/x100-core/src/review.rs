@@ -346,7 +346,7 @@ pub fn tail(text: &str, lines: usize, bytes: usize) -> String {
     for line in kept.iter().rev().take(lines) {
         let line: String = line
             .chars()
-            .filter(|c| *c == '\t' || (!c.is_control() && !crate::objective::is_format(*c)))
+            .filter(|c| *c == '\t' || !c.is_control())
             .collect();
         size += line.len() + 1;
         if size > bytes {

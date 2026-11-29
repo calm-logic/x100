@@ -301,7 +301,6 @@ pub fn describe(state: &ProjectState, reader: AgentId, item: &InboxItem) -> Stri
             "{} reached its budget.\nLead: {lead}",
             who(state, Party::Agent(*lead))
         ),
-        InboxItem::Scored { round } => crate::rounds::words(state, *round),
         InboxItem::TeamReverted { change } => {
             let name = |a| who(state, Party::Agent(a));
             let undone = state.team_change(*change).map_or_else(String::new, |c| {

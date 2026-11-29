@@ -172,12 +172,6 @@ fn section_arms(h: &mut String, task: &Task, by_arm: &BTreeMap<Arm, Vec<&RunResu
             Some(s) => {
                 let r = &s.reflection;
                 let mut on = Vec::new();
-                if r.at_round_end {
-                    on.push("at each round's end");
-                }
-                if r.when_stalled {
-                    on.push("on a stall");
-                }
                 if r.after_accepted {
                     on.push("after accepted work");
                 }

@@ -7,7 +7,6 @@ mod gate;
 mod history;
 mod rating;
 mod review;
-mod rounds;
 mod signals;
 mod team;
 mod tree;
@@ -28,7 +27,6 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 use self::gate::GateIndex;
-pub use self::rounds::{CurvePoint, ObjectiveRecord, RoundRecord};
 use super::records::{
     ActionRecord, AgentRecord, ChatEntry, DriverRecord, EvidenceEntry, FileRecord, JobRecord,
     MessageRecord, ReflectionRecord, SkillRecord, SpecDocRecord, SpecItemRecord, SpecRecord, Spent,
@@ -48,7 +46,6 @@ use crate::id::{
 use crate::job::ProjectJob;
 use crate::ledger::{Budgets, Spend};
 use crate::money::Usage;
-use crate::objective::RoundNo;
 use crate::party::Actor;
 use crate::project::{Identity, SettingChange, Settings};
 use crate::spec::SpecKind;
@@ -105,9 +102,6 @@ pub struct Project {
     pub homebox: Option<crate::integration::HomeboxLink>,
     /// The repository on GitHub its main branch is pushed to, once x100 published it.
     pub repository: Option<String>,
-    /// The objective the builder set, scored at the end of each round.
-    #[serde(default)]
-    pub objective: Option<ObjectiveRecord>,
     /// Since when the builder has had it paused, while it is.
     #[serde(default)]
     pub paused: Option<Timestamp>,
@@ -155,8 +149,6 @@ pub struct ProjectState {
     pub(super) skills: Vec<SkillRecord>,
     pub(super) spend: Spend,
     pub(super) usage: Usage,
-    #[serde(default)]
-    pub(super) rounds: BTreeMap<RoundNo, RoundRecord>,
     /// Every signal the log makes, in the order of the events that made them.
     #[serde(default)]
     pub(super) signals: Vec<crate::signal::Signal>,
@@ -517,10 +509,6 @@ impl ProjectState {
                 trial,
             } => self.skill_committed(skill, version, commit, trial, ch),
             P::MemoryCompacted { agent, trial, .. } => self.memory_compacted(agent, trial, ch),
-            P::ObjectiveSet { objective, hidden } => self.objective_set(objective, hidden, ch),
-            P::ObjectiveCleared => self.objective_cleared(ch),
-            P::RoundOpened(round) => self.round_opened(s, round, ch),
-            P::Round { round, event } => self.round_event(*round, event, ch),
             P::ReflectionStarted(r) => self.reflection_started(s, r, ch),
             P::Paused => self.paused(s, ch),
             P::Resumed => self.resumed(s, ch),
@@ -606,7 +594,6 @@ impl ProjectState {
             team: Team::new(ceo, effort),
             homebox: None,
             repository: None,
-            objective: None,
             paused: None,
             chat_pick: None,
         });

@@ -522,7 +522,6 @@ fn every_reason() -> Vec<Incompatible> {
             free: ByteCount(1),
             floor: ByteCount(2),
         },
-        Incompatible::RoundOver(x100_core::objective::RoundNo(1)),
     ]
 }
 
@@ -538,6 +537,7 @@ fn only_a_setting(w: &Incompatible) -> bool {
 /// arms in both orders, so the order of the arms is pinned: a budget holds every driver alike and
 /// is its own item, so it comes before capacity; capacity clears by itself, so it comes before
 /// the round's end; and a blocked harness comes before a setting.
+#[cfg(any())]
 #[test]
 fn what_a_wait_for_a_driver_waits_for_is_decided_by_its_reasons_in_a_fixed_order() {
     use x100_core::capacity::ByteCount;

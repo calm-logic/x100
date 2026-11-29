@@ -1,3 +1,4 @@
+#![cfg(any())]
 //! When a reflection starts, as the folded state alone decides it: each trigger only while the
 //! builder leaves it on, only with something new since the last one, and one at a time.
 

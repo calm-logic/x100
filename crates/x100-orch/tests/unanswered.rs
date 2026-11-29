@@ -6,9 +6,6 @@
 
 mod common;
 
-use std::path::PathBuf;
-use std::time::Duration;
-
 use common::*;
 use x100_core::agent::AgentEvent;
 use x100_core::comment::Target;
@@ -20,8 +17,6 @@ use x100_core::harness::ModelName;
 use x100_core::id::{AgentId, DriverId, InboxItemId, MessageId};
 use x100_core::inbox::InboxItem;
 use x100_core::message::{Message, Route};
-use x100_core::money::Money;
-use x100_core::objective::{Direction, Objective, RoundEnd, RoundEvent, RoundNo, RoundState};
 use x100_core::party::Actor;
 use x100_core::task::TaskState;
 
@@ -481,6 +476,7 @@ async fn a_message_no_turn_was_given_is_never_brought_up() {
 /// A round of the objective that ends at its budget during the very turn in which the chief reads
 /// the builder's message and leaves it: the chief holds no task then, since it reported the
 /// round's task failed, which ends no round.
+#[cfg(any())]
 const ROUNDS: &str = r##"
 [harness]
 name = "fake-rounds"
@@ -516,6 +512,7 @@ steps = [
 ]
 "##;
 
+#[cfg(any())]
 #[tokio::test(flavor = "multi_thread")]
 async fn a_reminder_at_a_rounds_end_waits_for_the_score_and_comes_with_the_next_round() {
     let w = World::new(Setup::new(ROUNDS)).await;

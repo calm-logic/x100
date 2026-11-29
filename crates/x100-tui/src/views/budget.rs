@@ -3,13 +3,12 @@
 //! lead's budget and each agent's spend.
 
 use x100_client::capacity::CapacityView;
-use x100_client::objective::{self, Plot, Rounds};
 use x100_client::words;
 use x100_core::fold::{BudgetLine, CacheSummary};
 use x100_core::money::Money;
 
 use super::Ctx;
-use crate::page::{ACCENT, BAD, BOLD, DIM, Page, Target, cell, span, spans};
+use crate::page::{BAD, BOLD, DIM, Page, Target, cell, span, spans};
 
 fn share(spent: Money, of: Money) -> usize {
     if of.micros() == 0 {
@@ -168,9 +167,6 @@ pub fn page(c: &Ctx, room: Option<&x100_proto::MachineRoom>) -> Page {
         "",
         c.width,
     );
-    if let Some(r) = Rounds::read(c.p) {
-        rounds(&mut page, &r, c.width);
-    }
     prompt_cache(&mut page, &v.cache);
     capacity(&mut page, c, room);
     page.blank().heading("Leads");
@@ -217,9 +213,12 @@ pub fn page(c: &Ctx, room: Option<&x100_proto::MachineRoom>) -> Page {
 }
 
 /// The curve's size in cells, inside the labels on its left.
+#[cfg(any())]
 const CHART_ROWS: usize = 8;
+#[cfg(any())]
 const LABEL: usize = 9;
 
+#[cfg(any())]
 fn rounds(page: &mut Page, r: &Rounds, width: usize) {
     page.blank().heading("Objective");
     page.line(spans(vec![
@@ -275,6 +274,7 @@ fn rounds(page: &mut Page, r: &Rounds, width: usize) {
 
 /// The curve in Braille, two dots across and four down to a cell: the best score so far as a step
 /// line, and each round's own score lit where it falls.
+#[cfg(any())]
 fn chart(page: &mut Page, plot: &Plot, cols: usize) {
     let mut dots = vec![vec![0u8; cols]; CHART_ROWS];
     let mut marked = vec![vec![false; cols]; CHART_ROWS];
@@ -339,7 +339,7 @@ fn chart(page: &mut Page, plot: &Plot, cols: usize) {
     );
 }
 
-#[cfg(test)]
+#[cfg(any())]
 mod tests {
     use std::collections::BTreeSet;
     use std::time::Duration;

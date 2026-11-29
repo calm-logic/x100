@@ -14,7 +14,6 @@ use crate::id::{ActionId, AgentId, DriverId, HarnessId, InboxItemId, MachineId, 
 use crate::ledger::BudgetReached;
 use crate::machine::{MachineKind, Rejected};
 use crate::money::Percent;
-use crate::objective::RoundNo;
 use crate::time::Timestamp;
 use crate::trial::Arm;
 
@@ -369,9 +368,6 @@ pub enum Incompatible {
         needed: ByteCount,
         builds: u32,
     },
-    /// The objective's round is over and waits for its score, or has spent its budget: no turn
-    /// starts until the next round opens.
-    RoundOver(RoundNo),
 }
 
 impl Incompatible {
@@ -405,8 +401,8 @@ impl Incompatible {
 /// the Budget tab's queue and the list of what needs the builder all ask this one question, so
 /// they cannot disagree.
 ///
-/// Reasons are given per candidate driver, each its first failed rule. A budget and the round's
-/// end hold every driver alike, so with either among them nothing starts until it clears. Any
+/// Reasons are given per candidate driver, each its first failed rule. A budget holds every
+/// driver alike, so with it nothing starts until it clears. Any
 /// other reason that clears by itself has a candidate behind it that starts once it does, however
 /// many others are disallowed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -416,8 +412,6 @@ pub enum DriverWait {
     /// Capacity: a usage window, the machine's room, a login's or a machine's cap, a cool-off.
     /// It clears by itself, at the earliest window reset among the reasons if one is known.
     Queued { expected: Option<Timestamp> },
-    /// The objective's round is over: the daemon scores it and opens the next.
-    RoundEnd,
     /// Some driver it may run on is on a harness only the builder can make usable again, and
     /// nothing else would clear by itself. Each such harness is an item of the list itself.
     Harness,
@@ -434,8 +428,6 @@ impl DriverWait {
             DriverWait::Queued {
                 expected: why.iter().filter_map(Incompatible::clears_at).min(),
             }
-        } else if why.iter().any(|w| matches!(w, Incompatible::RoundOver(_))) {
-            DriverWait::RoundEnd
         } else if why
             .iter()
             .any(|w| matches!(w, Incompatible::HarnessBlocked(_)))
@@ -448,7 +440,7 @@ impl DriverWait {
 
     /// Whether it clears with nobody deciding anything.
     pub fn clears_by_itself(self) -> bool {
-        matches!(self, DriverWait::Queued { .. } | DriverWait::RoundEnd)
+        matches!(self, DriverWait::Queued { .. })
     }
 }
 

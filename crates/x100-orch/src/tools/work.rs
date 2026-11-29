@@ -974,17 +974,11 @@ pub(crate) fn merged(
                 ));
             }
             if plan.into == Target::Main {
-                let round_ended = crate::rounds::ended_by_report(state, plan.task);
-                // A round's end is reflected on once its score is in, not twice.
-                let accepted = round_ended.is_empty();
-                events.extend(round_ended);
-                if accepted {
-                    let task = plan.task;
-                    let reflection = crate::reflect::started(state, clock, &events, |_| {
-                        Some(x100_core::signal::Trigger::Accepted { task })
-                    });
-                    events.extend(reflection);
-                }
+                let task = plan.task;
+                let reflection = crate::reflect::started(state, clock, &events, |_| {
+                    Some(x100_core::signal::Trigger::Accepted { task })
+                });
+                events.extend(reflection);
             }
             return events;
         }

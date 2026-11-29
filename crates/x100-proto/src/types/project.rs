@@ -95,13 +95,6 @@ pub struct ChangeProjectSetting {
     pub change: SettingChange,
 }
 
-/// The builder sets the project's objective, changes it, or clears it with `null`.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct SetObjective {
-    pub project: ProjectId,
-    pub objective: Option<x100_core::objective::Objective>,
-}
-
 /// The builder pauses or resumes a project.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PauseProject {

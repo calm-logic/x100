@@ -36,7 +36,6 @@ use x100_core::event::ProjectEvent;
 use x100_core::harness::HarnessModel;
 use x100_core::id::{AgentId, DriverId, InboxItemId, TaskId};
 use x100_core::job::{Job, ProjectJob, ProjectRoutine};
-use x100_core::objective::{RoundEvent, RoundNo, RoundState};
 use x100_core::party::Actor;
 use x100_core::project::SettingChange;
 use x100_core::task::{TaskEvent, Verdict};
@@ -91,8 +90,7 @@ pub(crate) enum Ctl {
 
 /// What a driver's task tells the loop.
 pub(crate) enum Msg {
-    /// The turn it was given did not start, since a round of the objective stopped after it was
-    /// decided. The driver is warm and its items wait.
+    /// The turn it was given did not start. The driver is warm and its items wait.
     TurnHeld {
         agent: AgentId,
         driver: DriverId,
@@ -227,9 +225,6 @@ struct Loop {
     drivers: JoinSet<()>,
     /// Room freed on the machine, or a change in the daemon's log that could help.
     changes: watch::Receiver<u64>,
-    /// Rounds whose eval this loop has started, and the evals under way.
-    scoring: HashSet<RoundNo>,
-    scorers: JoinSet<()>,
 }
 
 pub(crate) fn spawn(
@@ -259,8 +254,6 @@ pub(crate) fn spawn(
         msgs,
         drivers: JoinSet::new(),
         changes,
-        scoring: HashSet::new(),
-        scorers: JoinSet::new(),
     };
     (ctl_tx, tokio::spawn(lp.run(events, ctl_rx, msgs_rx)))
 }
@@ -280,11 +273,6 @@ fn could_help(event: &ProjectEvent) -> bool {
             event: TaskEvent::EffortChanged(_),
             ..
         } => true,
-        // A round that opens, is scored or goes lets turns start again.
-        ProjectEvent::RoundOpened(_)
-        | ProjectEvent::Round { .. }
-        | ProjectEvent::ObjectiveSet { .. }
-        | ProjectEvent::ObjectiveCleared => true,
         _ => false,
     }
 }
@@ -308,19 +296,6 @@ impl Loop {
         })
         .await;
         self.after_restart().await;
-        // A round that ended before a restart and was not scored is scored now.
-        let ctx = Arc::clone(&self.ctx);
-        let unscored = blocking(move || {
-            ctx.store.log.with_state(|s| {
-                s.latest_round()
-                    .filter(|r| matches!(r.state, RoundState::Ended(_)))
-                    .map(|r| r.round.number)
-            })
-        })
-        .await;
-        if let Some(round) = unscored {
-            self.score(round);
-        }
         // Merges a stopped daemon left underway are carried on from where each stands.
         self.merges();
         self.evaluate().await;
@@ -347,10 +322,6 @@ impl Loop {
                             if self.reviewed.remove(task) {
                                 self.accepted(*task);
                             }
-                        }
-                        ProjectEvent::Round { round, event: RoundEvent::Ended(_) } => {
-                            self.score(*round);
-                            self.no_driver.clear();
                         }
                         ProjectEvent::SettingChanged(SettingChange::ReflectEvery(_)) => {
                             self.commit(crate::reflect::schedule_job).await;
@@ -429,7 +400,6 @@ impl Loop {
                     }
                 },
                 Some(_) = self.drivers.join_next(), if !self.drivers.is_empty() => {}
-                Some(_) = self.scorers.join_next(), if !self.scorers.is_empty() => {}
                 Some(c) = ctl.recv() => match c {
                     Ctl::Stop { driver, ack } => self.stop(driver, ack),
                     Ctl::Resize { driver, size, ack } => self.resize(driver, size, ack),
@@ -466,17 +436,6 @@ impl Loop {
                 Arc::clone(&self.shared),
                 Arc::clone(&self.ctx),
                 task,
-            ));
-        }
-    }
-
-    /// Starts the eval of a round that ended, once.
-    fn score(&mut self, round: RoundNo) {
-        if self.scoring.insert(round) {
-            self.scorers.spawn(crate::eval::score(
-                Arc::clone(&self.shared),
-                Arc::clone(&self.ctx),
-                round,
             ));
         }
     }
@@ -741,9 +700,6 @@ impl Loop {
     }
 
     async fn shutdown(&mut self) {
-        // An eval cut off here is run again when the project is next attached.
-        self.scorers.abort_all();
-        while self.scorers.join_next().await.is_some() {}
         let mut stopped = Vec::new();
         for live in self.live.values() {
             let (done, rx) = oneshot::channel();

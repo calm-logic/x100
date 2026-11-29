@@ -17,7 +17,6 @@ use x100_core::harness::Login;
 use x100_core::id::{AgentId, JobId, TaskId, TrialId};
 use x100_core::job::{DaemonJob, Job, Schedule};
 use x100_core::money::{Money, Percent};
-use x100_core::objective::{Direction, Objective, Round, RoundEnd, RoundEvent, RoundNo};
 use x100_core::party::{Actor, Party};
 use x100_core::task::{Progress, TaskEvent};
 use x100_core::testing::START;
@@ -173,6 +172,7 @@ fn a_window_past_where_new_work_stops_queues_a_new_worker_until_it_resets() {
 /// The objective's round ends while a worker is queued for a window. Rules are checked in order,
 /// so the window is what it waits for while the window is spent, and the round's end once the
 /// window has reset.
+#[cfg(any())]
 #[test]
 fn a_worker_queued_for_a_window_when_the_round_ends_waits_for_the_window_then_for_the_round() {
     let d = daemon_reporting(vec![window("5-hour", 96, Some(2 * HOUR))]);
@@ -636,6 +636,7 @@ fn a_full_window_with_no_reset_time_clears_the_fallback_after_it_was_heard() {
 /// R2's reflection is the chief's work like any other in R9's queue: a chief that holds only a
 /// reflection ranks as the chief at normal priority, starts below the chief's share of a window
 /// and waits above it, and starts no turn while an ended round waits for its score.
+#[cfg(any())]
 #[test]
 fn a_reflection_held_alone_queues_as_the_chiefs_work_and_waits_out_a_rounds_end() {
     let mut p = Project::new(

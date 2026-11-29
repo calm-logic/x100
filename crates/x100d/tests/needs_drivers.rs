@@ -21,10 +21,8 @@ use x100_core::fold::{Key, ProjectState, Stuck, WaitingKind};
 use x100_core::harness::{Blocked, HarnessKind};
 use x100_core::id::HarnessId;
 use x100_core::message::Route;
-use x100_core::money::Money;
-use x100_core::objective::{Direction, Objective};
 use x100_core::project::SettingChange;
-use x100_proto::{ChangeProjectSetting, SetObjective, TryHarnessAgain};
+use x100_proto::{ChangeProjectSetting, TryHarnessAgain};
 
 /// The builder's message is answered, and the chief waits for the next.
 const ANSWER: &str = r#"
@@ -193,6 +191,7 @@ fn chat_says_any(p: &ProjectState, words: &str) -> bool {
     p.messages().any(|m| m.message.body.contains(words))
 }
 
+#[cfg(any())]
 const ROUND: &str = r#"
 [[turn]]
 when = { input_contains = "\nSCENARIO ROUND" }
@@ -222,6 +221,7 @@ steps = [
 "#;
 
 #[tokio::test(flavor = "multi_thread")]
+#[cfg(any())]
 async fn the_rounds_end_is_not_listed_though_a_harness_is_disallowed() {
     let rig = Rig::start_on("round", ROUND, ROUND, args).await;
     rig.client

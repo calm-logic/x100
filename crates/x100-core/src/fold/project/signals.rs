@@ -16,11 +16,8 @@ use crate::fold::{Corrupt, Fail, Record, unknown};
 use crate::id::{AgentId, TaskId};
 use crate::message::Route;
 use crate::money::Money;
-use crate::objective::{RoundEvent, RoundNo, RoundState, Scored};
 use crate::party::{Actor, Party};
-use crate::signal::{
-    ModelUse, Reflection, SIGNAL_WORDS, STALL_ROUNDS, Signal, SignalKind, Stall, Strength,
-};
+use crate::signal::{ModelUse, Reflection, SIGNAL_WORDS, Signal, SignalKind, Strength};
 use crate::task::{Outcome, TaskEvent, TaskFailure, TaskState, Verdict};
 
 /// The fewest earlier tasks at the same effort and position before a task's cost is weighed
@@ -139,10 +136,6 @@ impl ProjectState {
             }
             ProjectEvent::Commented(c) => self.builder_commented(s, c).into_iter().collect(),
             ProjectEvent::DriverStarted(d) => self.taken_over(s, d).into_iter().collect(),
-            ProjectEvent::Round {
-                round,
-                event: RoundEvent::Scored(scored),
-            } => self.of_score(s, *round, scored),
             _ => Vec::new(),
         }
     }
@@ -182,9 +175,7 @@ impl ProjectState {
             agent,
             skills,
             model,
-            round: None,
             words: clip(words),
-            stall: None,
         }
     }
 
@@ -444,115 +435,6 @@ impl ProjectState {
             effort: old.driver.effort,
         });
         Some(signal)
-    }
-
-    /// A score that rose, fell or stalled. A round improves when its best is better than the
-    /// best before it, so a round whose eval failed improves nothing; a dropped round is not
-    /// scored and is skipped. The best score stalls when two scored rounds in a row improve
-    /// nothing, and is signalled at every such round with how long it has lasted.
-    fn of_score(&self, s: Stamp, round: RoundNo, scored: &Scored) -> Vec<Signal> {
-        let earlier: Vec<&Scored> = self
-            .rounds
-            .range(..round)
-            .filter_map(|(_, r)| match &r.state {
-                RoundState::Scored(_, sc) => Some(sc),
-                _ => None,
-            })
-            .collect();
-        let before = earlier.last().copied();
-        let improved = |now: &Scored, prev: Option<&Scored>| now.best != prev.and_then(|p| p.best);
-        let all: Vec<&Scored> = earlier.iter().copied().chain([scored]).collect();
-        let flat = (0..all.len())
-            .rev()
-            .take_while(|&i| !improved(all[i], i.checked_sub(1).map(|j| all[j])))
-            .count();
-        let flat = u32::try_from(flat).unwrap_or(u32::MAX);
-        let direction = self.objective().map(|o| o.objective.direction);
-        let ceo = self.project.as_ref().map(|p| p.ceo);
-        let here = |n: Option<crate::objective::Score>| {
-            n.map_or_else(|| "no score".to_owned(), |sc| sc.to_string())
-        };
-        let lasted = match flat {
-            0 => String::new(),
-            1 => ", not improved this round".to_owned(),
-            n => format!(", not improved for {n} scored rounds"),
-        };
-        let words = format!(
-            "round {round} scored {}; best {}{lasted}; the round before scored {}",
-            here(scored.outcome.score()),
-            here(scored.best),
-            here(before.and_then(|b| b.outcome.score()))
-        );
-        let mut out = Vec::new();
-        let mut add = |kind, strength, stall| {
-            let mut signal = self.about(s, kind, strength, ceo, None, &words);
-            signal.round = Some(round);
-            signal.stall = stall;
-            out.push(signal);
-        };
-        if improved(scored, before) {
-            add(SignalKind::ScoreRose, Strength::Medium, None);
-        }
-        if let (Some(now), Some(prev), Some(direction)) = (
-            scored.outcome.score(),
-            before.and_then(|b| b.outcome.score()),
-            direction,
-        ) && direction.better(prev, now)
-        {
-            add(SignalKind::ScoreFell, Strength::Medium, None);
-        }
-        if flat >= STALL_ROUNDS {
-            let stall = Stall {
-                rounds: flat,
-                repeat: self.stall_told(),
-            };
-            add(SignalKind::ScoreStalled, Strength::Strong, Some(stall));
-        }
-        out
-    }
-
-    /// Whether a reflection was told of the plateau the score is on fewer than [`STALL_ROUNDS`]
-    /// scored rounds ago, counting the round being scored. A plateau starts after the best
-    /// score's last rise; a reflection was told of it if a stall of it was among the signals the
-    /// reflection was given. Every scored round after the first stall of a plateau stalls too, so
-    /// its stalls count its rounds.
-    fn stall_told(&self) -> bool {
-        let rose = self
-            .signals
-            .iter()
-            .rev()
-            .find(|g| g.kind == SignalKind::ScoreRose)
-            .map(|g| g.seq);
-        let stalls: Vec<Seq> = self
-            .signals
-            .iter()
-            .filter(|g| g.kind == SignalKind::ScoreStalled && Some(g.seq) > rose)
-            .map(|g| g.seq)
-            .collect();
-        let told = self
-            .reflections
-            .iter()
-            .rev()
-            .find(|r| stalls.iter().any(|q| Some(*q) > r.after && *q < r.seq));
-        told.is_some_and(|r| {
-            let since = stalls.iter().filter(|q| **q > r.seq).count() + 1;
-            since < STALL_ROUNDS as usize
-        })
-    }
-
-    /// The stall signal of the last scored round, if the best score has not improved over its
-    /// last two scored rounds.
-    pub fn stall(&self) -> Option<&Signal> {
-        let last = self
-            .rounds
-            .iter()
-            .rev()
-            .find(|(_, r)| matches!(r.state, RoundState::Scored(..)))
-            .map(|(n, _)| *n)?;
-        self.signals
-            .iter()
-            .rev()
-            .find(|s| s.kind == SignalKind::ScoreStalled && s.round == Some(last))
     }
 
     fn title(&self, task: TaskId) -> String {

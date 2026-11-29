@@ -10,7 +10,6 @@ use crate::effort::Effort;
 use crate::harness::HarnessModel;
 use crate::id::{AgentId, DriverId, JobId, TaskId, WaitId};
 use crate::machine::{MachineKind, Rejected};
-use crate::objective::RoundNo;
 use crate::party::Actor;
 use crate::time::Timestamp;
 
@@ -105,8 +104,6 @@ pub enum ProjectRoutine {
     WaitDeadline { agent: AgentId, wait: WaitId },
     /// The agent's wait for a driver reached its deadline: its tasks are reported failed.
     DriverWaitDeadline { agent: AgentId },
-    /// A round of the objective reached its time limit and ends, if it is still open.
-    RoundTime { round: RoundNo },
     /// The builder's schedule for reflection: the chief reflects if there is anything new.
     Reflect,
 }

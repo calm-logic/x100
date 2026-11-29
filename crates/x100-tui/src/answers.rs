@@ -105,7 +105,6 @@ impl App {
                         client.reflect(project).await?;
                         Ok("The chief was asked to reflect".into())
                     }),
-                    Setting::Objective => self.ask_objective(project),
                     Setting::MergeReview => {
                         use x100_core::review::MergeReview as M;
                         let next = match settings.review.merges {
@@ -148,9 +147,6 @@ impl App {
                             Then::SandboxShow,
                             &now,
                         );
-                    }
-                    Setting::ClearObjective => {
-                        self.ask("Clear the objective? (y/n)", Then::ClearObjective)
                     }
                     other => self.integration_chosen(project, other),
                 }
@@ -282,9 +278,6 @@ impl App {
             Then::Agent(asked) => self.agent_answered(project, asked, text),
             Then::Daemon(asked) => self.daemon_answered(asked, text),
             Then::Integration(asked) => self.integration_answered(asked, text, yes),
-            Then::Objective(asked) => self.objective_answered(project, asked, text),
-            Then::ClearObjective if yes => self.clear_objective(project),
-            Then::ClearObjective => {}
             Then::RevertTeamChange(change) if yes => self.spawn(async move {
                 client.revert_team_change(project, change).await?;
                 Ok(format!("Reverted the change to the team at #{}", change.0))
