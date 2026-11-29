@@ -34,7 +34,6 @@ pub(crate) enum Tool {
     FormTeam,
     SetEffort,
     SetBudget,
-    SetDriver,
     ReadLog,
     ReadMemories,
     ProposeChange,
@@ -95,7 +94,7 @@ pub(crate) const ON_MAIN: &str = "Your work is on the project's main branch now.
      inbox.";
 
 impl Tool {
-    pub const ALL: [Tool; 53] = [
+    pub const ALL: [Tool; 52] = [
         Tool::Delegate,
         Tool::Review,
         Tool::Report,
@@ -122,7 +121,6 @@ impl Tool {
         Tool::FormTeam,
         Tool::SetEffort,
         Tool::SetBudget,
-        Tool::SetDriver,
         Tool::ReadLog,
         Tool::ReadMemories,
         Tool::ProposeChange,
@@ -179,7 +177,6 @@ impl Tool {
             ToolCall::FormTeam { .. } => Tool::FormTeam,
             ToolCall::SetEffort { .. } => Tool::SetEffort,
             ToolCall::SetBudget { .. } => Tool::SetBudget,
-            ToolCall::SetDriver { .. } => Tool::SetDriver,
             ToolCall::ReadLog { .. } => Tool::ReadLog,
             ToolCall::ReadMemories { .. } => Tool::ReadMemories,
             ToolCall::ProposeChange(_) => Tool::ProposeChange,
@@ -242,7 +239,6 @@ impl Tool {
             Tool::FormTeam => "form_team",
             Tool::SetEffort => "set_effort",
             Tool::SetBudget => "set_budget",
-            Tool::SetDriver => "set_driver",
             Tool::ReadLog => "read_log",
             Tool::ReadMemories => "read_memories",
             Tool::ProposeChange => "propose_change",
@@ -308,7 +304,6 @@ impl Tool {
                 | Tool::Delegate
                 | Tool::Review
                 | Tool::CreateWorker
-                | Tool::SetDriver
                 | Tool::UpdateProjectSettings
                 | Tool::AddCodebase
                 | Tool::UpsertEnvironment
@@ -372,7 +367,12 @@ impl Tool {
                  help with `message`, not with this. The task's effort is clamped into the \
                  assignee's range. When the logins' usage or the machine runs short, work is \
                  queued, and `priority` orders the queue: mark what the builder is waiting on \
-                 urgent and background work later. Link new delegated tasks to specific BRD, PRD \
+                 urgent and background work later. Choose the models it runs on with `models`: \
+                 an ordered list of model and effort pairs, one per harness you want used, from \
+                 ALLOWED HARNESSES & MODELS; the task runs on the first that can and fails over \
+                 down the list. Leave it out and the daemon picks the cheapest that fits. Nothing \
+                 pins an agent to a model; only the builder's pick in the chat pins the chief. \
+                 Link new delegated tasks to specific BRD, PRD \
                  or ADD line items with `spec_links` when applicable. Returns the task's id and \
                  the assignee's id. The task goes under the one you hold, as a part of it; \
                  holding more than one, name it as `parent`. When the whole of a task you hold \
@@ -567,13 +567,6 @@ impl Tool {
             Tool::SetBudget => {
                 "Chief only. Set a lead's budget in millionths of a dollar. The leads' budgets \
                  together must fit the project's. Returns the lead's id."
-            }
-            Tool::SetDriver => {
-                "Chief and leads only. Pin an agent to a specific allowed harness, provider \
-                 (`claude_code`, `codex`, `antigravity`), and/or model, or pass `driver: null` to \
-                 return it to automatic selection. The chief may configure any live agent; a lead \
-                 may configure workers under it. Use only when the builder asks or a specialist \
-                 role needs a specific harness or model from ALLOWED HARNESSES & MODELS."
             }
             Tool::ReadLog => {
                 "Chief only, for reflection. Read the project's log from event `from` (its number, \

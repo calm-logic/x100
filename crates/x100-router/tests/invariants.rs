@@ -86,7 +86,6 @@ impl Run {
                     charter: "c".into(),
                     position,
                     appearance: Default::default(),
-                    driver: None,
                     max_concurrency: 1,
                 }),
             )

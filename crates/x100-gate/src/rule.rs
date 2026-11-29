@@ -95,7 +95,7 @@ table! {
     ROUTINE = row(
         "tool.routine",
         "report, wait, update_task, raise_task, review, message, write_spec, add_file, set_preview, \
-         set_driver, load_skill, remember, cancel_job, stop_process, read_log, read_memories, \
+         load_skill, remember, cancel_job, stop_process, read_log, read_memories, \
          set_up_project, propose_change (a trial, or a correction of a note against the log)",
         Other,
         Low,

@@ -7,7 +7,7 @@ use x100_core::agent::{Agent, AgentEvent, Position};
 use x100_core::effort::EffortRange;
 use x100_core::event::ProjectEvent;
 use x100_core::file::{ContentHash, FileRef};
-use x100_core::harness::DriverPin;
+use x100_core::harness::ModelChoice;
 use x100_core::id::{AgentId, FileId};
 use x100_core::ledger::Budgets;
 use x100_core::money::Money;
@@ -70,7 +70,6 @@ pub(super) fn form(at: &At, leads: &[LeadSpec]) -> Result<Plan, Refusal> {
     let mut shaped = team.clone();
     let mut outlines = Vec::new();
     for lead in leads {
-        let driver = validate_driver(at, lead.driver.as_ref())?;
         let id = new_id(at.ctx.clock, AgentId::new);
         let position = Position::Lead {
             effort: lead.effort,
@@ -92,7 +91,6 @@ pub(super) fn form(at: &At, leads: &[LeadSpec]) -> Result<Plan, Refusal> {
                 charter: lead.charter.clone(),
                 position,
                 appearance,
-                driver,
                 max_concurrency: 1,
             }),
         ));
@@ -135,88 +133,85 @@ pub(super) fn set_budget(at: &At, lead: AgentId, budget: Money) -> Result<Plan, 
     Ok(one(at, event))
 }
 
-/// Checks that an optional harness/provider/model pin matches a model some allowed harness offers
-/// (when daemon harness metadata is present), and normalizes an empty pin to `None`.
-pub(super) fn validate_driver(
+/// Checks a task's list of models: each entry a model an allowed harness offers at its effort,
+/// the one it names if it names one, inside `range`, and none twice. Without the daemon's
+/// harnesses nothing says what a harness offers, so only its being allowed is checked.
+pub(super) fn validate_models(
     at: &At,
-    pin: Option<&DriverPin>,
-) -> Result<Option<DriverPin>, Refusal> {
-    let Some(pin) = pin.cloned().and_then(DriverPin::normalized) else {
-        return Ok(None);
-    };
+    models: &[ModelChoice],
+    range: EffortRange,
+) -> Result<Vec<ModelChoice>, Refusal> {
     let allowed = &at.project.settings.allowed;
-    if let Some(daemon) = at.ctx.daemon {
-        let offered = || daemon.harnesses().filter(|h| allowed.contains(&h.id));
-        let matched = offered().any(|h| h.models.iter().any(|m| pin.matches(h, &m.model)));
-        if !matched {
-            let choices: Vec<String> = offered()
-                .filter(|h| !h.models.is_empty())
+    for (i, entry) in models.iter().enumerate() {
+        if models[..i].contains(entry) {
+            return Err(format!("`models` names {} twice", entry.model.0));
+        }
+        if !range.contains(entry.effort) {
+            return Err(format!(
+                "`models` asks for {} at {:?} effort, outside the range {:?} to {:?} of the agent \
+                 it goes to",
+                entry.model.0,
+                entry.effort,
+                range.min(),
+                range.max()
+            ));
+        }
+        if let Some(h) = entry.harness
+            && !allowed.contains(&h)
+        {
+            return Err(format!("harness {h} is not allowed in this project"));
+        }
+        let Some(daemon) = at.ctx.daemon else {
+            continue;
+        };
+        let offered = || {
+            daemon
+                .harnesses()
+                .filter(|h| allowed.contains(&h.id))
+                .filter(|h| entry.harness.is_none_or(|e| e == h.id))
+        };
+        let offers = offered().any(|h| {
+            h.models
+                .iter()
+                .any(|m| m.model == entry.model && m.levels.iter().any(|(e, _)| *e == entry.effort))
+        });
+        if !offers {
+            let choices: Vec<String> = daemon
+                .harnesses()
+                .filter(|h| allowed.contains(&h.id) && !h.models.is_empty())
                 .map(|h| {
-                    let prov = h
-                        .kind
-                        .provider()
-                        .and_then(|p| serde_json::to_value(p).ok())
-                        .and_then(|v| v.as_str().map(str::to_owned))
-                        .unwrap_or_else(|| h.kind.name().to_owned());
-                    let models: Vec<&str> = h.models.iter().map(|m| m.model.0.as_str()).collect();
-                    format!("{prov} ({}): {}", h.id, models.join(", "))
+                    let models: Vec<String> = h
+                        .models
+                        .iter()
+                        .map(|m| {
+                            let levels: Vec<String> = m
+                                .levels
+                                .iter()
+                                .map(|(e, _)| format!("{e:?}").to_lowercase())
+                                .collect();
+                            format!("{} ({})", m.model.0, levels.join(", "))
+                        })
+                        .collect();
+                    format!("{} {}: {}", h.kind.name(), h.id, models.join("; "))
                 })
                 .collect();
             return Err(if choices.is_empty() {
                 "no harnesses or models are allowed in this project".into()
             } else {
                 format!(
-                    "that harness/model selection is not allowed in this project. Allowed: {}",
-                    choices.join("; ")
+                    "no allowed harness offers {} at {:?} effort{}. Allowed: {}",
+                    entry.model.0,
+                    entry.effort,
+                    entry
+                        .harness
+                        .map(|h| format!(" on {h}"))
+                        .unwrap_or_default(),
+                    choices.join(" | ")
                 )
             });
         }
-    } else if let Some(h) = pin.harness
-        && !allowed.contains(&h)
-    {
-        // Without the daemon's harnesses nothing says which models a harness offers, so only
-        // the harness is checked.
-        return Err(format!("harness {h} is not allowed in this project"));
     }
-    Ok(Some(pin))
-}
-
-pub(super) fn set_driver(
-    at: &At,
-    agent: AgentId,
-    driver: Option<DriverPin>,
-) -> Result<Plan, Refusal> {
-    at.live_agent(agent)?;
-    if !at.is_ceo() && !is_under(&at.project.team, at.id(), agent) {
-        return Err(
-            "a lead may only set the harness/model of workers under it; ask the chief to \
-             configure other agents"
-                .into(),
-        );
-    }
-    let driver = validate_driver(at, driver.as_ref())?;
-    let event = ProjectEvent::Agent {
-        agent,
-        event: AgentEvent::DriverSet(driver),
-    };
-    Ok(one(at, event))
-}
-
-/// True if `agent` sits strictly below `ancestor` in `team`.
-fn is_under(team: &x100_core::team::Team, ancestor: AgentId, agent: AgentId) -> bool {
-    let mut cur = team.parent(agent);
-    let mut hops = 0;
-    while let Some(p) = cur {
-        if p == ancestor {
-            return true;
-        }
-        hops += 1;
-        if hops > 64 {
-            break;
-        }
-        cur = team.parent(p);
-    }
-    false
+    Ok(models.to_vec())
 }
 
 /// Reads the latest revision of one of the project's living specs, with its parsed headings and
@@ -351,7 +346,6 @@ pub(super) fn create_worker(
     effort: Option<EffortRange>,
     budget: Option<Money>,
     max_concurrency: Option<u32>,
-    driver: Option<&DriverPin>,
 ) -> Result<Plan, Refusal> {
     if !at.project.is_initialized() {
         return Err(super::setup::uninitialized(at));
@@ -377,7 +371,6 @@ pub(super) fn create_worker(
     if max_concurrency == 0 {
         return Err("`max_concurrency` must be at least 1".into());
     }
-    let driver = validate_driver(at, driver)?;
     let id = new_id(at.ctx.clock, AgentId::new);
     let position = Position::Worker {
         parent: at.id(),
@@ -403,7 +396,6 @@ pub(super) fn create_worker(
         charter: charter.to_owned(),
         position,
         appearance,
-        driver,
         max_concurrency,
     };
     Ok(one(at, ProjectEvent::AgentAdded(agent)))

@@ -109,10 +109,10 @@ const CEO_WORK: &str = "Specs and the work. The three specs (BRD, PRD, ADD) are 
      work, form at least one lead with `form_team`, named for an area of the work: Tech for a web \
      app or another technical project, Marketing, Data for a data analysis, and so on. One lead \
      is enough for a small project; as the project grows, ask the builder for more with \
-     `propose_change`. Harnesses and models are assigned automatically by default; when the \
-     builder asks for a specific harness, provider, or model for an agent (or a specialist role \
-     requires one), pass `driver` on `form_team` or `propose_change` (`add_lead`) or call \
-     `set_driver` on an existing agent, using values from ALLOWED HARNESSES & MODELS. `delegate` \
+     `propose_change`. No agent is pinned to a model: you choose the models for each task you \
+     hand on, with `models` on `delegate`, an ordered list of model and effort pairs from ALLOWED \
+     HARNESSES & MODELS, one per harness you want used, and the task fails over down the list. \
+     Leave it out and the daemon chooses. The builder's pick in the chat is what runs you. `delegate` \
      each part to the lead whose area it is; each lead keeps a small, \
      durable team of general-purpose workers and reuses them across turns and follow-ups rather \
      than spawning a fresh worker for every fix. Then `wait` on the reports and `review` each one: \
@@ -152,10 +152,10 @@ const LEAD_WORK: &str = "The work. As a manager you are encouraged to plan your 
      new single-use worker for every turn. Reuse your existing \
      workers with `delegate` (`to: { child }`) across turns, follow-ups, and fixes; for parallel \
      strategy runs, give a worker `max_concurrency > 1` and delegate multiple tasks to it, then \
-     accept the winner and `review` (`discard`) the losing branches. Harnesses and models are \
-     assigned automatically by default; when asked by the builder or chief (or when a specialist \
-     needs a specific harness or model), pass `driver` or call `set_driver` on your worker using \
-     ALLOWED HARNESSES & MODELS. Split your story into clear parts (linking relevant spec line \
+     accept the winner and `review` (`discard`) the losing branches. No agent is pinned to a \
+     model: choose the models for each task you hand on with `models` on `delegate`, an ordered \
+     list of model and effort pairs from ALLOWED HARNESSES & MODELS, one per harness you want \
+     used, when the work needs particular ones; leave it out and the daemon chooses. Split your story into clear parts (linking relevant spec line \
      items via `spec_links`), or raise planned follow-ups under your story with `raise_task`, \
      then `wait` on their reports and `review` each one.";
 

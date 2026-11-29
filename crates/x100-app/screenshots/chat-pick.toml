@@ -1,0 +1,36 @@
+# The builder's chat pick, for capture-chat-pick.sh: the chief sets the project up on the first
+# message and answers every later one, on whichever model the pick or the router gives it.
+
+[harness]
+name = "fake-pick"
+
+[[model]]
+model = "fake-cheap"
+context_window = 200000
+cache_lifetime_secs = 604800
+efforts = ["low", "medium", "high", "max"]
+price = { input = 1.0, output = 5.0 }
+
+[[model]]
+model = "fake-dear"
+context_window = 200000
+cache_lifetime_secs = 604800
+efforts = ["low", "medium", "high", "max"]
+price = { input = 5.0, output = 25.0 }
+
+[[turn]]
+when = { input_contains = "Set up the farm" }
+steps = [
+  { call = { set_up_project = { name = "Farm", intent = "A page for the farm.", brief = "Set up the farm." } } },
+  { call = { message = { to = "builder", body = "Set up.", attachments = [] } } },
+  { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "Set up." } } },
+]
+
+[[turn]]
+when = { input_contains = "ping" }
+repeat = true
+steps = [{ call = { message = { to = "builder", body = "Pong.", attachments = [] } } }]
+
+[[turn]]
+repeat = true
+steps = [{ text = "done" }]

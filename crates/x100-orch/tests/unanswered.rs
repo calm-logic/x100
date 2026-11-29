@@ -351,8 +351,6 @@ async fn a_message_no_turn_was_given_is_never_brought_up() {
                     body: "Thanks, that is all.".into(),
                     attachments: vec![],
                     in_reply_to: None,
-                    model: None,
-                    effort: None,
                 }),
             ),
             (
@@ -377,6 +375,7 @@ async fn a_message_no_turn_was_given_is_never_brought_up() {
                     purpose: Purpose::Work,
                     view: View::Headless,
                     why: StartReason::Wake,
+                    chosen: Default::default(),
                     task: None,
                 }),
             ),

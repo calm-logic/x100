@@ -87,7 +87,6 @@ impl Log {
                 charter: "Work.".into(),
                 position,
                 appearance: Appearance::default(),
-                driver: None,
                 max_concurrency: 1,
             }));
         }
@@ -166,6 +165,7 @@ fn given(delegator: Party, assignee: AgentId) -> Opening {
         delegator,
         assignee,
         effort: Effort::Medium,
+        models: vec![],
         handed_from: None,
     })
 }
@@ -442,6 +442,7 @@ fn assignment(delegator: Party, assignee: AgentId) -> Assignment {
         delegator,
         assignee,
         effort: Effort::Medium,
+        models: vec![],
         handed_from: None,
     }
 }
@@ -632,8 +633,6 @@ fn a_builders_message_is_handled_by_work_the_chief_opens_not_by_a_task_opened_fo
         body: "Add a chart.".into(),
         attachments: vec![],
         in_reply_to: None,
-        model: None,
-        effort: None,
     }));
     log.push(ProjectEvent::Agent {
         agent: CHIEF,
@@ -654,6 +653,7 @@ fn a_builders_message_is_handled_by_work_the_chief_opens_not_by_a_task_opened_fo
         purpose: Purpose::Work,
         view: View::Headless,
         why: StartReason::Wake,
+        chosen: Default::default(),
         task: None,
     }));
     log.push(ProjectEvent::Driver {
@@ -697,8 +697,6 @@ fn a_reflections_report_is_no_answer_to_the_builder() {
         body: "Add a chart.".into(),
         attachments: vec![],
         in_reply_to: None,
-        model: None,
-        effort: None,
     }));
     log.push(ProjectEvent::Agent {
         agent: CHIEF,
@@ -717,6 +715,7 @@ fn a_reflections_report_is_no_answer_to_the_builder() {
         purpose: Purpose::Work,
         view: View::Headless,
         why: StartReason::Wake,
+        chosen: Default::default(),
         task: None,
     }));
     log.push(ProjectEvent::Driver {

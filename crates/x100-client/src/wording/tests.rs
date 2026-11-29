@@ -147,6 +147,7 @@ fn a_reflection_reads_with_its_trigger_and_what_it_changed() {
                     delegator: Party::Builder,
                     assignee: f.ceo,
                     effort: x100_core::effort::Effort::Medium,
+                    models: vec![],
                     handed_from: None,
                 }),
             },
@@ -282,8 +283,6 @@ fn the_chiefs_first_driver_after_its_rating_says_its_tier_and_why() {
                 body: "build it".into(),
                 attachments: Vec::new(),
                 in_reply_to: None,
-                model: None,
-                effort: None,
             }),
         );
         b.push(
@@ -354,7 +353,6 @@ fn the_chiefs_first_driver_after_its_rating_says_its_tier_and_why() {
 fn held_team_change_names_what_it_changes_and_its_details() {
     use x100_core::action::Request;
     use x100_core::effort::{Effort, EffortRange};
-    use x100_core::harness::{DriverPin, HarnessProvider};
     use x100_core::money::Money;
     use x100_core::team::{LeadSpec, TeamChange};
     use x100_core::tool::{Proposal, ToolCall};
@@ -376,11 +374,6 @@ fn held_team_change_names_what_it_changes_and_its_details() {
                 charter: "Makes mockups with an image model and hands them to Tech.".into(),
                 effort: EffortRange::new(Effort::Low, Effort::High).unwrap(),
                 budget: Money::from_dollars(5),
-                driver: Some(DriverPin {
-                    provider: Some(HarnessProvider::Codex),
-                    harness: None,
-                    model: None,
-                }),
             })],
             telemetry: "Builder requested a Codex Design subagent for mockups.".into(),
             team_toml: String::new(),
@@ -391,15 +384,12 @@ fn held_team_change_names_what_it_changes_and_its_details() {
     assert!(
         headline.contains("propose a change to the team")
             && headline.contains("add lead Design")
-            && headline.contains("$5.00")
-            && headline.contains("Codex"),
+            && headline.contains("$5.00"),
         "{headline}"
     );
     let details = request_details(&names, &req);
     assert!(
-        details
-            .iter()
-            .any(|l| l.contains("Add lead Design") && l.contains("Codex")),
+        details.iter().any(|l| l.contains("Add lead Design")),
         "{details:?}"
     );
     assert!(
@@ -514,5 +504,104 @@ fn a_driver_stopped_on_a_spent_account_names_the_account_why_and_until_when() {
         text(None).contains("skipped until it resets, at a time it did not give"),
         "{}",
         text(None)
+    );
+}
+
+/// PRD-83 and T-005: the Log says when the builder's pick changes, and for each driver what chose
+/// its model: the builder's pick, which entry of its task's list, or the router past the list.
+#[test]
+fn the_log_says_what_chose_each_drivers_model_and_when_the_pick_changes() {
+    use x100_core::driver::Chosen;
+    use x100_core::effort::{Effort, EffortRange};
+    use x100_core::harness::ModelName;
+    use x100_core::id::AgentId;
+    use x100_core::message::ChatPick;
+    use x100_core::money::{Money, Percent};
+    use x100_core::project::Settings;
+    use x100_core::testing::{LogBuilder, START, opus};
+
+    let daemon = DaemonState::fold(&daemon_log(START)).expect("folds");
+    let files = HashMap::new();
+    let ceo = AgentId::from_u128(1);
+    let mut b = LogBuilder::new(START);
+    b.push(
+        Actor::Builder,
+        ProjectEvent::Created {
+            ceo,
+            charter: "c".into(),
+            effort: EffortRange::FULL,
+            settings: Settings {
+                ask_me_about: x100_core::action::AskMeAbout::HighRiskOnly,
+                budget: Money::from_dollars(50),
+                lab_share: Percent::new(10).unwrap(),
+                review: Default::default(),
+                sandbox: Default::default(),
+                trial_before_commit: false,
+                remote_repo: false,
+                reflection: Default::default(),
+                allowed: Default::default(),
+            },
+        },
+    );
+    b.push(
+        Actor::Builder,
+        ProjectEvent::ChatPickSet(Some(ChatPick {
+            model: Some(ModelName("claude-opus".into())),
+            effort: Some(Effort::High),
+        })),
+    );
+    b.push(Actor::Builder, ProjectEvent::ChatPickSet(None));
+    let mut drivers = Vec::new();
+    for chosen in [Chosen::Pick, Chosen::List { entry: 1 }, Chosen::PastList] {
+        let d = b.start_driver(ceo, opus(), Effort::High, StartReason::Wake);
+        drivers.push((d, chosen));
+        b.push(
+            Actor::Daemon,
+            ProjectEvent::Driver {
+                driver: d,
+                event: x100_core::driver::DriverEvent::Failed(
+                    x100_core::driver::Failure::StreamBroke,
+                ),
+            },
+        );
+    }
+    let mut log = b.finish();
+    for e in log.iter_mut() {
+        if let ProjectEvent::DriverStarted(d) = &mut e.event
+            && let Some((_, chosen)) = drivers.iter().find(|(id, _)| *id == d.id)
+        {
+            d.chosen = *chosen;
+        }
+    }
+    let state = ProjectState::fold(&log).unwrap();
+    let names = Names {
+        project: &state,
+        daemon: &daemon,
+        files: &files,
+    };
+    let lines: Vec<String> = log[1..].iter().map(|e| line(e, &names).text).collect();
+    assert_eq!(
+        lines[0],
+        "Picked claude-opus at high effort for the chief, until the pick is changed"
+    );
+    assert!(
+        lines[1].starts_with("Set the chief back to Auto"),
+        "{}",
+        lines[1]
+    );
+    assert!(
+        lines[2].ends_with(", as the builder picked in the chat"),
+        "{}",
+        lines[2]
+    );
+    assert!(
+        lines[4].ends_with(", entry 2 of its task's list of models"),
+        "{}",
+        lines[4]
+    );
+    assert!(
+        lines[6].contains("no entry of its task's list"),
+        "{}",
+        lines[6]
     );
 }

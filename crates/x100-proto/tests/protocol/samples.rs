@@ -583,8 +583,7 @@ pub fn samples() -> Vec<Sample> {
                 body: "Use the green from the sketch.".into(),
                 attachments: vec![],
                 in_reply_to: Some(msg),
-                model: None,
-                effort: None,
+                pick: None,
             },
             ChatSent {
                 message: msg,

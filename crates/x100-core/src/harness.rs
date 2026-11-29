@@ -97,59 +97,22 @@ pub struct HarnessAccount {
 #[serde(transparent)]
 pub struct ModelName(pub String);
 
-/// An explicit harness, provider family, and/or model pinned to an agent so the router runs it on
-/// that selection instead of auto-assigning the cheapest compatible harness. Any omitted field
-/// remains automatic.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
-pub struct DriverPin {
-    /// A specific connected harness instance (for example a particular account), by id.
+/// One model and effort a manager chose for a task it handed on, in the order it wants them
+/// tried: the router runs the task on the first entry that fits and fails over down the list
+/// when one runs out or fails. `harness` names the account when the manager chose one; without
+/// it, any allowed harness that offers the model will do.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct ModelChoice {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub harness: Option<HarnessId>,
-    /// A provider family (`claude_code`, `codex`, `antigravity`), matching any allowed harness of
-    /// that provider (local login or API key).
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub provider: Option<HarnessProvider>,
-    /// A specific model name (for example `gpt-5.4` or `claude-sonnet-4-6`).
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub model: Option<ModelName>,
+    pub model: ModelName,
+    pub effort: crate::effort::Effort,
 }
 
-impl DriverPin {
-    pub fn is_empty(&self) -> bool {
-        self.harness.is_none() && self.provider.is_none() && self.model.is_none()
-    }
-
-    /// Drops an empty pin so "all fields omitted" is stored the same as `None` (automatic).
-    pub fn normalized(self) -> Option<Self> {
-        (!self.is_empty()).then_some(self)
-    }
-
-    /// Whether `harness` satisfies this pin's harness and provider constraints.
-    pub fn matches_harness(&self, harness: &Harness) -> bool {
-        if let Some(id) = self.harness
-            && harness.id != id
-        {
-            return false;
-        }
-        if let Some(provider) = self.provider
-            && harness.kind.provider() != Some(provider)
-        {
-            return false;
-        }
-        true
-    }
-
-    /// Whether running `model` on `harness` satisfies this pin.
-    pub fn matches(&self, harness: &Harness, model: &ModelName) -> bool {
-        if !self.matches_harness(harness) {
-            return false;
-        }
-        if let Some(wanted) = &self.model
-            && model != wanted
-        {
-            return false;
-        }
-        true
+impl ModelChoice {
+    /// Whether running `model` on `harness` is this entry.
+    pub fn is(&self, harness: HarnessId, model: &ModelName) -> bool {
+        self.harness.is_none_or(|h| h == harness) && self.model == *model
     }
 }
 

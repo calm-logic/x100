@@ -269,10 +269,6 @@ fn describe(state: &ProjectState, call: &ToolCall) -> String {
                 dollars(*budget)
             )
         }
-        T::SetDriver { agent: a, driver } => match driver.as_ref().filter(|d| !d.is_empty()) {
-            Some(pin) => format!("Assign {} to {}", agent(state, *a), driver_pin(pin)),
-            None => format!("Reset {} to automatic harness selection", agent(state, *a)),
-        },
         T::ReadLog { .. } => "Read the project's log".to_owned(),
         T::ReadMemories { agent: a } => format!("Read {}'s memories", agent(state, *a)),
         T::ProposeChange(Proposal::Trial { .. }) => "Propose a trial of a skill or memory".into(),
@@ -437,14 +433,7 @@ fn describe(state: &ProjectState, call: &ToolCall) -> String {
 fn team_change(state: &ProjectState, change: &x100_core::team::TeamChange) -> String {
     use x100_core::team::TeamChange as C;
     match change {
-        C::AddLead(lead) => match lead.driver.as_ref().filter(|d| !d.is_empty()) {
-            Some(pin) => format!(
-                "add a lead, {} ({})",
-                shorten(&lead.role, 60),
-                driver_pin(pin)
-            ),
-            None => format!("add a lead, {}", shorten(&lead.role, 60)),
-        },
+        C::AddLead(lead) => format!("add a lead, {}", shorten(&lead.role, 60)),
         C::Fold { lead, into } => {
             format!("fold {} into {}", agent(state, *lead), agent(state, *into))
         }
@@ -455,24 +444,6 @@ fn team_change(state: &ProjectState, change: &x100_core::team::TeamChange) -> St
             agent(state, *a),
             shorten(charter, 200)
         ),
-    }
-}
-
-fn driver_pin(pin: &x100_core::harness::DriverPin) -> String {
-    let mut parts = Vec::new();
-    if let Some(p) = pin.provider {
-        parts.push(p.name().to_owned());
-    }
-    if let Some(h) = pin.harness {
-        parts.push(h.to_string());
-    }
-    if let Some(m) = &pin.model {
-        parts.push(m.0.clone());
-    }
-    if parts.is_empty() {
-        "auto".into()
-    } else {
-        parts.join(" / ")
     }
 }
 

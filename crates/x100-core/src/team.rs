@@ -11,7 +11,6 @@ use serde::{Deserialize, Serialize};
 use crate::agent::{Agent, AgentEvent, Position};
 use crate::effort::EffortRange;
 use crate::event::{ProjectEvent, Seq};
-use crate::harness::DriverPin;
 use crate::id::{ActionId, AgentId};
 use crate::ledger::Payer;
 use crate::money::Money;
@@ -23,9 +22,6 @@ pub struct LeadSpec {
     pub charter: String,
     pub effort: EffortRange,
     pub budget: Money,
-    /// Optional harness, provider, and/or model pinned to this lead (`None` = automatic).
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub driver: Option<DriverPin>,
 }
 
 /// A change to the team after the first, as reflection proposes it. It is held for the builder,

@@ -12,7 +12,6 @@ use x100_core::access::Access;
 use x100_core::capacity::Priority;
 use x100_core::effort::Effort;
 use x100_core::environment::EnvironmentPurpose;
-use x100_core::harness::HarnessProvider;
 use x100_core::id::{
     ActionId, AgentId, CodebaseId, CommentId, EnvironmentId, FileId, HarnessId, JobId, MachineId,
     MessageId, SpecDocId, SpecId, TaskId,
@@ -31,14 +30,27 @@ pub(crate) fn schema(tool: Tool) -> Value {
                 ("task", delegated()),
                 ("effort", effort("The effort the task needs.")),
             ],
-            &[(
-                "priority",
-                one_of_values(
-                    [Priority::Urgent, Priority::Normal, Priority::Later],
-                    "Its place in the queue when the logins' usage or the machine runs short: \
-                     urgent goes before normal, later after. Leave it out for normal.",
+            &[
+                (
+                    "priority",
+                    one_of_values(
+                        [Priority::Urgent, Priority::Normal, Priority::Later],
+                        "Its place in the queue when the logins' usage or the machine runs \
+                         short: urgent goes before normal, later after. Leave it out for normal.",
+                    ),
                 ),
-            )],
+                (
+                    "models",
+                    array(
+                        model_choice(),
+                        "The models and efforts to run the task on, in the order to try them, \
+                         one per harness you want used, from ALLOWED HARNESSES & MODELS. The \
+                         task runs on the first that can, and moves down the list when one runs \
+                         out or fails; past the end, the daemon chooses. Leave it out for the \
+                         daemon to choose the cheapest that fits.",
+                    ),
+                ),
+            ],
         ),
         Tool::Review => object(
             &[
@@ -394,23 +406,6 @@ pub(crate) fn schema(tool: Tool) -> Value {
             ],
             &[],
         ),
-        Tool::SetDriver => object(
-            &[(
-                "agent",
-                id(
-                    AgentId::PREFIX,
-                    "The agent to configure (any live agent for the chief, or a worker under you \
-                     for a lead).",
-                ),
-            )],
-            &[(
-                "driver",
-                driver_pin(
-                    "Pin to a specific allowed provider, harness id, and/or model. Pass null or \
-                     leave it out to return to automatic selection.",
-                ),
-            )],
-        ),
         Tool::ReadLog => object(
             &[("from", count("The first event's place in the log."))],
             &[(
@@ -492,12 +487,6 @@ pub(crate) fn schema(tool: Tool) -> Value {
                         "description": "Maximum number of parallel tasks this worker may run at \
                                         once in separate sandboxes and branches. Defaults to 1.",
                     }),
-                ),
-                (
-                    "driver",
-                    driver_pin(
-                        "Optional harness/provider/model pin. Leave out for automatic selection.",
-                    ),
                 ),
             ],
         ),
@@ -1105,14 +1094,6 @@ fn delegatee() -> Value {
                             ),
                         ),
                         (
-                            "driver",
-                            driver_pin(
-                                "Leave it out for automatic harness selection. Set only when the \
-                                 builder or supervisor asked for a specific allowed provider, \
-                                 harness, or model.",
-                            ),
-                        ),
-                        (
                             "manager",
                             json!({
                                 "type": "boolean",
@@ -1373,33 +1354,28 @@ fn job_request() -> Value {
     )
 }
 
-fn driver_pin(description: &str) -> Value {
-    let mut s = object(
-        &[],
+/// One entry of a task's list of models.
+fn model_choice() -> Value {
+    object(
         &[
             (
-                "provider",
-                one_of_values(
-                    HarnessProvider::ALL,
-                    "A provider family (`claude_code`, `codex`, `antigravity`) allowed in this \
-                     project.",
-                ),
-            ),
-            (
-                "harness",
-                id(
-                    HarnessId::PREFIX,
-                    "A specific allowed harness instance id from ALLOWED HARNESSES & MODELS.",
-                ),
-            ),
-            (
                 "model",
-                text("A specific allowed model name from ALLOWED HARNESSES & MODELS."),
+                text("An allowed model's name, from ALLOWED HARNESSES & MODELS."),
+            ),
+            (
+                "effort",
+                effort("The effort to run it at, one the model offers."),
             ),
         ],
-    );
-    s["description"] = json!(description);
-    s
+        &[(
+            "harness",
+            id(
+                HarnessId::PREFIX,
+                "The harness, the account, to run it on, from ALLOWED HARNESSES & MODELS. Leave \
+                 it out for any allowed harness that offers the model.",
+            ),
+        )],
+    )
 }
 
 fn lead_spec() -> Value {
@@ -1410,13 +1386,7 @@ fn lead_spec() -> Value {
             ("effort", effort_range("The range its drivers may run at.")),
             ("budget", money("Its budget.")),
         ],
-        &[(
-            "driver",
-            driver_pin(
-                "Leave it out for automatic harness selection. Set only when the builder asked \
-                 for a specific allowed provider, harness, or model for this lead.",
-            ),
-        )],
+        &[],
     )
 }
 

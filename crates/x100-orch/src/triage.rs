@@ -69,8 +69,8 @@ pub(crate) async fn route_turn(
         read_ctx.store.log.with_state(|s| {
             let project = s.project()?;
             let record = s.agent(agent)?;
-            // If the agent is pinned to a specific model, respect the pin without spending a call.
-            if record.driver.as_ref().is_some_and(|p| p.model.is_some()) {
+            // A task with its own list of models says the effort of each: nothing to choose.
+            if !x100_router::task_list(s, agent).is_empty() {
                 return None;
             }
             let range = project.team.effort(agent)?;
@@ -81,7 +81,7 @@ pub(crate) async fn route_turn(
             }
             // Do not override an explicit builder model/effort selection (including a sticky
             // selection on the chief from an earlier builder message).
-            let (sel_model, sel_effort) = crate::route::turn_override(s, agent, &ids);
+            let (sel_model, sel_effort) = crate::route::turn_override(s, agent);
             if sel_model.is_some() || sel_effort.is_some() {
                 return None;
             }
