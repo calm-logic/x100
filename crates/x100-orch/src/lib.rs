@@ -622,6 +622,16 @@ impl Orchestrator {
         }
     }
 
+    /// How many of the project's driver tasks the turn loop has not yet seen end, asked of the loop
+    /// itself, so the answer follows everything it has handled. Tests read it to know a loop is
+    /// done with its drivers without waiting on the clock. `None` when the project is not attached.
+    pub async fn drivers_running(&self, project: ProjectId) -> Option<usize> {
+        let ctl = self.ctl(project)?;
+        let (ack, done) = oneshot::channel();
+        ctl.send(project::Ctl::Running(ack)).ok()?;
+        done.await.ok()
+    }
+
     /// Stops a driver the builder chose, and records it. Whatever turn it was in is lost and its
     /// inbox items go to the next driver. Returns once the driver's process is gone.
     pub async fn stop_driver(

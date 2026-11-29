@@ -310,7 +310,7 @@ fn text(event: &ProjectEvent, n: &Names) -> String {
             n.party(*from)
         ),
         P::OneOffCalled(c) => one_off(n, c),
-        P::ChiefRated(r) => rating(r),
+        P::ChiefRated(r) => rating(n, r),
         P::Charged(c) => format!(
             "Charged {} to {} for {}",
             words::money(c.cost),

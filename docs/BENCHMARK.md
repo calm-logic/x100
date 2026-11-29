@@ -254,7 +254,7 @@ The solo arm still differs from the x100 arms in these ways, which the report sh
 | No share of its budget is kept for the lab. | Fair in money: every arm has the same budget and every dollar any agent spends counts. The x100 arms may spend up to a tenth of theirs on trials in the lab, which solo has not. |
 | Its commands and its tool calls inside its sandbox are not put to the gate. | Small cost: an x100 agent's high-risk command waits for the builder and the operator's script denies it; solo's runs. Its sandbox holds only its worktree and has no way out but the proxy, where its requests are ruled as an x100 agent's are. |
 | Its work reaches the branch it is scored on with no merge: the runner commits it after each turn. | Fair: in the x100 arms no merge waits for the builder and no check command is set, so in no arm does the builder's review or a check stand between the work and its score. |
-| A host no rule names is judged with no decision model connected. | Fair only if the x100 arms' daemon has none connected either: a read goes and a write is denied. A daemon with a decision model has it judge such requests for the x100 arms. |
+| A host no rule names is judged with no decision model connected. | Fair, since the pilot's daemon has none connected either (the owner's decision of 2026-11-28): a read goes and a write is denied. A daemon with a decision model would have it judge such requests for the x100 arms. |
 | A round is one turn, and the round's budget, or the run's, interrupts that turn. | Costs: in x100 a turn running when a budget is reached finishes, so an x100 arm can go over by the turns then running, and solo cannot. A round ended by its budget is counted in each run's result for every arm. |
 | Its spend is the sum of the harness's own reports of usage, priced by x100's table. | Fair: the x100 arms' ledger charges the same reports at the same prices. Whether Claude Code reports usage during a turn, which the round's interrupt needs, has not been run; the provider's own figures are the check on both. |
 | It is told the score and the failures' names after each round directly, not through a round's report and a chief. | Fair: it is told what the x100 chief is told, the count and at most nineteen names, never a step. |
@@ -435,7 +435,13 @@ seconds, most of it in failing scenarios waiting out their fifteen seconds.
 ### The pilot, prepared and not run
 
 `x100-bench pilot --task bench/tasks/product-build` prints the plan and starts nothing. The pilot is the three
-arms, one run each, on Claude Code with `claude-sonnet-5-5`, each with a budget of $50 and rounds of $5:
+arms, one run each, on Claude Code with `claude-sonnet-5-5`, each with a budget of $50 and rounds of $5.
+
+**decided (owner, 2026-11-28)** The pilot spends at most $150, runs with no decision model connected to the x100
+arms' daemon, and lets a round's reporting turn finish past the round's budget, the round then counted in the
+score. As built, the last is not so yet: a round that spends its budget ends before the chief reports and is
+scored on main as it was, and a round scored past the run's budget is left out of every number (below and under
+"The curve and the numbers"). Bringing the build in line is work of its own, before the pilot runs.
 
 - **Cost.** At most $150 at list price ($2 a million input tokens, $10 a million output, by x100's price
   table), plus the turns running when each budget is reached. The eval costs nothing.
@@ -445,8 +451,9 @@ arms, one run each, on Claude Code with `claude-sonnet-5-5`, each with a budget 
   any other, and `x100-bench pilot` says so before anything else.
 - **What the owner connects first.** For the x100 arms, a daemon started for the pilot alone, on a data
   directory of its own, with an Anthropic API key connected to it in Settings and the model allowed; the runner
-  attaches with `--attach`. Whether that daemon has a decision model connected changes how a request to a host no
-  rule names is judged for the x100 arms and not for solo (see the table under "The arms"). For solo, the same
+  attaches with `--attach`. That daemon has no decision model connected (the owner's decision of 2026-11-28), so
+  a request to a host no rule names is judged the same way for the x100 arms and for solo (see the table under
+  "The arms"). For solo, the same
   key in `ANTHROPIC_API_KEY`, which the runner moves into the run's own vault, and `claude` on the search path. A
   key of its own in a workspace of its own, so the provider meters the pilot alone. A Chrome, Chromium or
   Playwright Chromium that is not a snap.

@@ -84,11 +84,20 @@ pub(crate) enum Ctl {
     /// The builder took a grant back, which is in the log. Acknowledged once no driver or
     /// sandbox of the project shows it.
     TakeBack(oneshot::Sender<()>),
+    /// How many driver tasks have not been seen to end.
+    Running(oneshot::Sender<usize>),
     Shutdown(oneshot::Sender<()>),
 }
 
 /// What a driver's task tells the loop.
 pub(crate) enum Msg {
+    /// The turn it was given did not start, since a round of the objective stopped after it was
+    /// decided. The driver is warm and its items wait.
+    TurnHeld {
+        agent: AgentId,
+        driver: DriverId,
+        task: Option<TaskId>,
+    },
     /// The harness reported its provider session or thread id on start.
     Session {
         agent: AgentId,
@@ -168,6 +177,10 @@ struct Loop {
     /// Agents no driver fits, until something that could help happens or something new reaches
     /// them.
     no_driver: HashSet<AgentId>,
+    /// Agents whose last start the log refused, decided on a state that changed before it was
+    /// written. Tried again once one of their drivers ends, something new reaches them, or
+    /// something that could help happens, not at once, which would refuse it again.
+    refused: HashSet<AgentId>,
     /// An agent waits for free memory or disk, so the loop tries again after the daemon's
     /// recheck interval.
     room_wait: bool,
@@ -218,6 +231,7 @@ pub(crate) fn spawn(
         live: HashMap::new(),
         resumable: HashMap::new(),
         no_driver: HashSet::new(),
+        refused: HashSet::new(),
         room_wait: false,
         gave_up: HashSet::new(),
         delivered: HashMap::new(),
@@ -302,6 +316,7 @@ impl Loop {
                         ProjectEvent::Agent { agent, event: AgentEvent::Delivered { .. } } => {
                             self.delivered.insert(*agent, event.seq.0);
                             self.no_driver.remove(agent);
+                            self.refused.remove(agent);
                             self.gave_up.remove(agent);
                         }
                         ProjectEvent::Driver { driver, event: DriverEvent::Failed(_) } => {
@@ -334,6 +349,7 @@ impl Loop {
                         }
                         other if could_help(other) => {
                             self.no_driver.clear();
+                            self.refused.clear();
                             self.tidy = true;
                         }
                         _ => {}
@@ -372,6 +388,7 @@ impl Loop {
                             crate::turns::After::HandOff(_) => {}
                         }
                     }
+                    Msg::TurnHeld { agent, driver, task } => self.idle((agent, task), driver, None),
                     Msg::Compacted { agent, driver, task } => {
                         let slot = (agent, task);
                         if let Some(l) = self.live.get_mut(&slot).filter(|l| l.driver == driver) {
@@ -380,6 +397,10 @@ impl Loop {
                         self.idle(slot, driver, None);
                     }
                     Msg::Exited { agent, driver, task, exit } => {
+                        // One of its drivers ended, which may be what its refused start met.
+                        if !matches!(exit, Exit::Refused) {
+                            self.refused.remove(&agent);
+                        }
                         let slot = (agent, task);
                         if self.live.get(&slot).is_some_and(|l| l.driver == driver) {
                             self.live.remove(&slot);
@@ -401,6 +422,9 @@ impl Loop {
                     Ctl::TakeBack(ack) => {
                         self.take_back().await;
                         let _ = ack.send(());
+                    }
+                    Ctl::Running(ack) => {
+                        let _ = ack.send(self.drivers.len());
                     }
                     Ctl::Shutdown(ack) => {
                         self.shutdown().await;
@@ -766,7 +790,13 @@ impl Loop {
         if serial && self.live.values().any(|l| l.busy) {
             return;
         }
-        let skip: HashSet<AgentId> = self.no_driver.union(&self.gave_up).copied().collect();
+        let skip: HashSet<AgentId> = self
+            .no_driver
+            .iter()
+            .chain(&self.gave_up)
+            .chain(&self.refused)
+            .copied()
+            .collect();
         let ctx = Arc::clone(&self.ctx);
         let warm: HashMap<Slot, Warm> = self.live.iter().map(|(s, l)| (*s, l.warm())).collect();
         let resuming: HashSet<AgentId> = self.handoffs.keys().copied().collect();
@@ -822,7 +852,9 @@ impl Loop {
                             grouped.entry(task).or_default().push(id);
                         }
                         for (task, group_items) in grouped {
-                            let slot = (a.id, task);
+                            // Each task's items get a driver of their own, which the fold takes
+                            // to act for that task alone: the one rule both read.
+                            let slot = (a.id, x100_core::driver::started_for(max_c, task));
                             let rank = queued.then(|| {
                                 let need = Need {
                                     agent: a.id,

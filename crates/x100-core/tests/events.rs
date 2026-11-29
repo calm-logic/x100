@@ -344,6 +344,15 @@ fn project_events() -> Vec<ProjectEvent> {
             provider: DecisionProvider::Jev,
             model: ModelName("jev-1.14.0".into()),
         }),
+        P::OneOffCalled(OneOffCall {
+            id: OneOffCallId::from_u128(7),
+            purpose: OneOffPurpose::RateTask {
+                task: TaskId::from_u128(1),
+            },
+            provider: DecisionProvider::Gemini,
+            model: ModelName("gemini-decision-1".into()),
+        }),
+        P::ChiefRated(ChiefRating::new(TaskId::from_u128(1), Rated::NotConnected)),
         P::ChiefRated(ChiefRating::new(
             MessageId::from_u128(1),
             Rated::Answered {

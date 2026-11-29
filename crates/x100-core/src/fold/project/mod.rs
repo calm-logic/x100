@@ -22,7 +22,7 @@ pub use review::{MergeStage, MergeView};
 pub use tree::Rollup;
 pub use waiting::{Act, Key, Stuck, Waiting, WaitingKind};
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
@@ -164,6 +164,16 @@ pub struct ProjectState {
     pub(super) reflections: Vec<ReflectionRecord>,
     #[serde(default)]
     pub(super) first_message: FirstMessage,
+    /// The rating in force: the latest the chief had.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) rating: Option<rating::InForce>,
+    /// A new task of the builder's whose rating the chief's next turn on it waits for.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) task_due: Option<TaskId>,
+    /// Every task the builder gave the chief, a reflection's aside, so a task started again is not
+    /// new.
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub(super) builder_tasks: BTreeSet<TaskId>,
     #[serde(default)]
     pub(super) chief_range_set: bool,
     /// The builder's stops in force, by what each named.
@@ -377,7 +387,7 @@ impl ProjectState {
             self.bare_team_history(stamp, step);
         }
         self.signals_of(stamp, &e.event, &mut ch);
-        self.first_message_after(&e.event);
+        self.first_message_after(&e.event, e.by);
         self.seq = Some(e.seq);
         Ok(ch)
     }

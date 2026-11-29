@@ -565,8 +565,9 @@ async fn claude_in_a_terminal_loads_nothing_of_the_builders_setup() {
     s.assert_nothing_left_the_machine();
 }
 
-/// A held `wait` outlasts Claude Code's own 60 s limit on a tool call, so the terminal's program
-/// runs with x100's longer one, as the headless driver's does.
+/// A held `wait` outlasts Claude Code's own 60 s limit on a tool call, and the two minutes after
+/// which it moves a call to the background, so the terminal's program runs with x100's longer
+/// limit and with that timer off.
 #[tokio::test]
 async fn claude_in_a_terminal_keeps_a_tool_call_open_as_long_as_x100_holds_one() {
     let Some(s) = setup().await else { return };
@@ -574,7 +575,10 @@ async fn claude_in_a_terminal_keeps_a_tool_call_open_as_long_as_x100_holds_one()
     s.provider.reply(Reply::Tool {
         name: "Bash".into(),
         input: json!({
-            "command": format!("printf %s \"$MCP_TOOL_TIMEOUT\" > {}", seen.display()),
+            "command": format!(
+                "printf '%s %s' \"$MCP_TOOL_TIMEOUT\" \"$CLAUDE_CODE_MCP_AUTO_BACKGROUND_MS\" > {}",
+                seen.display()
+            ),
             "description": "read the limit",
         }),
     });
@@ -585,6 +589,6 @@ async fn claude_in_a_terminal_keeps_a_tool_call_open_as_long_as_x100_holds_one()
     w.handle.stop().await;
     assert_eq!(
         std::fs::read_to_string(&seen).unwrap(),
-        x100_drivers::MCP_TOOL_TIMEOUT_MS.to_string()
+        format!("{} 0", x100_drivers::MCP_TOOL_TIMEOUT_MS)
     );
 }

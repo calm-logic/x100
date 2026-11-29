@@ -35,10 +35,11 @@ use crate::store::blocking;
 use crate::tools::END_THE_TURN;
 use crate::{Shared, pack};
 
-/// How long one `wait` is held open: inside the 60 s Claude Code gives a call without its
-/// `MCP_TOOL_TIMEOUT`, raised by x100 to 600 s, and Codex's own; inside the providers' five
-/// minute prompt cache, so a `wait` called again reads its context from the cache; and far inside
-/// the driver's stall limit while a tool runs.
+/// How long one `wait` is held open: inside the 600 s x100's `MCP_TOOL_TIMEOUT` gives a Claude
+/// Code call (60 s without it), with Claude Code's move of a call to the background after two
+/// minutes turned off (`HELD` in `x100-drivers`), and inside Codex's own; inside the providers'
+/// five minute prompt cache, so a `wait` called again reads its context from the cache; and far
+/// inside the driver's stall limit while a tool runs.
 pub const HOLD: Duration = Duration::from_secs(240);
 
 /// How long a session waits with nothing before its turn ends. Then its driver goes warm and

@@ -58,6 +58,17 @@ pub(crate) const QUIET: &[(&str, &str)] = &[
     ("CLAUDE_CODE_DISABLE_FEEDBACK_SURVEY", "1"),
     ("DISABLE_AUTOUPDATER", "1"),
 ];
+/// What keeps a call to one of x100's tools in the turn for as long as the daemon holds it. Claude
+/// Code 2.1.332 moves a call to an MCP tool still open after about two minutes (measured: 114 s)
+/// into the background, tells the model to keep working, and later brings the answer in as a
+/// notification outside the turn x100 gave. A held `wait` then stops holding the turn (a chief
+/// went on to report with its lead's work still open, tsk_01M8JJVSTY92NFNZE6SKAFR9BD). The first
+/// switch turns that timer off; the second, read in its code and not measured, turns off moving a
+/// call aside when a message arrives while it runs.
+pub(crate) const HELD: &[(&str, &str)] = &[
+    ("CLAUDE_CODE_MCP_AUTO_BACKGROUND_MS", "0"),
+    ("CLAUDE_CODE_DISABLE_MCP_TASK_BACKGROUND", "1"),
+];
 /// The variable Claude Code reads an API key from.
 const KEY_ENV: &str = "ANTHROPIC_API_KEY";
 
@@ -199,6 +210,7 @@ impl ClaudeCode {
         env.extend(
             QUIET
                 .iter()
+                .chain(HELD)
                 .map(|(k, v)| ((*k).to_owned(), (*v).to_owned())),
         );
         if let Some(url) = &self.config.base_url {
@@ -395,7 +407,7 @@ mod tests {
         let terminal = super::ClaudeTerminal::new(super::ClaudeTerminalConfig::new(), clock)
             .environment_for_test(Path::new("/home"));
         for env in [headless, terminal] {
-            for (k, v) in super::QUIET {
+            for (k, v) in super::QUIET.iter().chain(super::HELD) {
                 let last = env.iter().rev().find(|(name, _)| name == k);
                 assert_eq!(last.map(|(_, v)| v.as_str()), Some(*v), "{k}");
             }
@@ -409,5 +421,9 @@ mod tests {
         ] {
             assert!(names.contains(&k), "{k}");
         }
+        assert!(
+            super::HELD.contains(&("CLAUDE_CODE_MCP_AUTO_BACKGROUND_MS", "0")),
+            "a held call is moved to the background after two minutes"
+        );
     }
 }

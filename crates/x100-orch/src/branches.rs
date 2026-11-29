@@ -152,9 +152,49 @@ pub(crate) fn commit(git: &Git, agent: AgentId) -> Result<(), String> {
     if !dir.exists() || settled(git, agent).is_some() {
         return Ok(());
     }
+    refuse_undoing(git, &dir)?;
     git.commit(&dir, &format!("x100: work of {agent}"))
         .map(drop)
         .map_err(|e| format!("could not commit {agent}'s work: {e}"))
+}
+
+/// Refuses a commit of the worktree at `dir` that would undo work merged into its branch, saying
+/// which files and merges, and how to keep the work or undo it on purpose. A commit by the daemon
+/// is no one's decision, so it must never be the one that throws merged work away (T-091).
+fn refuse_undoing(git: &Git, dir: &Path) -> Result<(), String> {
+    let undone = undoing(git, dir)?;
+    if undone.is_empty() {
+        return Ok(());
+    }
+    let mut by_merge: Vec<(&CommitId, &str, Vec<&str>)> = Vec::new();
+    for u in &undone {
+        match by_merge.iter_mut().find(|(m, ..)| *m == &u.merge) {
+            Some((_, _, files)) => files.push(&u.path),
+            None => by_merge.push((&u.merge, &u.subject, vec![&u.path])),
+        }
+    }
+    let each: Vec<String> = by_merge
+        .iter()
+        .map(|(m, subject, files)| {
+            let short: String = m.0.chars().take(8).collect();
+            format!("{} as before {short} ({subject})", files.join(", "))
+        })
+        .collect();
+    let paths: Vec<&str> = undone.iter().map(|u| u.path.as_str()).collect();
+    Err(format!(
+        "your working directory puts back files as they were before work merged into your \
+         branch, so committing it would undo that work: {}. Nothing was committed. To keep the \
+         merged work, run `git checkout HEAD -- {}`. If undoing it is what you mean, commit that \
+         yourself with `git commit`, saying why in its message.",
+        each.join("; "),
+        paths.join(" ")
+    ))
+}
+
+/// What committing the worktree at `dir` now would undo of the merges into its branch.
+fn undoing(git: &Git, dir: &Path) -> Result<Vec<x100_store::git::Undone>, String> {
+    git.undone_merges(dir)
+        .map_err(|e| format!("could not read the working directory: {e}"))
 }
 
 /// Commits everything in a task's worktree to its task branch, returning a first-class
@@ -170,6 +210,7 @@ pub(crate) fn commit_task(
     if !dir.exists() {
         return Ok(None);
     }
+    refuse_undoing(git, &dir)?;
     let message = format!("x100: work of {agent} on {task}");
     let hash = git
         .commit(&dir, &message)
@@ -286,15 +327,22 @@ pub(crate) fn land(
                     own_changes_words(a, &own)
                 ));
             }
-            commit(git, a)?;
-            git.worktree_path(a)
+            // A worktree that would undo merged work is left as it is, and the merge lands on
+            // the branch as committed: the delegator's next commit is refused, naming it.
+            let dir = git.worktree_path(a);
+            if undoing(git, &dir)?.is_empty() {
+                commit(git, a)?;
+            }
+            dir
         }
         // What the agent left in its worktree for the task is committed to its branch first, as
-        // for its own branch.
+        // for its own branch, unless that would undo merged work.
         Target::Task(a, t) => {
             let dir = git.task_worktree_path(a, t);
-            git.commit(&dir, &format!("x100: work of {a} on {t}"))
-                .map_err(|e| format!("could not commit {a}'s work on {t}: {e}"))?;
+            if undoing(git, &dir)?.is_empty() {
+                git.commit(&dir, &format!("x100: work of {a} on {t}"))
+                    .map_err(|e| format!("could not commit {a}'s work on {t}: {e}"))?;
+            }
             dir
         }
         Target::Main => git.project_dir().to_path_buf(),

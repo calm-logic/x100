@@ -225,6 +225,7 @@ impl ClaudeTerminal {
         env.extend(
             super::QUIET
                 .iter()
+                .chain(super::HELD)
                 .map(|(k, v)| ((*k).to_owned(), (*v).to_owned())),
         );
         if let Some(url) = &self.config.base_url {

@@ -17,8 +17,7 @@ use std::time::Duration;
 
 use tokio::sync::{mpsc, oneshot};
 use x100_core::driver::{
-    Driver, DriverEvent, Failure, Handoff, InFlight, PlannedReason, Purpose, RetireReason,
-    StartReason, View,
+    Driver, DriverEvent, Failure, Handoff, PlannedReason, Purpose, RetireReason, StartReason, View,
 };
 use x100_core::event::ProjectEvent;
 use x100_core::fold::ProjectState;
@@ -257,11 +256,8 @@ impl Actor_ {
             .append(vec![(Actor::Daemon, ProjectEvent::DriverStarted(record))])
             .await
         {
-            eprintln!("x100: driver {driver} could not be recorded: {e}");
-            return Exit::Failed {
-                failure: error(e),
-                in_flight: InFlight::Nothing,
-            };
+            eprintln!("x100: driver {driver} could not be recorded, so it did not start: {e}");
+            return Exit::Refused;
         }
         let Some(harness) = harness else {
             let detail = format!("harness {} is not registered", choice.harness);
@@ -374,7 +370,7 @@ impl Actor_ {
             });
         }
         let control = handle.control();
-        if let Err(detail) = self.begin_turn(&control, first, ready).await {
+        if let Err(detail) = self.begin_turn(&control, first, ready, msgs).await {
             return self.abort(&control, detail).await;
         }
         let mut last_turn_check = tokio::time::interval(LAST_TURN_CHECK);
@@ -387,7 +383,7 @@ impl Actor_ {
                             Ok(r) => r,
                             Err(detail) => return self.abort(&control, detail).await,
                         };
-                        if let Err(detail) = self.begin_turn(&control, items, ready).await {
+                        if let Err(detail) = self.begin_turn(&control, items, ready, msgs).await {
                             return self.abort(&control, detail).await;
                         }
                     }
@@ -569,6 +565,7 @@ impl Actor_ {
         control: &DriverControl,
         items: Vec<InboxItemId>,
         ready: Ready,
+        msgs: &mpsc::UnboundedSender<Msg>,
     ) -> Result<(), String> {
         let (agent, driver, given, notes) = (self.agent, self.driver, items.clone(), ready.notes);
         let (text, waits_before) = self
@@ -577,16 +574,32 @@ impl Actor_ {
                 (text, turns::waits_opened(s, driver))
             })
             .await;
+        let (ctx, driver, refreshed) = (Arc::clone(&self.ctx), self.driver, ready.events);
+        let given = items.clone();
+        let started = blocking(move || {
+            ctx.commit(|s, _| match turns::started(s, driver, given, refreshed) {
+                Some(events) => (events, true),
+                None => (Vec::new(), false),
+            })
+        })
+        .await
+        .map_err(|e| format!("the log refused the start of a turn: {e}"))?;
+        if !started {
+            // A round stopped after the turn was decided: the driver stays warm, the items wait,
+            // and the loop decides again, which queues the agent for the next round.
+            let _ = msgs.send(Msg::TurnHeld {
+                agent: self.agent,
+                driver,
+                task: self.task,
+            });
+            return Ok(());
+        }
         self.turn = Some(Turn {
-            given: items.clone(),
+            given: items,
             waits_before,
             last_text: None,
         });
         self.transcript(Item::TurnStarted).await;
-        let (ctx, driver, refreshed) = (Arc::clone(&self.ctx), self.driver, ready.events);
-        blocking(move || ctx.commit(|s, _| (turns::started(s, driver, items, refreshed), ())))
-            .await
-            .map_err(|e| format!("the log refused the start of a turn: {e}"))?;
         // If the driver is already gone, its output ends with the reason and the loop records it.
         let _ = control.turn(text).await;
         Ok(())
