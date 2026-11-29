@@ -5,6 +5,12 @@ for the session that orchestrates it. The full running log, run by run, is in `g
 
 ## Where the build stands
 
+- **Every unanswered chief question shows in the builder's waiting list (2026-11-29).** The shared list
+  keeps each question open until its reply arrives, including questions the chief asks without opening
+  a wait. Ordinary sends answer the newest open question in chat order, and new threads preserve open
+  questions. On the isolated build, all 14 core waiting tests, the MCP and terminal regression, the
+  desktop waiting-list test, and all eight stored-log tests passed. Router is handling the separate
+  warm-driver stop and handoff race. macOS and Windows remain unverified.
 - **Agents read the project's files (Core worker, tsk_01M8M35NF9CMK5FHQQAM4F3XPA, 2026-11-29, reviewed by Tech).**
   A new agent tool, `read_file { file }`, **proposed (Tech, 2026-11-29)**. A text file comes back as text, at
   most 256 KiB; a PNG, JPEG, GIF or WebP image as an MCP image block, at most 5 MiB. Other kinds, larger files
