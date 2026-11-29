@@ -620,3 +620,89 @@ fn the_log_says_what_chose_each_drivers_model_and_when_the_pick_changes() {
         lines[6]
     );
 }
+
+/// PRD-87: an Antigravity call of a tool Google runs itself reads as what it is, with what it
+/// searched for, and a Gemini request the proxy refused for such a tool names the harness first,
+/// then the tool and why.
+#[test]
+fn a_hosted_tool_and_its_refusal_at_the_proxy_say_who_what_and_why() {
+    use x100_core::action::{ActionKind, Ended, RoutineEgress};
+    use x100_core::harness::{HarnessProvider, HostedToolUse};
+    use x100_core::id::{ActionId, DriverId};
+
+    let f = fernleaf();
+    let state = ProjectState::fold(&f.log).unwrap();
+    let daemon = DaemonState::default();
+    let files = HashMap::new();
+    let names = Names {
+        project: &state,
+        daemon: &daemon,
+        files: &files,
+    };
+    let used = |said: &str| {
+        ProjectEvent::HostedToolUsed(HostedToolUse {
+            agent: f.tech,
+            driver: DriverId::from_u128(3),
+            provider: HarnessProvider::Antigravity,
+            tool: "search_web".into(),
+            said: said.into(),
+        })
+    };
+    let e = x100_core::event::Envelope {
+        seq: x100_core::event::Seq(1),
+        at: x100_core::testing::START,
+        by: Actor::Agent(f.tech),
+        event: used("plant shop waitlist pages"),
+    };
+    let l = line(&e, &names);
+    assert_eq!(
+        (l.who.as_str(), l.text.as_str()),
+        (
+            "Tech",
+            "Used Antigravity's search_web, which Google runs outside x100's sight: plant shop \
+             waitlist pages"
+        )
+    );
+    assert_eq!(
+        text(&used(""), &names),
+        "Used Antigravity's search_web, which Google runs outside x100's sight"
+    );
+
+    // As the orchestrator records it: the harness before the proxy's own reason, and the rule
+    // the gate settled it under.
+    let error = "Antigravity: the proxy refuses a Gemini request with the hosted tool \
+                 `googleSearch`: Google would run it off the machine, where the gate cannot see it";
+    let path = "/v1beta/models/gemini-3.1-flash-lite-preview:streamGenerateContent";
+    let refused = ProjectEvent::RoutineEgress(RoutineEgress {
+        action: ActionId::from_u128(9),
+        agent: f.tech,
+        driver: DriverId::from_u128(3),
+        host: "generativelanguage.googleapis.com".into(),
+        method: "POST".into(),
+        path: path.into(),
+        git: None,
+        kind: ActionKind::Other,
+        why: format!(
+            "Nothing went out: the proxy refused it. [egress.refused_by_proxy: POST \
+             generativelanguage.googleapis.com{path}]"
+        ),
+        ended: Ended::Failed {
+            error: error.into(),
+        },
+    });
+    let said = text(&refused, &names);
+    assert!(
+        said.starts_with("Refused by the proxy, so nothing went out: POST "),
+        "{said}"
+    );
+    let reason = &said[said.find('(').expect("the reason") + 1..];
+    assert!(
+        reason.starts_with("Antigravity: "),
+        "the harness comes first: {said}"
+    );
+    for word in ["`googleSearch`", "where the gate cannot see it"] {
+        assert!(said.contains(word), "{word} in {said}");
+    }
+    // The key never reaches the error: `x100-vault --test hosted_tools` checks the report.
+    assert!(!said.contains("let through"), "{said}");
+}

@@ -1975,7 +1975,9 @@ host, and refuses the host machine's loopback. (2026-11-28, PRD-87) An intercept
 `:streamGenerateContent` or `cachedContents`) may carry only `functionDeclarations` among its `tools`: Google runs
 every other tool itself, off the machine, and `urlContext` would fetch any address the model names. The proxy
 refuses such a request, and one whose body it cannot read whole, before any credential is swapped in, and the
-Log records why. A login's relayed hosts are not read, so an Antigravity login's own search is not refused. (2026-11-18) A driver's addresses, its route and any its harness
+Log records why. A login's relayed hosts are not read, so an Antigravity login's own search is not refused; the
+orchestrator records each such call it sees in the driver's stream as `HostedToolUsed`, with the query or address
+only, and the Log says it ran outside x100's sight. (2026-11-18) A driver's addresses, its route and any its harness
 maps, such as Claude Code's hook server, stop listening inside when the driver ends, and a process's route when
 the process does: the host may give the same port to the next route, whose mapping must find it free inside. The
 tool address stays for the sandbox's life.

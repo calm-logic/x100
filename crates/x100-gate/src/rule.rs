@@ -448,10 +448,10 @@ table! {
     );
     EGRESS_REFUSED = row(
         "egress.refused_by_proxy",
-        "a host the proxy refuses whatever the gate says: the host machine's loopback, or one refused by name",
+        "a request the proxy refuses whatever the gate says: to the host machine's loopback, to a host refused by name, or carrying what it refuses, such as a tool the provider runs itself",
         Other,
         Low,
-        "Nothing went out: the proxy refuses this host.",
+        "Nothing went out: the proxy refused it.",
     );
     EGRESS_LAB_READ = row(
         "egress.lab.read",

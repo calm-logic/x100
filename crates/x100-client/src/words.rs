@@ -102,6 +102,15 @@ pub fn harness_caveat(kind: &x100_core::harness::HarnessKind) -> Option<&'static
     }
 }
 
+/// Who runs a harness's hosted tools: its provider's company.
+pub fn hosted_by(provider: x100_core::harness::HarnessProvider) -> &'static str {
+    match provider {
+        x100_core::harness::HarnessProvider::ClaudeCode => "Anthropic",
+        x100_core::harness::HarnessProvider::Codex => "OpenAI",
+        x100_core::harness::HarnessProvider::Antigravity => "Google",
+    }
+}
+
 /// Whose allowance a usage window is: the harnesses on a login, named with the login's
 /// directory, or a headless harness's own account.
 pub fn account(daemon: &DaemonState, account: &Account) -> String {

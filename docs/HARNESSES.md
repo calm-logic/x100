@@ -400,6 +400,13 @@ programs against the fake provider.
     keep Antigravity logins in automatic choice (2026-11-28, PRD-87), and Settings says on the login's line that
     `search_web` and `urlContext` can fetch any address the model names, outside x100's sight. Once `agy` has a
     switch for either, x100 turns both off and the caveat goes.
+  - **On both**, each `search_web` call, and any tool of a URL such as `read_url_content` (which 1.5 answers
+    "unknown tool"), is recorded as it shows in the stream, as `ProjectEvent::HostedToolUsed` with the tool and
+    the query or address it named, shortened, and nothing else of its arguments. The Log reads "Used
+    Antigravity's search_web, which Google runs outside x100's sight: <query>"
+    (`x100-orch --test real_harnesses antigravitys_hosted_search_is_recorded_with_what_it_searched_for`, with the
+    real `agy`). A refused request reads "Refused by the proxy, so nothing went out: <request> (Antigravity: <the
+    proxy's reason>)".
 
 The builder denied a `POST http-intake.logs.us5.datadoghq.com` on 2026-11-28 (action `act_01M8HN7ZJZ8HE73HP6MDN6DZMS`,
 12:03:56 CST). It was not a driver's: an agent ran the real `claude -p` by hand in its sandbox with a clean

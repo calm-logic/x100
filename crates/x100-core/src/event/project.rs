@@ -15,7 +15,7 @@ use crate::environment::Environment;
 use crate::evidence::EvidenceItem;
 use crate::file::FileRef;
 use crate::git::CommitId;
-use crate::harness::OneOffCall;
+use crate::harness::{HostedToolUse, OneOffCall};
 use crate::id::{
     ActionId, AgentId, BranchId, CodebaseId, DriverId, EnvironmentId, EvidenceId, FileId, JobId,
     SpecDocId, SpecId, TaskId, TrialId,
@@ -222,6 +222,9 @@ pub enum ProjectEvent {
     },
 
     CredentialUsed(CredentialUse),
+    /// A driver's harness used a tool its provider runs itself, off the machine and past the
+    /// gate, which x100 can see in the transcript but not stop (PRD-87).
+    HostedToolUsed(HostedToolUse),
 
     /// The builder set the project's objective, or changed it. `hidden` is the directory the
     /// daemon keeps for the command's hidden files, which no agent's sandbox shows.

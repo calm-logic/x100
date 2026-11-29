@@ -7,6 +7,7 @@
 //! ends. That last turn, how a driver ends, and what it leaves the next one are in [`end`].
 
 mod end;
+mod hosted;
 
 pub(crate) use end::{Exit, checkpoint};
 
@@ -497,6 +498,36 @@ impl Actor_ {
         self.append(vec![(Actor::Daemon, event)]).await
     }
 
+    /// A call of a tool the harness's provider runs itself is recorded, so the Log says what
+    /// left past the gate. On a key the proxy may refuse it yet; the call was made either way.
+    async fn hosted_tool(&self, name: &str, input: &serde_json::Value) {
+        let Some(provider) = self
+            .record
+            .as_ref()
+            .and_then(|r| self.shared.harness(r.harness))
+            .and_then(|h| h.kind().provider())
+        else {
+            return;
+        };
+        let Some((tool, said)) = hosted::used(provider, name, input) else {
+            return;
+        };
+        let used = x100_core::harness::HostedToolUse {
+            agent: self.agent,
+            driver: self.driver,
+            provider,
+            tool,
+            said,
+        };
+        let Some(used) = redact::value(&self.shared.redactor, &used) else {
+            return;
+        };
+        let event = (Actor::Agent(self.agent), ProjectEvent::HostedToolUsed(used));
+        if let Err(e) = self.append(vec![event]).await {
+            eprintln!("x100: {e}");
+        }
+    }
+
     async fn transcript(&self, item: Item) {
         let Some(item) = redact::value(&self.shared.redactor, &item) else {
             eprintln!(
@@ -579,6 +610,7 @@ impl Actor_ {
                 self.transcript(Item::Text { text }).await;
             }
             DriverOutput::ToolCall { id, name, input } => {
+                self.hosted_tool(&name, &input).await;
                 self.open.push(Open {
                     id: id.clone(),
                     name: name.clone(),

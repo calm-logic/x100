@@ -1,4 +1,4 @@
-//! The real Claude Code and Codex binaries as the CEO's driver, reaching the daemon's tools over
+//! The real Claude Code, Codex and Antigravity binaries as the CEO's driver, reaching the daemon's tools over
 //! MCP, with the model played by the fake provider on localhost. No request leaves the machine:
 //! the provider's base URL is the fake one, the key is a dummy, each harness has a clean
 //! environment and a throwaway configuration directory, and its proxy is the fake provider,
@@ -32,6 +32,7 @@ use x100_core::spec::SpecKind;
 use x100_core::task::{Outcome, TaskState};
 use x100_core::time::{Clock, FakeClock};
 use x100_core::tool::ToolCall;
+use x100_drivers::antigravity::{Antigravity, AntigravityConfig};
 use x100_drivers::claude::{ClaudeCode, ClaudeCodeConfig};
 use x100_drivers::codex::{Codex, CodexConfig};
 use x100_drivers::testing::{FakeProvider, Reply};
@@ -424,4 +425,72 @@ async fn codex_writes_the_brd_and_reports_through_mcp_from_its_exec_tool() {
         })
         .await;
     run.check(task).await;
+}
+
+/// PRD-87: Antigravity's `search_web` is searched by Google, off the machine; on a login nothing
+/// stops it, so the call is recorded for the Log as the stream shows it, with the query and
+/// nothing else of the call.
+#[tokio::test(flavor = "multi_thread")]
+async fn antigravitys_hosted_search_is_recorded_with_what_it_searched_for() {
+    let Some(program) = available::installed("agy") else {
+        return;
+    };
+    let run = Run::start(
+        "gemini-3.8-flash",
+        |provider, clock| {
+            let mut config = AntigravityConfig::new();
+            config.program = program;
+            config.base_url = Some(provider.url());
+            config.inherit_env = vec!["PATH".into()];
+            Arc::new(Antigravity::new(config, clock))
+        },
+        ("GEMINI_API_KEY", "x100-fake-gemini-key"),
+    )
+    .await;
+    run.brief(|_| {
+        vec![
+            Reply::Tool {
+                name: "search_web".into(),
+                input: json!({ "query": "fernleaf waitlist competitors" }),
+            },
+            Reply::Text("Searched.".into()),
+        ]
+    })
+    .await;
+    run.until("the search is recorded", |s| {
+        s.drivers()
+            .any(|d| d.turns > 0 && d.state != DriverState::Running)
+    })
+    .await;
+    let log = run.store.log.read_after(None, 10_000).unwrap();
+    let used: Vec<_> = log
+        .iter()
+        .filter_map(|e| match &e.event {
+            ProjectEvent::HostedToolUsed(u) => Some((e.by, u.clone())),
+            _ => None,
+        })
+        .collect();
+    let s = run.store.log.state();
+    let driver = s.agent(run.ceo).unwrap().drivers[0];
+    assert_eq!(
+        used,
+        vec![(
+            Actor::Agent(run.ceo),
+            x100_core::harness::HostedToolUse {
+                agent: run.ceo,
+                driver,
+                provider: x100_core::harness::HarnessProvider::Antigravity,
+                tool: "search_web".into(),
+                said: "fernleaf waitlist competitors".into(),
+            }
+        )],
+        "{log:#?}"
+    );
+    run.orch.shutdown().await;
+    assert_eq!(
+        run.provider.unused(),
+        0,
+        "every scripted reply was asked for"
+    );
+    assert_eq!(run.provider.proxy_attempts(), Vec::<String>::new());
 }

@@ -8,8 +8,8 @@ use serde::{Deserialize, Serialize};
 use crate::decision::DecisionProvider;
 use crate::effort::Effort;
 use crate::id::{
-    ActionId, AgentId, CredentialRef, HarnessId, MachineId, MessageId, OneOffCallId, TaskId,
-    TrialId,
+    ActionId, AgentId, CredentialRef, DriverId, HarnessId, MachineId, MessageId, OneOffCallId,
+    TaskId, TrialId,
 };
 use crate::money::Price;
 use crate::time::Timestamp;
@@ -347,6 +347,22 @@ pub enum OneOffPurpose {
     TriageFailure { task: TaskId },
     /// Running a batch classification requested by a worker through `classify_batch`.
     ClassifyBatch { agent: AgentId },
+}
+
+/// A tool a driver's harness runs at its provider, such as Antigravity's `search_web`: the
+/// provider searches or fetches what the model names, off the machine, where the gate never sees
+/// it. Recorded as the transcript shows the call, so the Log says it happened (PRD-87).
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct HostedToolUse {
+    pub agent: AgentId,
+    pub driver: DriverId,
+    pub provider: HarnessProvider,
+    /// The tool's name as the harness gives it.
+    pub tool: String,
+    /// The query or address the call named, shortened, and empty if it named neither. Nothing
+    /// else of its arguments, which could hold the project's text.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub said: String,
 }
 
 /// One request to a decision model, made by the daemon over HTTPS with the key's reference. It

@@ -621,6 +621,19 @@ fn text(event: &ProjectEvent, n: &Names) -> String {
                 }
             }
         }
+        P::HostedToolUsed(h) => {
+            let used = format!(
+                "Used {}'s {}, which {} runs outside x100's sight",
+                h.provider.name(),
+                h.tool,
+                words::hosted_by(h.provider)
+            );
+            if h.said.is_empty() {
+                used
+            } else {
+                format!("{used}: {}", snippet(&h.said))
+            }
+        }
     }
 }
 

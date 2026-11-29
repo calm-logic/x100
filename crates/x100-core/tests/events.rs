@@ -654,6 +654,20 @@ fn project_events() -> Vec<ProjectEvent> {
             },
             outcome: UseOutcome::Refused(Refusal::HostNotAllowed),
         }),
+        P::HostedToolUsed(x100_core::harness::HostedToolUse {
+            agent: agent(1),
+            driver: DriverId::from_u128(2),
+            provider: x100_core::harness::HarnessProvider::Antigravity,
+            tool: "search_web".into(),
+            said: "plant shops".into(),
+        }),
+        P::HostedToolUsed(x100_core::harness::HostedToolUse {
+            agent: agent(1),
+            driver: DriverId::from_u128(2),
+            provider: x100_core::harness::HarnessProvider::Antigravity,
+            tool: "read_url_content".into(),
+            said: String::new(),
+        }),
         P::ObjectiveSet {
             objective: Objective {
                 command: "npm run eval".into(),
@@ -1319,6 +1333,7 @@ fn project_variant(e: &ProjectEvent) -> &'static str {
         P::SkillCommitted { .. } => "SkillCommitted",
         P::MemoryCompacted { .. } => "MemoryCompacted",
         P::CredentialUsed(_) => "CredentialUsed",
+        P::HostedToolUsed(_) => "HostedToolUsed",
         P::ObjectiveSet { .. } => "ObjectiveSet",
         P::ObjectiveCleared => "ObjectiveCleared",
         P::RoundOpened(_) => "RoundOpened",
@@ -1399,7 +1414,7 @@ where
 
 #[test]
 fn every_project_event_round_trips() {
-    round_trip(&project_events(), project_variant, 73);
+    round_trip(&project_events(), project_variant, 74);
 }
 
 #[test]

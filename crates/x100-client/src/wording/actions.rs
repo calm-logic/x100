@@ -414,6 +414,17 @@ pub(super) fn action_event(n: &Names, action: ActionId, event: &ActionEvent) -> 
 /// One line for a routine request out: what was sent, the rule that let it through and how it
 /// ended, which the step-by-step record says in four.
 pub(super) fn routine_egress(r: &RoutineEgress) -> String {
+    // The proxy's reason is the line: it names who sent it and what it carried, in x100's own
+    // words, so it is given whole.
+    if r.why.contains("[egress.refused_by_proxy")
+        && let Ended::Failed { error } = &r.ended
+    {
+        let why = error.lines().next().unwrap_or_default().trim();
+        return format!(
+            "Refused by the proxy, so nothing went out: {} ({why})",
+            egress_phrase(&r.method, &r.host, &r.path)
+        );
+    }
     let sent = format!(
         "Sent {}, let through at low risk by rule",
         egress_phrase(&r.method, &r.host, &r.path)
