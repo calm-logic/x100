@@ -336,6 +336,8 @@ pub enum OneOffPurpose {
     /// Rating the builder's first message for difficulty, which picks the chief's tier and
     /// effort. Charged to the project.
     Rate { message: MessageId },
+    /// Rating a new task of the builder's for difficulty, as for the first message.
+    RateTask { task: TaskId },
     /// Routing a follow-up turn's effort tier before starting a driver.
     RouteTurn { agent: AgentId },
     /// Deciding whether a worker comment requires waking its recipients or is FYI-only.

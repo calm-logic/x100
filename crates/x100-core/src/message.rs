@@ -34,6 +34,28 @@ impl ChatPick {
     }
 }
 
+/// The ways a builder says a message asks nothing of the chief, as in "No reply needed." Read
+/// without regard to case or line breaks. The owner's decision of 2026-11-28: such a message never
+/// counts as unanswered.
+const ASKS_NOTHING: [&str; 6] = [
+    "no reply needed",
+    "no reply is needed",
+    "no need to reply",
+    "no answer needed",
+    "no need to answer",
+    "no response needed",
+];
+
+/// Whether `body` says it needs no reply, so the chief has nothing to answer.
+pub fn asks_nothing(body: &str) -> bool {
+    let flat = body
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+        .to_lowercase();
+    ASKS_NOTHING.iter().any(|p| flat.contains(p))
+}
+
 /// Who a message goes between. There is one chat per project, with the CEO: the builder messages
 /// only the CEO, and only the CEO messages the builder, apart from the daemon's own notices.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
