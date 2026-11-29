@@ -33,19 +33,20 @@ use crate::tools::report_failed;
 
 /// The events that begin a turn: the branch refreshes made for it, the end of the agent's wait for
 /// a driver if it had one, the end of the driver's warm period being called off, and the turn
-/// with the items it is given. `None` when a round of the
-/// objective has stopped since the turn was decided: the router decided it on what the log held
-/// then, and another driver's charge can end the round before the turn is written. The same rule
-/// is read again here, under the project's writer, so no turn starts in a round that has stopped;
-/// its items wait, and the agent queues for the next round as it would have had the round
-/// stopped first.
+/// with the items it is given. `None` when a round of the objective has stopped, or the project's
+/// total is reached, since the turn was decided: the router decided it on what the log held then,
+/// and another driver's charge can end the round or spend the total before the turn is written.
+/// The same rules are read again here, under the project's writer, so no turn starts past them;
+/// its items wait, and the agent queues as it would have had the charge come first.
 pub(crate) fn started(
     state: &ProjectState,
     driver: DriverId,
     given: Vec<InboxItemId>,
     refreshed: Vec<ProjectEvent>,
 ) -> Option<Events> {
-    if state.round_stops().is_some() {
+    // The project's total too: another driver's charge can reach it between the decision and
+    // this write, as it can a round's budget.
+    if state.round_stops().is_some() || state.budget().is_some_and(|b| b.project.stopped) {
         return None;
     }
     let mut out: Events = refreshed.into_iter().map(|e| (Actor::Daemon, e)).collect();
@@ -533,6 +534,54 @@ mod tests {
                 event: RoundEvent::Ended(RoundEnd::Budget),
             },
         );
+        assert_eq!(started(b.state(), driver, Vec::new(), Vec::new()), None);
+    }
+
+    /// tsk_01M8M15ZGX03ETJM0P8Q6FGCE1: the project's total is read again at the write too. A
+    /// charge that reaches it between the decision and the write holds the turn, as a round's
+    /// end does: no `TurnStarted` is written, and the loop decides again, which queues the
+    /// agent on the budget.
+    #[test]
+    fn no_turn_starts_once_a_charge_has_reached_the_projects_total() {
+        use x100_core::ledger::{Charge, ChargeSource, CostBasis, Payer};
+        use x100_core::money::{Money, Usage};
+        use x100_core::testing::LogBuilder;
+
+        let f = fernleaf();
+        let mut b = LogBuilder::after(f.log);
+        let driver = b
+            .state()
+            .agent(f.backend)
+            .and_then(|a| a.drivers.last().copied())
+            .expect("backend has a driver");
+        let view = b.state().budget().unwrap();
+        assert!(!view.project.stopped, "the project has money left");
+        assert!(
+            started(b.state(), driver, Vec::new(), Vec::new()).is_some(),
+            "decided with money left, the turn would start"
+        );
+        // Another agent's turn is charged what is left of the total before this turn is written.
+        let other = b
+            .state()
+            .drivers()
+            .find(|d| d.driver.agent != f.backend && d.state.is_live())
+            .map(|d| (d.driver.id, d.driver.agent))
+            .expect("another live driver");
+        let left = view.project.budget.micros() - view.project.spent.micros();
+        b.push(
+            Actor::Daemon,
+            ProjectEvent::Charged(Charge {
+                payer: Payer::Project,
+                source: ChargeSource::Turn {
+                    driver: other.0,
+                    agent: other.1,
+                },
+                usage: Usage::default(),
+                cost: Money::from_micros(left),
+                basis: CostBasis::Reported,
+            }),
+        );
+        assert!(b.state().budget().unwrap().project.stopped);
         assert_eq!(started(b.state(), driver, Vec::new(), Vec::new()), None);
     }
     use x100_core::event::{Envelope, Seq};

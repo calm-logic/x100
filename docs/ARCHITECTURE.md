@@ -277,7 +277,8 @@ carry the reason.
   read the builder's home, write outside its scratch space or reach the network unless the builder allows it.
 - An agent has exactly one parent and the tree has one root.
 - At most one driver acts for an agent at any time, and a driver acts for one agent only, for its whole life.
-  A lab driver is not counted, since nothing it does reaches the project.
+  A lab driver is not counted, since nothing it does reaches the project. Every driver that ends has its end in
+  the log, a lab driver's whose turn the log refused to start included: it is written as failed there.
 - Every driver is compatible when it starts: inside its agent's effort range, at or above its task's effort, on
   a harness the builder allows, on a model that harness offers.
 - Nothing delivered to an agent is lost. Every inbox item is handled by a turn that completed.
@@ -1854,7 +1855,11 @@ that fell due while the daemon was stopped fires once when it starts, however ma
 `Fired` is appended under the same lock as the project's other writers hold while they read, decide and append
 (`Scheduler::writer`), so no job fires between a writer's read and its append. Without it, a driver's end, which
 cancels its warm period's job in the same append, was refused whole when that job fired in between: the end never
-reached the log, and the driver stayed live there after its room went back (tsk_01M8J21K21AWCJDCW1KP2QWSP6). While a project is
+reached the log, and the driver stayed live there after its room went back (tsk_01M8J21K21AWCJDCW1KP2QWSP6). The
+daemon's log is held to the same lock: its writers that read and decide, a cool-off, a usage report and the end of
+a cool-off or a usage window, append through `route::daemon_commit` under its job clock's lock, since a cool-off
+restarted by a second failure calls off the old end, which was refused whole when that job fired in between
+(tsk_01M8M15ZGX03ETJM0P8Q6FGCE1). While a project is
 paused, its jobs wait, but for a warm period's end (see [What needs the builder](#what-needs-the-builder-pause-and-stop)).
 
 A job firing costs nothing. The work it causes is charged as usual.
@@ -1929,7 +1934,8 @@ by something no agent can reach.
   A turn is decided on what the log holds and written later by its driver's task, and another driver's charge
   can end the round in between, so the same rule is read again when the turn is written, under the project's
   writer. A turn held there is not written: the driver stays warm, its items wait, and the loop decides again,
-  which queues the agent for the next round.
+  which queues the agent for the next round. The project's total is read again at the write the same way, and
+  a turn past it is held the same way, which queues the agent on the budget.
   An agent stopped by this and by no budget or capacity, even with other drivers left out because they are
   not allowed, run at no effort in its range or are on a blocked harness (`DriverWait::RoundEnd`), waits for
   a driver with no deadline and tells nobody, since its wait ends within the eval's time limit; the next round

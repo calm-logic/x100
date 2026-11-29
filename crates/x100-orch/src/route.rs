@@ -427,7 +427,7 @@ pub(crate) fn usage_heard(
     backoff: Option<x100_core::capacity::Backoff>,
 ) {
     let now = shared.clock.now();
-    let events = shared.daemon.with_state(|d| {
+    let heard = daemon_commit(&shared.daemon, &shared.daemon_jobs, |d| {
         let Some(account) = d.harness(harness).map(Account::of) else {
             return Vec::new();
         };
@@ -435,13 +435,44 @@ pub(crate) fn usage_heard(
             new_id(&*shared.clock, JobId::new)
         })
     });
-    if events.is_empty() {
-        return;
+    if let Err(e) = heard {
+        eprintln!("x100: a usage report could not be recorded: {e}");
     }
-    match shared.daemon.append_all(events) {
-        Ok(_) => shared.daemon_jobs.wake(),
-        Err(e) => eprintln!("x100: a usage report could not be recorded: {e}"),
+}
+
+/// Reads the daemon's log, decides and appends, under the lock its job clock fires each job
+/// under, so no job fires between the read and the append. A writer that calls off a job, as a
+/// cool-off or a usage report does the end of the one before, had its whole append refused when
+/// that job fired meanwhile, the race the project's writers had (tsk_01M8J21K21AWCJDCW1KP2QWSP6).
+/// Wakes the job clock for what it appended. Blocks.
+pub(crate) fn daemon_commit(
+    daemon: &x100_store::DaemonLog,
+    jobs: &x100_jobs::Scheduler<DaemonState>,
+    decide: impl FnOnce(&DaemonState) -> Vec<(Actor, DaemonEvent)>,
+) -> x100_store::Result<()> {
+    daemon_commit_with(daemon, jobs, decide, || {})
+}
+
+/// [`daemon_commit`], running `between` after the read and before the append, where the race was.
+fn daemon_commit_with(
+    daemon: &x100_store::DaemonLog,
+    jobs: &x100_jobs::Scheduler<DaemonState>,
+    decide: impl FnOnce(&DaemonState) -> Vec<(Actor, DaemonEvent)>,
+    between: impl FnOnce(),
+) -> x100_store::Result<()> {
+    let appended = {
+        let _writer = jobs.writer();
+        let events = daemon.with_state(decide);
+        if events.is_empty() {
+            return Ok(());
+        }
+        between();
+        daemon.append_all(events)?
+    };
+    if !appended.is_empty() {
+        jobs.wake();
     }
+    Ok(())
 }
 
 /// A turn stopped on a usage limit: the window it names is spent until the time it says, or
@@ -487,13 +518,15 @@ pub(crate) fn limit_reached(
 /// A turn completed on `harness`: its account's backoff, if it has one, starts again from the
 /// shortest hold, since the account answered. Blocks.
 pub(crate) fn turn_completed(shared: &Shared, harness: HarnessId) {
-    let event = shared.daemon.with_state(|d| {
-        let account = d.harness(harness).map(Account::of)?;
-        x100_router::turn_completed(d, &account)
+    let ended = daemon_commit(&shared.daemon, &shared.daemon_jobs, |d| {
+        d.harness(harness)
+            .map(Account::of)
+            .and_then(|account| x100_router::turn_completed(d, &account))
+            .map(|event| (Actor::Daemon, event))
+            .into_iter()
+            .collect()
     });
-    if let Some(event) = event
-        && let Err(e) = shared.daemon.append(Actor::Daemon, event)
-    {
+    if let Err(e) = ended {
         eprintln!("x100: the end of a backoff could not be recorded: {e}");
     }
 }
@@ -503,12 +536,11 @@ pub(crate) fn turn_completed(shared: &Shared, harness: HarnessId) {
 pub(crate) fn cool_off(shared: &Shared, of: HarnessModel, why: ProviderFailure) {
     let ends = new_id(&*shared.clock, JobId::new);
     let now = shared.clock.now();
-    let events = shared
-        .daemon
-        .with_state(|d| x100_router::cool_off(d, of, why, now, ends));
-    match shared.daemon.append_all(events) {
-        Ok(_) => shared.daemon_jobs.wake(),
-        Err(e) => eprintln!("x100: a cool-off could not be recorded: {e}"),
+    let started = daemon_commit(&shared.daemon, &shared.daemon_jobs, |d| {
+        x100_router::cool_off(d, of, why, now, ends)
+    });
+    if let Err(e) = started {
+        eprintln!("x100: a cool-off could not be recorded: {e}");
     }
 }
 
@@ -677,6 +709,63 @@ mod tests {
             .iter()
             .any(|(_, e)| matches!(e, ProjectEvent::JobScheduled(_)));
         (told, deadline)
+    }
+
+    /// tsk_01M8M15ZGX03ETJM0P8Q6FGCE1: a second failure while a harness cools off restarts the
+    /// cool-off and calls off the old end, which the daemon's job clock fires meanwhile, from
+    /// another thread. Unlocked, the job fired between the writer's read and its append, and the
+    /// whole append was refused ("Job in state Done does not accept Cancelled"). Under the daemon
+    /// writer the job clock waits for the append, and then finds the old end called off.
+    #[test]
+    fn a_daemon_writer_that_calls_off_a_job_is_not_refused_by_the_job_firing_meanwhile() {
+        use std::sync::Arc;
+        use x100_core::testing::{START, daemon_log, gpt, opus, sonnet};
+        let dir = tempfile::tempdir().unwrap();
+        let clock = FakeClock::new(START);
+        let shared_clock: Arc<dyn x100_core::time::Clock> = Arc::new(clock.clone());
+        let daemon = x100_store::open_daemon_log(dir.path(), Arc::clone(&shared_clock)).unwrap();
+        for e in daemon_log(START) {
+            daemon.append(e.by, e.event).unwrap();
+        }
+        let jobs = x100_jobs::Scheduler::new(daemon.clone(), Arc::clone(&shared_clock));
+        let (of, old_end) = daemon
+            .with_state(|d| {
+                [opus(), sonnet(), gpt()]
+                    .into_iter()
+                    .find_map(|of| d.cooling_off(&of).map(|c| (of.clone(), c.ends)))
+            })
+            .expect("a cool-off in force");
+        let due = daemon.with_state(|d| d.cooling_off(&of).unwrap().cool_off.until);
+        clock.set(due).unwrap();
+        let fired = Arc::new(std::sync::Mutex::new(Vec::new()));
+        let (pass, done) = std::sync::mpsc::channel();
+        let decide = |d: &DaemonState| {
+            x100_router::cool_off(
+                d,
+                of.clone(),
+                ProviderFailure::RateLimited { retry_after: None },
+                due,
+                JobId::from_u128(0xc0),
+            )
+        };
+        // Between the read and the append, the job clock's pass, from its own thread. It is over
+        // at once unless the writer holds it back.
+        let between = || {
+            let (jobs, fired, pass) = (jobs.clone(), Arc::clone(&fired), pass.clone());
+            std::thread::spawn(move || {
+                jobs.fire_due(|f| fired.lock().unwrap().push(f.job.id))
+                    .unwrap();
+                let _ = pass.send(());
+            });
+            let _ = done.recv_timeout(std::time::Duration::from_secs(2));
+        };
+        let restarted = daemon_commit_with(&daemon, &jobs, decide, between);
+        assert!(restarted.is_ok(), "the restart is recorded: {restarted:?}");
+        // The pass held back goes on now, and finds the old end called off.
+        let _ = done.recv_timeout(std::time::Duration::from_secs(60));
+        let old = daemon.with_state(|d| d.jobs().find(|j| j.job.id == old_end).map(|j| j.state));
+        assert_eq!(old, Some(JobState::Cancelled));
+        assert!(!fired.lock().unwrap().contains(&old_end));
     }
 
     /// `events` as the store appends them: all, or none if the fold refuses one.
