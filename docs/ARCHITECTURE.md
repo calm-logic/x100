@@ -1353,8 +1353,12 @@ comment counts and linked task codes. Clicking an item (or pressing Enter / `c` 
 its thread beside the spec, routing comments to the chief.
 
 Whole-document `write_spec` updates first-class records by document and requirement code. It preserves the
-chief's document title and description and item titles, subcategories and individual approval status. Bodies,
-order and explicit section headings follow Markdown. Explicit item removals leave tombstones in derived
+chief's document title and description and item titles, subcategories and individual approval status. A derived
+`SpecItemRecord.body_curated` flag is set by `SpecificationWritten` and is false for Markdown-generated items.
+Only generated bodies follow whole-document rewrites; individual writes keep ownership of their full body.
+The flag survives state snapshots and is reconstructed by replaying the existing individual-write events,
+without a new stored event or migration. Order and explicit section headings follow Markdown.
+Explicit item removals leave tombstones in derived
 project state, keyed by id and document/code, so later whole-document writes cannot revive them. Replaying
 the existing removal events rebuilds the tombstones; no event shape changes. A state snapshot keeps them too.
 Both spec-writing tools use one advisory warning rule in their JSON result for open work, build status,

@@ -1,9 +1,10 @@
 //! Whole-document curation must keep the records the chief curated individually.
 
+use x100_core::comment::{Comment, Target};
 use x100_core::event::{Envelope, ProjectEvent, Seq};
 use x100_core::fold::ProjectState;
-use x100_core::id::{SpecDocId, SpecId};
-use x100_core::party::Actor;
+use x100_core::id::{CommentId, SpecDocId, SpecId};
+use x100_core::party::{Actor, Party};
 use x100_core::spec::{SpecKind, SpecRevision, SpecStatus};
 use x100_core::testing::fernleaf;
 
@@ -17,6 +18,74 @@ fn write(revision: u32, body: &str) -> ProjectEvent {
         status: SpecStatus::Draft,
         body: body.into(),
     })
+}
+
+#[test]
+fn a_document_rewrite_keeps_an_individually_curated_body_and_its_thread() {
+    let mut state = scene();
+    let id = item(&state, "BRD-1");
+    let mut spec = state.spec_entity(id).unwrap().spec.clone();
+    spec.title = "Builder control and acceptance".into();
+    spec.body = "The builder controls the team.\n\nAcceptance:\n- Stop every worker.\n- Keep the audit trail.".into();
+    push(&mut state, ProjectEvent::SpecificationWritten(spec.clone()));
+    push(
+        &mut state,
+        ProjectEvent::Commented(Comment {
+            id: CommentId::from_u128(9876),
+            on: Target::Spec(id),
+            by: Party::Agent(fernleaf().ceo),
+            body: "Keep these acceptance criteria.".into(),
+            in_reply_to: None,
+            at: None,
+            mentions: Vec::new(),
+            evidence: Vec::new(),
+            stop: false,
+        }),
+    );
+    let thread = state.spec_entity(id).unwrap().thread.clone();
+    assert_eq!(thread.len(), 1);
+    push(&mut state, write(3, "- BRD-1 Short archived summary.\n"));
+    let found = state.spec_entity(id).unwrap();
+    assert_eq!(
+        found.spec.body, spec.body,
+        "a bullet cannot replace acceptance criteria"
+    );
+    assert_eq!(found.spec.title, spec.title);
+    assert_eq!(found.thread, thread);
+
+    state = serde_json::from_str(&serde_json::to_string(&state).unwrap()).unwrap();
+    push(&mut state, write(4, "- BRD-1 Snapshot summary.\n"));
+    assert_eq!(state.spec_entity(id).unwrap().spec.body, spec.body);
+    spec.body.push_str("\n- Explain every refused action.");
+    spec.revision += 1;
+    push(&mut state, ProjectEvent::SpecificationWritten(spec.clone()));
+    assert_eq!(
+        state.spec_entity(id).unwrap().spec.body,
+        spec.body,
+        "explicit edits still replace the body"
+    );
+    push(&mut state, write(5, "- BRD-1 Another short summary.\n"));
+    let found = state.spec_entity(id).unwrap();
+    assert_eq!(found.spec.body, spec.body);
+    assert_eq!(found.spec.title, spec.title);
+    assert_eq!(found.thread, thread);
+}
+
+#[test]
+fn a_document_rewrite_updates_a_body_owned_by_markdown_after_a_snapshot() {
+    let mut state = scene();
+    let id = item(&state, "BRD-2");
+    state = serde_json::from_str(&serde_json::to_string(&state).unwrap()).unwrap();
+    push(
+        &mut state,
+        write(3, "- BRD-2 Only the daemon writes project state.\n"),
+    );
+    let found = state.spec_entity(id).unwrap();
+    assert_eq!(found.spec.id, id);
+    assert_eq!(
+        found.spec.body,
+        "BRD-2 Only the daemon writes project state."
+    );
 }
 
 fn push(state: &mut ProjectState, event: ProjectEvent) {
@@ -75,10 +144,34 @@ fn a_document_rewrite_keeps_curated_titles_and_unstated_item_metadata() {
     assert_eq!(found.category, spec.category);
     assert_eq!(found.subcategory, spec.subcategory);
     assert_eq!(found.status, spec.status);
-    assert!(
-        found.body.contains("its team"),
-        "the rewrite updates the body"
-    );
+    assert_eq!(found.body, spec.body, "an individual write owns its body");
+}
+
+#[test]
+fn replay_derives_body_ownership_from_individual_spec_writes() {
+    let f = fernleaf();
+    let mut log = f.log.clone();
+    let mut state = scene();
+    let id = item(&state, "BRD-1");
+    let mut spec = state.spec_entity(id).unwrap().spec.clone();
+    spec.body = "Curated requirement.\n\nAcceptance: keep the full body.".into();
+    let at = log.last().unwrap().at;
+    for event in [
+        write(2, BODY),
+        ProjectEvent::SpecificationWritten(spec.clone()),
+        write(3, "- BRD-1 Summary.\n- BRD-2 Changed generated body.\n"),
+    ] {
+        log.push(Envelope {
+            seq: Seq(log.last().unwrap().seq.0 + 1),
+            at,
+            by: Actor::Agent(f.ceo),
+            event,
+        });
+    }
+    state = ProjectState::fold(&log).unwrap();
+    assert_eq!(state.spec_entity(id).unwrap().spec.body, spec.body);
+    let generated = state.spec_entity(item(&state, "BRD-2")).unwrap();
+    assert_eq!(generated.spec.body, "BRD-2 Changed generated body.");
 }
 
 #[test]

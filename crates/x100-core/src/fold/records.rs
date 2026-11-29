@@ -323,6 +323,9 @@ pub struct SpecDocRecord {
 pub struct SpecItemRecord {
     pub spec: Specification,
     pub at: Timestamp,
+    /// An individual spec write owns its full body; a document's summary must not replace it.
+    #[serde(default)]
+    pub body_curated: bool,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub thread: Vec<ThreadEntry>,
 }

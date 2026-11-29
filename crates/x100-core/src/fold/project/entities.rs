@@ -74,6 +74,7 @@ impl ProjectState {
             SpecItemRecord {
                 spec: spec.clone(),
                 at: s.at,
+                body_curated: true,
                 thread,
             },
         );
@@ -119,8 +120,8 @@ impl ProjectState {
         Ok(())
     }
 
-    /// Markdown states bodies, order and headings, but does not replace the chief's item titles,
-    /// individual approval status or explicit removals.
+    /// Markdown owns generated bodies, order and headings. An individual spec write owns its
+    /// full body, so a document's short summary cannot erase curated acceptance criteria.
     pub(super) fn sync_legacy_spec(&mut self, s: Stamp, rev: &SpecRevision) {
         let doc_id = SpecDocId::legacy(rev.kind);
         let (title, description) = match rev.kind {
@@ -178,7 +179,9 @@ impl ProjectState {
                 })
                 .map_or(markdown_id, |rec| rec.spec.id);
             if let Some(rec) = self.spec_items.get_mut(&id) {
-                rec.spec.body = item.text.to_owned();
+                if !rec.body_curated {
+                    rec.spec.body = item.text.to_owned();
+                }
                 if let Some(section) = item.section {
                     rec.spec.category = section.to_owned();
                 }
@@ -207,6 +210,7 @@ impl ProjectState {
                         revision: rev.revision,
                     },
                     at: s.at,
+                    body_curated: false,
                     thread: Vec::new(),
                 },
             );
