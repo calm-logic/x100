@@ -1,14 +1,13 @@
-//! What needs the builder, in the window, against a real daemon on the fake clock: the sidebar's
-//! row counts every project's items and marks the new ones, the list shows them with what can be
-//! done, a button there handles one, and the desktop is notified once for each item added while
-//! the window is open, never for what waited when it opened, and not with notifications off.
+//! What waits for the builder, in the window, against a real daemon on the fake clock: each
+//! project's row in the sidebar counts that project's items, and the desktop is notified once for
+//! each item added while the window is open, never for what waited when it opened, and not with
+//! notifications off.
 
 mod common;
 
 use std::sync::{Arc, Mutex};
 
 use common::*;
-use x100_core::fold::{Key, WaitingKind};
 use x100_core::id::ProjectId;
 use x100_core::settings::DaemonSetting;
 use x100_proto::{CreateProject, PauseProject, ResumeProject, SetDaemonSetting};
@@ -75,9 +74,6 @@ fn the_list_spans_projects_and_the_desktop_hears_of_each_new_item_once() {
         assert_eq!(sent.len(), 1, "{sent:?}");
         assert!(sent[0].0.contains("Paused"), "{sent:?}");
     }
-    let unseen = vcx.read(|cx| window.read(cx).unwrap().session().read(cx).unseen());
-    assert_eq!(unseen, 1, "the sidebar marks the new item");
-    assert!(bounds(&mut vcx, "needs-you").is_some());
 
     // A new item in the project in front, in a window with the focus, is not notified: the
     // builder is looking at it. Out of focus, it is.
@@ -121,6 +117,14 @@ fn the_list_spans_projects_and_the_desktop_hears_of_each_new_item_once() {
     vcx.update(|window, _| window.activate_window());
     pump(&mut vcx);
 
+    // Settings covers the project, so its new items still notify the builder.
+    session.update(&mut vcx, |s, cx| s.open_settings(cx));
+    pump(&mut vcx);
+    readd(&mut vcx, "the front project is paused behind Settings");
+    assert_eq!(sent.lock().unwrap().len(), 3, "Settings covers the project");
+    session.update(&mut vcx, |s, cx| s.close_settings(cx));
+    pump(&mut vcx);
+
     // With notifications off, a new item is listed and nothing is sent.
     run.rt
         .block_on(client.request(SetDaemonSetting {
@@ -136,50 +140,23 @@ fn the_list_spans_projects_and_the_desktop_hears_of_each_new_item_once() {
     pump_until(&mut vcx, "the third project's pause is listed", |vcx| {
         vcx.read(|cx| window.read(cx).unwrap().session().read(cx).needs().len()) == 3
     });
-    assert_eq!(sent.lock().unwrap().len(), 2, "notifications are off");
+    assert_eq!(sent.lock().unwrap().len(), 3, "notifications are off");
 
-    // The list, opened from the sidebar, shows all three and clears the mark.
-    click(&mut vcx, "needs-you");
-    pump(&mut vcx);
-    let unseen = vcx.read(|cx| window.read(cx).unwrap().session().read(cx).unseen());
-    assert_eq!(unseen, 0);
-    let rows = vcx.read(|cx| {
+    // Each project's row counts its own items: one pause each, and the daemon has none.
+    let counts = vcx.read(|cx| {
         let shell = window.read(cx).unwrap();
-        shell.needs().expect("the list is open").read(cx).rows(cx)
+        let lines = shell.sidebar().read(cx).lines(cx);
+        let daemon = shell.session().read(cx).waiting_in(None).count();
+        (lines, daemon)
     });
-    let projects: Vec<ProjectId> = rows.iter().filter_map(|r| r.item.project).collect();
-    assert_eq!(projects.len(), 3);
+    let (lines, daemon) = counts;
     for p in [first, second, third] {
-        assert!(projects.contains(&p));
+        let line = lines
+            .iter()
+            .find(|l| l.id == p)
+            .expect("a row for each project");
+        assert_eq!(line.waiting, 1, "{line:?}");
     }
-    assert!(
-        rows.iter()
-            .all(|r| r.item.waiting.kind == WaitingKind::Paused)
-    );
-
-    // Resume, from the list, takes the second project's item off.
-    let at = rows
-        .iter()
-        .position(|r| r.item.project == Some(second))
-        .unwrap();
-    let selector: &'static str = Box::leak(format!("need-{at}-resume").into_boxed_str());
-    click(&mut vcx, selector);
-    pump_for(
-        &mut vcx,
-        &client,
-        ("the second project resumes", WAIT),
-        |s| (!s.projects.get(&second)?.is_paused()).then_some(()),
-    );
-    pump_until(&mut vcx, "the item leaves the list", |vcx| {
-        vcx.read(|cx| {
-            window
-                .read(cx)
-                .unwrap()
-                .session()
-                .read(cx)
-                .needs()
-                .iter()
-                .all(|i| !(i.project == Some(second) && i.waiting.key() == Key::Paused))
-        })
-    });
+    assert_eq!(daemon, 0);
+    assert!(bounds(&mut vcx, "needs-you").is_none(), "no Needs you row");
 }

@@ -1742,13 +1742,14 @@ not verified on macOS). The app sends one notification for each item added while
 own since the call is a D-Bus round trip. None is sent for an item that waited when the window opened, for one in
 the project the builder is looking at in a window that has the focus, or with notifications off. Off is a daemon
 setting, `DesktopNotifications(bool)`, on by default, kept in the daemon's log with the rest so every window reads
-one value; the list's header turns it on and off. A process started with `X100_DESKTOP_NOTIFICATIONS=off` sends
+one value; Settings for every project turns it on and off. A process started with `X100_DESKTOP_NOTIFICATIONS=off` sends
 none at all, whatever the setting: every script that starts the app for a capture sources `screenshots/lib.sh`,
 which sets it, so a capture never reaches the session bus it inherits, the builder's own desktop; a script that
 shows notifications asks lib.sh for a bus of its own. A test reads the scripts and fails on one that starts the
 app without lib.sh. Tests in-process give the window a notifier of their own. Where no notification service answers, nothing is shown and the
-app logs why; the sidebar's row stands by itself: it counts the items and marks those that came since the list
-was last open. The terminal interface shows the count and a mark in its title line, and no system notification.
+app logs why; the sidebar stands by itself: each project's row counts that project's items
+(`Session::waiting_in`, a filter of the same list), and the Settings-for-every-project icon counts the daemon's
+own. A click on a row opens the project on its oldest item (`Shell::show_waiting`). The terminal interface shows the count and a mark in its title line, and no system notification.
 
 **Pause.** `ProjectEvent::Paused` and `Resumed`, the builder's alone. While a project is paused:
 

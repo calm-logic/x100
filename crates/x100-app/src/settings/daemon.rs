@@ -2,7 +2,9 @@
 //! from the foot of the sidebar. Left panel holds live search and the categories; the right pane
 //! shows the selected category (or matching settings when searching) using the same compact field
 //! components as Project Settings. Text fields save automatically on blur, Enter, or after a
-//! short pause; switches and file/folder pickers save immediately.
+//! short pause; switches and file/folder pickers save immediately. Above them, what is for every
+//! project rather than a setting: Stop everything, and each of the daemon's own items that waits
+//! for the builder (a harness that cannot be used) with Try again.
 
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -15,7 +17,7 @@ use gpui::{
 use x100_client::Change;
 use x100_client::daemon_settings::{self, Field, Group, Kind, Row};
 use x100_core::settings::DaemonSetting;
-use x100_proto::SetDaemonSetting;
+use x100_proto::{SetDaemonSetting, StopEverything, TryHarnessAgain};
 
 use crate::input::{InputEvent, TextInput};
 use crate::notice::{self, Outcome};
@@ -39,6 +41,10 @@ pub struct DaemonSettingsView {
     outcomes: HashMap<Field, Outcome>,
     /// A switch unsafe to turn on, waiting for the builder to say so.
     asking: Option<Field>,
+    /// Stopping everything asks for a second click.
+    confirm_stop: bool,
+    /// How Stop everything or a Try again went, when it failed or is under way.
+    acted: Option<Outcome>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -94,8 +100,129 @@ impl DaemonSettingsView {
             debounces: HashMap::new(),
             outcomes: HashMap::new(),
             asking: None,
+            confirm_stop: false,
+            acted: None,
             _subscriptions: subscriptions,
         }
+    }
+
+    /// Pauses every project and ends every driver, on a second click.
+    pub fn stop_everything(&mut self, cx: &mut Context<Self>) {
+        if !self.confirm_stop {
+            self.confirm_stop = true;
+            cx.notify();
+            return;
+        }
+        self.confirm_stop = false;
+        let client = self.session.read(cx).client().clone();
+        self.act(
+            async move { client.request(StopEverything {}).await.map(drop) },
+            cx,
+        );
+    }
+
+    /// Asks the daemon to try a harness that could not be used again.
+    pub fn try_again(&mut self, harness: x100_core::id::HarnessId, cx: &mut Context<Self>) {
+        let client = self.session.read(cx).client().clone();
+        self.act(
+            async move { client.request(TryHarnessAgain { harness }).await.map(drop) },
+            cx,
+        );
+    }
+
+    fn act(
+        &mut self,
+        request: impl std::future::Future<Output = Result<(), x100_client::ClientError>> + 'static,
+        cx: &mut Context<Self>,
+    ) {
+        self.acted = Some(Outcome::Working);
+        cx.notify();
+        notice::run(cx, request, |this, result, cx| {
+            // A harness tried again leaves the list when the state says so.
+            this.acted = result.err();
+            cx.notify();
+        });
+    }
+
+    /// The daemon's own items that wait for the builder, as a title each, oldest first.
+    fn daemon_waiting(&self, cx: &gpui::App) -> Vec<(x100_core::id::HarnessId, String)> {
+        let session = self.session.read(cx);
+        session.client().with_state(|s| {
+            session
+                .waiting_in(None)
+                .filter_map(|item| match &item.waiting.kind {
+                    x100_core::fold::WaitingKind::Harness { harness, .. } => Some((
+                        *harness,
+                        x100_client::waiting::title(None, &s.daemon, &item.waiting),
+                    )),
+                    _ => None,
+                })
+                .collect()
+        })
+    }
+
+    fn every_project(&self, cx: &mut Context<Self>) -> AnyElement {
+        let waiting = self.daemon_waiting(cx);
+        let stop_label = if self.confirm_stop {
+            "Click again to stop every project"
+        } else {
+            "Stop everything"
+        };
+        div()
+            .debug_selector(|| "daemon-every-project".into())
+            .pt(px(6.))
+            .pb(px(12.))
+            .flex()
+            .flex_col()
+            .gap(px(8.))
+            .children(
+                waiting
+                    .into_iter()
+                    .enumerate()
+                    .map(|(i, (harness, title))| {
+                        div()
+                            .debug_selector(move || format!("daemon-waiting-{i}"))
+                            .flex()
+                            .items_center()
+                            .gap(px(10.))
+                            .px(px(12.))
+                            .py(px(8.))
+                            .rounded(px(10.))
+                            .bg(theme::raised())
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .text_size(px(theme::SMALL))
+                                    .text_color(theme::text())
+                                    .child(crate::select::text(title)),
+                            )
+                            .child(
+                                crate::widgets::button(
+                                    SharedString::from(format!("daemon-try-again-{i}")),
+                                    "Try again",
+                                )
+                                .debug_selector(move || format!("daemon-try-again-{i}"))
+                                .on_click(
+                                    cx.listener(move |this, _, _, cx| this.try_again(harness, cx)),
+                                ),
+                            )
+                    }),
+            )
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(10.))
+                    .child(
+                        crate::widgets::button("stop-everything", stop_label)
+                            .debug_selector(|| "stop-everything".into())
+                            .text_color(theme::error())
+                            .on_click(cx.listener(|this, _, _, cx| this.stop_everything(cx))),
+                    )
+                    .children(self.acted.as_ref().map(notice::line)),
+            )
+            .into_any_element()
     }
 
     /// Every setting as the modal holds it, read from the daemon's state.
@@ -699,6 +826,9 @@ impl Render for DaemonSettingsView {
             .children(categories);
 
         let mut sections: Vec<AnyElement> = Vec::new();
+        if !searching {
+            sections.push(self.every_project(cx));
+        }
         if searching {
             for group in Group::ALL {
                 let matched: Vec<&Row> = rows
