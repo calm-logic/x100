@@ -5,6 +5,21 @@ for the session that orchestrates it. The full running log, run by run, is in `g
 
 ## Where the build stands
 
+- **The container backend's `stop_process` returns only once the process has ended inside (2026-11-28, built,
+  reviewed by Tech). Touches sandboxing.** The load flake in `container::a_served_port_is_reachable_on_the_hosts_loopback_only`
+  ("from a" at contract.rs:976) was a real bug: a stopped server still answered in its container. The helper's
+  `exec` now takes the stop signal first and treats a runtime client killed by it as a stop too, `kill` waits until
+  `run` has ended the command and all it started, and the host gives a container's `exec` 26 s (bubblewrap keeps
+  3 s) before killing it; a normal stop returns as soon as the command ends. The contract test changed only in its
+  message. New `x100-sandbox --test container_stop` drives the real `Container` backend on a stand-in runtime:
+  base 0 of 3 runs, fixed 5 of 5 idle and 5 of 5 beside 48 busy loops (the worker's runs), 3 of 3 in Tech's rerun.
+  Tech's rerun of the merged tree (`X100_SKIP=containers`): workspace build, clippy on x100-sandbox and fmt clean;
+  bubblewrap contract 18 passed, 3 failed for want of a network in the sandbox (`contained`,
+  `the_network_is_there_only_when_asked_for`, `a_served_port_is_reachable_on_the_hosts_loopback_only` at
+  contract.rs:945), 20 container tests SKIPPED and not checked; x100d `sandbox` 1 and `daemon_socket` 2 pass. Not
+  verified on a real Docker or Podman runtime, nor on macOS: the builder's run is `cargo test -p x100-sandbox --test
+  contract container::` and `--test container_stop`. A driver in a container is still stopped on x100-drivers'
+  own grace, which may be shorter than the runtime needs (follow-up raised).
 - **A limit nothing gives a reset for backs off instead of holding the account an hour (owner, 2026-11-28, built,
   reviewed by Tech). Touches drivers and logins (how long a spent account is held).** A Gemini key's
   `RESOURCE_EXHAUSTED` 429, or any limit whose words and reported windows give no reset, holds the account 2
