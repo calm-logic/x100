@@ -293,7 +293,8 @@ impl Run {
     }
 
     /// Waits until the client holds everything the daemon has written and nothing more happens
-    /// without the builder or the clock, as the daemon's Fernleaf test does.
+    /// without the builder or the clock, as the daemon's Fernleaf test does: for as long as a
+    /// turn runs or an inbox holds something, however slow the machine.
     pub fn settle(&self, client: &Client, project: ProjectId) {
         self.rt.block_on(async {
             let after = client
@@ -301,13 +302,14 @@ impl Run {
                 .await
                 .expect("the project")
                 .seq();
-            client
-                .wait_for(WAIT, |s| {
-                    let p = s.projects.get(&project)?;
-                    (p.seq() >= after && quiet(p)).then_some(())
-                })
-                .await
-                .expect("the run settles");
+            until_while(
+                client,
+                project,
+                "the run settles",
+                |p| !quiet(p),
+                |p| (p.seq() >= after && quiet(p)).then_some(()),
+            )
+            .await;
         });
     }
 

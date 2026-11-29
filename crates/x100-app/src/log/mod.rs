@@ -21,7 +21,7 @@ use x100_core::event::{Envelope, ProjectEvent, Seq};
 use x100_core::fold::ProjectPart;
 use x100_core::id::{AgentId, FileId, ProjectId};
 
-pub use wording::{Line, Names, kind, line, request, request_details};
+pub use wording::{Names, kind, line, request, request_details};
 
 use crate::face;
 use crate::notice::{self, Outcome};
@@ -211,11 +211,7 @@ impl LogView {
                 events.len() as u32 == limit && events.first().is_some_and(|e| e.seq > Seq(1));
         }
         // Oldest first from here, so an added file is known by the time its removal is read.
-        for e in &events {
-            if let ProjectEvent::FileAdded(f) = &e.event {
-                self.files.insert(f.id, f.name.clone());
-            }
-        }
+        x100_client::loglines::learn_file_names(&events, &mut self.files);
         let (Some(first), Some(last)) =
             (events.first().map(|e| e.seq), events.last().map(|e| e.seq))
         else {

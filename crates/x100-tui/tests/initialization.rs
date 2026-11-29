@@ -29,7 +29,7 @@ fn settings_say_the_project_is_not_set_up_and_then_initialized() {
         Initialization::NotSetUp.value(),
         Initialization::NotSetUp.meaning()
     );
-    let text = screen.wait_for(&run.rt, "Settings say it is not set up", |t| {
+    let text = screen.wait_for("Settings say it is not set up", |t| {
         initialization_line(t).is_some_and(|l| l.contains(&before))
     });
     assert!(
@@ -50,7 +50,7 @@ fn settings_say_the_project_is_not_set_up_and_then_initialized() {
         Initialization::Initialized.value(),
         Initialization::Initialized.meaning()
     );
-    let text = screen.wait_for(&run.rt, "Settings say it is initialized", |t| {
+    let text = screen.wait_for("Settings say it is initialized", |t| {
         initialization_line(t).is_some_and(|l| l.contains(&after))
     });
     assert!(

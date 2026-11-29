@@ -251,10 +251,13 @@ impl Actor_ {
             task: self.task,
         };
         self.record = Some(record.clone());
-        if let Err(e) = self
-            .append(vec![(Actor::Daemon, ProjectEvent::DriverStarted(record))])
-            .await
-        {
+        let started = {
+            let ctx = Arc::clone(&self.ctx);
+            blocking(move || ctx.commit(|s, _| (route::started(s, record), ())))
+                .await
+                .map_err(|e| format!("the log refused a driver's events: {e}"))
+        };
+        if let Err(e) = started {
             eprintln!("x100: driver {driver} could not be recorded, so it did not start: {e}");
             return Exit::Refused;
         }

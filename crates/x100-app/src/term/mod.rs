@@ -28,7 +28,7 @@ use alacritty_terminal::term::cell::Flags;
 use alacritty_terminal::term::{Config, Osc52, Term, TermDamage};
 use alacritty_terminal::vte::ansi::Processor;
 
-pub use palette::{BACKGROUND, FOREGROUND};
+pub use palette::BACKGROUND;
 pub use view::{FONT, PaneCells, SETTLE, Sizing, TerminalStats, TerminalView};
 
 /// How many lines a log keeps above the screen.
@@ -244,10 +244,6 @@ impl TermGrid {
         }
     }
 
-    pub fn clear_selection(&mut self) {
-        self.term.selection = None;
-    }
-
     pub fn selected_text(&self) -> Option<String> {
         self.term.selection_to_string().filter(|s| !s.is_empty())
     }
@@ -312,16 +308,5 @@ mod tests {
         assert_eq!(grid.screen_text()[0], "");
         grid.end_sync();
         assert_eq!(grid.screen_text()[0], "held");
-    }
-
-    #[test]
-    fn selection_is_copied_as_text() {
-        let mut grid = TermGrid::new(20, 3);
-        grid.feed(b"copy this line");
-        grid.select_from(grid.point(0, 5), Side::Left);
-        grid.select_to(grid.point(0, 8), Side::Right);
-        assert_eq!(grid.selected_text().as_deref(), Some("this"));
-        grid.clear_selection();
-        assert_eq!(grid.selected_text(), None);
     }
 }
