@@ -1,5 +1,6 @@
 //! `message`, `wait`, `schedule` and `cancel_job`.
 
+use x100_core::action::ActionState;
 use x100_core::agent::AgentEvent;
 use x100_core::event::ProjectEvent;
 use x100_core::id::{FileId, JobId, MessageId, TaskId, WaitId};
@@ -7,10 +8,10 @@ use x100_core::inbox::InboxItem;
 use x100_core::job::{Job, JobEvent, JobState, ProjectJob, ProjectRoutine, Schedule};
 use x100_core::message::{Message, Route};
 use x100_core::party::{Actor, Party};
-use x100_core::task::{Progress, TaskEvent, TaskState};
+use x100_core::task::{Outcome, Progress, TaskEvent, TaskState};
 use x100_core::time::Timestamp;
 use x100_core::tool::{JobRequest, Recipient};
-use x100_core::wait::{Wait, WaitOn};
+use x100_core::wait::{Wait, WaitEnd, WaitOn};
 
 use serde_json::json;
 use x100_core::git::CommitId;
@@ -123,7 +124,7 @@ pub(super) fn wait(
             ..Plan::default()
         });
     }
-    let merge_over = check_waitable(at, on)?;
+    let merged = check_waitable(at, on)?;
     let now = at.ctx.now;
     let deadline = deadline.unwrap_or(now + at.ctx.settings.default_wait_deadline);
     if deadline <= now {
@@ -137,17 +138,21 @@ pub(super) fn wait(
         deadline,
         deadline_job,
     };
-    if merge_over.is_none()
-        && let Some(end) = already_over(at.state, me, &wait)
-    {
-        return Err(format!(
-            "there is nothing to wait for: that has {}",
-            match end {
-                x100_core::wait::WaitEnd::Satisfied => "happened already",
-                _ => "become impossible",
+    // What has happened already ends the wait at once, its answer saying what happened, so the
+    // turn has waited; only a wait on what can no longer happen is refused.
+    let over = match merged {
+        Some(ended) => Some(Over::Merge(ended)),
+        None => match already_over(at.state, me, &wait) {
+            None => None,
+            Some(WaitEnd::Satisfied) => Some(happened(at, on).ok_or(
+                "there is nothing to wait for: that has happened already, and is in what you \
+                 were given",
+            )?),
+            Some(_) => {
+                return Err("there is nothing to wait for: that has become impossible".into());
             }
-        ));
-    }
+        },
+    };
     let mut events: Vec<_> = noted(progress).into_iter().collect();
     events.extend([
         (Actor::Daemon, ProjectEvent::JobScheduled(job_of(me, &wait))),
@@ -159,9 +164,9 @@ pub(super) fn wait(
             },
         ),
     ]);
-    let reply = merge_over.map(|ended| {
+    let reply = over.map(|over| {
         events.extend(over_at_once(me, &wait, at.ctx.clock));
-        ended.reply(&wait)
+        over.reply(&wait)
     });
     Ok(Plan {
         events,
@@ -193,9 +198,102 @@ fn job_of(agent: x100_core::id::AgentId, wait: &Wait) -> Job<ProjectJob> {
     }
 }
 
+/// What a wait waited for, when it had happened before the `wait` call. Such a wait is carried
+/// out and over at once, and its answer says what happened, so the agent need not look for it.
+enum Over {
+    Merge(MergeEnded),
+    Report {
+        task: TaskId,
+        report: x100_core::task::Report,
+    },
+    Reply {
+        reply: MessageId,
+        body: String,
+    },
+    Decision {
+        action: x100_core::id::ActionId,
+        state: ActionState,
+    },
+    Job(JobId),
+}
+
+impl Over {
+    fn reply(&self, wait: &Wait) -> String {
+        let mut out = match self {
+            Over::Merge(ended) => return ended.reply(wait),
+            Over::Report { task, report } => {
+                let mut out = json!({ "wait": wait.id, "task": task, "summary": report.summary });
+                match &report.outcome {
+                    Outcome::Completed => out["reported"] = json!("completed"),
+                    Outcome::Failed(why) => {
+                        out["reported"] = json!("failed");
+                        out["why"] = json!(crate::pack::failure(why));
+                    }
+                }
+                out["over"] = json!("The report had come already: what it says is here.");
+                out
+            }
+            Over::Reply { reply, body } => json!({
+                "wait": wait.id,
+                "reply": { "message": reply, "body": body },
+                "over": "The reply had come already: it is here.",
+            }),
+            Over::Decision { action, state } => json!({
+                "wait": wait.id,
+                "action": action,
+                "decided": decided(*state),
+                "over": "The decision had been made already.",
+            }),
+            Over::Job(job) => json!({
+                "wait": wait.id,
+                "job": job,
+                "over": "The job had fired already.",
+            }),
+        };
+        out["next"] = json!(END_THE_TURN);
+        out.to_string()
+    }
+}
+
+/// What came of a held action, in a word, once it is no longer held.
+fn decided(state: ActionState) -> &'static str {
+    match state {
+        ActionState::Denied => "denied",
+        ActionState::CarriedOut => "approved and carried out",
+        ActionState::Failed => "approved, and it failed when carried out",
+        _ => "approved",
+    }
+}
+
+/// What `on` waited for, which has happened already, as the wait's answer says it.
+fn happened(at: &At, on: WaitOn) -> Option<Over> {
+    match on {
+        WaitOn::Report(task) => match &at.state.task(task)?.state {
+            TaskState::InReview(_, report)
+            | TaskState::Promoting(_, report)
+            | TaskState::Done(_, report) => Some(Over::Report {
+                task,
+                report: report.clone(),
+            }),
+            _ => None,
+        },
+        WaitOn::Reply { message, .. } => {
+            let reply = at.state.message(message)?.reply?;
+            let body = at.state.message(reply)?.message.body.clone();
+            Some(Over::Reply { reply, body })
+        }
+        WaitOn::Decision(action) => Some(Over::Decision {
+            action,
+            state: at.state.action(action)?.state,
+        }),
+        WaitOn::Job(job) => Some(Over::Job(job)),
+        WaitOn::Merge(_) => None,
+    }
+}
+
 /// How the merge of a task the caller accepted ended, when it ended before the caller's `wait` on
 /// it: the accept's reply says to wait while a check runs, and a check that passes fast lands the
-/// merge before a model's next call. Such a wait is carried out and over at once.
+/// merge before a model's next call.
 enum MergeEnded {
     Landed(CommitId),
     /// It did not land, and the task went back to its assignee, told why.

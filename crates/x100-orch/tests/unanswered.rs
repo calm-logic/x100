@@ -42,6 +42,12 @@ when = { start_pack_contains = "ROLE: Chief\n", input_contains = "Add a search b
 repeat = true
 steps = [{ text = "Thinking about a search box." }]
 
+# An update that asks nothing, which the chief rightly leaves without a word.
+[[turn]]
+when = { start_pack_contains = "ROLE: Chief\n", input_contains = "The check passed" }
+repeat = true
+steps = [{ text = "Noted." }]
+
 # A turn long enough for the builder to write again before it ends, that does nothing.
 [[turn]]
 when = { start_pack_contains = "ROLE: Chief\n", input_contains = "Add a footer" }
@@ -200,6 +206,21 @@ async fn a_chief_that_never_answers_is_reminded_up_to_the_limit_then_the_builder
     w.settle().await;
     assert_eq!(w.log().len(), length);
     assert_eq!(s.tasks().count(), 0);
+    w.finish().await;
+}
+
+/// The owner's decision of 2026-11-28: a message that says it needs no reply never counts as
+/// unanswered, so the chief's silence costs no reminder and tells the builder nothing.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_message_that_needs_no_reply_is_never_unanswered() {
+    let w = world().await;
+    let told = w.say("The check passed on main.\nNo reply needed.").await;
+    w.settle().await;
+    let s = w.state();
+    assert!(reminders(&w.log()).is_empty(), "no reminder");
+    assert!(notices(&s).is_empty(), "and no notice");
+    assert_eq!(chief_turns(&s, w.ceo), 1, "the one turn that read it");
+    assert_eq!(s.message(told).unwrap().answer, Answer::Handled);
     w.finish().await;
 }
 

@@ -30,7 +30,7 @@ use crate::error::{Error, Result, io};
 pub use branch::MergeOutcome;
 pub use private::{Private, Synced};
 pub use review::{DiffPage, Landed, Prepared};
-pub use snapshot::{Change, ChangeKind, Diff};
+pub use snapshot::{Change, ChangeKind, Diff, Undone};
 
 /// A project's code directory: its own repository, and `.x100/` beside it with the agents' worktrees
 /// and what x100 writes there for people, kept out of the repository.

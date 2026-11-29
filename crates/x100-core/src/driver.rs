@@ -44,6 +44,31 @@ pub struct Driver {
     pub task: Option<TaskId>,
 }
 
+/// The task a work driver of an agent acts for: the one rule behind the orchestrator's driver
+/// slots and the fold's refusal of a second driver for a task. A driver started for a task
+/// (`Driver::task`, set when its agent runs drivers side by side with `max_concurrency > 1`) acts
+/// for that task and no other, whatever its agent took up last. One started for no task acts for
+/// its agent's `current` task when that agent runs one driver at a time, and for none when it
+/// runs several, since each of those tasks has a driver of its own.
+pub fn acts_for(
+    max_concurrency: u32,
+    started_for: Option<TaskId>,
+    current: Option<TaskId>,
+) -> Option<TaskId> {
+    match started_for {
+        Some(task) => Some(task),
+        None if max_concurrency <= 1 => current,
+        None => None,
+    }
+}
+
+/// The task a driver is started for, for an agent's waiting items on `task` (none for items on no
+/// task): an agent that runs one driver at a time starts it for no task, one that runs several
+/// starts one for each task. What it then acts for is [`acts_for`].
+pub fn started_for(max_concurrency: u32, task: Option<TaskId>) -> Option<TaskId> {
+    if max_concurrency <= 1 { None } else { task }
+}
+
 /// What chose a driver's model and effort.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]

@@ -1002,3 +1002,70 @@ fn the_daemons_commit_works_from_a_worktree_with_a_private_store() {
     );
     assert_eq!(git.resolve(branch).unwrap(), made);
 }
+
+/// A worktree put back as it was before a merge into its branch would undo that merge's work if
+/// committed: the check names each such file and its merge, and nothing else (T-091).
+#[test]
+fn a_worktree_put_back_before_a_merge_names_what_committing_it_would_undo() {
+    let (dir, git) = project_with_history();
+    let main = dir.path();
+    let lead = git
+        .create_worktree(AgentId::from_u128(4), "x100/lead", "main")
+        .unwrap();
+    let worker = git
+        .create_worktree(AgentId::from_u128(5), "x100/worker", "x100/lead")
+        .unwrap();
+    write(&worker.join("merged.txt"), "the worker's\n");
+    write(&worker.join("README.md"), "the worker's readme\n");
+    write(&worker.join("later.txt"), "the worker's later\n");
+    fs::remove_file(worker.join("src/old.rs")).unwrap();
+    git.commit(&worker, "x100: work of worker").unwrap();
+    sh(
+        &lead,
+        &[
+            "merge",
+            "--no-ff",
+            "-q",
+            "-m",
+            "x100: merge x100/worker",
+            "x100/worker",
+        ],
+    );
+    let merge = sh(&lead, &["rev-parse", "HEAD"]).trim().to_owned();
+    // Changed again after the merge: not the merge's work any more.
+    write(&lead.join("later.txt"), "the lead's later\n");
+    git.commit(&lead, "x100: work of lead").unwrap();
+    assert_eq!(
+        git.undone_merges(&lead).unwrap(),
+        vec![],
+        "a clean worktree undoes nothing"
+    );
+
+    // The lead's files go back to main's, as a reset of its worktree leaves them.
+    sh(&lead, &["checkout", "main", "--", "."]);
+    fs::remove_file(lead.join("merged.txt")).unwrap();
+    fs::remove_file(lead.join("later.txt")).unwrap();
+    // And an edit of its own, which is not a merge's.
+    write(
+        &lead.join("src/main.rs"),
+        "fn main() { println!(\"own\"); }\n",
+    );
+    let undone = git.undone_merges(&lead).unwrap();
+    let named: Vec<(&str, &str, &str)> = undone
+        .iter()
+        .map(|u| (u.path.as_str(), u.merge.0.as_str(), u.subject.as_str()))
+        .collect();
+    assert_eq!(
+        named,
+        vec![
+            ("README.md", merge.as_str(), "x100: merge x100/worker"),
+            ("merged.txt", merge.as_str(), "x100: merge x100/worker"),
+            ("src/old.rs", merge.as_str(), "x100: merge x100/worker"),
+        ],
+        "each file the merge changed and the worktree puts back, and nothing else"
+    );
+    // Only read: the worktree and its branch are as they were.
+    assert!(!lead.join("merged.txt").exists());
+    assert_eq!(sh(&lead, &["rev-parse", "x100/lead^"]).trim(), merge);
+    let _ = main;
+}

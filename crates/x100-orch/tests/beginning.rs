@@ -309,11 +309,13 @@ async fn hello_gets_an_answer_and_no_task_then_a_brief_sets_the_project_up() {
         "PROJECT: Todo app\nA todo list in one page.",
         "- The builder: hi there",
         "- You: Hello! What would you like to build?",
-        &format!("- The builder: {BRIEF} [1 attached]"),
+        // The file by its id, for the chief to pass on (tsk_01M8JSPG12S5G1Y1P6Z1SRF5FP).
+        &format!("- The builder: {BRIEF} [attached: sketch.png ({sketch})]"),
         "- You: A todo app: setting it up.",
         "CURRENT TASK:",
-        "One index.html with a list that survives a reload.",
-        "sketch.png",
+        &format!(
+            "One index.html with a list that survives a reload.\nAttached: {sketch} (sketch.png)"
+        ),
     ] {
         assert!(pack.contains(needed), "the pack lacks {needed:?}:\n{pack}");
     }

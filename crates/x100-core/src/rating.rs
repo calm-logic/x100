@@ -1,5 +1,6 @@
-//! The rating of a project's first message: how hard the builder's request is, and the tier and
-//! effort the chief works at because of it.
+//! The rating of the builder's requests: the project's first message, and each new task of the
+//! builder's after it, while the chat's picker is on Automatic. It says how hard the request is,
+//! and the tier and effort the chief works at because of it until the next rating.
 //!
 //! The table, which `docs/ARCHITECTURE.md` states as well:
 //!
@@ -15,7 +16,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::effort::Effort;
 use crate::harness::Tier;
-use crate::id::{MessageId, OneOffCallId};
+use crate::id::{MessageId, OneOffCallId, TaskId};
 use crate::money::Percent;
 
 /// How hard a request is, on the closed scale the decision model chooses from.
@@ -71,11 +72,33 @@ pub enum Rated {
     },
 }
 
-/// The rating of the builder's first message and what it gives the chief. The tier and effort are
-/// the table's at the time, kept so a later table does not change what a stored rating meant.
+/// What a rating rates: the builder's first message, which comes before the chief has a task, or
+/// a task of the builder's opened after it. Stored flattened, as `"message"` or `"task"`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Rates {
+    Message(MessageId),
+    Task(TaskId),
+}
+
+impl From<MessageId> for Rates {
+    fn from(m: MessageId) -> Self {
+        Rates::Message(m)
+    }
+}
+
+impl From<TaskId> for Rates {
+    fn from(t: TaskId) -> Self {
+        Rates::Task(t)
+    }
+}
+
+/// The rating of one of the builder's requests and what it gives the chief. The tier and effort
+/// are the table's at the time, kept so a later table does not change what a stored rating meant.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct ChiefRating {
-    pub message: MessageId,
+    #[serde(flatten)]
+    pub of: Rates,
     pub rated: Rated,
     /// The least tier the chief's new drivers run on, while the builder allows one that high.
     pub tier: Tier,
@@ -85,8 +108,8 @@ pub struct ChiefRating {
 }
 
 impl ChiefRating {
-    /// `message`'s rating, with the tier and effort the table gives it.
-    pub fn new(message: MessageId, rated: Rated) -> Self {
+    /// The rating of `of`, with the tier and effort the table gives it.
+    pub fn new(of: impl Into<Rates>, rated: Rated) -> Self {
         let (tier, effort) = match &rated {
             Rated::Answered { difficulty, .. } => {
                 let (tier, effort) = difficulty.fit();
@@ -95,7 +118,7 @@ impl ChiefRating {
             Rated::NotConnected | Rated::NoAnswer { .. } => (UNRATED, None),
         };
         Self {
-            message,
+            of: of.into(),
             rated,
             tier,
             effort,
@@ -138,5 +161,20 @@ mod tests {
             },
         );
         assert_eq!((failed.tier, failed.effort), (Tier::Mid, None));
+    }
+
+    /// A rating of the first message is stored as every earlier build stored it, and one of a
+    /// task names the task in its place.
+    #[test]
+    fn a_rating_names_what_it_rates_flattened() {
+        let of_message = ChiefRating::new(MessageId::from_u128(1), Rated::NotConnected);
+        let json = serde_json::to_value(&of_message).unwrap();
+        assert_eq!(json["message"], serde_json::json!(MessageId::from_u128(1)));
+        assert!(json.get("task").is_none());
+        let of_task = ChiefRating::new(TaskId::from_u128(2), Rated::NotConnected);
+        let json = serde_json::to_value(&of_task).unwrap();
+        assert_eq!(json["task"], serde_json::json!(TaskId::from_u128(2)));
+        let back: ChiefRating = serde_json::from_value(json).unwrap();
+        assert_eq!(back, of_task);
     }
 }

@@ -196,6 +196,20 @@ turn and Warm between turns.
 - Warm → Ended when retired. Any state that is not final → Ended when stopped, or → Failed.
 - Ended and Failed are final and record why. A **live** driver is one in any state that is not final, Warm
   included, since it still holds a process. A machine's cap counts live drivers.
+- A start's room on the machine and on its login is taken when the router decides it, inside the same lock as
+  the decision (`x100-orch` `fleet.rs`), before the driver's task writes `DriverStarted`, and given back after
+  the driver's end is in the log. So two starts decided against one free slot cannot both be admitted. A turn
+  loop hears that a driver ended only after that, and may still offer it to the router as the agent's warm
+  driver; a warm driver whose end is in the log is no warm driver, so it is neither reused nor its room freed a
+  second time for the driver that replaces it (tsk_01M8J21K21AWCJDCW1KP2QWSP6).
+- The task a work driver acts for is one rule, `x100_core::driver::acts_for`, which the orchestrator's driver
+  slots and the fold's refusal of a second driver for a task both read. A driver started for a task (a worker
+  with `max_concurrency > 1` starts one per task) acts for that task alone, whatever its agent took up last. One
+  started for no task acts for its agent's current task when the agent runs one driver at a time, and for none
+  when it runs several. Each turn's cost is charged to the task its driver acts for.
+- A start the log refuses, decided on a state that changed before the start was written, is no failure:
+  nothing ran, so it does not count toward the three that give a task up and hands nothing on. The agent is
+  tried again once one of its drivers ends, something new reaches it, or something that could help happens.
 
 **Task.** New idea → In progress → In review → Promoting → Done.
 
@@ -380,7 +394,7 @@ and their limits assume one person's use. So the builder sets how many terminal 
 login, 4 by default (the owner's choice, 2026-11-12), and the router counts it like a machine's cap.
 
 **proposed** Three parts of the daemon need a model's answer without an agent: the gate's classifier, the lab's
-judge, and the rating of the builder's first message (see [The chief's model and
+judge, and the rating of the builder's requests (see [The chief's model and
 effort](#the-chiefs-model-and-effort)). None runs in a harness. Each is a **one-off call** to a decision model
 (see [Gate](#gate)), made by the daemon. It is not a driver and belongs to no agent. It is an event and a
 charge: the classifier's to the acting agent's lead or the project, the judge's to the lab line, the rating's
@@ -428,6 +442,13 @@ two parts so the provider's prompt cache stays hot across agents and restarts (R
      failed and what was in flight.
   5. Running sandbox processes, the daemon tool calls made in the task with their results, the worktree's diff
      since the task began, and as much of the transcript's tail as fits.
+
+**proposed (2026-11-28, tsk_01M8JSPG12S5G1Y1P6Z1SRF5FP)** Every file the pack or an inbox item shows is named
+with its id, so the agent can pass it on in `attachments` or as `comment` evidence: a message's or a task's files
+as one line each, `Attached: fil_… (name)`, the id first as in `Task: tsk_… (title)`; a file on a piece of
+evidence, in a comment's item and in thread lines, as `[file: name (fil_…)]`; and a chat message's files in the
+chief's recent chat as `[attached: name (fil_…), …]`. The current task lists its own files after its ask. No agent
+tool reads a file's bytes: an agent passes a file on, and cannot open it.
 
 The pack takes at most a set share of the new model's context window, and no section can push it past that.
 The tool calls take at most 10% of it: the latest 20 are shown with their arguments and results clipped to
@@ -539,6 +560,9 @@ the chief's model is chosen from those the harnesses the builder allows offer: t
 least, the top tier (Opus's or Fable's class) only for hard and very hard work. The rating also sets the chief's
 effort. With no decision model connected, the chief gets the mid tier at a default effort.
 
+**decided (owner, 2026-11-28)** The rating rates each new task of the builder's, not only the first message,
+and only while the chat's picker is on Automatic.
+
 **proposed** How:
 
 - **Tiers.** Each harness's catalogue states a tier for each of its models, small, mid or top, which the adapter
@@ -549,7 +573,8 @@ effort. With no decision model connected, the chief gets the mid tier at a defau
   keeps no table of names.
 - **The rating.** One choice question to the decision model, "how hard is what the person asks for, for the
   lead agent to plan and see through", on a closed scale with each option described: easy, medium, hard, very
-  hard. The input is the builder's first message, cut to 4,000 characters. The table, in
+  hard. The input is the builder's first message, or a new task's title and what it asks, cut to 4,000
+  characters. The table, in
   `x100_core::rating`:
 
   | Rating | Tier | Effort |
@@ -563,20 +588,25 @@ effort. With no decision model connected, the chief gets the mid tier at a defau
 - **The builder's pick.** A model or effort the builder picked in the chat holds for every turn of the chief
   (worker reports, comments, waits, handoffs and cold starts included) and comes before the rating's tier and
   any triage of effort, until the builder picks Auto (see [Finding a driver](#finding-a-driver)).
-- **When.** Before the chief's turn on the builder's first message, so its first driver already fits. The fold
-  keeps where the rating stands: awaited, due once the builder writes, rated, or passed when the chief had a
-  driver after the first message with no rating, which is every log written before R5 whose chief had started.
-  A passed project is never rated, and its chief chooses as before. A log that stops between the first message
-  and the chief's first driver is rated when that chief starts. Only the first message is rated; a project
-  that opens with "hi" and then asks for something hard keeps the rating of "hi" (see `docs/STATUS.md`, Known
-  limits).
-- **What it records.** One `ChiefRated` event holds the message, what came of asking (an answer with its
+- **When.** Before the chief's turn on the builder's first message, so its first driver already fits, and
+  before the chief's next turn after it takes up a new task of the builder's: one opened for it at the top of
+  the tree (`start_task`, a round's task, a brief's), not a reflection, and not one started again. The first such
+  task after the first message is that message's request, set up from it, and is not rated again. Nothing is
+  rated while the builder has a model or an effort picked in the chat, since the pick decides; a task still
+  held when the picker returns to Automatic is rated before the chief's next turn on it. The fold keeps where
+  the first message stands (awaited, due once the builder writes, rated, or passed when the chief had a driver
+  after it with no rating, as with a pick or in a log from before R5), the task due for its rating, and the
+  rating in force, which is the latest. A log that stops between a request and the chief's turn on it is rated
+  when that chief starts. A rating call in flight when the builder picks a model or an effort is recorded as a
+  call and charged, and the rating is not.
+- **What it records.** One `ChiefRated` event holds the message or the task, what came of asking (an answer with its
   confidence, not connected, or no answer and why) and the tier and effort the table gave, in the same append
   as the call, its charge and the key's use. The tier and effort are stored, so a later table does not change
   what an earlier rating meant. The rating survives a restart and a takeover, since the router reads it from
   the fold, and is never asked again.
 - **What it sets.** The chief's effort range becomes the rated effort alone, by an `EffortSet` from the daemon
-  in the same append, so the Team tab shows the range in force. The chief hands work only to leads, which have
+  in the same append, so the Team tab shows the range in force, until the next rating sets it again. A new
+  effort retires the chief's warm driver, as any change of range does, so its next turn starts on the new tier. The chief hands work only to leads, which have
   ranges of their own, so no other agent inherits it. The tier is a floor on the chief's new drivers: the
   router leaves out every model below it, and "cheapest" picks the lowest tier at or above it. Nothing else's
   driver is chosen by tier, and a warm driver is not ended for its tier.
@@ -585,18 +615,19 @@ effort. With no decision model connected, the chief gets the mid tier at a defau
   line for the chief's first driver says so. A tier the builder allows but that cannot run now (cooling off, a spent
   window) does not lower the floor: the chief takes a higher tier if one can run, and otherwise waits as any
   agent waits.
-- **The builder's choice wins.** A range the builder set for the chief before the first message is kept, and
-  the rating's tier still holds; a range set later replaces the rating's. An allowed harness offering one
+- **The builder's choice wins.** A range the builder or the chief set for the chief is kept by every later
+  rating, and the rating's tier still holds; a range set after a rating replaces the rating's. Only the daemon's
+  own setting from a rating is not their choice. An allowed harness offering one
   model gives the chief that model whatever the rating.
 - **No answer.** No decision model connected, an error, a refusal, or no answer within five seconds gives the
   mid tier and leaves the chief's range as it is. The rating is asked once, with no second try, so the chief's
   first turn waits at most five seconds for it. A provider that answers with an error or a refusal and counts
   the input is charged for it; one that counts nothing is not.
 - **What the builder sees.** The Log has the rating ("Rated the builder's first message hard, 86% sure: the
-  chief gets the top tier at high effort", or why it was not rated) and, on the line that names the chief's
-  first driver, its tier and the rating that chose it, and when the builder allows nothing on the rated tier,
+  chief gets the top tier at high effort", "Rated the builder's task … very hard", or why it was not rated) and,
+  on the line that names the chief's first driver after it, its tier and the rating that chose it, and when the builder allows nothing on the rated tier,
   that. The app and the terminal interface show the same lines. There is no switch: the rating costs a
-  fraction of a cent per project, and disconnecting the decision model stops it.
+  fraction of a cent per request, and disconnecting the decision model or picking in the chat stops it.
 
 ## Capacity: usage windows, room and the queue
 
@@ -983,7 +1014,9 @@ project started on an existing folder has its code directory from the start.
 **decided (owner, 2026-11-17)** A builder's message opens no task by itself. The chief decides, for each one,
 whether it is answered in the chat, joins work under way, or opens new work; only new work makes a task.
 
-**proposed (the coordinator's default, 2026-11-17, for the owner to confirm)** A builder's message cannot be
+**decided (owner, 2026-11-28)** The reminders and the notice stay; a message that asks nothing ("No reply
+needed") never counts as unanswered; at the limit the daemon only tells the builder, and never opens a task.
+**proposed (the coordinator's default of 2026-11-17, as built)** A builder's message cannot be
 dropped. It is handled once the chief, after a turn has given it the message, replies in the chat (a `message`
 to the builder, a question included), reports on the builder's work, or opens or takes up work: raises a task,
 delegates one, or takes one up with `start_task`. A chief that holds a task has taken the message into that
@@ -993,7 +1026,9 @@ counts the turns, and wakes it with words that say what handles them. The count 
 nudge does, and has the same limit: when the turns without progress reach it, the chat shows the builder a
 notice from the daemon that the chief ended its turns without answering, and nothing more is sent. The fold
 keeps, on each builder's message, whether the chief has read it and handled it since (`MessageRecord.answer`,
-derived, never stored). Only messages the ending turn was given are judged, so a message in a log an earlier
+derived, never stored). A message that says it needs no reply ("No reply needed", "no need to reply", "no answer
+needed" and the like, read without regard to case or line breaks, `x100_core::message::asks_nothing`) is handled
+by being read. Only messages the ending turn was given are judged, so a message in a log an earlier
 build wrote is never brought up, and one that arrives during a turn waits for the turn it is given to: an
 answer the chief gave before reading it does not count. A task the daemon opens for the builder, as each round
 of the objective has, is not the chief's answer. With an objective set the chief holds a round's task nearly
@@ -1080,10 +1115,16 @@ inbox item used to bring.
 reported nor waited on is followed by another, which asks the agent to carry on, wait or report. After a set
 number of such turns in a row, the task is reported failed, carrying a clipped snippet of the agent's last
 non-empty output so its delegator can see why it stalled (such as a missing host tool or sandbox error). A turn that opened a wait has waited, even if what
-it waited for came before the turn ended and closed the wait (2026-11-18). A wait on a merge that ended before
-the call is opened and closed at once, so its turn has waited (R7, round 4); a wait on anything else that has
-happened already is refused, and a turn whose only wait was refused has not waited (see `docs/STATUS.md`, Known
-limits).
+it waited for came before the turn ended and closed the wait (2026-11-18).
+
+**decided (owner, 2026-11-28)** A wait on something that has already happened is over at once, its answer saying
+what happened. **proposed** As built: a wait on a merge that ended before the call (R7, round 4), on the report of
+a task that has reported (in review, promoting or done), on a reply that has come, on a decision made, or on a job
+that has fired is opened and closed in the same append, so its turn has waited and is no turn without progress.
+Its answer says what came of it: the merge's commit or why it went back; the report's outcome, reason and
+summary; the reply's id and words; the decision, as approved, denied, approved and carried out, or approved and
+failed; or that the job fired. Its agent gets an item saying the wait is over, so it has a turn to carry on in. A
+wait on what can no longer happen (a job cancelled) is still refused, as one that nothing would end.
 
 **proposed** Agents act on the organisation through tools the daemon serves to each driver over MCP. Each tool
 acts on one of the [API resources](#api-resources):
@@ -1184,7 +1225,7 @@ opens on what is being worked on now and what is planned next; finished work is 
 that says how much there is, and a finished branch folds with it once everything under it is done; any branch
 collapses and opens; any task opens to its thread, where the builder reads the comments and the evidence in
 order and leaves a comment. A file in Files shows its comments too, and a recording's card shows its first
-frame at once. The how below is **proposed** (R6b, 2026-11-18).
+frame at once. The how below is as built in R6b (2026-11-18), **decided (owner, 2026-11-28)**.
 
 **What shows.** `x100-client::roadmap` works the rows out from the fold and the builder's `Folding` alone, so
 both interfaces show the same ones. A task is finished when its whole branch is (`rollup(..).phase` is Done),
@@ -1263,8 +1304,9 @@ footer, the tab's own key line and `x100 help` list them.
 **decided (owner, 2026-11-17)** The builder can see what a task changed before it reaches the project's main
 branch: the diff, the checks that ran and the evidence. A comment on a line goes back to the worker that wrote
 the line. A project setting says which merges wait for the builder: none, the chief's report on the builder's
-task, or all. A project may name a check command that must pass before any merge. The how below is **proposed**
-(R7, 2026-11-18, with its second and third rounds the same day), the design as built.
+task, or all. A project may name a check command that must pass before any merge. The how below is the design
+as built in R7 (2026-11-18, with its second and third rounds the same day); its defaults are **decided (owner,
+2026-11-28)**: the owner kept the eight R7 left for them as built.
 
 **A merge is made ready, then landed.** Accepting a task no longer merges in the target's own worktree. The
 daemon merges the work into a copy of what it goes into, in a worktree of its own under the project's store
@@ -1551,7 +1593,8 @@ order their checks were asked for; a number of checks at once that the builder s
 **decided (owner, 2026-11-17)** One view, across projects, lists what waits for the builder: held actions,
 questions, merges to review, budgets reached and agents stuck. The desktop notifies when something is added. The
 builder can pause and resume a project, and stop an agent, a task or everything, and nothing is lost by either.
-The rest of this section is **proposed (R8)**, the design as built.
+The rest of this section is the design as built in R8, **decided (owner, 2026-11-28)**: the owner kept R8's
+choices for pause, stop and the list as built.
 
 **One derived list.** `ProjectState::waiting()` in `x100-core` gives what waits in one project, oldest first,
 worked out from the folded state alone. Nothing about the list is stored, so a log an earlier build wrote shows its
@@ -1793,7 +1836,11 @@ set minimum is refused, and a repeating job that wakes agents is an action the g
 **proposed** One clock in the daemon fires every job, so everything time-based in x100 takes one path: it is in
 the log, it survives a restart, and in tests it runs on a fake clock that the test moves by hand. The one timer
 that is not a job is stall detection on a running driver, which `x100-drivers` keeps on the same clock. A job
-that fell due while the daemon was stopped fires once when it starts, however many times it was due. While a project is
+that fell due while the daemon was stopped fires once when it starts, however many times it was due. A job's
+`Fired` is appended under the same lock as the project's other writers hold while they read, decide and append
+(`Scheduler::writer`), so no job fires between a writer's read and its append. Without it, a driver's end, which
+cancels its warm period's job in the same append, was refused whole when that job fired in between: the end never
+reached the log, and the driver stayed live there after its room went back (tsk_01M8J21K21AWCJDCW1KP2QWSP6). While a project is
 paused, its jobs wait, but for a warm period's end (see [What needs the builder](#what-needs-the-builder-pause-and-stop)).
 
 A job firing costs nothing. The work it causes is charged as usual.
@@ -1865,6 +1912,10 @@ by something no agent can reach.
   the next round on their branches.
 - **Between rounds.** From a round's end until its score is recorded, no turn starts (the router's rule 7
   answers `Incompatible::RoundOver`), and an open round whose spend has reached its budget starts none either.
+  A turn is decided on what the log holds and written later by its driver's task, and another driver's charge
+  can end the round in between, so the same rule is read again when the turn is written, under the project's
+  writer. A turn held there is not written: the driver stays warm, its items wait, and the loop decides again,
+  which queues the agent for the next round.
   An agent stopped by this and by no budget or capacity, even with other drivers left out because they are
   not allowed, run at no effort in its range or are on a blocked harness (`DriverWait::RoundEnd`), waits for
   a driver with no deadline and tells nobody, since its wait ends within the eval's time limit; the next round
@@ -2180,6 +2231,19 @@ and not dropped unsaid: the next commit of the worktree, at the agent's report, 
 gets back, naming the branch's tip and how to put the work on top of it (`git reset --soft <tip>` and a new
 commit). The daemon's error output says it once per tip.
 
+**proposed (2026-11-29, T-091)** The daemon never makes the commit that throws merged work away. Before it
+commits a worktree, at the agent's `delegate` or `report` (`branches::commit`, `commit_task`), it asks git which
+files the commit would put back as they were before a merge into the branch (`Git::undone_merges`): for each file
+the commit changes, the latest of the branch's last 100 first-parent merges that changed it, if nothing changed it
+since and the worktree has it as it was before that merge. Any such file refuses the commit and the call, with
+words naming the files and merges, how to keep the work (`git checkout HEAD -- <files>`), and that a revert meant
+on purpose is the agent's own commit to make, saying why. When an accept lands on a delegator whose worktree would
+undo merged work, the worktree is left uncommitted and the merge lands on the branch as committed. Before, a lead
+whose worktree was reset to an older commit had that reset committed as `x100: work of <agent>` at its next call
+or at the landing of a worker's accept, and the merge it undid was gone from the branch without a word, as
+keep-session nearly was from Tech's (`undone_merge`). An edit that changes a file a merge brought, rather than
+putting it back, is the agent's own work and is committed as before.
+
 The cost, measured on this repository (45 branches, 665 commits) in an agent's sandbox on a loaded machine, 20
 worktrees each with a private store: a checkpoint takes about 24 ms against 11 ms with no store, 43 ms when the
 store has a new commit to take in, and a `resolve` 2.5 ms against 1 ms. The taking walks only what the
@@ -2298,8 +2362,11 @@ one folder. Three daemon settings, shown with the others in `daemon_settings`:
   its worktrees among it (x100d `build_slots` tests each);
 - `build_memory_floor`, the free memory a build waits for once it has its slot (8 GB).
 
-At start the daemon writes `sb/builds/bin/cargo`, a shim that runs the cargo in `~/.cargo/bin`
-(`x100d::contain::build_shim`), and its own slots beside it. Before a sandbox is made, the daemon makes any of
+At start the daemon writes `sb/builds/bin/cargo`, a shim that runs the cargo in `~/.cargo/bin`, else the first
+on the daemon's `PATH` (`x100d::contain::build_shim`), and its own slots beside it. A sandbox that does not show
+that cargo, such as a wrapper of the builder's earlier on the daemon's `PATH`, gets the one in `$CARGO_HOME/bin`,
+the toolchain its setup names, else the next `cargo` on its `PATH` that is not the shim; with none the shim says
+to show the toolchain and exits 127, as a missing command does. Before a sandbox is made, the daemon makes any of
 `slot0` to `slot<n-1>` missing in the folder (`ensure_slots`), leaving the others as they are. Every agent's, lab
 driver's, check's and preview's sandbox, and every process an agent starts, shows both folders read-only, with
 the shim's `bin` first on its `PATH` and the slots, their number and the floor in `X100_BUILD_SLOTS`,
@@ -2873,7 +2940,7 @@ against the effort stated. Reflection starts by itself at a round's end, when a 
 after the builder's task is accepted, and on a schedule the builder sets. This is the reflect step of the climb
 in `docs/BENCHMARK.md`, and what Track C, learning across tasks, measures.
 
-**proposed** How, as built in R2:
+**decided (owner, 2026-11-28)** How, as built in R2, with its defaults:
 
 - **Signals are derived, not stored.** The fold makes each signal from events the log already holds, so a log
   written before signals existed has them too, and nothing new is stored for them. `ProjectState::signals` lists
@@ -3025,7 +3092,9 @@ prompted it, can be reverted, and shows in a history of the team. With the setti
 the builder as before. It is what the evolving arm of `docs/BENCHMARK.md` needs: a team that changes between
 rounds while the builder is away.
 
-**proposed (R3, 2026-11-18)** How:
+**decided (owner, 2026-11-28)** How, as built in R3 (2026-11-18), with its bounds, save the least budget for a
+lead the chief adds, which goes with the Usage task (tsk_01M8HHRC81618E1X90V92GTY25) and is **proposed** until
+then:
 
 - **The setting.** One switch, `ReflectionSettings::reshape_team`, changed by `SettingChange::ReshapeTeam(bool)`
   and stored with a default of off, so a new project and every project stored before R3 have it off. It sits
@@ -3073,11 +3142,12 @@ rounds while the builder is away.
 - **The setting turned on with a change held.** A change held before the setting was turned on stays held: the
   gate is not run again. The builder decides it, and an approved one is recorded as approved, not as the chief's.
 - **Bounds.** At most one change by the chief per reflection, and reflections need new signals. Within it, each
-  **proposed (R3, 2026-11-18)**, with the numbers in `x100-gate`: at most 3 changes in one proposal
+  **decided (owner, 2026-11-28)**, with the numbers in `x100-gate`: at most 3 changes in one proposal
   (`CHIEF_CHANGES`); at most 10 distinct cited signals (`CHIEF_SIGNALS`, round 3), since the history shows each
   in words as the change's reason and a plateau's fix rests on a few; at most 6 live leads reached by the chief's own changes (`CHIEF_LEADS`), so a team the
   builder or the first `form_team` made larger keeps its leads but the chief adds none past it; at least one
-  dollar for a lead the chief adds or promotes (`CHIEF_LEAST_BUDGET`); and never a change that leaves no lead
+  dollar for a lead the chief adds or promotes (`CHIEF_LEAST_BUDGET`, still **proposed**: the owner left it to the
+  Usage task); and never a change that leaves no lead
   where there was one. A proposal past any of them is held for the builder with the reason, not refused, so the
   builder can still approve a larger change. The numbers come from the evolving arm of `docs/BENCHMARK.md`: a
   plateau's fix is a new role, a different split or a corrected measurement, which is one or two changes and a
@@ -3129,7 +3199,7 @@ rounds while the builder is away.
   reflection starts in the score's append that opens the next round, so a change from it is made in that next
   round, which runs with it. The record keeps the round open when it was made, so a later reader, and R4's
   runner, tie a change of score to a change of team; the team at a round's opening is the log folded to it.
-- **Pause, stop and the list (R8).** **proposed (R3, round 3, 2026-11-18)**
+- **Pause, stop and the list (R8).** **decided (owner, 2026-11-28)**, as built in R3's round 3 (2026-11-18)
   - *A paused project applies no team change.* A reflection does not start in a pause, so the chief's change
     reaches a paused project only from a turn that was running when the pause landed, which R8 lets end.
     `chief_reshapes` holds it then, saying the project is paused. It stays held when the project resumes, as
@@ -3389,6 +3459,8 @@ an agent's server was made reachable at (see [Sandbox](#sandbox)). The operating
 in a separate process for that tab only, so no browser engine renders the app's own interface (see
 [Constraints](#constraints)). It waits on installing WebKitGTK's development package, which only the owner can
 do. Until then, and wherever the helper cannot run, the tab is a link that opens the builder's own browser.
+**decided (owner, 2026-11-28)** On Linux it stays a link unless the builder installs `libwebkit2gtk-4.1-dev`
+(`sudo apt-get install libwebkit2gtk-4.1-dev`).
 
 **proposed** How it is built:
 
@@ -3603,8 +3675,8 @@ None of these blocks work. Each is built as written unless the owner says otherw
 1. The gate does not ask about every shell command inside a sandbox.
 2. The delegator, not a classifier, states the effort a task needs. The chief's own effort is the exception
    (owner's request of 2026-11-14, decided 2026-11-17): the chief has no delegator but the builder, so the
-   rating of the builder's first message sets the chief's effort and the tier of its model, unless the builder
-   set the chief's range (see [The chief's model and effort](#the-chiefs-model-and-effort)).
+   rating of the builder's first message and of each new task of the builder's sets the chief's effort and the
+   tier of its model, unless the builder set the chief's range (see [The chief's model and effort](#the-chiefs-model-and-effort)).
 3. The terminal interface uses ratatui.
 4. An agent has one driver at a time. Work that should run in parallel goes to workers.
 5. A takeover always rebuilds the new driver's context from x100's own records, never from a provider's own
