@@ -834,12 +834,14 @@ impl Loop {
                         let rank = queued.then(|| {
                             let need = Need {
                                 agent: a.id,
+                                task: None,
                                 purpose: Purpose::Work,
                                 warm: warm.get(&slot).cloned(),
                                 avoid: Default::default(),
                                 in_flight: resuming.contains(&a.id),
                                 model: None,
                                 effort: None,
+                                advisory_effort: None,
                             };
                             x100_router::rank(s, &need)
                         });
@@ -868,12 +870,14 @@ impl Loop {
                             let rank = queued.then(|| {
                                 let need = Need {
                                     agent: a.id,
+                                    task,
                                     purpose: Purpose::Work,
                                     warm: warm.get(&slot).cloned(),
                                     avoid: Default::default(),
                                     in_flight: resuming.contains(&a.id),
                                     model: None,
                                     effort: None,
+                                    advisory_effort: None,
                                 };
                                 x100_router::rank(s, &need)
                             });
@@ -945,7 +949,7 @@ impl Loop {
             self.end(slot, RetireReason::SandboxChanged).await;
         }
         let advisory_effort = if !rated && !self.live.contains_key(&slot) {
-            crate::triage::route_turn(&self.shared, &self.ctx, agent, &items).await
+            crate::triage::route_turn(&self.shared, &self.ctx, agent, slot_task, &items).await
         } else {
             None
         };
@@ -960,6 +964,7 @@ impl Loop {
                     &shared,
                     &ctx,
                     agent,
+                    slot_task,
                     warm_try,
                     failed_try,
                     in_flight,

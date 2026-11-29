@@ -232,12 +232,14 @@ impl Run {
         });
         let need = Need {
             agent,
+            task: None,
             purpose: x100_core::driver::Purpose::Work,
             warm: warm.clone(),
             avoid: Default::default(),
             in_flight: false,
             model: None,
             effort: None,
+            advisory_effort: None,
         };
         let decision = choose(
             &world(&daemon, self.state(), &installed, &occupancy, START),

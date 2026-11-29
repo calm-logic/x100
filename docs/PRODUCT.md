@@ -119,10 +119,9 @@ These are the product's behaviour, not suggestions. Other documents cite them by
    workers) or via the initial prompt of a delegated task. The builder interacts only via main chat or comments on
    tasks and specifications; standalone file comment threads are not created (evidence files share their task's
    thread).
-10. No agent is tied to a driver or a provider. The chief gives each agent a minimum and a maximum effort. Each
-    task runs on the cheapest driver the builder allows that meets the effort the task needs. The same lead may
-    be driven by Claude Code for one task and Codex for the next. If its driver fails mid-task, another one,
-    from any provider, carries on.
+10. No agent is tied to a driver or a provider. A task runs within its assignee's effort range. New leaf workers
+    default to Low through High when the chief supplies no range. Manager workers inherit their parent's range
+    by default. The router can choose a different harness for each task and switch providers after a failure.
 11. The chief can reshape the team after a piece of work: add a lead, fold one into another, or promote a worker
     to a lead.
 12. An agent acts when work is delegated to it, a message reaches it, or a job wakes it. It can wait for any of
@@ -707,12 +706,16 @@ say whether its teams climb better than a lone agent or a team that never change
 
 ### Drivers and handoff
 
-- **v1** x100 picks the driver for all work itself: the cheapest one the builder allows that meets the effort
-  the work needs. No agent is pinned to a harness or model. Two choices come first (owner, 2026-11-28, PRD-83):
-  the builder's pick in the chat, which the chief runs on, and the list of models a manager gives a task it hands
-  on (`delegate` `models`: ordered model and effort pairs, one per harness it wants used), which the task runs on
-  in order, failing over down the list when one runs out or fails and to the cheapest past its end. The Log says
-  for each driver whether the builder's pick, which entry of the task's list, or the router chose it.
+- **v1 (PRD-83)** The builder's model and effort pick in chat stays in force for the chief until the builder
+  changes it. Managers can give each task an ordered list of model and effort pairs with `delegate.models`.
+  Include an entry for another allowed harness so a task can fail over when the first runs out or fails.
+- **v1 (owner, 2026-11-29)** With no list or once it is exhausted, child managers target the delegator's model
+  tier. Leaves target Mid under a Top-tier manager and Small under a Mid- or Small-tier manager. The router
+  looks across every allowed harness for the cheapest eligible model at the target tier, then steps down one
+  tier at a time, then steps up to the nearest higher tier that fits. The Log explains the tier and any
+  fallback when a driver starts. For difficult architecture, security, concurrency or merge work, managers can
+  explicitly choose stronger models. The builder can ask for Opus on all subtasks, or for Opus on manager tasks
+  and Sonnet on leaf tasks. Managers apply that instruction with per-task lists and pass it to their managers.
 - **v1 (owner, 2026-11-17, asked 2026-11-14)** The chief's model and effort fit what the builder asked for.
   Before the chief's first turn, the decision model rates the builder's first message for difficulty, and the
   chief's model is chosen from those the harnesses the builder allows offer: the mid tier (Sonnet's class) at

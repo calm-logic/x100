@@ -106,12 +106,14 @@ fn team(dear: bool) -> Team {
 fn need(agent: AgentId) -> Need {
     Need {
         agent,
+        task: None,
         purpose: Purpose::Work,
         warm: None,
         avoid: Default::default(),
         in_flight: false,
         model: None,
         effort: None,
+        advisory_effort: None,
     }
 }
 
