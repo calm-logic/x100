@@ -626,6 +626,11 @@ impl World {
         for t in s.tasks() {
             out.push_str(&format!("task {:?}: {}\n", t.task.title, t.state.name()));
         }
+        for d in s.drivers() {
+            if let DriverState::Failed(f) = &d.state {
+                out.push_str(&format!("driver {} failed: {f:?}\n", d.driver.id));
+            }
+        }
         let failed: Vec<_> = s.actions().filter_map(|a| a.error.clone()).collect();
         out.push_str(&format!("failed calls: {failed:#?}\n"));
         out
