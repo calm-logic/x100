@@ -6,13 +6,20 @@ mod common;
 
 use common::*;
 use x100_core::agent::AgentState;
-use x100_core::fold::ProjectState;
+use x100_core::fold::{ChatItem, ProjectState};
 use x100_core::message::Route;
 use x100_proto::ListProjects;
 
-/// The builder's messages and the CEO's answers, in order.
+/// The builder's messages and the CEO's answers, in the order they were written: the chat's. The
+/// messages by id are not in it, since ids made in the same millisecond do not sort by time, so
+/// an answer can come before what it answers.
 fn conversation(p: &ProjectState) -> Vec<(Route, String)> {
-    p.messages()
+    p.chat()
+        .iter()
+        .filter_map(|c| match c.item {
+            ChatItem::Message(id) => p.message(id),
+            _ => None,
+        })
         .map(|m| (m.message.route, m.message.body.clone()))
         .collect()
 }
@@ -31,15 +38,17 @@ async fn the_first_message_creates_a_project_that_survives_a_restart_before_it_i
         .await
         .unwrap();
     // The client was following before the project existed, and its events reached it.
-    let s = client
-        .wait_for(WAIT, |s| {
-            let p = s.projects.get(&project)?;
+    let s = until(
+        &client,
+        project,
+        "the follower sees the CEO's answer, its turn over",
+        |p| {
             let ceo = p.project()?.ceo;
             let answered = p.messages().any(|m| m.message.route == Route::CeoToBuilder);
-            (answered && p.agent(ceo)?.state == AgentState::Idle).then(|| p.clone())
-        })
-        .await
-        .expect("the follower sees the project and the CEO's answer");
+            (answered && !working(p) && p.agent(ceo)?.state == AgentState::Idle).then(|| p.clone())
+        },
+    )
+    .await;
     let p = s.project().unwrap();
     assert_eq!((p.name(), p.code_dir.as_ref()), (None, None));
     assert_eq!(s.tasks().count(), 0);
@@ -68,10 +77,7 @@ async fn the_first_message_creates_a_project_that_survives_a_restart_before_it_i
     drop(client);
     let mut daemon = env.spawn();
     let client = env.client().await;
-    let s = client
-        .wait_for(WAIT, |s| s.projects.get(&project).cloned())
-        .await
-        .expect("the project is back");
+    let s = until(&client, project, "the project is back", |p| Some(p.clone())).await;
     assert_eq!(conversation(&s), before, "the conversation is kept");
     assert!(!s.project().unwrap().is_set_up());
 
@@ -80,16 +86,13 @@ async fn the_first_message_creates_a_project_that_survives_a_restart_before_it_i
         .send_chat(project, "still there?", vec![], None)
         .await
         .unwrap();
-    client
-        .wait_for(WAIT, |s| {
-            let p = s.projects.get(&project)?;
-            (p.messages()
-                .filter(|m| m.message.route == Route::CeoToBuilder)
-                .count()
-                == 2)
-                .then_some(())
-        })
-        .await
-        .expect("the CEO answers after the restart");
+    until(&client, project, "the CEO answers after the restart", |p| {
+        (p.messages()
+            .filter(|m| m.message.route == Route::CeoToBuilder)
+            .count()
+            == 2)
+            .then_some(())
+    })
+    .await;
     daemon.terminate();
 }
