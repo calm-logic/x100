@@ -43,10 +43,6 @@ fn brd(section: Option<&str>) -> Option<SpecPart> {
     })
 }
 
-fn delegate_under(to: AgentId, title: &str, parent: Option<TaskId>) -> ToolCall {
-    delegate_as(to, title, parent, Level::Task)
-}
-
 fn delegate_as(to: AgentId, title: &str, parent: Option<TaskId>, level: Level) -> ToolCall {
     ToolCall::Delegate {
         to: Delegatee::Child(to),

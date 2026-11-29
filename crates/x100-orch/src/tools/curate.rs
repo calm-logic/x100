@@ -189,7 +189,7 @@ pub(super) fn set_level(at: &At, levels: &[LevelChange]) -> Result<Plan, Refusal
     };
     for (&t, &level) in &wanted {
         let rec = at.state.task(t).expect("checked above");
-        let above = rec.task.parent.and_then(&level_of);
+        let above = rec.task.parent.and_then(level_of);
         if !level.fits_under(above) {
             let under = match rec.task.parent {
                 Some(p) => format!(

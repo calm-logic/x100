@@ -76,10 +76,10 @@ drive click 85 110 sleep 1 click 741 23
 sleep 3
 shot levels-roadmap
 # Search's thread: a story at the top, and what it produces.
-drive click 900 203
+drive click 900 260
 sleep 3
 shot levels-thread
-drive key Escape
+drive click 1371 74
 sleep 1
 # The builder answers in the chat; the chief discards the survey and re-levels Search itself.
 x100 send --project "$shop" "Drop the palette survey; Search will hold several stories." >/dev/null
