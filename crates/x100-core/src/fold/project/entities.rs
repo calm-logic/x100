@@ -159,6 +159,7 @@ impl ProjectState {
                 },
             );
         }
+        let mut kept = std::collections::BTreeSet::new();
         for (idx, item) in rev.items().into_iter().enumerate() {
             let key = item.key();
             let markdown_id = Specification::legacy_id(doc_id, &key);
@@ -178,6 +179,7 @@ impl ProjectState {
                         && rec.spec.code.as_deref() == item.code
                 })
                 .map_or(markdown_id, |rec| rec.spec.id);
+            kept.insert(id);
             if let Some(rec) = self.spec_items.get_mut(&id) {
                 if !rec.body_curated {
                     rec.spec.body = item.text.to_owned();
@@ -214,6 +216,24 @@ impl ProjectState {
                     thread: Vec::new(),
                 },
             );
+        }
+        // A generated item the revision leaves out is stale: the document no longer says it. An
+        // item someone wrote individually, that has a thread, or that a task links to stays, so no
+        // one's words, ids or links are lost; the chief removes such an item with `delete_spec`.
+        let stale: Vec<SpecId> = self
+            .spec_items
+            .values()
+            .filter(|rec| {
+                rec.spec.doc == doc_id
+                    && !rec.body_curated
+                    && rec.thread.is_empty()
+                    && !kept.contains(&rec.spec.id)
+                    && !self.tasks().any(|t| t.task.spec_ids.contains(&rec.spec.id))
+            })
+            .map(|rec| rec.spec.id)
+            .collect();
+        for id in stale {
+            self.spec_items.remove(&id);
         }
     }
 

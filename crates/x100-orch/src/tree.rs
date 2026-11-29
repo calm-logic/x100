@@ -7,6 +7,7 @@
 use x100_core::fold::ProjectState;
 use x100_core::id::{AgentId, SpecId, TaskId};
 use x100_core::spec::{ItemLookupError, SpecKind, SpecPart};
+use x100_core::tool::SpecRef;
 
 /// Combines a single optional `serves` and a list of `spec_links` into one ordered list.
 pub(crate) fn combine_links(serves: Option<&SpecPart>, extra: &[SpecPart]) -> Vec<SpecPart> {
@@ -72,6 +73,49 @@ pub(crate) fn spec_parts(
         let canonical = spec_part(state, part)?;
         if !out.contains(&canonical) {
             out.push(canonical);
+        }
+    }
+    Ok(out)
+}
+
+/// The first-class specifications an agent named, by id (`spc_...`) or by code (`PRD-105`, in any
+/// case), as they are written now. A code is looked up among every spec there is, including a
+/// legacy spec's items and one written earlier in the same turn, and it must name exactly one.
+pub(crate) fn resolve_spec_refs(
+    state: &ProjectState,
+    named: &[SpecRef],
+) -> Result<Vec<SpecId>, String> {
+    let mut out: Vec<SpecId> = Vec::with_capacity(named.len());
+    for name in named {
+        let text = name.0.trim();
+        let id = if let Ok(id) = text.parse::<SpecId>() {
+            state
+                .spec_entity(id)
+                .map(|s| s.spec.id)
+                .ok_or_else(|| format!("there is no specification {text}"))?
+        } else {
+            let found: Vec<SpecId> = state
+                .spec_entities()
+                .filter(|s| {
+                    s.spec
+                        .code
+                        .as_deref()
+                        .is_some_and(|c| c.eq_ignore_ascii_case(text))
+                })
+                .map(|s| s.spec.id)
+                .collect();
+            match found.as_slice() {
+                [one] => *one,
+                [] => return Err(format!("there is no specification with the code {text}")),
+                _ => {
+                    return Err(format!(
+                        "the code {text} names more than one specification: name it by its id"
+                    ));
+                }
+            }
+        };
+        if !out.contains(&id) {
+            out.push(id);
         }
     }
     Ok(out)

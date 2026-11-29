@@ -119,11 +119,7 @@ pub(super) fn delegate(
                 return Err("a task needs a title".into());
             }
             at.files_exist(attachments)?;
-            for sid in spec_ids {
-                if at.state.spec_entity(*sid).is_none() {
-                    return Err(format!("there is no specification {sid}"));
-                }
-            }
+            let spec_ids = &crate::tree::resolve_spec_refs(at.state, spec_ids)?;
             for cid in codebases {
                 if at.state.codebase(*cid).is_none() {
                     return Err(format!("there is no codebase {cid}"));
@@ -744,18 +740,14 @@ pub(super) fn raise(
     attachments: &[FileId],
     parent: Option<TaskId>,
     spec_links: &[SpecPart],
-    spec_ids: &[x100_core::id::SpecId],
+    spec_ids: &[x100_core::tool::SpecRef],
     codebases: &[x100_core::id::CodebaseId],
 ) -> Result<Plan, Refusal> {
     if title.trim().is_empty() {
         return Err("a task needs a title".into());
     }
     at.files_exist(attachments)?;
-    for sid in spec_ids {
-        if at.state.spec_entity(*sid).is_none() {
-            return Err(format!("there is no specification {sid}"));
-        }
-    }
+    let spec_ids = &crate::tree::resolve_spec_refs(at.state, spec_ids)?;
     for cid in codebases {
         if at.state.codebase(*cid).is_none() {
             return Err(format!("there is no codebase {cid}"));
@@ -860,14 +852,35 @@ pub(super) fn update(
     progress: &Progress,
     effort: Option<Effort>,
     spec_links: Option<&[SpecPart]>,
-    spec_ids: Option<&[x100_core::id::SpecId]>,
+    spec_ids: Option<&[x100_core::tool::SpecRef]>,
 ) -> Result<Plan, Refusal> {
-    let assignment = at.held_task(task)?;
-    let mut events = vec![task_event(
-        Actor::Agent(at.id()),
-        task,
-        TaskEvent::ProgressNoted(progress.clone()),
-    )];
+    // The agent holding the task notes its progress and may change its effort. A manager that
+    // handed the task on whole, and gets it back once the work below is accepted, may relink it
+    // alone: its progress note would overwrite the holder's, so none is recorded.
+    let (assignment, holder) = match at.held_task(task) {
+        Ok(assignment) => (assignment, true),
+        Err(refusal) => {
+            let handed_on = at
+                .state
+                .task(task)
+                .and_then(|rec| rec.state.assignment())
+                .filter(|a| a.handed_on_by(at.id()));
+            match handed_on {
+                Some(a) if (spec_links.is_some() || spec_ids.is_some()) && effort.is_none() => {
+                    (a.clone(), false)
+                }
+                _ => return Err(refusal),
+            }
+        }
+    };
+    let mut events = Vec::new();
+    if holder {
+        events.push(task_event(
+            Actor::Agent(at.id()),
+            task,
+            TaskEvent::ProgressNoted(progress.clone()),
+        ));
+    }
     if let Some(wanted) = effort {
         let range = at
             .project
@@ -907,16 +920,12 @@ pub(super) fn update(
             ));
         }
     }
-    if let Some(sids) = spec_ids {
-        for sid in sids {
-            if at.state.spec_entity(*sid).is_none() {
-                return Err(format!("there is no specification {sid}"));
-            }
-        }
+    if let Some(named) = spec_ids {
+        let sids = crate::tree::resolve_spec_refs(at.state, named)?;
         events.push(task_event(
             Actor::Agent(at.id()),
             task,
-            TaskEvent::SpecIdsSet(sids.to_vec()),
+            TaskEvent::SpecIdsSet(sids),
         ));
     }
     Ok(Plan {

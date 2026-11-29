@@ -236,3 +236,89 @@ fn a_rewrite_matches_individually_written_specs_by_code_and_keeps_their_ids() {
             .all(|s| s.spec.code != spec.code)
     );
 }
+
+#[test]
+fn a_rewrite_that_omits_a_generated_item_removes_it_and_keeps_the_rest() {
+    let mut state = scene();
+    let gone = item(&state, "BRD-2");
+    let kept = item(&state, "BRD-1");
+    push(&mut state, write(3, "- BRD-1 The builder controls the team.\n"));
+    assert!(state.spec_entity(gone).is_none(), "the document no longer says BRD-2");
+    assert_eq!(
+        state.spec_entity(kept).map(|s| s.spec.revision),
+        Some(3),
+        "an item the document still says keeps its id and takes the new revision"
+    );
+}
+
+#[test]
+fn a_rewrite_that_omits_a_curated_discussed_or_linked_item_keeps_it() {
+    let mut state = scene();
+    let curated = item(&state, "BRD-1");
+    let mut spec = state.spec_entity(curated).unwrap().spec.clone();
+    spec.title = "Builder control".into();
+    push(&mut state, ProjectEvent::SpecificationWritten(spec));
+
+    let discussed = item(&state, "BRD-2");
+    push(
+        &mut state,
+        ProjectEvent::Commented(Comment {
+            id: CommentId::from_u128(9877),
+            on: Target::Spec(discussed),
+            by: Party::Agent(fernleaf().ceo),
+            body: "Keep this in the document.".into(),
+            in_reply_to: None,
+            at: None,
+            mentions: Vec::new(),
+            evidence: Vec::new(),
+            stop: false,
+        }),
+    );
+    push(&mut state, write(3, "- BRD-3 Something else.\n"));
+    assert!(state.spec_entity(curated).is_some(), "an individually written item stays");
+    assert!(state.spec_entity(discussed).is_some(), "an item with a thread stays");
+}
+
+#[test]
+fn a_generated_item_a_task_links_by_id_is_kept_by_a_rewrite_that_omits_it() {
+    let mut state = scene();
+    let linked = item(&state, "BRD-2");
+    push(
+        &mut state,
+        ProjectEvent::TaskOpened {
+            task: x100_core::task::Task {
+                id: x100_core::id::TaskId::from_u128(7700),
+                title: "Link a generated item".into(),
+                ask: "Keep the link.".into(),
+                part: None,
+                raised_by: Party::Agent(fernleaf().ceo),
+                attachments: Vec::new(),
+                parent: None,
+                serves: None,
+                also_serves: Vec::new(),
+                spec_ids: vec![linked],
+                codebases: Vec::new(),
+            },
+            opening: x100_core::task::Opening::Raised,
+        },
+    );
+    push(&mut state, write(3, "- BRD-3 Something else.\n"));
+    assert!(
+        state.spec_entity(linked).is_some(),
+        "a task still links the item, so its id must keep resolving"
+    );
+}
+
+#[test]
+fn a_generated_item_named_again_after_it_was_omitted_comes_back_once_under_its_code() {
+    let mut state = scene();
+    push(&mut state, write(3, "- BRD-1 The builder controls the team.\n"));
+    push(&mut state, write(4, BODY));
+    let codes: Vec<_> = state
+        .specs_in_doc(SpecDocId::legacy(SpecKind::Brd))
+        .into_iter()
+        .filter_map(|s| s.spec.code.clone())
+        .collect();
+    assert_eq!(codes.iter().filter(|c| *c == "BRD-2").count(), 1, "{codes:?}");
+    assert_eq!(codes.iter().filter(|c| *c == "BRD-1").count(), 1, "{codes:?}");
+}
