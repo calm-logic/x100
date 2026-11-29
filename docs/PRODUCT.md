@@ -162,6 +162,11 @@ Each item is tagged:
   `Attached: fil_… (name)`, and can open it with `read_file`: a text file as text, an image as an image the
   model sees. So a screenshot the builder attaches is one the chief, and any worker it hands it to, can look at.
   Large files and other kinds are refused, saying why.
+- **v1 (owner, 2026-11-28, PRD-92)** Wherever the app shows what an agent or the builder wrote, in the chat and
+  in task, file, spec and merge-line comments, each id it names is drawn as a link to what it names: an agent
+  by its name (`@agt_…` as `@` and the name), a task by its number and title, and a comment, message, spec, file
+  or evidence item by a short label. An id the project does not know stays as written. The stored text keeps
+  the ids, so agents and the builder's MCP server read them unchanged.
 - **v1** The main panel has tabs, in this order: Team, Specs, Tasks, Budget, Log, Preview, Infra,
   Settings. The Infra tab is hidden while the project has no Homebox link or non-local environments. Evidence and
   attachments live inline inside task comment threads rather than a separate Files tab. A tab shows a dot when

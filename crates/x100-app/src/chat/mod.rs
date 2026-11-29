@@ -13,7 +13,6 @@ mod pick;
 mod start;
 
 use std::collections::HashMap;
-use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 use gpui::{
@@ -41,10 +40,10 @@ pub use start::{Opening, StartView};
 
 use crate::glass;
 use crate::held::HeldStrip;
-use crate::markdown::{Markdown, Named, Ref};
+use crate::markdown::Markdown;
 use crate::select;
 use crate::session::{Session, SessionEvent};
-use crate::tabs::{MainPanel, Tab};
+use crate::tabs::MainPanel;
 use crate::theme;
 
 /// Whether the builder has sent the project's first message.
@@ -339,33 +338,11 @@ impl ChatView {
 
     fn markdown(&mut self, seq: Seq, body: &str, cx: &Context<Self>) -> AnyElement {
         let id: SharedString = format!("md-{}", seq.0).into();
-        let session = self.session.read(cx);
-        let project = self.project;
-        let main = self.main.clone();
+        let (session, project) = (&self.session, self.project);
         self.parsed
             .entry(seq)
-            .or_insert_with(|| {
-                session
-                    .project(project, |p, _| {
-                        Markdown::parse_naming(body, &|r| named(p, r))
-                    })
-                    .unwrap_or_else(|| Markdown::parse(body))
-            })
-            .render_with_refs(
-                &id,
-                Rc::new(move |found, _, cx| {
-                    let Some(main) = main.upgrade() else {
-                        return;
-                    };
-                    main.update(cx, |main, cx| match found {
-                        Ref::Task(task) => main.open_task(task, cx),
-                        Ref::Agent(agent) => {
-                            main.open(Tab::Team, cx);
-                            main.team().update(cx, |t, cx| t.open(Some(agent), cx));
-                        }
-                    })
-                }),
-            )
+            .or_insert_with(|| crate::refs::parse(session, project, body, cx))
+            .render_with_refs(&id, crate::refs::on_ref(self.main.clone()))
     }
 
     fn files(&self, files: &[FileRef], cx: &mut Context<Self>) -> Option<AnyElement> {
@@ -541,20 +518,6 @@ impl ChatView {
                     .into_any_element()
             }
         }
-    }
-}
-
-/// A task by its title and an agent by its role, in its own colour, where a message names them.
-fn named(p: &ProjectState, found: Ref) -> Option<Named> {
-    match found {
-        Ref::Task(task) => p.task(task).map(|t| Named {
-            name: t.task.title.clone(),
-            color: theme::link().into(),
-        }),
-        Ref::Agent(agent) => p.agent(agent).map(|a| Named {
-            name: a.role.clone(),
-            color: theme::hue(a.appearance.hue).into(),
-        }),
     }
 }
 
