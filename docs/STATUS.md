@@ -59,7 +59,9 @@ for the session that orchestrates it. The full running log, run by run, is in `g
   - **Checked:** the App worker's whole-workspace run with `X100_SKIP=browser,containers`: 1,369 passed, 9 failed
     (this sandbox's network, access, dogfood and expose tests, which fail on base), 39 SKIPPED and not run.
     On Tech's merge, the tui test `attach` (from the attachment ids) no longer compiled against the sweep's
-    `Screen::wait_for`, fixed in the merge's follow-up. Tech's rerun: SWEEP_RESULTS.
+    `Screen::wait_for`, fixed in the merge's follow-up. Tech reran the app, terminal, client and MCP tests
+    with `X100_SKIP=browser,containers`. Two app access tests failed as on base. The recorded-page evidence
+    test and the fake-provider end-to-end run's browser verification were skipped.
 - **The owner's 14 decisions of 2026-11-28 (builder msg_01M8JNBADW5A78DSWXJB1QFDVZ), recorded, and the three that
   differed built (Turns worker, tsk_01M8JNCKNFANGFA3K45TEANVC5, 2026-11-29, reviewed by Tech).** Each is marked
   **decided (owner, 2026-11-28)** in PRODUCT, ARCHITECTURE and BENCHMARK, and removed from both Open questions lists.
@@ -79,7 +81,10 @@ for the session that orchestrates it. The full running log, run by run, is in `g
       workspace: 1416 passed, 9 failed, 39 skipped and not run. The 9 failures are this sandbox's: dogfood,
       expose ×2, objective's network eval (no `/etc/resolv.conf`), app access ×2, and the 3 bubblewrap network
       tests. x100-bench with a browser: 37/37.
-    - Tech reran the changed crates on the accept: RERUN_RESULTS.
+    - On Tech's merge, the workspace build, Clippy and formatting passed. Core, orch, client, router, proto,
+      store and bench passed with `X100_SKIP=browser,containers`. The 14 skipped bench tests ran in the
+      browser-enabled rerun, which passed 37 tests. The daemon run had 158 passes and four failures:
+      dogfood, expose (two tests) and the network eval.
     - Not verified on macOS.
 - **The daemon never commits away merged work (T-091, tsk_01M8JE4MK4DF7SADFVX8C8RB5Q, 2026-11-29, built by the
   Core worker, reviewed by Tech). Touches git handling.** Before the daemon commits an agent's worktree at
