@@ -1709,6 +1709,7 @@ fn every_delegator_above_a_hand_on_waits_for_the_report_that_comes_to_it() {
         task: under(epic, "Ship the waiting story"),
         effort: Effort::High,
         priority: Default::default(),
+        models: vec![],
     };
     s.state = s.settles(ceo, &story);
     let story = s
@@ -1733,12 +1734,12 @@ fn every_delegator_above_a_hand_on_waits_for_the_report_that_comes_to_it() {
         task: Delegated::Held(story),
         effort: Effort::High,
         priority: Default::default(),
+        models: vec![],
     };
     let hire = |role: &str, manager| Delegatee::NewWorker {
         role: role.into(),
         charter: "Do the story.".into(),
         effort: None,
-        driver: None,
         manager,
         max_concurrency: None,
     };
@@ -1867,6 +1868,7 @@ fn a_wait_opened_after_a_report_below_a_hand_on_is_not_over() {
             task: under(epic, "Report below first"),
             effort: Effort::High,
             priority: Default::default(),
+            models: vec![],
         },
     );
     let story = s
@@ -1883,6 +1885,7 @@ fn a_wait_opened_after_a_report_below_a_hand_on_is_not_over() {
             task: Delegated::Held(story),
             effort: Effort::High,
             priority: Default::default(),
+            models: vec![],
         },
     );
     s.state = s.settles(
