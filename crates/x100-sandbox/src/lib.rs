@@ -187,6 +187,11 @@ pub(crate) trait Enter: Send + Sync {
     fn command(&self, line: CommandLine) -> CommandLine;
     /// Run on destroy, before the anchor is killed, where killing it is not enough.
     fn teardown(&self) -> Option<std::process::Command>;
+    /// How long a process started with [`Sandbox::start_process`] is given to end after it is
+    /// told to stop, before what runs it on the host is killed.
+    fn stop_grace(&self) -> std::time::Duration {
+        processes::GRACE
+    }
 }
 
 /// One agent's sandbox, made by a [`Backend`].
@@ -319,7 +324,7 @@ impl Sandbox {
             }
         });
         let mut sandbox = Sandbox {
-            processes: Processes::new(spec.dir.join("processes")),
+            processes: Processes::new(spec.dir.join("processes"), enter.stop_grace()),
             home: layout.home,
             enter,
             anchor: pid,

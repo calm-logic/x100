@@ -10,6 +10,7 @@
 use std::collections::{HashMap, HashSet};
 use std::io::{IsTerminal, Write};
 use std::os::unix::fs::OpenOptionsExt;
+use std::os::unix::process::ExitStatusExt;
 use std::path::PathBuf;
 use std::process::{ExitCode, Stdio};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -177,24 +178,29 @@ async fn exec(args: &[String]) -> ExitCode {
     ) else {
         return fail("exec: cannot handle signals");
     };
-    let status = tokio::select! {
-        s = child.wait() => s.ok(),
+    // The stop signal goes to this process's whole group, the runtime's client included, so the
+    // client may die of it before this process sees it: a signal is looked at first, and a client
+    // a signal ended is taken for a stop too. Either way the command inside still runs.
+    let ended = tokio::select! {
+        biased;
         _ = term.recv() => None,
         _ = int.recv() => None,
         _ = hup.recv() => None,
+        s = child.wait() => s.ok(),
     };
-    let status = match status {
-        Some(s) => s.code(),
-        None => {
-            let _ = tokio::process::Command::new(runtime)
+    let status = match ended {
+        Some(s) if s.signal().is_none() => s.code(),
+        _ => {
+            let kill = tokio::process::Command::new(runtime)
                 .env_clear()
                 .envs(runtime_env.iter().copied())
                 .args(["exec", name, helper, "kill", &tag])
                 .stdout(Stdio::null())
                 .stderr(Stdio::null())
-                .status()
-                .await;
-            match tokio::time::timeout(Duration::from_secs(5), child.wait()).await {
+                .kill_on_drop(true)
+                .status();
+            let _ = tokio::time::timeout(KILL_CARRIED, kill).await;
+            match tokio::time::timeout(CLIENT_ENDS, child.wait()).await {
                 Ok(Ok(s)) => s.code(),
                 _ => {
                     let _ = child.kill().await;
@@ -209,6 +215,22 @@ async fn exec(args: &[String]) -> ExitCode {
 
 /// How long a command has after SIGTERM before it and all it started are killed.
 const GRACE: Duration = Duration::from_secs(3);
+
+/// How long `kill` waits for `run` to have ended the command and all it started: the grace and
+/// the killing after it.
+const ENDED: Duration = GRACE.saturating_add(Duration::from_secs(2));
+
+/// How long `exec` gives the runtime to start `kill` inside and `kill` to see the command end.
+/// A runtime under load can take seconds to start an `exec`.
+const KILL_CARRIED: Duration = ENDED.saturating_add(Duration::from_secs(15));
+
+/// How long `exec` then waits for the runtime's client to end.
+const CLIENT_ENDS: Duration = Duration::from_secs(5);
+
+/// The longest `exec` takes to stop its command once told to, which the host waits before it
+/// kills `exec` itself: killed sooner, it may not have reached inside yet, and the command would
+/// go on running in the container.
+pub(crate) const STOP_TAKES: Duration = KILL_CARRIED.saturating_add(CLIENT_ENDS);
 
 async fn run(args: &[String]) -> ExitCode {
     let Some(p) = parse(args) else {
@@ -337,14 +359,22 @@ fn end(args: &[String]) -> ExitCode {
     if tag.contains('/') {
         return fail("kill: bad tag");
     }
-    let pid = std::fs::read_to_string(PathBuf::from(RUNS).join(tag))
+    let record = PathBuf::from(RUNS).join(tag);
+    let pid = std::fs::read_to_string(&record)
         .ok()
         .and_then(|s| s.trim().parse::<i32>().ok());
-    match pid {
-        Some(pid) => {
-            let _ = kill(Pid::from_raw(pid), Signal::SIGTERM);
-            ExitCode::SUCCESS
+    let Some(pid) = pid else {
+        return fail("kill: no such command");
+    };
+    let _ = kill(Pid::from_raw(pid), Signal::SIGTERM);
+    // `run` removes its record once the command and everything it started have ended. Until
+    // then the stop is not done, and a server stopped this way could still be answering.
+    let until = std::time::Instant::now() + ENDED;
+    while record.exists() {
+        if std::time::Instant::now() >= until {
+            return fail("kill: the command did not end");
         }
-        None => fail("kill: no such command"),
+        std::thread::sleep(Duration::from_millis(20));
     }
+    ExitCode::SUCCESS
 }
