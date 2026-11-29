@@ -28,7 +28,7 @@ fn reply(s: &Scene, call: &ToolCall) -> serde_json::Value {
         .expect("advisory warnings do not refuse curation");
     assert_eq!(plan.events.len(), 1, "the write still produces its event");
     let events: Vec<_> = plan.events.into_iter().map(|(_, e)| e).collect();
-    serde_json::from_str(&crate::tools::reply(&s.state, call, &events)).unwrap()
+    serde_json::from_str(&crate::tools::reply(call, &events)).unwrap()
 }
 
 #[test]
