@@ -534,18 +534,6 @@ fn head_split(
             }
         }
     }
-    if mem.index.trim().is_empty() {
-        init.push_str("YOUR MEMORY: no notes yet.\n");
-    } else {
-        let _ = write!(init, "YOUR MEMORY:\n{}", mem.index);
-    }
-    let specs_overview = specs_summary(state);
-    if !specs_overview.is_empty() {
-        let _ = write!(
-            init,
-            "\nPROJECT SPECS (living documents about the project; use `read_spec` for full text):\n{specs_overview}"
-        );
-    }
     let is_chief = state.project().is_some_and(|p| p.ceo == agent);
     let is_manager = state.project().is_some_and(|p| p.team.is_manager(agent));
     if is_manager {
@@ -576,6 +564,18 @@ fn head_split(
              Sonnet for leaves, put the corresponding model first on each task's list. Pass \
              the instruction down to each manager. Include compatible entries on other allowed \
              harnesses so the task can fail over.",
+        );
+    }
+    if mem.index.trim().is_empty() {
+        init.push_str("YOUR MEMORY: no notes yet.\n");
+    } else {
+        let _ = write!(init, "YOUR MEMORY:\n{}", mem.index);
+    }
+    let specs_overview = specs_summary(state);
+    if !specs_overview.is_empty() {
+        let _ = write!(
+            init,
+            "\nPROJECT SPECS (living documents about the project; use `read_spec` for full text):\n{specs_overview}"
         );
     }
     if is_manager && !for_.allowed_drivers.trim().is_empty() {
