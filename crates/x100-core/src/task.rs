@@ -169,6 +169,24 @@ impl Assignment {
             handed_from: None,
         }
     }
+
+    /// This assignment and each it was handed on from, nearest first: the last is the one its
+    /// first delegator made.
+    pub fn chain(&self) -> impl Iterator<Item = &Assignment> {
+        std::iter::successors(Some(self), |a| a.handed_from.as_deref())
+    }
+
+    /// Whether `agent` held the task and handed it on, directly or with the agent it handed it to
+    /// handing it on again: the task comes back to it once the work below is accepted.
+    pub fn handed_on_by(&self, agent: AgentId) -> bool {
+        self.chain().skip(1).any(|a| a.assignee == agent)
+    }
+
+    /// Whether `party` delegated the task, now or before it was handed on below it. Its report
+    /// comes to `party` once the task is back with the agent `party` gave it to.
+    pub fn delegated_by(&self, party: Party) -> bool {
+        self.chain().any(|a| a.delegator == party)
+    }
 }
 
 /// The driver's own short account of where the task stands. Kept current with `update_task`, and

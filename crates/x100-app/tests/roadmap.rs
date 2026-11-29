@@ -517,21 +517,18 @@ steps = [{ text = "Noted." }]
             .await
             .expect("the project is created")
             .project;
-        client
-            .wait_for(WAIT, |s| s.projects.get(&project)?.project().map(|_| ()))
-            .await
-            .expect("the client holds it");
+        until(&client, project, "the client holds it", |p| {
+            p.project().map(|_| ())
+        })
+        .await;
         client
             .send_chat(project, "Build large tree", vec![], None)
             .await
             .expect("sent");
-        client
-            .wait_for(WAIT, |s| {
-                let p = s.projects.get(&project)?;
-                (p.tasks().count() >= TASKS + 2).then_some(())
-            })
-            .await
-            .expect("all tasks raised");
+        until(&client, project, "all tasks raised", |p| {
+            (p.tasks().count() >= TASKS + 2).then_some(())
+        })
+        .await;
         let top = task(&client.project(project).unwrap(), "Checkout");
         client
             .request(x100_proto::PauseProject { project })
@@ -549,14 +546,11 @@ steps = [{ text = "Noted." }]
         while let Some(done) = batch.join_next().await {
             done.expect("the task ran").expect("the comment is taken");
         }
-        client
-            .wait_for(WAIT, |s| {
-                let p = s.projects.get(&project)?;
-                (p.tasks().count() >= TASKS + 2 && p.thread(Target::Task(top))?.len() >= COMMENTS)
-                    .then_some(())
-            })
-            .await
-            .expect("the client holds them");
+        until(&client, project, "the client holds them", |p| {
+            (p.tasks().count() >= TASKS + 2 && p.thread(Target::Task(top))?.len() >= COMMENTS)
+                .then_some(())
+        })
+        .await;
         (project, top)
     });
     let (window, mut vcx) = run.open(client.clone());

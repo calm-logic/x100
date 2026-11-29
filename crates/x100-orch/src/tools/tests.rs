@@ -95,7 +95,19 @@ impl Scene {
     /// Applies an allowed call's events to the state, as the store would, after the action that
     /// carries them, as the desk records it.
     fn folds(&self, agent: AgentId, call: &ToolCall) -> ProjectState {
-        let plan = self.call(agent, call).expect("allowed");
+        self.folds_as(agent, call, false)
+    }
+
+    /// As [`Scene::folds`], with the waits the events end closed in the same append, as the desk's
+    /// writer closes them.
+    fn settles(&self, agent: AgentId, call: &ToolCall) -> ProjectState {
+        self.folds_as(agent, call, true)
+    }
+
+    fn folds_as(&self, agent: AgentId, call: &ToolCall, settle: bool) -> ProjectState {
+        let plan = self
+            .call(agent, call)
+            .unwrap_or_else(|e| panic!("{call:?} refused: {e}"));
         let mut state = self.state.clone();
         let mut seq = state.seq().unwrap().0;
         let proposed = x100_core::event::ProjectEvent::ActionProposed(x100_core::action::Action {
@@ -137,7 +149,12 @@ impl Scene {
                 },
             )
         });
-        for (by, event) in head.into_iter().chain(plan.events).chain(landed) {
+        let mut batch: Vec<_> = head.into_iter().chain(plan.events).chain(landed).collect();
+        if settle {
+            let closed = crate::settle::settle(&state, &batch, &self.clock);
+            batch.extend(closed);
+        }
+        for (by, event) in batch {
             seq += 1;
             let e = Envelope {
                 seq: Seq(seq),
@@ -161,6 +178,30 @@ fn new_task(title: &str) -> Delegated {
         spec_links: vec![],
         spec_ids: vec![],
         codebases: vec![],
+    }
+}
+
+/// A new task under `parent`.
+fn under(parent: TaskId, title: &str) -> Delegated {
+    match new_task(title) {
+        Delegated::New {
+            title,
+            ask,
+            attachments,
+            spec_links,
+            spec_ids,
+            codebases,
+            ..
+        } => Delegated::New {
+            title,
+            ask,
+            attachments,
+            parent: Some(parent),
+            spec_links,
+            spec_ids,
+            codebases,
+        },
+        other => other,
     }
 }
 
@@ -1623,4 +1664,251 @@ fn only_the_assignees_supervisor_stops_its_turn() {
         *stop = false;
     }
     assert_eq!(s.call(s.f.product, &plain).unwrap().interrupt, None);
+}
+
+/// A task handed on whole keeps the waits of everyone above it: the chief gives Tech a story and
+/// Tech hands it on whole to a new manager worker, Platform, which hands it on to a worker of its
+/// own, Migrations. Each delegator waits on the story, and each wait ends with the report that
+/// comes to it, made once the work below is accepted, and not with a report made further down or
+/// with a send-back.
+#[test]
+fn every_delegator_above_a_hand_on_waits_for_the_report_that_comes_to_it() {
+    let mut s = scene();
+    // The scenario's merges still being made land first, so Tech's own report can go up.
+    let merging: Vec<TaskId> = s
+        .state
+        .tasks()
+        .filter(|t| matches!(t.state, TaskState::Promoting(..)))
+        .map(|t| t.task.id)
+        .collect();
+    for task in merging {
+        let seq = Seq(s.state.seq().unwrap().0 + 1);
+        let landed = Envelope {
+            seq,
+            at: s.clock.now(),
+            by: x100_core::party::Actor::Daemon,
+            event: x100_core::event::ProjectEvent::Task {
+                task,
+                event: x100_core::task::TaskEvent::Merged {
+                    commit: x100_core::git::CommitId("1".repeat(40)),
+                },
+            },
+        };
+        s.state.admit(&landed).unwrap();
+        s.state.apply(&landed).unwrap();
+    }
+    let (ceo, tech) = (s.f.ceo, s.f.tech);
+    let epic = s
+        .state
+        .current_task(ceo)
+        .expect("the chief holds a task")
+        .task
+        .id;
+    let story = ToolCall::Delegate {
+        to: Delegatee::Child(tech),
+        task: under(epic, "Ship the waiting story"),
+        effort: Effort::High,
+        priority: Default::default(),
+    };
+    s.state = s.settles(ceo, &story);
+    let story = s
+        .state
+        .tasks()
+        .find(|t| t.task.title == "Ship the waiting story")
+        .expect("the story")
+        .task
+        .id;
+    let note = |text: &str| Progress {
+        note: text.into(),
+        done: None,
+    };
+    let wait = |task, text: &str| ToolCall::Wait {
+        on: WaitOn::Report(story),
+        deadline: None,
+        task,
+        progress: note(text),
+    };
+    let hand_on = |to| ToolCall::Delegate {
+        to,
+        task: Delegated::Held(story),
+        effort: Effort::High,
+        priority: Default::default(),
+    };
+    let hire = |role: &str, manager| Delegatee::NewWorker {
+        role: role.into(),
+        charter: "Do the story.".into(),
+        effort: None,
+        driver: None,
+        manager,
+        max_concurrency: None,
+    };
+    let named =
+        |state: &ProjectState, role: &str| state.agents().find(|a| a.role == role).expect(role).id;
+    let report = ToolCall::Report {
+        task: story,
+        outcome: AgentOutcome::Completed,
+        summary: "Done.".into(),
+        no_evidence: None,
+        evidence: vec![],
+    };
+    let review = |verdict| ToolCall::Review {
+        task: story,
+        verdict,
+    };
+    let send_back = || {
+        review(Verdict::SendBack {
+            note: "Once more.".into(),
+            effort: None,
+        })
+    };
+    let waiting = |state: &ProjectState, agent| {
+        state
+            .agent(agent)
+            .unwrap()
+            .waits
+            .values()
+            .any(|w| w.on == WaitOn::Report(story))
+    };
+    let assignee = |state: &ProjectState| {
+        state
+            .task(story)
+            .unwrap()
+            .state
+            .assignment()
+            .unwrap()
+            .assignee
+    };
+
+    // Tech hands the story on whole, and then the chief waits on it in the task above.
+    s.state = s.settles(tech, &hand_on(hire("Story platform", true)));
+    let backend = named(&s.state, "Story platform");
+    s.state = s.settles(ceo, &wait(epic, "Waiting on Tech's story."));
+    // Two levels down: Platform hands it on again. Tech and Platform wait in the story itself.
+    s.state = s.settles(backend, &hand_on(hire("Story migrations", false)));
+    let migrations = named(&s.state, "Story migrations");
+    s.state = s.settles(tech, &wait(story, "Tech: waiting on Backend."));
+    s.state = s.settles(backend, &wait(story, "Backend: waiting on Migrations."));
+    assert!(waiting(&s.state, ceo) && waiting(&s.state, tech) && waiting(&s.state, backend));
+
+    // Each delegator's note is its own; the task's note is the agent's doing the work.
+    s.state = s.settles(
+        migrations,
+        &ToolCall::UpdateTask {
+            task: story,
+            progress: note("Migrations: half done."),
+            effort: None,
+            spec_links: None,
+            spec_ids: None,
+        },
+    );
+    s.state = s.settles(tech, &wait(story, "Tech: still waiting."));
+    let rec = s.state.task(story).unwrap();
+    assert_eq!(
+        rec.progress.as_ref().unwrap().note,
+        "Migrations: half done."
+    );
+    assert_eq!(rec.handed_notes[&tech].note, "Tech: still waiting.");
+    assert_eq!(
+        rec.handed_notes[&backend].note,
+        "Backend: waiting on Migrations."
+    );
+
+    // Migrations' report is Backend's: it ends Backend's wait and no one else's.
+    s.state = s.settles(migrations, &report);
+    assert!(!waiting(&s.state, backend), "the report came to Backend");
+    assert!(waiting(&s.state, tech) && waiting(&s.state, ceo));
+    // A send-back is not a report.
+    s.state = s.settles(backend, &send_back());
+    assert!(waiting(&s.state, tech) && waiting(&s.state, ceo));
+    s.state = s.settles(migrations, &report);
+    s.state = s.settles(backend, &review(Verdict::Accept));
+    assert_eq!(
+        assignee(&s.state),
+        backend,
+        "accepted, the story is Backend's again"
+    );
+    assert_eq!(
+        s.state.task(story).unwrap().progress.as_ref().unwrap().note,
+        "Backend: waiting on Migrations.",
+        "back with Backend, its own note is the story's"
+    );
+    assert!(waiting(&s.state, tech) && waiting(&s.state, ceo));
+
+    // Backend's report is Tech's.
+    s.state = s.settles(backend, &report);
+    assert!(!waiting(&s.state, tech), "the report came to Tech");
+    assert!(waiting(&s.state, ceo));
+    s.state = s.settles(tech, &send_back());
+    s.state = s.settles(backend, &report);
+    assert!(
+        waiting(&s.state, ceo),
+        "neither a send-back nor Backend's report is the chief's"
+    );
+    s.state = s.settles(tech, &review(Verdict::Accept));
+    assert_eq!(assignee(&s.state), tech);
+
+    // Tech's report is the chief's.
+    s.state = s.settles(tech, &report);
+    assert!(!waiting(&s.state, ceo), "the report came to the chief");
+}
+
+/// A delegator above a hand-on that waits after the work below was reported is not told it is over:
+/// the report that comes to it is still to be made.
+#[test]
+fn a_wait_opened_after_a_report_below_a_hand_on_is_not_over() {
+    let mut s = scene();
+    let (ceo, tech, backend) = (s.f.ceo, s.f.tech, s.f.backend);
+    let _ = backend;
+    let epic = s.state.current_task(ceo).unwrap().task.id;
+    s.state = s.settles(
+        ceo,
+        &ToolCall::Delegate {
+            to: Delegatee::Child(tech),
+            task: under(epic, "Report below first"),
+            effort: Effort::High,
+            priority: Default::default(),
+        },
+    );
+    let story = s
+        .state
+        .tasks()
+        .find(|t| t.task.title == "Report below first")
+        .unwrap()
+        .task
+        .id;
+    s.state = s.settles(
+        tech,
+        &ToolCall::Delegate {
+            to: Delegatee::Child(s.f.backend),
+            task: Delegated::Held(story),
+            effort: Effort::High,
+            priority: Default::default(),
+        },
+    );
+    s.state = s.settles(
+        backend,
+        &ToolCall::Report {
+            task: story,
+            outcome: AgentOutcome::Completed,
+            summary: "Done.".into(),
+            no_evidence: None,
+            evidence: vec![],
+        },
+    );
+    let wait = ToolCall::Wait {
+        on: WaitOn::Report(story),
+        deadline: None,
+        task: epic,
+        progress: progress(),
+    };
+    s.state = s.settles(ceo, &wait);
+    assert!(
+        s.state
+            .agent(ceo)
+            .unwrap()
+            .waits
+            .values()
+            .any(|w| w.on == WaitOn::Report(story)),
+        "the chief's report is Tech's, still to come"
+    );
 }

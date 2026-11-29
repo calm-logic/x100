@@ -5,6 +5,79 @@ for the session that orchestrates it. The full running log, run by run, is in `g
 
 ## Where the build stands
 
+- **`git stash` in a sandbox, and the daemon's commit race (2026-11-28, built, reviewed by Tech). Touches git
+  handling.** A sandbox's view of the repository's refs no longer holds the builder's own stash, which had shown
+  their uncommitted work to every agent and made every `git stash` inside try to delete it, which the read-only
+  common dir refused. Inside, stash push, list, pop and apply, new tags and branches, `reset` and `rebase` work;
+  deleting a ref does not (git 2.34 locks `packed-refs` for every deletion), and after the last stash entry is
+  dropped or popped a later `git stash apply` re-applies it: ARCHITECTURE says so, and a `git` shim refusing that is
+  planned after the security gaps. The daemon's commits of one worktree run one at a time, so a report and a handoff
+  in the same second no longer fail with an empty error (log #24730), and git errors carry what git said on both
+  streams, with URLs cut of secrets. Tests: bubblewrap contract `everyday_git_that_writes_refs_works_inside` (fails on
+  `02765793`); x100-store `commits_of_one_worktree_at_once_make_one_commit_and_no_error` (fails 3/3 without the fix),
+  `a_commit_git_refuses_says_why`, `the_daemons_commit_works_from_a_worktree_with_a_private_store`, `said_tests` (2).
+  Not verified: macOS, the container backend, git other than 2.34.1.
+- **Bounded disk and build slots for agents' builds (ADD-29, 2026-11-28, built, reviewed by Tech). Touches
+  sandboxing.** A lean dev profile in the root `Cargo.toml` (`line-tables-only` for the workspace, no debug info for
+  dependencies, incremental on): build, test `--no-run` and clippy of the workspace in one fresh worktree went from
+  104.6 GiB / 874 s to 28.5 GiB / 281 s (32 cores, WSL2); two branches at once took 54.5 GiB, each running its own
+  tests. Sandboxes get `CARGO_HOME`/`RUSTUP_HOME` naming the builder's read-only toolchain: of `~/.cargo` only `bin`,
+  `git` and `registry` are shown, never `credentials.toml` or `config.toml`. A `cargo` shim first on every sandbox's
+  `PATH` takes one of `build_slots` (2) flock'd files in `build_slots_dir` while cargo runs, waits for
+  `build_memory_floor` (8 GB) and runs at low priority (`nice`/`ionice`, `taskpolicy` on macOS, untried); it is
+  cooperative, and the builder's own wrapper shares the slots. Of a folder the builder names only `slot0..slotN-1`
+  are shown, and the daemon refuses one that is a link, broad, the home, in a `.git`, or holding credentials,
+  x100's data or a project. The private git config names the agent, so a plain `git commit` works inside. Tests:
+  x100d `contain::slot_tests` 3/3, `build_slots` (15 refusals), `daemon_socket` 2/2; contract
+  `bubblewrap::an_agent_commits_under_a_name_of_its_own`; orch `toolchain_tests`. Fixtures: `stored_logs/f44d6fa7`
+  (33 of 35; `expose` and `dogfood` keep `9e5fcfef`'s). Tech's review run on the merge: build, clippy and fmt pass;
+  the bubblewrap contract 17 passed and 3 failed (the network-only `contained`, `the_network_is_there_only_when_asked_for`
+  and `a_served_port_is_reachable_on_the_hosts_loopback_only`, "Network is unreachable" in that sandbox, so not
+  checked); x100d lib 11, `daemon_socket` 2, `sandbox` 1, `build_slots` 1, `gate` 4; x100-store `git` 23, `log` 16,
+  `stored_logs` 8; x100-gate all pass. Not verified: macOS, the container backend (`X100_SKIP=containers`).
+
+- **Tests that raced the daemon under load now wait on what it announces (2026-11-28, built, reviewed by Tech).**
+  x100d `tests/common/until.rs` (`until`, `until_while`, `working`, `HUNG`), shared by path with the app's
+  tests: a wait lasts while the project still works towards what it waits for, and fails at once, with the
+  project's state, when nothing is left working; the client catches up with the daemon before the test reads on;
+  `HUNG` (10 min) is only a hang guard, and `create_project` uses it. The x100-mcp merge test approved before the
+  merge was held for review and now waits for "Waits for your review"; `MergeView::stage` reads an action still
+  being ruled on as `Ruling`, so a client folding event by event never sees a merge landing before it is held
+  (x100-orch `a_merge_the_gate_has_not_ruled_on_never_reads_as_landing_event_by_event`); 30/30 alone, 10/10 under
+  load, base 0/10. The x100d review wait-on-merge tests (base failed 8 of 9 under load) pass 10/10 under load.
+  x100d sandbox (waits only; every containment assertion unchanged), expose, memory and triage wait with `until`;
+  two picked the chief's reply by its place in the chat and now go by id. Not fixed and raised: the restart test,
+  bench climb, the antigravity driver test, objective's round-at-budget and the app window test
+  (tsk_01M8JGBG86CAVTDS9FMQ0F1S6H); a product race in per-agent driver slots (tsk_01M8JGBKVQBNGM8HY5D5XVQVK7).
+  The capacity test's "7 drivers live over a cap of 6" was not reproduced in 17 runs and is not explained; the
+  test now replays the log and fails on the first state over the cap, naming the events around it.
+- **A delegator above a task handed on whole keeps its wait (2026-11-28, built, reviewed by Tech).** Handing a
+  task on, at any depth, takes no wait from anyone above. Every delegator in the chain may `wait` on its report
+  (`Assignment::delegated_by`), and an agent that handed it on waits in it (`Assignment::handed_on_by`, any depth).
+  A report ends only the waits of the agent it reaches, the delegator of the assignment it was made under
+  (`settle::reaches`). So the chief's wait across a lead's hand-on ends with the lead's report, made once the work
+  below is accepted, and not with the worker's. A send-back ends none, and a wait opened after a report below is
+  not over. A delegator's progress note on a handed task is kept as its own (`TaskRecord::handed_notes`) and no
+  longer overwrites the worker's; it is the task's note again when the task comes back. Checked by `x100-orch`'s
+  `every_delegator_above_a_hand_on_waits_for_the_report_that_comes_to_it` and
+  `a_wait_opened_after_a_report_below_a_hand_on_is_not_over`, which fail on 02765793 and on keep-session alone.
+- **Failure classification and failover (PRD-84, T-011, 2026-11-28, built, reviewed by Tech).** Touches drivers
+  and logins. Antigravity's quota notice ("⚠ Third-party quota reached. … Resets in 126h29m45s.", sent as
+  assistant text in a Completed turn) is a usage limit, not the agent's answer and not "no progress". It spends a
+  "third-party" window over the login's non-Gemini models until the reset read from the packed delay (`d`, `h`,
+  `m`, `s`), and work moves to the login's Gemini model or another account. Gemini's 429 `RESOURCE_EXHAUSTED`
+  spends the account for `limit_fallback` instead of cooling one model off; on a Gemini key harness a per-minute
+  429 therefore holds the key for an hour, since the documented shape can't tell per-minute from daily. Codex
+  0.171.0's `warning` "Code Mode is unavailable because … Code mode will fail closed" (seen with
+  `codex-code-mode-host` missing, and for any other reason it fails closed) blocks the harness, and its Log line
+  says the model cannot reach x100's tools; "Falling back to direct tools" is passed on as a warning only. The
+  model's own words are not classified. A chief with no task avoids its failed harness and model on its next driver. A usage-limit failure
+  is recorded with its reset, and its Log line names the account, the words and the time. `UsageWindow` has an
+  optional `models` scope, checked by round trips through serde, a store reopen and the orchestrator's stored
+  report; fixtures from this build come with the driver-pin change. Failure texts with their
+  sources are in `crates/x100-drivers/fixtures/failures/`: the Antigravity one is the builder's recording, the
+  Codex one was recorded against x100's fake provider, and the Gemini one is the shape in docs/HARNESSES.md, not a
+  recording. Not verified on macOS; no real Antigravity, Gemini or Codex provider call.
 - **The bench's run tests pass from an agent's worktree (2026-11-28, built, not yet reviewed).** x100-bench's
   tests made each run's directory under `CARGO_TARGET_TMPDIR`. Under `.x100/worktrees/<agent>/target`, the
   run's daemon socket path went over the limit of about a hundred bytes, and climb and endings failed: "too

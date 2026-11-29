@@ -106,7 +106,7 @@ impl Git {
         if files.is_empty() {
             return Err(Error::Git {
                 args: format!("merge {from}"),
-                stderr: format!("{detail}\n{}", String::from_utf8_lossy(&merge.stderr)),
+                said: format!("{detail}\n{}", super::said(&merge)),
             });
         }
         Ok(Prepared::Conflict { files, detail })
@@ -159,7 +159,7 @@ impl Git {
             Some(1) => Ok(false),
             _ => Err(Error::Git {
                 args: format!("merge-base --is-ancestor {} {}", a.0, b.0),
-                stderr: String::from_utf8_lossy(&o.stderr).trim().to_owned(),
+                said: super::said(&o),
             }),
         }
     }
@@ -257,7 +257,7 @@ impl Git {
         )?;
         n.parse().map_err(|_| Error::Git {
             args: format!("rev-list --count {range}"),
-            stderr: format!("not a count: {n}"),
+            said: format!("not a count: {n}"),
         })
     }
 
@@ -282,7 +282,7 @@ impl Git {
             .map(|c| CommitId(c.trim_start_matches('^').to_owned()))
             .ok_or_else(|| Error::Git {
                 args: format!("blame -L {range} {} -- {file}", commit.0),
-                stderr: "no line".into(),
+                said: "no line".into(),
             })
     }
 

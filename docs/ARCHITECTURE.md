@@ -208,6 +208,18 @@ turn and Warm between turns.
   accepts the work and it is merged, or discards it, the task is In progress again under that earlier
   assignment, so the agent that handed it on reports it to whoever gave it the task. Only that last merge
   ends the task.
+  - **proposed (2026-11-28)** Handing a task on, at any depth, takes no wait from anyone above. Every
+    delegator in the chain may `wait` on its report (`Assignment::delegated_by`), and an agent that handed it
+    on waits in it (`Assignment::handed_on_by`). A report goes to the delegator of the assignment it was made
+    under. So a `wait` on it ends only with the report that reaches the waiter: the worker's ends its hander's
+    wait, and the chief's ends only with the report of the lead it gave the task to, made once the work below
+    is accepted (`settle::reaches`). A send-back ends no wait; a wait opened after a report below is not over
+    until the report that comes to it.
+  - **proposed (2026-11-28)** The task's progress note is its current assignee's, the account a driver that
+    takes the work over resumes from. A note from an agent above, such as the one a delegator's `wait` in the
+    task carries, is kept as that agent's own (`TaskRecord::handed_notes`). Handing the task on keeps the
+    hander's note there, and the note is the task's again when the task comes back to that agent. The start
+    pack lists the task among the agent's open business with its own note.
 
 **Job.** Scheduled → Done when a one-off job fires, or back to Scheduled with its next time when a repeating job
 fires. Scheduled → Cancelled.
@@ -692,10 +704,10 @@ room. The floor stops new drivers; it does not stop builds already running from 
 of the third: see [A repository x100 did not create](#a-repository-x100-did-not-create).) Three steps, cheapest
 first. A worker's ignored build output
 (`target`, `node_modules`, `.next`) is deleted when the worker is retired, since its branch holds the work and the
-next worker builds again. A project may name a shared cache its sandboxes mount, such as `sccache`'s directory for
-Rust, so a crate compiled once is reused by every worker; a shared `CARGO_TARGET_DIR` is not that cache, since
-cargo locks it for one build at a time. And a driver whose sandbox's disk use passes a per-worker quota is told to
-clean up before it is stopped.
+next worker builds again. A shared cache of compiled crates was the second step; ADD-29 decided against it and
+made each build smaller instead, and shares the builder's toolchain and registry read-only (see [A repository x100
+did not create](#a-repository-x100-did-not-create), Disk). And a driver whose sandbox's disk use passes a
+per-worker quota is told to clean up before it is stopped.
 
 **What the builder sees.** The Budget tab, in the app and in the terminal interface, shows each account the
 project can run on with its windows (how full, when each resets, what it said when a turn stopped on it, in red
@@ -1975,6 +1987,14 @@ file of the data directory is listed outside `sb`, the sandbox's working directo
 probe run on the host finds the live socket and connects. With the data directory added to any one kind's
 programs, that kind's probe connects to the daemon and the test fails.
 
+**The builder's toolchain (ADD-29, 2026-11-28).** The same four kinds of sandbox are told where the builder's Rust
+toolchain and registry are, which each shows read-only: `CARGO_HOME` and `RUSTUP_HOME`, before the project's own
+variables (see [A repository x100 did not create](#a-repository-x100-did-not-create), Disk). The same test gives
+its daemon a stand-in builder's home and checks from inside each kind that both name it, that its files are
+seen there, and that a file written there never reaches it. Each kind's `cargo` is also the build slots' shim
+(see Disk, there): with the test holding both slots on the host, a build inside waits, a `--version` does not, and
+no slot can be written.
+
 ### What a sandbox shows of a login
 
 **proposed (the builder's direction, 2026-11-28: the least a harness needs, read-only where possible, only the
@@ -2050,9 +2070,14 @@ make:
   every sandbox made before, so their agents could no longer commit inside;
 - in `common`, read-only and written by the daemon alone: a `config` with only
   `core.repositoryformatversion`, `core.bare`, the few `core` keys that say how files are read, and
-  `extensions`, so no remote's address is inside and no hook is; `HEAD`; `info/exclude`; and a `packed-refs`
-  holding the repository's refs but the agents' branches and x100's checkpoints, written again before and
-  after each of the daemon's git runs (`packed_view`), so main and tags move inside as they move outside;
+  `extensions`, so no remote's address is inside and no hook is, and a `user` of the branch's own
+  (`x100 <agent> <agent@x100.localhost>`), since a sandbox shows none of the builder's git config and a plain
+  `git commit` inside failed without one (2026-11-28); `HEAD`; `info/exclude`; and a `packed-refs`
+  holding the repository's refs but the agents' branches, x100's checkpoints and the builder's own stash,
+  written again before and after each of the daemon's git runs (`packed_view`), so main and tags move inside
+  as they move outside. The stash is the builder's uncommitted work; shown with no reflog of it, it also made
+  `git stash` inside take it for a broken stash and try to delete it, which the read-only common directory
+  refused, so every `git stash` failed (2026-11-28);
 - `common/objects`, read-write, whose `info/alternates`, read-only, names the repository's objects. Git inside
   reads every object and writes new ones privately, and no existing one can be removed or rewritten;
 - `common/refs` and `common/logs`, read-write, where the branch's own ref is, and `common/refs/x100`
@@ -2063,6 +2088,25 @@ make:
   `.git`, the directory's `gitdir`, and its `commondir` as shown) and its per-worktree configuration
   (`config.worktree`, made an empty file of its own, whatever was there) read-only. Each must be a file of its
   own, never a link, or no sandbox is made over the worktree, since a bind follows a link.
+
+What git inside can and cannot do with refs (bubblewrap contract test
+`everyday_git_that_writes_refs_works_inside`): `stash` push, list, pop and apply, a new tag, a new local branch,
+`reset` and `rebase` work, and none of what they make reaches the repository but the branch the daemon takes.
+Deleting a ref does not: git 2.34 takes `packed-refs.lock` in the common directory for every deletion, even of a
+loose ref, and that directory is read-only. So `git tag -d`, `git branch -d` and `git stash clear` fail with
+"Read-only file system"; `reset --hard` and `rebase` do their work but print that error when they remove their
+own pseudo-refs; and dropping or popping the last stash entry empties the list but leaves `refs/stash`, so a
+`git stash apply` after it applies the dropped entry again. Making the common directory writable, with each file
+the daemon writes bound read-only on it, would let loose refs be deleted; it is not built, and waits for a
+decision, since it lets an agent add files there.
+
+**The daemon's commit of a worktree** (`Git::commit`) runs one at a time per worktree in the daemon, so a report
+and a handoff that commit the same worktree in the same second make one commit and no error. Before, the second
+found nothing left to commit, which git says only on its standard output, and the error carried only standard
+error, so it read "could not commit …: " with nothing after it (log #24730). A `git commit` that fails while the
+index then matches `HEAD` is no commit, since the agent's own git may have committed what was staged. Every git
+error the store reports carries what git said on standard error and then standard output, with each URL in it
+and in the command cut as egress lines are: no user information, and no path segment that looks like a secret.
 
 The daemon's git takes what the sandboxes wrote before it reads or moves a branch (`Git::sync_in`): for each
 private store whose ref moved, the objects its new tip names that the repository lacks go through `pack-objects`
@@ -2159,8 +2203,25 @@ the like).
 
 Why a project setting and not only the daemon's `sandbox_programs`: what to show is the daemon's knowledge of the
 machine, but a variable such as `CARGO_HOME` is useless without the paths, and the build settings that keep a
-machine standing (`CARGO_BUILD_JOBS`, `CARGO_INCREMENTAL`) belong to the project that builds. A daemon on real
-harnesses already shows `~/.cargo/bin`, `registry`, `git` and `~/.rustup`; it told no tool where they are.
+machine standing (`CARGO_BUILD_JOBS`, `CARGO_INCREMENTAL`) belong to the project that builds.
+
+**The builder's toolchain, shared read-only (ADD-29, 2026-11-28).** Never the whole of `~/.cargo`, which can
+hold a registry token (`credentials.toml`) or a `config.toml` that carries one: `x100d --test daemon_socket`
+plants both in a stand-in builder's home and finds `CARGO_HOME` holding only `bin`, `git` and `registry` from
+inside every kind of sandbox. `~/.rustup` is shown whole; on this machine it holds the toolchains, `downloads`,
+`tmp`, `update-hashes` and a `settings.toml` naming only the default toolchain, the profile and its version.
+A daemon on real harnesses shows
+`~/.cargo/bin`, `registry`, `git` and `~/.rustup` read-only in every sandbox (`x100d::contain::programs`), and
+tells cargo and rustup where they are: every agent's, lab driver's, check's and preview's sandbox, and every
+process an agent starts, gets `CARGO_HOME` naming the `.cargo` and `RUSTUP_HOME` naming the `.rustup` it shows
+(`sandbox::toolchain_env`), given before the project's own variables, which win. Each driver has a home of its
+own, so before this every new driver fetched the registry and installed the toolchain again into it: about 5 GB
+and some minutes each time. Only the builder's own cargo and rustup write them, so nothing an agent compiles from
+them was written by another agent. Read-only has a cost: a crate the builder's registry lacks cannot be fetched
+into it, and cargo fails on a read-only file system. An agent that adds a dependency builds with
+`CARGO_HOME=$HOME/.cargo`, a registry of its own fetched through the proxy, and once that dependency reaches main
+every build waits for the builder's own `cargo fetch` (or any build of main). Not built: the daemon fetching for
+the builder, which would be a request out on the host driven by what an agent wrote in `Cargo.lock`.
 
 **Disk.** Two rules:
 
@@ -2176,8 +2237,63 @@ harnesses already shows `~/.cargo/bin`, `registry`, `git` and `~/.rustup`; it to
   next task builds again, about two minutes for this workspace. What a killed daemon left in the trash goes with
   the next removal.
 
-Not built: a cache shared between agents' builds (`sccache`; a shared `CARGO_TARGET_DIR` serialises builds on
-cargo's lock), and a quota on a running build.
+**Build slots (ADD-29, 2026-11-28).** At most two builds run at once in all of a daemon's sandboxes together, by
+default: three workers' whole-workspace builds beside the builder's own drove this 32-core machine's load to 275,
+and cargo inside a sandbox never saw the builder's own two-slot wrapper. A slot is a file, `slot0` to
+`slot<n-1>`, taken with an exclusive `flock -n`, the same shape as the builder's wrapper, so the two can share
+one folder. Three daemon settings, shown with the others in `daemon_settings`:
+- `build_slots`, how many (2; 0 limits nothing);
+- `build_slots_dir`, their folder (unset: x100's own, `sb/builds` in its data folder). Of a folder the builder
+  names, every sandbox shows only `slot0` to `slot<n-1>`, each read-only, so nothing else kept there is seen.
+  `daemon.set_setting` refuses a folder that does not exist, is not a folder, is a link or is reached through
+  one; `/` or a folder at the top of it; the home or a folder holding it; anything in a `.git`; one holding or
+  inside a credential location of the builder's, x100's data (but its own `sb/builds`) or a project's folder,
+  its worktrees among it (x100d `build_slots` tests each);
+- `build_memory_floor`, the free memory a build waits for once it has its slot (8 GB).
+
+At start the daemon writes `sb/builds/bin/cargo`, a shim that runs the cargo in `~/.cargo/bin`
+(`x100d::contain::build_shim`), and its own slots beside it. Before a sandbox is made, the daemon makes any of
+`slot0` to `slot<n-1>` missing in the folder (`ensure_slots`), leaving the others as they are. Every agent's, lab
+driver's, check's and preview's sandbox, and every process an agent starts, shows both folders read-only, with
+the shim's `bin` first on its `PATH` and the slots, their number and the floor in `X100_BUILD_SLOTS`,
+`X100_BUILD_SLOT_COUNT` and `X100_BUILD_MEMORY_FLOOR` (`Sandboxes::build_env`). For a command that compiles
+(`build`, `check`, `clippy`, `test`, `bench`, `doc`, `rustc`, `fix`) the shim takes the first free slot and holds
+it with `flock -o` while cargo runs. Inside it, it waits for the memory floor (not on a machine with less memory
+than that in all), then runs cargo under `nice -n 19` and `ionice -c 2 -n 7`, or `taskpolicy -b` where there is no `ionice`, as
+on macOS (not tried there); without them it runs cargo as it is. While every slot is held it says so
+and tries again every two seconds. The held slot goes down as `X100_BUILD_SLOT`, so a cargo started under it
+takes no second one. Anything else goes straight through, and so does `cargo run`, which would hold a slot as
+long as the server it runs. `flock` needs only a read-only open, so an agent can take a slot but not remove,
+replace or add one. Every compile counts, not only a whole workspace's: a build of `x100d` alone compiles nearly
+all of it. A sandbox made before `build_slots_dir` changed shows x100's own folder and keeps taking those slots
+until it is made again; the daemon's restart makes every sandbox again.
+
+What it does not do:
+- **It is cooperative.** An agent that runs `~/.cargo/bin/cargo` or `rustup run` itself, or unsets the
+  variables, is not held. An enforced limit needs a CPU cgroup per sandbox, which bubblewrap 0.6 does not make
+  and WSL2 without systemd may not offer.
+- **One agent can hold every slot,** with long builds or a `flock` of its own, and stop the others building:
+  lost time, not a crossed boundary.
+- **The builder's own builds count only through the builder's own wrapper,** pointed at the same folder.
+- **Not verified on macOS,** where a container backend's mounts cross a virtual machine and `flock` across it
+  was not tried.
+
+**Decided against for now (ADD-29, 2026-11-28): a cache of compiled artifacts shared between agents' builds.**
+- A shared Cargo build directory (`build.build-dir` or `CARGO_TARGET_DIR`) does not keep branches apart. Cargo
+  names a workspace crate's artifacts without its path, so a second worktree took the first's `x100-core` as
+  built (measured: 0.24 s, nothing compiled). Two branches would build into the same files, one at a time on
+  cargo's lock, and a test could run the other branch's code.
+- A cache agents write lets one agent plant code another runs: `sccache` keys an entry by its inputs and checks
+  nothing of what is stored under the key. A read-only one filled by a trusted job is safe, but `sccache` copies
+  each hit into the worktree's own `target`, so it saves time and not disk.
+- Most of a worktree's `target` is its own linked executables, one per integration-test file (197 in this
+  workspace, 39 in `x100d`), each holding the whole daemon and every dependency. No shared cache holds those.
+
+What bounds the disk instead is the workspace's dev profile in its root `Cargo.toml`: line tables only for the
+workspace's crates (file and line stay in panics and backtraces) and no debug info for dependencies. Full debug
+info made one worktree's build and test of this workspace about 120 GB. The measurements are in `docs/STATUS.md`.
+`CARGO_PROFILE_DEV_DEBUG=full` gives one build of the workspace's crates full debug info back. Not built: a quota
+on a running build.
 
 **Evidence of the checks.** The daemon's run of the project's check command is the evidence, not an agent's own run:
 an agent's transcript shows what it ran, but a report can say anything. With the check before every merge, a

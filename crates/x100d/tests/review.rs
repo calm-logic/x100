@@ -34,6 +34,7 @@ use x100_core::id::{ProjectId, TaskId};
 use x100_core::inbox::InboxItem;
 use x100_core::project::SettingChange;
 use x100_core::review::{CheckCommand, CheckGates, CheckOutcome, FileBody, LineKind, MergeReview};
+use x100_core::signal::AutoTrigger;
 use x100_core::task::TaskState;
 
 const FIRST: &str = "<html>\n<h1>Welcome</h1>\n<p>Fernleaf</p>\n</html>\n";
@@ -658,9 +659,11 @@ async fn a_failing_check_on_a_workers_merge_tells_the_worker_why() {
     daemon.terminate();
 }
 
-/// The lead waits on the merge of the work it accepted, after `delay_ms`, however the merge went
-/// meanwhile, and reports once its wait is over.
-fn waits_on_the_merge(delay_ms: u32) -> String {
+/// The lead waits on the merge of the work it accepted, and reports once its wait is over. With
+/// `after_it_lands`, the lead makes that call only once the daemon has told it the merge is done:
+/// it waits on a job that never fires meanwhile, and the word of the merge wakes it. Without, it
+/// waits in the turn that accepts, which a merge that lands in the accept has already ended.
+fn waits_on_the_merge(after_it_lands: bool) -> String {
     let lead_waits = r#"[[turn]]
 when = { start_pack_contains = "ROLE: Tech\n", input_contains = "Report on: " }
 repeat = true
@@ -669,26 +672,53 @@ steps = [
   { call = { wait = { on = { merge = "{{input:Report on}}" }, task = "{{input:Current task}}", progress = { note = "The site's merge is checked.", done = 80 } } } },
 ]
 "#;
-    assert!(EVERY_MERGE.contains(lead_waits));
-    let toml = |s: &str| s.replace('\n', "\\n");
-    EVERY_MERGE
-        .replace(
-            lead_waits,
-            &format!(
-                r#"{}
-[[turn]]
-when = {{ start_pack_contains = "ROLE: Tech\n", input_contains = "Your wait is over" }}
+    let told_done = r#"[[turn]]
+when = { start_pack_contains = "ROLE: Tech\n", input_contains = "The merge is done." }
 repeat = true
 steps = [
-  {{ call = {{ report = {{ task = "{{{{input:Current task}}}}", outcome = "completed", summary = "The site is built." }} }} }},
+  { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "The site is built." } } },
+]
+"#;
+    assert!(EVERY_MERGE.contains(lead_waits) && EVERY_MERGE.contains(told_done));
+    let reports = r#"[[turn]]
+when = { start_pack_contains = "ROLE: Tech\n", input_contains = "Your wait is over" }
+repeat = true
+steps = [
+  { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "The site is built." } } },
+]
+"#;
+    let script = if after_it_lands {
+        EVERY_MERGE
+            .replace(
+                lead_waits,
+                r#"[[turn]]
+when = { start_pack_contains = "ROLE: Tech\n", input_contains = "Report on: " }
+repeat = true
+steps = [
+  { call = { review = { task = "{{input:Report on}}", verdict = "accept" } }, save = "accepted" },
+  { call = { schedule = { when = { once = { at = 1894387600000 } }, does = { wake = { agent = "{{pack:Your id}}", note = "Never." } } } }, save = "never" },
+  { call = { wait = { on = { job = "{{never.job}}" }, task = "{{input:Current task}}", progress = { note = "The site's merge is checked.", done = 80 } } } },
 ]
 "#,
-                lead_waits.replace(
-                    "  { call = { wait = { on = { merge",
-                    &format!("  {{ sleep_ms = {delay_ms} }},\n  {{ call = {{ wait = {{ on = {{ merge"),
-                )
-            ),
-        )
+            )
+            .replace(
+                told_done,
+                &format!(
+                    r#"[[turn]]
+when = {{ start_pack_contains = "ROLE: Tech\n", input_contains = "The merge is done." }}
+steps = [
+  {{ call = {{ cancel_job = {{ job = "{{{{never.job}}}}" }} }} }},
+  {{ call = {{ wait = {{ on = {{ merge = "{{{{accepted.task}}}}" }}, task = "{{{{input:Current task}}}}", progress = {{ note = "The site is merged.", done = 90 }} }} }} }},
+]
+
+{reports}"#
+                ),
+            )
+    } else {
+        EVERY_MERGE.replace(lead_waits, &format!("{lead_waits}\n{reports}"))
+    };
+    let toml = |s: &str| s.replace('\n', "\\n");
+    script
         .replace("\"SECOND\"", &format!("\"{}\"", toml(SECOND)))
         .replace("\"FIRST\"", &format!("\"{}\"", toml(FIRST)))
 }
@@ -696,14 +726,31 @@ steps = [
 /// A lead whose `wait` on a merge comes after the merge ended, at the daemon tests' limit of one
 /// turn without progress: the wait is over at once with what came of the merge, the turn counts
 /// as having waited, and every task ends Done with nothing in the builder's list.
-async fn a_wait_after_the_merge(check: Option<CheckGates>, delay_ms: u32) {
+async fn a_wait_after_the_merge(check: Option<CheckGates>, after_it_lands: bool) {
     let env = Env::new();
-    std::fs::write(env.scripts.join("fake.toml"), waits_on_the_merge(delay_ms)).unwrap();
+    std::fs::write(
+        env.scripts.join("fake.toml"),
+        waits_on_the_merge(after_it_lands),
+    )
+    .unwrap();
     let mut daemon = env.spawn();
     let client = env.client().await;
     let project = create_project(&client, &env, "fernleaf").await;
     client
         .change_setting(project, SettingChange::MergeReview(Some(MergeReview::None)))
+        .await
+        .unwrap();
+    // The chief reflects once its report on the builder's task is accepted, in a task of its own
+    // that opens after the three below are Done and runs on: a read of "every task" raced it,
+    // seeing it in progress whenever the machine was slow. It is not what this test is about.
+    client
+        .change_setting(
+            project,
+            SettingChange::Reflect {
+                when: AutoTrigger::Accepted,
+                on: false,
+            },
+        )
         .await
         .unwrap();
     if let Some(gates) = check {
@@ -785,17 +832,17 @@ async fn a_wait_after_the_merge(check: Option<CheckGates>, delay_ms: u32) {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_wait_on_a_merge_that_landed_in_the_accept_is_over_at_once() {
-    a_wait_after_the_merge(None, 0).await;
+    a_wait_after_the_merge(None, false).await;
 }
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_wait_on_a_merge_into_a_branch_the_check_does_not_gate_is_over_at_once() {
-    a_wait_after_the_merge(Some(CheckGates::Main), 0).await;
+    a_wait_after_the_merge(Some(CheckGates::Main), false).await;
 }
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_wait_on_a_merge_whose_check_passed_before_the_call_is_over_at_once() {
-    a_wait_after_the_merge(Some(CheckGates::Every), 4_000).await;
+    a_wait_after_the_merge(Some(CheckGates::Every), true).await;
 }
 
 /// A daemon killed while a check ran, or while a merge was being made, leaves the check's copy of

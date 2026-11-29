@@ -75,6 +75,20 @@ pub struct DaemonSettings {
     /// Directories or files a sandbox shows read-only besides the programs the daemon finds on
     /// its search path: a toolchain installed somewhere unusual.
     pub sandbox_programs: Vec<PathBuf>,
+    /// The most builds that run at once in all sandboxes together (ADD-29): a build in one takes
+    /// one of this many slot files with an exclusive `flock` for as long as cargo runs, and waits
+    /// while every one is held. 0 limits nothing.
+    #[serde(default = "two")]
+    pub build_slots: u32,
+    /// The folder holding the build slots, `slot0` to `slot<n-1>`, shown read-only to every
+    /// sandbox. `None` is one of x100's own, under its data folder. A wrapper of the builder's
+    /// that takes the same files with `flock -n` shares the slots with sandboxes' builds.
+    #[serde(default)]
+    pub build_slots_dir: Option<PathBuf>,
+    /// A build that holds its slot waits, before cargo starts, while the machine has less free
+    /// memory than this.
+    #[serde(default = "eight_gib")]
+    pub build_memory_floor: ByteCount,
     /// The active decision model that classifies actions no rule covers. Kept in step with the
     /// first enabled entry in `decision_models`, and read as fallback for logs written before
     /// multiple providers existed.
@@ -102,6 +116,14 @@ pub struct DaemonSettings {
 
 fn on() -> bool {
     true
+}
+
+fn two() -> u32 {
+    2
+}
+
+fn eight_gib() -> ByteCount {
+    ByteCount::gib(8)
 }
 
 fn default_compact_at_context() -> Percent {
@@ -135,6 +157,9 @@ impl Default for DaemonSettings {
             projects_root: None,
             run_without_sandbox: false,
             sandbox_programs: Vec::new(),
+            build_slots: two(),
+            build_slots_dir: None,
+            build_memory_floor: eight_gib(),
             decision_model: None,
             decision_models: Vec::new(),
             decision_threshold: percent(70),
@@ -174,6 +199,9 @@ pub enum DaemonSetting {
     ProjectsRoot(PathBuf),
     RunWithoutSandbox(bool),
     SandboxPrograms(Vec<PathBuf>),
+    BuildSlots(u32),
+    BuildSlotsDir(Option<PathBuf>),
+    BuildMemoryFloor(ByteCount),
     DecisionModel(Option<DecisionModel>),
     DecisionModels(Vec<ConfiguredDecisionModel>),
     DecisionThreshold(Percent),
@@ -207,6 +235,9 @@ impl DaemonSettings {
             S::ProjectsRoot(v) => self.projects_root = Some(v),
             S::RunWithoutSandbox(v) => self.run_without_sandbox = v,
             S::SandboxPrograms(v) => self.sandbox_programs = v,
+            S::BuildSlots(v) => self.build_slots = v,
+            S::BuildSlotsDir(v) => self.build_slots_dir = v,
+            S::BuildMemoryFloor(v) => self.build_memory_floor = v,
             S::DecisionModel(v) => {
                 self.decision_model = v;
                 match v {
