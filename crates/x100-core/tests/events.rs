@@ -344,6 +344,15 @@ fn project_events() -> Vec<ProjectEvent> {
             provider: DecisionProvider::Jev,
             model: ModelName("jev-1.14.0".into()),
         }),
+        P::OneOffCalled(OneOffCall {
+            id: OneOffCallId::from_u128(7),
+            purpose: OneOffPurpose::RateTask {
+                task: TaskId::from_u128(1),
+            },
+            provider: DecisionProvider::Gemini,
+            model: ModelName("gemini-decision-1".into()),
+        }),
+        P::ChiefRated(ChiefRating::new(TaskId::from_u128(1), Rated::NotConnected)),
         P::ChiefRated(ChiefRating::new(
             MessageId::from_u128(1),
             Rated::Answered {
@@ -978,6 +987,10 @@ fn project_events() -> Vec<ProjectEvent> {
         P::EvidenceRemoved {
             evidence: x100_core::id::EvidenceId::from_u128(1),
         },
+        P::Removed {
+            migration: "2026-11-29".into(),
+            what: "driver_set".into(),
+        },
         P::ActionProposed(Action {
             id: ActionId::from_u128(2),
             agent: AgentId::from_u128(1),
@@ -1346,6 +1359,7 @@ fn project_variant(e: &ProjectEvent) -> &'static str {
         P::EnvironmentRemoved { .. } => "EnvironmentRemoved",
         P::EvidenceRecorded(_) => "EvidenceRecorded",
         P::EvidenceRemoved { .. } => "EvidenceRemoved",
+        P::Removed { .. } => "Removed",
     }
 }
 
@@ -1399,7 +1413,7 @@ where
 
 #[test]
 fn every_project_event_round_trips() {
-    round_trip(&project_events(), project_variant, 73);
+    round_trip(&project_events(), project_variant, 74);
 }
 
 #[test]

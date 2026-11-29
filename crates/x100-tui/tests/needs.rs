@@ -61,13 +61,13 @@ fn the_list_spans_projects_marks_what_is_new_and_resumes_from_its_row() {
     let (code, out, err) = x100(&run, &["pause", "--project", &second.to_string()]);
     assert_eq!(code, 0, "{err}");
     assert_eq!(out.trim(), format!("{second}\tpaused"));
-    screen.wait_for(&run.rt, "the pause is counted and marked", |t| {
+    screen.wait_for("the pause is counted and marked", |t| {
         t.contains("Needs you 1 *")
     });
     run.rt
         .block_on(run.client.request(PauseProject { project: first }))
         .unwrap();
-    screen.wait_for(&run.rt, "both are counted", |t| t.contains("Needs you 2 *"));
+    screen.wait_for("both are counted", |t| t.contains("Needs you 2 *"));
 
     // `x100 waiting` lists both, with their project.
     let (code, out, err) = x100(&run, &["waiting"]);
@@ -84,9 +84,7 @@ fn the_list_spans_projects_marks_what_is_new_and_resumes_from_its_row() {
 
     // Ctrl-W opens the list and clears the mark; r resumes the selected row's project.
     screen.ctrl('w');
-    let text = screen.wait_for(&run.rt, "the list is open", |t| {
-        t.contains("x100 · Needs you")
-    });
+    let text = screen.wait_for("the list is open", |t| t.contains("x100 · Needs you"));
     assert!(
         text.contains("Needs you 2 (Ctrl-W)") || text.contains("2 waiting"),
         "{text}"
@@ -101,7 +99,7 @@ fn the_list_spans_projects_marks_what_is_new_and_resumes_from_its_row() {
             (!s.projects.get(&selected)?.is_paused()).then_some(())
         }))
         .expect("the selected project resumes");
-    screen.wait_for(&run.rt, "one is left", |t| t.contains("1 waiting"));
+    screen.wait_for("one is left", |t| t.contains("1 waiting"));
 
     // Stopping a task that is not in progress is refused, and says why.
     let (code, _, err) = x100(
@@ -199,7 +197,7 @@ fn p_pauses_and_resumes_and_s_stops_the_selected_task_and_starts_it_again() {
                 .wait_for(WAIT, |s| s.projects.get(&id)?.is_paused().then_some(())),
         )
         .expect("P pauses");
-    screen.wait_for(&run.rt, "the title says so", |t| t.contains("Paused"));
+    screen.wait_for("the title says so", |t| t.contains("Paused"));
     screen.press(KeyCode::Char('P'));
     run.rt
         .block_on(
@@ -216,7 +214,7 @@ fn p_pauses_and_resumes_and_s_stops_the_selected_task_and_starts_it_again() {
             s.projects.get(&id)?.stop_covering(task).map(|_| ())
         }))
         .expect("S stops the task");
-    let text = screen.wait_for(&run.rt, "the row says stopped", |t| {
+    let text = screen.wait_for("the row says stopped", |t| {
         t.lines()
             .any(|l| l.contains("KEYS") && l.contains("Stopped"))
     });
@@ -273,9 +271,7 @@ fn a_blocked_harness_selected_in_the_list_names_t_in_the_footer_at_80_columns() 
         .expect("the harness is blocked");
     let mut screen = run.tui_sized(Remember::none(), 80, 24);
     screen.ctrl('w');
-    screen.wait_for(&run.rt, "the harness is listed", |t| {
-        t.contains("cannot be used")
-    });
+    screen.wait_for("the harness is listed", |t| t.contains("cannot be used"));
     let at = screen
         .tui
         .app
@@ -287,7 +283,7 @@ fn a_blocked_harness_selected_in_the_list_names_t_in_the_footer_at_80_columns() 
     for _ in 0..at {
         screen.press(KeyCode::Down);
     }
-    let text = screen.wait_for(&run.rt, "the footer names t", |t| {
+    let text = screen.wait_for("the footer names t", |t| {
         t.lines()
             .last()
             .is_some_and(|l| l.starts_with("t try again"))
@@ -299,7 +295,7 @@ fn a_blocked_harness_selected_in_the_list_names_t_in_the_footer_at_80_columns() 
         "a harness is in no project: {footer}"
     );
     screen.press(KeyCode::Char('t'));
-    screen.wait_for(&run.rt, "t tries it again", |t| {
+    screen.wait_for("t tries it again", |t| {
         t.contains("It will be tried with the next work that needs it")
     });
 }

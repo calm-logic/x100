@@ -383,6 +383,38 @@ impl DaemonProc {
         self.child.as_ref().expect("running").id()
     }
 
+    /// A client of this daemon once it answers, however long a busy machine takes to start it.
+    /// [`Env::client`] gives up after a fixed time, which a daemon replaying its log beside a full
+    /// load can run past; this one fails only when the daemon has exited without answering.
+    pub async fn client(&mut self, env: &Env) -> Client {
+        let mut options = Options::new(env.socket(), "test");
+        options.startup_timeout = HUNG;
+        let (client, mut ready) = Client::start(options);
+        let hung = std::time::Instant::now() + HUNG;
+        loop {
+            match tokio::time::timeout(Duration::from_millis(100), &mut ready).await {
+                Ok(answered) => {
+                    answered
+                        .expect("the client is there")
+                        .expect("the daemon answers");
+                    break;
+                }
+                Err(_) => {
+                    let child = self.child.as_mut().expect("running");
+                    if let Some(status) = child.try_wait().expect("the daemon's status") {
+                        panic!("the daemon exited with {status} before it answered");
+                    }
+                    assert!(
+                        std::time::Instant::now() < hung,
+                        "hung: the daemon runs and never answered"
+                    );
+                }
+            }
+        }
+        uncontained_if_no_sandbox(&client).await;
+        client
+    }
+
     /// SIGKILL: the daemon can clean up nothing.
     pub fn kill9(&mut self) {
         let mut child = self.child.take().expect("running");

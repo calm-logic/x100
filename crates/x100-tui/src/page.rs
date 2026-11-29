@@ -3,7 +3,7 @@
 
 use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
-use x100_core::id::{ActionId, AgentId, CredentialRef, DriverId, FileId, TaskId};
+use x100_core::id::{ActionId, AgentId, CredentialRef, DriverId, TaskId};
 
 pub const DIM: Style = Style::new().fg(Color::DarkGray);
 pub const BOLD: Style = Style::new().add_modifier(Modifier::BOLD);
@@ -18,7 +18,6 @@ pub enum Target {
     Agent(AgentId),
     Driver(DriverId),
     Task(TaskId),
-    File(FileId),
     SpecItem {
         spec: x100_core::spec::SpecKind,
         item: String,

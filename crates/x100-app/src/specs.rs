@@ -29,6 +29,8 @@ const KINDS: [SpecKind; 3] = [SpecKind::Brd, SpecKind::Prd, SpecKind::Add];
 /// Events the Specs tab emits to [`crate::tabs::MainPanel`].
 pub enum SpecsEvent {
     OpenTask(TaskId),
+    /// An id a comment names was clicked.
+    OpenRef(crate::markdown::Ref),
 }
 
 /// What the tab shows of one spec.
@@ -274,6 +276,13 @@ impl SpecsView {
         }
     }
 
+    /// Ensures a spec's thread is open, leaving it open if it already is.
+    pub fn show_thread(&mut self, target: Target, cx: &mut Context<Self>) {
+        if self.thread().is_none_or(|t| t.read(cx).on() != target) {
+            self.open_thread(target, cx);
+        }
+    }
+
     /// Opens a spec item's thread beside the spec, or closes it when it is already open.
     pub fn open_thread(&mut self, target: Target, cx: &mut Context<Self>) {
         if self.thread().is_some_and(|t| t.read(cx).on() == target) {
@@ -295,6 +304,7 @@ impl SpecsView {
                 } => this.open_spec_link(*spec, section.clone(), item.clone(), cx),
                 ThreadEvent::OpenTask(task) => cx.emit(SpecsEvent::OpenTask(*task)),
                 ThreadEvent::Review(_) => {}
+                ThreadEvent::OpenRef(found) => cx.emit(SpecsEvent::OpenRef(*found)),
             });
             self.thread = Some((view, sub));
         }
@@ -323,9 +333,10 @@ impl SpecsView {
 }
 
 fn status(status: SpecStatus) -> impl IntoElement {
-    let (label, colour) = match status {
-        SpecStatus::Draft => ("Draft", theme::ask()),
-        SpecStatus::Approved => ("Approved", theme::live()),
+    let label = x100_client::words::spec_status(status);
+    let colour = match status {
+        SpecStatus::Draft => theme::ask(),
+        SpecStatus::Approved => theme::live(),
     };
     div()
         .flex_none()

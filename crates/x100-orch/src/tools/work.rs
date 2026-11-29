@@ -482,6 +482,14 @@ fn report_with_prefix(
     if completed && let Some(t) = at.state.merging_into(me) {
         return Err(merging_words(at.state, t));
     }
+    // Nor may it go up while work delegated under the task is still out: the task would be done
+    // without it. A failed report always goes, so an agent can give up.
+    if completed {
+        let open = open_below(at.state, task);
+        if !open.is_empty() {
+            return Err(open_below_words(at.state, me, task, &open));
+        }
+    }
     let shown = super::evidence::shown(
         at,
         task,
@@ -564,6 +572,71 @@ fn merging_words(state: &ProjectState, t: TaskId) -> String {
          Your report would go up without it. Wait on it with `wait` on `merge` = {t}, then \
          report once it has landed; if it goes back to its assignee instead, you are told why, \
          and you review its next report as before."
+    )
+}
+
+/// The tasks under `task` that were delegated and are not finished: in progress, or reported and
+/// waiting for review. A task only planned, never delegated, holds no work, and a discarded one is
+/// done with, so neither keeps the task open. Below an open task, its assignee answers for the
+/// rest, so the walk stops there.
+fn open_below(state: &ProjectState, task: TaskId) -> Vec<TaskId> {
+    let mut open = Vec::new();
+    let mut next: Vec<TaskId> = state
+        .task(task)
+        .map_or_else(Vec::new, |r| r.children.clone());
+    next.reverse();
+    while let Some(t) = next.pop() {
+        let Some(rec) = state.task(t) else { continue };
+        match rec.state {
+            TaskState::InProgress(_) | TaskState::InReview(..) => open.push(t),
+            _ => next.extend(rec.children.iter().rev().copied()),
+        }
+    }
+    open
+}
+
+/// Why a completed report of `task` is refused while `open` is still out under it, naming each
+/// open task by number, id and assignee, and what to do about each.
+fn open_below_words(state: &ProjectState, me: AgentId, task: TaskId, open: &[TaskId]) -> String {
+    let who = |a: AgentId| match state.agent(a) {
+        Some(r) => format!("{a} ({})", r.role),
+        None => a.to_string(),
+    };
+    let lines: Vec<String> = open
+        .iter()
+        .filter_map(|t| state.task(*t).map(|r| (t, r)))
+        .map(|(t, r)| {
+            let name = format!("T-{:03} {t} ({})", r.seq + 1, r.task.title);
+            match &r.state {
+                TaskState::InReview(a, _) if a.delegator == Party::Agent(me) => format!(
+                    "- {name}, reported by {}: review it with `review`",
+                    who(a.assignee)
+                ),
+                TaskState::InReview(a, _) => format!(
+                    "- {name}, reported by {}: {} reviews it",
+                    who(a.assignee),
+                    match a.delegator {
+                        Party::Agent(d) => who(d),
+                        Party::Builder => "the builder".into(),
+                    }
+                ),
+                TaskState::InProgress(a) => format!(
+                    "- {name}, in progress with {}: wait on its report with `wait` on \
+                     `report` = {t}",
+                    who(a.assignee)
+                ),
+                _ => format!("- {name}"),
+            }
+        })
+        .collect();
+    let title = state
+        .task(task)
+        .map_or(String::new(), |r| r.task.title.clone());
+    format!(
+        "task {task} ({title}) still has work delegated under it that is not in: a completed \
+         report now would mark it done without that work.\n{}\nReport it once each of these \
+         is accepted or discarded. If the task cannot be done, report it failed.",
+        lines.join("\n")
     )
 }
 

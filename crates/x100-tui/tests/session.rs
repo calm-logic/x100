@@ -30,7 +30,7 @@ fn the_first_message_makes_the_project_and_the_next_run_reopens_it() {
     );
     type_brief(&mut first);
     first.press(KeyCode::Enter);
-    let text = first.wait_for(&run.rt, "the project is open on its chat", |s| {
+    let text = first.wait_for("the project is open on its chat", |s| {
         s.contains("x100 · Fernleaf") && s.contains("Setting it up now.")
     });
     assert!(text.contains("You    Launch Fernleaf"), "{text}");
@@ -43,9 +43,7 @@ fn the_first_message_makes_the_project_and_the_next_run_reopens_it() {
     drop(first);
 
     let mut second = run.tui(remember());
-    let text = second.wait_for(&run.rt, "the same project", |s| {
-        s.contains("x100 · Fernleaf")
-    });
+    let text = second.wait_for("the same project", |s| s.contains("x100 · Fernleaf"));
     let ui = second.tui.app.project_ui().expect("it opens on a project");
     assert_eq!((ui.id, ui.tab), (project, Tab::Budget), "{text}");
     assert!(text.contains("spent of this project's"), "{text}");
@@ -86,7 +84,7 @@ fn a_project_can_start_on_an_existing_folder() {
     assert!(screen.text().contains("Starts on the folder"));
     screen.type_text("Work on what is here");
     screen.press(KeyCode::Enter);
-    screen.wait_for(&run.rt, "the project is open", |s| s.contains("1 Chat"));
+    screen.wait_for("the project is open", |s| s.contains("1 Chat"));
     let project = screen.tui.app.project_ui().unwrap().id;
     let state = run.caught_up(project);
     assert_eq!(

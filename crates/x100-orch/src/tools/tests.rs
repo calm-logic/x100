@@ -73,6 +73,7 @@ impl Scene {
             own_changes: &self.own_changes,
             pages: &self.pages,
             found: None,
+            file_read: None,
             daemon: None,
             suppress_comment_wake: false,
         };
@@ -1037,6 +1038,291 @@ fn a_wait_on_a_merge_that_ended_is_over_at_once_and_one_on_no_merge_is_refused()
     );
 }
 
+/// The owner's decision of 2026-11-28: a wait on a report, a reply, a decision or a job that has
+/// happened already is over at once, its answer saying what happened, so the turn has waited. One
+/// on a job that can no longer fire is still refused.
+#[test]
+fn a_wait_on_what_has_happened_already_is_over_at_once_saying_what() {
+    use x100_core::agent::AgentEvent;
+    use x100_core::event::ProjectEvent;
+    use x100_core::job::{JobEvent, JobState};
+    use x100_core::party::{Actor, Party};
+    use x100_core::wait::WaitEnd;
+    let mut s = scene();
+    let over = |s: &Scene, agent: AgentId, task: TaskId, on: WaitOn| -> serde_json::Value {
+        let call = ToolCall::Wait {
+            on,
+            deadline: None,
+            task,
+            progress: progress(),
+        };
+        let plan = s
+            .call(agent, &call)
+            .unwrap_or_else(|e| panic!("{on:?} refused: {e}"));
+        assert!(
+            plan.events.iter().any(|(_, e)| matches!(
+                e,
+                ProjectEvent::Agent {
+                    event: AgentEvent::WaitOpened(_),
+                    ..
+                }
+            )) && plan.events.iter().any(|(_, e)| matches!(
+                e,
+                ProjectEvent::Agent {
+                    event: AgentEvent::WaitEnded {
+                        end: WaitEnd::Satisfied,
+                        ..
+                    },
+                    ..
+                }
+            )),
+            "{on:?} is opened and over at once"
+        );
+        let after = s.settles(agent, &call);
+        assert_eq!(
+            after.agent(agent).unwrap().waits.len(),
+            s.state.agent(agent).unwrap().waits.len(),
+            "{on:?} leaves no wait open"
+        );
+        serde_json::from_str(plan.reply.as_deref().unwrap()).unwrap()
+    };
+
+    // A report that has come.
+    let (reported, by) = s
+        .state
+        .tasks()
+        .find_map(|t| match &t.state {
+            TaskState::InReview(a, _) => match a.delegator {
+                Party::Agent(d) => Some((t.task.id, d)),
+                Party::Builder => None,
+            },
+            _ => None,
+        })
+        .expect("a task in review");
+    let held = s.state.current_task(by).unwrap().task.id;
+    let answer = over(&s, by, held, WaitOn::Report(reported));
+    assert_eq!(answer["task"], serde_json::json!(reported));
+    assert_eq!(answer["reported"], "completed");
+    assert!(!answer["summary"].as_str().unwrap().is_empty());
+    assert!(
+        answer["over"]
+            .as_str()
+            .unwrap()
+            .contains("had come already")
+    );
+
+    // A reply that has come: the chief's first question to the builder was answered.
+    let ceo = s.f.ceo;
+    let (asked, reply) = s
+        .state
+        .messages()
+        .find_map(|m| {
+            (m.message.route == x100_core::message::Route::CeoToBuilder)
+                .then_some(())
+                .and(m.reply.map(|r| (m.message.id, r)))
+        })
+        .expect("a question the builder answered");
+    let ceo_task = s.state.current_task(ceo).unwrap().task.id;
+    let answer = over(
+        &s,
+        ceo,
+        ceo_task,
+        WaitOn::Reply {
+            message: asked,
+            from: Party::Builder,
+        },
+    );
+    assert_eq!(answer["reply"]["message"], serde_json::json!(reply));
+    assert_eq!(
+        answer["reply"]["body"],
+        s.state.message(reply).unwrap().message.body
+    );
+
+    // A decision made: an action of the agent's that is no longer held.
+    let (decided, agent) = s
+        .state
+        .actions()
+        .filter(|a| a.state != x100_core::action::ActionState::Held)
+        .find_map(|a| {
+            let me = a.action.agent;
+            s.state.current_task(me).map(|_| (a.action.id, me))
+        })
+        .expect("a decided action of an agent at work");
+    let task = s.state.current_task(agent).unwrap().task.id;
+    let answer = over(&s, agent, task, WaitOn::Decision(decided));
+    assert_eq!(answer["action"], serde_json::json!(decided));
+    assert!(answer["decided"].is_string());
+
+    // A job cancelled, which can no longer fire, and one that has fired.
+    let cancelled = s.f.smoke_job;
+    assert!(matches!(
+        s.state.job(cancelled).unwrap().state,
+        JobState::Cancelled
+    ));
+    let call = ToolCall::Wait {
+        on: WaitOn::Job(cancelled),
+        deadline: None,
+        task: held,
+        progress: progress(),
+    };
+    assert!(s.refused(by, &call).contains("become impossible"));
+    let job = JobId::from_u128(0x10b);
+    let mut seq = s.state.seq().unwrap().0;
+    for event in [
+        ProjectEvent::JobScheduled(x100_core::job::Job {
+            id: job,
+            when: Schedule::Once { at: s.clock.now() },
+            does: x100_core::job::ProjectJob::Wake {
+                scheduled_by: by,
+                agent: by,
+                note: "Look again.".into(),
+            },
+        }),
+        ProjectEvent::Job {
+            job,
+            event: JobEvent::Fired { at: s.clock.now() },
+        },
+    ] {
+        seq += 1;
+        s.state
+            .apply(&Envelope {
+                seq: Seq(seq),
+                at: s.clock.now(),
+                by: Actor::Daemon,
+                event,
+            })
+            .unwrap();
+    }
+    let answer = over(&s, by, held, WaitOn::Job(job));
+    assert_eq!(answer["job"], serde_json::json!(job));
+    assert!(answer["over"].as_str().unwrap().contains("fired already"));
+}
+
+/// Brings in every task delegated under `task` that is still out, as its delegator would: one in
+/// progress is reported and discarded, one reported is discarded, one merging lands.
+fn all_in_below(s: &mut Scene, task: TaskId) {
+    use x100_core::event::ProjectEvent;
+    use x100_core::evidence::Shown;
+    use x100_core::party::{Actor, Party};
+    use x100_core::task::{Outcome, Report, TaskEvent};
+
+    let mut below = s.state.task(task).unwrap().children.clone();
+    while let Some(t) = below.pop() {
+        let rec = s.state.task(t).unwrap();
+        below.extend(rec.children.iter().copied());
+        let (assignee, delegator) = match &rec.state {
+            TaskState::InProgress(a) | TaskState::InReview(a, _) | TaskState::Promoting(a, _) => {
+                (a.assignee, a.delegator)
+            }
+            _ => continue,
+        };
+        let by_delegator = match delegator {
+            Party::Agent(d) => Actor::Agent(d),
+            Party::Builder => Actor::Builder,
+        };
+        let discard = TaskEvent::Reviewed(Verdict::Discard {
+            reason: "Not needed.".into(),
+        });
+        let events = match &rec.state {
+            TaskState::InProgress(_) => vec![
+                (
+                    Actor::Agent(assignee),
+                    TaskEvent::Reported(Report {
+                        outcome: Outcome::Completed,
+                        summary: "Done.".into(),
+                        shown: Shown::Nothing,
+                    }),
+                ),
+                (by_delegator, discard),
+            ],
+            TaskState::InReview(..) => vec![(by_delegator, discard)],
+            _ => vec![(
+                Actor::Daemon,
+                TaskEvent::Merged {
+                    commit: x100_core::git::CommitId("2".repeat(40)),
+                },
+            )],
+        };
+        for (by, event) in events {
+            let seq = s.state.seq().unwrap().0 + 1;
+            s.state
+                .apply(&Envelope {
+                    seq: Seq(seq),
+                    at: s.clock.now(),
+                    by,
+                    event: ProjectEvent::Task { task: t, event },
+                })
+                .expect("folds");
+        }
+    }
+}
+
+/// What keeps a completed report back: the tasks delegated under it that are in progress, or
+/// reported and not yet reviewed, each named with its number, its assignee and what to do. A task
+/// only planned holds no work, and a discarded one is done with, so neither does; and a failed
+/// report goes whatever is out, so an agent can always give up.
+#[test]
+fn a_completed_report_waits_for_the_work_delegated_under_it() {
+    let mut s = scene();
+    let (ceo, epic) = (s.f.ceo, s.f.brief);
+    let report = |outcome| ToolCall::Report {
+        task: epic,
+        outcome,
+        summary: "Launched.".into(),
+        no_evidence: None,
+        evidence: vec![],
+    };
+    let refused = s.refused(ceo, &report(AgentOutcome::Completed));
+    let (site, copy) = (s.f.site, s.f.copy);
+    let number = |t| s.state.task(t).unwrap().seq + 1;
+    for words in [
+        format!("task {epic} (Launch Fernleaf) still has work delegated under it that is not in"),
+        format!(
+            "- T-{:03} {site} (Build the site), in progress with {} (Tech): wait on its report \
+             with `wait` on `report` = {site}",
+            number(site),
+            s.f.tech
+        ),
+        format!(
+            "- T-{:03} {copy} (Write the launch copy), reported by {} (Marketing): review it \
+             with `review`",
+            number(copy),
+            s.f.marketing
+        ),
+        "If the task cannot be done, report it failed.".to_owned(),
+    ] {
+        assert!(refused.contains(&words), "{words:?} is not in: {refused}");
+    }
+    let failed = AgentOutcome::Failed {
+        reason: "The launch is off.".into(),
+    };
+    s.call(ceo, &report(failed)).expect("a failed report goes");
+
+    // Discarded, and planned under it, the report goes.
+    all_in_below(&mut s, epic);
+    s.state = s.folds(
+        ceo,
+        &ToolCall::RaiseTask {
+            title: "Dark mode".into(),
+            ask: "Add it.".into(),
+            part: None,
+            attachments: vec![],
+            parent: Some(epic),
+            serves: None,
+            spec_links: vec![],
+            spec_ids: vec![],
+            codebases: vec![],
+        },
+    );
+    assert!(
+        s.state
+            .tasks()
+            .any(|t| t.task.title == "Dark mode" && matches!(t.state, TaskState::NewIdea))
+    );
+    s.call(ceo, &report(AgentOutcome::Completed))
+        .expect("with the work under it in, the report goes");
+}
+
 #[test]
 fn chief_can_resume_or_report_a_failed_builder_task_from_in_review() {
     use x100_core::event::ProjectEvent;
@@ -1113,7 +1399,8 @@ fn chief_can_resume_or_report_a_failed_builder_task_from_in_review() {
     assert_eq!(sent_back_after_resume, sent_back_before);
 
     // Path 2: report submits a completed report directly from InReview(Failed) and plans a
-    // merge to main without emitting a SentBack signal.
+    // merge to main without emitting a SentBack signal. Not while the team's work under it is
+    // still out: once all of it is in, it goes.
     let report = ToolCall::Report {
         task: epic,
         outcome: AgentOutcome::Completed,
@@ -1121,6 +1408,13 @@ fn chief_can_resume_or_report_a_failed_builder_task_from_in_review() {
         no_evidence: None,
         evidence: vec![],
     };
+    let refused = s.refused(ceo, &report);
+    assert!(
+        refused.contains("still has work delegated under it that is not in"),
+        "{refused}"
+    );
+    let out = s.state.clone();
+    all_in_below(&mut s, epic);
     let plan = s.call(ceo, &report).expect("direct report allowed");
     assert_eq!(
         plan.merge.as_ref().map(|m| m.into),
@@ -1138,6 +1432,7 @@ fn chief_can_resume_or_report_a_failed_builder_task_from_in_review() {
         .filter(|sig| sig.kind == SignalKind::SentBack)
         .count();
     assert_eq!(sent_back_after_report, sent_back_before);
+    s.state = out;
 
     // A non-builder task in InReview (delegated by an agent) is still refused by start_task
     // and by report from its assignee.
@@ -1199,6 +1494,7 @@ fn delegate_takes_an_ordered_list_of_models_checked_against_what_is_allowed() {
             own_changes: &s.own_changes,
             pages: &s.pages,
             found: None,
+            file_read: None,
             daemon: Some(&daemon),
             suppress_comment_wake: false,
         };
@@ -1504,6 +1800,7 @@ fn first_class_spec_docs_specs_codebases_environments_evidence_and_vault_scopes(
         own_changes: &[],
         pages: &[],
         found: None,
+        file_read: None,
         daemon: Some(&daemon),
         suppress_comment_wake: false,
     };

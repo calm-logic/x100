@@ -6,7 +6,6 @@ mod common;
 use common::*;
 use ratatui::crossterm::event::KeyCode;
 use x100_client::words;
-use x100_core::agent::AgentState;
 use x100_core::fold::ProjectState;
 use x100_core::id::ProjectId;
 use x100_core::spec::SpecKind;
@@ -62,7 +61,7 @@ impl Open {
     }
 
     fn wait(&mut self, what: &str, done: impl FnMut(&str) -> bool) -> String {
-        self.screen.wait_for(&self.run.rt, what, done)
+        self.screen.wait_for(what, done)
     }
 }
 
@@ -400,5 +399,4 @@ fn tab_keys_and_dots() {
         .unwrap();
     let text = o.wait("Tasks has a dot", |s| s.contains("5 Tasks•"));
     shows(&text, "5 Tasks•");
-    let _ = AgentState::Idle;
 }

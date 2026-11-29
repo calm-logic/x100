@@ -315,4 +315,13 @@ pub enum ProjectEvent {
     EvidenceRemoved {
         evidence: EvidenceId,
     },
+
+    /// What a one-off migration took out of the log, in the place of the row it replaced, so
+    /// every sequence number after it, and every reference to one, stays as it was. `migration`
+    /// names the migration by its date, and `what` says what the row was, such as `driver_set`.
+    /// It changes nothing.
+    Removed {
+        migration: String,
+        what: String,
+    },
 }

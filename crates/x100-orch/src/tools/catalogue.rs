@@ -21,6 +21,7 @@ pub(crate) enum Tool {
     UpdateTask,
     ReadSpec,
     WriteSpec,
+    ReadFile,
     AddFile,
     SetPreview,
     LoadSkill,
@@ -94,7 +95,7 @@ pub(crate) const ON_MAIN: &str = "Your work is on the project's main branch now.
      inbox.";
 
 impl Tool {
-    pub const ALL: [Tool; 52] = [
+    pub const ALL: [Tool; 53] = [
         Tool::Delegate,
         Tool::Review,
         Tool::Report,
@@ -108,6 +109,7 @@ impl Tool {
         Tool::UpdateTask,
         Tool::ReadSpec,
         Tool::WriteSpec,
+        Tool::ReadFile,
         Tool::AddFile,
         Tool::SetPreview,
         Tool::LoadSkill,
@@ -164,6 +166,7 @@ impl Tool {
             ToolCall::UpdateTask { .. } => Tool::UpdateTask,
             ToolCall::ReadSpec { .. } => Tool::ReadSpec,
             ToolCall::WriteSpec { .. } => Tool::WriteSpec,
+            ToolCall::ReadFile { .. } => Tool::ReadFile,
             ToolCall::AddFile { .. } => Tool::AddFile,
             ToolCall::SetPreview { .. } => Tool::SetPreview,
             ToolCall::LoadSkill { .. } => Tool::LoadSkill,
@@ -226,6 +229,7 @@ impl Tool {
             Tool::UpdateTask => "update_task",
             Tool::ReadSpec => "read_spec",
             Tool::WriteSpec => "write_spec",
+            Tool::ReadFile => "read_file",
             Tool::AddFile => "add_file",
             Tool::SetPreview => "set_preview",
             Tool::LoadSkill => "load_skill",
@@ -317,6 +321,7 @@ impl Tool {
             self,
             Tool::LoadSkill
                 | Tool::ReadSpec
+                | Tool::ReadFile
                 | Tool::ReadNote
                 | Tool::SearchNotes
                 | Tool::SearchLog
@@ -405,7 +410,9 @@ impl Tool {
                  the project's main branch; if a top-level builder task failed into `InReview`, \
                  the chief can also call `report` on it directly once the work is ready. The \
                  chief's and a lead's work is what they accepted from their agents: while their \
-                 working directory holds changes of their own, this is refused. This ends your \
+                 working directory holds changes of their own, this is refused, and a completed \
+                 report is refused while a task delegated under it is in progress or waits for \
+                 your review (a failed one always goes). This ends your \
                  part in the turn. Returns the task's id."
             }
             Tool::Message => {
@@ -418,8 +425,8 @@ impl Tool {
             Tool::Wait => {
                 "Stop working until something happens: the report on a task you delegated, a \
                  reply to a message you sent, a job firing, the decision on a held action, or the \
-                 merge of a task you accepted, which is over at once, saying how it went, if the \
-                 merge has ended already. \
+                 merge of a task you accepted. If it has happened already, the wait is over at \
+                 once and its answer says what happened. \
                  Give your progress note on the task you hold, so whoever picks it up next knows \
                  where it stands. Anything new in your inbox wakes you too, and so does the \
                  deadline, which defaults to the daemon's. This ends your part in the turn. \
@@ -488,6 +495,13 @@ impl Tool {
                  line items (optionally prefixed with stable codes such as BRD-1, PRD-1, ADD-1) \
                  so tasks can link to them and the builder can comment on individual points. \
                  Returns the revision's number."
+            }
+            Tool::ReadFile => {
+                "Read one of the project's files by its id (`fil_...`), as a message, a task or a \
+                 comment names it: what the builder attached, a screenshot, a recording's file. A \
+                 text file comes back as its text, up to 256 KiB; a PNG, JPEG, GIF or WebP image \
+                 comes back as the image, up to 5 MiB. Any other kind, or a larger file, is \
+                 refused. Returns the file's name, media type and size, then its contents."
             }
             Tool::AddFile => {
                 "Record a file whose bytes are already in the project's file store, by name and \

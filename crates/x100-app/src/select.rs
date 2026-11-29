@@ -370,7 +370,7 @@ struct RegionHit {
 }
 
 #[derive(Clone)]
-enum DragMode {
+pub(crate) enum DragMode {
     Char,
     Word { anchor_word: Range<usize> },
     Line { anchor_line: Range<usize> },
@@ -1040,12 +1040,6 @@ impl SelectableText {
     /// Inherit the parent element's cursor style instead of forcing an I-beam cursor.
     pub fn inherit_cursor(mut self) -> Self {
         self.inherit_cursor = true;
-        self
-    }
-
-    /// Assigns an element id (needed when [`Self::on_click`] is used for links).
-    pub fn with_id(mut self, id: impl Into<ElementId>) -> Self {
-        self.element_id = Some(id.into());
         self
     }
 

@@ -102,7 +102,7 @@ fn remembered() -> Shelf {
 
 impl Shelf {
     fn wait(&mut self, what: &str, done: impl FnMut(&str) -> bool) -> String {
-        self.screen.wait_for(&self.run.rt, what, done)
+        self.screen.wait_for(what, done)
     }
 
     fn skills(&self) -> x100_proto::Skills {

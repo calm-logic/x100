@@ -22,7 +22,7 @@ pub use review::{MergeStage, MergeView};
 pub use tree::Rollup;
 pub use waiting::{Act, Key, Stuck, Waiting, WaitingKind};
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
@@ -164,6 +164,16 @@ pub struct ProjectState {
     pub(super) reflections: Vec<ReflectionRecord>,
     #[serde(default)]
     pub(super) first_message: FirstMessage,
+    /// The rating in force: the latest the chief had.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) rating: Option<rating::InForce>,
+    /// A new task of the builder's whose rating the chief's next turn on it waits for.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) task_due: Option<TaskId>,
+    /// Every task the builder gave the chief, a reflection's aside, so a task started again is not
+    /// new.
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub(super) builder_tasks: BTreeSet<TaskId>,
     #[serde(default)]
     pub(super) chief_range_set: bool,
     /// The builder's stops in force, by what each named.
@@ -340,6 +350,31 @@ impl ProjectState {
                 }
                 false
             }
+            // Every driver starts within its agent's effort range, but the builder's chat pick
+            // may run the chief beyond it without widening it. Admission, not apply: until
+            // PRD-83 the override was a builder message at that effort waiting in the chief's
+            // inbox, so a log written then may hold a start this rule would refuse, and it must
+            // still open as it was.
+            ProjectEvent::DriverStarted(d) => {
+                if let Some(range) = project.team.effort(d.agent) {
+                    let picked = project.ceo == d.agent
+                        && project
+                            .chat_pick
+                            .as_ref()
+                            .is_some_and(|c| c.effort == Some(d.effort));
+                    if !range.contains(d.effort) && !picked {
+                        return Err(FoldError {
+                            seq: e.seq,
+                            record: Some(Record::Driver(d.id)),
+                            cause: Corrupt::OutOfRange {
+                                effort: d.effort,
+                                range,
+                            },
+                        });
+                    }
+                }
+                false
+            }
             _ => false,
         };
         if joins && !project.is_initialized() {
@@ -377,7 +412,7 @@ impl ProjectState {
             self.bare_team_history(stamp, step);
         }
         self.signals_of(stamp, &e.event, &mut ch);
-        self.first_message_after(&e.event);
+        self.first_message_after(&e.event, e.by);
         self.seq = Some(e.seq);
         Ok(ch)
     }
@@ -432,7 +467,7 @@ impl ProjectState {
             P::Checkpointed { agent, .. } | P::BranchRefreshed { agent, .. } => {
                 self.agent_mut(*agent).map(|_| ())
             }
-            P::OneOffCalled(_) | P::CredentialUsed(_) => Ok(()),
+            P::OneOffCalled(_) | P::CredentialUsed(_) | P::Removed { .. } => Ok(()),
             P::ChiefRated(r) => self.chief_rated(r, ch),
             P::Charged(c) => self.charged(c, ch),
             P::BudgetReached(_) => {

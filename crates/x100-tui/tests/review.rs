@@ -76,11 +76,11 @@ fn a_merge_is_reviewed_commented_on_sent_back_and_approved_in_the_terminal() {
     screen.tui.app.set_tab(Tab::Settings);
     assert!(screen.select(&Target::Setting(Setting::MergeReview)));
     screen.press(KeyCode::Enter);
-    screen.wait_for(&run.rt, "none wait", |t| {
+    screen.wait_for("none wait", |t| {
         t.contains("Merges that wait for you  none")
     });
     screen.press(KeyCode::Enter);
-    screen.wait_for(&run.rt, "merges into main wait", |t| {
+    screen.wait_for("merges into main wait", |t| {
         t.contains("Merges that wait for you  into main")
     });
     assert!(screen.select(&Target::Setting(Setting::Check)));
@@ -88,19 +88,15 @@ fn a_merge_is_reviewed_commented_on_sent_back_and_approved_in_the_terminal() {
     screen.type_text("echo 'test page::title ... ok'; echo 'test result: ok. 1 passed'");
     screen.press(KeyCode::Enter);
     screen.press(KeyCode::Enter);
-    screen.wait_for(
-        &run.rt,
-        "the check is set, into main only until chosen",
-        |t| {
-            t.contains("Check before a merge")
-                && t.contains("echo 'test page::title ... ok'")
-                && t.contains("The check runs before     into main only")
-        },
-    );
+    screen.wait_for("the check is set, into main only until chosen", |t| {
+        t.contains("Check before a merge")
+            && t.contains("echo 'test page::title ... ok'")
+            && t.contains("The check runs before     into main only")
+    });
     // Before every merge, so the worker's merge into Tech's branch is checked too.
     assert!(screen.select(&Target::Setting(Setting::CheckGates)));
     screen.press(KeyCode::Enter);
-    screen.wait_for(&run.rt, "the check runs before every merge", |t| {
+    screen.wait_for("the check runs before every merge", |t| {
         t.contains("The check runs before     every merge")
     });
 
@@ -128,19 +124,17 @@ fn a_merge_is_reviewed_commented_on_sent_back_and_approved_in_the_terminal() {
 
     // The chat's card says the report waits for review, not that it is done.
     screen.tui.app.set_tab(Tab::Chat);
-    screen.wait_for(&run.rt, "the report waits for review in the chat", |t| {
+    screen.wait_for("the report waits for review in the chat", |t| {
         t.contains("reported · waits for your review")
     });
 
     // The list, and the review from it.
     screen.ctrl('w');
-    let list = screen.wait_for(&run.rt, "the merge is listed", |t| {
-        t.contains("Merge to review")
-    });
+    let list = screen.wait_for("the merge is listed", |t| t.contains("Merge to review"));
     assert!(list.contains("and its check passed"), "{list}");
     assert!(list.contains("Enter review"), "{list}");
     screen.press(KeyCode::Enter);
-    let review = screen.wait_for(&run.rt, "the review's diff is read", |t| {
+    let review = screen.wait_for("the review's diff is read", |t| {
         t.contains("site.html") && t.contains("<h1>Fernleaf</h1>")
     });
     assert!(
@@ -177,13 +171,11 @@ fn a_merge_is_reviewed_commented_on_sent_back_and_approved_in_the_terminal() {
     let mut narrow = run.tui_sized(Remember::none(), 80, 40);
     narrow.tui.app.open_project(project);
     narrow.ctrl('w');
-    narrow.wait_for(&run.rt, "the merge is listed at 80 columns", |t| {
+    narrow.wait_for("the merge is listed at 80 columns", |t| {
         t.contains("Merge to review")
     });
     narrow.press(KeyCode::Enter);
-    let small = narrow.wait_for(&run.rt, "the review at 80 columns", |t| {
-        t.contains("site.html")
-    });
+    let small = narrow.wait_for("the review at 80 columns", |t| t.contains("site.html"));
     let rows: Vec<&str> = small.lines().collect();
     assert!(
         rows[4].starts_with("Esc back · ↑↓ line · c comment · a approve"),
@@ -273,7 +265,7 @@ fn a_merge_is_reviewed_commented_on_sent_back_and_approved_in_the_terminal() {
         .find_map(|e| e.comment().and_then(|c| c.at.clone()))
         .unwrap();
     assert_eq!(line.writer.map(|w| w.agent), Some(worker));
-    let shown = screen.wait_for(&run.rt, "the comment under its line", |t| {
+    let shown = screen.wait_for("the comment under its line", |t| {
         t.contains("┃ You") && t.contains("Name the farm in full.")
     });
     let at = |s: &str| shown.find(s).unwrap();
@@ -294,9 +286,7 @@ fn a_merge_is_reviewed_commented_on_sent_back_and_approved_in_the_terminal() {
             (v.candidate != Some(&first) && held(p, task)).then_some(())
         }))
         .expect("a new merge waits for review");
-    let again = screen.wait_for(&run.rt, "the new diff", |t| {
-        t.contains("<h1>Fernleaf Farms</h1>")
-    });
+    let again = screen.wait_for("the new diff", |t| t.contains("<h1>Fernleaf Farms</h1>"));
     assert!(again.contains("earlier version"), "{again}");
 
     // Main moves while the merge waits: the builder commits its stylesheet by hand, so the merge
@@ -331,17 +321,17 @@ fn a_merge_is_reviewed_commented_on_sent_back_and_approved_in_the_terminal() {
         }))
         .expect("the merge made again waits for review again");
     assert_eq!(git(&["rev-parse", "HEAD"]), moved, "nothing landed");
-    let held_again = screen.wait_for(&run.rt, "the review says why it waits again", |t| {
+    let held_again = screen.wait_for("the review says why it waits again", |t| {
         t.contains("Waits for your review again to merge into main: main moved 1 commit since")
     });
     assert!(!held_again.contains("style.css"), "{held_again}");
     screen.press(KeyCode::Esc);
     screen.tui.app.set_tab(Tab::Chat);
-    screen.wait_for(&run.rt, "the card says it waits for review again", |t| {
+    screen.wait_for("the card says it waits for review again", |t| {
         t.contains("reported · waits for your review again: main moved")
     });
     screen.ctrl('w');
-    let list = screen.wait_for(&run.rt, "the merge is listed again", |t| {
+    let list = screen.wait_for("the merge is listed again", |t| {
         t.contains("waits for your review again to merge into main")
     });
     assert!(
@@ -349,7 +339,7 @@ fn a_merge_is_reviewed_commented_on_sent_back_and_approved_in_the_terminal() {
         "{list}"
     );
     screen.press(KeyCode::Enter);
-    screen.wait_for(&run.rt, "the review of the merge made again", |t| {
+    screen.wait_for("the review of the merge made again", |t| {
         t.contains("Waits for your review again")
     });
 
@@ -360,12 +350,12 @@ fn a_merge_is_reviewed_commented_on_sent_back_and_approved_in_the_terminal() {
             matches!(t.state, TaskState::Done(..)).then_some(())
         }))
         .expect("Approve lands the merge");
-    screen.wait_for(&run.rt, "the review says it is done", |t| {
+    screen.wait_for("the review says it is done", |t| {
         t.contains("not waiting any more")
     });
     screen.press(KeyCode::Esc);
     screen.tui.app.set_tab(Tab::Chat);
-    let chat = screen.wait_for(&run.rt, "the report is done once merged", |t| {
+    let chat = screen.wait_for("the report is done once merged", |t| {
         t.contains("Fernleaf site\u{201d}, done")
     });
     assert!(

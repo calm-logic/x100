@@ -234,13 +234,17 @@ fn task_id(p: &ProjectState, given: &str) -> Result<TaskId, String> {
         .trim_start_matches('-')
         .parse()
         .map_err(|_| format!("{given} is neither a task id (tsk_...) nor a number (T-004)"))?;
-    let mut order: Vec<_> = p.tasks().map(|t| (t.seq, t.task.id)).collect();
-    order.sort();
+    let order = x100_client::roadmap::opened_order(p);
     number
         .checked_sub(1)
         .and_then(|i| order.get(i))
-        .map(|(_, id)| *id)
-        .ok_or_else(|| format!("no task T-{number:03} in this project"))
+        .map(|t| t.task.id)
+        .ok_or_else(|| {
+            format!(
+                "no task {} in this project",
+                x100_client::roadmap::task_code(number)
+            )
+        })
 }
 
 fn stop_target(p: &ProjectState, given: &str) -> Result<StopTarget, String> {
@@ -439,14 +443,9 @@ async fn send(c: &Client, a: &Args) -> Result<String, String> {
     let in_reply_to = match a.text("in_reply_to") {
         Some(r) => Some(parse::<MessageId>(r)?),
         None if a.flag("new_thread").unwrap_or(false) => None,
-        // As the composer does: a message answers the question the chief waits on.
+        // As the app and the terminal do: the chief's newest open question.
         None => read(c, a, |p, _| {
-            let mut open: Vec<_> = p
-                .open_questions()
-                .filter(|m| m.message.route == Route::CeoToBuilder)
-                .collect();
-            open.sort_by_key(|m| m.at);
-            Ok(open.first().map(|m| m.message.id))
+            Ok(x100_client::waiting::question_answered(p, None).map(|m| m.message.id))
         })?,
     };
     let mut attachments = Vec::new();
