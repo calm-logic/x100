@@ -209,6 +209,11 @@ turn and Warm between turns.
   loop hears that a driver ended only after that, and may still offer it to the router as the agent's warm
   driver; a warm driver whose end is in the log is no warm driver, so it is neither reused nor its room freed a
   second time for the driver that replaces it (tsk_01M8J21K21AWCJDCW1KP2QWSP6).
+- When the turn loop sends a stop, it marks that slot as ending. A turn or compaction notification already
+  on its way cannot make the slot warm again. A wake can reach the inbox as the old driver's task cleans
+  up, and stays there until the loop receives the driver's exit and prepares the handoff. The ending slot
+  counts toward its worker's concurrency limit. In concurrent mode, other slots can still run within the
+  fleet's existing machine and login limits.
 - The task a work driver acts for is one rule, `x100_core::driver::acts_for`, which the orchestrator's driver
   slots and the fold's refusal of a second driver for a task both read. A driver started for a task (a worker
   with `max_concurrency > 1` starts one per task) acts for that task alone, whatever its agent took up last. One
