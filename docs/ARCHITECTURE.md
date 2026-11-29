@@ -2320,8 +2320,11 @@ one folder. Three daemon settings, shown with the others in `daemon_settings`:
   its worktrees among it (x100d `build_slots` tests each);
 - `build_memory_floor`, the free memory a build waits for once it has its slot (8 GB).
 
-At start the daemon writes `sb/builds/bin/cargo`, a shim that runs the cargo in `~/.cargo/bin`
-(`x100d::contain::build_shim`), and its own slots beside it. Before a sandbox is made, the daemon makes any of
+At start the daemon writes `sb/builds/bin/cargo`, a shim that runs the cargo in `~/.cargo/bin`, else the first
+on the daemon's `PATH` (`x100d::contain::build_shim`), and its own slots beside it. A sandbox that does not show
+that cargo, such as a wrapper of the builder's earlier on the daemon's `PATH`, gets the one in `$CARGO_HOME/bin`,
+the toolchain its setup names, else the next `cargo` on its `PATH` that is not the shim; with none the shim says
+to show the toolchain and exits 127, as a missing command does. Before a sandbox is made, the daemon makes any of
 `slot0` to `slot<n-1>` missing in the folder (`ensure_slots`), leaving the others as they are. Every agent's, lab
 driver's, check's and preview's sandbox, and every process an agent starts, shows both folders read-only, with
 the shim's `bin` first on its `PATH` and the slots, their number and the floor in `X100_BUILD_SLOTS`,
