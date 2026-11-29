@@ -9,6 +9,7 @@
 
 mod access;
 mod catalogue;
+mod curate;
 mod entities;
 mod evidence;
 mod integrate;
@@ -316,6 +317,8 @@ pub(crate) fn plan(state: &ProjectState, ctx: &Ctx, call: &ToolCall) -> Result<P
                 codebases,
             )
         }
+        ToolCall::ListPlannedTasks {} => Ok(curate::list_planned(&at)),
+        ToolCall::DiscardTask { task, reason } => curate::discard(&at, *task, reason),
         ToolCall::StartTask { task } => work::start(&at, *task),
         ToolCall::Comment {
             on,
@@ -744,6 +747,19 @@ pub(crate) fn reply(call: &ToolCall, events: &[ProjectEvent]) -> String {
             Value::Object(m)
         }
         ToolCall::RaiseTask { .. } => json!({ "task": task() }),
+        ToolCall::DiscardTask { .. } => {
+            let discarded: Vec<_> = events
+                .iter()
+                .filter_map(|e| match e {
+                    ProjectEvent::Task {
+                        task,
+                        event: TaskEvent::Discarded { .. },
+                    } => Some(task),
+                    _ => None,
+                })
+                .collect();
+            json!({ "discarded": discarded })
+        }
         ToolCall::StartTask { task } => json!({ "task": task }),
         ToolCall::Comment { request_review, .. } => {
             let comment = events.iter().find_map(|e| match e {

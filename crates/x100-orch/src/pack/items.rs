@@ -223,6 +223,12 @@ pub fn describe(state: &ProjectState, reader: AgentId, item: &InboxItem) -> Stri
             None => format!("A report on a task that is not in the log.\nReport on: {task}"),
         },
         InboxItem::Raised { task } => match state.task(*task) {
+            Some(t) if t.state == TaskState::Discarded => {
+                format!(
+                    "A planned task was discarded: {}\nTask: {task}",
+                    t.task.title
+                )
+            }
             Some(t) => {
                 let by = party(state, t.task.raised_by);
                 let mut text = format!(

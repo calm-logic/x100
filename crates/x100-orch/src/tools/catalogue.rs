@@ -16,6 +16,8 @@ pub(crate) enum Tool {
     Schedule,
     CancelJob,
     RaiseTask,
+    ListPlannedTasks,
+    DiscardTask,
     StartTask,
     Comment,
     UpdateTask,
@@ -95,7 +97,7 @@ pub(crate) const ON_MAIN: &str = "Your work is on the project's main branch now.
      inbox.";
 
 impl Tool {
-    pub const ALL: [Tool; 53] = [
+    pub const ALL: [Tool; 55] = [
         Tool::Delegate,
         Tool::Review,
         Tool::Report,
@@ -104,6 +106,8 @@ impl Tool {
         Tool::Schedule,
         Tool::CancelJob,
         Tool::RaiseTask,
+        Tool::ListPlannedTasks,
+        Tool::DiscardTask,
         Tool::StartTask,
         Tool::Comment,
         Tool::UpdateTask,
@@ -161,6 +165,8 @@ impl Tool {
             ToolCall::Schedule { .. } => Tool::Schedule,
             ToolCall::CancelJob { .. } => Tool::CancelJob,
             ToolCall::RaiseTask { .. } => Tool::RaiseTask,
+            ToolCall::ListPlannedTasks {} => Tool::ListPlannedTasks,
+            ToolCall::DiscardTask { .. } => Tool::DiscardTask,
             ToolCall::StartTask { .. } => Tool::StartTask,
             ToolCall::Comment { .. } => Tool::Comment,
             ToolCall::UpdateTask { .. } => Tool::UpdateTask,
@@ -224,6 +230,8 @@ impl Tool {
             Tool::Schedule => "schedule",
             Tool::CancelJob => "cancel_job",
             Tool::RaiseTask => "raise_task",
+            Tool::ListPlannedTasks => "list_planned_tasks",
+            Tool::DiscardTask => "discard_task",
             Tool::StartTask => "start_task",
             Tool::Comment => "comment",
             Tool::UpdateTask => "update_task",
@@ -305,6 +313,7 @@ impl Tool {
         matches!(
             self,
             Tool::RaiseTask
+                | Tool::DiscardTask
                 | Tool::Delegate
                 | Tool::Review
                 | Tool::CreateWorker
@@ -329,6 +338,7 @@ impl Tool {
                 | Tool::ReadLog
                 | Tool::ListSecrets
                 | Tool::ListSpecDocs
+                | Tool::ListPlannedTasks
                 | Tool::ClassifyBatch
                 | Tool::ReadSpecDoc
                 | Tool::ListCodebases
@@ -455,6 +465,16 @@ impl Tool {
                  line items of the project's specs via `spec_links` (or `serves`); subtasks may \
                  also link to specific spec line items. Workers do not raise tasks. Returns the \
                  new task's id."
+            }
+            Tool::ListPlannedTasks => {
+                "List planned tasks in opening order. Each entry gives its stable roadmap number \
+                 (T-007), task id, title and parent id."
+            }
+            Tool::DiscardTask => {
+                "Managers only. Close a planned task and its planned descendants. The chief can \
+                 discard anywhere, and other managers in a branch they hold or where they hand \
+                 out the task. Use `list_planned_tasks` for the id. Give a reason for the Log. \
+                 The tasks leave the roadmap and keep their numbers and history."
             }
             Tool::StartTask => {
                 "Chief only. Take up a planned task as the builder's work: one at the top of the \
