@@ -439,6 +439,13 @@ Each item is tagged:
   inline as looping GIF cards inside their task thread (with their first frame decoded and shown immediately while
   remaining frames decode, **decided**, owner, 2026-11-17, as part of R6b), and commenting on evidence shares the
   task's thread.
+- **v1** One full-screen viewer opens every evidence file: a recording's card or media in a thread, a file's name, and
+  a file's own thread. It darkens the window, shows the item at full size with a caption (what it is, its task and
+  who made it), and closes with Esc, a click outside the panel or ×. The arrow keys go through the files of the same
+  thread and stop at either end. A GIF plays on its own. Text and logs show as scrollable monospace. Save writes the
+  file to a folder the builder picks and reveals it there. The desktop app has no video player or GIF frame stepping,
+  so a video is shown by name with Save. The list and caption come from `x100-client::viewer`, which the other clients
+  can share.
 - **later** Automatic retention for old recordings (7, 30 or 90 days).
 
 ### Budget
