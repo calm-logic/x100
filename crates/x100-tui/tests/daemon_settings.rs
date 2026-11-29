@@ -133,7 +133,13 @@ fn running_without_a_sandbox_asks_before_it_turns_on_from_the_page() {
     );
     screen.type_text("n");
     screen.press(KeyCode::Enter);
-    std::thread::sleep(Duration::from_millis(300));
+    screen.wait_for(
+        "the refusal closes the question and leaves the row off",
+        |t| {
+            !t.contains("Run every driver as you, with no sandbox?")
+                && row(t, field).contains("Off")
+        },
+    );
     assert!(!settings(&client).run_without_sandbox, "no is no");
 
     screen.press(KeyCode::Enter);

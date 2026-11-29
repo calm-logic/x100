@@ -9,6 +9,7 @@
 use x100_client::wording;
 
 use std::collections::HashMap;
+use std::rc::Rc;
 
 use gpui::{
     Context, Entity, ScrollStrategy, Subscription, UniformListScrollHandle, Window, div,
@@ -24,6 +25,7 @@ use x100_core::id::{AgentId, FileId, ProjectId};
 pub use wording::{Names, kind, line, request, request_details};
 
 use crate::face;
+use crate::markdown::{Markdown, Ref};
 use crate::notice::{self, Outcome};
 use crate::select;
 use crate::session::{Session, SessionEvent};
@@ -54,8 +56,11 @@ pub struct LogView {
     /// How many rows the last draw laid out, to show that the rest are not.
     drawn: usize,
     error: Option<Outcome>,
+    parsed: HashMap<Seq, Markdown>,
     _subscription: Subscription,
 }
+
+impl gpui::EventEmitter<Ref> for LogView {}
 
 impl LogView {
     pub fn new(session: Entity<Session>, project: ProjectId, cx: &mut Context<Self>) -> Self {
@@ -77,6 +82,7 @@ impl LogView {
             scroll: UniformListScrollHandle::new(),
             drawn: 0,
             error: None,
+            parsed: HashMap::new(),
             _subscription: subscription,
         };
         view.sync(cx);
@@ -112,6 +118,11 @@ impl LogView {
     }
 
     fn changed(&mut self, change: &Change, cx: &mut Context<Self>) {
+        if matches!(change, Change::Reset)
+            || matches!(change, Change::Project { project, .. } if *project == self.project)
+        {
+            self.parsed.clear();
+        }
         match change {
             Change::Project { project, changes }
                 if *project == self.project && changes.parts.contains(&ProjectPart::Looks) =>
@@ -257,7 +268,7 @@ impl LogView {
     }
 }
 
-fn row(l: &Row, look: Option<Appearance>) -> gpui::Div {
+fn row(l: &Row, look: Option<Appearance>, body: gpui::AnyElement) -> gpui::Div {
     div()
         .h(px(ROW_HEIGHT))
         .w_full()
@@ -291,7 +302,7 @@ fn row(l: &Row, look: Option<Appearance>) -> gpui::Div {
                 .overflow_hidden()
                 .text_ellipsis()
                 .text_color(theme::muted())
-                .child(select::text(l.text.clone())),
+                .child(body),
         )
 }
 
@@ -320,7 +331,17 @@ impl Render for LogView {
                     range
                         .filter_map(|i| {
                             let l = this.lines.get(i)?;
-                            Some(row(l, l.by.and_then(|a| looks.get(&a).copied())))
+                            let weak = cx.weak_entity();
+                            let on_ref =
+                                Rc::new(move |found, _: &mut Window, cx: &mut gpui::App| {
+                                    let _ = weak.update(cx, |_, cx| cx.emit(found));
+                                });
+                            let parsed = this.parsed.entry(l.seq).or_insert_with(|| {
+                                crate::refs::parse(&this.session, this.project, &l.text, cx)
+                            });
+                            let body =
+                                parsed.render_with_refs(&format!("log-{}", l.seq.0).into(), on_ref);
+                            Some(row(l, l.by.and_then(|a| looks.get(&a).copied()), body))
                         })
                         .collect::<Vec<_>>()
                 }),

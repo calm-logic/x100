@@ -19,6 +19,8 @@ pub struct Inline {
     pub text: String,
     highlights: Vec<(Range<usize>, HighlightStyle)>,
     links: Vec<(Range<usize>, Link)>,
+    /// Full task labels shortened to fit a table cell.
+    titles: Vec<String>,
 }
 
 /// Something of the project's own that a message or a comment names by its id.
@@ -202,7 +204,16 @@ impl Builder<'_> {
         while let Some((before, token, after)) = next_id(rest) {
             self.cur.text.push_str(before);
             match self.named(token) {
-                Some((found, named)) => {
+                Some((found, mut named)) => {
+                    if self.table.is_some() && matches!(found, Ref::Task(_)) {
+                        let (number, title) =
+                            named.name.split_once(' ').unwrap_or(("", &named.name));
+                        if title.chars().count() > 28 {
+                            self.cur.titles.push(named.name.clone());
+                            named.name =
+                                format!("{number} {}…", title.chars().take(27).collect::<String>());
+                        }
+                    }
                     let s = self.cur.text.len();
                     self.cur.text.push_str(&named.name);
                     let end = self.cur.text.len();
@@ -574,20 +585,168 @@ fn inline(id: ElementId, body: &Inline, on_ref: Option<&OnRef>) -> AnyElement {
     let ranges: Vec<_> = body.links.iter().map(|(r, _)| r.clone()).collect();
     let links: Vec<_> = body.links.iter().map(|(_, l)| l.clone()).collect();
     let on_ref = on_ref.cloned();
-    text.on_click(id, ranges, move |ix, window, cx| match &links[ix] {
+    let linked = text.on_click(id.clone(), ranges, move |ix, window, cx| match &links[ix] {
         Link::Url(url) => cx.open_url(url),
         Link::Ref(found) => {
             if let Some(on_ref) = &on_ref {
                 on_ref(*found, window, cx);
             }
         }
-    })
-    .into_any_element()
+    });
+    if body.titles.is_empty() {
+        return linked.into_any_element();
+    }
+    let title = body.titles.join("\n");
+    div()
+        .id(id)
+        .tooltip(move |_, cx| cx.new(|_| RefTooltip(title.clone())).into())
+        .child(linked)
+        .into_any_element()
+}
+
+struct RefTooltip(String);
+
+impl gpui::Render for RefTooltip {
+    fn render(&mut self, _: &mut Window, _: &mut gpui::Context<Self>) -> impl IntoElement {
+        div()
+            .max_w(px(420.))
+            .p(px(8.))
+            .rounded(px(6.))
+            .bg(theme::raised())
+            .text_color(theme::text())
+            .text_size(px(theme::SMALL))
+            .child(self.0.clone())
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    const OWNER_TASK: &str = "tsk_01M8M2JXY274QR5KTTFTFE7453";
+    const OWNER_AGENT: &str = "agt_01M8JPKRMJ67SMZFAEM4B5K6S2";
+    const OWNER_LABEL: &str = "T-123 Task timeline with every event and its full context";
+
+    fn owner_text(source: &str) -> Markdown {
+        Markdown::parse_naming(source, &|found| {
+            let label = match found {
+                Ref::Task(t) if t.to_string() == OWNER_TASK => OWNER_LABEL,
+                Ref::Agent(a) if a.to_string() == OWNER_AGENT => "Tasks worker",
+                _ => return None,
+            };
+            Some(Named {
+                name: label.into(),
+                color: theme::link().into(),
+            })
+        })
+    }
+
+    fn owner_paragraph(source: &str, expected: &str) {
+        let md = owner_text(source);
+        let Block::Paragraph(body) = &md.blocks()[0] else {
+            panic!("a paragraph")
+        };
+        assert_eq!(body.text, expected);
+        assert_eq!(body.links.len(), 1);
+        let (range, link) = &body.links[0];
+        assert!(matches!(link, Link::Ref(_)));
+        assert!(!body.text[range.clone()].contains("_01M8"));
+    }
+
+    #[test]
+    fn the_owners_table_cell_keeps_the_number_and_shortens_the_title_with_its_full_label() {
+        let md = owner_text(&format!(
+            "| Task | State |\n| --- | --- |\n| ({OWNER_TASK}) | Open |"
+        ));
+        let Block::Table { rows, .. } = &md.blocks()[0] else {
+            panic!("a table")
+        };
+        let cell = &rows[0][0];
+        assert_eq!(cell.text, "(T-123 Task timeline with every ev…)");
+        assert_eq!(cell.titles, [OWNER_LABEL]);
+        assert_eq!(cell.links.len(), 1);
+        assert_eq!(
+            &cell.text[cell.links[0].0.clone()],
+            "T-123 Task timeline with every ev…"
+        );
+    }
+
+    #[test]
+    fn the_owners_mention_at_the_start_of_a_line_keeps_its_at_and_colon() {
+        owner_paragraph(&format!("@{OWNER_AGENT}:"), "@Tasks worker:");
+    }
+
+    #[test]
+    fn a_reply_quote_names_the_owners_mention_too() {
+        let md = owner_text(&format!("> @{OWNER_AGENT}: see the table below."));
+        let Block::Quote(body) = &md.blocks()[0] else {
+            panic!("a quote")
+        };
+        assert_eq!(body.text, "@Tasks worker: see the table below.");
+        assert_eq!(body.links.len(), 1);
+    }
+
+    #[test]
+    fn the_owners_id_in_a_list_item_is_named_and_linked() {
+        let md = owner_text(&format!("- ({OWNER_TASK})"));
+        let Block::Item { body, .. } = &md.blocks()[0] else {
+            panic!("a list item")
+        };
+        assert_eq!(body.text, format!("({OWNER_LABEL})"));
+        assert_eq!(body.links.len(), 1);
+    }
+
+    #[test]
+    fn the_owners_id_in_bold_keeps_its_link_and_style() {
+        let md = owner_text(&format!("**{OWNER_TASK}**"));
+        let Block::Paragraph(body) = &md.blocks()[0] else {
+            panic!("a paragraph")
+        };
+        assert_eq!(body.text, OWNER_LABEL);
+        assert_eq!(body.links.len(), 1);
+        assert!(
+            flatten(&body.highlights)
+                .iter()
+                .all(|(_, h)| h.font_weight == Some(FontWeight::BOLD))
+        );
+    }
+
+    #[test]
+    fn the_owners_parenthesized_id_keeps_its_parentheses() {
+        owner_paragraph(&format!("({OWNER_TASK})"), &format!("({OWNER_LABEL})"));
+    }
+
+    #[test]
+    fn the_owners_id_at_the_end_of_a_line_keeps_its_punctuation() {
+        owner_paragraph(
+            &format!("See {OWNER_TASK}."),
+            &format!("See {OWNER_LABEL}."),
+        );
+    }
+
+    #[test]
+    fn the_owners_unknown_id_stays_plain_in_a_table_cell() {
+        let unknown = "tsk_01JC6Q4ZB0Q1V7XK4N5W1D8M3Z";
+        let md = owner_text(&format!("| Task |\n| --- |\n| ({unknown}) |"));
+        let Block::Table { rows, .. } = &md.blocks()[0] else {
+            panic!("a table")
+        };
+        assert_eq!(rows[0][0].text, format!("({unknown})"));
+        assert!(rows[0][0].links.is_empty());
+    }
+
+    #[test]
+    fn the_owners_id_alone_in_backticks_is_a_link_and_code_with_other_words_stays_code() {
+        let md = owner_text(&format!("`{OWNER_TASK}` and `cargo test {OWNER_TASK}`"));
+        let Block::Paragraph(body) = &md.blocks()[0] else {
+            panic!("a paragraph")
+        };
+        assert_eq!(
+            body.text,
+            format!("{OWNER_LABEL} and cargo test {OWNER_TASK}")
+        );
+        assert_eq!(body.links.len(), 1);
+    }
 
     fn texts(md: &Markdown) -> Vec<String> {
         md.blocks()
