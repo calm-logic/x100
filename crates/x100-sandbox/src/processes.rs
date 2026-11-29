@@ -73,16 +73,20 @@ struct Running {
 
 pub(crate) struct Processes {
     logs: PathBuf,
+    /// How long a process has to end after SIGTERM before it is killed.
+    grace: Duration,
     table: Arc<Mutex<(u32, BTreeMap<ProcessId, Running>)>>,
 }
 
-/// How long a process has to end after SIGTERM before it is killed.
-const GRACE: Duration = Duration::from_secs(3);
+/// How long a process has to end after SIGTERM before it is killed, where nothing between it and
+/// the host needs longer.
+pub(crate) const GRACE: Duration = Duration::from_secs(3);
 
 impl Processes {
-    pub(crate) fn new(logs: PathBuf) -> Self {
+    pub(crate) fn new(logs: PathBuf, grace: Duration) -> Self {
         Self {
             logs,
+            grace,
             table: Arc::default(),
         }
     }
@@ -175,7 +179,7 @@ impl Processes {
             .1
             .remove(&id)
             .ok_or(Error::NoProcess(id))?;
-        end(running).await;
+        end(running, self.grace).await;
         Ok(())
     }
 
@@ -200,10 +204,10 @@ impl Processes {
 
 /// SIGTERM, a grace period, then SIGKILL, to the process's whole group on the host. Inside, the
 /// runner ends everything the process started: bubblewrap's process namespace dies with it, and
-/// a container's runner is told to stop its own.
-async fn end(r: Running) {
+/// a container's runner has its own stopped and returns once it has ended.
+async fn end(r: Running, grace: Duration) {
     group(&r, Signal::SIGTERM);
-    if tokio::time::timeout(GRACE, r.exit.clone().wait())
+    if tokio::time::timeout(grace, r.exit.clone().wait())
         .await
         .is_err()
     {

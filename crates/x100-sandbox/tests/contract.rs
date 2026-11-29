@@ -973,7 +973,12 @@ async fn a_served_port_is_reachable_on_the_hosts_loopback_only(backend: &dyn Bac
         .await
         .unwrap();
     let at = third.exposed.unwrap();
-    assert_eq!(fetch(at, "/").await, "again");
+    // The first server was stopped above, so nothing but the third can answer on a's 18080.
+    assert_eq!(
+        fetch(at, "/").await,
+        "again",
+        "a server stopped in sandbox a still answers there"
+    );
     a.destroy().await.unwrap();
     closed(at).await;
     b.destroy().await.unwrap();
