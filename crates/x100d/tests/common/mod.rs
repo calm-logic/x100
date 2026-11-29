@@ -402,18 +402,7 @@ impl DaemonProc {
                 Err(_) => {
                     let child = self.child.as_mut().expect("running");
                     if let Some(status) = child.try_wait().expect("the daemon's status") {
-                        let mut held = String::new();
-                        for pd in std::fs::read_dir("/proc").unwrap().flatten() {
-                            let Ok(fds) = std::fs::read_dir(pd.path().join("fd")) else { continue };
-                            for fd in fds.flatten() {
-                                if let Ok(t) = std::fs::read_link(fd.path()) && t.starts_with(&env.data) {
-                                    let cmd = std::fs::read_to_string(pd.path().join("cmdline")).unwrap_or_default().replace('\0', " ");
-                                    let stat = std::fs::read_to_string(pd.path().join("stat")).unwrap_or_default();
-                                    held += &format!("{} {} -> {} :: {cmd}\n  {stat}\n", pd.path().display(), fd.path().display(), t.display());
-                                }
-                            }
-                        }
-                        panic!("the daemon exited with {status} before it answered\nDIAG\n{held}");
+                        panic!("the daemon exited with {status} before it answered");
                     }
                     assert!(
                         std::time::Instant::now() < hung,
