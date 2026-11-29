@@ -247,14 +247,27 @@ fn the_migration_takes_the_driver_pin_out_and_the_log_opens_as_it_was() {
     let data = tempfile::tempdir().unwrap();
     let data = data.path();
     fixture::restore(Path::new(FIXTURE), data);
-    let before = facts_but_length(data).expect("today's build reads the fixture");
     let project: PathBuf = std::fs::read_dir(data.join("projects"))
         .unwrap()
         .map(|e| e.unwrap().path())
         .next()
         .expect("the fixture's project");
     let db = x100_store::database_path(&project);
-    let (log, added) = old_log(&rows(&db));
+    let mut fixture_rows = rows(&db);
+    let comment = fixture_rows
+        .iter_mut()
+        .find(|row| row.3.starts_with(r#"{"commented":"#))
+        .expect("Fernleaf has a comment");
+    let mut event: Value = serde_json::from_str(&comment.3).unwrap();
+    event["commented"]["body"] = format!("The tool action was {ROUTINE}").into();
+    comment.3 = event.to_string();
+    let unpinned: Vec<_> = fixture_rows
+        .iter()
+        .map(|(_, at, by, event)| (*at, by.clone(), event.clone()))
+        .collect();
+    write(&db, &unpinned);
+    let before = facts_but_length(data).expect("today's build reads the fixture");
+    let (log, added) = old_log(&fixture_rows);
     write(&db, &log);
 
     // Before the script, today's build refuses the log.
@@ -278,6 +291,33 @@ fn the_migration_takes_the_driver_pin_out_and_the_log_opens_as_it_was() {
         assert!(said(&o).contains("daemon.lock is held"), "{}", said(&o));
     }
     assert_eq!(rows(&db), mine, "a refused run changes nothing");
+
+    // An access grant needs an existing action when it folds. Its typed link cannot survive.
+    let mut dangling = log.clone();
+    let grant = serde_json::json!({
+        "access_granted": {
+            "path": "/outside", "kind": "folder", "access": "read_write",
+            "given": { "request": { "action": ROUTINE } }
+        }
+    });
+    serde_json::from_value::<ProjectEvent>(grant.clone()).expect("a typed access grant");
+    dangling.push((
+        log.last().unwrap().0,
+        r#""builder""#.into(),
+        grant.to_string(),
+    ));
+    write(&db, &dangling);
+    let dangling_rows = rows(&db);
+    let o = run(&python, data);
+    assert_eq!(o.status.code(), Some(1), "{}", said(&o));
+    assert!(
+        said(&o).contains("access_granted.given.request.action"),
+        "{}",
+        said(&o)
+    );
+    assert_eq!(rows(&db), dangling_rows, "a dangling link changes nothing");
+    assert!(!project.join("store.sqlite.pre-driver-set").exists());
+    write(&db, &log);
 
     let o = run(&python, data);
     eprintln!("first run: {}", said(&o));

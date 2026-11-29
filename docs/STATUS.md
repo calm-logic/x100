@@ -21,7 +21,8 @@ for the session that orchestrates it. The full running log, run by run, is in `g
   time and actor, so citations of seqs stay exact. The Log names the migration date and what it removed.
   The script keeps and lists inbox items, waits and driver records that refer to a removed action. A wait on
   a removed decision ends at the daemon's next settle. The script refuses a held daemon or project lock and
-  a reference it cannot account for. It backs up each changed log to `store.sqlite.pre-driver-set` with
+  an action link it cannot replay. A comment or other text quoting an action id is kept byte for byte.
+  It backs up each changed log to `store.sqlite.pre-driver-set` with
   sqlite's backup API and changes it in one transaction. The owner's
   migration rule (decided 2026-11-29) is in AGENTS.md, CONTRIBUTING.md and ARCHITECTURE. Test: x100-store
   `driver_set_migration`, on fernleaf with hand-written rows in the pre-PRD-83 shape (not written by that build):
@@ -30,6 +31,8 @@ for the session that orchestrates it. The full running log, run by run, is in `g
   admitted under the builder-message override still replay, as checked in `x100-core --test fold_replay`
   and the store migration test.
   Not verified on macOS. The script is deleted in the next change after the builder has run it.
+  During development, the Core worker's sandbox tokens appeared in its hosted model transcript. The builder
+  confirmed the tokens are local to this machine and the planned restart retires them.
 - **A turn queued for a driver now starts once a driver is found or a wait ends (Router worker,
   tsk_01M8JRAKEYP74HZM6WKJ7KB25K, 2026-11-29, reviewed by Tech). Touches drivers and turns.** ML Tutor's chief
   on 02765793: the router ran the chief at the builder's last chat pick, and the fold let an out-of-range effort

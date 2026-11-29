@@ -103,27 +103,40 @@ def tombstone(what):
     )
 
 
-# Events that may name a removed action and still read: the fold does not look the action up
-# for them. An inbox item with its decision or result (`agent` `delivered`) and its handling, a
-# `wait` on its decision (`agent` `wait_opened` and `wait_ended`, which the daemon ends as one that
-# cannot happen once the action is gone), a call in flight when a driver was taken over (`driver`,
-# `driver_started`), and the one-off call that classified it (`one_off_called`).
-NAMES_IT_SAFELY = {"agent", "driver", "driver_started", "one_off_called"}
+# Typed ActionId fields in the project event schema. ActionProposed.id and Action.action
+# are handled separately. Prose and the textual results of tool calls can quote any id.
+# The remaining links below are kept only where the fold can read them without the action.
+SAFE_ACTION_LINKS = (
+    "agent.event.delivered.what.decision.action",
+    "agent.event.delivered.what.finished.action",
+    "agent.event.wait_opened.on.decision",
+    "driver_started.why.handoff.in_flight.tool_call.action",
+    "one_off_called.purpose.classify.action",
+)
+REFUSED_ACTION_LINKS = (
+    "access_granted.given.request.action",
+    "team_changed.action",
+    "routine_egress.action",
+)
+
+
+def action_link(event, path):
+    for key in path.split("."):
+        if not isinstance(event, dict):
+            return None
+        event = event.get(key)
+    return event if isinstance(event, str) else None
 
 
 def plan(conn):
     """The rows to replace, as (seq, what); the rows kept that name a removed action, as
     (seq, kind); and the number of rows kept."""
     rows = conn.execute("SELECT seq, event FROM events ORDER BY seq").fetchall()
-    parsed = [(seq, text, json.loads(text)) for seq, text in rows]
-    actions = {}
-    for seq, _, event in parsed:
-        action = set_driver_action(event)
-        if action:
-            actions[action] = seq
+    parsed = [(seq, json.loads(text)) for seq, text in rows]
+    actions = {action for _, event in parsed if (action := set_driver_action(event))}
     replace = []
     naming = []
-    for seq, text, event in parsed:
+    for seq, event in parsed:
         if is_driver_set(event):
             replace.append((seq, "driver_set"))
         elif set_driver_action(event) or action_of(event) in actions:
@@ -131,17 +144,15 @@ def plan(conn):
             kind = next(iter(event))
             replace.append((seq, f"set_driver action {act}: {kind}"))
         else:
-            mention = next((a for a in actions if a in text), None)
-            if not mention:
-                continue
-            kind = next(iter(event)) if isinstance(event, dict) else event
-            if kind not in NAMES_IT_SAFELY:
-                raise Refused(
-                    f"event {seq} ({kind}) names the set_driver action {mention}, and this "
-                    "script does not know that today's build reads it without the action, so "
-                    "nothing was changed in this project"
-                )
-            naming.append((seq, f"{kind}, naming {mention}"))
+            for path in REFUSED_ACTION_LINKS:
+                if (mention := action_link(event, path)) in actions:
+                    raise Refused(
+                        f"event {seq} ({path}) links to the set_driver action {mention}, so "
+                        "nothing was changed in this project"
+                    )
+            for path in SAFE_ACTION_LINKS:
+                if (mention := action_link(event, path)) in actions:
+                    naming.append((seq, f"{path}, naming {mention}"))
     return replace, naming, len(rows) - len(replace)
 
 
