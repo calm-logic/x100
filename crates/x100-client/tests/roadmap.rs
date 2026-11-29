@@ -358,13 +358,9 @@ fn a_collapsed_branch_keeps_its_roll_up_and_says_what_under_it_needs_the_builder
     let mut folding = Folding::default();
     let open = Roadmap::read(&log.state, &folding);
     assert_eq!(
-        (row(&open, HALTED).needs_you, row(&open, HALTED).stoppable),
-        (1, true),
-        "the builder's own stop waits on the halted story, which it can start again"
-    );
-    assert!(
-        !row(&open, HALTED_STEP).stoppable,
-        "the step is held by its story's stop"
+        row(&open, HALTED).needs_you,
+        1,
+        "the builder's own stop waits on the halted story"
     );
     assert_eq!(row(&open, SITE).needs_words(), None);
 

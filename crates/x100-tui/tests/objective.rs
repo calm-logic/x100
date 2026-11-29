@@ -120,7 +120,7 @@ fn the_objective_is_set_in_settings_and_its_rounds_climb_in_the_budget_tab() {
     for text in [Some(command), None, None, None, Some("500"), None, None] {
         answer(&mut screen, text);
     }
-    screen.wait_for(&run.rt, "the refusal shows", |s| {
+    screen.wait_for("the refusal shows", |s| {
         s.contains("more than the project's whole budget")
     });
     assert!(run.client.project(project).unwrap().objective().is_none());
@@ -153,7 +153,7 @@ fn the_objective_is_set_in_settings_and_its_rounds_climb_in_the_budget_tab() {
         "this machine's network, which it needs to install",
     );
     answer(&mut screen, Some("yes"));
-    screen.wait_for(&run.rt, "the command is listed", |s| s.contains(command));
+    screen.wait_for("the command is listed", |s| s.contains(command));
     run.rt
         .block_on(run.client.wait_for(WAIT, |s| {
             let p = s.projects.get(&project)?;
@@ -227,7 +227,7 @@ fn the_objective_is_set_in_settings_and_its_rounds_climb_in_the_budget_tab() {
     assert!(screen.select(&Target::Setting(Setting::ClearObjective)));
     screen.press(KeyCode::Enter);
     answer(&mut screen, Some("y"));
-    screen.wait_for(&run.rt, "the objective is cleared", |s| {
+    screen.wait_for("the objective is cleared", |s| {
         s.contains("None. Enter sets one.")
     });
     assert_eq!(

@@ -1,8 +1,8 @@
 //! The Tasks tab as a living roadmap in the terminal, against a real daemon on the fake harness,
 //! at 80 columns: the scripted shop's work in progress and planned shows and its finished work
 //! does not until `f`; a branch folds with Space, ← and →; Enter opens a task's thread, and a
-//! comment left there with `c` reaches the task's owner, whose answer joins the thread. A file
-//! opens to its comments the same way. A tree five levels deep still fits.
+//! comment left there with `c` reaches the task's owner, whose answer joins the thread. A tree
+//! five levels deep still fits.
 
 mod common;
 
@@ -109,7 +109,7 @@ impl Open {
     }
 
     fn wait(&mut self, what: &str, done: impl FnMut(&str) -> bool) -> String {
-        self.screen.wait_for(&self.run.rt, what, done)
+        self.screen.wait_for(what, done)
     }
 }
 
@@ -378,9 +378,7 @@ steps = [{ text = "Noted." }]
     let mut screen = run.tui_sized(Remember::none(), 80, 50);
     screen.tui.app.open_project(project);
     screen.tui.app.set_tab(Tab::Tasks);
-    let text = screen.wait_for(&run.rt, "the fifth level is listed", |s| {
-        s.contains("Level 5")
-    });
+    let text = screen.wait_for("the fifth level is listed", |s| s.contains("Level 5"));
     let deepest = text.lines().find(|l| l.contains("Level 5")).unwrap();
     assert!(deepest.starts_with(&" ".repeat(10)), "{deepest}");
     assert!(deepest.contains('…'), "the title is cut: {deepest}");

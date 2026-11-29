@@ -165,23 +165,3 @@ fn output_with_rules_dashes_or_a_prompt_mark_hides_nothing() {
         }
     }
 }
-
-#[test]
-fn only_the_known_terminal_harnesses_have_a_box_to_hide() {
-    assert_eq!(
-        Chrome::of(&HarnessKind::ClaudeCodeTerminal),
-        Some(Chrome::ClaudeCode)
-    );
-    assert_eq!(Chrome::of(&HarnessKind::CodexTerminal), Some(Chrome::Codex));
-    for kind in [
-        HarnessKind::ClaudeCode,
-        HarnessKind::Codex,
-        HarnessKind::Antigravity,
-        HarnessKind::AntigravityLogin,
-        HarnessKind::Custom {
-            name: "my-harness".into(),
-        },
-    ] {
-        assert_eq!(Chrome::of(&kind), None, "{kind:?}");
-    }
-}

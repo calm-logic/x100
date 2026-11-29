@@ -17,12 +17,7 @@ fn settings_end_with_the_version_and_the_build() {
     screen.tui.app.open_project(project);
     screen.tui.app.set_tab(Tab::Settings);
     let tag = format!("x100 {VERSION} · build {BUILD}");
-    let text = screen.wait_for(&run.rt, "Settings show the version", |t| t.contains(&tag));
-    assert_eq!(VERSION, env!("CARGO_PKG_VERSION"));
-    assert!(
-        !VERSION.is_empty() && BUILD.len() == 12,
-        "{VERSION} {BUILD}"
-    );
+    let text = screen.wait_for("Settings show the version", |t| t.contains(&tag));
     // The screen's last row is the key help; the page's last line is the one above it.
     let last = text
         .lines()

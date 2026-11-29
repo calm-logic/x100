@@ -50,7 +50,7 @@ fn the_budget_tab_shows_a_nearly_spent_window_and_the_queue_in_start_order() {
     let mut screen = run.tui(Remember::none());
     screen.tui.app.open_project(project);
     screen.tui.app.set_tab(Tab::Budget);
-    let text = screen.wait_for(&run.rt, "the queue and the machine's room are shown", |s| {
+    let text = screen.wait_for("the queue and the machine's room are shown", |s| {
         s.contains("drivers live") && s.matches("expected 11 Nov 10:00:00").count() == 3
     });
     let line = |needle: &str| {

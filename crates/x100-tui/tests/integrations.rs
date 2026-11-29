@@ -145,9 +145,7 @@ fn homebox_and_github_connect_from_settings_and_a_project_is_linked_and_deployed
         .expect("the local Homebox is found");
     assert_eq!(found.homebox.default_way, HomeboxWay::Local);
     assert_eq!(found.github.ways, [GitHubMethod::LocalGh]);
-    let text = screen.wait_for(&run.rt, "the daemon says what it found", |t| {
-        t.contains("Use local")
-    });
+    let text = screen.wait_for("the daemon says what it found", |t| t.contains("Use local"));
     let use_local = text.find("Use local").unwrap();
     assert!(use_local < text.find("Host and key").unwrap(), "{text}");
     assert!(
@@ -176,15 +174,11 @@ fn homebox_and_github_connect_from_settings_and_a_project_is_linked_and_deployed
     screen.press(KeyCode::Enter);
     screen.type_text("y");
     screen.press(KeyCode::Enter);
-    screen.wait_for(&run.rt, "Homebox is connected", |_| {
-        settings().homebox.is_some()
-    });
+    screen.wait_for("Homebox is connected", |_| settings().homebox.is_some());
     let connected = settings().homebox.unwrap();
     assert_eq!(connected.way, HomeboxWay::Local);
     assert_eq!(std::fs::read_to_string(&log).unwrap(), "exec\n", "one mint");
-    let text = screen.wait_for(&run.rt, "the connection is shown", |t| {
-        t.contains("Connected to")
-    });
+    let text = screen.wait_for("the connection is shown", |t| t.contains("Connected to"));
     assert!(
         text.contains(&format!(
             "Connected to {}, the Homebox on this machine.",
@@ -196,15 +190,13 @@ fn homebox_and_github_connect_from_settings_and_a_project_is_linked_and_deployed
     // GitHub through the local gh.
     assert!(screen.select(&setting(Setting::GitHub(GitHubMethod::LocalGh))));
     screen.press(KeyCode::Enter);
-    screen.wait_for(&run.rt, "GitHub is connected", |_| {
-        settings().github.is_some()
-    });
+    screen.wait_for("GitHub is connected", |_| settings().github.is_some());
     let github = settings().github.unwrap();
     assert_eq!(
         (github.way, github.account.as_str()),
         (GitHubWay::LocalGh, ACCOUNT)
     );
-    let text = screen.wait_for(&run.rt, "GitHub's connection is shown", |t| {
+    let text = screen.wait_for("GitHub's connection is shown", |t| {
         t.contains(&format!(
             "Connected as {ACCOUNT}, through gh on this machine"
         ))
@@ -230,9 +222,7 @@ fn homebox_and_github_connect_from_settings_and_a_project_is_linked_and_deployed
     // The project's Homebox project: the instance's managed projects, Enter to link.
     let listed = run.rt.block_on(client.homebox_projects()).unwrap();
     let shop = format!("{ACCOUNT}/shop");
-    let text = screen.wait_for(&run.rt, "the Homebox projects are listed", |t| {
-        t.contains(&shop)
-    });
+    let text = screen.wait_for("the Homebox projects are listed", |t| t.contains(&shop));
     for p in listed.projects.iter().filter(|p| p.managed) {
         assert!(
             text.contains(&format!("[ ] {}  {}", p.name, p.repo_full_name)),
@@ -241,7 +231,7 @@ fn homebox_and_github_connect_from_settings_and_a_project_is_linked_and_deployed
     }
     assert!(screen.select(&setting(Setting::LinkHomebox(shop.clone()))));
     screen.press(KeyCode::Enter);
-    screen.wait_for(&run.rt, "the project is linked", |_| {
+    screen.wait_for("the project is linked", |_| {
         client
             .project(project)
             .and_then(|p| p.project()?.homebox.clone())
@@ -252,9 +242,7 @@ fn homebox_and_github_connect_from_settings_and_a_project_is_linked_and_deployed
         .and_then(|p| p.project()?.homebox.clone())
         .unwrap();
     assert_eq!(link.repo_full_name, shop);
-    let text = screen.wait_for(&run.rt, "the link is shown", |t| {
-        t.contains("Deploys to shop")
-    });
+    let text = screen.wait_for("the link is shown", |t| t.contains("Deploys to shop"));
     assert!(
         text.contains(&format!(
             "Deploys to {} ({}), {}.",
@@ -272,7 +260,7 @@ fn homebox_and_github_connect_from_settings_and_a_project_is_linked_and_deployed
     let page = git(&dir, &["rev-parse", "HEAD"]);
     assert!(screen.select(&setting(Setting::RemoteRepo)));
     screen.press(KeyCode::Enter);
-    screen.wait_for(&run.rt, "remote repository is enabled", |t| {
+    screen.wait_for("remote repository is enabled", |t| {
         client
             .project(project)
             .and_then(|p| p.project().map(|p| p.settings.remote_repo))
@@ -281,7 +269,7 @@ fn homebox_and_github_connect_from_settings_and_a_project_is_linked_and_deployed
     });
     assert!(screen.select(&setting(Setting::Deploy)));
     screen.press(KeyCode::Enter);
-    let text = screen.wait_for(&run.rt, "the deploy is done", |t| t.contains("Deployed "));
+    let text = screen.wait_for("the deploy is done", |t| t.contains("Deployed "));
     assert!(
         text.contains(&format!("Deployed {}", &page[..12])),
         "{text}"
@@ -292,7 +280,7 @@ fn homebox_and_github_connect_from_settings_and_a_project_is_linked_and_deployed
     // Unlink.
     assert!(screen.select(&setting(Setting::UnlinkHomebox)));
     screen.press(KeyCode::Enter);
-    screen.wait_for(&run.rt, "the project is unlinked", |t| {
+    screen.wait_for("the project is unlinked", |t| {
         client
             .project(project)
             .and_then(|p| p.project().map(|p| p.homebox.is_none()))
@@ -305,7 +293,7 @@ fn homebox_and_github_connect_from_settings_and_a_project_is_linked_and_deployed
     screen.press(KeyCode::Enter);
     screen.type_text("y");
     screen.press(KeyCode::Enter);
-    screen.wait_for(&run.rt, "Homebox is disconnected", |t| {
+    screen.wait_for("Homebox is disconnected", |t| {
         settings().homebox.is_none() && t.contains("Homebox  Not connected.")
     });
     assert!(screen.select(&setting(Setting::HomeboxAddress)));
@@ -320,12 +308,12 @@ fn homebox_and_github_connect_from_settings_and_a_project_is_linked_and_deployed
         "{typing}"
     );
     screen.press(KeyCode::Enter);
-    screen.wait_for(&run.rt, "Homebox is connected with the key", |_| {
+    screen.wait_for("Homebox is connected with the key", |_| {
         settings().homebox.is_some()
     });
     let again = settings().homebox.unwrap();
     assert_eq!(again.way, HomeboxWay::Address);
-    let text = screen.wait_for(&run.rt, "the connection is shown", |t| {
+    let text = screen.wait_for("the connection is shown", |t| {
         t.contains("a Homebox elsewhere, with its key")
     });
     assert!(
@@ -347,7 +335,7 @@ fn homebox_and_github_connect_from_settings_and_a_project_is_linked_and_deployed
     screen.press(KeyCode::Enter);
     screen.type_text("y");
     screen.press(KeyCode::Enter);
-    screen.wait_for(&run.rt, "GitHub is disconnected", |t| {
+    screen.wait_for("GitHub is disconnected", |t| {
         settings().github.is_none() && t.contains("Use local gh")
     });
     drop(rt);

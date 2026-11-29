@@ -390,15 +390,9 @@ impl Screen {
     }
 
     /// Redraws until `done` holds for the screen, applying what arrives meanwhile.
-    pub fn wait_for(
-        &mut self,
-        rt: &tokio::runtime::Runtime,
-        what: &str,
-        mut done: impl FnMut(&str) -> bool,
-    ) -> String {
+    pub fn wait_for(&mut self, what: &str, mut done: impl FnMut(&str) -> bool) -> String {
         let until = Instant::now() + WAIT;
         loop {
-            let _ = rt;
             std::thread::sleep(Duration::from_millis(5));
             let text = self.text();
             if done(&text) {

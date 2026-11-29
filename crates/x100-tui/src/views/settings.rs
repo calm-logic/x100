@@ -4,7 +4,7 @@
 
 use x100_client::words;
 use x100_core::credential::Projects;
-use x100_core::trial::{Arm, TrialChange, TrialState};
+use x100_core::trial::{Arm, TrialChange};
 
 use super::Ctx;
 use crate::page::{BOLD, DIM, GOOD, Page, Setting, Target, WARN, cell, span, spans};
@@ -466,14 +466,4 @@ pub fn trial_change(c: &Ctx, change: &TrialChange) -> String {
     }
 }
 
-pub fn trial_state(state: TrialState) -> &'static str {
-    match state {
-        TrialState::Proposed => "Proposed",
-        TrialState::Running => "Running",
-        TrialState::Scored(x100_core::trial::Verdict::Supports) => "Scored, supports the change",
-        TrialState::Scored(_) => "Scored, does not support the change",
-        TrialState::Committed => "Committed",
-        TrialState::Discarded => "Discarded",
-        TrialState::Stopped => "Stopped",
-    }
-}
+pub use words::trial_state;

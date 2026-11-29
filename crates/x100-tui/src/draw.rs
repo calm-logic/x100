@@ -181,16 +181,7 @@ impl App {
             ])),
             rows[0],
         );
-        let ids: Vec<_> = {
-            let mut v: Vec<_> = self.client.with_state(|s| {
-                s.projects
-                    .iter()
-                    .map(|(id, p)| (p.project().map(|x| x.created), *id))
-                    .collect()
-            });
-            v.sort();
-            v.into_iter().map(|(_, id)| id).collect()
-        };
+        let ids = self.project_ids();
         let mut lines = Vec::new();
         self.client.with_state(|s| {
             for (i, id) in ids.iter().enumerate() {
