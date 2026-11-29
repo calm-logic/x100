@@ -5,6 +5,22 @@ for the session that orchestrates it. The full running log, run by run, is in `g
 
 ## Where the build stands
 
+- **No driver pin: a task's list of models, and the chat pick (PRD-83, with T-005 / PRD-13, 2026-11-28, built,
+  reviewed by Tech). Touches drivers (routing).** `DriverPin`, `set_driver` and every `driver` field are gone, with
+  no compatibility form. `delegate` takes `models`, an ordered list of model and effort pairs checked against what
+  the allowed harnesses offer inside the assignee's range; the router follows it in order, skips pairs that failed
+  on the task, fails over on spent, cooling, disallowed or failed entries, and falls back to the cheapest past its
+  end. The builder's chat pick belongs to the project (`ChatPickSet`, `Project::chat_pick`), set by `chat.send`
+  `pick`, MCP `send` `model`/`effort`/`auto` and the app's picker, which follows it across restarts; it is the
+  chief's only pin, and Auto keeps the warm picked driver until its warm period ends. Each driver records what chose
+  it (`Driver::chosen`), and the Log says so. Fixtures: `stored_logs/f1102949` (expose and dogfood left out, no
+  network). Evidence: `capture-chat-pick.sh` (Xvfb, OpenGL). Tech's rerun on the merge with PRD-89
+  (`X100_SKIP=browser,containers`, none skipped): workspace build, clippy and fmt pass; core 236, router 34, gate
+  80, client 54, mcp 7, proto 27, drivers 96, store 59, all pass; x100-orch 268 passed, 1 failed under load
+  (`capacity` `a_chief_with_no_task_whose_drivers_fail_stops_after_three`, a 500 ms wall-clock sleep, 6 of 6 alone
+  after); x100d `review`, `keep_session`, `handoff`, `rating`, `beginning`, `protocol`, `process` and `capacity`
+  pass. No whole-workspace test run. Not verified on macOS.
+
 - **A task handed on between agents running several tasks keeps each agent's work apart (2026-11-28, built,
   reviewed by Tech, PRD-89, T-064). Touches git handling.** Each agent's branch for a task is
   `x100/<agent>-<task>` in `.x100/worktrees/<agent>-<task>` (the owner agreed to the name on 2026-11-28), not one
