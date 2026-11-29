@@ -1954,6 +1954,16 @@ background, such as a dev server, belong to the sandbox and keep running through
 sandbox stops them. A harness stops its own background commands when it stops, so such a process is started with
 the daemon's `start_process` tool, which runs it in the sandbox outside any driver.
 
+**proposed (2026-11-28)** Stopping such a process returns once it, and everything it started, has ended inside,
+so a server stopped there no longer answers and its port is free for the next. A container runtime does not end
+what an `exec` started when that `exec`'s client dies, so on containers the helper's `exec` on the host ends the
+command through the helper's `kill` inside, which returns only when the helper's `run` has ended it. The stop
+signal reaches the runtime's client too, so `exec` stops whether it sees the signal or the client dying of it
+first. The host gives `exec` up to 26 seconds (`helper::STOP_TAKES` and one more) before it kills it, rather than
+bubblewrap's 3: a runtime under load can take seconds to start the `kill`, and killed before then, `exec` leaves
+the command running in the container. `x100-sandbox --test container_stop` checks this on a stand-in runtime,
+which runs each `exec` on the host and, like Docker and Podman, does not end it when its client dies.
+
 **proposed** A sandbox has no network of its own. Sandboxes reach the outside only through the vault's proxy,
 which is what makes the next section true, and a harness's own traffic to its provider takes the same route. The
 backend maps endpoints into the sandbox: the daemon's tool address, and for each driver its own route on the
