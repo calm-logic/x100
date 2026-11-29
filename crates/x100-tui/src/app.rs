@@ -198,8 +198,7 @@ pub struct ProjectUi {
     pub log: LogFeed,
     pub wants_older: bool,
     pub prompt: Option<Prompt>,
-    pub agent_sel: usize,
-    /// The thread open in place of the Tasks or the Files tab's list, and the tab it is open in.
+    /// The thread open in place of the Tasks tab's list, and the tab it is open in.
     pub thread: Option<(Tab, x100_core::comment::Target)>,
     /// A merge under review, in place of the Tasks tab's tree and thread.
     pub review: Option<ReviewUi>,
@@ -222,7 +221,6 @@ impl ProjectUi {
             log: LogFeed::default(),
             wants_older: false,
             prompt: None,
-            agent_sel: 0,
             thread: None,
             review: None,
         }
@@ -462,13 +460,12 @@ impl App {
                 self.open_project(id);
             }
             Msg::Started(Err(e)) => self.fail(e.to_string()),
-            Msg::Uploaded(Ok(file)) => {
+            Msg::Uploaded(file) => {
                 self.info(format!("Attached {}", file.name));
                 if let Some(ui) = self.project_ui_mut() {
                     ui.attachments.push(file);
                 }
             }
-            Msg::Uploaded(Err(e)) => self.fail(e.to_string()),
             Msg::Log {
                 project,
                 read,

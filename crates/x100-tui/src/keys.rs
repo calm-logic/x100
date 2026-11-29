@@ -634,10 +634,7 @@ impl App {
                     }
                 }
             }
-            (Some(a), KeyCode::Esc) => {
-                let _ = a;
-                self.close_agent();
-            }
+            (Some(_), KeyCode::Esc) => self.close_agent(),
             (Some(a), KeyCode::Enter) if a.mode == AgentMode::Children => {
                 if let Some(Target::Agent(id)) = self.selected() {
                     self.open_agent(id);

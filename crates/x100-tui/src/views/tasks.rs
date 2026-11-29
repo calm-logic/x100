@@ -129,7 +129,7 @@ fn row(page: &mut Page, width: usize, r: &Row) {
     page.line(spans(line));
 }
 
-/// A task's or a file's thread, oldest first: the ask, then comments, recordings and reports.
+/// A task's thread, oldest first: the ask, then comments, recordings and reports.
 pub fn thread(c: &Ctx, on: On) -> Page {
     let mut page = Page::new();
     let Some(t) = Thread::read(c.p, on) else {

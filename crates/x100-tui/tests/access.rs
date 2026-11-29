@@ -137,7 +137,7 @@ fn paths_completed_after_at_are_granted_listed_in_settings_and_taken_back_with_x
     let ssh = format!("@{}/.ssh look", home.display());
     screen.type_text(&ssh);
     screen.press(KeyCode::Enter);
-    let text = screen.wait_for(&run.rt, "the refusal is shown", |t| {
+    let text = screen.wait_for("the refusal is shown", |t| {
         t.contains("where credentials are kept")
     });
     assert!(text.contains("Not sent"), "{text}");
@@ -165,7 +165,7 @@ fn paths_completed_after_at_are_granted_listed_in_settings_and_taken_back_with_x
             (s.projects.get(&project)?.grants().count() == 1).then_some(())
         }))
         .expect("the folder is taken back");
-    let text = screen.wait_for(&run.rt, "it leaves the list", |t| t.contains("Took back"));
+    let text = screen.wait_for("it leaves the list", |t| t.contains("Took back"));
     assert!(
         !text.contains(&format!("{}/inner ", album.display())),
         "{text}"

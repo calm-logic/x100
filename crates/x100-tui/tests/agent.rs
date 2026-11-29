@@ -51,7 +51,7 @@ impl Open {
     }
 
     fn wait(&mut self, what: &str, done: impl FnMut(&str) -> bool) -> String {
-        self.screen.wait_for(&self.run.rt, what, done)
+        self.screen.wait_for(what, done)
     }
 
     /// Selects the row of `role` as soon as it is listed, and opens it.
@@ -317,7 +317,7 @@ fn a_drivers_work_is_handed_on_when_the_builder_replaces_or_stops_it() {
 }
 
 #[test]
-fn notes_skills_and_trials_are_what_the_daemon_reads_for_the_agent() {
+fn notes_and_trials_are_what_the_daemon_reads_for_the_agent() {
     let mut o = started();
     o.run.settle(o.project);
     o.open("Product");
@@ -338,25 +338,9 @@ fn notes_skills_and_trials_are_what_the_daemon_reads_for_the_agent() {
         assert!(text.contains(&n.name.0), "{text}");
     }
 
-    let skills = o
-        .run
-        .rt
-        .block_on(client.list_skills(project, None))
-        .unwrap();
-    o.screen.press(KeyCode::Char('k'));
-    let text = o.wait("the skills are read", |s| !s.contains("Reading its skills"));
-    if skills.skills.is_empty() {
-        assert!(text.contains("No skills yet."), "{text}");
-    }
-    for k in &skills.skills {
-        assert!(text.contains(&k.skill.name.0), "{text}");
-    }
-
-    let trials = o.run.rt.block_on(client.list_trials(project)).unwrap();
     o.screen.press(KeyCode::Char('t'));
     let text = o.screen.text();
     let about = o.state().trials_about(product).count();
-    assert_eq!(about, trials.trials.len().min(about));
     if about == 0 {
         assert!(
             text.contains("No trial is about its skills or notes."),

@@ -59,14 +59,6 @@ pub struct LogFeed {
 }
 
 impl LogFeed {
-    pub fn newest(&self) -> Option<Seq> {
-        self.newest
-    }
-
-    pub fn loading(&self) -> bool {
-        self.loading
-    }
-
     /// The next read, given the newest event the client holds, if any is needed.
     pub fn next_read(&mut self, held: Option<Seq>, wants_older: bool) -> Option<Read> {
         if self.loading {
