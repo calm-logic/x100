@@ -39,6 +39,8 @@ pub enum ThreadEvent {
     OpenTask(TaskId),
     /// The task's merge waits for the builder: its review was asked for.
     Review(TaskId),
+    /// An id a comment names was clicked: open what it names.
+    OpenRef(crate::markdown::Ref),
 }
 
 pub struct ThreadView {
@@ -189,12 +191,19 @@ impl ThreadView {
         );
     }
 
-    fn markdown(&mut self, i: usize, body: &str) -> gpui::AnyElement {
+    fn markdown(&mut self, i: usize, body: &str, cx: &mut Context<Self>) -> gpui::AnyElement {
         let id: SharedString = format!("thread-md-{i}").into();
+        let this = cx.entity().downgrade();
+        let (session, project) = (&self.session, self.project);
         self.parsed
             .entry(i)
-            .or_insert_with(|| Markdown::parse(body))
-            .render(&id)
+            .or_insert_with(|| crate::refs::parse(session, project, body, cx))
+            .render_with_refs(
+                &id,
+                std::rc::Rc::new(move |found, _, cx| {
+                    let _ = this.update(cx, |_, cx| cx.emit(ThreadEvent::OpenRef(found)));
+                }),
+            )
     }
 
     fn entry(&mut self, i: usize, cx: &mut Context<Self>) -> gpui::AnyElement {
@@ -204,7 +213,7 @@ impl ThreadView {
         };
         let body = match &e.what {
             What::Asked { body, .. } => {
-                let text = self.markdown(i, body);
+                let text = self.markdown(i, body, cx);
                 card(&e, "asked").child(text).into_any_element()
             }
             What::Comment {
@@ -216,7 +225,7 @@ impl ThreadView {
                 let text = if body.is_empty() {
                     None
                 } else {
-                    Some(self.markdown(i, body))
+                    Some(self.markdown(i, body, cx))
                 };
                 let ev_cards: Vec<gpui::AnyElement> = evidence
                     .iter()
@@ -273,7 +282,7 @@ impl ThreadView {
                 summary,
                 recordings,
             } => {
-                let text = self.markdown(i, summary);
+                let text = self.markdown(i, summary, cx);
                 let head = if *failed {
                     "reported it could not be done"
                 } else {

@@ -410,7 +410,9 @@ impl Tool {
                  the project's main branch; if a top-level builder task failed into `InReview`, \
                  the chief can also call `report` on it directly once the work is ready. The \
                  chief's and a lead's work is what they accepted from their agents: while their \
-                 working directory holds changes of their own, this is refused. This ends your \
+                 working directory holds changes of their own, this is refused, and a completed \
+                 report is refused while a task delegated under it is in progress or waits for \
+                 your review (a failed one always goes). This ends your \
                  part in the turn. Returns the task's id."
             }
             Tool::Message => {
