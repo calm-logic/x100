@@ -58,7 +58,7 @@ when = {{ system_pack_contains = "ROLE: Chief\n", initial_context_contains = "YO
 steps = [
   {{ usage = {{ input = 1000, output = 100, cache_write_short = 500 }} }},
   {{ call = {{ form_team = {{ leads = [{{ role = "Dev", charter = "Builds.", effort = {{ min = "low", max = "high" }}, budget = 1000000 }}] }} }}, save = "team" }},
-  {{ call = {{ delegate = {{ to = {{ child = "{{{{team.Dev}}}}" }}, task = {{ new = {{ title = "{{{{input:Start}}}}", ask = "Build it.", attachments = [] }} }}, effort = "low" }} }} }},
+  {{ call = {{ delegate = {{ to = {{ child = "{{{{team.Dev}}}}" }}, task = {{ new = {{ level = "task", produces = ["code"], title = "{{{{input:Start}}}}", ask = "Build it.", attachments = [] }} }}, effort = "low" }} }} }},
   {{ call = {{ report = {{ task = "{{{{input:Current task}}}}", outcome = "completed", summary = "Delegated." }} }} }},
 ]
 
@@ -187,7 +187,7 @@ price = { input = 1.0, output = 5.0 }
 when = { system_pack_contains = "ROLE: Chief\n", input_contains = "Start: ", resumed = false }
 steps = [
   { call = { form_team = { leads = [{ role = "Dev", charter = "Builds.", effort = { min = "low", max = "high" }, budget = 1000000 }] } }, save = "team" },
-  { call = { delegate = { to = { child = "{{team.Dev}}" }, task = { new = { title = "{{input:Start}}", ask = "Build it.", attachments = [] } }, effort = "low" } } },
+  { call = { delegate = { to = { child = "{{team.Dev}}" }, task = { new = { level = "task", produces = ["code"], title = "{{input:Start}}", ask = "Build it.", attachments = [] } }, effort = "low" } } },
   { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "Delegated." } } },
 ]
 
@@ -313,7 +313,7 @@ async fn chief_keeps_builder_selected_model_and_effort_across_followup_turns() {
 when = { system_pack_contains = "ROLE: Chief\n", input_contains = "Start: " }
 steps = [
   { call = { form_team = { leads = [{ role = "Dev", charter = "Builds.", effort = { min = "low", max = "high" }, budget = 1000000 }] } }, save = "team" },
-  { call = { delegate = { to = { child = "{{team.Dev}}" }, task = { new = { title = "{{input:Start}}", ask = "Build it.", attachments = [] } }, effort = "low" } } },
+  { call = { delegate = { to = { child = "{{team.Dev}}" }, task = { new = { level = "task", produces = ["code"], title = "{{input:Start}}", ask = "Build it.", attachments = [] } }, effort = "low" } } },
   { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "Delegated." } } },
 ]
 
@@ -404,6 +404,8 @@ price = {{ input = 5.0, output = 25.0 }}
                     also_serves: vec![],
                     spec_ids: vec![],
                     codebases: vec![],
+                    level: x100_core::task::Level::Task,
+                    produces: vec![],
                 },
                 opening: x100_core::task::Opening::Delegated(x100_core::task::Assignment {
                     delegator: x100_core::party::Party::Builder,
@@ -508,7 +510,7 @@ price = {{ input = 1.0, output = 5.0 }}
 when = {{ system_pack_contains = "ROLE: Chief\n", input_contains = "Start: " }}
 steps = [
   {{ call = {{ form_team = {{ leads = [{{ role = "Dev", charter = "Builds.", effort = {{ min = "low", max = "high" }}, budget = 1000000 }}] }} }}, save = "team" }},
-  {{ call = {{ delegate = {{ to = {{ child = "{{{{team.Dev}}}}" }}, task = {{ new = {{ title = "{{{{input:Start}}}}", ask = "Build it.", attachments = [] }} }}, effort = "low" }} }} }},
+  {{ call = {{ delegate = {{ to = {{ child = "{{{{team.Dev}}}}" }}, task = {{ new = {{ level = "task", produces = ["code"], title = "{{{{input:Start}}}}", ask = "Build it.", attachments = [] }} }}, effort = "low" }} }} }},
   {{ call = {{ report = {{ task = "{{{{input:Current task}}}}", outcome = "completed", summary = "Delegated." }} }} }},
 ]
 

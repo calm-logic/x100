@@ -276,14 +276,14 @@ steps = [
     { role = "Docs", charter = "Docs for the shop.", effort = { min = "low", max = "high" }, budget = 5000000 },
     { role = "Ads", charter = "Ads for the shop.", effort = { min = "low", max = "high" }, budget = 5000000 },
   ] } }, save = "team" },
-  { call = { delegate = { to = { child = "{{team.Tech}}" }, task = { new = { title = "Code it", ask = "Code it.", attachments = [] } }, effort = "low" } }, save = "build" },
+  { call = { delegate = { to = { child = "{{team.Tech}}" }, task = { new = { level = "task", produces = ["code"], title = "Code it", ask = "Code it.", attachments = [] } }, effort = "low" } }, save = "build" },
   { call = { wait = { on = { report = "{{build.task}}" }, task = "{{input:Task for the builder}}", progress = { note = "With Tech.", done = 10 } } } },
 ]
 
 [[turn]]
 when = { start_pack_contains = "ROLE: Tech\n", input_contains = "A task for you: Code it" }
 steps = [
-  { call = { delegate = { to = { new_worker = { role = "Coder", charter = "Writes the code." } }, task = { new = { title = "Write it", ask = "Write it.", attachments = [] } }, effort = "low" } }, save = "write" },
+  { call = { delegate = { to = { new_worker = { role = "Coder", charter = "Writes the code." } }, task = { new = { level = "task", produces = ["code"], title = "Write it", ask = "Write it.", attachments = [] } }, effort = "low" } }, save = "write" },
   { call = { wait = { on = { report = "{{write.task}}" }, task = "{{input:Current task}}", progress = { note = "With Coder.", done = 10 } } } },
 ]
 
@@ -350,7 +350,7 @@ steps = [
 when = { input_contains = "Hand it out." }
 repeat = true
 steps = [
-  { call = { delegate = { to = { child = "{{input:Agent}}" }, parent = "{{input:Task for the builder}}", task = { new = { title = "{{input:Title}}", ask = "Do it.", attachments = [] } }, effort = "low" } }, save = "out" },
+  { call = { delegate = { to = { child = "{{input:Agent}}" }, parent = "{{input:Task for the builder}}", task = { new = { level = "task", produces = ["code"], title = "{{input:Title}}", ask = "Do it.", attachments = [] } }, effort = "low" } }, save = "out" },
   { call = { wait = { on = { report = "{{out.task}}" }, task = "{{input:Task for the builder}}", progress = { note = "Handed out.", done = 10 } } } },
 ]
 
@@ -376,7 +376,7 @@ steps = [
 [[turn]]
 when = { input_contains = "A task for you: Scout" }
 steps = [
-  { call = { delegate = { to = { new_worker = { role = "Scribe", charter = "Writes it down." } }, task = { new = { title = "Write it down", ask = "Write it down.", attachments = [] } }, effort = "low" } }, save = "down" },
+  { call = { delegate = { to = { new_worker = { role = "Scribe", charter = "Writes it down." } }, task = { new = { level = "task", produces = ["code"], title = "Write it down", ask = "Write it down.", attachments = [] } }, effort = "low" } }, save = "down" },
   { call = { wait = { on = { report = "{{down.task}}" }, task = "{{input:Current task}}", progress = { note = "With Scribe.", done = 10 } } } },
 ]
 

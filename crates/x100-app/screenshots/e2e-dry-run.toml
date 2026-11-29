@@ -43,7 +43,7 @@ steps = [
   { call = { message = { to = "builder", body = "A todo app with an API. A Tech lead runs it: one worker writes the API, then another the UI.", attachments = [] } } },
   { call = { write_spec = { spec = "brd", status = "draft", body = "# Todo\n\nAdd, tick and delete todos, kept by a small API; they survive a reload.\n" } } },
   { call = { form_team = { leads = [{ role = "Tech", charter = "Builds the todo app: its API and its UI.", effort = { min = "low", max = "medium" }, budget = 5000000 }] } }, save = "team" },
-  { call = { delegate = { to = { child = "{{team.Tech}}" }, task = { new = { title = "Build the todo app", ask = "The API, server.js on Node's built-in modules, then the UI, index.html, against it, as the project's brief says.", attachments = [] } }, effort = "low" } }, save = "app" },
+  { call = { delegate = { to = { child = "{{team.Tech}}" }, task = { new = { level = "task", produces = ["code"], title = "Build the todo app", ask = "The API, server.js on Node's built-in modules, then the UI, index.html, against it, as the project's brief says.", attachments = [] } }, effort = "low" } }, save = "app" },
   { call = { wait = { on = { report = "{{app.task}}" }, task = "{{input:Current task}}", progress = { note = "The app is with Tech.", done = 10 } } } },
   { usage = { input = 3000, output = 600, cost_micros = 6000 } },
 ]
@@ -52,7 +52,7 @@ steps = [
 [[turn]]
 when = { start_pack_contains = "ROLE: Tech\n", input_contains = "A task for you: Build the todo app" }
 steps = [
-  { call = { delegate = { to = { new_worker = { role = "API", charter = "Writes the todo app's API." } }, task = { new = { title = "Write the API", ask = "server.js on Node's built-in modules: GET and POST /api/todos, PUT and DELETE /api/todos/<id>, todos kept in todos.json (left out by .gitignore), and index.html served at /.", attachments = [] } }, effort = "low" } }, save = "api" },
+  { call = { delegate = { to = { new_worker = { role = "API", charter = "Writes the todo app's API." } }, task = { new = { level = "task", produces = ["code"], title = "Write the API", ask = "server.js on Node's built-in modules: GET and POST /api/todos, PUT and DELETE /api/todos/<id>, todos kept in todos.json (left out by .gitignore), and index.html served at /.", attachments = [] } }, effort = "low" } }, save = "api" },
   { call = { wait = { on = { report = "{{api.task}}" }, task = "{{input:Current task}}", progress = { note = "The API is with its worker; the UI follows.", done = 10 } } } },
   { usage = { input = 2400, output = 500, cost_micros = 5000 } },
 ]
@@ -106,7 +106,7 @@ http.createServer((req, res) => {
 when = { start_pack_contains = "ROLE: Tech\n", input_contains = "The API is written" }
 steps = [
   { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
-  { call = { delegate = { to = { new_worker = { role = "UI", charter = "Writes the todo app's UI." } }, task = { new = { title = "Write the UI", ask = "index.html, inline CSS and JavaScript, keeping the todos through /api/todos as server.js serves it.", attachments = [] } }, effort = "low" } }, save = "ui" },
+  { call = { delegate = { to = { new_worker = { role = "UI", charter = "Writes the todo app's UI." } }, task = { new = { level = "task", produces = ["code"], title = "Write the UI", ask = "index.html, inline CSS and JavaScript, keeping the todos through /api/todos as server.js serves it.", attachments = [] } }, effort = "low" } }, save = "ui" },
   { call = { wait = { on = { report = "{{ui.task}}" }, task = "{{input:Current task}}", progress = { note = "The API is in; the UI is with its worker.", done = 50 } } } },
   { usage = { input = 2000, output = 400, cost_micros = 4000 } },
 ]
@@ -188,9 +188,9 @@ steps = [
 when = { start_pack_contains = "ROLE: Chief\n", input_contains = "then deploy it with Homebox" }
 steps = [
   { call = { message = { to = "builder", body = "Adding a Clear completed button, then deploying it with Homebox.", attachments = [] } } },
-  { call = { raise_task = { title = "Clear completed, then a deploy", ask = "A Clear completed button that deletes the done todos, deployed with Homebox.", attachments = [], parent = "{{pack:Epic}}" } }, save = "followup" },
+  { call = { raise_task = { level = "task", produces = ["code"], title = "Clear completed, then a deploy", ask = "A Clear completed button that deletes the done todos, deployed with Homebox.", attachments = [], parent = "{{pack:Epic}}" } }, save = "followup" },
   { call = { start_task = { task = "{{followup.task}}" } } },
-  { call = { delegate = { to = { child = "{{team.Tech}}" }, task = { new = { title = "Add a Clear completed button", ask = "A Clear completed button in index.html that deletes the done todos through the API.", attachments = [], parent = "{{followup.task}}" } }, effort = "low" } }, save = "button" },
+  { call = { delegate = { to = { child = "{{team.Tech}}" }, task = { new = { level = "task", produces = ["code"], title = "Add a Clear completed button", ask = "A Clear completed button in index.html that deletes the done todos through the API.", attachments = [], parent = "{{followup.task}}" } }, effort = "low" } }, save = "button" },
   { call = { wait = { on = { report = "{{button.task}}" }, task = "{{followup.task}}", progress = { note = "The button is with Tech; then the deploy.", done = 20 } } } },
   { usage = { input = 2400, output = 300, cost_micros = 4000 } },
 ]
@@ -198,7 +198,7 @@ steps = [
 [[turn]]
 when = { start_pack_contains = "ROLE: Tech\n", input_contains = "A task for you: Add a Clear completed button" }
 steps = [
-  { call = { delegate = { to = { new_worker = { role = "Button", charter = "Adds to the todo app's UI." } }, task = { new = { title = "Add the button", ask = "A Clear completed button in index.html that deletes the done todos through the API.", attachments = [] } }, effort = "low" } }, save = "button" },
+  { call = { delegate = { to = { new_worker = { role = "Button", charter = "Adds to the todo app's UI." } }, task = { new = { level = "task", produces = ["code"], title = "Add the button", ask = "A Clear completed button in index.html that deletes the done todos through the API.", attachments = [] } }, effort = "low" } }, save = "button" },
   { call = { wait = { on = { report = "{{button.task}}" }, task = "{{input:Current task}}", progress = { note = "The button is with its worker.", done = 20 } } } },
   { usage = { input = 2000, output = 250, cost_micros = 3500 } },
 ]

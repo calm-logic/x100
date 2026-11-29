@@ -395,6 +395,8 @@ steps = [
                     also_serves: vec![],
                     spec_ids: vec![],
                     codebases: vec![],
+                    level: x100_core::task::Level::Task,
+                    produces: vec![],
                 },
                 opening: Opening::Delegated(Assignment {
                     delegator: Party::Builder,

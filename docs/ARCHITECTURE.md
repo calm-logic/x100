@@ -1072,7 +1072,7 @@ acts on one of the [API resources](#api-resources):
 | Acts on | All workers (incl. non-managers) | Managers (Chief, Leads, `manager: true`) | Chief only |
 |---|---|---|---|
 | `/projects/` | `set_preview` | `update_project_settings` (Tier 1: name, intent, preview) | `set_up_project`, `initialize_project` |
-| `/tasks/` | `update_task`, `report`, `comment` | `raise_task`, `delegate`, `review` (`Accept`, `SendBack`, `Discard`) | `start_task` |
+| `/tasks/` | `update_task`, `report`, `comment` | `raise_task`, `delegate`, `review` (`Accept`, `SendBack`, `Discard`), `discard_task`, `set_level` | `start_task` |
 | `/messages/` | | | `message` (Chief <-> Builder only; worker DMs disallowed) |
 | Waits & jobs | `wait`, `schedule` (Wake self), `cancel_job` | `schedule` (Wake/Delegate children) | |
 | `/specs/` | `read_spec`, `list_spec_docs`, `read_spec_doc` | | `write_spec`, `write_spec_doc`, `delete_spec_doc`, `upsert_spec`, `delete_spec`, `reorder_specs` |
@@ -1115,8 +1115,19 @@ log and a reply to a comment not in its thread; it refuses nothing an earlier bu
 gains `parent`, the task each firing goes under. The inbox gains `Comment` and `Raised`.
 
 **The tree.** A parent is set when a task opens and never moves, and is opened before its children, so the
-tree has no cycles. Depth names the level: an epic at the top, a story under it, a task below; only the names
-are fixed. Any task at any level may link to one or more specific spec line items or sections across the BRD,
+tree has no cycles. **decided (owner, 2026-11-28, PRD-90)** A task's level is its own, not its depth: `Task`
+carries `level` (`epic`, `story` or `task`), set by `raise_task` and `delegate`, which require it and never
+default it, and `TaskEvent::LevelSet` changes it; the fold keeps the current one in `TaskRecord::level`, and
+roll-ups, the roadmap of both interfaces and the builder's MCP server read it. `Level::fits_under` is the shape
+rule: an epic only at the top, a story at the top or under an epic, a task anywhere but straight under an epic.
+A task stored before levels reads as `task`. `set_level` takes every change of a call together and checks each
+changed task against its parent and its children afterwards, so a branch of plain tasks becomes Epic > Story in
+one call. `Task` also carries `produces`, the `Output`s its work leaves (`code`, `files`, `recording`,
+`deploy`); `raise_task` and `delegate` refuse a new task naming none, with the rule (`tree::NOT_A_TASK`): ask
+the builder in chat, or curate directly. The builder's own task and a scheduled delegation name none and are
+plain tasks. A task's number, `T-007`, is its place in the order tasks were opened (`TaskRecord::seq` + 1); tool
+results carry it as `number` beside the id, and the log's words for task events (`search_log`, `read_log`) name
+both, and `search_log` finds a task's events by its number. Any task at any level may link to one or more specific spec line items or sections across the BRD,
 PRD and ADD via `spec_links` (or `serves` for one link) on `raise_task`, `delegate` and `update_task`, and agents
 inspect the living project specs with `read_spec`. Only the chief updates specs (`write_spec`); leads propose new
 specs or updates per their function via `message` or `report`. Who may put a task where:
@@ -1126,6 +1137,8 @@ specs or updates per their function via `message` or `report`. Who may put a tas
 | At the top | The chief alone, naming at least one section or line item of a written spec. The builder does not raise tasks directly. The first task, opened by `set_up_project` when a brief is given before any spec, names the BRD whole: the chief writes the project BRD first. Reflection's task names none: it is about the team, not the product. Nor does a round's task of the objective, which serves the builder's objective rather than a part of a spec. |
 | `delegate` | The new task goes under a task the delegator holds, or a planned one under it; left out, under the one task it holds. May attach `spec_links` to tie a story or worker task directly to specific PRD, ADD or BRD line items. A raised task is delegated only by whoever holds the task above it, and one at the top only by the chief, with `start_task`. A task the delegator holds with no tasks under it is handed on whole (`task: { held }`), opening nothing: only by the agent that holds it, only to one of its own agents, and never a task with parts or a reflection. |
 | `raise_task` | Chief and leads only (workers are not offered `raise_task` and calls from workers are refused, directing steps to `update_task` and bugs or follow-ups to their lead). Under any existing task, or at the top for the chief with spec links. May attach `spec_links` (and `serves`) at any level. Whoever holds the task above it, or the chief, gets `Raised` in its inbox. |
+| `discard_task` | Managers. A planned task, by the chief anywhere and by another manager in a branch it holds or would hand out, together with the planned tasks under it; or a task the caller holds for the builder, unhanded, with nothing under it open or accepted. Records `TaskEvent::Discarded { reason }`: the task is `Discarded`, finished, out of its holder's open tasks, left out of roll-ups and the roadmap, and the reason is in its thread's head and the log. A task delegated by an agent is reported failed instead; a reported one is discarded with `review`. |
+| `set_level` | Managers, on the tasks they may curate (the chief: all). Every change in one call is made together, then each changed task is checked against its parent's and its children's levels. Records `TaskEvent::LevelSet`. |
 | `start_task` | The chief takes up a planned task at the top, a follow-up under finished work, or a failed builder task left in `InReview`, as the builder's. Under live work the holder delegates it instead. A failed builder task in `InReview` can also be reported directly with `report`, which resumes it into `InProgress` before submitting the new report. |
 | A scheduled delegation | Under the task the scheduler held when it scheduled the job. |
 
@@ -3600,7 +3613,8 @@ None of these blocks work. Each is built as written unless the owner says otherw
 17. Without an OS keychain the vault's key is a file only the builder's user can read.
 18. A round of the objective that ends by its budget or its time merges nothing the chief has not reported,
     and is scored on main as it stands.
-19. The task tree names only its top two levels, epic and story, and is as deep as the work. Only the chief opens
+19. A task's level (epic, story, task) is its own, set when it is raised and changed with `set_level`, never its
+    depth; the tree is as deep as the work. A task names what it will produce, or it is not raised. Only the chief opens
     work at the top, and it must name a section or line item of a spec already written; the project's first task
     names the BRD whole. Only the chief and leads raise tasks; the builder communicates via project chat or
     comments.

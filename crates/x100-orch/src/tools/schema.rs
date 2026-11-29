@@ -17,6 +17,7 @@ use x100_core::id::{
     MessageId, SpecDocId, SpecId, TaskId,
 };
 use x100_core::spec::{SpecKind, SpecStatus};
+use x100_core::task::{Level, Output};
 
 use super::Tool;
 use proposal::proposal;
@@ -121,6 +122,8 @@ pub(crate) fn schema(tool: Tool) -> Value {
                 ("title", text("A short title.")),
                 ("ask", text("What the task asks for.")),
                 ("attachments", files()),
+                ("level", level()),
+                ("produces", produces()),
             ],
             &[
                 (
@@ -161,6 +164,38 @@ pub(crate) fn schema(tool: Tool) -> Value {
                     ),
                 ),
             ],
+        ),
+        Tool::DiscardTask => object(
+            &[
+                (
+                    "task",
+                    id(
+                        TaskId::PREFIX,
+                        "A planned task, or a builder's task you hold yourself.",
+                    ),
+                ),
+                (
+                    "reason",
+                    text("Why it is discarded, for the log and whoever reads the task."),
+                ),
+            ],
+            &[],
+        ),
+        Tool::SetLevel => object(
+            &[(
+                "levels",
+                array(
+                    object(
+                        &[
+                            ("task", id(TaskId::PREFIX, "A task to re-level.")),
+                            ("level", level()),
+                        ],
+                        &[],
+                    ),
+                    "Every task to change and its new level, made together and then checked.",
+                ),
+            )],
+            &[],
         ),
         Tool::StartTask => object(
             &[(
@@ -907,6 +942,27 @@ fn environment() -> Value {
     text("The Homebox environment, such as production or dev. Leave it out for the linked one.")
 }
 
+/// A task's level, by what it holds.
+fn level() -> Value {
+    one_of_values(
+        Level::ALL,
+        "What the task is, by what it holds, never by where it sits: `epic` covers several \
+         stories, now or as expected, and sits only at the top; `story` is one change a user \
+         sees, at the top or under an epic; `task` is one piece of work, under a story, under \
+         another task, or on its own.",
+    )
+}
+
+/// What a task's work will leave behind.
+fn produces() -> Value {
+    array(
+        one_of_values(Output::ALL, "One kind of artifact the work leaves."),
+        "What the work will leave behind: `code`, `files` (documents, configuration, assets), \
+         `recording`, `deploy`. At least one. Work that leaves none is not a task: ask the \
+         builder in chat for a decision or information, and curate specs or tasks directly.",
+    )
+}
+
 /// An object with `required` fields and `optional` ones, which may also be null, and no others.
 fn object(required: &[(&str, Value)], optional: &[(&str, Value)]) -> Value {
     let mut properties = Map::new();
@@ -1130,6 +1186,8 @@ fn delegated() -> Value {
                         ("title", text("A short title.")),
                         ("ask", text("What the task asks for, in full.")),
                         ("attachments", files()),
+                        ("level", level()),
+                        ("produces", produces()),
                     ],
                     &[
                         (

@@ -47,6 +47,8 @@ fn every_tool(f: &x100_core::testing::Fernleaf) -> Vec<(ToolCall, &'static str)>
         spec_links: vec![],
         spec_ids: vec![],
         codebases: vec![],
+        level: Some(x100_core::task::Level::Task),
+        produces: vec![x100_core::task::Output::Code],
     };
     vec![
         (
@@ -123,10 +125,28 @@ fn every_tool(f: &x100_core::testing::Fernleaf) -> Vec<(ToolCall, &'static str)>
                 spec_links: vec![],
                 spec_ids: vec![],
                 codebases: vec![],
+                level: Some(x100_core::task::Level::Task),
+                produces: vec![x100_core::task::Output::Code],
             },
             "tool.routine",
         ),
         (ToolCall::StartTask { task: t }, "tool.routine"),
+        (
+            ToolCall::DiscardTask {
+                task: t,
+                reason: "A question for the builder.".into(),
+            },
+            "tool.routine",
+        ),
+        (
+            ToolCall::SetLevel {
+                levels: vec![x100_core::tool::LevelChange {
+                    task: t,
+                    level: x100_core::task::Level::Story,
+                }],
+            },
+            "tool.routine",
+        ),
         (
             ToolCall::Comment {
                 on: x100_core::comment::Target::Task(t),
@@ -521,6 +541,8 @@ fn variant_index(call: &ToolCall) -> usize {
         ToolCall::AddEvidence { .. } => 52,
         ToolCall::UpsertHomebox { .. } => 53,
         ToolCall::ClassifyBatch { .. } => 54,
+        ToolCall::DiscardTask { .. } => 55,
+        ToolCall::SetLevel { .. } => 56,
     }
 }
 
@@ -532,7 +554,7 @@ fn every_tool_variant_has_a_rule() {
     seen.sort_unstable();
     assert_eq!(
         seen,
-        (0..55).collect::<Vec<_>>(),
+        (0..57).collect::<Vec<_>>(),
         "a case per variant and kind of proposal"
     );
     for (call, expected) in calls {
@@ -704,6 +726,8 @@ fn delegating_at_max_effort_is_spend() {
                     spec_links: vec![],
                     spec_ids: vec![],
                     codebases: vec![],
+                    level: Some(x100_core::task::Level::Task),
+                    produces: vec![x100_core::task::Output::Code],
                 },
                 effort,
                 priority: Default::default(),
@@ -731,6 +755,8 @@ fn delegating_at_max_effort_is_spend() {
                 spec_links: vec![],
                 spec_ids: vec![],
                 codebases: vec![],
+                level: Some(x100_core::task::Level::Task),
+                produces: vec![x100_core::task::Output::Code],
             },
             effort: Effort::Low,
             priority: Default::default(),

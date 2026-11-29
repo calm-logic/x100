@@ -387,7 +387,7 @@ impl ProjectState {
         };
         let finished = task
             .and_then(|t| self.task_state(t))
-            .is_some_and(|t| matches!(t, TaskState::Done(..)));
+            .is_some_and(TaskState::is_finished);
         let strength = if finished {
             Strength::Medium
         } else {

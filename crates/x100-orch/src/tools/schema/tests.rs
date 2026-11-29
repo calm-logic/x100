@@ -78,6 +78,8 @@ fn samples(tool: Tool) -> Vec<ToolCall> {
                     }],
                     spec_ids: vec![x100_core::id::SpecId::from_u128(11)],
                     codebases: vec![x100_core::id::CodebaseId::from_u128(12)],
+                    level: Some(x100_core::task::Level::Task),
+                    produces: vec![x100_core::task::Output::Code],
                 },
                 effort: Effort::Medium,
                 priority: Default::default(),
@@ -261,6 +263,8 @@ fn samples(tool: Tool) -> Vec<ToolCall> {
                 spec_links: vec![],
                 spec_ids: vec![],
                 codebases: vec![],
+                level: Some(x100_core::task::Level::Task),
+                produces: vec![x100_core::task::Output::Code],
             },
             ToolCall::RaiseTask {
                 title: "Dark mode".into(),
@@ -280,6 +284,8 @@ fn samples(tool: Tool) -> Vec<ToolCall> {
                 }],
                 spec_ids: vec![x100_core::id::SpecId::from_u128(11)],
                 codebases: vec![x100_core::id::CodebaseId::from_u128(12)],
+                level: Some(x100_core::task::Level::Task),
+                produces: vec![x100_core::task::Output::Code],
             },
             ToolCall::RaiseTask {
                 title: "Dark mode".into(),
@@ -295,8 +301,26 @@ fn samples(tool: Tool) -> Vec<ToolCall> {
                 spec_links: vec![],
                 spec_ids: vec![],
                 codebases: vec![],
+                level: Some(x100_core::task::Level::Task),
+                produces: vec![x100_core::task::Output::Code],
             },
         ],
+        Tool::DiscardTask => vec![ToolCall::DiscardTask {
+            task,
+            reason: "A decision for the builder, asked in chat.".into(),
+        }],
+        Tool::SetLevel => vec![ToolCall::SetLevel {
+            levels: vec![
+                x100_core::tool::LevelChange {
+                    task,
+                    level: x100_core::task::Level::Epic,
+                },
+                x100_core::tool::LevelChange {
+                    task: TaskId::from_u128(9),
+                    level: x100_core::task::Level::Story,
+                },
+            ],
+        }],
         Tool::StartTask => vec![ToolCall::StartTask { task }],
         Tool::Comment => vec![
             ToolCall::Comment {

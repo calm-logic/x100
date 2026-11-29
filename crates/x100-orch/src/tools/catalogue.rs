@@ -16,6 +16,8 @@ pub(crate) enum Tool {
     Schedule,
     CancelJob,
     RaiseTask,
+    DiscardTask,
+    SetLevel,
     StartTask,
     Comment,
     UpdateTask,
@@ -94,7 +96,7 @@ pub(crate) const ON_MAIN: &str = "Your work is on the project's main branch now.
      inbox.";
 
 impl Tool {
-    pub const ALL: [Tool; 52] = [
+    pub const ALL: [Tool; 54] = [
         Tool::Delegate,
         Tool::Review,
         Tool::Report,
@@ -103,6 +105,8 @@ impl Tool {
         Tool::Schedule,
         Tool::CancelJob,
         Tool::RaiseTask,
+        Tool::DiscardTask,
+        Tool::SetLevel,
         Tool::StartTask,
         Tool::Comment,
         Tool::UpdateTask,
@@ -159,6 +163,8 @@ impl Tool {
             ToolCall::Schedule { .. } => Tool::Schedule,
             ToolCall::CancelJob { .. } => Tool::CancelJob,
             ToolCall::RaiseTask { .. } => Tool::RaiseTask,
+            ToolCall::DiscardTask { .. } => Tool::DiscardTask,
+            ToolCall::SetLevel { .. } => Tool::SetLevel,
             ToolCall::StartTask { .. } => Tool::StartTask,
             ToolCall::Comment { .. } => Tool::Comment,
             ToolCall::UpdateTask { .. } => Tool::UpdateTask,
@@ -221,6 +227,8 @@ impl Tool {
             Tool::Schedule => "schedule",
             Tool::CancelJob => "cancel_job",
             Tool::RaiseTask => "raise_task",
+            Tool::DiscardTask => "discard_task",
+            Tool::SetLevel => "set_level",
             Tool::StartTask => "start_task",
             Tool::Comment => "comment",
             Tool::UpdateTask => "update_task",
@@ -301,6 +309,8 @@ impl Tool {
         matches!(
             self,
             Tool::RaiseTask
+                | Tool::DiscardTask
+                | Tool::SetLevel
                 | Tool::Delegate
                 | Tool::Review
                 | Tool::CreateWorker
@@ -373,8 +383,10 @@ impl Tool {
                  down the list. Leave it out and the daemon picks the cheapest that fits. Nothing \
                  pins an agent to a model; only the builder's pick in the chat pins the chief. \
                  Link new delegated tasks to specific BRD, PRD \
-                 or ADD line items with `spec_links` when applicable. Returns the task's id and \
-                 the assignee's id. The task goes under the one you hold, as a part of it; \
+                 or ADD line items with `spec_links` when applicable. A new task names its \
+                 `level` and what it will leave behind in `produces`, as on `raise_task`; one that \
+                 produces nothing is refused, since it is a question for the builder or curation \
+                 you do yourself. Returns the task's id, its number (T-007) and the assignee's id. The task goes under the one you hold, as a part of it; \
                  holding more than one, name it as `parent`. When the whole of a task you hold \
                  is one worker's job and you have put no tasks under it, hand that task on \
                  instead with `task: { held }` rather than opening a single task under it: it \
@@ -441,8 +453,31 @@ impl Tool {
                  epic or story. Put it under the task it belongs to with `parent`. Only the chief \
                  puts work at the top of the tree, linking it to one or more specific sections or \
                  line items of the project's specs via `spec_links` (or `serves`); subtasks may \
-                 also link to specific spec line items. Workers do not raise tasks. Returns the \
-                 new task's id."
+                 also link to specific spec line items. Workers do not raise tasks. A task is \
+                 work that results in output artifacts: name what it will leave in `produces` \
+                 (code, files, a recording, a deploy). A call that names none is refused: a \
+                 decision or information you need from the builder is asked in chat, and curating \
+                 specs or tasks is done directly, never as a task. Say what it is in `level`, by \
+                 what it holds: an epic covers several stories, a story is one change a user \
+                 sees, a task is one piece of work under a story, another task, or on its own. \
+                 Returns the new task's id and its number (T-007)."
+            }
+            Tool::DiscardTask => {
+                "Managers only. Discard a task before it is done, with why in `reason`: a planned \
+                 task (the chief's anywhere, a lead's in a branch it holds), with any planned \
+                 tasks under it, or a builder's task you hold yourself once nothing under it is \
+                 open or accepted. It leaves the roadmap and the log keeps the reason. A task \
+                 delegated to you is reported failed instead, and a reported one is discarded \
+                 with `review`. Returns each discarded task's id and number (T-007)."
+            }
+            Tool::SetLevel => {
+                "Managers only. Change what tasks are, by what they hold: `epic` (covers several \
+                 stories), `story` (one change a user sees) or `task` (one piece of work). Give \
+                 every change in `levels` in one call: they are made together, then checked \
+                 against the shapes a tree may take (an epic only at the top; a story at the top \
+                 or under an epic; a task anywhere but straight under an epic), so a branch is \
+                 re-levelled at once. The chief curates the whole tree, a lead its own branch. \
+                 Returns each task's id, number (T-007) and level."
             }
             Tool::StartTask => {
                 "Chief only. Take up a planned task as the builder's work: one at the top of the \

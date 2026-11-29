@@ -48,6 +48,11 @@ fn tool(n: &Names, call: &ToolCall) -> String {
         ToolCall::CancelJob { job } => format!("cancel {}", n.job(*job)),
         ToolCall::RaiseTask { title, .. } => format!("raise the task {}", quote(title)),
         ToolCall::StartTask { task } => format!("take up {} for the builder", n.task(*task)),
+        ToolCall::DiscardTask { task, .. } => format!("discard {}", n.task(*task)),
+        ToolCall::SetLevel { levels } => match levels.as_slice() {
+            [one] => format!("make {} a {}", n.task(one.task), one.level.name()),
+            many => format!("re-level {} tasks", many.len()),
+        },
         ToolCall::Comment { on, .. } => match on {
             x100_core::comment::Target::Task(t) => format!("comment on {}", n.task(*t)),
             x100_core::comment::Target::File(f) => format!("comment on {}", n.file(*f)),

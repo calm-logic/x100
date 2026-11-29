@@ -105,14 +105,14 @@ steps = [
 when = {{ start_pack_contains = "ROLE: Chief\n", input_contains = "Ship it" }}
 steps = [
   {{ call = {{ form_team = {{ leads = [{{ role = "Tech", charter = "Builds the site.", effort = {{ min = "low", max = "high" }}, budget = 5000000 }}] }} }}, save = "team" }},
-  {{ call = {{ delegate = {{ to = {{ child = "{{{{team.Tech}}}}" }}, task = {{ new = {{ title = "Build the site", ask = "One page.", attachments = [] }} }}, effort = "low" }} }}, save = "site" }},
+  {{ call = {{ delegate = {{ to = {{ child = "{{{{team.Tech}}}}" }}, task = {{ new = {{ level = "task", produces = ["code"], title = "Build the site", ask = "One page.", attachments = [] }} }}, effort = "low" }} }}, save = "site" }},
   {{ call = {{ wait = {{ on = {{ report = "{{{{site.task}}}}" }}, task = "{{{{input:Current task}}}}", progress = {{ note = "The site is with Tech.", done = 10 }} }} }} }},
 ]
 
 [[turn]]
 when = {{ start_pack_contains = "ROLE: Tech\n", input_contains = "A task for you: Build the site" }}
 steps = [
-  {{ call = {{ delegate = {{ to = {{ new_worker = {{ role = "Site", charter = "Writes the site." }} }}, task = {{ new = {{ title = "Write the site", ask = "One page.", attachments = [] }} }}, effort = "low" }} }}, save = "site" }},
+  {{ call = {{ delegate = {{ to = {{ new_worker = {{ role = "Site", charter = "Writes the site." }} }}, task = {{ new = {{ level = "task", produces = ["code"], title = "Write the site", ask = "One page.", attachments = [] }} }}, effort = "low" }} }}, save = "site" }},
   {{ call = {{ wait = {{ on = {{ report = "{{{{site.task}}}}" }}, task = "{{{{input:Current task}}}}", progress = {{ note = "The site is delegated.", done = 10 }} }} }} }},
 ]
 
@@ -836,7 +836,7 @@ fn second_task_script() -> String {
     let busy = r#"[[turn]]
 when = { start_pack_contains = "ROLE: Tech\n", input_contains = "Site written." }
 steps = [
-  { call = { delegate = { to = { child = "{{site.agent}}" }, task = { new = { title = "Write the notes", ask = "Notes.", attachments = [] } }, effort = "low" } }, save = "notes" },
+  { call = { delegate = { to = { child = "{{site.agent}}" }, task = { new = { level = "task", produces = ["code"], title = "Write the notes", ask = "Notes.", attachments = [] } }, effort = "low" } }, save = "notes" },
   { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
   { call = { wait = { on = { report = "{{notes.task}}" }, task = "{{input:Current task}}", progress = { note = "Notes next.", done = 50 } } } },
 ]
@@ -1397,14 +1397,14 @@ steps = [
 when = {{ start_pack_contains = "ROLE: Chief\n", input_contains = "Ship it" }}
 steps = [
   {{ call = {{ form_team = {{ leads = [{{ role = "Tech", charter = "Builds the site.", effort = {{ min = "low", max = "high" }}, budget = 5000000 }}] }} }}, save = "team" }},
-  {{ call = {{ delegate = {{ to = {{ child = "{{{{team.Tech}}}}" }}, task = {{ new = {{ title = "Build the site", ask = "One page.", attachments = [] }} }}, effort = "low" }} }}, save = "site" }},
+  {{ call = {{ delegate = {{ to = {{ child = "{{{{team.Tech}}}}" }}, task = {{ new = {{ level = "task", produces = ["code"], title = "Build the site", ask = "One page.", attachments = [] }} }}, effort = "low" }} }}, save = "site" }},
   {{ call = {{ wait = {{ on = {{ report = "{{{{site.task}}}}" }}, task = "{{{{input:Current task}}}}", progress = {{ note = "The site is with Tech.", done = 10 }} }} }} }},
 ]
 
 [[turn]]
 when = {{ start_pack_contains = "ROLE: Tech\n", input_contains = "A task for you: Build the site" }}
 steps = [
-  {{ call = {{ delegate = {{ to = {{ new_worker = {{ role = "Site", charter = "Writes the site." }} }}, task = {{ new = {{ title = "Write the site", ask = "One page.", attachments = [] }} }}, effort = "low" }} }}, save = "site" }},
+  {{ call = {{ delegate = {{ to = {{ new_worker = {{ role = "Site", charter = "Writes the site." }} }}, task = {{ new = {{ level = "task", produces = ["code"], title = "Write the site", ask = "One page.", attachments = [] }} }}, effort = "low" }} }}, save = "site" }},
   {{ call = {{ wait = {{ on = {{ report = "{{{{site.task}}}}" }}, task = "{{{{input:Current task}}}}", progress = {{ note = "The site is delegated.", done = 10 }} }} }} }},
 ]
 
@@ -1729,7 +1729,7 @@ fn two_leads_script() -> String {
 [[turn]]
 when = {{ start_pack_contains = "ROLE: {role}\n", input_contains = "A task for you: {task}" }}
 steps = [
-  {{ call = {{ delegate = {{ to = {{ new_worker = {{ role = "{role} worker", charter = "Writes." }} }}, task = {{ new = {{ title = "Write the {part}", ask = "One file.", attachments = [] }} }}, effort = "low" }} }}, save = "part" }},
+  {{ call = {{ delegate = {{ to = {{ new_worker = {{ role = "{role} worker", charter = "Writes." }} }}, task = {{ new = {{ level = "task", produces = ["code"], title = "Write the {part}", ask = "One file.", attachments = [] }} }}, effort = "low" }} }}, save = "part" }},
   {{ call = {{ wait = {{ on = {{ report = "{{{{part.task}}}}" }}, task = "{{{{input:Current task}}}}", progress = {{ note = "Delegated.", done = 10 }} }} }} }},
 ]
 
@@ -1765,8 +1765,8 @@ price = {{ input = 1.0, output = 5.0 }}
 when = {{ start_pack_contains = "ROLE: Chief\n", input_contains = "Ship it" }}
 steps = [
   {{ call = {{ form_team = {{ leads = [{{ role = "Tech", charter = "Builds the site.", effort = {{ min = "low", max = "high" }}, budget = 5000000 }}, {{ role = "Copy", charter = "Writes the words.", effort = {{ min = "low", max = "high" }}, budget = 5000000 }}] }} }}, save = "team" }},
-  {{ call = {{ delegate = {{ to = {{ child = "{{{{team.Tech}}}}" }}, task = {{ new = {{ title = "Build the site", ask = "One page.", attachments = [] }} }}, effort = "low" }} }}, save = "site" }},
-  {{ call = {{ delegate = {{ to = {{ child = "{{{{team.Copy}}}}" }}, task = {{ new = {{ title = "Write the words", ask = "The copy.", attachments = [] }} }}, effort = "low" }} }} }},
+  {{ call = {{ delegate = {{ to = {{ child = "{{{{team.Tech}}}}" }}, task = {{ new = {{ level = "task", produces = ["code"], title = "Build the site", ask = "One page.", attachments = [] }} }}, effort = "low" }} }}, save = "site" }},
+  {{ call = {{ delegate = {{ to = {{ child = "{{{{team.Copy}}}}" }}, task = {{ new = {{ level = "task", produces = ["code"], title = "Write the words", ask = "The copy.", attachments = [] }} }}, effort = "low" }} }} }},
   {{ call = {{ wait = {{ on = {{ report = "{{{{site.task}}}}" }}, task = "{{{{input:Current task}}}}", progress = {{ note = "With the leads.", done = 10 }} }} }} }},
 ]
 {tech}
@@ -1854,15 +1854,15 @@ price = {{ input = 1.0, output = 5.0 }}
 when = {{ start_pack_contains = "ROLE: Chief\n", input_contains = "Ship it" }}
 steps = [
   {{ call = {{ form_team = {{ leads = [{{ role = "Tech", charter = "Builds the site.", effort = {{ min = "low", max = "high" }}, budget = 5000000 }}] }} }}, save = "team" }},
-  {{ call = {{ delegate = {{ to = {{ child = "{{{{team.Tech}}}}" }}, task = {{ new = {{ title = "Build the site", ask = "One page.", attachments = [] }} }}, effort = "low" }} }}, save = "site" }},
+  {{ call = {{ delegate = {{ to = {{ child = "{{{{team.Tech}}}}" }}, task = {{ new = {{ level = "task", produces = ["code"], title = "Build the site", ask = "One page.", attachments = [] }} }}, effort = "low" }} }}, save = "site" }},
   {{ call = {{ wait = {{ on = {{ report = "{{{{site.task}}}}" }}, task = "{{{{input:Current task}}}}", progress = {{ note = "With Tech.", done = 10 }} }} }} }},
 ]
 
 [[turn]]
 when = {{ start_pack_contains = "ROLE: Tech\n", input_contains = "A task for you: Build the site" }}
 steps = [
-  {{ call = {{ delegate = {{ to = {{ new_worker = {{ role = "Site", charter = "Writes." }} }}, task = {{ new = {{ title = "Write the site", ask = "One file.", attachments = [] }} }}, effort = "low" }} }}, save = "site" }},
-  {{ call = {{ delegate = {{ to = {{ new_worker = {{ role = "Copy", charter = "Writes." }} }}, task = {{ new = {{ title = "Write the copy", ask = "One file.", attachments = [] }} }}, effort = "low" }} }}, save = "copy" }},
+  {{ call = {{ delegate = {{ to = {{ new_worker = {{ role = "Site", charter = "Writes." }} }}, task = {{ new = {{ level = "task", produces = ["code"], title = "Write the site", ask = "One file.", attachments = [] }} }}, effort = "low" }} }}, save = "site" }},
+  {{ call = {{ delegate = {{ to = {{ new_worker = {{ role = "Copy", charter = "Writes." }} }}, task = {{ new = {{ level = "task", produces = ["code"], title = "Write the copy", ask = "One file.", attachments = [] }} }}, effort = "low" }} }}, save = "copy" }},
   {{ call = {{ wait = {{ on = {{ report = "{{{{site.task}}}}" }}, task = "{{{{input:Current task}}}}", progress = {{ note = "Delegated.", done = 10 }} }} }} }},
 ]
 

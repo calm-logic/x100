@@ -927,6 +927,8 @@ fn the_builders_comment_on_an_upload_a_task_holds_steers_that_task() {
                 also_serves: vec![],
                 spec_ids: vec![],
                 codebases: vec![],
+                level: x100_core::task::Level::Task,
+                produces: vec![],
             },
             opening: Opening::Delegated(Assignment {
                 delegator: Party::Builder,

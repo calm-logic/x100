@@ -16,7 +16,7 @@ use crate::money::{Money, Percent};
 use crate::party::{Actor, Party};
 use crate::project::{Identity, Settings};
 use crate::spec::{SpecKind, SpecPart, SpecStatus};
-use crate::task::{Assignment, Opening as TaskOpening, Task};
+use crate::task::{Assignment, Level, Opening as TaskOpening, Task};
 use crate::team::LeadSpec;
 use crate::testing::{CLAUDE, CODEX, LogBuilder, gpt, opus, sonnet};
 use crate::tool::{JobRequest, Recipient, ToolCall};
@@ -152,6 +152,10 @@ pub(super) fn opening(b: &mut LogBuilder) -> Opening {
                         also_serves: vec![],
                         spec_ids: vec![],
                         codebases: vec![],
+                        // As the daemon opens the builder's ask: a plain task until the chief
+                        // says what it is.
+                        level: Level::Task,
+                        produces: vec![],
                     },
                     opening: TaskOpening::Delegated(Assignment {
                         delegator: Party::Builder,

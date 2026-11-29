@@ -350,6 +350,7 @@ impl ProjectState {
                 approved: None,
                 spec_links_override: None,
                 discarded: None,
+                level: task.level,
                 spec_ids_override: None,
             },
         );
@@ -472,6 +473,8 @@ impl ProjectState {
                 rec.sent_back = Some(note.clone());
                 rec.returns += 1;
             }
+            TaskEvent::LevelSet(level) => rec.level = *level,
+            TaskEvent::Discarded { reason } => rec.discarded = Some(reason.clone()),
             _ => {}
         }
         if !matches!(next, TaskState::Promoting(..)) {

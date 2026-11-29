@@ -241,6 +241,8 @@ mod tests {
                 also_serves: Vec::new(),
                 spec_ids: Vec::new(),
                 codebases: Vec::new(),
+                level: crate::task::Level::Task,
+                produces: vec![],
             };
             let opening = Opening::Delegated(Assignment {
                 delegator: Party::Builder,

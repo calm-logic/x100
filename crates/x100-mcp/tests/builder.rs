@@ -48,7 +48,7 @@ steps = [
 when = { start_pack_contains = "ROLE: Chief\n", input_contains = "A task for you: Build the MCP demo" }
 steps = [
   { call = { write_spec = { spec = "brd", status = "draft", body = "# BRD\n## Demo\n- BRD-1: The builder follows the work over MCP.\n" } } },
-  { call = { raise_task = { title = "Demo page", ask = "One page that says hello.", attachments = [], serves = { spec = "brd", section = "Demo" } } }, save = "page" },
+  { call = { raise_task = { level = "story", produces = ["code"], title = "Demo page", ask = "One page that says hello.", attachments = [], serves = { spec = "brd", section = "Demo" } } }, save = "page" },
   { call = { comment = { on = "{{page.task}}", body = "Start with the header." } } },
   { call = { message = { to = "builder", body = "Blue or green?", attachments = [] } }, save = "question" },
   { call = { wait = { on = { reply = { message = "{{question.message}}", from = "builder" } }, task = "{{input:Current task}}", progress = { note = "Waiting on the colour.", done = 10 } } } },
@@ -359,7 +359,8 @@ async fn the_builder_runs_a_project_over_mcp() {
         "{chat}"
     );
     let tasks = call(&mcp, "tasks", json!({})).await;
-    assert!(tasks.contains("[Epic]"), "{tasks}");
+    assert!(tasks.contains("[Story]"), "{tasks}");
+    assert!(tasks.contains("produces code"), "{tasks}");
     let page = id_in(&tasks, "Demo page", "tsk_");
     let task = call(&mcp, "task", json!({ "task": page })).await;
     assert!(task.contains("asked: Demo page"), "{task}");

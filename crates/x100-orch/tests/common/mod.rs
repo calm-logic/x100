@@ -487,6 +487,8 @@ impl World {
                 also_serves: vec![],
                 spec_ids: vec![],
                 codebases: vec![],
+                level: x100_core::task::Level::Task,
+                produces: vec![],
             },
             opening: x100_core::task::Opening::Delegated(x100_core::task::Assignment {
                 delegator: x100_core::party::Party::Builder,

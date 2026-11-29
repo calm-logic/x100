@@ -21,7 +21,7 @@ fn style(status: Status) -> ratatui::style::Style {
         Status::InReview { failed: true } | Status::Failed => BAD,
         Status::InReview { failed: false } => ACCENT,
         Status::Done => GOOD,
-        Status::NewIdea => DIM,
+        Status::NewIdea | Status::Discarded => DIM,
     }
 }
 
@@ -96,6 +96,9 @@ fn row(page: &mut Page, width: usize, r: &Row) {
         Target::Task(r.id),
     );
     let mut about = vec![r.code(), r.level.label().to_owned()];
+    if let Some(p) = r.produces_words() {
+        about.push(p);
+    }
     if !r.serves.is_empty() {
         about.push(r.serves.join(", "));
     }

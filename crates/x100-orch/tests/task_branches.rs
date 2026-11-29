@@ -30,7 +30,7 @@ price = { input = 1.0, output = 5.0 }
 when = { start_pack_contains = "ROLE: Chief\n", input_contains = "Ship two features" }
 steps = [
   { call = { form_team = { leads = [{ role = "Tech", charter = "Runs the code.", effort = { min = "low", max = "high" }, budget = 10000000 }] } }, save = "team" },
-  { call = { delegate = { to = { child = "{{team.Tech}}" }, task = { new = { title = "Ship two features", ask = "Ship features A and B.", attachments = [] } }, effort = "medium" } }, save = "epic" },
+  { call = { delegate = { to = { child = "{{team.Tech}}" }, task = { new = { level = "task", produces = ["code"], title = "Ship two features", ask = "Ship features A and B.", attachments = [] } }, effort = "medium" } }, save = "epic" },
   { call = { wait = { on = { report = "{{epic.task}}" }, task = "{{input:Current task}}", progress = { note = "Tech ships both features.", done = 10 } } } },
 ]
 
@@ -39,7 +39,7 @@ steps = [
 when = { start_pack_contains = "ROLE: Tech\n", input_contains = "A task for you: Ship two features" }
 steps = [
   { call = { create_worker = { role = "Platform", charter = "Runs features, two at once.", manager = true, max_concurrency = 2 } }, save = "p" },
-  { call = { delegate = { to = { child = "{{p.agent}}" }, task = { new = { title = "Feature A", ask = "Build feature A.", attachments = [] } }, effort = "low" } }, save = "a" },
+  { call = { delegate = { to = { child = "{{p.agent}}" }, task = { new = { level = "task", produces = ["code"], title = "Feature A", ask = "Build feature A.", attachments = [] } }, effort = "low" } }, save = "a" },
   { call = { wait = { on = { report = "{{a.task}}" }, task = "{{input:Current task}}", progress = { note = "Platform has A.", done = 20 } } } },
 ]
 
@@ -70,7 +70,7 @@ steps = [
 [[turn]]
 when = { start_pack_contains = "ROLE: Tech\n", input_contains = "Coder is ready." }
 steps = [
-  { call = { delegate = { to = { child = "{{p.agent}}" }, task = { new = { title = "Feature B", ask = "Build feature B.\nCoder: {{input:Coder}}", attachments = [] } }, effort = "low" } }, save = "b" },
+  { call = { delegate = { to = { child = "{{p.agent}}" }, task = { new = { level = "task", produces = ["code"], title = "Feature B", ask = "Build feature B.\nCoder: {{input:Coder}}", attachments = [] } }, effort = "low" } }, save = "b" },
   { call = { wait = { on = { report = "{{b.task}}" }, task = "{{input:Current task}}", progress = { note = "Platform has A and B.", done = 30 } } } },
 ]
 

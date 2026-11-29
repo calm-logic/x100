@@ -22,7 +22,8 @@ use x100_core::party::{Actor, Party};
 use x100_core::project::Settings;
 use x100_core::spec::{SpecKind, SpecPart};
 use x100_core::task::{
-    Assignment, Opening, Outcome, Phase, Report, Task, TaskEvent, TaskFailure, Verdict,
+    Assignment, Level, Opening, Outcome, Output, Phase, Report, Task, TaskEvent, TaskFailure,
+    Verdict,
 };
 use x100_core::time::Timestamp;
 
@@ -138,6 +139,15 @@ impl Log {
                 also_serves: vec![],
                 spec_ids: vec![],
                 codebases: vec![],
+                // These tests name each task for what it is.
+                level: if title.contains("epic") {
+                    Level::Epic
+                } else if title.contains("story") {
+                    Level::Story
+                } else {
+                    Level::Task
+                },
+                produces: vec![],
             },
             opening: match to {
                 Some(assignee) => Opening::Delegated(Assignment {
@@ -477,6 +487,90 @@ fn a_tasks_thread_is_its_ask_then_its_evidence_reports_and_comments_in_order() {
 
 /// A log an earlier build wrote holds its tasks flat, with no parent and no spec: each is at the
 /// top of the roadmap, folded or shown by its own status.
+/// The roadmap shows each task's own level, not its depth: a story and a lone task at the top,
+/// and a task under a task; and what a task produces is on its line and in its thread.
+#[test]
+fn rows_show_the_stored_level_and_what_the_task_produces() {
+    let mut log = Log::new();
+    let story = TaskId::from_u128(70);
+    let part = TaskId::from_u128(71);
+    let lone = TaskId::from_u128(72);
+    let under = TaskId::from_u128(74);
+    log.open(story, "Signup story", None, Some(CHIEF));
+    log.open(part, "Form step", Some(story), Some(TECH));
+    log.open(under, "Validate step", Some(part), None);
+    log.open(lone, "Fix the flaky tests", None, None);
+    let map = Roadmap::read(&log.state, &Folding::default());
+    let level = |t| row(&map, t).level;
+    assert_eq!(
+        [story, part, under, lone].map(level),
+        [Level::Story, Level::Task, Level::Task, Level::Task]
+    );
+    assert_eq!(row(&map, story).produces_words(), None, "none named");
+
+    // A task that names its output says so on its line and in its thread.
+    let mut named = log.state.task(lone).unwrap().task.clone();
+    named.id = TaskId::from_u128(73);
+    named.produces = vec![Output::Code, Output::Recording];
+    log.push(ProjectEvent::TaskOpened {
+        task: named,
+        opening: Opening::Raised,
+    });
+    let map = Roadmap::read(&log.state, &Folding::default());
+    assert_eq!(
+        row(&map, TaskId::from_u128(73)).produces_words().as_deref(),
+        Some("produces code and a recording")
+    );
+    let thread = Thread::read(&log.state, Target::Task(TaskId::from_u128(73))).unwrap();
+    assert_eq!(
+        thread.about,
+        "Task \u{b7} T-005 \u{b7} New idea \u{b7} serves BRD: Waitlist \u{b7} produces code and \
+         a recording"
+    );
+
+    // Re-levelled, the row follows.
+    log.task(story, TaskEvent::LevelSet(Level::Epic));
+    log.task(part, TaskEvent::LevelSet(Level::Story));
+    let map = Roadmap::read(&log.state, &Folding::default());
+    assert_eq!(
+        [story, part].map(|t| row(&map, t).level),
+        [Level::Epic, Level::Story]
+    );
+}
+
+/// A discarded task leaves the roadmap, shown finished work or not, with what was planned under
+/// it, and its thread keeps why.
+#[test]
+fn a_discarded_task_leaves_the_roadmap_and_its_thread_says_why() {
+    let mut log = every_status();
+    let shown = Folding {
+        finished: true,
+        ..Folding::default()
+    };
+    let before = Roadmap::read(&log.state, &shown);
+    assert!(before.rows.iter().any(|r| r.id == LATER));
+    log.task(
+        LATER,
+        TaskEvent::Discarded {
+            reason: "A decision for the builder, asked in chat.".into(),
+        },
+    );
+    for folding in [Folding::default(), shown] {
+        let map = Roadmap::read(&log.state, &folding);
+        assert!(map.rows.iter().all(|r| r.id != LATER), "{folding:?}");
+        assert_eq!(
+            map.finished, before.finished,
+            "not counted as finished work"
+        );
+    }
+    let thread = Thread::read(&log.state, Target::Task(LATER)).unwrap();
+    assert_eq!(
+        thread.about,
+        "Epic \u{b7} T-012 \u{b7} Discarded \u{b7} serves BRD: Waitlist \u{b7} discarded: A \
+         decision for the builder, asked in chat."
+    );
+}
+
 #[test]
 fn tasks_from_a_log_before_the_tree_sit_at_the_top() {
     let mut log = Log::new();
@@ -494,6 +588,8 @@ fn tasks_from_a_log_before_the_tree_sit_at_the_top() {
                 also_serves: vec![],
                 spec_ids: vec![],
                 codebases: vec![],
+                level: x100_core::task::Level::Task,
+                produces: vec![],
             },
             opening: Opening::Delegated(Assignment {
                 delegator: Party::Builder,
@@ -555,6 +651,8 @@ fn tasks_expose_multi_spec_line_item_links_and_specs_list_linked_tasks() {
             }],
             spec_ids: vec![],
             codebases: vec![],
+            level: x100_core::task::Level::Task,
+            produces: vec![],
         },
         opening: Opening::Delegated(Assignment {
             delegator: Party::Builder,

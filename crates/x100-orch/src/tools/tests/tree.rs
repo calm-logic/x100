@@ -11,6 +11,15 @@ use x100_core::task::{Level, TaskState};
 use super::*;
 
 fn raise(title: &str, parent: Option<TaskId>, serves: Option<SpecPart>) -> ToolCall {
+    raise_as(title, parent, serves, Level::Task)
+}
+
+fn raise_as(
+    title: &str,
+    parent: Option<TaskId>,
+    serves: Option<SpecPart>,
+    level: Level,
+) -> ToolCall {
     ToolCall::RaiseTask {
         title: title.into(),
         ask: "Do it.".into(),
@@ -21,6 +30,8 @@ fn raise(title: &str, parent: Option<TaskId>, serves: Option<SpecPart>) -> ToolC
         spec_links: vec![],
         spec_ids: vec![],
         codebases: vec![],
+        level: Some(level),
+        produces: vec![x100_core::task::Output::Code],
     }
 }
 
@@ -33,6 +44,10 @@ fn brd(section: Option<&str>) -> Option<SpecPart> {
 }
 
 fn delegate_under(to: AgentId, title: &str, parent: Option<TaskId>) -> ToolCall {
+    delegate_as(to, title, parent, Level::Task)
+}
+
+fn delegate_as(to: AgentId, title: &str, parent: Option<TaskId>, level: Level) -> ToolCall {
     ToolCall::Delegate {
         to: Delegatee::Child(to),
         task: Delegated::New {
@@ -43,6 +58,8 @@ fn delegate_under(to: AgentId, title: &str, parent: Option<TaskId>) -> ToolCall 
             spec_links: vec![],
             spec_ids: vec![],
             codebases: vec![],
+            level: Some(level),
+            produces: vec![x100_core::task::Output::Code],
         },
         effort: Effort::Low,
         priority: Default::default(),
@@ -75,7 +92,12 @@ fn a_request_becomes_an_epic_tied_to_a_spec_with_stories_under_it() {
     let mut s = with_sections();
     s.state = s.folds(
         s.f.ceo,
-        &raise("The plant catalogue", None, brd(Some("plant  CATALOGUE"))),
+        &raise_as(
+            "The plant catalogue",
+            None,
+            brd(Some("plant  CATALOGUE")),
+            Level::Epic,
+        ),
     );
     let epic = opened(&s.state, "The plant catalogue");
     let rec = s.state.task(epic).unwrap();
@@ -98,15 +120,15 @@ fn a_request_becomes_an_epic_tied_to_a_spec_with_stories_under_it() {
     assert_eq!((a.delegator, a.assignee), (Party::Builder, s.f.ceo));
 
     // The chief now holds two of the builder's tasks, so it names the one a story is part of.
-    let story = delegate_under(s.f.tech, "Browse plants", None);
+    let story = delegate_as(s.f.tech, "Browse plants", None, Level::Story);
     assert!(s.refused(s.f.ceo, &story).contains("more than one task"));
     s.state = s.folds(
         s.f.ceo,
-        &delegate_under(s.f.tech, "Browse plants", Some(epic)),
+        &delegate_as(s.f.tech, "Browse plants", Some(epic), Level::Story),
     );
     s.state = s.folds(
         s.f.ceo,
-        &delegate_under(s.f.tech, "Plant pages", Some(epic)),
+        &delegate_as(s.f.tech, "Plant pages", Some(epic), Level::Story),
     );
     let stories: Vec<_> = s
         .state
@@ -211,6 +233,8 @@ fn delegated_work_goes_under_the_delegators_own() {
             spec_links: vec![],
             spec_ids: vec![],
             codebases: vec![],
+            level: Some(x100_core::task::Level::Task),
+            produces: vec![x100_core::task::Output::Code],
         },
         effort: Effort::Low,
         priority: Default::default(),
@@ -408,6 +432,8 @@ fn tasks_at_any_level_link_to_multiple_spec_line_items_and_can_update_links() {
         ],
         spec_ids: vec![],
         codebases: vec![],
+        level: Some(x100_core::task::Level::Task),
+        produces: vec![x100_core::task::Output::Code],
     };
     s.state = s.folds(s.f.ceo, &epic_call);
     let epic = opened(&s.state, "Checkout & cart");
@@ -443,6 +469,8 @@ fn tasks_at_any_level_link_to_multiple_spec_line_items_and_can_update_links() {
         }],
         spec_ids: vec![],
         codebases: vec![],
+        level: Some(x100_core::task::Level::Task),
+        produces: vec![x100_core::task::Output::Code],
     };
     let why = s.refused(s.f.ceo, &bad);
     assert!(why.contains("no line item matching \"BRD-99\""), "{why}");
@@ -471,6 +499,8 @@ fn tasks_at_any_level_link_to_multiple_spec_line_items_and_can_update_links() {
             ],
             spec_ids: vec![],
             codebases: vec![],
+            level: Some(x100_core::task::Level::Task),
+            produces: vec![x100_core::task::Output::Code],
         },
         effort: Effort::Medium,
         priority: Default::default(),
@@ -817,6 +847,8 @@ fn a_lead_hands_a_task_it_holds_with_nothing_under_it_to_its_own_worker() {
         spec_links: vec![],
         spec_ids: vec![],
         codebases: vec![],
+        level: Some(x100_core::task::Level::Task),
+        produces: vec![x100_core::task::Output::Code],
     };
     let to_tech = ToolCall::Delegate {
         to: Delegatee::Child(s.f.tech),

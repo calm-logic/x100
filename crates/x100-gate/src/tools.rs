@@ -125,6 +125,8 @@ pub fn rule(
         | T::Wait { .. }
         | T::CancelJob { .. }
         | T::RaiseTask { .. }
+        | T::DiscardTask { .. }
+        | T::SetLevel { .. }
         | T::StartTask { .. }
         | T::Comment { .. }
         | T::UpdateTask { .. }

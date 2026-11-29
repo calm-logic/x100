@@ -569,8 +569,11 @@ fn head_split(
     if let Some(t) = state.current_task(agent) {
         let _ = write!(
             init,
-            "\nCURRENT TASK:\nTask: {} ({})\n",
-            t.task.id, t.task.title
+            "\nCURRENT TASK:\nTask: {} {}, {} ({})\n",
+            t.code(),
+            t.task.id,
+            crate::tree::article(t.level),
+            t.task.title
         );
         if let Some(a) = t.state.assignment() {
             let _ = writeln!(init, "Delegated by: {}", party(state, a.delegator));
@@ -619,7 +622,13 @@ fn head_split(
                 .as_ref()
                 .map(|p| p.note.as_str())
                 .unwrap_or("no note");
-            let _ = writeln!(init, "- {}: {} ({note})", t.task.id, t.task.title);
+            let _ = writeln!(
+                init,
+                "- {} {}: {} ({note})",
+                t.code(),
+                t.task.id,
+                t.task.title
+            );
         }
     }
     let recent = recent_tasks(state, agent);
@@ -638,7 +647,7 @@ fn head_split(
         if !epics.is_empty() {
             let _ = write!(
                 init,
-                "\nTHE EPICS AT THE TOP OF THE TASK TREE, LATEST LAST (new work for one of them goes \
+                "\nTHE WORK AT THE TOP OF THE TASK TREE, LATEST LAST (new work for one of them goes \
                  under it):\n{epics}"
             );
         }
@@ -800,7 +809,8 @@ fn recent_tasks(state: &ProjectState, agent: AgentId) -> String {
         };
         let _ = writeln!(
             out,
-            "- {} \"{}\", {}, {outcome}. Report: {}",
+            "- {} {} \"{}\", {}, {outcome}. Report: {}",
+            t.code(),
             t.task.id,
             t.task.title,
             t.state.name(),
@@ -830,7 +840,11 @@ fn recent_tasks(state: &ProjectState, agent: AgentId) -> String {
 /// The latest tasks at the top of the tree, with how each branch stands and what it serves, so
 /// the chief can tell whether the builder's message belongs to work it already has.
 fn epics(state: &ProjectState) -> String {
-    let roots = state.roots();
+    let roots: Vec<_> = state
+        .roots()
+        .into_iter()
+        .filter(|t| !matches!(t.state, TaskState::Discarded))
+        .collect();
     let skip = roots.len().saturating_sub(EPICS);
     let mut out = String::new();
     for t in &roots[skip..] {
@@ -854,8 +868,11 @@ fn epics(state: &ProjectState) -> String {
         };
         let _ = writeln!(
             out,
-            "Epic: {} ({}), {phase}{serves}",
-            t.task.id, t.task.title
+            "{}: {} {} ({}), {phase}{serves}",
+            t.level.label(),
+            t.code(),
+            t.task.id,
+            t.task.title
         );
     }
     out
@@ -980,7 +997,8 @@ fn open_business(state: &ProjectState, agent: AgentId) -> String {
         };
         let _ = writeln!(
             b,
-            "- Task {} \"{}\" delegated to {}{below}: {}",
+            "- Task {} {} \"{}\" delegated to {}{below}: {}",
+            t.code(),
             t.task.id,
             t.task.title,
             who(state, Party::Agent(given.assignee)),

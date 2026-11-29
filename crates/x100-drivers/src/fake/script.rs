@@ -28,7 +28,7 @@
 //! steps = [
 //!   { text = "Forming the team." },
 //!   # A daemon tool call: a core ToolCall in its serde form. The reply is saved as {{task}}.
-//!   { call = { delegate = { to = { new_worker = { role = "dev", charter = "c" } }, task = { new = { title = "t", ask = "a", attachments = [] } }, effort = "low" } }, save = "task" },
+//!   { call = { delegate = { to = { new_worker = { role = "dev", charter = "c" } }, task = { new = { level = "task", produces = ["code"], title = "t", ask = "a", attachments = [] } }, effort = "low" } }, save = "task" },
 //!   # A call made as the process exits with this code, so it is in flight when the driver dies.
 //!   { call = { set_preview = { url = "http://localhost:1" } }, crash = 9 },
 //!   { text = "Delegated {{task}}; its id is {{task.id}} when the reply is JSON." },

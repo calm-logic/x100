@@ -134,14 +134,19 @@ impl ProjectState {
             .collect()
     }
 
-    /// What `task` is called by its depth: an epic at the top, a story under it, then tasks.
+    /// What `task` is: the level it was raised at, or the one a manager set since. Never read
+    /// from its depth.
     pub fn level(&self, task: TaskId) -> Option<Level> {
-        self.tasks
-            .contains_key(&task)
-            .then(|| Level::at(self.ancestry(task).len() - 1))
+        self.tasks.get(&task).map(|t| t.level)
     }
 
-    /// How the branch under `task` stands, `task` included.
+    /// Its number as the builder and agents see it, `T-007`.
+    pub fn task_code(&self, task: TaskId) -> Option<String> {
+        self.tasks.get(&task).map(TaskRecord::code)
+    }
+
+    /// How the branch under `task` stands, `task` included. A discarded task under it is left
+    /// out, as it is left off the roadmap: nothing in it was or will be done.
     pub fn rollup(&self, task: TaskId) -> Option<Rollup> {
         let rec = self.tasks.get(&task)?;
         let mut out = Rollup {
@@ -152,10 +157,13 @@ impl ProjectState {
             evidence_below: 0,
         };
         for c in &rec.children {
+            let own = self.tasks.get(c).map(|t| &t.state);
+            if matches!(own, Some(TaskState::Discarded)) {
+                continue;
+            }
             let Some(child) = self.rollup(*c) else {
                 continue;
             };
-            let own = self.tasks.get(c).map(|t| &t.state);
             out.phase = out.phase.max(child.phase);
             out.below += 1 + child.below;
             out.finished_below +=

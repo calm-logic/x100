@@ -53,15 +53,15 @@ const STOP: &str = r#"
 when = { input_contains = "A task for you: SCENARIO STOP" }
 steps = [
   { call = { form_team = { leads = [{ role = "Site", charter = "Runs the site.", effort = { min = "low", max = "high" }, budget = 5000000 }] } }, save = "team" },
-  { call = { delegate = { to = { child = "{{team.Site}}" }, task = { new = { title = "Site work", ask = "Both parts.", attachments = [] } }, effort = "low" } }, save = "site" },
+  { call = { delegate = { to = { child = "{{team.Site}}" }, task = { new = { level = "task", produces = ["code"], title = "Site work", ask = "Both parts.", attachments = [] } }, effort = "low" } }, save = "site" },
   { call = { wait = { on = { report = "{{site.task}}" }, task = "{{input:Task}}", progress = { note = "Waiting on Site.", done = 10 } } } },
 ]
 
 [[turn]]
 when = { input_contains = "A task for you: Site work" }
 steps = [
-  { call = { delegate = { to = { new_worker = { role = "Part B", charter = "Builds part B." } }, task = { new = { title = "Part B", ask = "Build part B.", attachments = [] } }, effort = "low" } }, save = "b" },
-  { call = { delegate = { to = { new_worker = { role = "Part A", charter = "Builds part A." } }, task = { new = { title = "Part A", ask = "Build part A.", attachments = [] } }, effort = "low" } }, save = "a" },
+  { call = { delegate = { to = { new_worker = { role = "Part B", charter = "Builds part B." } }, task = { new = { level = "task", produces = ["code"], title = "Part B", ask = "Build part B.", attachments = [] } }, effort = "low" } }, save = "b" },
+  { call = { delegate = { to = { new_worker = { role = "Part A", charter = "Builds part A." } }, task = { new = { level = "task", produces = ["code"], title = "Part A", ask = "Build part A.", attachments = [] } }, effort = "low" } }, save = "a" },
   { call = { wait = { on = { report = "{{a.task}}" }, task = "{{input:Task}}", progress = { note = "Waiting on part A.", done = 20 } } } },
 ]
 
@@ -433,7 +433,7 @@ const PAUSE: &str = r#"
 when = { input_contains = "A task for you: SCENARIO PAUSE" }
 steps = [
   { call = { form_team = { leads = [{ role = "Timers", charter = "Keeps time.", effort = { min = "low", max = "high" }, budget = 2000000 }, { role = "Checker", charter = "Checks.", effort = { min = "low", max = "high" }, budget = 2000000 }] } }, save = "team" },
-  { call = { delegate = { to = { child = "{{team.Timers}}" }, task = { new = { title = "Timed work", ask = "Wake in an hour.", attachments = [] } }, effort = "low" } }, save = "timed" },
+  { call = { delegate = { to = { child = "{{team.Timers}}" }, task = { new = { level = "task", produces = ["code"], title = "Timed work", ask = "Wake in an hour.", attachments = [] } }, effort = "low" } }, save = "timed" },
   { call = { schedule = { when = { every = { first = 1794007200000, every = { secs = 7200, nanos = 0 } } }, does = { delegate = { to = "{{team.Checker}}", title = "Check", ask = "Check.", effort = "low" } } } } },
   { call = { wait = { on = { report = "{{timed.task}}" }, task = "{{input:Task}}", progress = { note = "Waiting on Timers.", done = 10 } } } },
 ]

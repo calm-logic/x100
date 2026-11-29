@@ -26,14 +26,14 @@ price = { input = 1.0, output = 5.0 }
 when = { start_pack_contains = "ROLE: Chief\n", input_contains = "Build the sign-up" }
 steps = [
   { call = { form_team = { leads = [{ role = "Tech", charter = "Builds it.", effort = { min = "low", max = "high" }, budget = 5000000 }] } }, save = "team" },
-  { call = { delegate = { to = { child = "{{team.Tech}}" }, task = { new = { title = "Sign-up page", ask = "A page to sign up.", attachments = [] } }, effort = "low" } }, save = "story" },
+  { call = { delegate = { to = { child = "{{team.Tech}}" }, task = { new = { level = "task", produces = ["code"], title = "Sign-up page", ask = "A page to sign up.", attachments = [] } }, effort = "low" } }, save = "story" },
   { call = { wait = { on = { report = "{{story.task}}" }, task = "{{input:Current task}}", progress = { note = "With Tech.", done = 10 } } } },
 ]
 
 [[turn]]
 when = { start_pack_contains = "ROLE: Tech\n", input_contains = "A task for you: Sign-up page" }
 steps = [
-  { call = { delegate = { to = { new_worker = { role = "UI", charter = "Writes pages." } }, task = { new = { title = "Build the sign-up form", ask = "Email and a button.", attachments = [] } }, effort = "low" } }, save = "form" },
+  { call = { delegate = { to = { new_worker = { role = "UI", charter = "Writes pages." } }, task = { new = { level = "task", produces = ["code"], title = "Build the sign-up form", ask = "Email and a button.", attachments = [] } }, effort = "low" } }, save = "form" },
   { call = { wait = { on = { report = "{{form.task}}" }, task = "{{input:Current task}}", progress = { note = "With UI.", done = 10 } } } },
 ]
 
@@ -41,9 +41,9 @@ steps = [
 [[turn]]
 when = { start_pack_contains = "ROLE: UI\n", input_contains = "A task for you: Build the sign-up form" }
 steps = [
-  { call = { raise_task = { title = "Write the HTML", ask = "The form's markup.", attachments = [], parent = "{{input:Task}}" } } },
-  { call = { raise_task = { title = "Add the CSS", ask = "Style it.", attachments = [], parent = "{{input:Task}}" } } },
-  { call = { raise_task = { title = "Test the form", ask = "Try it.", attachments = [], parent = "{{input:Task}}" } } },
+  { call = { raise_task = { level = "task", produces = ["code"], title = "Write the HTML", ask = "The form's markup.", attachments = [], parent = "{{input:Task}}" } } },
+  { call = { raise_task = { level = "task", produces = ["code"], title = "Add the CSS", ask = "Style it.", attachments = [], parent = "{{input:Task}}" } } },
+  { call = { raise_task = { level = "task", produces = ["code"], title = "Test the form", ask = "Try it.", attachments = [], parent = "{{input:Task}}" } } },
   { write = "signup.html", content = "<form><input name=email><button>Join</button></form>\n" },
   { call = { update_task = { task = "{{input:Task}}", progress = { note = "HTML written and styled; tested by hand.", done = 90 } } } },
   { call = { report = { task = "{{input:Task}}", outcome = "completed", summary = "The sign-up form is built.", no_evidence = "This test has no browser." } } },

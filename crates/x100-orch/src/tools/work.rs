@@ -14,8 +14,8 @@ use x100_core::inbox::InboxItem;
 use x100_core::party::{Actor, Party};
 use x100_core::spec::SpecPart;
 use x100_core::task::{
-    Assignment, Opening, Outcome, Progress, Report, Task, TaskEvent, TaskFailure, TaskState,
-    Verdict,
+    Assignment, Level, Opening, Outcome, Output, Progress, Report, Task, TaskEvent, TaskFailure,
+    TaskState, Verdict,
 };
 use x100_core::time::Clock;
 use x100_core::tool::{AgentOutcome, Delegated, Delegatee};
@@ -114,6 +114,8 @@ pub(super) fn delegate(
             spec_links,
             spec_ids,
             codebases,
+            level,
+            produces,
         } => {
             if title.trim().is_empty() {
                 return Err("a task needs a title".into());
@@ -130,6 +132,7 @@ pub(super) fn delegate(
                 }
             }
             let parent = delegated_parent(at, *parent)?;
+            let level = crate::tree::what_it_is(at.state, Some(parent), *level, produces)?;
             let links = crate::tree::spec_parts(at.state, spec_links)?;
             let (serves, also_serves) = Task::split_links(links);
             let id = new_id(at.ctx.clock, TaskId::new);
@@ -145,6 +148,8 @@ pub(super) fn delegate(
                 also_serves,
                 spec_ids: spec_ids.clone(),
                 codebases: codebases.clone(),
+                level,
+                produces: produces.clone(),
             };
             events.push((
                 Actor::Agent(me),
@@ -676,6 +681,8 @@ pub(super) fn raise(
     spec_links: &[SpecPart],
     spec_ids: &[x100_core::id::SpecId],
     codebases: &[x100_core::id::CodebaseId],
+    level: Option<Level>,
+    produces: &[Output],
 ) -> Result<Plan, Refusal> {
     if title.trim().is_empty() {
         return Err("a task needs a title".into());
@@ -692,6 +699,7 @@ pub(super) fn raise(
         }
     }
     let (parent, links) = crate::tree::raised(at.state, at.id(), parent, spec_links)?;
+    let level = crate::tree::what_it_is(at.state, parent, level, produces)?;
     let (serves, also_serves) = Task::split_links(links);
     let task = Task {
         id: new_id(at.ctx.clock, TaskId::new),
@@ -705,6 +713,8 @@ pub(super) fn raise(
         also_serves,
         spec_ids: spec_ids.to_vec(),
         codebases: codebases.to_vec(),
+        level,
+        produces: produces.to_vec(),
     };
     let id = task.id;
     let mut events = vec![(
@@ -754,11 +764,12 @@ pub(super) fn start(at: &At, task: TaskId) -> Result<Plan, Refusal> {
             rec.state.name()
         ));
     }
-    let live_above = at.state.ancestry(task).into_iter().skip(1).find(|t| {
-        at.state
-            .task(*t)
-            .is_some_and(|r| !matches!(r.state, TaskState::Done(..)))
-    });
+    let live_above = at
+        .state
+        .ancestry(task)
+        .into_iter()
+        .skip(1)
+        .find(|t| at.state.task(*t).is_some_and(|r| !r.state.is_finished()));
     if let Some(above) = live_above {
         return Err(format!(
             "task {task} is part of {above}, which is not finished: work under live work is \

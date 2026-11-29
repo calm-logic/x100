@@ -68,13 +68,8 @@ fn level_words(l: Level) -> &'static str {
 
 /// A task's number as the builder sees it, `T-004`, from the order the tasks were opened.
 pub fn task_code(p: &ProjectState, task: TaskId) -> String {
-    let mut order: Vec<_> = p.tasks().map(|t| (t.seq, t.task.id)).collect();
-    order.sort();
-    let n = order
-        .iter()
-        .position(|(_, t)| *t == task)
-        .map_or(0, |i| i + 1);
-    format!("T-{n:03}")
+    p.task_code(task)
+        .unwrap_or_else(|| x100_core::fold::task_code(0))
 }
 
 fn task_named(p: &ProjectState, task: TaskId) -> String {
@@ -456,6 +451,12 @@ pub fn tasks(p: &ProjectState, finished: bool) -> String {
         }
         if let Some(n) = r.needs_words() {
             extra.push(n);
+        }
+        if !r.produces.is_empty() {
+            extra.push(format!(
+                "produces {}",
+                x100_core::task::Output::list(&r.produces)
+            ));
         }
         if !r.serves.is_empty() {
             extra.push(format!("serves {}", r.serves.join(", ")));

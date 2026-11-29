@@ -36,7 +36,7 @@ const STATUS_W: f32 = 130.;
 
 pub(crate) fn status_colour(status: Status) -> Rgba {
     match status {
-        Status::NewIdea => theme::muted(),
+        Status::NewIdea | Status::Discarded => theme::muted(),
         Status::InProgress => theme::ask(),
         Status::Stopped => theme::ask(),
         Status::InReview { failed: false } => gpui::rgb(0xb79df5),
@@ -186,6 +186,9 @@ impl Render for TaskRow {
             None => div().flex_none().w(px(14.)).into_any_element(),
         };
         let mut about = vec![m.code(), m.level.label().to_owned()];
+        if let Some(p) = m.produces_words() {
+            about.push(p);
+        }
         if !m.serves.is_empty() {
             about.push(m.serves.join(", "));
         }

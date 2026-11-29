@@ -9,6 +9,7 @@
 
 mod access;
 mod catalogue;
+mod curate;
 mod entities;
 mod evidence;
 mod integrate;
@@ -298,6 +299,8 @@ pub(crate) fn plan(state: &ProjectState, ctx: &Ctx, call: &ToolCall) -> Result<P
             spec_links,
             spec_ids,
             codebases,
+            level,
+            produces,
         } => {
             let links = crate::tree::combine_links(serves.as_ref(), spec_links);
             work::raise(
@@ -310,8 +313,12 @@ pub(crate) fn plan(state: &ProjectState, ctx: &Ctx, call: &ToolCall) -> Result<P
                 &links,
                 spec_ids,
                 codebases,
+                *level,
+                produces,
             )
         }
+        ToolCall::DiscardTask { task, reason } => curate::discard(&at, *task, reason),
+        ToolCall::SetLevel { levels } => curate::set_level(&at, levels),
         ToolCall::StartTask { task } => work::start(&at, *task),
         ToolCall::Comment {
             on,
@@ -680,9 +687,29 @@ impl At<'_> {
     }
 }
 
+/// The number, `T-007`, of `task` as the builder and agents see it: from `state`, or for a task
+/// `events` open, from its place after the tasks `state` holds. `state` is the project before the
+/// call's events, or after them when a start pack reads a call back, which holds the task.
+pub(crate) fn task_number(state: &ProjectState, events: &[ProjectEvent], task: TaskId) -> String {
+    if let Some(code) = state.task_code(task) {
+        return code;
+    }
+    let opened = events
+        .iter()
+        .filter_map(|e| match e {
+            ProjectEvent::TaskOpened { task, .. } => Some(task.id),
+            _ => None,
+        })
+        .position(|t| t == task)
+        .unwrap_or(0);
+    x100_core::fold::task_code(state.tasks().count() + opened + 1)
+}
+
 /// What a carried-out call tells the driver: the records it made, as JSON so a script can pick a
-/// field out. `events` are the call's own events, and the merge's when it had one.
-pub(crate) fn reply(call: &ToolCall, events: &[ProjectEvent]) -> String {
+/// field out. `events` are the call's own events, and the merge's when it had one. A task is
+/// named by its id and its number, so either can be quoted back.
+pub(crate) fn reply(state: &ProjectState, call: &ToolCall, events: &[ProjectEvent]) -> String {
+    let number = |t: TaskId| task_number(state, events, t);
     let task = || {
         events.iter().find_map(|e| match e {
             ProjectEvent::TaskOpened { task, .. } => Some(task.id),
@@ -712,9 +739,9 @@ pub(crate) fn reply(call: &ToolCall, events: &[ProjectEvent]) -> String {
                 } => Some(*agent),
                 _ => None,
             });
-            json!({ "task": task(), "agent": agent })
+            json!({ "task": task(), "number": task().map(number), "agent": agent })
         }
-        ToolCall::Review { task, .. } => json!({ "task": task }),
+        ToolCall::Review { task, .. } => json!({ "task": task, "number": number(*task) }),
         ToolCall::Report { task, .. } => {
             let comment = events.iter().find_map(|e| match e {
                 ProjectEvent::Commented(c) => Some(c.id),
@@ -729,6 +756,7 @@ pub(crate) fn reply(call: &ToolCall, events: &[ProjectEvent]) -> String {
                 .collect();
             let mut m = serde_json::Map::new();
             m.insert("task".into(), json!(task));
+            m.insert("number".into(), json!(number(*task)));
             if let Some(c) = comment {
                 m.insert("comment".into(), json!(c));
             }
@@ -737,8 +765,34 @@ pub(crate) fn reply(call: &ToolCall, events: &[ProjectEvent]) -> String {
             }
             Value::Object(m)
         }
-        ToolCall::RaiseTask { .. } => json!({ "task": task() }),
-        ToolCall::StartTask { task } => json!({ "task": task }),
+        ToolCall::RaiseTask { .. } => json!({ "task": task(), "number": task().map(number) }),
+        ToolCall::DiscardTask { reason, .. } => {
+            let discarded: Vec<Value> = events
+                .iter()
+                .filter_map(|e| match e {
+                    ProjectEvent::Task {
+                        task,
+                        event: TaskEvent::Discarded { .. },
+                    } => Some(json!({ "task": task, "number": number(*task) })),
+                    _ => None,
+                })
+                .collect();
+            json!({ "discarded": discarded, "reason": reason })
+        }
+        ToolCall::SetLevel { levels } => {
+            let set: Vec<Value> = levels
+                .iter()
+                .map(|c| {
+                    json!({
+                        "task": c.task,
+                        "number": number(c.task),
+                        "level": c.level.name(),
+                    })
+                })
+                .collect();
+            json!({ "levels": set })
+        }
+        ToolCall::StartTask { task } => json!({ "task": task, "number": number(*task) }),
         ToolCall::Comment { request_review, .. } => {
             let comment = events.iter().find_map(|e| match e {
                 ProjectEvent::Commented(c) => Some(c.id),
@@ -764,7 +818,7 @@ pub(crate) fn reply(call: &ToolCall, events: &[ProjectEvent]) -> String {
             }
             Value::Object(m)
         }
-        ToolCall::UpdateTask { task, .. } => json!({ "task": task }),
+        ToolCall::UpdateTask { task, .. } => json!({ "task": task, "number": number(*task) }),
         ToolCall::Message { .. } => json!({
             "message": events.iter().find_map(|e| match e {
                 ProjectEvent::MessageSent(m) => Some(m.id),

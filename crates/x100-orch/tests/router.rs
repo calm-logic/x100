@@ -61,7 +61,7 @@ const TURNS: &str = r#"
 when = { start_pack_contains = "ROLE: Chief\n", input_contains = "Start: " }
 steps = [
   { call = { form_team = { leads = [{ role = "Dev", charter = "Does the work.", effort = { min = "low", max = "max" }, budget = 1000000 }] } }, save = "team" },
-  { call = { delegate = { to = { child = "{{team.Dev}}" }, task = { new = { title = "{{input:Start}}", ask = "As named.", attachments = [] } }, effort = "{{input:Level}}" } } },
+  { call = { delegate = { to = { child = "{{team.Dev}}" }, task = { new = { level = "task", produces = ["code"], title = "{{input:Start}}", ask = "As named.", attachments = [] } }, effort = "{{input:Level}}" } } },
   { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "Handed to Dev." } } },
 ]
 
@@ -69,7 +69,7 @@ steps = [
 when = { start_pack_contains = "ROLE: Chief\n", input_contains = "Next: " }
 repeat = true
 steps = [
-  { call = { delegate = { to = { child = "{{pack:Lead Dev}}" }, task = { new = { title = "{{input:Next}}", ask = "As named.", attachments = [] } }, effort = "{{input:Level}}" } } },
+  { call = { delegate = { to = { child = "{{pack:Lead Dev}}" }, task = { new = { level = "task", produces = ["code"], title = "{{input:Next}}", ask = "As named.", attachments = [] } }, effort = "{{input:Level}}" } } },
   { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "Handed to Dev." } } },
 ]
 
@@ -80,15 +80,15 @@ steps = [
       { role = "Tech", charter = "Tech.", effort = { min = "low", max = "max" }, budget = 1000000 },
       { role = "Product", charter = "Product.", effort = { min = "low", max = "max" }, budget = 5000000 },
     ] } }, save = "team" },
-  { call = { delegate = { to = { child = "{{team.Tech}}" }, task = { new = { title = "costly-a", ask = "a", attachments = [] } }, effort = "low" } } },
+  { call = { delegate = { to = { child = "{{team.Tech}}" }, task = { new = { level = "task", produces = ["code"], title = "costly-a", ask = "a", attachments = [] } }, effort = "low" } } },
   { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "Team formed." } } },
 ]
 
 [[turn]]
 when = { start_pack_contains = "ROLE: Chief\n", input_contains = "Both: " }
 steps = [
-  { call = { delegate = { to = { child = "{{pack:Lead Tech}}" }, task = { new = { title = "costly-b", ask = "b", attachments = [] } }, effort = "low" } } },
-  { call = { delegate = { to = { child = "{{pack:Lead Product}}" }, task = { new = { title = "spec-b", ask = "b", attachments = [] } }, effort = "low" } } },
+  { call = { delegate = { to = { child = "{{pack:Lead Tech}}" }, task = { new = { level = "task", produces = ["code"], title = "costly-b", ask = "b", attachments = [] } }, effort = "low" } } },
+  { call = { delegate = { to = { child = "{{pack:Lead Product}}" }, task = { new = { level = "task", produces = ["code"], title = "spec-b", ask = "b", attachments = [] } }, effort = "low" } } },
   { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "Handed on." } } },
 ]
 

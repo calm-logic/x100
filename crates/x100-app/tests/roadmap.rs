@@ -480,7 +480,7 @@ steps = [
 when = { start_pack_contains = "ROLE: Chief\n", input_contains = "A task for you: Build large tree" }
 steps = [
   { call = { write_spec = { spec = "brd", status = "draft", body = "# BRD\n## Checkout\n- BRD-1: Checkout flow\n" } } },
-  { call = { raise_task = { title = "Checkout", ask = "Top.", attachments = [], serves = { spec = "brd", section = "Checkout" } } }, save = "top" },
+  { call = { raise_task = { level = "task", produces = ["code"], title = "Checkout", ask = "Top.", attachments = [], serves = { spec = "brd", section = "Checkout" } } }, save = "top" },
 "##,
     );
     for i in 0..TASKS {
@@ -491,7 +491,7 @@ steps = [
             format!("d{}", depth - 1)
         };
         script.push_str(&format!(
-            "  {{ call = {{ raise_task = {{ title = \"Task {i}\", ask = \"Do it.\", attachments = [], parent = \"{{{{{parent}.task}}}}\" }} }}, save = \"d{depth}\" }},\n"
+            "  {{ call = {{ raise_task = {{ level = \"task\", produces = [\"code\"], title = \"Task {i}\", ask = \"Do it.\", attachments = [], parent = \"{{{{{parent}.task}}}}\" }} }}, save = \"d{depth}\" }},\n"
         ));
     }
     script.push_str(

@@ -86,6 +86,8 @@ pub(crate) fn history(store: &ProjectStore, agent: AgentId, task: TaskId) -> His
         }
     }
     events.reverse();
+    // Tasks are never removed, so the state now numbers every task a call opened.
+    let state = store.log.state();
     let mut history = History::default();
     let mut open: Option<(ActionId, usize, Vec<ProjectEvent>)> = None;
     for event in events {
@@ -108,7 +110,7 @@ pub(crate) fn history(store: &ProjectStore, agent: AgentId, task: TaskId) -> His
                 let result = match end {
                     ActionEvent::CarriedOut => {
                         let (_, i, effects) = open.take().expect("open");
-                        Some((i, Ok(reply(&history.calls[i].call, &effects))))
+                        Some((i, Ok(reply(&state, &history.calls[i].call, &effects))))
                     }
                     ActionEvent::Failed { error } => {
                         let (_, i, _) = open.take().expect("open");

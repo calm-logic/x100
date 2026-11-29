@@ -38,7 +38,7 @@ steps = [
 when = { input_contains = "A task for you: START BETA" }
 steps = [
   { call = { form_team = { leads = [{ role = "Mail", charter = "Sends the newsletter.", effort = { min = "low", max = "high" }, budget = 5000000 }] } }, save = "team" },
-  { call = { delegate = { to = { child = "{{team.Mail}}" }, task = { new = { title = "Send the first issue", ask = "Send it.", attachments = [] } }, effort = "low" } }, save = "issue" },
+  { call = { delegate = { to = { child = "{{team.Mail}}" }, task = { new = { level = "task", produces = ["code"], title = "Send the first issue", ask = "Send it.", attachments = [] } }, effort = "low" } }, save = "issue" },
   { call = { wait = { on = { report = "{{issue.task}}" }, task = "{{input:Task}}", progress = { note = "Waiting on Mail.", done = 10 } } } },
 ]
 
@@ -65,14 +65,14 @@ steps = [
 when = { input_contains = "A task for you: START GAMMA" }
 steps = [
   { call = { form_team = { leads = [{ role = "Site", charter = "Builds the site.", effort = { min = "low", max = "high" }, budget = 5000000 }] } }, save = "team" },
-  { call = { delegate = { to = { child = "{{team.Site}}" }, task = { new = { title = "Build the booking form", ask = "The form.", attachments = [] } }, effort = "low" } }, save = "form" },
+  { call = { delegate = { to = { child = "{{team.Site}}" }, task = { new = { level = "task", produces = ["code"], title = "Build the booking form", ask = "The form.", attachments = [] } }, effort = "low" } }, save = "form" },
   { call = { wait = { on = { report = "{{form.task}}" }, task = "{{input:Task}}", progress = { note = "Waiting on Site.", done = 10 } } } },
 ]
 
 [[turn]]
 when = { input_contains = "A task for you: Build the booking form" }
 steps = [
-  { call = { delegate = { to = { new_worker = { role = "Form", charter = "Writes the form." } }, task = { new = { title = "Write the form", ask = "Write it.", attachments = [] } }, effort = "low" } }, save = "write" },
+  { call = { delegate = { to = { new_worker = { role = "Form", charter = "Writes the form." } }, task = { new = { level = "task", produces = ["code"], title = "Write the form", ask = "Write it.", attachments = [] } }, effort = "low" } }, save = "write" },
   { call = { wait = { on = { report = "{{write.task}}" }, task = "{{input:Task}}", progress = { note = "Waiting on Form.", done = 20 } } } },
 ]
 

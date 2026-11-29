@@ -6,6 +6,7 @@ use std::sync::Arc;
 use x100_core::action::{Action, Decision, Request};
 use x100_core::driver::Purpose;
 use x100_core::event::ProjectEvent;
+use x100_core::fold::ProjectState;
 use x100_core::id::{ActionId, DriverId};
 use x100_core::settings::DaemonSettings;
 use x100_core::task::{TaskEvent, Verdict};
@@ -438,7 +439,7 @@ pub(super) fn execute(
     head.extend(events);
     let reply = match plan.merge {
         None => {
-            let reply = reply_override.unwrap_or_else(|| answer(call, &own));
+            let reply = reply_override.unwrap_or_else(|| w.read(|s| answer(s, call, &own)));
             head.push(gate::finished(action.id, None));
             head.extend(told(Ok(&reply)));
             append(w, head)?;
@@ -478,7 +479,7 @@ pub(super) fn execute(
                 }
                 crate::merging::Next::Rest => false,
             };
-            let mut reply = reply_override.unwrap_or_else(|| answer(call, &own));
+            let mut reply = reply_override.unwrap_or_else(|| w.read(|s| answer(s, call, &own)));
             if checking {
                 reply = with_note(&reply, CHECKING);
             }
@@ -518,8 +519,8 @@ fn with_note(reply: &str, note: &str) -> String {
 /// The reply to a call that was carried out. After `wait` or `report`, or the call that sets the
 /// project up, it also tells the model its part in the turn is over, which the start pack's record
 /// of the call leaves out.
-fn answer(call: &ToolCall, events: &[ProjectEvent]) -> String {
-    let reply = tools::reply(call, events);
+fn answer(state: &ProjectState, call: &ToolCall, events: &[ProjectEvent]) -> String {
+    let reply = tools::reply(state, call, events);
     let ends_report = matches!(
         call,
         ToolCall::Report { .. }

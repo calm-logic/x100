@@ -41,7 +41,7 @@ steps = [
 [[turn]]
 when = { start_pack_contains = "Lead Research: ", input_contains = "Approved by the builder" }
 steps = [
-  { call = { delegate = { to = { child = "{{pack:Lead Research}}" }, task = { new = { title = "Find out why", ask = "Add a line.", attachments = [] } }, effort = "low" } }, save = "find" },
+  { call = { delegate = { to = { child = "{{pack:Lead Research}}" }, task = { new = { level = "task", produces = ["code"], title = "Find out why", ask = "Add a line.", attachments = [] } }, effort = "low" } }, save = "find" },
   { call = { wait = { on = { report = "{{find.task}}" }, task = "{{input:Current task}}", progress = { note = "With Research.", done = 10 } } } },
 ]
 "#;

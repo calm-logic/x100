@@ -178,6 +178,8 @@ fn new_task(title: &str) -> Delegated {
         spec_links: vec![],
         spec_ids: vec![],
         codebases: vec![],
+        level: Some(x100_core::task::Level::Task),
+        produces: vec![x100_core::task::Output::Code],
     }
 }
 
@@ -200,6 +202,8 @@ fn under(parent: TaskId, title: &str) -> Delegated {
             spec_links,
             spec_ids,
             codebases,
+            level: Some(x100_core::task::Level::Task),
+            produces: vec![x100_core::task::Output::Code],
         },
         other => other,
     }
@@ -779,6 +783,8 @@ fn specs_files_and_previews_follow_their_rules() {
         spec_links: vec![],
         spec_ids: vec![],
         codebases: vec![],
+        level: Some(x100_core::task::Level::Task),
+        produces: vec![x100_core::task::Output::Code],
     };
     assert!(
         s.refused(s.f.research, &raise(vec![]))
@@ -867,6 +873,7 @@ fn a_process_is_started_once_by_name_and_stopped_only_while_it_runs() {
     assert!(!processes.contains_key(&ProcessName("web".into())));
 }
 
+mod curate;
 mod evidence;
 mod memory;
 mod reflect;

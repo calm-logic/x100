@@ -274,6 +274,8 @@ fn a_proposal_cites_signals_and_one_made_in_a_reflection_given_signals_must() {
             also_serves: vec![],
             spec_ids: vec![],
             codebases: vec![],
+            level: x100_core::task::Level::Task,
+            produces: vec![],
         },
         opening: x100_core::task::Opening::Delegated(x100_core::task::Assignment {
             delegator: x100_core::party::Party::Builder,
@@ -323,6 +325,8 @@ fn no_work_is_delegated_under_a_reflection() {
             also_serves: vec![],
             spec_ids: vec![],
             codebases: vec![],
+            level: x100_core::task::Level::Task,
+            produces: vec![],
         },
         opening: x100_core::task::Opening::Delegated(x100_core::task::Assignment {
             delegator: x100_core::party::Party::Builder,
@@ -366,6 +370,8 @@ fn no_work_is_delegated_under_a_reflection() {
             spec_links: vec![],
             spec_ids: vec![],
             codebases: vec![],
+            level: Some(x100_core::task::Level::Task),
+            produces: vec![x100_core::task::Output::Code],
         },
         effort: x100_core::effort::Effort::Low,
         priority: Default::default(),

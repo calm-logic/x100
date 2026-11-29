@@ -1,0 +1,52 @@
+# What a task is (PRD-90), for the fake harness: one project, started by the builder's first
+# message. The chief writes a BRD, raises work at each level the owner allows, every task naming
+# what it will produce: Checkout an epic with the Cart story under it, Search a story at the top,
+# "Fix the flaky tests" a plain task with a task under it, and an old palette survey that should
+# never have been a task. The builder's answer has the chief curate directly: it discards the
+# survey with the reason and makes Search an epic.
+#
+# Read by capture-levels.sh.
+
+[harness]
+name = "fake-levels"
+
+[[model]]
+model = "fake-one"
+context_window = 200000
+cache_lifetime_secs = 604800
+efforts = ["low", "medium", "high", "max"]
+price = { input = 1.0, output = 5.0 }
+
+[[turn]]
+when = { start_pack_contains = "PROJECT: not set up yet", input_contains = "Plan the shop" }
+steps = [
+  { call = { set_up_project = { name = "Fernleaf", intent = "A plant shop.", brief = "Plan the shop: checkout, search, and steady tests." } } },
+]
+
+[[turn]]
+when = { start_pack_contains = "ROLE: Chief\n", input_contains = "A task for you: Plan the shop" }
+steps = [
+  { call = { write_spec = { spec = "brd", status = "draft", body = "# BRD\n## Checkout\nPaying for plants.\n## Search\nFinding plants.\n## Quality\nTests that hold.\n" } } },
+  { call = { raise_task = { level = "epic", produces = ["code", "recording"], title = "Checkout", ask = "Card payments, from cart to receipt.", attachments = [], serves = { spec = "brd", section = "Checkout" } } }, save = "checkout" },
+  { call = { raise_task = { level = "story", produces = ["code"], title = "Cart", ask = "Add plants to a cart.", attachments = [], parent = "{{checkout.task}}" } } },
+  { call = { raise_task = { level = "story", produces = ["code", "recording"], title = "Search", ask = "Search plants by name.", attachments = [], serves = { spec = "brd", section = "Search" } } }, save = "search" },
+  { call = { raise_task = { level = "task", produces = ["code"], title = "Fix the flaky tests", ask = "The checkout tests fail one run in ten.", attachments = [], serves = { spec = "brd", section = "Quality" } } }, save = "flaky" },
+  { call = { raise_task = { level = "task", produces = ["code"], title = "Pin the clock", ask = "Tests read a fake clock.", attachments = [], parent = "{{flaky.task}}" } } },
+  { call = { raise_task = { level = "task", produces = ["files"], title = "Palette survey", ask = "Which palette does the builder want?", attachments = [], serves = { spec = "brd", section = "Search" } } }, save = "survey" },
+  { call = { message = { to = "builder", body = "Planned: Checkout, Search and the flaky tests.", attachments = [] } }, save = "question" },
+  { call = { wait = { on = { reply = { message = "{{question.message}}", from = "builder" } }, task = "{{input:Current task}}", progress = { note = "Planned; waiting on the builder.", done = 10 } } } },
+]
+
+# The builder's answer is curation: the chief does it itself, with no task for it.
+[[turn]]
+when = { start_pack_contains = "ROLE: Chief\n", input_contains = "Drop the palette survey" }
+steps = [
+  { call = { discard_task = { task = "{{survey.task}}", reason = "A question for the builder, asked in chat instead." } } },
+  { call = { set_level = { levels = [{ task = "{{search.task}}", level = "epic" }] } } },
+  { call = { message = { to = "builder", body = "Done: the survey is discarded and Search is an epic.", attachments = [] } }, save = "done" },
+  { call = { wait = { on = { reply = { message = "{{done.message}}", from = "builder" } }, task = "{{input:Current task}}", progress = { note = "Curated the roadmap.", done = 20 } } } },
+]
+
+[[turn]]
+repeat = true
+steps = [{ text = "Noted." }]

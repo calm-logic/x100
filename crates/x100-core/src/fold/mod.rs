@@ -41,7 +41,7 @@ pub use records::{
     ActionRecord, AgentRecord, Answer, Approved, Candidate, ChatEntry, ChatItem, DriverRecord,
     EvidenceEntry, FileRecord, JobRecord, LoadedSkill, MessageRecord, ReflectionRecord,
     RunningProcess, SkillRecord, SpecDocRecord, SpecItemRecord, SpecRecord, Spent, TaskRecord,
-    TrialRecord,
+    TrialRecord, task_code,
 };
 pub use views::{BudgetLine, BudgetView, CacheSummary, RoleCache, RoleGroup, TeamRow};
 

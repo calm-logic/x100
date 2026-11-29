@@ -41,7 +41,7 @@ steps = [
   { call = { upsert_environment = { name = "local-bench", kind = { local = {} }, purpose = "compute", status = "active" } }, save = "env_local" },
   { call = { upsert_environment = { name = "staging-homebox", kind = { homebox = { instance = "https://hb.example", project_id = "hb_1", project_name = "query-engine", environment = "staging" } }, purpose = "staging", url = "https://staging.hb.example", status = "active" } }, save = "env_hb" },
   { call = { form_team = { leads = [{ role = "Tech", charter = "Runs performance engineering.", effort = { min = "low", max = "high" }, budget = 10000000 }] } }, save = "team" },
-  { call = { delegate = { to = { child = "{{team.Tech}}" }, task = { new = { title = "Optimize query engine", ask = "Benchmark three strategies in parallel and land the fastest.", attachments = [], spec_ids = ["{{lat.spec}}"] } }, effort = "medium" } }, save = "opt" },
+  { call = { delegate = { to = { child = "{{team.Tech}}" }, task = { new = { level = "task", produces = ["code"], title = "Optimize query engine", ask = "Benchmark three strategies in parallel and land the fastest.", attachments = [], spec_ids = ["{{lat.spec}}"] } }, effort = "medium" } }, save = "opt" },
   { call = { wait = { on = { report = "{{opt.task}}" }, task = "{{input:Current task}}", progress = { note = "Specs and environments recorded; Tech is running strategy swarm.", done = 20 } } } },
 ]
 
@@ -53,9 +53,9 @@ steps = [
   { call = { write_spec_doc = { title = "Unauthorized", description = "Should fail.", status = "draft" } } },
   { call = { list_spec_docs = {} } },
   { call = { create_worker = { role = "Optimizer", charter = "Implements and benchmarks one query optimization strategy per task.", manager = false, max_concurrency = 3 } }, save = "opt" },
-  { call = { delegate = { to = { child = "{{opt.agent}}" }, task = { new = { title = "Strategy A: index scan", ask = "Implement strategy_a.rs and report latency.", attachments = [] } }, effort = "low" } }, save = "a" },
-  { call = { delegate = { to = { child = "{{opt.agent}}" }, task = { new = { title = "Strategy B: vectorized hash", ask = "Implement strategy_b.rs and report latency.", attachments = [] } }, effort = "low" } }, save = "b" },
-  { call = { delegate = { to = { child = "{{opt.agent}}" }, task = { new = { title = "Strategy C: bloom filter", ask = "Implement strategy_c.rs and report latency.", attachments = [] } }, effort = "low" } }, save = "c" },
+  { call = { delegate = { to = { child = "{{opt.agent}}" }, task = { new = { level = "task", produces = ["code"], title = "Strategy A: index scan", ask = "Implement strategy_a.rs and report latency.", attachments = [] } }, effort = "low" } }, save = "a" },
+  { call = { delegate = { to = { child = "{{opt.agent}}" }, task = { new = { level = "task", produces = ["code"], title = "Strategy B: vectorized hash", ask = "Implement strategy_b.rs and report latency.", attachments = [] } }, effort = "low" } }, save = "b" },
+  { call = { delegate = { to = { child = "{{opt.agent}}" }, task = { new = { level = "task", produces = ["code"], title = "Strategy C: bloom filter", ask = "Implement strategy_c.rs and report latency.", attachments = [] } }, effort = "low" } }, save = "c" },
   { call = { wait = { on = { report = "{{b.task}}" }, task = "{{input:Current task}}", progress = { note = "Three strategies running concurrently on Optimizer.", done = 30 } } } },
 ]
 

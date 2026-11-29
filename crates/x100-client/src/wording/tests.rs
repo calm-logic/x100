@@ -142,6 +142,8 @@ fn a_reflection_reads_with_its_trigger_and_what_it_changed() {
                     also_serves: vec![],
                     spec_ids: vec![],
                     codebases: vec![],
+                    level: x100_core::task::Level::Task,
+                    produces: vec![],
                 },
                 opening: O::Delegated(Assignment {
                     delegator: Party::Builder,

@@ -195,7 +195,7 @@ impl Models {
                 "delegate",
                 json!({
                     "to": to,
-                    "task": { "new": { "title": title, "ask": ask, "attachments": [] } },
+                    "task": { "new": { "title": title, "ask": ask, "attachments": [], "level": "task", "produces": ["code"] } },
                     "effort": "low",
                 }),
             )

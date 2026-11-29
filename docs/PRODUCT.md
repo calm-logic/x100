@@ -321,10 +321,32 @@ Each item is tagged:
   and "I want tasks to represent meaningful work that is either directly related to a spec or is a subtask or
   descendant of a task that is related to specs". Tasks track work, and any task at any level (epic, story or
   subtask) can link to one or more specific line items or sections across the BRD, PRD and ADD. A task at the top
-  of the tree is an epic and must link to at least one spec line item or section. Under an epic are stories, a
-  flow or a surface each, and under a story the tasks its lead gives workers. Only the top two levels have names;
-  the tree is as deep as the work. A task that names no spec and has no parent is refused, with words that say
-  what to do. Tasks from before the tree (2026-11-17) stay as they were, at the top, naming no spec.
+  of the tree must link to at least one spec line item or section. A task that names no spec and has no parent is
+  refused, with words that say what to do. Tasks from before the tree (2026-11-17) stay as they were, at the top,
+  naming no spec.
+- **v1** A task's level is its own. **Decided (owner, 2026-11-28, PRD-90).** An epic covers several stories, now
+  or as expected; a story is one change a user sees; a task is one piece of work, under a story, under another
+  task, or on its own ("fix the flaky tests" is a plain task). Not every task at the top is an epic. The level is
+  set when the task is raised, never read from its depth, and a manager changes it with `set_level`. The shapes a
+  tree may take are Epic > Story > Task > Task and deeper, a story at the top with tasks under it, tasks under a
+  task, and a lone task; `raise_task` and `delegate` refuse a task whose level does not fit under its parent, and
+  never give a level by default. Tasks stored before levels were (2026-11-28) read as plain tasks until a manager
+  sets them.
+- **v1** A task is work that results in output artifacts. **Decided (owner, 2026-11-28, PRD-90).** Code changes,
+  files created or changed, a recording, a deploy: `raise_task` and `delegate` take what a new task will produce
+  in `produces`, and refuse one that names none, with words that say to ask the builder in chat or to do the
+  curation directly. Two kinds of task must never exist: tasks that capture information from the builder (the
+  chief asks in chat instead) and tasks for curating specs or tasks, such as relinking, retitling, re-levelling,
+  tidying the roadmap or rewording a spec (the chief does that directly). What a task produces shows on its line
+  and its thread. The check holds structurally, since `produces` takes only those four kinds; it cannot tell
+  whether the work will really leave what the call names, so a decision task that claims `files` passes and is
+  caught by the start pack's rule and by review. Tasks the builder's message or a scheduled job opens name none.
+- **v1** A manager discards a task that should not be done with `discard_task` and the reason: a planned task
+  (the chief's anywhere, a lead's in a branch it holds), with the planned tasks under it, or a builder's task the
+  chief holds once nothing under it is open or accepted. A task delegated to an agent is reported failed instead,
+  and a reported one is discarded with `review`. A discarded task leaves the roadmap, finished work shown or not,
+  and its thread and the log keep the reason. Tools name each task by its number and id (`T-028`,
+  `tsk_...`), and so do the log's words that agents search, which also find a task by its number.
 - **v1** Small steps of an agent's own work are progress on its task, not tasks. A short answer to the builder
   opens no task: the chief decides, for each message, whether it is answered in the chat, joins work under
   way, or opens new work, and only new work makes a task (the owner: "it shouldnt be one task per user
