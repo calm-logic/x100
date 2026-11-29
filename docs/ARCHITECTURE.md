@@ -2311,7 +2311,7 @@ The check first takes the sandbox's tip (`Git::sync_in`). A tip the daemon refus
 branch the daemon holds, is the refusal the commit would give, and the check returns it. It never compares the
 worktree with the daemon's older tip, which still holds what the sandbox dropped (T-184, `undone_merges`'s test
 `a_sandbox_tip_that_does_not_follow_its_branch_is_named_not_compared_with_the_old_tip`). A worktree that follows its
-branch is compared as above, so a merge's own deletions commit (`a_worktree_following_its_branch_commits_after_a_merge_deleted_files`).
+branch is compared as above, so a merge's own deletions commit (`a_worktree_following_its_branch_commits_after_a_merge_deleted_files`). On the fake harness, a lead whose worktree follows a merge that deleted a file reports without a refusal (`undone_merge`, `a_lead_that_follows_a_merge_which_deleted_a_file_reports_without_a_refusal`). A worker's uncommitted deletion of a file a merge brought is still refused as an undo; committing the deletion itself is not.
 
 The cost, measured on this repository (45 branches, 665 commits) in an agent's sandbox on a loaded machine, 20
 worktrees each with a private store: a checkpoint takes about 24 ms against 11 ms with no store, 43 ms when the
