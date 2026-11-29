@@ -19,6 +19,7 @@ on_both!(
     an_agent_commits_under_a_name_of_its_own,
     git_inside_cannot_touch_the_repository,
     a_ref_pack_on_the_host_leaves_commits_inside_working,
+    everyday_git_that_writes_refs_works_inside,
     next_driver_finds_files_and_server,
     stopping_a_driver_ends_its_background,
     destroy_ends_everything,
@@ -209,6 +210,122 @@ async fn an_agent_commits_under_a_name_of_its_own(backend: &dyn Backend) {
         text(&out)
     );
     sandbox.destroy().await.unwrap();
+}
+
+/// The everyday git that writes refs and reflogs works inside, with the builder holding a stash
+/// of their own: `stash` push, list, pop and drop, a tag, a local branch, `reset` and `rebase`.
+/// The builder's stash is not shown inside and stays as it was, and nothing made inside reaches
+/// the repository but the branch the daemon takes.
+async fn everyday_git_that_writes_refs_works_inside(backend: &dyn Backend) {
+    let base = scratch();
+    let project = dir(base.path().join("project"));
+    std::fs::write(project.join("README"), "a project\n").unwrap();
+    let git = Git::new(&project);
+    git.prepare().unwrap();
+    let host = |args: &[&str]| {
+        let o = std::process::Command::new("git")
+            .arg("-C")
+            .arg(&project)
+            .args(["-c", "user.name=b", "-c", "user.email=b@x"])
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(o.status.success(), "{args:?}: {o:?}");
+        String::from_utf8_lossy(&o.stdout).trim().to_owned()
+    };
+    std::fs::write(project.join("README"), "the builder's own change\n").unwrap();
+    host(&["stash", "push", "-q", "-m", "the builder's"]);
+    let theirs = host(&["rev-parse", "refs/stash"]);
+    let agent = AgentId::from_u128(5);
+    let branch = format!("x100/{agent}");
+    let wt = git.create_worktree(agent, &branch, "main").unwrap();
+    let mut spec = spec("refs", base.path(), &wt);
+    spec.paths = git_paths(&wt, &private(&git, &wt, &branch)).unwrap();
+    let sandbox = backend.create(spec).await.unwrap();
+    let script = r#"
+        g() { git -c user.name=agent -c user.email=agent@x100 "$@"; }
+        r() { "$@" >/dev/null 2>"$TMPDIR/err"; echo "$1 $2 $3 $?"; sed 's/^/  /' "$TMPDIR/err"; }
+        echo "LISTED $(git stash list | wc -l)"
+        echo one >> README; r g stash push -m one
+        echo two >> README; r g stash push -m two
+        echo "LISTED $(git stash list | wc -l)"
+        r g stash pop
+        echo "README $(tail -1 README)"
+        git checkout -q -- README
+        r g stash apply
+        echo "README $(tail -1 README)"
+        git checkout -q -- README
+        r g tag inside
+        r g branch side
+        echo r1 > r1.txt; g add r1.txt; g commit -qm r1
+        echo r2 > r2.txt; g add r2.txt; g commit -qm r2
+        r g rebase -q --onto HEAD~2 HEAD~1
+        echo "AFTER-REBASE $(git log --format=%s -1)"
+        r g reset -q --soft HEAD~1
+        echo "AFTER-RESET $(git log --format=%s -1)"
+        g commit -qm again
+        echo "TIP $(git rev-parse HEAD)"
+    "#;
+    let out = run(&sandbox, script).await;
+    let said = text(&out);
+    sandbox.destroy().await.unwrap();
+    let printed = stdout(&out);
+    let lines: Vec<&str> = printed.lines().map(str::trim_end).collect();
+    for line in [
+        "LISTED 0",
+        "g stash push 0",
+        "LISTED 2",
+        "g stash pop 0",
+        "README two",
+        "g stash apply 0",
+        "README one",
+        "g tag inside 0",
+        "g branch side 0",
+        "g rebase -q 0",
+        "AFTER-REBASE r2",
+        "g reset -q 0",
+        "AFTER-RESET x100: the project as it was",
+    ] {
+        assert!(lines.contains(&line), "no {line:?}:\n{said}");
+    }
+    assert_eq!(
+        lines.iter().filter(|l| **l == "g stash push 0").count(),
+        2,
+        "{said}"
+    );
+    assert_eq!(
+        host(&["rev-parse", "refs/stash"]),
+        theirs,
+        "the builder's stash is as it was"
+    );
+    assert_eq!(
+        host(&["stash", "list"]).lines().count(),
+        1,
+        "the builder's one stash"
+    );
+    let tip = lines
+        .iter()
+        .find_map(|l| l.strip_prefix("TIP "))
+        .unwrap_or_else(|| panic!("{said}"));
+    git.sync_in();
+    assert_eq!(
+        git.resolve(&branch).unwrap().0,
+        tip,
+        "the daemon took the branch"
+    );
+    for made_inside in [
+        "refs/tags/inside",
+        "refs/heads/side",
+        "refs/heads/x100/side",
+    ] {
+        let o = std::process::Command::new("git")
+            .arg("-C")
+            .arg(&project)
+            .args(["rev-parse", "--verify", "-q", made_inside])
+            .output()
+            .unwrap();
+        assert!(!o.status.success(), "{made_inside} reached the repository");
+    }
 }
 
 /// The private store the daemon's git makes for a worktree, as a sandbox is given it.

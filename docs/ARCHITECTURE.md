@@ -2027,8 +2027,11 @@ make:
   `extensions`, so no remote's address is inside and no hook is, and a `user` of the branch's own
   (`x100 <agent> <agent@x100.localhost>`), since a sandbox shows none of the builder's git config and a plain
   `git commit` inside failed without one (2026-11-28); `HEAD`; `info/exclude`; and a `packed-refs`
-  holding the repository's refs but the agents' branches and x100's checkpoints, written again before and
-  after each of the daemon's git runs (`packed_view`), so main and tags move inside as they move outside;
+  holding the repository's refs but the agents' branches, x100's checkpoints and the builder's own stash,
+  written again before and after each of the daemon's git runs (`packed_view`), so main and tags move inside
+  as they move outside. The stash is the builder's uncommitted work; shown with no reflog of it, it also made
+  `git stash` inside take it for a broken stash and try to delete it, which the read-only common directory
+  refused, so every `git stash` failed (2026-11-28);
 - `common/objects`, read-write, whose `info/alternates`, read-only, names the repository's objects. Git inside
   reads every object and writes new ones privately, and no existing one can be removed or rewritten;
 - `common/refs` and `common/logs`, read-write, where the branch's own ref is, and `common/refs/x100`
@@ -2039,6 +2042,25 @@ make:
   `.git`, the directory's `gitdir`, and its `commondir` as shown) and its per-worktree configuration
   (`config.worktree`, made an empty file of its own, whatever was there) read-only. Each must be a file of its
   own, never a link, or no sandbox is made over the worktree, since a bind follows a link.
+
+What git inside can and cannot do with refs (bubblewrap contract test
+`everyday_git_that_writes_refs_works_inside`): `stash` push, list, pop and apply, a new tag, a new local branch,
+`reset` and `rebase` work, and none of what they make reaches the repository but the branch the daemon takes.
+Deleting a ref does not: git 2.34 takes `packed-refs.lock` in the common directory for every deletion, even of a
+loose ref, and that directory is read-only. So `git tag -d`, `git branch -d` and `git stash clear` fail with
+"Read-only file system"; `reset --hard` and `rebase` do their work but print that error when they remove their
+own pseudo-refs; and dropping or popping the last stash entry empties the list but leaves `refs/stash`, so a
+`git stash apply` after it applies the dropped entry again. Making the common directory writable, with each file
+the daemon writes bound read-only on it, would let loose refs be deleted; it is not built, and waits for a
+decision, since it lets an agent add files there.
+
+**The daemon's commit of a worktree** (`Git::commit`) runs one at a time per worktree in the daemon, so a report
+and a handoff that commit the same worktree in the same second make one commit and no error. Before, the second
+found nothing left to commit, which git says only on its standard output, and the error carried only standard
+error, so it read "could not commit …: " with nothing after it (log #24730). A `git commit` that fails while the
+index then matches `HEAD` is no commit, since the agent's own git may have committed what was staged. Every git
+error the store reports carries what git said on standard error and then standard output, with each URL in it
+and in the command cut as egress lines are: no user information, and no path segment that looks like a secret.
 
 The daemon's git takes what the sandboxes wrote before it reads or moves a branch (`Git::sync_in`): for each
 private store whose ref moved, the objects its new tip names that the repository lacks go through `pack-objects`
