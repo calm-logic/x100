@@ -414,7 +414,20 @@ impl ProjectState {
                 }
                 None => rec.progress = Some(p.clone()),
             },
-            TaskEvent::PrioritySet(p) => rec.priority = *p,
+            TaskEvent::PrioritySet(p) => {
+                if rec.priority != *p {
+                    rec.thread.push(ThreadEntry {
+                        seq: s.seq,
+                        at: s.at,
+                        said: Said::PriorityChanged {
+                            by: s.by,
+                            before: rec.priority,
+                            priority: *p,
+                        },
+                    });
+                    rec.priority = *p;
+                }
+            }
             TaskEvent::SpecLinksSet(links) => rec.spec_links_override = Some(links.clone()),
             TaskEvent::SpecIdsSet(ids) => rec.spec_ids_override = Some(ids.clone()),
             TaskEvent::Delegated(a) => {

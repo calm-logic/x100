@@ -207,3 +207,12 @@ pub async fn revert_team_change(hub: &Hub, p: RevertTeamChange) -> Result<Done, 
         .map_err(refused)?;
     Ok(Done {})
 }
+
+pub async fn prioritize(hub: &Hub, p: x100_proto::PrioritizeTask) -> Result<Done, RpcError> {
+    project(hub, p.project)?;
+    hub.orch
+        .prioritize(p.project, p.task, p.priority)
+        .await
+        .map_err(refused)?;
+    Ok(Done {})
+}

@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 use crate::event::Seq;
 use crate::git::CommitId;
 use crate::id::{AgentId, CommentId, EvidenceId, FileId, SpecId, TaskId};
-use crate::party::Party;
+use crate::party::{Actor, Party};
 use crate::review::{CheckRun, Remade};
 use crate::spec::SpecKind;
 use crate::task::Report;
@@ -182,6 +182,12 @@ pub struct ThreadEntry {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Said {
+    /// A priority change stays in the task's history with the actor and both values.
+    PriorityChanged {
+        by: Actor,
+        before: crate::capacity::Priority,
+        priority: crate::capacity::Priority,
+    },
     Comment(Comment),
     /// A recording of the task's work. The file is the record; this places it in the thread.
     Evidence {

@@ -570,8 +570,8 @@ fn head_split(
     if let Some(t) = state.current_task(agent) {
         let _ = write!(
             init,
-            "\nCURRENT TASK:\nTask: {} ({})\n",
-            t.task.id, t.task.title
+            "\nCURRENT TASK:\nTask: {} ({})\nPriority: {}\n",
+            t.task.id, t.task.title, t.priority
         );
         if let Some(a) = t.state.assignment() {
             let _ = writeln!(init, "Delegated by: {}", party(state, a.delegator));
@@ -616,16 +616,24 @@ fn head_split(
             t.task.id, t.task.ask
         );
     }
-    let others: Vec<_> = a.open_tasks.iter().rev().skip(1).collect();
+    let others: Vec<_> = state
+        .ordered_tasks(agent)
+        .into_iter()
+        .filter(|t| Some(t.task.id) != current)
+        .collect();
     if !others.is_empty() {
         init.push_str("\nYOUR OTHER OPEN TASKS:\n");
-        for t in others.into_iter().filter_map(|t| state.task(*t)) {
+        for t in others {
             let note = t
                 .progress
                 .as_ref()
                 .map(|p| p.note.as_str())
                 .unwrap_or("no note");
-            let _ = writeln!(init, "- {}: {} ({note})", t.task.id, t.task.title);
+            let _ = writeln!(
+                init,
+                "- {} [{}]: {} ({note})",
+                t.task.id, t.priority, t.task.title
+            );
         }
     }
     let recent = recent_tasks(state, agent);

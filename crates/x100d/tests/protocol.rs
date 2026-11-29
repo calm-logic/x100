@@ -442,6 +442,7 @@ fn every_method_is_real_and_listed_here() {
         "projects.resume",
         "projects.stop",
         "projects.start_again",
+        "task.prioritize",
         "daemon.stop_everything",
         "team.revert",
         // R7's, shown through the daemon in `review.rs`.
@@ -606,6 +607,15 @@ async fn projects_files_tasks_and_settings_work_through_the_protocol() {
         .await
         .unwrap();
     assert_eq!(s.tasks().count(), 0);
+    let missing_task = c
+        .request(PrioritizeTask {
+            project,
+            task: x100_core::id::TaskId::from_u128(0xdead),
+            priority: x100_core::capacity::Priority::Urgent,
+        })
+        .await
+        .unwrap_err();
+    assert_eq!(rpc_code(missing_task), ErrorCode::NotFound);
     let reply = s
         .messages()
         .find(|m| m.message.route == Route::CeoToBuilder)
