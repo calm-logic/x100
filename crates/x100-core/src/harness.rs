@@ -297,10 +297,13 @@ pub enum ProviderFailure {
     /// A subscription login used up one of its usage windows. It is neither a crash nor an
     /// outage: the login is spent until the window resets, and every harness and model on it
     /// waits for that, not for a cool-off. `said` is the harness's own words, from which the
-    /// reset is read when `resets_at` is not given.
+    /// reset is read when `resets_at` is not given. `backoff` is set by the daemon when nothing
+    /// gave a reset, so the hold is the account's backoff.
     UsageLimit {
         said: String,
         resets_at: Option<Timestamp>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        backoff: Option<crate::capacity::Backoff>,
     },
 }
 

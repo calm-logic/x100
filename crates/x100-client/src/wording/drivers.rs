@@ -187,7 +187,12 @@ pub(super) fn driver_event(n: &Names, driver: DriverId, event: &DriverEvent) -> 
             format!("Stopped {who}'s driver: {}", stop_reason(*reason))
         }
         DriverEvent::Failed(Failure::Error {
-            provider: Some(ProviderFailure::UsageLimit { said, resets_at }),
+            provider:
+                Some(ProviderFailure::UsageLimit {
+                    said,
+                    resets_at,
+                    backoff,
+                }),
             ..
         }) => {
             let account = n
@@ -202,9 +207,16 @@ pub(super) fn driver_event(n: &Names, driver: DriverId, event: &DriverEvent) -> 
                 || "until it resets, at a time it did not give".into(),
                 |at| format!("until {}", words::moment(at)),
             );
+            let held = backoff.map_or_else(String::new, |b| {
+                format!(
+                    ", a cool-off of {}, number {} in a row with no reset given",
+                    words::duration(b.lasts),
+                    b.count
+                )
+            });
             format!(
                 "{who}'s driver stopped because {account} is out of usage, and it is skipped \
-                 {until}: {}",
+                 {until}{held}: {}",
                 snippet(said)
             )
         }
