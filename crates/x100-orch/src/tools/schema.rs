@@ -116,6 +116,14 @@ pub(crate) fn schema(tool: Tool) -> Value {
         ),
         Tool::Schedule => object(&[("when", schedule()), ("does", job_request())], &[]),
         Tool::CancelJob => object(&[("job", id(JobId::PREFIX, "A job you scheduled."))], &[]),
+        Tool::ListPlannedTasks => object(&[], &[]),
+        Tool::DiscardTask => object(
+            &[
+                ("task", id(TaskId::PREFIX, "The planned task id.")),
+                ("reason", text("Why the task is discarded.")),
+            ],
+            &[],
+        ),
         Tool::RaiseTask => object(
             &[
                 ("title", text("A short title.")),
