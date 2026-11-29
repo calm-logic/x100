@@ -1797,7 +1797,11 @@ set minimum is refused, and a repeating job that wakes agents is an action the g
 **proposed** One clock in the daemon fires every job, so everything time-based in x100 takes one path: it is in
 the log, it survives a restart, and in tests it runs on a fake clock that the test moves by hand. The one timer
 that is not a job is stall detection on a running driver, which `x100-drivers` keeps on the same clock. A job
-that fell due while the daemon was stopped fires once when it starts, however many times it was due. While a project is
+that fell due while the daemon was stopped fires once when it starts, however many times it was due. A job's
+`Fired` is appended under the same lock as the project's other writers hold while they read, decide and append
+(`Scheduler::writer`), so no job fires between a writer's read and its append. Without it, a driver's end, which
+cancels its warm period's job in the same append, was refused whole when that job fired in between: the end never
+reached the log, and the driver stayed live there after its room went back (tsk_01M8J21K21AWCJDCW1KP2QWSP6). While a project is
 paused, its jobs wait, but for a warm period's end (see [What needs the builder](#what-needs-the-builder-pause-and-stop)).
 
 A job firing costs nothing. The work it causes is charged as usual.
