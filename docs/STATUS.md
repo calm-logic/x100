@@ -5,6 +5,22 @@ for the session that orchestrates it. The full running log, run by run, is in `g
 
 ## Where the build stands
 
+- **A Done builder task's work reaches main again (real_e2e red main, 2026-11-28, built, reviewed by Tech).**
+  x100-app `real_e2e` `the_same_run_goes_through_on_the_fake_provider` failed at real_e2e.rs:470 from keep-session's
+  merge (a38017d7) on, for two causes. Claude Code 2.1.332 in a terminal moves an MCP call still open after 114 s
+  into the background, so a held `wait` stopped holding the turn and the chief reported the builder's task with
+  its lead's work still open: both Claude Code drivers now set `CLAUDE_CODE_MCP_AUTO_BACKGROUND_MS=0` and
+  `CLAUDE_CODE_DISABLE_MCP_TASK_BACKGROUND=1` (`HELD`). And a turn whose held wait was answered inside it, then
+  ended without `report` or `wait`, counted as having waited and was never nudged; it is now a turn without
+  progress (`turns::unfinished`). New x100d `done_on_main` checks by commit that a Done builder task's work is on
+  main; it fails on 4a9dd5f3. The worker's real_e2e fake-provider runs: 3 of 3 idle, 2 of 2 under load, up to and
+  including the main check; the headless-Chromium step after it was SKIPPED (no `/snap/bin/chromium` in
+  sandboxes). Tech's rerun after the merge (`X100_SKIP=browser,containers`, nice'd): x100-drivers lib 48 and
+  `claude_terminal` 8, x100-orch 271, x100d `done_on_main` 1, `keep_session` 6, `handoff` 4, `review` 8 and
+  `beginning` 1 pass, real_e2e as above with its browser step SKIPPED; clippy on drivers, orch and x100d and fmt
+  clean. Not checked here: real_e2e's browser step and x100d `dogfood` (needs a network), both for the builder's
+  host run. Open: a completed `report` is not refused while a task delegated under it is still open (follow-up
+  raised). Not verified on macOS.
 - **The container backend's `stop_process` returns only once the process has ended inside (2026-11-28, built,
   reviewed by Tech). Touches sandboxing.** The load flake in `container::a_served_port_is_reachable_on_the_hosts_loopback_only`
   ("from a" at contract.rs:976) was a real bug: a stopped server still answered in its container. The helper's
