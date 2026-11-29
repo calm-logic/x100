@@ -33,8 +33,6 @@ pub struct AgentModel {
     pub progress: Option<u8>,
     /// The driver its task is running on: harness, model and effort.
     pub driver: Option<String>,
-    /// Optional harness/provider/model pinned to this agent.
-    pub pin: Option<String>,
     pub driver_effort: Option<Effort>,
     /// Its effort range: its own, or for a worker without one its parent's.
     pub range: EffortRange,
@@ -57,12 +55,6 @@ impl AgentModel {
                 words::effort(d.driver.effort)
             )
         });
-        let pin = row
-            .agent
-            .driver
-            .as_ref()
-            .filter(|d| !d.is_empty())
-            .map(|d| words::driver_pin(daemon, d));
         Some(AgentModel {
             name: row.agent.role.clone(),
             ceo: matches!(row.position, Position::Ceo { .. }),
@@ -74,7 +66,6 @@ impl AgentModel {
             doing,
             progress: row.progress.map(|p| p.value()),
             driver,
-            pin,
             driver_effort: row.driver.map(|d| d.driver.effort),
             range: row.effort,
             agents: p.children(agent).len(),
@@ -234,11 +225,7 @@ impl Render for AgentRow {
 
 /// The driver pill over the effort pips, right-aligned.
 fn driver(m: &AgentModel) -> impl IntoElement {
-    let label = m
-        .driver
-        .clone()
-        .or_else(|| m.pin.as_ref().map(|p| format!("Pinned: {p}")))
-        .unwrap_or_else(|| "No driver".into());
+    let label = m.driver.clone().unwrap_or_else(|| "No driver".into());
     div()
         .flex_none()
         .flex()
@@ -346,23 +333,18 @@ impl Render for AgentHeader {
                     .text_color(theme::muted())
                     .child(select::text(m.doing.clone())),
             )
-            .when_some(
-                m.driver
-                    .clone()
-                    .or_else(|| m.pin.as_ref().map(|p| format!("Pinned: {p}"))),
-                |d, label| {
-                    d.child(
-                        div()
-                            .mt(px(8.))
-                            .flex()
-                            .flex_col()
-                            .items_center()
-                            .gap(px(6.))
-                            .child(widgets::pill(label))
-                            .child(widgets::pips(m.range, m.driver_effort)),
-                    )
-                },
-            )
+            .when_some(m.driver.clone(), |d, label| {
+                d.child(
+                    div()
+                        .mt(px(8.))
+                        .flex()
+                        .flex_col()
+                        .items_center()
+                        .gap(px(6.))
+                        .child(widgets::pill(label))
+                        .child(widgets::pips(m.range, m.driver_effort)),
+                )
+            })
             .into_any_element()
     }
 }

@@ -219,6 +219,7 @@ impl Model for Takeover {
             delegator: Party::Agent(DELEGATOR),
             assignee: AgentId::from_u128(1),
             effort: Effort::High,
+            models: vec![],
             handed_from: None,
         };
         let mut s = State {

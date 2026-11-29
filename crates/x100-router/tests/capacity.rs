@@ -93,7 +93,6 @@ fn team(dear: bool) -> Team {
                 budget: None,
             },
             appearance: Default::default(),
-            driver: None,
             max_concurrency: 1,
         }),
     );

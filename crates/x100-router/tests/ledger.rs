@@ -29,7 +29,6 @@ fn worker(p: &mut Project, id: u128, parent: AgentId) -> AgentId {
                 budget: None,
             },
             appearance: Default::default(),
-            driver: None,
             max_concurrency: 1,
         }),
     );
@@ -47,6 +46,7 @@ fn driver(agent: AgentId, purpose: Purpose) -> Driver {
         purpose,
         view: View::Headless,
         why: StartReason::Wake,
+        chosen: Default::default(),
         task: None,
     }
 }

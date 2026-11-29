@@ -771,6 +771,26 @@ pub fn settings(p: &ProjectState, d: &DaemonState) -> Option<String> {
         words::ask_me_about(s.ask_me_about),
         json(&s.ask_me_about)
     );
+    let pick = project.chat_pick.as_ref().map_or_else(
+        || "Auto, the router chooses".to_owned(),
+        |c| {
+            format!(
+                "{} at {}",
+                c.model
+                    .as_ref()
+                    .map_or("the router's model", |m| m.0.as_str()),
+                c.effort.map_or_else(
+                    || "the router's effort".to_owned(),
+                    |e| format!("{} effort", words::effort(e).to_lowercase())
+                )
+            )
+        },
+    );
+    let _ = writeln!(
+        out,
+        "Chat pick for the chief: {pick}  change it with `send` `model`/`effort`, or `model` \
+         `auto` for Auto"
+    );
     let _ = writeln!(
         out,
         "Budget: {}  change {{\"budget\": {}}} (micro-dollars)",

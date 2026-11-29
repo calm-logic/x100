@@ -109,7 +109,6 @@ fn project(allowed: &[HarnessId]) -> LogBuilder {
                 budget: Money::from_dollars(10),
             },
             appearance: Default::default(),
-            driver: None,
             max_concurrency: 1,
         }),
     );
@@ -121,8 +120,6 @@ fn project(allowed: &[HarnessId]) -> LogBuilder {
             body: "build it".into(),
             attachments: Vec::new(),
             in_reply_to: None,
-            model: None,
-            effort: None,
         }),
     );
     b

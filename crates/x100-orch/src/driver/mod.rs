@@ -248,6 +248,7 @@ impl Actor_ {
             purpose: Purpose::Work,
             view: harness.as_ref().map_or(View::Headless, |h| h.view()),
             why: why.clone(),
+            chosen: choice.chosen,
             task: self.task,
         };
         self.record = Some(record.clone());

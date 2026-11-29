@@ -35,10 +35,34 @@ pub struct Driver {
     /// How an interface shows this driver. Fixed at start, since it follows from how the harness is run.
     pub view: View,
     pub why: StartReason,
+    /// What chose its model and effort, which the Log says.
+    #[serde(default, skip_serializing_if = "Chosen::is_router")]
+    pub chosen: Chosen,
     /// Task pinned to this driving agent when a worker runs multiple concurrent tasks
     /// (`max_concurrency > 1`). `None` for single-concurrency workers and logs before swarm support.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub task: Option<TaskId>,
+}
+
+/// What chose a driver's model and effort.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Chosen {
+    /// The router, as the cheapest compatible driver.
+    #[default]
+    Router,
+    /// The builder's pick in the chat, which the chief runs on.
+    Pick,
+    /// An entry of the task's list of models, counted from 0.
+    List { entry: u32 },
+    /// The router, since no entry of the task's list could run it.
+    PastList,
+}
+
+impl Chosen {
+    pub fn is_router(&self) -> bool {
+        *self == Chosen::Router
+    }
 }
 
 /// What the builder opens to watch a driver.
@@ -114,6 +138,8 @@ pub enum PlannedReason {
     Disallowed,
     /// The agent's effort range was narrowed below it.
     RangeNarrowed,
+    /// The builder picked another model in the chat for the chief.
+    Picked,
 }
 
 /// What the old driver was doing when it stopped, so the new one neither repeats nor loses it.
@@ -238,6 +264,10 @@ pub enum Unfit {
     RangeNarrowed,
     /// Its agent's task needs more effort than it runs at.
     EffortChanged,
+    /// Its agent's task is to run on a list of models it is not on.
+    OffTheList,
+    /// The builder picked another model in the chat.
+    NotPicked,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]

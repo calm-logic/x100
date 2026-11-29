@@ -228,8 +228,7 @@ async fn fernleaf_runs_through_the_daemon() {
             body: "Forest greens.".into(),
             attachments: vec![],
             in_reply_to: Some(question),
-            model: None,
-            effort: None,
+            pick: None,
         })
         .await
         .expect("the answer is sent");

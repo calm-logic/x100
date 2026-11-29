@@ -366,6 +366,7 @@ fn task_transitions() {
         delegator: Party::Builder,
         assignee: AgentId::from_u128(1),
         effort: Effort::Medium,
+        models: vec![],
         handed_from: None,
     };
     let higher = Assignment {
@@ -470,6 +471,7 @@ fn a_task_handed_on_comes_back_to_whoever_handed_it() {
     let held = Assignment::new(Party::Agent(chief), lead, Effort::Medium);
     let given = Assignment::new(Party::Agent(lead), worker, Effort::Low);
     let handed = Assignment {
+        models: vec![],
         handed_from: Some(Box::new(held.clone())),
         ..given.clone()
     };

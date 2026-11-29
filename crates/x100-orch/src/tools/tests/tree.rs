@@ -46,6 +46,7 @@ fn delegate_under(to: AgentId, title: &str, parent: Option<TaskId>) -> ToolCall 
         },
         effort: Effort::Low,
         priority: Default::default(),
+        models: vec![],
     }
 }
 
@@ -197,7 +198,6 @@ fn delegated_work_goes_under_the_delegators_own() {
         role: "Docs".into(),
         charter: "Docs.".into(),
         effort: None,
-        driver: None,
         manager: false,
         max_concurrency: None,
     };
@@ -214,6 +214,7 @@ fn delegated_work_goes_under_the_delegators_own() {
         },
         effort: Effort::Low,
         priority: Default::default(),
+        models: vec![],
     };
     // Non-manager workers cannot delegate (Rule 7).
     let why_worker = s.refused(s.f.backend, &call(None));
@@ -238,6 +239,7 @@ fn delegated_work_goes_under_the_delegators_own() {
         task: Delegated::Raised(bug),
         effort: Effort::Low,
         priority: Default::default(),
+        models: vec![],
     };
     let why = s2.refused(s2.f.product, &give(worker.clone()));
     assert!(why.contains("not part of a task you hold"), "{why}");
@@ -263,6 +265,7 @@ fn the_chief_takes_up_work_at_the_top_or_under_finished_work_only() {
         task: Delegated::Raised(epic),
         effort: Effort::Low,
         priority: Default::default(),
+        models: vec![],
     };
     assert!(s.refused(s.f.ceo, &to_lead).contains("`start_task`"));
     s.folds(s.f.ceo, &ToolCall::StartTask { task: epic });
@@ -471,6 +474,7 @@ fn tasks_at_any_level_link_to_multiple_spec_line_items_and_can_update_links() {
         },
         effort: Effort::Medium,
         priority: Default::default(),
+        models: vec![],
     };
     s.state = s.folds(s.f.ceo, &story_call);
     let story = opened(&s.state, "Build offline cart store");
@@ -819,6 +823,7 @@ fn a_lead_hands_a_task_it_holds_with_nothing_under_it_to_its_own_worker() {
         task: polish,
         effort: Effort::Medium,
         priority: Default::default(),
+        models: vec![],
     };
     s.state = s.folds(s.f.ceo, &to_tech);
     let footer = opened(&s.state, "Polish the footer");
@@ -827,6 +832,7 @@ fn a_lead_hands_a_task_it_holds_with_nothing_under_it_to_its_own_worker() {
         task: Delegated::Held(task),
         effort: Effort::Low,
         priority: Default::default(),
+        models: vec![],
     };
 
     // Tech's story has tasks under it, so it goes out part by part.

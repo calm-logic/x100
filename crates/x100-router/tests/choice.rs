@@ -50,8 +50,8 @@ struct Setup {
     model: Option<x100_core::harness::ModelName>,
     /// Explicit effort override for this turn (`None` = Auto).
     effort: Option<Effort>,
-    /// Standing harness/provider/model pin on the lead (`None` = Auto).
-    pin: Option<x100_core::harness::DriverPin>,
+    /// The models and efforts the lead's task is to run on, in order.
+    list: Vec<x100_core::harness::ModelChoice>,
 }
 
 fn base() -> Setup {
@@ -77,7 +77,7 @@ fn base() -> Setup {
         compact_at: None,
         model: None,
         effort: None,
-        pin: None,
+        list: vec![],
     }
 }
 
@@ -109,18 +109,13 @@ fn run(s: &Setup) -> Expect {
         warm.accepted = s.accepted;
         warm
     });
-    p.task(s.needs);
+    if s.list.is_empty() {
+        p.task(s.needs);
+    } else {
+        p.task_on(s.needs, s.list.clone());
+    }
     if let Some((min, max)) = s.narrow_to {
         p.set_effort(p.lead, EffortRange::new(min, max).unwrap());
-    }
-    if let Some(pin) = &s.pin {
-        p.b.push(
-            x100_core::party::Actor::Agent(p.ceo),
-            x100_core::event::ProjectEvent::Agent {
-                agent: p.lead,
-                event: x100_core::agent::AgentEvent::DriverSet(Some(pin.clone())),
-            },
-        );
     }
     if s.lead_spent > 0 {
         p.spend(Payer::Lead(p.lead), s.lead_spent);
@@ -626,7 +621,7 @@ fn explicit_model_and_effort_override_auto_and_retire_mismatched_warm_driver() {
             effort: Some(High),
             ..base()
         }),
-        Expect::Replace(large(), High, RetireReason::Unfit(Unfit::Disallowed))
+        Expect::Replace(large(), High, RetireReason::Unfit(Unfit::NotPicked))
     );
 
     // A warm `large` driver at `Medium` is retired when the builder raises effort to `Max`.
@@ -662,75 +657,77 @@ fn explicit_model_and_effort_override_auto_and_retire_mismatched_warm_driver() {
     );
 }
 
-#[test]
-fn standing_driver_pin_routes_to_pinned_harness_or_model_and_retires_mismatched_warm_driver() {
-    use x100_core::harness::DriverPin;
+fn entry(of: HarnessModel, effort: Effort) -> x100_core::harness::ModelChoice {
+    x100_core::harness::ModelChoice {
+        harness: Some(of.harness),
+        model: of.model,
+        effort,
+    }
+}
 
-    // Pinning the lead to DEAR selects DEAR (`large`) even though CHEAP (`small`) is cheaper.
+/// PRD-83: a task's list of models is followed in its order, over the cheapest, and fails over
+/// down the list when an entry cannot run it.
+#[test]
+fn a_tasks_list_is_followed_in_order_and_fails_over_down_it() {
+    // The first entry is taken over the cheaper `small`, at the entry's effort.
     assert_eq!(
         run(&Setup {
-            pin: Some(DriverPin {
-                harness: Some(DEAR),
-                provider: None,
-                model: None,
-            }),
+            list: vec![entry(large(), High), entry(mid(), Medium)],
             ..base()
         }),
-        Expect::Start(large(), Low)
+        Expect::Start(large(), High)
     );
-
-    // Pinning the lead to `mid` selects `mid` at Medium even though `small` is cheaper at Low.
+    // Its first entry cooling off, the second runs it.
     assert_eq!(
         run(&Setup {
-            pin: Some(DriverPin {
-                harness: None,
-                provider: None,
-                model: Some(mid().model),
-            }),
+            list: vec![entry(large(), High), entry(mid(), Medium)],
+            cooling: vec![large()],
             ..base()
         }),
         Expect::Start(mid(), Medium)
     );
-
-    // A warm driver on CHEAP is retired when the lead is pinned to DEAR.
+    // Its first entry failed on the task: the next is tried first.
     assert_eq!(
         run(&Setup {
-            warm: Some((small(), Low, 10_000)),
-            pin: Some(DriverPin {
-                harness: Some(DEAR),
-                provider: None,
-                model: None,
-            }),
+            list: vec![entry(large(), High), entry(mid(), Medium)],
+            avoid: vec![large()],
             ..base()
         }),
-        Expect::Replace(large(), Low, RetireReason::Unfit(Unfit::Disallowed))
+        Expect::Start(mid(), Medium)
     );
-
-    // A warm driver already on the pinned harness is reused.
+    // Its first entry's harness disallowed, the second runs it.
     assert_eq!(
         run(&Setup {
-            warm: Some((large(), Low, 10_000)),
-            pin: Some(DriverPin {
-                harness: Some(DEAR),
-                provider: None,
-                model: None,
-            }),
+            allowed: vec![CHEAP],
+            list: vec![entry(large(), High), entry(mid(), Medium)],
+            ..base()
+        }),
+        Expect::Start(mid(), Medium)
+    );
+    // No entry can run it: the router chooses the cheapest.
+    assert_eq!(
+        run(&Setup {
+            allowed: vec![CHEAP],
+            list: vec![entry(large(), High)],
+            ..base()
+        }),
+        Expect::Start(small(), Low)
+    );
+    // A warm driver on an entry is reused; one off the list is retired for the first entry.
+    assert_eq!(
+        run(&Setup {
+            warm: Some((mid(), Medium, 10_000)),
+            list: vec![entry(large(), High), entry(mid(), Medium)],
             ..base()
         }),
         Expect::Reuse
     );
-
-    // Pinning to a harness that is not allowed waits instead of silently falling back.
     assert_eq!(
         run(&Setup {
-            allowed: vec![CHEAP],
-            pin: Some(DriverPin {
-                harness: Some(DEAR),
-                provider: None,
-                model: None,
-            }),
+            warm: Some((small(), Low, 10_000)),
+            list: vec![entry(large(), High), entry(mid(), Medium)],
             ..base()
         }),
-        Expect::Waits(vec![Incompatible::NothingAllowed])
+        Expect::Replace(large(), High, RetireReason::Unfit(Unfit::OffTheList))
     );
 }

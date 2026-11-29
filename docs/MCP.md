@@ -46,11 +46,11 @@ A tool that takes `project` may leave it out when there is only one project, or 
 | `projects` | Lists every project with its folder, whether it is initialized, agents, state and how much waits. |
 | `new_project` | Starts a project, on an existing folder with `dir`, with an optional first message. |
 | `delete_project` | Deletes a project and x100's data for it. Remote cleanup is off unless asked for. |
-| `settings` | Reads a project's settings, whether it is set up and initialized, each setting with the change that sets it, and the harness accounts with their models. |
+| `settings` | Reads a project's settings, whether it is set up and initialized, each setting with the change that sets it, the chat pick the chief runs on, and the harness accounts with their models. |
 | `change_setting` | Changes one setting, in the protocol's `SettingChange` form. |
 | `daemon_settings` | Reads the daemon's own settings, which hold for every project: each with its value, whether it is the default and what the default is, what it does, and the `change_daemon_setting` call that changes it, in the words of the app's and the terminal's daemon page. Also the decision models connected and whether each is on, with no credential. |
 | `change_daemon_setting` | Changes one daemon setting by `name`, with `value` as it would be typed (`70`, `4`, `10m`, `50G`, an absolute path, `on`/`off`) or `reset: true` for its default, and answers with its new line. What the daemon refuses comes back in its words. `name=decision_model value="gemini off"` turns a connected decision model on or off. A switch that asks first, today `run_without_sandbox`, is never turned on by one call: see below. |
-| `send` | Sends a message to the chief, with attachments, a model and an effort if wanted. |
+| `send` | Sends a message to the chief, with attachments. A `model`, an `effort` or both set the project's chat pick, which the chief runs on until it is picked again; `model: "auto"` sets it back to Auto, and neither leaves it as it is. `settings` shows the pick. |
 | `chat` | Reads the chat after a point, with open questions marked, and the chief's state. |
 | `activity` | Reads an agent's live steps from its transcript: the chief's unless named. |
 | `specs` | Lists the spec documents and their specifications. |

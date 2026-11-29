@@ -447,8 +447,31 @@ cache expires (`StartReason::Resumed`), falling back to a fresh start pack if re
 
 ## Finding a driver
 
-**decided (owner, 2026-11-11)** The daemon finds or allocates a compatible driver for all work. No agent and no
-builder picks one by hand.
+**decided (owner, 2026-11-11)** The daemon finds or allocates a compatible driver for all work. Nothing pins an
+agent to a harness or model.
+
+**decided (owner, 2026-11-28, PRD-83)** Two choices come before the router's cheapest, and neither is a pin on an
+agent:
+
+- **The builder's pick in the chat**, which the chief runs on. The builder sends a message with a model, an
+  effort or both picked, and the project keeps the pick (`ProjectEvent::ChatPickSet`, the builder's only, read by
+  every client from `Project::chat_pick`) for every later turn of the chief until the builder picks again or
+  picks Auto. A message sent with no pick leaves it as it is. It is the only pin. A warm chief driver on another
+  model is retired (`Unfit::NotPicked`), and one mid-task hands off (`PlannedReason::Picked`). Switching to Auto
+  retires nothing: the warm driver on the picked model keeps the chief's turns until its warm period ends, and
+  only the chief's next new driver is the router's.
+- **A task's list of models.** A manager hands a task on with `delegate` `models`, an ordered list of model and
+  effort pairs, one per harness it wants used, each optionally naming the harness (the account). The list is
+  checked against what the allowed harnesses offer, at the efforts they offer and inside the assignee's range,
+  and kept with the assignment (`Assignment::models`). The router starts the first entry every rule passes,
+  passing over the entries whose harness and model failed on the task while a later one fits: a spent account, a
+  cool-off, a disallowed harness or a failure moves the task down the list. Past the end the router chooses the
+  cheapest as for any task. A warm driver on any entry keeps the task's turns; one off the list is retired
+  (`Unfit::OffTheList`).
+
+What chose each driver is in its record (`Driver::chosen`: `Router`, `Pick`, `List { entry }`, `PastList`), and the
+Log line of its start says so: "as the builder picked in the chat", "entry 2 of its task's list of models", or
+"the cheapest that fits, as no entry of its task's list of models could run it".
 
 **proposed** Each harness publishes the models it runs, each at one or more effort levels (Low to Max) with a
 price. The delegator states the effort a task needs when it delegates it. A driver is compatible with an agent's
@@ -537,10 +560,9 @@ effort. With no decision model connected, the chief gets the mid tier at a defau
   | Very hard | Top | Max |
   | Not rated | Mid | The chief's range as it stands: Medium to High for a new project |
 
-- **Sticky builder model selection.** When the builder picks a specific model or effort in the chat selector
-  (rather than Auto), the latest builder-to-chief message's `(model, effort)` sticks across all subsequent chief
-  turns (including worker reports, comments, waits, handoffs and cold starts) and overrides router/triage
-  downgrades until the builder sends a later message on Auto.
+- **The builder's pick.** A model or effort the builder picked in the chat holds for every turn of the chief
+  (worker reports, comments, waits, handoffs and cold starts included) and comes before the rating's tier and
+  any triage of effort, until the builder picks Auto (see [Finding a driver](#finding-a-driver)).
 - **When.** Before the chief's turn on the builder's first message, so its first driver already fits. The fold
   keeps where the rating stands: awaited, due once the builder writes, rated, or passed when the chief had a
   driver after the first message with no rating, which is every log written before R5 whose chief had started.

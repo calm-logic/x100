@@ -148,7 +148,6 @@ impl Run {
                     budget: None,
                 },
                 appearance: Appearance::default(),
-                driver: None,
                 max_concurrency: 1,
             }),
         );
@@ -264,6 +263,7 @@ impl Run {
             delegator: Party::Builder,
             assignee: agent,
             effort: Effort::Medium,
+            models: vec![],
             handed_from: None,
         });
         self.push(Actor::Builder, ProjectEvent::TaskOpened { task, opening });

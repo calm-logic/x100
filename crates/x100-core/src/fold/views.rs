@@ -545,6 +545,7 @@ mod tests {
             purpose: Purpose::Work,
             view: View::Headless,
             why,
+            chosen: Default::default(),
             task: None,
         };
         // Cold CEO driver with 2 turns (1 warm turn), then evicted and resumed with 1 turn.

@@ -60,8 +60,6 @@ pub(super) fn message(
             body: body.to_owned(),
             attachments: attachments.to_vec(),
             in_reply_to,
-            model: None,
-            effort: None,
         }),
     )];
     if let Recipient::Agent(a) = to {

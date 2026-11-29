@@ -246,6 +246,7 @@ mod tests {
                 delegator: Party::Builder,
                 assignee: CEO,
                 effort: Effort::Medium,
+                models: vec![],
                 handed_from: None,
             });
             push(&mut state, ProjectEvent::TaskOpened { task, opening });

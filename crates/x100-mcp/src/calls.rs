@@ -16,7 +16,7 @@ use x100_core::harness::ModelName;
 use x100_core::id::{
     ActionId, AgentId, CommentId, EvidenceId, FileId, MessageId, ProjectId, SpecDocId, TaskId,
 };
-use x100_core::message::Route;
+use x100_core::message::{ChatPick, Route};
 use x100_core::project::SettingChange;
 use x100_core::transcript::Pos;
 use x100_proto::{
@@ -468,14 +468,22 @@ async fn send(c: &Client, a: &Args) -> Result<String, String> {
         .map(|e| serde_json::from_value(Value::from(e)))
         .transpose()
         .map_err(|e| format!("effort: {e}"))?;
+    // As the picker does: a model or an effort sets the project's pick, and `auto` clears it.
+    let pick = match (a.text("model"), effort) {
+        (None, None) => None,
+        (Some(m), _) if m.eq_ignore_ascii_case("auto") => Some(ChatPick::default()),
+        (model, effort) => Some(ChatPick {
+            model: model.map(|m| ModelName(m.to_owned())),
+            effort,
+        }),
+    };
     let sent = c
         .request(SendChat {
             project: id,
             body: body.to_owned(),
             attachments,
             in_reply_to,
-            model: a.text("model").map(|m| ModelName(m.to_owned())),
-            effort,
+            pick,
         })
         .await
         .map_err(failed)?;

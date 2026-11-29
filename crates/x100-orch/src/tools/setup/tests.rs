@@ -54,8 +54,6 @@ fn new_project() -> ProjectState {
             body: body.into(),
             attachments,
             in_reply_to: None,
-            model: None,
-            effort: None,
         })
     };
     let file = ProjectEvent::FileAdded(FileRef {
@@ -178,8 +176,6 @@ fn says(state: &mut ProjectState, body: &str) {
         body: body.into(),
         attachments: vec![],
         in_reply_to: None,
-        model: None,
-        effort: None,
     });
     let at = Timestamp::from_millis(1_500);
     state
@@ -392,7 +388,6 @@ fn form_team() -> ToolCall {
             charter: "Builds the shop.".into(),
             effort: EffortRange::FULL,
             budget: Money::from_dollars(5),
-            driver: None,
         }],
     }
 }
@@ -443,7 +438,6 @@ fn an_import_is_initialized_once_its_brd_prd_and_add_are_written() {
         effort: None,
         budget: None,
         max_concurrency: None,
-        driver: None,
     };
     let refused = call(&named, CEO, None, &create).unwrap_err();
     assert!(

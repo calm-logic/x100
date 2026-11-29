@@ -4,7 +4,7 @@
 use std::collections::BTreeSet;
 
 use x100_core::capacity::Account;
-use x100_core::driver::{Incompatible, Purpose, RetireReason, Unfit};
+use x100_core::driver::{Chosen, Incompatible, Purpose, RetireReason, Unfit};
 use x100_core::effort::Effort;
 use x100_core::harness::{HarnessModel, ModelName};
 use x100_core::id::{AgentId, DriverId, HarnessId, MachineId, TaskId};
@@ -22,6 +22,8 @@ pub struct Choice {
     pub model: ModelName,
     pub effort: Effort,
     pub machine: MachineId,
+    /// What chose it: the router, the builder's pick, or an entry of the task's list.
+    pub chosen: Chosen,
 }
 
 /// The agent's live driver, between turns, as the orchestrator knows it. A driver never outlives
@@ -47,9 +49,9 @@ pub struct Need {
     pub avoid: BTreeSet<HarnessModel>,
     /// The agent's last driver ended mid-task, so its next turn carries on work in flight.
     pub in_flight: bool,
-    /// Optional model override chosen by the builder for this turn (`None` = Auto).
+    /// The builder's pick in the chat for the chief's turns: the model and the effort, each
+    /// `None` where the router chooses. It comes before the task's list.
     pub model: Option<ModelName>,
-    /// Optional effort level override chosen by the builder for this turn (`None` = Auto).
     pub effort: Option<Effort>,
 }
 
@@ -100,11 +102,8 @@ pub fn choose(world: &World, need: &Need) -> Result<Decision, Vec<Incompatible>>
     ask.floor = crate::tier::floor(world, need.agent, need.purpose);
     ask.model = need.model.clone();
     ask.effort = need.effort;
-    if ask.model.is_none() {
-        ask.pin = world
-            .project
-            .agent(need.agent)
-            .and_then(|a| a.driver.clone());
+    if ask.model.is_none() && ask.effort.is_none() {
+        ask.list = rules::task_list(world.project, need.agent);
     }
     let mut ending = None;
     if let Some(warm) = &need.warm {
@@ -157,10 +156,10 @@ fn keep(ask: &Ask, agent: AgentId, warm: &Warm) -> Result<bool, RetireReason> {
         holds_slot: true,
     };
     if ask.model.as_ref().is_some_and(|wanted| d.model != *wanted) {
-        return Err(RetireReason::Unfit(Unfit::Disallowed));
+        return Err(RetireReason::Unfit(Unfit::NotPicked));
     }
-    if !rules::pin_matches(ask, d.harness, &d.model) {
-        return Err(RetireReason::Unfit(Unfit::Disallowed));
+    if !rules::on_list(ask, d.harness, &d.model) {
+        return Err(RetireReason::Unfit(Unfit::OffTheList));
     }
     if rules::effort(ask, &c).is_err() {
         return Err(RetireReason::Unfit(if ask.range.contains(d.effort) {
@@ -208,9 +207,6 @@ fn should_compact(world: &World, rec: &x100_core::fold::DriverRecord) -> bool {
 /// harness is blocked, one whose harness and model are cooling off, or one whose account is past
 /// where this work stops, takes no more turns.
 pub(crate) fn unfit(ask: &Ask, c: &Candidate) -> Result<(), RetireReason> {
-    if !rules::pin_matches(ask, c.harness, c.model) {
-        return Err(RetireReason::Unfit(Unfit::Disallowed));
-    }
     rules::allowed(ask, c).map_err(|_| RetireReason::Unfit(Unfit::Disallowed))?;
     rules::blocked(ask, c).map_err(|_| RetireReason::Unfit(Unfit::HarnessBlocked))?;
     rules::cool_off(ask, c).map_err(|_| RetireReason::Unfit(Unfit::CoolingOff))?;
@@ -228,7 +224,59 @@ fn allocate(
         ask.occupancy
             .free(&slot(world.daemon, d.driver.harness, d.driver.machine));
     }
-    let (candidates, no_level) = rules::candidates(&ask);
+    let picked = ask.model.is_some() || ask.effort.is_some();
+    if picked {
+        return cheapest(&ask, ending, avoid, Chosen::Pick);
+    }
+    let list = std::mem::take(&mut ask.list);
+    if list.is_empty() {
+        return cheapest(&ask, ending, avoid, Chosen::Router);
+    }
+    // The task's list, in its order: the first entry that fits, passing over the ones that
+    // failed on the task while a later one fits, and then over none of them.
+    let tries = |ask: &mut Ask, skip_failed: bool| {
+        for (i, entry) in list.iter().enumerate() {
+            ask.model = Some(entry.model.clone());
+            ask.effort = Some(entry.effort);
+            let (candidates, _) = rules::candidates(ask);
+            let on: Vec<_> = candidates
+                .into_iter()
+                .filter(|c| entry.is(c.harness, c.model))
+                .filter(|c| {
+                    !skip_failed
+                        || !avoid.contains(&HarnessModel {
+                            harness: c.harness,
+                            model: c.model.clone(),
+                        })
+                })
+                .collect();
+            let chosen = Chosen::List {
+                entry: u32::try_from(i).unwrap_or(u32::MAX),
+            };
+            if let Ok(decision) = first_compatible(ask, &on, ending, false, chosen) {
+                return Some(decision);
+            }
+        }
+        None
+    };
+    if let Some(decision) = tries(&mut ask, true).or_else(|| tries(&mut ask, false)) {
+        return Ok(decision);
+    }
+    // No entry can run it: the router chooses, and the Log says the list was passed.
+    ask.model = None;
+    ask.effort = None;
+    cheapest(&ask, ending, avoid, Chosen::PastList)
+}
+
+/// The cheapest compatible driver, passing over the harnesses and models that failed on the task
+/// while anything else fits.
+fn cheapest(
+    ask: &Ask,
+    ending: Option<Ending>,
+    avoid: &BTreeSet<HarnessModel>,
+    chosen: Chosen,
+) -> Result<Decision, Vec<Incompatible>> {
+    let (candidates, no_level) = rules::candidates(ask);
     let fresh: Vec<_> = candidates
         .iter()
         .filter(|c| {
@@ -240,11 +288,11 @@ fn allocate(
         .cloned()
         .collect();
     if fresh.len() < candidates.len()
-        && let Ok(decision) = first_compatible(&ask, &fresh, ending, no_level)
+        && let Ok(decision) = first_compatible(ask, &fresh, ending, no_level, chosen)
     {
         return Ok(decision);
     }
-    first_compatible(&ask, &candidates, ending, no_level)
+    first_compatible(ask, &candidates, ending, no_level, chosen)
 }
 
 /// The first of `candidates`, cheapest first, that every rule passes, or every reason none does.
@@ -253,6 +301,7 @@ fn first_compatible(
     candidates: &[Candidate],
     ending: Option<Ending>,
     no_level: bool,
+    chosen: Chosen,
 ) -> Result<Decision, Vec<Incompatible>> {
     let mut why: [Vec<Incompatible>; RULES.len()] = Default::default();
     if no_level {
@@ -270,6 +319,7 @@ fn first_compatible(
                     model: c.model.clone(),
                     effort: c.effort,
                     machine: c.machine,
+                    chosen,
                 },
                 ending,
             });

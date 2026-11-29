@@ -333,7 +333,10 @@ methods! {
     /// chat say where each leads. One that does not exist, that is, holds or leads to a
     /// credential location, x100's own data or the project's own folder, or that is written
     /// without quotes and could be read as a longer path that exists too, is `rejected` naming
-    /// why, and the message is not sent.
+    /// why, and the message is not sent. `pick`, the model and effort the builder picked for the
+    /// chief, becomes the project's pick (`project.chat_pick`) from this message on, the chief's
+    /// only pin; an empty pick is Auto, and no `pick` leaves it as it is. A model no allowed
+    /// harness offers is `rejected`.
     SendChat, "chat.send", SendChat => ChatSent, [NotFound, Rejected];
 
     /// The builder takes back a path given to the project's agents, named as the grant names it.

@@ -168,12 +168,11 @@ pub struct SendChat {
     pub attachments: Vec<FileId>,
     /// Set when answering a question the chief asked.
     pub in_reply_to: Option<MessageId>,
-    /// Optional model override for the chief's next turn (`None` = Auto).
+    /// The builder's pick for the chief, which the project keeps for every later turn of the
+    /// chief until it is changed: left out, the pick stays as it is; with neither a model nor an
+    /// effort, it is set back to Auto.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub model: Option<x100_core::harness::ModelName>,
-    /// Optional effort level override for the chief's next turn (`None` = Auto).
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub effort: Option<x100_core::effort::Effort>,
+    pub pick: Option<x100_core::message::ChatPick>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

@@ -881,14 +881,12 @@ impl Loop {
         let in_flight = self.handoffs.contains_key(&agent);
         let (planned, task) = loop {
             let (shared, ctx) = (Arc::clone(&self.shared), Arc::clone(&self.ctx));
-            let (warm_try, failed_try, items_try) =
-                (warm.clone(), failed_on.clone(), items.clone());
+            let (warm_try, failed_try) = (warm.clone(), failed_on.clone());
             let (planned, task) = blocking(move || {
                 route::decide(
                     &shared,
                     &ctx,
                     agent,
-                    &items_try,
                     warm_try,
                     failed_try,
                     in_flight,

@@ -212,6 +212,7 @@ impl Run {
             purpose: setup.purpose,
             view: harness.view(),
             why: StartReason::Wake,
+            chosen: Default::default(),
             task: None,
         };
         append(ctx, vec![ProjectEvent::DriverStarted(record.clone())])

@@ -25,7 +25,7 @@ use x100_core::capacity::Account;
 use x100_core::driver::Incompatible;
 use x100_core::effort::{Effort, EffortRange};
 use x100_core::fold::{Project, ProjectState};
-use x100_core::harness::{DriverPin, HarnessModel, Login, ModelName, ModelOffer, Tier};
+use x100_core::harness::{HarnessModel, Login, ModelChoice, ModelName, ModelOffer, Tier};
 use x100_core::id::{AgentId, HarnessId, MachineId};
 use x100_core::ledger::{Budgets, Payer, Spend};
 use x100_core::money::{Percent, Price};
@@ -69,24 +69,23 @@ pub(crate) fn blended(price: &Price) -> u128 {
     3 * u128::from(price.rates.input.micros()) + u128::from(price.rates.output.micros())
 }
 
-/// The builder's currently selected model and effort for the chief, from the latest
-/// `BuilderToCeo` message in the chat. A later message sent on Auto (`None`) clears an earlier
-/// explicit selection; otherwise the chosen model and effort stick across all subsequent turns of
-/// the chief until the builder changes the selection.
-pub fn ceo_builder_selection(project: &ProjectState) -> (Option<ModelName>, Option<Effort>) {
+/// The builder's pick in the chat for the chief, which the project keeps until the builder picks
+/// something else or Auto: the model and the effort, each `None` where the router chooses.
+pub fn chat_pick(project: &ProjectState) -> (Option<ModelName>, Option<Effort>) {
     project
-        .chat()
-        .iter()
-        .rev()
-        .find_map(|item| {
-            let x100_core::fold::ChatItem::Message(id) = item.item else {
-                return None;
-            };
-            let m = project.message(id)?;
-            (m.message.route == x100_core::message::Route::BuilderToCeo)
-                .then(|| (m.message.model.clone(), m.message.effort))
-        })
-        .unwrap_or((None, None))
+        .project()
+        .and_then(|p| p.chat_pick.clone())
+        .map_or((None, None), |p| (p.model, p.effort))
+}
+
+/// The models and efforts `agent`'s current task is to run on, in the order its delegator wants
+/// them tried. Empty when it has no task or its delegator left the choice to the router.
+pub fn task_list(project: &ProjectState, agent: AgentId) -> Vec<ModelChoice> {
+    project
+        .current_task(agent)
+        .and_then(|t| t.state.assignment())
+        .map(|a| a.models.clone())
+        .unwrap_or_default()
 }
 
 /// The effort `agent`'s next turn needs: its current task's, which the delegator set and the
@@ -116,9 +115,9 @@ pub(crate) struct Ask<'a> {
     pub model: Option<ModelName>,
     /// Optional explicit effort requested by the builder for this turn (`None` = Auto).
     pub effort: Option<Effort>,
-    /// Optional standing harness/provider/model pin on the agent (`None` = Auto). Overridden by a
-    /// per-turn `model` choice from the builder.
-    pub pin: Option<DriverPin>,
+    /// The models and efforts the agent's task is to run on, in order. Empty leaves the choice to
+    /// the router. The builder's pick for the chief comes first.
+    pub list: Vec<ModelChoice>,
 }
 
 impl<'a> Ask<'a> {
@@ -149,7 +148,7 @@ impl<'a> Ask<'a> {
             floor: None,
             model: None,
             effort: None,
-            pin: None,
+            list: Vec::new(),
         }
     }
 
@@ -297,19 +296,10 @@ pub(crate) fn budget(ask: &Ask, _: &Candidate) -> Result<(), Incompatible> {
     ask.budget()
 }
 
-/// Whether `(harness, model)` satisfies the agent's standing pin, when no per-turn builder model
-/// override is active.
-pub(crate) fn pin_matches(ask: &Ask, harness: HarnessId, model: &ModelName) -> bool {
-    if ask.model.is_some() {
-        return true;
-    }
-    let Some(pin) = &ask.pin else {
-        return true;
-    };
-    ask.world
-        .daemon
-        .harness(harness)
-        .is_some_and(|h| pin.matches(h, model))
+/// Whether a running driver on `(harness, model)` is what the agent's task asks for: any entry of
+/// its list, or anything when it has none. The builder's pick is checked on its own.
+pub(crate) fn on_list(ask: &Ask, harness: HarnessId, model: &ModelName) -> bool {
+    ask.model.is_some() || ask.list.is_empty() || ask.list.iter().any(|e| e.is(harness, model))
 }
 
 /// Every new driver this daemon could start: each level of each model of each harness it can
@@ -326,17 +316,12 @@ pub(crate) fn candidates<'a>(ask: &Ask<'a>) -> (Vec<Candidate<'a>>, bool) {
     let harnesses = world
         .daemon
         .harnesses()
-        .filter(|h| on_machine && installed.harnesses.contains(&h.id))
-        .filter(|h| ask.model.is_some() || ask.pin.as_ref().is_none_or(|p| p.matches_harness(h)));
+        .filter(|h| on_machine && installed.harnesses.contains(&h.id));
     for h in harnesses {
         let account = Account::of(h);
-        for offer in h.models.iter().filter(|m| match (&ask.model, &ask.pin) {
-            (Some(wanted), _) => m.model == *wanted,
-            (None, Some(pin)) => match &pin.model {
-                Some(wanted) => m.model == *wanted,
-                None => ask.floor.is_none_or(|f| m.tier >= f),
-            },
-            (None, None) => ask.floor.is_none_or(|f| m.tier >= f),
+        for offer in h.models.iter().filter(|m| match &ask.model {
+            Some(wanted) => m.model == *wanted,
+            None => ask.floor.is_none_or(|f| m.tier >= f),
         }) {
             let before = out.len();
             out.extend(levels(ask, h.id, h.login.as_ref(), &account, offer));

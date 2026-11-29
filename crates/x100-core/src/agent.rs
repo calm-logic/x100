@@ -6,7 +6,6 @@ use serde::{Deserialize, Serialize};
 use crate::appearance::Appearance;
 use crate::driver::Incompatible;
 use crate::effort::EffortRange;
-use crate::harness::DriverPin;
 use crate::id::{AgentId, InboxItemId, WaitId};
 use crate::inbox::InboxItem;
 use crate::machine::{MachineKind, Rejected};
@@ -35,9 +34,6 @@ pub struct Agent {
     pub position: Position,
     /// Chosen when it is added, from its creator's: see [`Appearance::child`].
     pub appearance: Appearance,
-    /// Optional harness, provider, and/or model pinned to this agent (`None` = automatic).
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub driver: Option<DriverPin>,
     /// Maximum number of concurrent tasks (and parallel driving agents/sandboxes) this worker
     /// may run at once. Defaults to 1.
     #[serde(default = "default_one", skip_serializing_if = "is_one")]
@@ -166,8 +162,6 @@ pub enum AgentEvent {
     },
     /// The builder changed how it looks.
     AppearanceSet(Appearance),
-    /// Pinned to a specific allowed harness/provider/model, or cleared (`None`) back to automatic.
-    DriverSet(Option<DriverPin>),
     /// Maximum concurrent tasks updated for this worker.
     MaxConcurrencySet(u32),
 }
@@ -191,7 +185,6 @@ impl AgentEvent {
             AgentEvent::Demoted { .. } => "Demoted",
             AgentEvent::CharterSet { .. } => "CharterSet",
             AgentEvent::AppearanceSet(_) => "AppearanceSet",
-            AgentEvent::DriverSet(_) => "DriverSet",
             AgentEvent::MaxConcurrencySet(_) => "MaxConcurrencySet",
         }
     }
@@ -236,7 +229,6 @@ pub fn next(state: &AgentState, event: &AgentEvent) -> Result<AgentState, Reject
             | E::Demoted { .. }
             | E::CharterSet { .. }
             | E::AppearanceSet(_)
-            | E::DriverSet(_)
             | E::MaxConcurrencySet(_),
         ) => Some(state.clone()),
         _ => None,
