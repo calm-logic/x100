@@ -9,6 +9,7 @@
 
 mod common;
 
+use std::collections::BTreeSet;
 use std::net::TcpListener;
 use std::path::{Path, PathBuf};
 
@@ -16,7 +17,7 @@ use common::{Env, create_project, gone, running, until};
 use x100_client::Client;
 use x100_core::driver::DriverState;
 use x100_core::event::ProjectEvent;
-use x100_core::id::{AgentId, ProjectId};
+use x100_core::id::{AgentId, MessageId, ProjectId};
 use x100_core::process::{ProcessEnd, ProcessName};
 use x100_core::task::TaskState;
 use x100_core::transcript::Item;
@@ -147,19 +148,20 @@ async fn ceo(client: &Client, project: ProjectId) -> AgentId {
     .await
 }
 
-/// Sends `body` and waits for the CEO's message `reply`.
+/// Sends `body` and waits for the CEO's message `reply`. The chat is kept in the order of its ids,
+/// which is not always the order the messages were sent in (a run here had the reply to SERVE
+/// first), so a new message is told apart by its id, not its place.
 async fn ask(client: &Client, project: ProjectId, body: &str, reply: &str) {
-    let before = client
-        .project(project)
-        .map(|p| p.messages().count())
-        .unwrap_or(0);
+    let before: BTreeSet<MessageId> = common::caught_up(client, project)
+        .await
+        .messages()
+        .map(|m| m.message.id)
+        .collect();
     client.send_chat(project, body, vec![], None).await.unwrap();
     until(client, project, &format!("{reply:?} after {body:?}"), |p| {
-        let said = p
-            .messages()
-            .skip(before)
-            .any(|m| m.message.body.starts_with(reply));
-        said.then_some(())
+        p.messages()
+            .any(|m| !before.contains(&m.message.id) && m.message.body.starts_with(reply))
+            .then_some(())
     })
     .await;
 }
