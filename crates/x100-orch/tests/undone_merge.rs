@@ -19,7 +19,7 @@ use x100_core::id::TaskId;
 use x100_core::party::Actor;
 use x100_core::project::SettingChange;
 use x100_core::review::MergeReview;
-use x100_core::task::TaskState;
+use x100_core::task::{Outcome, TaskState};
 use x100_core::transcript::Item;
 
 const SCRIPT: &str = r#"
@@ -202,6 +202,92 @@ async fn a_lead_put_back_before_a_merge_keeps_the_merged_work_on_its_branch() {
             .lines()
             .any(|f| f == "one.txt"),
         "nothing committed the deletion"
+    );
+    w.finish().await;
+}
+
+/// The scenario with the second worker deleting `one.txt`, a file the first merge brought into its
+/// branch, and committing that deletion itself. An uncommitted deletion is an undo the guard
+/// refuses, as it should, so the worker's own commit is the honest path. The accepted merge
+/// removes the file from Tech's branch, Tech's worktree follows it, and Tech's report goes through
+/// (T-184).
+fn deleting_script() -> String {
+    fn replaced(script: &str, from: &str, to: &str) -> String {
+        assert_eq!(
+            script.matches(from).count(),
+            1,
+            "the scenario changed under this test: {from:?}"
+        );
+        script.replace(from, to)
+    }
+    let tech = replaced(
+        SCRIPT,
+        r#"  { run = "rm one.txt" },
+  { call = { review"#,
+        r#"  { call = { review"#,
+    );
+    replaced(
+        &tech,
+        r#"  { write = "two.txt", content = "two\n" },
+  { call = { report = { task = "{{input:Task}}", outcome = "completed", summary = "Wrote two." } } },"#,
+        r#"  { run = "git rm -q one.txt && git -c user.name=coder -c user.email=coder@x100 commit -q -m 'Remove one.txt: its work is done'" },
+  { call = { report = { task = "{{input:Task}}", outcome = "completed", summary = "Removed one." } } },"#,
+    )
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_lead_that_follows_a_merge_which_deleted_a_file_reports_without_a_refusal() {
+    let script = deleting_script();
+    let mut setup = Setup::new(&script);
+    setup.serial = false;
+    let w = World::new(setup).await;
+    w.store
+        .log
+        .append(
+            Actor::Builder,
+            ProjectEvent::SettingChanged(SettingChange::MergeReview(Some(MergeReview::None))),
+        )
+        .unwrap();
+    w.send("Ship it").await;
+
+    // Completed, with the scripted summary: a failed report, or another one, keeps the wait open.
+    w.until("Tech's task is reported completed", |s| {
+        task_titled(s, "Ship both").is_some_and(|t| {
+            matches!(
+                &s.task(t).unwrap().state,
+                TaskState::InReview(_, r) | TaskState::Done(_, r)
+                    if r.outcome == Outcome::Completed && r.summary == "Tech ships both."
+            )
+        })
+    })
+    .await;
+    let s = w.state();
+    let tech = agent(&s, "Tech");
+    let dir = w.project_dir();
+    let branch = format!("x100/{tech}");
+    let files = git(&dir, &["ls-tree", "--name-only", &branch]);
+    assert!(
+        !files.lines().any(|f| f == "one.txt"),
+        "the merge's deletion is on Tech's branch: {files}"
+    );
+    let refusals: Vec<String> = w
+        .store
+        .transcripts
+        .read(tech, None, 10_000)
+        .unwrap()
+        .into_iter()
+        .filter_map(|(_, e)| match e.item {
+            Item::ToolResult {
+                output,
+                is_error: true,
+                ..
+            } if output.contains("committing it would undo") => Some(output),
+            _ => None,
+        })
+        .collect();
+    assert!(
+        refusals.is_empty(),
+        "a worktree that follows its branch is not refused: {refusals:?}"
     );
     w.finish().await;
 }
