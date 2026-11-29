@@ -44,14 +44,14 @@ pub struct Task {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub codebases: Vec<CodebaseId>,
     /// What it was opened as: an epic, a story or a task, by what it holds and not by where it
-    /// sits. [`TaskEvent::LevelSet`] changes it later. A task an earlier build opened, when the
-    /// level was its depth, is a plain task until a manager sets it.
-    #[serde(default = "Level::unstated")]
+    /// sits. [`TaskEvent::LevelSet`] changes it later. Required in the stored event: a log an
+    /// earlier build wrote, when the level was the task's depth, is rewritten once by
+    /// `scripts/migrate-task-levels.py` rather than read here by the old rule.
     pub level: Level,
     /// What its work leaves behind, as its raiser named it. `raise_task` and `delegate` refuse
     /// a task that names nothing, since work that leaves nothing is a question for the builder
-    /// or the chief's own curation. Tasks the builder or the daemon opens may name none.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    /// or the chief's own curation. Tasks the builder or the daemon opens may name none, and
+    /// the stored event says so with an empty list.
     pub produces: Vec<Output>,
 }
 
@@ -103,12 +103,6 @@ pub enum Level {
 
 impl Level {
     pub const ALL: [Level; 3] = [Level::Epic, Level::Story, Level::Task];
-
-    /// The level of a task stored before levels were: a plain task, so nothing an earlier build
-    /// opened shows as an epic until a manager says it is one.
-    pub fn unstated() -> Level {
-        Level::Task
-    }
 
     /// Whether a task of this level may sit under a task of level `parent`, or at the top of the
     /// tree when `parent` is `None`. An epic is only ever at the top; a story is at the top or

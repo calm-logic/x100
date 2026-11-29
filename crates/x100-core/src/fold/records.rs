@@ -178,7 +178,6 @@ pub struct TaskRecord {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub discarded: Option<String>,
     /// What it is now: the level it was opened at, or the one a manager last set.
-    #[serde(default = "crate::task::Level::unstated")]
     pub level: crate::task::Level,
     /// Current first-class specification ids when updated after opening.
     #[serde(default, skip_serializing_if = "Option::is_none")]

@@ -414,6 +414,8 @@ fn project_facts(s: &ProjectState) -> Map<String, Value> {
                 "parent": t.task.parent.map(|p| p.to_string()),
                 "serves": t.task.serves.as_ref().map(|p| p.to_string()),
                 "thread": t.thread.len(),
+                "level": serde_json::to_value(t.level).unwrap(),
+                "produces": serde_json::to_value(&t.task.produces).unwrap(),
             }))
         })),
         "messages": keyed(s.messages().map(|m| (m.message.id.to_string(), json!({

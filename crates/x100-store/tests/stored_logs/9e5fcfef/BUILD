@@ -1,1 +1,0 @@
-9e5fcfef5f6a1f4ba0962d5906ce0a044606b48a 2026-11-27 A project allows harness accounts and runs every model they offer; the chief manages effort and a lead can hand its own task to a worker; the app opens on a liquid loading circle, shows the chief's live activity and links tasks and agents by name
