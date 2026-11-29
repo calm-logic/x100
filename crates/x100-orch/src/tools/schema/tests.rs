@@ -395,6 +395,9 @@ fn samples(tool: Tool) -> Vec<ToolCall> {
                 body: "# Spec".into(),
             })
             .collect(),
+        Tool::ReadFile => vec![ToolCall::ReadFile {
+            file: FileId::from_u128(3),
+        }],
         Tool::AddFile => vec![ToolCall::AddFile {
             name: "logo.png".into(),
             media_type: "image/png".into(),
