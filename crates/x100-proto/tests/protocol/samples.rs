@@ -744,6 +744,13 @@ pub fn samples() -> Vec<Sample> {
             Done {},
         ),
         s(
+            InterruptTurn {
+                project: prj,
+                agent: agt,
+            },
+            Done {},
+        ),
+        s(
             ReadStartPack {
                 project: prj,
                 driver: drv,

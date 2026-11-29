@@ -67,7 +67,7 @@ Every client is a view onto the same daemon, so each shows the same projects, ch
 | Vault / Secret | Global vault (shared across projects) and per-project vaults storing encrypted secrets. Workers read only placeholder references via `list_secrets`, never raw values. |
 | Machine | A computer or VM that runs drivers. In v1, the builder's own plus Homebox remote environments. |
 | Handoff | A worker's work moving from one agent (driver) to another, mid-task included. The worker and its work carry on. |
-| Delegate | Give a task to a worker below you. It reports back to you. A task you hold with nothing under it can be handed on whole, with no new task opened: once you accept the work, the task is back with you to report. |
+| Delegate | Give a task to a worker below you. It reports back to you. A task you hold with nothing under it can be handed on whole, with no new task opened: once you accept the work, the task is back with you to report. Handing it on, even further down, takes nobody's wait away: each delegator above waits for the report that comes to it, and keeps its own progress note on the task. |
 | Job | Something x100 does at a set time or on a repeat: wake a worker, or delegate a task to it. |
 | Skill | A reusable, versioned instruction set a worker can load. |
 | Trial | A test the chief runs before changing how the team works: the same tasks done with and without the change, compared. |
@@ -269,6 +269,14 @@ Each item is tagged:
 
 - **v1** An agent can wait for a worker's report, a reply, the builder's answer, a decision on a held action,
   or a set time. A waiting agent spends nothing, and anything new for it wakes it.
+- **v1 (builder, 2026-11-28)** On Claude Code and Codex an agent keeps its session while it waits: what reaches
+  it answers its `wait` inside the same turn, with no new turn, start pack or branch update. A comment from the
+  agent's supervisor or the builder reaches it on its next tool result while it works, as a steer. A stop ends
+  the running turn. **proposed** A wait that has heard nothing for four minutes says so and is called again;
+  after half an hour of nothing the turn ends and the next item starts a new one as before. The stop is the
+  supervisor's comment with `stop`, which only the supervisor may set, or the builder's Stop turn
+  (`agents.interrupt_turn`), and the comment starts the next turn. An agent that handed its task on can wait in
+  it for the report.
 - **v1** Agents schedule jobs: wake themselves or an agent below them at a time or on a repeat, or delegate a
   task on a repeat ("run the smoke tests every morning"). The builder asks the chief for one.
 - **v1** Jobs scheduled and fired show in the Log. The builder asks the chief to cancel one. The cancel button

@@ -132,7 +132,13 @@ pub struct TaskRecord {
     /// that order: tasks opened in the same millisecond share `opened`, and their ids are random
     /// past the millisecond.
     pub seq: usize,
+    /// Its current assignee's progress note: the account a driver that takes the work over
+    /// resumes from.
     pub progress: Option<Progress>,
+    /// The notes of the agents above its assignee that handed it on, each its own, so a delegator's
+    /// `wait` in the task does not overwrite the note of the agent doing the work. An agent's note
+    /// is its task's note again when the task comes back to it.
+    pub handed_notes: BTreeMap<AgentId, Progress>,
     /// Its place in the queue when capacity is short, as its delegator marked it.
     pub priority: Priority,
     /// The note of the last time it was sent back, while it is back in progress.

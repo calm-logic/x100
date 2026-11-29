@@ -161,11 +161,13 @@ steps = [{ windows = [{ name = "5-hour", used = 96, resets_in_secs = 600 }, { na
                 name: "5-hour".into(),
                 used: Percent::new(96).unwrap(),
                 resets_at: Some(now + Duration::from_secs(600)),
+                models: None,
             },
             UsageWindow {
                 name: "7-day".into(),
                 used: Percent::new(30).unwrap(),
                 resets_at: None,
+                models: None,
             },
         ])
     );

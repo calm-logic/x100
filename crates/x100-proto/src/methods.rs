@@ -425,6 +425,10 @@ methods! {
     /// Stops a driver. Its work is handed to another.
     StopDriver, "drivers.stop", StopDriver => Done, [NotFound, WrongState];
 
+    /// Stops an agent's running turn now, keeping its driver. What the turn was given waits for
+    /// its next turn. `wrong_state` when no turn of the agent's is running.
+    InterruptTurn, "agents.interrupt_turn", InterruptTurn => Done, [NotFound, WrongState];
+
     /// The start pack a driver was given.
     ReadStartPack, "drivers.start_pack", ReadStartPack => StartPack, [NotFound];
 

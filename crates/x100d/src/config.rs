@@ -105,6 +105,10 @@ pub struct Config {
     /// each project runs one turn at a time, so a run of fake-harness scripts is the same every
     /// time. For tests and scripted runs.
     pub fake_clock: Option<FakeClock>,
+    /// How long a `wait` is held open in the turn before it answers that nothing came yet. Set by
+    /// `--wait-hold-secs` for tests of the bound, on fake harnesses only, since the real ones'
+    /// limits were measured against the default.
+    pub wait_hold: std::time::Duration,
     /// What the daemon's random choices are rolled with, such as a new agent's look: the system's
     /// randomness, or with `--seed` the same numbers every run, for tests and scripted runs.
     pub dice: Arc<dyn Dice>,
@@ -147,6 +151,7 @@ impl Config {
             lag_after: LAG_AFTER,
             clock: Arc::new(SystemClock),
             fake_clock: None,
+            wait_hold: x100_orch::WAIT_HOLD,
             dice: Arc::new(x100_orch::OsDice),
             claude_login: home_dir(".claude", |k| std::env::var_os(k)),
             codex_login: home_dir(".codex", |k| std::env::var_os(k)),
@@ -182,7 +187,7 @@ impl Config {
     ) -> Result<Self, String> {
         let (mut data, mut scripts, mut fake, mut clock) = (None, None, None, None);
         let (mut claude, mut codex, mut antigravity, mut root) = (None, None, None, None);
-        let (mut sandbox, mut helper, mut seed) = (None, None, None);
+        let (mut sandbox, mut helper, mut seed, mut hold) = (None, None, None, None);
         let mut args = args.into_iter();
         while let Some(arg) = args.next() {
             let slot = match arg.to_str() {
@@ -197,6 +202,7 @@ impl Config {
                 Some("--sandbox") => &mut sandbox,
                 Some("--sandbox-helper") => &mut helper,
                 Some("--seed") => &mut seed,
+                Some("--wait-hold-secs") => &mut hold,
                 _ => return Err(format!("unknown argument {arg:?}")),
             };
             let value = args
@@ -273,6 +279,19 @@ impl Config {
                 .and_then(|s| s.parse().ok())
                 .ok_or("--seed needs a whole number")?;
             config.dice = Arc::new(SeededDice::new(seed));
+        }
+        if let Some(hold) = hold {
+            if config.scripts_dir.is_none() {
+                return Err(
+                    "--wait-hold-secs needs --scripts-dir: only fake harnesses take another hold"
+                        .into(),
+                );
+            }
+            let secs: u64 = hold
+                .to_str()
+                .and_then(|s| s.parse().ok())
+                .ok_or("--wait-hold-secs needs a whole number of seconds")?;
+            config.wait_hold = std::time::Duration::from_secs(secs);
         }
         if let Some(start) = clock {
             // A real harness bills real time, so only scripted ones run on a fake clock.

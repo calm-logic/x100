@@ -1,11 +1,12 @@
 //! Wording for drivers: why none fits, handoffs, failures and what a driver's events say.
 
+use x100_core::capacity::Account;
 use x100_core::driver::Driver;
 use x100_core::driver::{
     DriverEvent, Failure, Handoff, HandoffCause, InFlight, Incompatible, PlannedReason,
     RetireReason, StopReason, TakeoverCause, Unfit,
 };
-use x100_core::harness::{OneOffCall, OneOffPurpose};
+use x100_core::harness::{OneOffCall, OneOffPurpose, ProviderFailure};
 use x100_core::id::DriverId;
 use x100_core::ledger::BudgetReached;
 use x100_core::money::Percent;
@@ -138,6 +139,17 @@ pub(super) fn driver_event(n: &Names, driver: DriverId, event: &DriverEvent) -> 
     match event {
         DriverEvent::TurnStarted { .. } => format!("{who} started a turn"),
         DriverEvent::TurnEnded => format!("{who} finished a turn"),
+        DriverEvent::ItemsGiven { given, via } => {
+            let how = match via {
+                x100_core::driver::Via::Wait => "as the answer to its wait",
+                x100_core::driver::Via::Steer => "as a steer",
+            };
+            match given.len() {
+                1 => format!("{who} took what arrived {how}, without ending its turn"),
+                n => format!("{who} took {n} things that arrived {how}, without ending its turn"),
+            }
+        }
+        DriverEvent::TurnInterrupted => format!("{who}'s turn was stopped on request"),
         DriverEvent::ContextReported(fill) => {
             format!("{who}'s context is {} full", words::context(Some(*fill)))
         }
@@ -170,6 +182,28 @@ pub(super) fn driver_event(n: &Names, driver: DriverId, event: &DriverEvent) -> 
         ),
         DriverEvent::Stopped(reason) => {
             format!("Stopped {who}'s driver: {}", stop_reason(*reason))
+        }
+        DriverEvent::Failed(Failure::Error {
+            provider: Some(ProviderFailure::UsageLimit { said, resets_at }),
+            ..
+        }) => {
+            let account = n
+                .project
+                .driver(driver)
+                .and_then(|d| n.daemon.harness(d.driver.harness))
+                .map_or_else(
+                    || "its account".into(),
+                    |h| format!("the {}", words::account(n.daemon, &Account::of(h))),
+                );
+            let until = resets_at.map_or_else(
+                || "until it resets, at a time it did not give".into(),
+                |at| format!("until {}", words::moment(at)),
+            );
+            format!(
+                "{who}'s driver stopped because {account} is out of usage, and it is skipped \
+                 {until}: {}",
+                snippet(said)
+            )
         }
         DriverEvent::Failed(f) => format!("{who}'s driver failed: {}", failure(f)),
     }

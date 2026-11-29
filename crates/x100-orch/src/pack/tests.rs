@@ -147,6 +147,7 @@ fn a_comment_on_a_file_removed_since_says_there_is_nothing_to_answer() {
             at: None,
             mentions: vec![],
             evidence: vec![],
+            stop: false,
         }),
     );
     push(
@@ -253,6 +254,7 @@ fn a_reflection_is_given_the_builders_steering_comment() {
             at: None,
             mentions: vec![],
             evidence: vec![],
+            stop: false,
         }),
     );
     let said = s.seq().unwrap();
