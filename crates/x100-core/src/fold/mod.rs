@@ -202,7 +202,7 @@ pub enum Corrupt {
     RoundStillOn,
     #[error("there is no round {0}")]
     NoSuchRound(crate::objective::RoundNo),
-    #[error("no first message of the builder's waits for a rating")]
+    #[error("nothing of the builder's waits for this rating")]
     RatingNotDue,
     #[error("the project is paused already")]
     AlreadyPaused,

@@ -1062,3 +1062,103 @@ async fn a_daemon_gone_or_of_another_build_is_never_answered_from_the_last_snaps
     mcp.cancel().await.unwrap();
     let _ = server.wait().await;
 }
+
+/// A chief that sends the builder back what its turn was given, whole.
+const ECHO: &str = r##"
+[harness]
+name = "fake-mcp"
+
+[[model]]
+model = "fake-one"
+context_window = 200000
+cache_lifetime_secs = 604800
+efforts = ["low", "medium", "high", "max"]
+price = { input = 1.0, output = 5.0 }
+
+[[turn]]
+when = { input_contains = "A message from the builder" }
+steps = [{ call = { message = { to = "builder", body = "{{input}}", attachments = [] } } }]
+
+[[turn]]
+repeat = true
+steps = [{ text = "noted" }]
+"##;
+
+/// A file `send` attaches reaches the chief by its id, in its message item and in its start
+/// pack's chat, so the chief can pass it on (tsk_01M8JSPG12S5G1Y1P6Z1SRF5FP).
+#[tokio::test(flavor = "multi_thread")]
+async fn a_file_sent_over_mcp_reaches_the_chief_with_its_id() {
+    let Session {
+        daemon,
+        mut server,
+        mcp,
+    } = session(ECHO).await;
+    let folder = tempfile::tempdir_in(env!("CARGO_TARGET_TMPDIR")).unwrap();
+    let dir = folder.path().canonicalize().unwrap();
+    let created = call(
+        &mcp,
+        "new_project",
+        json!({ "dir": dir.display().to_string() }),
+    )
+    .await;
+    let project: x100_core::id::ProjectId =
+        id_in(&created, "Created project", "prj_").parse().unwrap();
+    let files = tempfile::tempdir_in(env!("CARGO_TARGET_TMPDIR")).unwrap();
+    let plan = files.path().join("plan.txt");
+    std::fs::write(&plan, "The plan.\n").unwrap();
+    let sent = call(
+        &mcp,
+        "send",
+        json!({ "message": "Read the plan", "attach": [plan.display().to_string()] }),
+    )
+    .await;
+    assert!(sent.starts_with("Sent msg_"), "{sent}");
+
+    let mut options = Options::new(daemon.socket(), "test");
+    options.startup_timeout = WAIT;
+    let client = Client::connect(options).await.expect("the daemon answers");
+    let (file, echoed) = client
+        .wait_for(WAIT, |s| {
+            let p = s.projects.get(&project)?;
+            let file = p.files().find(|f| f.file.name == "plan.txt")?.file.id;
+            let echoed = p
+                .messages()
+                .filter(|m| m.message.route == x100_core::message::Route::CeoToBuilder)
+                .find(|m| m.message.body.contains("A message from the builder"))?;
+            Some((file, echoed.message.body.clone()))
+        })
+        .await
+        .expect("the chief echoes the builder's message");
+    assert!(
+        echoed.contains(&format!("Read the plan\nAttached: {file} (plan.txt)")),
+        "the chief's message item names the file by its id: {echoed}"
+    );
+    let chief = client
+        .project(project)
+        .and_then(|p| p.project().map(|p| p.ceo))
+        .expect("the project has its chief");
+    let packs: Vec<String> = client
+        .request(x100_proto::ReadTranscript {
+            project,
+            agent: chief,
+            after: None,
+            limit: 10_000,
+        })
+        .await
+        .expect("the transcript is read")
+        .entries
+        .into_iter()
+        .filter_map(|e| match e.entry.item {
+            x100_core::transcript::Item::StartPack { text } => Some(text),
+            _ => None,
+        })
+        .collect();
+    assert!(
+        packs.iter().any(|s| s.contains(&format!(
+            "- The builder: Read the plan [attached: plan.txt ({file})]"
+        ))),
+        "the chief's start pack names the file by its id: {packs:#?}"
+    );
+    mcp.cancel().await.unwrap();
+    let _ = server.wait().await;
+}

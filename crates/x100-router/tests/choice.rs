@@ -731,3 +731,71 @@ fn a_tasks_list_is_followed_in_order_and_fails_over_down_it() {
         Expect::Replace(large(), High, RetireReason::Unfit(Unfit::OffTheList))
     );
 }
+
+/// tsk_01M8J21K21AWCJDCW1KP2QWSP6: the loop keeps a warm driver in its list until it hears the
+/// driver's task end, but the driver records its end and gives its room back before that. A turn
+/// decided in between was handed that driver as warm. The router freed its room again for the
+/// driver that replaced it, so the machine ran one over its cap, or reused a driver that was gone.
+/// A warm driver whose end is in the log is no warm driver: nothing is reused or freed for it.
+#[test]
+fn a_warm_driver_that_has_ended_is_neither_reused_nor_its_room_freed_again() {
+    use x100_core::driver::{DriverEvent, StopReason};
+    use x100_core::inbox::InboxItem;
+    let cap = 2;
+    let d = daemon(cap, &[]);
+    let mut p = Project::new(
+        &[CHEAP],
+        EffortRange::FULL,
+        Money::from_dollars(10),
+        Money::from_dollars(50),
+    );
+    p.task(Low);
+    let warm = p.warm(small(), Low, 10_000);
+    let need = Need {
+        agent: p.lead,
+        purpose: Purpose::Work,
+        warm: Some(warm.clone()),
+        avoid: Default::default(),
+        in_flight: false,
+        model: None,
+        effort: None,
+    };
+    // While it is live it holds its room, one of the cap's two, and takes the next turn.
+    let installed = installed();
+    let task = p.state().current_task(p.lead).unwrap().task.id;
+    p.deliver(p.lead, InboxItem::Nudge { task, turns: 1 });
+    let with_it = occupied(cap, None);
+    assert!(matches!(
+        choose(&world(&d, p.state(), &installed, &with_it, START), &need),
+        Ok(Decision::Reuse { .. })
+    ));
+    // The builder stopped it, which is in the log, and its room went back, which another
+    // agent's driver took: the machine is full without it.
+    p.b.push(
+        x100_core::party::Actor::Daemon,
+        x100_core::event::ProjectEvent::Driver {
+            driver: warm.driver,
+            event: DriverEvent::Stopped(StopReason::ReplacedByBuilder),
+        },
+    );
+    let without_it = occupied(cap, None);
+    let decided = choose(&world(&d, p.state(), &installed, &without_it, START), &need);
+    assert!(
+        matches!(&decided, Err(why) if why.iter().any(|w| matches!(w, Incompatible::MachineFull { .. }))),
+        "no room is freed for a driver that has gone: {decided:?}"
+    );
+    // Nor when the turn wants it replaced, which freed its room for the replacement and ran the
+    // machine over its cap.
+    let replace = Need {
+        effort: Some(High),
+        ..need
+    };
+    let decided = choose(
+        &world(&d, p.state(), &installed, &without_it, START),
+        &replace,
+    );
+    assert!(
+        matches!(&decided, Err(why) if why.iter().any(|w| matches!(w, Incompatible::MachineFull { .. }))),
+        "no room is freed for a driver that has gone: {decided:?}"
+    );
+}

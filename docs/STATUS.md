@@ -5,6 +5,80 @@ for the session that orchestrates it. The full running log, run by run, is in `g
 
 ## Where the build stands
 
+- **The owner's 14 decisions of 2026-11-28 (builder msg_01M8JNBADW5A78DSWXJB1QFDVZ), recorded, and the three that
+  differed built (Turns worker, tsk_01M8JNCKNFANGFA3K45TEANVC5, 2026-11-29, reviewed by Tech).** Each is marked
+  **decided (owner, 2026-11-28)** in PRODUCT, ARCHITECTURE and BENCHMARK, and removed from both Open questions lists.
+  - **Built:**
+    - **Rating:** the chief's rating rates each new builder task as well as the first message, but not a
+      reflection, and only while the chat pick is Auto.
+    - **Unanswered messages:** a builder message that says in words it needs no reply is handled once read, so
+      it gets no reminder and no notice.
+    - **Waits:** a wait on a report, reply, decision or job that already happened is over at once, and its
+      answer says what happened. Only a wait on something that can no longer happen is refused.
+  - **Not built:** the pilot's "a round's reporting turn may finish past its budget, counted in the score". It
+    needs a task before the pilot runs.
+  - **Stored shapes:** additive only (`ChiefRating`'s flattened `"task"` key, `OneOffPurpose::RateTask`); no
+    fixtures regenerated, and every older fixture set folds as before.
+  - **Checked:**
+    - The Turns worker ran the merged tree with X100_SKIP=browser,containers, in three parts covering the
+      workspace: 1416 passed, 9 failed, 39 skipped and not run. The 9 failures are this sandbox's: dogfood,
+      expose ×2, objective's network eval (no `/etc/resolv.conf`), app access ×2, and the 3 bubblewrap network
+      tests. x100-bench with a browser: 37/37.
+    - Tech reran the changed crates on the accept: RERUN_RESULTS.
+    - Not verified on macOS.
+- **The daemon never commits away merged work (T-091, tsk_01M8JE4MK4DF7SADFVX8C8RB5Q, 2026-11-29, built by the
+  Core worker, reviewed by Tech). Touches git handling.** Before the daemon commits an agent's worktree at
+  `delegate` or `report`, x100-store's `Git::undone_merges` checks whether the commit would put files back as
+  they were before a merge into the branch. If so, the commit is refused, naming the files and merges, with
+  `git checkout HEAD -- <files>` to keep the work. An accept landing on such a delegator lands on the branch as
+  committed and leaves the worktree alone. Tests: x100-orch `undone_merge`, which fails before the fix, and x100-store
+  `git` `a_worktree_put_back_before_a_merge_names_what_committing_it_would_undo`. How checkpoint 2b689d78
+  became Tech's branch head on 2026-11-28 is still unexplained. Not verified on macOS.
+- **The builder's attachments reach agents with their file ids (tsk_01M8JSPG12S5G1Y1P6Z1SRF5FP, 2026-11-29, built by
+  the Core worker, reviewed by Tech).** Inbox items and the start pack name each file by id:
+  `Attached: fil_… (name)` on a message or task, `[attached: name (fil_…)]` in the chief's chat, the current
+  task's files after its ask, and `[file: name (fil_…)]` on evidence in thread lines. Agents still can't read a
+  file's bytes. Tests, each failing before: x100d `attachments`, x100-mcp
+  `a_file_sent_over_mcp_reaches_the_chief_with_its_id`, x100-tui `attach` and x100-app `window`.
+- **A failed merge of a handed-on task's accept is told to the right agents (T-064, tsk_01M8J2E1C2DHSB9GX0788PGK1T,
+  2026-11-29, reviewed by Tech).** The worker is told it is back with it to resolve, and the lead that it is back
+  with the worker. Items are worded for whoever reads them (2606cf34, dc6a21bb, 9e48addd). Test: x100-orch
+  `handed_merge`, which fails before the fix.
+- **T-005, the sticky chat pick, is done with PRD-83 (f1102949, merge d918b63b).** The daemon keeps the builder's
+  pick per project (`ChatPickSet`). It survives a client restart, is set and shown over MCP `send` and `settings`
+  (with no MCP test yet), and goes back to Auto. The terminal's view and setting of it wait for
+  `x100 send --model/--effort`.
+- Tech's rerun of the four above on merge d0f467f6 (`X100_SKIP=browser,containers`, none SKIPPED): x100-store 61,
+  x100-orch 274, x100d `attachments` 1, `protocol` 11, `review` 8, `keep_session` 6, `done_on_main` 1, x100-mcp
+  `builder` 7, x100-tui `attach` 1, x100-app `window` 3, all passed; clippy `-D warnings` on the six crates and fmt
+  clean. Not verified on macOS or Windows.
+- **x100d `dogfood` passes again: a sandbox's cargo no longer depends on the daemon's PATH (2026-11-29, built by
+  Tech). Touches sandboxing (the build-slot cargo shim).** From the build slots (c098cbe4, f44d6fa7) on, the shim in
+  `sb/builds/bin/cargo` ran the first cargo on the daemon's `PATH` when `~/.cargo/bin` had none. A sandbox that
+  did not show that cargo, such as a wrapper of the builder's, exited 127 on every cargo command
+  ("ionice: failed to execute …"), a merge's check among them. That check was "could not run", so the merge
+  waited for the builder, and `a_repository_opens_as_a_project_and_a_worker_builds_tests_and_lands_a_change`
+  failed at dogfood.rs:434. The shim now takes `$CARGO_HOME/bin/cargo`, the toolchain the sandbox's setup names,
+  then the next `cargo` on its `PATH` that is not itself, and with none it says to show the toolchain.
+  - Test: x100d lib `a_cargo_the_sandbox_does_not_show_is_found_in_the_toolchain_it_is_told_of`, which fails without
+    the change with the same `ionice` line.
+  - `dogfood` in Tech's sandbox, with a wrapper `cargo` first on `PATH` and `CARGO_HOME` on the real toolchain:
+    9e779405 failed 1 of 1, at :434 with "Change and check" Promoting; the fix passed 2 of 2. With no wrapper, 9e779405
+    passed 2 of 2, so the cause depends on the machine's `PATH`. The builder's host failure is taken to be this
+    one, which is not confirmed on the host.
+  - Not verified on macOS.
+- **x100d capacity "7 drivers live on a cap of 6", explained and fixed (tsk_01M8J21K21AWCJDCW1KP2QWSP6,
+  2026-11-28, built by the Router worker, reviewed by Tech).** The project's job clock fired jobs without the
+  writer lock, so a driver's end, appended with the cancel of its warm-period job, was refused when that job fired
+  between the commit's read and its append. The driver stayed live in the log after its room went back, and later
+  starts for its agent were refused "already acts". The job clock now fires under the project writer
+  (`Scheduler::writer`). Also: the router neither reuses nor frees the room of a warm driver that has ended; a swarm
+  driver acts for its own task (`driver::acts_for`), which also charges its cost there; no turn starts in a round a
+  charge has ended; a start the log refuses is retried and is not a failure. Load (32 cores, 48 busy loops, the
+  worker's runs): x100d capacity 10 of 10 alone and loaded, orch swarm 20 of 20 and 20 of 20; before the lock fix
+  x100d failed 1 in 10 alone. Tech's rerun after the merge: core 238, jobs 21, router 36, orch 273, x100d lib 12,
+  `capacity` 4, `build_slots` 1, `done_on_main` 1 and `keep_session` 6, all passed; clippy and fmt clean. Follow-ups
+  are with the Router worker (tsk_01M8M15ZGX03ETJM0P8Q6FGCE1). Not verified on macOS.
 - **A Done builder task's work reaches main again (real_e2e red main, 2026-11-28, built, reviewed by Tech).**
   x100-app `real_e2e` `the_same_run_goes_through_on_the_fake_provider` failed at real_e2e.rs:470 from keep-session's
   merge (a38017d7) on, for two causes. Claude Code 2.1.332 in a terminal moves an MCP call still open after 114 s
@@ -642,13 +716,9 @@ for the session that orchestrates it. The full running log, run by run, is in `g
   (R4, about $150 at list price) waits until R12's second part is done. Six tests that failed without cause were
   traced on 2026-11-18, two of them to real faults, now fixed (see [Resolved incidents](#resolved-incidents)); one is
   traced and not fixed, and the rest are in [Known flaky tests](#known-flaky-tests-not-traced).
-- **Waiting on the owner:** two decisions on the Preview tab's page inside the panel, whether to keep the rule for a
-  builder's message the chief leaves unanswered, six defaults of how reflection starts and what it may spend, R8's
-  choices on pause, stop and the list, R3's bounds on what the chief may change by itself, how the roadmap folds,
-  R7's (when an approval carries over a moved target, and whether a wait on something that has already happened
-  should be answered and not refused), and R4's (the pilot itself, whether it runs with a decision model connected,
-  and whether a round's reporting turn may finish past the round's budget) (see [Open questions](#open-questions)).
-  Nothing blocks.
+- **Waiting on the owner:** the Preview helper's memory, the least budget for a lead the chief adds (with the Usage
+  task), and R4's other runner choices (see [Open questions](#open-questions)). The owner decided the rest on
+  2026-11-28. Nothing blocks.
 
 ## How a milestone is accepted
 
@@ -3054,90 +3124,22 @@ The marketing site at `https://x100.dev` is deployed by hand through Homebox, no
 
 ## Open questions
 
-- **Pending, the owner's: review before merge (R7).** Built and marked **proposed** in ARCHITECTURE and PRODUCT;
-  each can be changed without touching what is stored except where said:
-  1. **An approval is of the change the builder read** (round 3, the coordinator's rule, built). When the target
-     moved while a merge was held, the approved merge is made again on it and lands on the approval given only if
-     it carries the same change: the same patch, line offsets ignored and nothing else, so a change among the
-     three lines read around a hunk counts as another change. Otherwise it is held for review again. What it costs
-     the builder: a second review only when what they read would now merge differently; with "every merge" and
-     several held merges into one branch, a second review for each later one whose lines meet an earlier one's.
-     The alternative, not built: every moved target spends the approval, so the builder reviews again whenever
-     anything else lands first. It is simpler and stricter, and asks for a new review after almost every landing
-     with "every merge", or for an owner who also commits to main by hand: with ten workers' merges held into one
-     lead's branch, approving them in turn would ask nine of them twice. Either is a change to `merging.rs`'s
-     `remade` alone; nothing stored differs.
-  2. **Send back reopens finished tasks:** the task that wrote, or removed, each commented line, and every
-     finished task between it and the merged one. A comment alone reopens nothing, as R6a requires.
-  3. **"Ask me about" no longer holds merges once the builder chooses a review setting.** Until then it behaves
-     as before R7.
-  4. **A running check is let finish** on pause, stop and stop everything, rather than killed.
-  5. **Defaults:** a 30-minute check limit; diff pages of about 3,000 lines; files over 2,000 changed lines not
-     shown; only the root `.gitattributes` read for generated files; two checks at once on a machine (round 2).
-  6. **A merge with nothing to merge is still ruled by the gate:** it can be held, and Approve then completes it
-     with nothing to land.
-  7. **A merge into an agent's branch is waited on with `wait` on `merge`** (round 2): a new wait kind, stored as
-     `WaitOn::Merge`, which ends when the merge lands or goes back. The report stays refused while the merge is
-     underway. The other ways the task named, the accept not returning until the merge lands, or the report held
-     and released, were not built: the first would hold a tool call for as long as a suite runs, and the second
-     would carry a report up before its branch had the work. A wait on a merge that ended before the call is
-     over at once, its answer saying how the merge went (round 4).
-  8. **The chat's card for a report** says Reported and what its merge waits on, Sent back, or Done once merged
-     (round 2).
-- **Pending, the owner's: a wait on what has happened already (R7, round 4, found, not changed).** A wait on a
-  report that has arrived, a reply that has come, a decision made or a job that has fired is refused, and a turn
-  whose only wait it was counts as one without progress (Known limits). Recommendation: carry each out over at
-  once, as a wait on a merge now is, so the turn has waited and the agent reads what happened in the answer.
-- **Pending, the owner's: a builder's message the chief leaves unanswered.** R6a stopped opening a task for
-  every message, which left nothing to bring back a request the chief neither answered nor took up. The
-  orchestrator's default of 2026-11-17, built and marked **proposed** in ARCHITECTURE and PRODUCT: the chief is
-  reminded at the end of such a turn, twice by default, and then the chat tells the builder the chief ended
-  its turns without answering. Three questions: whether to keep the rule; whether a chief that holds a task
-  should count as having handled a new message, as it does now (with an objective set it nearly always holds
-  the round's task); and whether at the limit the builder should get only the notice, as now, or the daemon
-  should open the request as work itself.
-- **Pending, the owner's: the bounds on the chief reshaping the team (R3).** Built and marked **proposed**:
-  one switch for every kind of change, not one per kind; only from a reflection, citing only signals it was
-  given; at most one change per reflection; a new lead's budget from money no lead holds and no retired lead
-  spent; the chief cannot revert, only make a new change; the setting held only at "Every decision", so a
-  builder at "High risk only" or "Medium and up" who turns it on has team changes applied unasked. From round
-  2: at most 3 changes in one proposal, at most 6 leads, at least $1 for a lead the chief adds, never no lead;
-  a charter at most 2,000 characters in a team change, while `form_team` has no limit; a change past any bound
-  is held for the builder, not refused, so the builder can still approve it; one cited number that is no
-  signal the reflection was given holds the whole change, naming it, rather than being dropped. From round 3:
-  the fold refuses a chief's change that cites no signal or an event that made none (`Corrupt::NotSignals`),
-  where round 2 left the gate as the only check; at most 10 distinct cited signals, each stored once in the
-  order first cited; a new lead's role must be one no live lead has, which is what makes a proposal approved
-  twice add its lead once. Each can be changed without touching what is stored.
-- **Pending, the owner's: the chief reshaping the team under R8's pause and stop (R3, round 3).** The round's
-  builder's defaults, marked **proposed** in ARCHITECTURE: a change of the chief's from a turn running when the
-  pause landed is held, saying the project is paused, and stays held on resume until the builder decides it,
-  rather than being run through the gate again; the builder's revert goes through in a pause, as an approval
-  does, and the chief reads it on resume; an agent a stop holds, on a task or not, is at work for a team change,
-  so retiring, folding or demoting it, or folding the lead of a stopped worker, is refused naming the stop,
-  while a revert that brings an agent back or moves a stopped worker back goes through; a held change's item in
-  the list says why it waits, by the action's classification. A change the chief applied itself is no item and
-  sends no desktop notification, since the list is for what waits, and the Log and the team's history carry
-  it; the alternative is a desktop notification with no item.
-- **Pending, the owner's: how reflection starts and what it may spend.** R2 built reflection without a button,
-  as the owner decided on 2026-11-17. These parts of how are R2's defaults, marked **proposed** in PRODUCT and
-  ARCHITECTURE, and each is built now as stated:
-  - A new project starts with the three work triggers on (a round's end, a stall, the builder's task accepted)
-    and no schedule. A project stored before R2 has all four off, which is what their absence meant.
-  - Reflect now no longer waits for the chief to finish the builder's task. It starts at once beside the
-    chief's other work, and is refused only while another reflection is open.
-  - There is no money cap per reflection. A reflection spends the chief's turns, charged to the project's
-    budget and, under an objective, to the open round's.
-  - A reflection may use the chief's reserve of a usage window, between 90% and 97% spent, which the capacity
-    design meant for the chief and the leads reviewing work and telling the builder. Its turns rank as the
-    chief's, at the priority of the chief's current task.
-  - The builder's first message after the chief's report reads as a correction, and a message while the chief
-    works reads as steering, even if it only says thanks: the words are never read. A comment is read the same
-    way, and only a reply in its thread is no signal.
-  - A flat score reflects every second round, not every round. After a reflection is told of a stall, the next
-    stall reflection waits for two more rounds with no improvement, and a rise starts the count again. On ten
-    flat rounds with every trigger on that is 5 reflections where R2's first build made 9. The coordinator's
-    default of 2026-11-18.
+- **Decided by the owner on 2026-11-28** (builder msg_01M8JNBADW5A78DSWXJB1QFDVZ, accepting the chief's 14
+  recommendations): each is marked **decided (owner, 2026-11-28)** where `PRODUCT.md`, `ARCHITECTURE.md` and
+  `docs/BENCHMARK.md` state it, and is gone from this list. Lead roles: the chief invents any role with a short
+  charter. Skills are shared across projects with the builder's approval per project (a rule; building it is a
+  later task). The category is "agentic management environment". R7's eight review defaults, R3's reshape bounds
+  (but the $1 lead minimum, below), reshaping under pause or stop, R8's pause, stop and needs-you choices, R2's
+  reflection defaults and R6b's roadmap stand as built. The chief's rating rates each new task of the builder's,
+  not only the first message, and only while the chat picker is on Automatic (built). The pilot spends $150 with
+  no decision model, and a round's reporting turn may finish past its budget, counted in the score (not built
+  yet: see `docs/BENCHMARK.md`, "The pilot, prepared and not run"). The Preview tab on Linux stays a link unless
+  the builder installs `libwebkit2gtk-4.1-dev`. Unanswered messages keep the reminders and the notice; a message
+  that asks nothing ("No reply needed") never counts as unanswered; at the limit the builder is only told (built).
+  A wait on something that has already happened is over at once, its answer saying what happened (built).
+- **Pending, the owner's: the least budget for a lead the chief adds (R3).** The owner kept R3's other bounds on
+  2026-11-28 and left the $1 minimum (`CHIEF_LEAST_BUDGET` in `x100-gate`) to the Usage task
+  (tsk_01M8HHRC81618E1X90V92GTY25).
 - **Pending, the owner's: which models a new project allows its chief.** R5 chooses the chief's model by tier from
   what the builder allows, but a new project still allows only each terminal harness's cheapest model,
   claude-haiku-5-5 and gpt-6-luna, both below the mid tier (`x100d/src/defaults.rs`, outside R5's crates). So out
@@ -3151,60 +3153,6 @@ The marketing site at `https://x100.dev` is deployed by hand through Homebox, no
   tier at least"; it left the default alone because it changes what a new project may spend. Settled by the
   builder on 2026-11-27: a project allows harness accounts, not models, and a new one allows every login harness
   found, so the rating chooses among every model each offers.
-- **Pending, the owner's: how the chief's rating works.** The plan fixes the rule (the mid tier at least, the
-  top tier only for hard and very hard work, the mid tier at a default effort with no decision model). These
-  are R5's builder's choices of 2026-11-18, each **proposed**: the scale has a fourth level, medium, which gives
-  the mid tier at Medium; the rating sets the chief's range to one level, and it lasts for the whole project
-  unless the builder changes it; the daemon waits at most five seconds for the rating and asks once; there is
-  no switch in Settings, since disconnecting the decision model turns the rating off and one call costs a
-  fraction of a cent; Codex's models are placed by price (astra top, 6.1-sol mid, 6.1-terra and luna small);
-  when the rated tier's only allowed model is cooling off or its usage window is full, the chief waits and does
-  not drop a tier.
-- **Pending, the owner's: pause, stop and the list of what needs the builder.** Choices R8 made for the owner,
-  each built and marked **proposed** in ARCHITECTURE:
-  - A turn running when the project is paused is left to end, not interrupted: interrupting would lose what its
-    driver holds in context. Stop is the control that ends a turn now.
-  - A stop leaves the work uncommitted: in the agent's worktree, and snapshotted in
-    `refs/x100/checkpoints/<agent>` by the driver's end; nothing is committed to the task's branch, so half-done
-    work never lands where its delegator merges from. A test asserts the branch head is unchanged by the stop.
-  - The desktop-notification switch is a daemon setting kept in the daemon's log, so every window reads one value.
-  - A chief that leaves the builder's messages unanswered is listed only after R6a's reminders run out.
-  - A harness that fails for a reason only the builder can fix (a refused key, no login, a missing program) is
-    blocked for every project and listed once, not cooled off; it is tried again when the builder says so, adds
-    or replaces a credential, or a rescan finds it again.
-  - An agent whose wait for a driver ran out is listed while what reached it is unread, the chief's case is said
-    in the chat, and it tries again whenever something could let it find a driver, where before it waited for
-    something new to reach it. A chief whose drivers failed three times running is listed too.
-  - A stop of what another stop already holds is refused, naming that stop, so starting again lifts work once.
-    Stopping the chief is allowed; the chat says it reads nothing until started again.
-  - Where R8 meets R2, the rebasing subagent's defaults: a paused project starts no reflection. The schedule's
-    job is held and fires once after the resume; a round's end, a stall or the builder's task accepted that
-    falls due in the pause starts none, and its signals wait for the next reflection. Reflect now on a paused
-    project is refused, saying so. A stopped reflection holds the next until the builder starts it again, and
-    Reflect now says that. A chief holding only a reflection is on no task for the list, as for R6a's
-    reminders, so it is listed when its drivers failed three times or when its reminders ran out while it
-    waits in the reflection.
-  - Where R8 meets R5, the third round's defaults: a chief rated hard whose only allowed top-tier harness is
-    blocked waits for it, as for a cool-off, and does not drop to a lower tier the builder also allows; the
-    builder is told at once by the harness's item and its notification, the Log and the chat. Dropping instead
-    would run hard work on the mid tier until the builder is back, and keep it there after, since a warm driver
-    is not ended for its tier. A rating call already in flight when the builder pauses, stops the chief or stops
-    everything is let finish and recorded, so it is paid for once and never asked again; the turn it was for
-    waits for the resume or the start again. A first message written in a pause is rated on the resume.
-  - The app's test that no desktop notification is sent with `X100_DESKTOP_NOTIFICATIONS=off` needs
-    `dbus-daemon`; CI's Linux job now installs `dbus` and sets `X100_REQUIRE_SESSION_BUS`, so a missing bus
-    fails there instead of passing the test over.
-- **Pending, the owner's: how the roadmap behaves.** Choices R6b made for the owner, each built as stated and
-  marked **proposed** in ARCHITECTURE, "The roadmap":
-  - What the builder folded and collapsed lasts while the window or the terminal interface runs, per project,
-    and is not stored: a window opened later opens on what is in progress and planned, every branch open.
-  - A task closed with a failed report its delegator accepted is finished, so it folds away with finished work.
-    It shows as Failed, and the roll-up counts it as failed, not as done.
-  - A reflection and a round's task are on the roadmap like any other task: at the top while they run, folded
-    once finished. Their threads are where the builder steers them.
-  - Siblings keep the order they were opened in; nothing moves up because it became active.
-  - In the app a task's thread opens in a panel beside the tree rather than in place of it, and a comment
-    there answers no comment in particular.
 - **Pending, the owner's: the benchmark.** `docs/BENCHMARK.md` is the orchestrator's recommendation of
   2026-11-17 for showing whether x100 meets its mission: a hill-climbing track after Evolving Agent Teams, with
   x100 against itself with evolution off as the first comparison, and two smaller tracks for running the fleet
@@ -3229,11 +3177,9 @@ The marketing site at `https://x100.dev` is deployed by hand through Homebox, no
     played again. Checks look only at what is drawn.
   - The pilot's solo arm (rewritten in round 2): its key in a vault of the run's own, never in its environment;
     its way out the vault's proxy; every request but the provider's put to the gate's rules at the operator's
-    level with no decision model connected. That is equal to the x100 arms only if the pilot's daemon has no
-    decision model connected either; the owner chooses which.
+    level with no decision model connected. That is equal to the x100 arms since the pilot's daemon has no
+    decision model connected either, as the owner decided on 2026-11-28.
   - Evolving keeps "after accepted work" on, as a new project does.
-  - The pilot: $50 an arm with $5 rounds, on Claude Code with `claude-sonnet-5-5`, one run each, at most $150 at
-    list price.
   - New in round 2: a pilot's suite is held outside every git checkout and made by hand from the public one, with
     the same scenario names and other data; `--pilot` refuses any other, and a suite whose scenarios differ by
     name is refused as another task's.
@@ -3251,17 +3197,13 @@ The marketing site at `https://x100.dev` is deployed by hand through Homebox, no
     run; and no check command, so the score is the objective's eval alone. Held merges would be approved unread,
     so holding them would only add acts and waiting to the x100 arms. A check that could not run, which cannot
     arise without a check command, has no rule in the product build's script and would end a run blocked.
-- **Pending, the owner's: the preview helper's system package.** The helper needs WebKitGTK 4.1, whose
-  development package needs `sudo`: `sudo apt-get install libwebkit2gtk-4.1-dev`. This machine has only the 4.0
-  runtime. Until the package is installed the helper is not built or run on this machine, and the Preview tab is
-  a link.
 - **Pending, the owner's: the helper's memory.** Spike S2's subagent measured about 260 MiB PSS (160 MiB
   private) while the helper runs. As built, it runs from the first time the Preview tab shows a page until the
   address goes or the window closes, hidden but loaded while other tabs show. Stopping it whenever the tab is
   left would free that memory at the cost of reloading the page on each return.
 
-- Open questions 1 and 2 in `PRODUCT.md` are built on their recommended answers: the chief may invent any role with a
-  charter, and team changes need the builder's agreement.
+- Open question 2 in `PRODUCT.md` is built on its answer: team changes need the builder's agreement. Its questions
+  1, 3 and 4 were decided by the owner on 2026-11-28.
 - Which program the chief gets is decided by a price tie between Haiku and luna, broken by harness id, so it differs
   per machine.
 - Claude Code on a subscription wrote the one-hour cache, while the model table assumes five minutes for price and
@@ -3330,11 +3272,12 @@ The marketing site at `https://x100.dev` is deployed by hand through Homebox, no
   The round machine is checked by an exhaustive table of its states and events, not by a Stateright model. The
   daemon's message when it reaps a killed daemon's eval calls it a driver.
 - **Task tree (R6a):** a builder's message the chief leaves unanswered is handled by the coordinator's
-  proposed rule, which the owner has yet to confirm. A chief that keeps ignoring one gets as many reminders as a
+  rule, which the owner kept on 2026-11-28. A chief that keeps ignoring one gets as many reminders as a
   stalled task gets nudges, and then the builder is told in the chat; the request itself is still not opened as
   work. A chief that holds a task is taken to have folded the message into it, so a message it ignores while
   waiting on a lead brings no reminder; the report on that work is the answer. A chief that reads two
-  messages and answers one is taken to have answered both. A message that needs no reply, met with silence,
+  messages and answers one is taken to have answered both. A message needs no reply only if it says so in
+  words (`x100_core::message::asks_nothing`): one that asks nothing without saying so, met with silence, still
   costs up to three turns of the chief's and ends in a notice. A chief that ends a turn with text only, and
   no `message`, counts as not having answered, since a turn's own text never reaches the chat. Nothing keeps
   the guides, the start pack's fixed lines, inbox wording and refusals free of runs of spaces; the test covers
@@ -3358,9 +3301,10 @@ The marketing site at `https://x100.dev` is deployed by hand through Homebox, no
   but the project's and the round's budgets bounds what reflection spends: one runs at a time, none starts
   without a new signal, and a flat score alone is new every second round. Old projects have every trigger off,
   as their logs meant. The open choices are under [Open questions](#open-questions).
-- **The chief's rating (R5):** only the builder's first message is rated, so a project that opens with "hi" and
-  then asks for something hard keeps the rating of "hi" until the builder changes the chief's range or the
-  allowed models. A rated effort that no allowed model of the tier offers (a fake script that lists no `max`,
+- **The chief's rating (R5, and each new task since the owner's decision of 2026-11-28):** a request that is
+  neither the first message nor a new task, such as a hard follow-up answered in the chat or work joined to a
+  task the chief holds, is not rated, so the rating of the task in force stands until the next new task. When a
+  rating leaves the chief's effort as it was, its warm driver is not ended for a new tier. A rated effort that no allowed model of the tier offers (a fake script that lists no `max`,
   say) leaves the chief waiting with no effort in its range; Claude Code's and Codex's catalogues offer every
   level. A warm driver is not ended for its tier, so a chief that had a driver before the builder's first message
   (one woken by an objective set first) keeps it while its effort still fits. The confidence of a rating is
@@ -3412,13 +3356,12 @@ The marketing site at `https://x100.dev` is deployed by hand through Homebox, no
   The identity of a change still reads the repository's own attributes from its working tree, so editing
   `.gitattributes` there between the review and Approve can make the same change read as another and hold it
   again; it never makes two changes equal. Not verified on macOS.
-- **A wait on what has happened already (R7, round 4):** only a wait on a merge that ended before the call is
-  carried out at once (above). Any other is refused with "there is nothing to wait for: that has happened
-  already", and a turn whose only wait was refused counts as one without progress, though what it waited for is
-  in its inbox and wakes it. As built: a wait on the report of a task that has reported (in review, promoting or
-  done), on a reply that has come, on a decision made, or on a job that has fired, is refused as happened; one on a
-  job cancelled, as become impossible. At the daemon tests' limit of one such turn the task is reported failed;
-  at the default of three the agent is nudged once for nothing. See Open questions.
+- **A wait on what has happened already (the owner's decision of 2026-11-28):** a wait on a merge that ended, a
+  report that came, a reply, a decision made or a job that fired is carried out and over at once, its answer
+  saying what happened, and its agent gets an item that the wait is over. Only a wait on what can no longer
+  happen (a job cancelled) is refused, as become impossible, and a turn whose only wait was so refused still
+  counts as one without progress. The item that the wait is over says only that it is, not what came of it: the
+  wait's answer says that.
 - **The benchmark's runner (R4):** a round's budget is R1's, and a round that spends it ends before the chief
   reports, so its work is not on main when it is scored. The first builder and the first verifier each saw it on
   the fake harness: with a round budget of $0.50 every round ended by its budget and the scores lagged a round (0,

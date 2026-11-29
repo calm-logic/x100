@@ -45,6 +45,27 @@ pub fn tag(config: &Config) -> String {
 const SHIM: &str = r#"#!/bin/sh
 # Made by x100d (ADD-29): builds in all of its sandboxes together take a slot.
 real={real}
+# The cargo found when the daemon started may not be shown in this sandbox, such as a wrapper of
+# the builder's earlier on the daemon's PATH: then the toolchain the sandbox is told of, then the
+# next cargo on PATH that is not this shim.
+if [ ! -x "$real" ]; then
+  if [ -n "${CARGO_HOME:-}" ] && [ -x "$CARGO_HOME/bin/cargo" ]; then
+    real=$CARGO_HOME/bin/cargo
+  else
+    found=
+    rest=$PATH
+    while [ -n "$rest" ]; do
+      d=${rest%%:*}
+      case "$rest" in *:*) rest=${rest#*:} ;; *) rest= ;; esac
+      [ -n "$d" ] && [ -x "$d/cargo" ] && ! [ "$d/cargo" -ef "$0" ] && { found=$d/cargo; break; }
+    done
+    if [ -z "$found" ]; then
+      echo "x100: no cargo is shown in this sandbox: not $real, nor in \$CARGO_HOME/bin or on PATH. Show the Rust toolchain in the project's sandbox setup." >&2
+      exit 127
+    fi
+    real=$found
+  fi
+fi
 if [ -n "${X100_BUILD_SLOT_TAKEN:-}" ]; then
   unset X100_BUILD_SLOT_TAKEN
   floor=${X100_BUILD_MEMORY_FLOOR:-0}
@@ -484,6 +505,87 @@ mod slot_tests {
 
     /// A build that has its slot waits while the machine has less free memory than the floor,
     /// holding the slot, and says so.
+    /// tsk_01M8JJVSTY92NFNZE6SKAFR9BD: x100d `dogfood` failed because the cargo the shim was
+    /// written for, the first on the daemon's PATH, was not shown in the sandbox, and every cargo
+    /// there, the merge's check among them, exited 127 ("ionice: failed to execute …"). The shim
+    /// now takes the cargo of the toolchain the sandbox is told of, else the next on PATH that is
+    /// not itself, and with none says what to show.
+    #[test]
+    fn a_cargo_the_sandbox_does_not_show_is_found_in_the_toolchain_it_is_told_of() {
+        let dir = tempfile::tempdir().unwrap();
+        let d = dir.path();
+        let real = fake_cargo(d);
+        let at = d.join("builds");
+        write_shim(&at, &d.join("gone/cargo")).unwrap();
+        x100_orch::ensure_slots(&at, 1).unwrap();
+        let toolchain = d.join("cargo-home");
+        std::fs::create_dir_all(toolchain.join("bin")).unwrap();
+        std::os::unix::fs::symlink(&real, toolchain.join("bin/cargo")).unwrap();
+        let other = d.join("other");
+        std::fs::create_dir_all(&other).unwrap();
+        std::os::unix::fs::symlink(&real, other.join("cargo")).unwrap();
+        let path = |dirs: &[&Path]| {
+            std::env::join_paths(
+                dirs.iter()
+                    .map(|p| p.to_path_buf())
+                    .chain([PathBuf::from("/usr/bin"), PathBuf::from("/bin")]),
+            )
+            .unwrap()
+        };
+        let shim_bin = at.join("bin");
+        for args in [&["build", "quick"][..], &["metadata"][..]] {
+            // The toolchain the sandbox is told of.
+            let out = wait_out(
+                shim(&at, &at, 1, 0)
+                    .args(args)
+                    .env("CARGO_HOME", &toolchain)
+                    .env("PATH", path(&[&shim_bin]))
+                    .stdout(Stdio::piped())
+                    .stderr(Stdio::piped())
+                    .spawn()
+                    .unwrap(),
+            );
+            assert!(out.status.success(), "{out:?}");
+            assert_eq!(
+                String::from_utf8_lossy(&out.stdout).trim(),
+                format!("ran {}", args.join(" "))
+            );
+            // No toolchain named: the next cargo on PATH after the shim itself.
+            let out = wait_out(
+                shim(&at, &at, 1, 0)
+                    .args(args)
+                    .env_remove("CARGO_HOME")
+                    .env("PATH", path(&[&shim_bin, &other]))
+                    .stdout(Stdio::piped())
+                    .stderr(Stdio::piped())
+                    .spawn()
+                    .unwrap(),
+            );
+            assert!(out.status.success(), "{out:?}");
+            assert_eq!(
+                String::from_utf8_lossy(&out.stdout).trim(),
+                format!("ran {}", args.join(" "))
+            );
+        }
+        // None at all, with the shim alone on PATH: it says what to show, as a command not
+        // found.
+        let out = wait_out(
+            shim(&at, &at, 1, 0)
+                .args(["build"])
+                .env_remove("CARGO_HOME")
+                .env("PATH", &shim_bin)
+                .stdout(Stdio::piped())
+                .stderr(Stdio::piped())
+                .spawn()
+                .unwrap(),
+        );
+        assert_eq!(out.status.code(), Some(127), "{out:?}");
+        assert!(
+            String::from_utf8_lossy(&out.stderr).contains("Show the Rust toolchain"),
+            "{out:?}"
+        );
+    }
+
     #[test]
     fn a_build_waits_in_its_slot_for_the_memory_floor() {
         let dir = tempfile::tempdir().unwrap();

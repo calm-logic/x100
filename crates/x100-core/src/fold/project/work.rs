@@ -602,14 +602,19 @@ impl ProjectState {
         }
     }
 
-    /// A turn of the chief's was given these items: the builder's messages among them are read.
+    /// A turn of the chief's was given these items: the builder's messages among them are read,
+    /// and one that says it needs no reply is handled by being read.
     pub(super) fn builder_read(&mut self, messages: &[MessageId], ch: &mut Ch) {
         for id in messages {
             if let Some(m) = self.messages.get_mut(id)
                 && m.message.route == Route::BuilderToCeo
                 && m.answer == Answer::Unread
             {
-                m.answer = Answer::Read;
+                m.answer = if crate::message::asks_nothing(&m.message.body) {
+                    Answer::Handled
+                } else {
+                    Answer::Read
+                };
                 ch.record(Record::Message(*id));
             }
         }

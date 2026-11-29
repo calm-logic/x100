@@ -360,6 +360,78 @@ steps = [
     w.finish().await;
 }
 
+/// The owner's decision of 2026-11-28: a wait on a job that has fired already is over at once,
+/// so the turn that asked for it has waited and is no turn without progress. The agent is woken
+/// to carry on.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_wait_on_a_job_that_fired_already_is_over_at_once_and_the_turn_has_waited() {
+    let script = script(
+        r#"
+[[turn]]
+when = { start_pack_contains = "ROLE: Chief\n", input_contains = "Quick look" }
+steps = [
+  { call = { schedule = { when = { once = { at = 1794391200000 } }, does = { wake = { agent = "{{pack:Your id}}", note = "Look again now." } } } }, save = "look" },
+  { call = { wait = { on = { job = "{{look.job}}" }, task = "{{input:Current task}}", progress = { note = "Waiting to look again.", done = 10 } } } },
+]
+
+# Woken by the job, the chief waits on it again: it has fired already.
+[[turn]]
+when = { input_contains = "Look again now." }
+steps = [
+  { call = { wait = { on = { job = "{{input:Job}}" }, task = "{{input:Current task}}", progress = { note = "Looked again.", done = 50 } } } },
+]
+
+[[turn]]
+when = { input_contains = "Your wait is over: what it waited for happened" }
+steps = [
+  { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "Looked twice." } } },
+]
+"#,
+    );
+    let w = World::new(Setup::new(&script)).await;
+    let brief = w.send("Quick look").await;
+    let ceo = w.ceo;
+    w.until("the chief waits", |s| {
+        !s.agent(ceo).unwrap().waits.is_empty()
+    })
+    .await;
+    w.clock_to(START + HOUR).await;
+    w.settle().await;
+    let log = w.log();
+    let nudged = log.iter().any(|e| {
+        matches!(
+            &e.event,
+            ProjectEvent::Agent {
+                event: AgentEvent::Delivered {
+                    what: InboxItem::Nudge { .. },
+                    ..
+                },
+                ..
+            }
+        )
+    });
+    assert!(
+        !nudged,
+        "the turn that waited on what had fired is no turn without progress"
+    );
+    let opened = log
+        .iter()
+        .filter(|e| {
+            matches!(
+                &e.event,
+                ProjectEvent::Agent { agent, event: AgentEvent::WaitOpened(_) } if *agent == ceo
+            )
+        })
+        .count();
+    assert_eq!(opened, 2, "both waits were opened");
+    assert!(matches!(
+        w.state().task(brief).unwrap().state,
+        TaskState::Done(..)
+    ));
+    assert!(w.state().agent(ceo).unwrap().waits.is_empty());
+    w.finish().await;
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn items_delivered_together_reach_the_turn_in_the_order_they_arrived() {
     // The turn takes up the first task it is given, as the eval test's chief did when a round's

@@ -28,9 +28,9 @@ x100.dev. Changed with the owner's decisions since.
 
 ## What x100 is
 
-An agentic management environment: a desktop app that runs teams of coding agents as an organisation. You talk
-to one agent per project, the chief. The chief plans the work, forms a team of leads, and reports back. Leads run
-their own workers. The name is the goal: one builder in effective control of 100 or more agents.
+An agentic management environment (the category's name, **decided (owner, 2026-11-28)**): a desktop app that
+runs teams of coding agents as an organisation. You talk to one agent per project, the chief. The chief plans the
+work, forms a team of leads, and reports back. Leads run their own workers. The name is the goal: one builder in effective control of 100 or more agents.
 
 x100 is free and open source.
 
@@ -234,6 +234,8 @@ Each item is tagged:
   chief calls `initialize_project`. The terminal's Settings, the app's Settings, and the `projects` and `settings`
   the builder's MCP server shows each say whether the project is not set up, not initialized or initialized, in the
   same words from `x100_client::words::Initialization`.
+- **v1** **decided (owner, 2026-11-28)** The chief invents any lead role it needs, each described in a short
+  charter the builder can read; there is no list of roles to choose from.
 - **v1** Unified agent detail view focused on one agent at a time, starting on the chief. The focused agent's face
   and status sit centered in the middle, with its direct subagents listed as rows below: name, current task,
   progress, current driver (harness, model and effort), and effort range. When focused on a sub-worker, clickable
@@ -288,6 +290,9 @@ Each item is tagged:
   supervisor's comment with `stop`, which only the supervisor may set, or the builder's Stop turn
   (`agents.interrupt_turn`), and the comment starts the next turn. An agent that handed its task on can wait in
   it for the report.
+- **v1** **decided (owner, 2026-11-28)** A wait on something that has already happened (a report that came, a
+  reply, a decision made, a job that fired, a merge that ended) is over at once, and its answer says what happened.
+  The turn has waited, so it never counts as one without progress.
 - **v1** Agents schedule jobs: wake themselves or an agent below them at a time or on a repeat, or delegate a
   task on a repeat ("run the smoke tests every morning"). The builder asks the chief for one.
 - **v1** Jobs scheduled and fired show in the Log. The builder asks the chief to cancel one. The cancel button
@@ -351,10 +356,11 @@ Each item is tagged:
   opens no task: the chief decides, for each message, whether it is answered in the chat, joins work under
   way, or opens new work, and only new work makes a task (the owner: "it shouldnt be one task per user
   message", "dont pollute task space").
-- **v1, proposed (the coordinator's default, 2026-11-17, for the owner to confirm)** No message of the
-  builder's is dropped. A chief that ends its turn without answering it or taking it up as work is woken again
-  with a reminder, as many times as a stalled task is nudged; then the chat tells the builder that the chief
-  ended its turns without answering, so they can ask again or read the Log.
+- **v1, decided (owner, 2026-11-28; the coordinator's default of 2026-11-17)** No message of the builder's is
+  dropped. A chief that ends its turn without answering it or taking it up as work is woken again with a
+  reminder, as many times as a stalled task is nudged; then the chat tells the builder that the chief ended its
+  turns without answering, so they can ask again or read the Log. That notice is all: the daemon never opens the
+  request as a task. A message that asks nothing, one that says "No reply needed", never counts as unanswered.
 - **v1** The builder communicates with the team in four modes: comments directly on spec items (routed to the
   chief), comments on work items (epics, stories or tasks, routed to the owner), comments on evidence (which
   share the thread with their task), and the project chat with the chief. Every task has a thread holding its
@@ -378,7 +384,7 @@ Each item is tagged:
   covering the entire panel: what it asks, clickable links to its related specs (jumping straight to the Specs tab),
   its comments with inline attached evidence, recordings and reports in order, and a box to leave a comment. The
   terminal interface shows the same with keys. How each status shows, and the rest of the how, is in
-  `ARCHITECTURE.md`, "The roadmap", and is **proposed**.
+  `ARCHITECTURE.md`, "The roadmap", and is **decided (owner, 2026-11-28)** as built in R6b.
 - **v1** Only the chief and leads raise tasks (`raise_task`). The builder does not raise tasks directly in the
   desktop app, terminal interface or protocol; the builder communicates through the project chat or comments, and
   the chief or leads organise the work into tasks. Workers do not raise tasks either: their own steps go to
@@ -399,22 +405,22 @@ Each item is tagged:
   it was reviewed; Send back, with a note, sends the work back down to whoever wrote the lines commented on, and
   it comes up again as a new merge to review. A merge waiting for review opens from its task's thread and from
   the list of what needs the builder.
-  - **proposed (R7, for the owner to confirm)** The review shows a page of the diff at a time; a binary file, a
+  - **decided (owner, 2026-11-28; R7)** The review shows a page of the diff at a time; a binary file, a
     generated one (a lockfile, a minified bundle, or one `.gitattributes` marks generated) and one with more than
     2,000 changed lines are named with their counts, not shown. The writer of a line is found from the branches'
     history, through every merge of the tasks below, so a line written before a Send back still reaches its
     writer; where that cannot say, the comment goes to the task's owner, which passes it on. A removed line can be
     commented on too, and the comment goes to the agent whose task removed it.
-  - **proposed (R7 round 2, for the owner to confirm)** The chat's card for the chief's report says where its work
+  - **decided (owner, 2026-11-28; R7 round 2)** The chat's card for the chief's report says where its work
     stands: reported and waiting for the builder's review, waiting for its check, its check could not run,
     merging, sent back, and Done only once it has merged into main.
-  - **proposed (R7 round 3, for the owner to confirm)** An approval is of the change the builder read. If main
+  - **decided (owner, 2026-11-28; R7 round 3)** An approval is of the change the builder read. If main
     moves while a merge waits, by a hand commit or another merge landing first, the approved merge is made again
     on it: when it carries the same change, the lines it brings and the three around each unchanged wherever they
     now sit, it lands on the approval given, and its task's thread says main had moved and by how many commits;
     when it carries another change, it lands nothing and waits for review again, in the list, the review and the
     chat's card ("waits for your review again: main moved"), with its new diff.
-  - **proposed (R7 round 4, for the owner to confirm)** A line longer than the pane wraps under itself, in the
+  - **decided (owner, 2026-11-28; R7 round 4)** A line longer than the pane wraps under itself, in the
     app and the terminal interface, so its end can be read and any of its rows comments on it. A line past twelve
     rows, such as a minified bundle nobody marked generated, shows those twelve and a row that shows the rest.
 - **v1** The builder's first task is titled in the builder's own words, shortened to fit.
@@ -481,7 +487,9 @@ Each item is tagged:
   type and scroll in it. Above it are Back, Reload, Restart (when a preview command is known), the page's address
   and "Open in your browser". Another tab or another project hides it. This needs the preview helper, which uses
   WebView2 on Windows and WebKitGTK on Linux (X11). Without the helper, or on a system it does not run on yet,
-  the tab is a link that opens the build in the builder's own browser and says why.
+  the tab is a link that opens the build in the builder's own browser and says why. **decided (owner, 2026-11-28)**
+  On Linux the Preview tab stays a link unless the builder installs `libwebkit2gtk-4.1-dev` (it needs `sudo`),
+  which the helper is built against.
 - **v1** With no server or recorded preview command, a static build in the project's folder (`index.html` at its
   root, or in `dist`, `build` or `out`) is offered, and opens in the tab.
 - **later** A view of the running app the project is building, with two selectors: which app (a project may
@@ -537,16 +545,16 @@ Each item is tagged:
   Decisions API, or TypeSafe AI's Jev). One or more providers can be added with `+`, toggled on or off
   independently, and configured via a settings cog shown on hover to the left of the toggle (to adjust confidence
   threshold, replace the API key, or remove the provider). The active enabled provider rates the risk of actions no
-  rule covers, rates how hard the builder's first message is (see [Drivers and handoff](#drivers-and-handoff)),
-  routes cold follow-up turns within a lead's effort range, suppresses wakes on FYI-only worker comments that
+  rule covers, rates how hard the builder's first message and each new task of the builder's are (see [Drivers
+  and handoff](#drivers-and-handoff)), routes cold follow-up turns within a lead's effort range, suppresses wakes on FYI-only worker comments that
   mention no one, auto-retries flaky merge checks once before failing the merge, and backs the `classify_batch`
   tool so agents can classify batches of items in parallel without burning frontier tokens. With none enabled,
   unruled reads go through, unruled writes are held, triage defaults safely (no effort override, comments wake,
   failed checks do not auto-retry), and `classify_batch` returns an error explaining that no decision model is
   connected.
-  - **proposed (R5)** The rating has no switch of its own: it is one call per project, whose input is cut to
-    4,000 characters of the message, under a fiftieth of a cent at the listed prices, and disconnecting the
-    decision model stops it.
+  - **decided (owner, 2026-11-28; R5)** The rating has no switch of its own: it is one call per request rated,
+    whose input is cut to 4,000 characters, under a fiftieth of a cent at the listed prices, and disconnecting the
+    decision model, or picking a model or an effort in the chat, stops it.
 - **v1 (owner, 2026-11-17)** Objective: a command, the directory it runs in, whether higher or lower is
   better, the eval's time limit, a round's budget, optionally a round's time limit, and whether the eval may
   use the network (off by default). The builder sets, changes and clears it; only the builder does, and the
@@ -560,7 +568,7 @@ Each item is tagged:
 - **v1 (owner, 2026-11-17)** Review before merge: which merges wait for the builder (none, the chief's report on
   the builder's task, or all), and a check command that must pass before a merge, with its directory, its time
   limit and whether it has the network. Only the builder sets either.
-  - **proposed (R7, for the owner to confirm)** Until the builder chooses, which merges wait follows Ask me about
+  - **decided (owner, 2026-11-28; R7)** Until the builder chooses, which merges wait follows Ask me about
     as it did before: the merge into main at Medium and up, every merge at Every decision. Once chosen, the choice
     alone decides. The check runs on the files the merge would make, in a sandbox of its own with no credentials,
     thirty minutes unless the builder sets another limit. One that fails sends the work back to its assignee, the
@@ -569,7 +577,7 @@ Each item is tagged:
   - **decided (owner, 2026-11-18)** The check runs before the merge into main, unless the builder chooses "every
     merge" beside the command, at the cost of one run of the suite per worker's merge. With every merge chosen the
     worker whose merge fails is told why; by default the chief is, at main, and hands the fix down.
-  - **proposed (R7 round 2, for the owner to confirm)** A pass on the same files is not run again at the next level
+  - **decided (owner, 2026-11-28; R7 round 2)** A pass on the same files is not run again at the next level
     up. Checks into different branches run two at a time on the machine, and those into the same branch one after
     another; a check that holds a merge says since when on its task.
   - **proposed (R12, for the owner to confirm)** The whole of what a check printed, up to 64 MiB, is one of the
@@ -596,7 +604,7 @@ Each item is tagged:
   stalls, after the builder's task is accepted, and on a schedule the builder sets. Each is on or off.
 - **v1 (owner, 2026-11-17)** The chief reshapes the team: on or off, off for a new project. On, the team changes
   the chief's reflections call for are applied without the builder's approval. Only the builder sets it.
-  - **proposed (R2, for the owner to confirm)** A new project has the first three on and no schedule. The
+  - **decided (owner, 2026-11-28; R2)** A new project has the first three on and no schedule. The
     schedule is every 6 hours, daily, or off, the choices this document listed before R2. A project stored
     before R2 has all four off, which is what it meant then.
 
@@ -670,7 +678,9 @@ say whether its teams climb better than a lone agent or a team that never change
   its area, final score and plateaus broken, the team at each round, and everything the operator did.
 - **proposed (R4, 2026-11-18)** The first task is the product build: Shelf, a book-lending app scored by 25
   user flows played in a browser. Runs on the fake harness cost nothing and check the runner; runs on a real
-  provider are the pilot, which waits for the owner.
+  provider are the pilot, which waits for the owner. **decided (owner, 2026-11-28)** The pilot spends at most $150,
+  runs with no decision model connected, and lets a round's reporting turn finish past the round's budget, its cost
+  counted in the score.
 - **proposed (R4 round 2, 2026-11-19)** A pilot plays a suite the owner holds outside every git checkout:
   `--pilot` refuses the public one. The solo agent never holds the provider's key and reaches only what an x100
   agent may, and the report lists every way it still differs from the x100 arms.
@@ -699,18 +709,22 @@ say whether its teams climb better than a lone agent or a team that never change
   for each driver whether the builder's pick, which entry of the task's list, or the router chose it.
 - **v1 (owner, 2026-11-17, asked 2026-11-14)** The chief's model and effort fit what the builder asked for.
   Before the chief's first turn, the decision model rates the builder's first message for difficulty, and the
-  chief's model is chosen from those the harnesses the builder allows offer: the mid tier (Sonnet's class) at least, the top tier
-  (Opus's or Fable's class) only for hard and very hard work. The rating also sets the chief's effort. With no
-  decision model connected, the chief gets the mid tier at its default effort.
-  - **proposed (R5)** The scale is easy, medium, hard and very hard: easy is the mid tier at Low, medium the
-    mid tier at Medium, hard the top tier at High, very hard the top tier at Max. The chief's effort range
-    becomes that one level, unless the builder set the chief's range first, which stays. A rating that cannot
-    be had (no decision model, an error, a refusal, or no answer within five seconds) gives the mid tier and
+  chief's model is chosen from those the harnesses the builder allows offer: the mid tier (Sonnet's class) at
+  least, the top tier (Opus's or Fable's class) only for hard and very hard work. The rating also sets the chief's
+  effort. With no decision model connected, the chief gets the mid tier at its default effort. **decided (owner,
+  2026-11-28)** Each new task of the builder's is rated too, not only the first message, and only while the chat's
+  picker is on Automatic: a pick decides the chief's model and effort itself.
+  - **decided (owner, 2026-11-28; R5)** The scale is easy, medium, hard and very hard: easy is the mid tier at Low,
+    medium the mid tier at Medium, hard the top tier at High, very hard the top tier at Max. The chief's effort
+    range becomes that one level until the next rating, unless the builder or the chief set the chief's range,
+    which stays. A rating that cannot be had (no decision model, an error, a refusal, or no answer within five
+    seconds) gives the mid tier and
     leaves the chief's range as it was, Medium to High for a new project. If no allowed harness offers a
     model on the rated tier, the chief runs on the highest tier one does offer, so it always starts. Each harness
     says which tier each of its models is in, so a harness with other model names maps onto the same tiers.
     The Log has the rating and its reason, and the line for the chief's first driver names its model, effort
-    and tier and the rating that chose them. Only the first message is rated.
+    and tier and the rating that chose them. The first task, set up from the first message, is that message's
+    request and is not rated again; a reflection is never rated, and a task started again is not new.
 - **v1** When a driver fails mid-task (it crashes, hangs, or its provider fails), x100 starts a compatible one,
   from another provider if need be, which carries on from where the work stood. The agent, its task, its files
   and its history are unchanged, and the Log says what happened.
@@ -763,6 +777,9 @@ say whether its teams climb better than a lone agent or a team that never change
   once, its work stays on its branch and in its worktree, its delegator is told, and it waits until the builder
   starts it again, which the same agents do. Stop everything, at the top of the list, pauses every project and
   ends every driver at once; resuming a project starts it again.
+- **v1** **decided (owner, 2026-11-28)** Pause, stop and the list of what needs the builder stand as built in R8: a
+  running turn is let end on pause, a stop leaves the work uncommitted in the agent's worktree, and the other
+  choices in `ARCHITECTURE.md`'s sections on them.
 
 ### Strict security
 
@@ -787,31 +804,31 @@ say whether its teams climb better than a lone agent or a team that never change
 - **v1** A skill written once can be loaded by any agent in the project.
 - **v1** Reflect now. On request, the chief reads the log and the signals of the work since it last reflected,
   across all leads and workers, then compacts memories, improves existing skills, writes new ones, and proposes
-  changes to the team. **proposed (R2, for the owner to confirm)** It runs beside the chief's other work and is
+  changes to the team. **decided (owner, 2026-11-28; R2)** It runs beside the chief's other work and is
   refused only while another reflection is open. Before R2 it waited until the chief had finished the
   builder's task.
 - **v1 (owner, 2026-11-17)** Outcome signals. x100 names what reflection learns from: a report sent back, work
   redone, an action the builder denied, a correction or steering comment from the builder, a score that fell or
   stalled, and cost against the effort stated.
-  - **proposed (R2)** How each is read, from what already happened: work sent back, redone after a failed merge;
-    the builder's message after the chief's report as a correction, and one while the chief works as a steer; a
-    comment from the builder on a task or a file; a task that cost over twice what is usual at its effort. And
-    five more beside the owner's list: work that failed, a report with no evidence, a score that rose, a driver
-    taken over after a crash, and work accepted first time. An agent's page and a task's row show them.
+  - **decided (owner, 2026-11-28; R2)** How each is read, from what already happened: work sent back, redone after
+    a failed merge; the builder's message after the chief's report as a correction, and one while the chief works
+    as a steer; a comment from the builder on a task or a file; a task that cost over twice what is usual at its
+    effort. And five more beside the owner's list: work that failed, a report with no evidence, a score that rose,
+    a driver taken over after a crash, and work accepted first time. An agent's page and a task's row show them.
 - **v1 (owner, 2026-11-17)** Reflection without a button. The chief reflects by itself at each round's end, when
   the score has not improved for two rounds, after the builder's task is accepted, and on the builder's schedule,
   each a setting the builder can turn off.
-- **proposed (R2)** How it reflects by itself: only when something was signalled since it last reflected. A
-  reflection never comes before the builder: a message from the builder is answered, or taken up as work, while
-  the chief reflects, and a chief that leaves it unanswered is reminded even while it reflects. "The builder's
-  task" is the work the chief takes up for the builder, not each story under it, so a question answered in a
-  line starts no reflection. Each change it makes says which signals prompted it, and the Log shows why each reflection
-  started and what it changed.
+- **decided (owner, 2026-11-28; R2)** How it reflects by itself: only when something was signalled since it last
+  reflected. A reflection never comes before the builder: a message from the builder is answered, or taken up as
+  work, while the chief reflects, and a chief that leaves it unanswered is reminded even while it reflects. "The
+  builder's task" is the work the chief takes up for the builder, not each story under it, so a question answered
+  in a line starts no reflection. Each change it makes says which signals prompted it, and the Log shows why each
+  reflection started and what it changed.
   Turning a trigger off stops it starting reflections; one it already started runs until the chief reports it.
   A round's end that is also a stall starts one reflection, about the stall.
-- **v1 proposed (coordinator, 2026-11-18, for the owner to confirm)** A flat score is reflected on every second
-  round, not every round. Once the chief has reflected on a stalled score, the next stall reflection waits for
-  two more rounds with no improvement, so whatever the reflection changed has two rounds to show; a rise starts
+- **v1 decided (owner, 2026-11-28; the coordinator's default of 2026-11-18)** A flat score is reflected on every
+  second round, not every round. Once the chief has reflected on a stalled score, the next stall reflection waits
+  for two more rounds with no improvement, so whatever the reflection changed has two rounds to show; a rise starts
   the count again. A flat round with something else new, such as failed work, still starts a reflection at the
   round's end. The stall is still shown every flat round, with how many rounds the score has been flat. What
   bounds reflection's spend is then the project's budget and the round's, with one reflection at a time and
@@ -830,19 +847,24 @@ say whether its teams climb better than a lone agent or a team that never change
 - **v1** Trials are visible. For each one the builder can see what was proposed, what it was tested on, how
   each side scored, and whether it was committed or dropped. The chief runs trials in the background without
   asking, but never out of sight.
-- **later** Sharing a skill across projects. Who approves a share is open.
+- **later** **decided (owner, 2026-11-28)** Skills are shared across projects, with the builder's approval per
+  project: a skill one project wrote reaches another only once the builder approves it for that project. Building
+  it is a later task.
 - **v1 (owner, 2026-11-17)** The chief applies team changes itself where a project setting allows it, off unless
   the builder turns it on: adding a lead, folding one into another, retiring one, rewriting a charter. Each
   change says which signals prompted it, shows in the history of the team, and can be reverted by the builder.
   With the setting off, the chief proposes them with the evidence from its telemetry, and the builder accepts.
-  - **proposed (R3, for the owner to confirm)** The chief applies a change itself only from a reflection,
+  - **decided (owner, 2026-11-28; R3)** The chief applies a change itself only from a reflection,
     citing only signals that reflection was given, and at most one per reflection. Each change is small: at
-    most three changes at once, no more than six leads, at least a dollar for a lead it adds, and never a team
-    left with no lead. A new lead's budget must come from money no lead holds and no retired lead spent.
-    Anything outside that waits for the builder, as it does with the setting off, and the builder can still
+    most three changes at once, no more than six leads, and never a team left with no lead. The minimum budget
+    for a lead the chief adds (a dollar as built) is not decided here: it goes with the Usage task
+    (tsk_01M8HHRC81618E1X90V92GTY25). A new lead's budget must come from money no lead holds and no retired lead
+    spent. Anything outside that waits for the builder, as it does with the setting off, and the builder can still
     approve it. The limits on the team apply either way, among them a charter of at most 2,000 characters.
     Only the builder reverts; the chief undoes its own change with a new one. "Ask me about" holds the chief's
-    own change only at "Every decision".
+    own change only at "Every decision". **decided (owner, 2026-11-28; R3 round 3)** Under the builder's pause
+    and stop the chief's changes behave as built: one from a turn running when the pause landed is held for the
+    builder, a revert goes through in a pause, and an agent a stop holds is not retired, folded or demoted.
 - **later** Trials of team shape: the same work run by two different teams and compared.
 
 ### Maximum performance
@@ -874,11 +896,10 @@ the requirement. These details are not:
 Product decisions only the owner can make. Technical decisions are in `ARCHITECTURE.md`. Other documents cite
 these by number.
 
-1. **Which roles exist.** Can the chief invent any lead role, or does it choose from a list the builder can edit?
-   Recommended: any role, described in a short charter the builder can read.
 2. **What reflection may change without asking.** Answered by the owner's decision of 2026-11-17: memories and
    skills freely (or after a trial, by "trial before commit"), and team shape only with the builder's agreement
    unless the builder turns on "The chief reshapes the team".
-3. **Sharing skills across projects.** What is shared, and who approves it.
-4. **Name of the category.** The website's title and FAQ still say "Agency Management Environment". Its first
-   section says "agentic management environment". Pick one.
+
+Questions 1 (which roles exist), 3 (sharing skills across projects) and 4 (the category's name) were decided by
+the owner on 2026-11-28 and are stated where they apply: [Team](#team), [Automatic reflection and
+evolution](#automatic-reflection-and-evolution) and [What x100 is](#what-x100-is).

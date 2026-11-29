@@ -1,12 +1,14 @@
-//! The rating of the builder's first message, made before the chief's turn on it, so the chief's
-//! first driver already runs at the tier and effort it gives.
+//! The rating of the builder's requests, made before the chief's turn on one, so the chief's
+//! driver already runs at the tier and effort it gives: the builder's first message, before the
+//! chief has a task, and each new task of the builder's after it. Only while the chat's picker is
+//! on Automatic: a pick decides the chief's model and effort itself.
 //!
 //! The rating is a one-off call ([`crate::oneoff::call`]) charged to the project. It is asked
 //! once, with no second try, and waits at most [`RATE_WITHIN`]: no decision model, an error, a
 //! refusal or no answer in time each give the chief the mid tier and leave its effort range as it
 //! stands. What came of it is one `ChiefRated` event, in the same append as the call's own events
-//! and, for a rating, the chief's range set to the rated effort alone unless its range was set
-//! since the project was created.
+//! and, for a rating, the chief's range set to the rated effort alone unless the builder or the
+//! chief set its range since the project was created.
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -17,7 +19,7 @@ use x100_core::event::ProjectEvent;
 use x100_core::harness::OneOffPurpose;
 use x100_core::id::AgentId;
 use x100_core::party::Actor;
-use x100_core::rating::{ChiefRating, Rated};
+use x100_core::rating::{ChiefRating, Rated, Rates};
 use x100_gate::rate;
 
 use crate::Shared;
@@ -29,7 +31,7 @@ use crate::store::blocking;
 /// second; a model this slow is passed over rather than waited for.
 pub(crate) const RATE_WITHIN: Duration = Duration::from_secs(5);
 
-/// Rates the builder's first message if `agent` is the chief and the message waits for its
+/// Rates the builder's first message or new task if `agent` is the chief and one waits for its
 /// rating. Records what came of it, whatever that was, so the turn that follows is decided on it.
 /// `true` if it asked, which may have taken up to [`RATE_WITHIN`].
 pub(crate) async fn before_turn(
@@ -42,19 +44,31 @@ pub(crate) async fn before_turn(
         blocking(move || {
             ctx.store.log.with_state(|s| {
                 let ceo = s.project()?.ceo;
-                let message = s.rating_due().filter(|_| agent == ceo)?;
-                Some((ceo, message, s.message(message)?.message.body.clone()))
+                let of = s.rating_due().filter(|_| agent == ceo)?;
+                let request = match of {
+                    Rates::Message(m) => s.message(m)?.message.body.clone(),
+                    // The task as the chief works from it: its title and what it asks.
+                    Rates::Task(t) => {
+                        let t = &s.task(t)?.task;
+                        format!("{}\n\n{}", t.title, t.ask)
+                    }
+                };
+                Some((ceo, of, request))
             })
         })
         .await
     };
-    let Some((ceo, message, body)) = due else {
+    let Some((ceo, of, body)) = due else {
         return false;
+    };
+    let purpose = match of {
+        Rates::Message(message) => OneOffPurpose::Rate { message },
+        Rates::Task(task) => OneOffPurpose::RateTask { task },
     };
     let one = OneOff {
         agent: ceo,
         driver: None,
-        purpose: OneOffPurpose::Rate { message },
+        purpose,
         asking: rate::asking(&body),
         within: RATE_WITHIN,
         again_after: &[],
@@ -72,13 +86,15 @@ pub(crate) async fn before_turn(
             }
         }
     };
-    let rating = ChiefRating::new(message, rated);
+    let rating = ChiefRating::new(of, rated);
     let ctx = Arc::clone(ctx);
     let recorded = blocking(move || {
         ctx.commit(|s, _| {
-            // Only the chief's turns rate, and they run one at a time, so the message still waits.
-            if s.rating_due() != Some(message) {
-                return (Vec::new(), ());
+            // Only the chief's turns rate, and they run one at a time, so what was rated still
+            // waits, unless the builder picked a model or an effort meanwhile: then the pick
+            // decides, and only the call, which was paid for, is recorded.
+            if s.rating_due() != Some(of) {
+                return (events, ());
             }
             let range = rating
                 .effort
@@ -99,7 +115,7 @@ pub(crate) async fn before_turn(
     })
     .await;
     if let Err(e) = recorded {
-        eprintln!("x100: the rating of the builder's first message could not be recorded: {e}");
+        eprintln!("x100: the rating of the builder's request could not be recorded: {e}");
     }
     true
 }

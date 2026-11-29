@@ -130,8 +130,9 @@ pub const SOLO_DIFFERS: [(&str, &str); 10] = [
     ),
     (
         "A host no rule names is judged with no decision model connected.",
-        "Fair only if the x100 arms' daemon has none connected either: a read goes and a write is \
-         denied. A daemon with a decision model has it judge such requests for the x100 arms.",
+        "Fair, since the pilot's daemon has none connected either (the owner's decision of \
+         2026-11-28): a read goes and a write is denied. A daemon with a decision model would have \
+         it judge such requests for the x100 arms.",
     ),
     (
         "A round is one turn, and the round's budget, or the run's, interrupts that turn.",
