@@ -6,11 +6,15 @@ to open a project whose log holds what the pin wrote:
 
 - an agent's `driver_set` event (`{"agent":{"agent":…,"event":{"driver_set":…}}}`);
 - a `set_driver` tool call, in the request of an `action_proposed` event, and the events of
-  that action after it (`{"action":{"action":<its id>,…}}`).
+  that action after it (`{"action":{"action":<its id>,…}}`), whether it went through, was held
+  and decided, or is still held. Other events that name such an action (an inbox item with its
+  decision, a `wait` on it, a call in flight) are kept: the fold does not look the action up for
+  them, and the daemon ends a wait on a decision that can no longer come.
 
 A row cannot simply be deleted: the log's sequence numbers must run 1, 2, 3 with no gap, and
 events, notes and comments cite them. So each such row is replaced in place by
-`{"removed":{"what":…}}`, which the build reads and folds as nothing, keeping its sequence
+`{"removed":{"migration":"2026-11-29","what":…}}`, which the build reads and folds as nothing,
+and the Log shows as "Removed by the migration of 2026-11-29: …", keeping its sequence
 number, time and actor. Every other row is left byte for byte. The `driver` field PRD-83 removed
 from agents, leads and new workers needs nothing: the build ignores a field it does not know.
 
@@ -89,12 +93,27 @@ def action_of(event):
     return action.get("action") if isinstance(action, dict) else None
 
 
+# The migration's name in the log, by the day the owner decided it.
+MIGRATION = "2026-11-29"
+
+
 def tombstone(what):
-    return json.dumps({"removed": {"what": what}}, separators=(",", ":"))
+    return json.dumps(
+        {"removed": {"migration": MIGRATION, "what": what}}, separators=(",", ":")
+    )
+
+
+# Events that may name a removed action and still read: the fold does not look the action up
+# for them. An inbox item with its decision or result (`agent` `delivered`) and its handling, a
+# `wait` on its decision (`agent` `wait_opened` and `wait_ended`, which the daemon ends as one that
+# cannot happen once the action is gone), a call in flight when a driver was taken over (`driver`,
+# `driver_started`), and the one-off call that classified it (`one_off_called`).
+NAMES_IT_SAFELY = {"agent", "driver", "driver_started", "one_off_called"}
 
 
 def plan(conn):
-    """The rows to replace, as (seq, what), and the number of rows kept."""
+    """The rows to replace, as (seq, what); the rows kept that name a removed action, as
+    (seq, kind); and the number of rows kept."""
     rows = conn.execute("SELECT seq, event FROM events ORDER BY seq").fetchall()
     parsed = [(seq, text, json.loads(text)) for seq, text in rows]
     actions = {}
@@ -103,6 +122,7 @@ def plan(conn):
         if action:
             actions[action] = seq
     replace = []
+    naming = []
     for seq, text, event in parsed:
         if is_driver_set(event):
             replace.append((seq, "driver_set"))
@@ -112,12 +132,17 @@ def plan(conn):
             replace.append((seq, f"set_driver action {act}: {kind}"))
         else:
             mention = next((a for a in actions if a in text), None)
-            if mention:
+            if not mention:
+                continue
+            kind = next(iter(event)) if isinstance(event, dict) else event
+            if kind not in NAMES_IT_SAFELY:
                 raise Refused(
-                    f"event {seq} names the set_driver action {mention} in a way this script "
-                    "does not know how to take out, so nothing was changed in this project"
+                    f"event {seq} ({kind}) names the set_driver action {mention}, and this "
+                    "script does not know that today's build reads it without the action, so "
+                    "nothing was changed in this project"
                 )
-    return replace, len(rows) - len(replace)
+            naming.append((seq, f"{kind}, naming {mention}"))
+    return replace, naming, len(rows) - len(replace)
 
 
 def project_name(conn):
@@ -141,7 +166,7 @@ def migrate(project_dir):
             tables = {r[0] for r in conn.execute("SELECT name FROM sqlite_master")}
             if "events" not in tables:
                 raise Refused(f"{db} has no events table: it is not an x100 project's store")
-            replace, kept = plan(conn)
+            replace, naming, kept = plan(conn)
             name = project_name(conn)
             label = f"{os.path.basename(project_dir)} ({name})"
             if not replace:
@@ -166,6 +191,8 @@ def migrate(project_dir):
             )
             for seq, what in replace:
                 print(f"  event {seq}: {what}")
+            for seq, what in naming:
+                print(f"  event {seq} kept as it was: {what}")
             return len(replace)
         finally:
             conn.close()
