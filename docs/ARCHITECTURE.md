@@ -3660,7 +3660,8 @@ Neither interface holds logic of its own beyond drawing and input.
   `Client::follow_transcript` (`chat::activity::ActivityFeed`) to stream live thoughts and tool calls directly
   into the chat with an elapsed working timer and click-to-expand details. An expanded turn's steps are a list
   of their own, at most `activity::VISIBLE_STEPS` (25) lines high, scrolled by the turn's `ScrollHandle`, which
-  is sent to its foot on each render only while it was there at the last one; a fold button sits under it. A
+  is sent to its foot on each render only while it was there at the last one; overflow also draws a draggable thumb on
+  the right edge, and every step retains its transcript `Entry.at` for a local 12-hour hover timestamp. A fold button sits under it. A
   step's line is `x100_client::words::step`, which says a verb once when the target already opens with it. `markdown::Markdown::parse_naming`
   puts each id a message or a comment names (`tsk_`, `agt_`, `cmt_`, `msg_`, `spc_`, `fil_`, `evi_`) by the name
   `refs::named` gives it: an agent by its role, a task by its number and title, the others by a short label.

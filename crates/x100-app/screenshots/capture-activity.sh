@@ -82,6 +82,13 @@ shot activity-following
 drive scroll 380 400 -15
 sleep 3
 shot activity-scrolled-up
+# A non-final row expands below itself without shifting its viewport position, then closes back.
+drive click 262 398
+sleep 1.5
+shot activity-nonfinal-open
+drive click 262 398
+sleep 1.5
+shot activity-nonfinal-collapsed
 # Hovering the failed step says why it failed; clicking it shows the error first.
 drive move 262 230
 sleep 1.5
@@ -93,6 +100,13 @@ drive click 262 230
 # Back at the foot, the button under the last step folds the list to its one line.
 drive scroll 380 400 30
 sleep 1.5
+# The latest row may move up to reveal its detail, then returns to the foot on collapse.
+drive click 262 734
+sleep 1.5
+shot activity-latest-open
+drive click 262 734
+sleep 1.5
+shot activity-latest-collapsed
 drive move 197 757
 sleep 1.5
 shot activity-fold-button

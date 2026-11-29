@@ -9,7 +9,12 @@
 use std::collections::BTreeSet;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use gpui::{AnimationExt, AnyElement, FontWeight, SharedString, div, prelude::*, px};
+use gpui::{
+    AnimationExt, AnyElement, FontWeight, MouseButton, MouseDownEvent, ScrollHandle, SharedString,
+    div, point, prelude::*, px,
+};
+use std::cell::Cell;
+use std::rc::Rc;
 use x100_core::time::Timestamp;
 use x100_core::transcript::{Entry, Item};
 
@@ -36,9 +41,13 @@ const STEP_GAP: f32 = 4.;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ActivityStep {
     Thought {
+        /// When this thought first arrived in the transcript.
+        at: Timestamp,
         text: String,
     },
     Tool {
+        /// When the tool call arrived in the transcript.
+        at: Timestamp,
         call: String,
         verb: String,
         target: String,
@@ -71,6 +80,8 @@ pub struct TurnActivity {
     /// Where the expanded list is scrolled to. It scrolls inside itself past
     /// [`VISIBLE_STEPS`] steps, and follows the newest step until the builder scrolls up.
     pub scroll: gpui::ScrollHandle,
+    /// One render must not re-follow the foot while a non-final row is opening or closing.
+    suppress_follow: Cell<bool>,
 }
 
 impl TurnActivity {
@@ -83,6 +94,7 @@ impl TurnActivity {
             expanded: false,
             expanded_steps: BTreeSet::new(),
             scroll: gpui::ScrollHandle::new(),
+            suppress_follow: Cell::new(false),
         }
     }
 
@@ -155,10 +167,11 @@ impl ActivityFeed {
                     return false;
                 }
                 let turn = self.active_turn(entry.at);
-                if let Some(ActivityStep::Thought { text: prev }) = turn.steps.last_mut() {
+                if let Some(ActivityStep::Thought { text: prev, .. }) = turn.steps.last_mut() {
                     append_thought(prev, text);
                 } else {
                     turn.steps.push(ActivityStep::Thought {
+                        at: entry.at,
                         text: text.trim_start().to_owned(),
                     });
                 }
@@ -169,6 +182,7 @@ impl ActivityFeed {
                 let (verb, target, command, description, formatted) =
                     describe_tool_call(name, input);
                 turn.steps.push(ActivityStep::Tool {
+                    at: entry.at,
                     call: call.clone(),
                     verb,
                     target,
@@ -264,9 +278,28 @@ impl ActivityFeed {
     pub fn toggle_step(&mut self, turn_index: usize, step_index: usize) {
         if let Some(turn) = self.turns.get_mut(turn_index)
             && step_index < turn.steps.len()
-            && !turn.expanded_steps.remove(&step_index)
         {
-            turn.expanded_steps.insert(step_index);
+            let was_at_foot = at_foot(&turn.scroll);
+            let was_open = turn.expanded_steps.remove(&step_index);
+            let final_step = step_index + 1 == turn.steps.len();
+            if final_step {
+                if was_open {
+                    // The final row may have moved up to reveal its detail. On collapse, return
+                    // to the foot so the row comes back to its original position.
+                    turn.scroll.scroll_to_bottom();
+                } else {
+                    // GPUI applies this after the newly expanded child has been laid out, moving
+                    // the final row up only as much as needed to reveal its detail.
+                    turn.scroll.scroll_to_item(step_index);
+                }
+            } else {
+                // Expanding a non-final row must not let the normal foot-follow shift its viewport
+                // position. The list keeps its old offset while the detail grows below the row.
+                turn.suppress_follow.set(was_at_foot);
+            }
+            if !was_open {
+                turn.expanded_steps.insert(step_index);
+            }
         }
     }
 
@@ -458,6 +491,18 @@ pub fn list_height(steps: usize) -> f32 {
     steps as f32 * STEP_ROW + steps.saturating_sub(1) as f32 * STEP_GAP
 }
 
+/// Formats a transcript timestamp in the builder's local clock, with no leading zero on the hour.
+pub fn format_step_time(at: Timestamp) -> String {
+    let Ok(at) =
+        jiff::Timestamp::from_millisecond(i64::try_from(at.as_millis()).unwrap_or(i64::MAX))
+    else {
+        return "unknown time".to_owned();
+    };
+    at.to_zoned(jiff::tz::TimeZone::system())
+        .strftime("%-I:%M %P")
+        .to_string()
+}
+
 /// Whether a list is scrolled to its foot, as it was last laid out. One never laid out, or too
 /// short to scroll, is.
 fn at_foot(scroll: &gpui::ScrollHandle) -> bool {
@@ -482,6 +527,91 @@ fn fold_button(
         .tooltip(|_, cx| cx.new(|_| Tip("Fold the steps".into(), None)).into())
         .on_click(on_click)
         .child(icons::fold(14.))
+        .into_any_element()
+}
+
+/// Moves a scroll handle to the point represented by a scrollbar track position.
+fn scroll_to_track(scroll: &ScrollHandle, y: gpui::Pixels) {
+    let bounds = scroll.bounds();
+    let max = f32::from(scroll.max_offset().y);
+    let height = f32::from(bounds.size.height);
+    if max <= 0. || height <= 0. {
+        return;
+    }
+    let content = height + max;
+    let thumb = (height * height / content).clamp(24., height);
+    let travel = (height - thumb).max(0.);
+    let local = (f32::from(y - bounds.top()) - thumb / 2.).clamp(0., travel);
+    let fraction = if travel == 0. { 0. } else { local / travel };
+    scroll.set_offset(point(px(0.), px(-max * fraction)));
+}
+
+/// A visible, draggable scrollbar for an expanded activity list. GPUI's scroll container handles
+/// wheel input; this control makes the position discoverable and provides a precise drag target.
+fn scrollbar(scroll: &ScrollHandle, selector: String) -> AnyElement {
+    let bounds = scroll.bounds();
+    let max = f32::from(scroll.max_offset().y);
+    let height = f32::from(bounds.size.height);
+    let content = height + max;
+    let thumb_height = if max > 0. && height > 0. {
+        (height * height / content).clamp(24., height)
+    } else {
+        height
+    };
+    let travel = (height - thumb_height).max(0.);
+    let fraction = if max > 0. {
+        (-f32::from(scroll.offset().y) / max).clamp(0., 1.)
+    } else {
+        0.
+    };
+    let thumb_top = travel * fraction;
+    let active = Rc::new(Cell::new(false));
+    let scroll_for_drag = scroll.clone();
+    let active_for_drag = active.clone();
+    let selector_for_drag = selector.clone();
+    div()
+        .id(gpui::ElementId::Name(selector.clone().into()))
+        .debug_selector(move || selector.clone())
+        .absolute()
+        .top_0()
+        .right_0()
+        .h_full()
+        .w(px(8.))
+        .rounded(px(4.))
+        .bg(theme::line())
+        .child(
+            div()
+                .id(gpui::ElementId::Name(
+                    format!("{selector_for_drag}-thumb").into(),
+                ))
+                .debug_selector(move || format!("{selector_for_drag}-thumb"))
+                .absolute()
+                .top(px(thumb_top))
+                .right_0()
+                .w(px(8.))
+                .h(px(thumb_height))
+                .rounded(px(4.))
+                .bg(theme::muted()),
+        )
+        .on_mouse_down(MouseButton::Left, move |event: &MouseDownEvent, _, cx| {
+            active_for_drag.set(true);
+            scroll_to_track(&scroll_for_drag, event.position.y);
+            cx.refresh_windows();
+        })
+        .on_mouse_move({
+            let active = active.clone();
+            let scroll = scroll.clone();
+            move |event, _, cx| {
+                if active.get() && event.pressed_button == Some(MouseButton::Left) {
+                    scroll_to_track(&scroll, event.position.y);
+                    cx.refresh_windows();
+                }
+            }
+        })
+        .on_mouse_up(MouseButton::Left, {
+            let active = active.clone();
+            move |_, _, _| active.set(false)
+        })
         .into_any_element()
 }
 
@@ -571,7 +701,7 @@ pub fn render_turn(
         let last = turn.steps.len() - 1;
         // Follow the newest step while the list is at its foot; once the builder scrolls up it
         // stays where they put it, until they scroll back down.
-        if at_foot(&turn.scroll) {
+        if !turn.suppress_follow.take() && at_foot(&turn.scroll) {
             turn.scroll.scroll_to_bottom();
         }
         let list_id = format!("{selector}-steps");
@@ -592,6 +722,7 @@ pub fn render_turn(
                         .track_scroll(&turn.scroll)
                         .flex()
                         .flex_col()
+                        .pr(px(10.))
                         .gap(px(STEP_GAP))
                         .children(turn.steps.iter().enumerate().map(|(i, step)| {
                             let step_open = turn.expanded_steps.contains(&i);
@@ -610,6 +741,9 @@ pub fn render_turn(
                             )
                         })),
                 )
+                .when(turn.steps.len() > VISIBLE_STEPS, |d| {
+                    d.child(scrollbar(&turn.scroll, format!("{selector}-scrollbar")))
+                })
                 .child(fold_button(fold_selector, fold_toggle))
                 .into_any_element(),
         )
@@ -678,7 +812,7 @@ pub fn render_starting(
 /// Whether a step has extra detail worth expanding beyond its single-line summary.
 fn step_has_detail(step: &ActivityStep) -> bool {
     match step {
-        ActivityStep::Thought { text } => {
+        ActivityStep::Thought { at: _, text } => {
             let trimmed = text.trim();
             trimmed.contains('\n') || trimmed.chars().count() > SUMMARY_CHARS
         }
@@ -713,7 +847,8 @@ fn render_step_item(
     let expandable = step_has_detail(step);
 
     match step {
-        ActivityStep::Thought { text } => {
+        ActivityStep::Thought { at, text } => {
+            let time: SharedString = format_step_time(*at).into();
             let line = single_line(text, SUMMARY_CHARS);
             let row = if expandable {
                 crate::widgets::clickable_active(
@@ -759,7 +894,11 @@ fn render_step_item(
                 )
             });
 
-            div()
+            crate::widgets::clickable(format!("chat-activity-time-{turn_idx}-{step_idx}"))
+                .tooltip(move |_, cx| {
+                    cx.new(|_| Tip(time.clone(), Some("chat-activity-time-tip")))
+                        .into()
+                })
                 .flex()
                 .flex_col()
                 .gap(px(4.))
@@ -782,6 +921,7 @@ fn render_step_item(
                 .into_any_element()
         }
         ActivityStep::Tool {
+            at,
             verb,
             target,
             command,
@@ -791,9 +931,15 @@ fn render_step_item(
             error,
             ..
         } => {
+            let time: SharedString = format_step_time(*at).into();
             let label = words::step(verb, target);
             let is_error = error.is_some();
-            let why = error.as_deref().map(failure);
+            let error_text = error.as_deref().map(failure);
+            // The failed-step tooltip owns the hover surface, so include the recorded time in
+            // that tooltip too. Successful steps use the outer time tooltip below.
+            let why = error_text
+                .as_ref()
+                .map(|text| format!("{text} · {}", format_step_time(*at)));
             let row = if expandable {
                 crate::widgets::clickable_active(
                     gpui::ElementId::Name(sel.clone().into()),
@@ -869,7 +1015,11 @@ fn render_step_item(
             };
             let error_sel = format!("chat-activity-step-error-{turn_idx}-{step_idx}");
 
-            div()
+            crate::widgets::clickable(format!("chat-activity-time-{turn_idx}-{step_idx}"))
+                .tooltip(move |_, cx| {
+                    cx.new(|_| Tip(time.clone(), Some("chat-activity-time-tip")))
+                        .into()
+                })
                 .flex()
                 .flex_col()
                 .gap(px(4.))
@@ -886,7 +1036,7 @@ fn render_step_item(
                             .flex()
                             .flex_col()
                             .gap(px(6.))
-                            .when_some(why, |box_div, why| {
+                            .when_some(error_text, |box_div, why| {
                                 box_div.child(
                                     div()
                                         .debug_selector(move || error_sel.clone())
@@ -1364,6 +1514,7 @@ mod tests {
         assert_eq!(
             turn.steps[1],
             ActivityStep::Tool {
+                at: Timestamp::from_millis(1200),
                 call: "c1".into(),
                 verb: "Read".into(),
                 target: "src/main.rs".into(),
@@ -1374,6 +1525,21 @@ mod tests {
                 done: true,
                 error: None,
             }
+        );
+    }
+
+    #[test]
+    fn step_times_use_a_local_twelve_hour_clock() {
+        let shown = format_step_time(Timestamp::from_millis(1_900_000_000_000));
+        let (hour, minute_and_meridiem) = shown.split_once(':').expect("hour and minute");
+        let hour = hour.parse::<u8>().expect("numeric hour");
+        assert!(
+            (1..=12).contains(&hour),
+            "hour is not 12-hour form: {shown}"
+        );
+        assert!(
+            minute_and_meridiem.ends_with(" am") || minute_and_meridiem.ends_with(" pm"),
+            "time has no local meridiem: {shown}"
         );
     }
 
