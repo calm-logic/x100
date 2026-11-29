@@ -178,7 +178,7 @@ impl App {
         let yes = text.eq_ignore_ascii_case("y") || text.eq_ignore_ascii_case("yes");
         match then {
             Then::NewProjectDir => {}
-            Then::AttachPath => self.upload(project, &text, true),
+            Then::AttachPath => self.upload(project, &text),
             Then::ProjectBudget => match parse_money(&text) {
                 Some(m) => self.change(project, SettingChange::Budget(m)),
                 None => self.fail("That is not an amount of dollars"),
@@ -366,7 +366,7 @@ impl App {
         }
     }
 
-    fn upload(&mut self, project: x100_core::id::ProjectId, path: &str, attach: bool) {
+    fn upload(&mut self, project: x100_core::id::ProjectId, path: &str) {
         let path = std::path::PathBuf::from(path);
         let (client, tx) = (self.client.clone(), self.tx.clone());
         self.handle.spawn(async move {
@@ -378,8 +378,7 @@ impl App {
                 Ok(data) => {
                     let media = x100_client::words::media_type(&name);
                     match client.upload_file(project, name, media, data).await {
-                        Ok(file) if attach => Msg::Uploaded(Ok(file)),
-                        Ok(file) => Msg::Notice(format!("Added {}", file.name)),
+                        Ok(file) => Msg::Uploaded(file),
                         Err(e) => Msg::Notice(format!("! {e}")),
                     }
                 }

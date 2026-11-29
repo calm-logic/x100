@@ -73,6 +73,7 @@ impl Scene {
             own_changes: &self.own_changes,
             pages: &self.pages,
             found: None,
+            file_read: None,
             daemon: None,
             suppress_comment_wake: false,
         };
@@ -211,6 +212,7 @@ fn delegate(to: Delegatee, effort: Effort) -> ToolCall {
         task: new_task("A task"),
         effort,
         priority: Default::default(),
+        models: vec![],
     }
 }
 
@@ -230,7 +232,6 @@ fn only_the_ceo_forms_the_team_and_only_the_first_time() {
             charter: "Ops.".into(),
             effort: EffortRange::FULL,
             budget: Money::from_dollars(1),
-            driver: None,
         }],
     };
     assert!(
@@ -266,7 +267,6 @@ fn a_new_agent_takes_its_creators_colour_and_an_outline_no_sibling_has() {
         charter: format!("{role}."),
         effort: EffortRange::FULL,
         budget: Money::from_dollars(1),
-        driver: None,
     })
     .to_vec();
     let after = s.folds(s.f.ceo, &ToolCall::FormTeam { leads });
@@ -303,7 +303,6 @@ fn a_new_agent_takes_its_creators_colour_and_an_outline_no_sibling_has() {
         role: "QA".into(),
         charter: "Test it.".into(),
         effort: None,
-        driver: None,
         manager: false,
         max_concurrency: None,
     };
@@ -427,7 +426,6 @@ fn managers_delegate_to_own_workers_and_non_managers_cannot_delegate() {
         role: "QA".into(),
         charter: "Test it.".into(),
         effort,
-        driver: None,
         manager: false,
         max_concurrency: None,
     };
@@ -466,7 +464,6 @@ fn the_chief_can_create_and_delegate_to_managers_and_non_managers() {
         role: "Optimizer".into(),
         charter: "Runs parallel strategies.".into(),
         effort: None,
-        driver: None,
         manager: false,
         max_concurrency: Some(3),
     };
@@ -489,7 +486,6 @@ fn the_chief_can_create_and_delegate_to_managers_and_non_managers() {
             effort: Some(EffortRange::FULL),
             budget: Some(Money::from_dollars(5)),
             max_concurrency: None,
-            driver: None,
         },
     );
     let plat = after
@@ -518,6 +514,7 @@ fn a_raised_task_is_delegated_only_while_nobody_holds_it() {
         task: Delegated::Raised(task),
         effort: Effort::Low,
         priority: Default::default(),
+        models: vec![],
     };
     let after = s.folds(s.f.tech, &raised(s.f.bug));
     assert!(matches!(
@@ -1041,6 +1038,291 @@ fn a_wait_on_a_merge_that_ended_is_over_at_once_and_one_on_no_merge_is_refused()
     );
 }
 
+/// The owner's decision of 2026-11-28: a wait on a report, a reply, a decision or a job that has
+/// happened already is over at once, its answer saying what happened, so the turn has waited. One
+/// on a job that can no longer fire is still refused.
+#[test]
+fn a_wait_on_what_has_happened_already_is_over_at_once_saying_what() {
+    use x100_core::agent::AgentEvent;
+    use x100_core::event::ProjectEvent;
+    use x100_core::job::{JobEvent, JobState};
+    use x100_core::party::{Actor, Party};
+    use x100_core::wait::WaitEnd;
+    let mut s = scene();
+    let over = |s: &Scene, agent: AgentId, task: TaskId, on: WaitOn| -> serde_json::Value {
+        let call = ToolCall::Wait {
+            on,
+            deadline: None,
+            task,
+            progress: progress(),
+        };
+        let plan = s
+            .call(agent, &call)
+            .unwrap_or_else(|e| panic!("{on:?} refused: {e}"));
+        assert!(
+            plan.events.iter().any(|(_, e)| matches!(
+                e,
+                ProjectEvent::Agent {
+                    event: AgentEvent::WaitOpened(_),
+                    ..
+                }
+            )) && plan.events.iter().any(|(_, e)| matches!(
+                e,
+                ProjectEvent::Agent {
+                    event: AgentEvent::WaitEnded {
+                        end: WaitEnd::Satisfied,
+                        ..
+                    },
+                    ..
+                }
+            )),
+            "{on:?} is opened and over at once"
+        );
+        let after = s.settles(agent, &call);
+        assert_eq!(
+            after.agent(agent).unwrap().waits.len(),
+            s.state.agent(agent).unwrap().waits.len(),
+            "{on:?} leaves no wait open"
+        );
+        serde_json::from_str(plan.reply.as_deref().unwrap()).unwrap()
+    };
+
+    // A report that has come.
+    let (reported, by) = s
+        .state
+        .tasks()
+        .find_map(|t| match &t.state {
+            TaskState::InReview(a, _) => match a.delegator {
+                Party::Agent(d) => Some((t.task.id, d)),
+                Party::Builder => None,
+            },
+            _ => None,
+        })
+        .expect("a task in review");
+    let held = s.state.current_task(by).unwrap().task.id;
+    let answer = over(&s, by, held, WaitOn::Report(reported));
+    assert_eq!(answer["task"], serde_json::json!(reported));
+    assert_eq!(answer["reported"], "completed");
+    assert!(!answer["summary"].as_str().unwrap().is_empty());
+    assert!(
+        answer["over"]
+            .as_str()
+            .unwrap()
+            .contains("had come already")
+    );
+
+    // A reply that has come: the chief's first question to the builder was answered.
+    let ceo = s.f.ceo;
+    let (asked, reply) = s
+        .state
+        .messages()
+        .find_map(|m| {
+            (m.message.route == x100_core::message::Route::CeoToBuilder)
+                .then_some(())
+                .and(m.reply.map(|r| (m.message.id, r)))
+        })
+        .expect("a question the builder answered");
+    let ceo_task = s.state.current_task(ceo).unwrap().task.id;
+    let answer = over(
+        &s,
+        ceo,
+        ceo_task,
+        WaitOn::Reply {
+            message: asked,
+            from: Party::Builder,
+        },
+    );
+    assert_eq!(answer["reply"]["message"], serde_json::json!(reply));
+    assert_eq!(
+        answer["reply"]["body"],
+        s.state.message(reply).unwrap().message.body
+    );
+
+    // A decision made: an action of the agent's that is no longer held.
+    let (decided, agent) = s
+        .state
+        .actions()
+        .filter(|a| a.state != x100_core::action::ActionState::Held)
+        .find_map(|a| {
+            let me = a.action.agent;
+            s.state.current_task(me).map(|_| (a.action.id, me))
+        })
+        .expect("a decided action of an agent at work");
+    let task = s.state.current_task(agent).unwrap().task.id;
+    let answer = over(&s, agent, task, WaitOn::Decision(decided));
+    assert_eq!(answer["action"], serde_json::json!(decided));
+    assert!(answer["decided"].is_string());
+
+    // A job cancelled, which can no longer fire, and one that has fired.
+    let cancelled = s.f.smoke_job;
+    assert!(matches!(
+        s.state.job(cancelled).unwrap().state,
+        JobState::Cancelled
+    ));
+    let call = ToolCall::Wait {
+        on: WaitOn::Job(cancelled),
+        deadline: None,
+        task: held,
+        progress: progress(),
+    };
+    assert!(s.refused(by, &call).contains("become impossible"));
+    let job = JobId::from_u128(0x10b);
+    let mut seq = s.state.seq().unwrap().0;
+    for event in [
+        ProjectEvent::JobScheduled(x100_core::job::Job {
+            id: job,
+            when: Schedule::Once { at: s.clock.now() },
+            does: x100_core::job::ProjectJob::Wake {
+                scheduled_by: by,
+                agent: by,
+                note: "Look again.".into(),
+            },
+        }),
+        ProjectEvent::Job {
+            job,
+            event: JobEvent::Fired { at: s.clock.now() },
+        },
+    ] {
+        seq += 1;
+        s.state
+            .apply(&Envelope {
+                seq: Seq(seq),
+                at: s.clock.now(),
+                by: Actor::Daemon,
+                event,
+            })
+            .unwrap();
+    }
+    let answer = over(&s, by, held, WaitOn::Job(job));
+    assert_eq!(answer["job"], serde_json::json!(job));
+    assert!(answer["over"].as_str().unwrap().contains("fired already"));
+}
+
+/// Brings in every task delegated under `task` that is still out, as its delegator would: one in
+/// progress is reported and discarded, one reported is discarded, one merging lands.
+fn all_in_below(s: &mut Scene, task: TaskId) {
+    use x100_core::event::ProjectEvent;
+    use x100_core::evidence::Shown;
+    use x100_core::party::{Actor, Party};
+    use x100_core::task::{Outcome, Report, TaskEvent};
+
+    let mut below = s.state.task(task).unwrap().children.clone();
+    while let Some(t) = below.pop() {
+        let rec = s.state.task(t).unwrap();
+        below.extend(rec.children.iter().copied());
+        let (assignee, delegator) = match &rec.state {
+            TaskState::InProgress(a) | TaskState::InReview(a, _) | TaskState::Promoting(a, _) => {
+                (a.assignee, a.delegator)
+            }
+            _ => continue,
+        };
+        let by_delegator = match delegator {
+            Party::Agent(d) => Actor::Agent(d),
+            Party::Builder => Actor::Builder,
+        };
+        let discard = TaskEvent::Reviewed(Verdict::Discard {
+            reason: "Not needed.".into(),
+        });
+        let events = match &rec.state {
+            TaskState::InProgress(_) => vec![
+                (
+                    Actor::Agent(assignee),
+                    TaskEvent::Reported(Report {
+                        outcome: Outcome::Completed,
+                        summary: "Done.".into(),
+                        shown: Shown::Nothing,
+                    }),
+                ),
+                (by_delegator, discard),
+            ],
+            TaskState::InReview(..) => vec![(by_delegator, discard)],
+            _ => vec![(
+                Actor::Daemon,
+                TaskEvent::Merged {
+                    commit: x100_core::git::CommitId("2".repeat(40)),
+                },
+            )],
+        };
+        for (by, event) in events {
+            let seq = s.state.seq().unwrap().0 + 1;
+            s.state
+                .apply(&Envelope {
+                    seq: Seq(seq),
+                    at: s.clock.now(),
+                    by,
+                    event: ProjectEvent::Task { task: t, event },
+                })
+                .expect("folds");
+        }
+    }
+}
+
+/// What keeps a completed report back: the tasks delegated under it that are in progress, or
+/// reported and not yet reviewed, each named with its number, its assignee and what to do. A task
+/// only planned holds no work, and a discarded one is done with, so neither does; and a failed
+/// report goes whatever is out, so an agent can always give up.
+#[test]
+fn a_completed_report_waits_for_the_work_delegated_under_it() {
+    let mut s = scene();
+    let (ceo, epic) = (s.f.ceo, s.f.brief);
+    let report = |outcome| ToolCall::Report {
+        task: epic,
+        outcome,
+        summary: "Launched.".into(),
+        no_evidence: None,
+        evidence: vec![],
+    };
+    let refused = s.refused(ceo, &report(AgentOutcome::Completed));
+    let (site, copy) = (s.f.site, s.f.copy);
+    let number = |t| s.state.task(t).unwrap().seq + 1;
+    for words in [
+        format!("task {epic} (Launch Fernleaf) still has work delegated under it that is not in"),
+        format!(
+            "- T-{:03} {site} (Build the site), in progress with {} (Tech): wait on its report \
+             with `wait` on `report` = {site}",
+            number(site),
+            s.f.tech
+        ),
+        format!(
+            "- T-{:03} {copy} (Write the launch copy), reported by {} (Marketing): review it \
+             with `review`",
+            number(copy),
+            s.f.marketing
+        ),
+        "If the task cannot be done, report it failed.".to_owned(),
+    ] {
+        assert!(refused.contains(&words), "{words:?} is not in: {refused}");
+    }
+    let failed = AgentOutcome::Failed {
+        reason: "The launch is off.".into(),
+    };
+    s.call(ceo, &report(failed)).expect("a failed report goes");
+
+    // Discarded, and planned under it, the report goes.
+    all_in_below(&mut s, epic);
+    s.state = s.folds(
+        ceo,
+        &ToolCall::RaiseTask {
+            title: "Dark mode".into(),
+            ask: "Add it.".into(),
+            part: None,
+            attachments: vec![],
+            parent: Some(epic),
+            serves: None,
+            spec_links: vec![],
+            spec_ids: vec![],
+            codebases: vec![],
+        },
+    );
+    assert!(
+        s.state
+            .tasks()
+            .any(|t| t.task.title == "Dark mode" && matches!(t.state, TaskState::NewIdea))
+    );
+    s.call(ceo, &report(AgentOutcome::Completed))
+        .expect("with the work under it in, the report goes");
+}
+
 #[test]
 fn chief_can_resume_or_report_a_failed_builder_task_from_in_review() {
     use x100_core::event::ProjectEvent;
@@ -1117,7 +1399,8 @@ fn chief_can_resume_or_report_a_failed_builder_task_from_in_review() {
     assert_eq!(sent_back_after_resume, sent_back_before);
 
     // Path 2: report submits a completed report directly from InReview(Failed) and plans a
-    // merge to main without emitting a SentBack signal.
+    // merge to main without emitting a SentBack signal. Not while the team's work under it is
+    // still out: once all of it is in, it goes.
     let report = ToolCall::Report {
         task: epic,
         outcome: AgentOutcome::Completed,
@@ -1125,6 +1408,13 @@ fn chief_can_resume_or_report_a_failed_builder_task_from_in_review() {
         no_evidence: None,
         evidence: vec![],
     };
+    let refused = s.refused(ceo, &report);
+    assert!(
+        refused.contains("still has work delegated under it that is not in"),
+        "{refused}"
+    );
+    let out = s.state.clone();
+    all_in_below(&mut s, epic);
     let plan = s.call(ceo, &report).expect("direct report allowed");
     assert_eq!(
         plan.merge.as_ref().map(|m| m.into),
@@ -1142,6 +1432,7 @@ fn chief_can_resume_or_report_a_failed_builder_task_from_in_review() {
         .filter(|sig| sig.kind == SignalKind::SentBack)
         .count();
     assert_eq!(sent_back_after_report, sent_back_before);
+    s.state = out;
 
     // A non-builder task in InReview (delegated by an agent) is still refused by start_task
     // and by report from its assignee.
@@ -1176,22 +1467,18 @@ fn chief_can_resume_or_report_a_failed_builder_task_from_in_review() {
     );
 }
 
+/// PRD-83: a manager hands a task on with the models to run it on, in order. The list is checked
+/// against what the allowed harnesses offer, at the efforts they offer, and kept with the task.
 #[test]
-fn chief_and_leads_can_pin_agent_harness_and_model() {
-    use x100_core::harness::{DriverPin, HarnessProvider, ModelName};
+fn delegate_takes_an_ordered_list_of_models_checked_against_what_is_allowed() {
+    use x100_core::harness::{ModelChoice, ModelName};
+    use x100_core::testing::{gpt, opus};
 
     let s = scene();
     let daemon = x100_core::fold::DaemonState::fold(&x100_core::testing::daemon_log(
         x100_core::testing::START,
     ))
     .unwrap();
-    let codex_pin = DriverPin {
-        provider: Some(HarnessProvider::Codex),
-        harness: None,
-        model: None,
-    };
-
-    // Chief can pin any live agent (lead or worker) to an allowed provider.
     let call_with_daemon = |agent, call: &ToolCall| {
         let ctx = Ctx {
             project_id: None,
@@ -1207,87 +1494,50 @@ fn chief_and_leads_can_pin_agent_harness_and_model() {
             own_changes: &s.own_changes,
             pages: &s.pages,
             found: None,
+            file_read: None,
             daemon: Some(&daemon),
             suppress_comment_wake: false,
         };
         plan(&s.state, &ctx, call)
     };
-
-    let pin_tech = ToolCall::SetDriver {
-        agent: s.f.tech,
-        driver: Some(codex_pin.clone()),
+    let on = |of: x100_core::harness::HarnessModel, effort| ModelChoice {
+        harness: Some(of.harness),
+        model: of.model,
+        effort,
     };
-    assert!(call_with_daemon(s.f.ceo, &pin_tech).is_ok());
-    let after = s.folds(s.f.ceo, &pin_tech);
-    assert_eq!(
-        after.agent(s.f.tech).unwrap().driver,
-        Some(codex_pin.clone())
-    );
-
-    // Lead can pin its own worker, but not another lead or the chief.
-    let pin_backend = ToolCall::SetDriver {
-        agent: s.f.backend,
-        driver: Some(codex_pin.clone()),
+    let with = |models: Vec<ModelChoice>| ToolCall::Delegate {
+        to: Delegatee::Child(s.f.backend),
+        task: new_task("A task"),
+        effort: Effort::Medium,
+        priority: Default::default(),
+        models,
     };
-    assert!(call_with_daemon(s.f.tech, &pin_backend).is_ok());
-    let refused_other_lead = call_with_daemon(
-        s.f.tech,
-        &ToolCall::SetDriver {
-            agent: s.f.product,
-            driver: Some(codex_pin.clone()),
-        },
-    )
-    .unwrap_err();
-    assert!(
-        refused_other_lead.contains("workers under it"),
-        "{refused_other_lead}"
-    );
+    let list = vec![on(opus(), Effort::High), on(gpt(), Effort::Medium)];
+    let plan = call_with_daemon(s.f.tech, &with(list.clone())).expect("an allowed list");
+    let opened = plan.events.iter().find_map(|(_, e)| match e {
+        x100_core::event::ProjectEvent::TaskOpened {
+            opening: x100_core::task::Opening::Delegated(a),
+            ..
+        } => Some(a.models.clone()),
+        _ => None,
+    });
+    assert_eq!(opened, Some(list.clone()));
 
-    // Workers cannot call set_driver.
-    let refused_worker = call_with_daemon(s.f.backend, &pin_backend).unwrap_err();
-    assert!(
-        refused_worker.contains("only managers") && refused_worker.contains("`set_driver`"),
-        "{refused_worker}"
-    );
-
-    // Disallowed provider/model is refused with the project's allowed list.
-    let bad_model = ToolCall::SetDriver {
-        agent: s.f.backend,
-        driver: Some(DriverPin {
-            provider: Some(HarnessProvider::Antigravity),
-            harness: None,
-            model: Some(ModelName("nonexistent-model".into())),
-        }),
+    // A model no allowed harness offers is refused, with what is allowed.
+    let unknown = ModelChoice {
+        harness: None,
+        model: ModelName("nonexistent-model".into()),
+        effort: Effort::High,
     };
-    let refused_bad = call_with_daemon(s.f.ceo, &bad_model).unwrap_err();
-    assert!(refused_bad.contains("not allowed"), "{refused_bad}");
-    assert!(refused_bad.contains("codex"), "{refused_bad}");
-
-    // Delegating to a new_worker with a driver pin persists it onto the new worker.
-    let worker = Delegatee::NewWorker {
-        role: "Design".into(),
-        charter: "Generates mockups.".into(),
-        effort: None,
-        driver: Some(Box::new(codex_pin.clone())),
-        manager: false,
-        max_concurrency: None,
-    };
-    let after = s.folds(s.f.tech, &delegate(worker, Effort::Medium));
-    let design = after
-        .agents()
-        .find(|a| a.role == "Design")
-        .expect("created");
-    assert_eq!(design.driver, Some(codex_pin));
-
-    // Passing driver: None clears the pin back to automatic.
-    let cleared = s.folds(
-        s.f.ceo,
-        &ToolCall::SetDriver {
-            agent: s.f.tech,
-            driver: None,
-        },
-    );
-    assert_eq!(cleared.agent(s.f.tech).unwrap().driver, None);
+    let refused = call_with_daemon(s.f.tech, &with(vec![unknown])).unwrap_err();
+    assert!(refused.contains("no allowed harness offers"), "{refused}");
+    assert!(refused.contains("gpt-codex"), "{refused}");
+    // So is an effort the model does not offer, and the same entry twice.
+    let refused = call_with_daemon(s.f.tech, &with(vec![on(opus(), Effort::Low)]));
+    assert!(refused.is_err(), "{refused:?}");
+    let twice = vec![on(gpt(), Effort::Medium), on(gpt(), Effort::Medium)];
+    let refused = call_with_daemon(s.f.tech, &with(twice)).unwrap_err();
+    assert!(refused.contains("twice"), "{refused}");
 }
 
 #[test]
@@ -1550,6 +1800,7 @@ fn first_class_spec_docs_specs_codebases_environments_evidence_and_vault_scopes(
         own_changes: &[],
         pages: &[],
         found: None,
+        file_read: None,
         daemon: Some(&daemon),
         suppress_comment_wake: false,
     };
@@ -1612,7 +1863,6 @@ fn a_project_from_before_initialization_keeps_its_team_at_work_and_grows_it_once
             charter: "Draws it.".into(),
             effort: EffortRange::FULL,
             budget: Money::from_dollars(1),
-            driver: None,
         }],
     };
     assert_eq!(s.refused(s.f.ceo, &form), wanted);
@@ -1623,7 +1873,6 @@ fn a_project_from_before_initialization_keeps_its_team_at_work_and_grows_it_once
         effort: None,
         budget: None,
         max_concurrency: None,
-        driver: None,
     };
     assert_eq!(s.refused(s.f.tech, &create), wanted);
     let to_new = delegate(
@@ -1631,7 +1880,6 @@ fn a_project_from_before_initialization_keeps_its_team_at_work_and_grows_it_once
             role: "Copy".into(),
             charter: "Writes the words.".into(),
             effort: None,
-            driver: None,
             manager: false,
             max_concurrency: None,
         },
@@ -1644,7 +1892,6 @@ fn a_project_from_before_initialization_keeps_its_team_at_work_and_grows_it_once
             charter: "Draws it.".into(),
             effort: EffortRange::FULL,
             budget: Money::from_dollars(1),
-            driver: None,
         })],
         telemetry: "Two pages wait on a designer.".into(),
         team_toml: String::new(),
@@ -1759,6 +2006,7 @@ fn every_delegator_above_a_hand_on_waits_for_the_report_that_comes_to_it() {
         task: under(epic, "Ship the waiting story"),
         effort: Effort::High,
         priority: Default::default(),
+        models: vec![],
     };
     s.state = s.settles(ceo, &story);
     let story = s
@@ -1783,12 +2031,12 @@ fn every_delegator_above_a_hand_on_waits_for_the_report_that_comes_to_it() {
         task: Delegated::Held(story),
         effort: Effort::High,
         priority: Default::default(),
+        models: vec![],
     };
     let hire = |role: &str, manager| Delegatee::NewWorker {
         role: role.into(),
         charter: "Do the story.".into(),
         effort: None,
-        driver: None,
         manager,
         max_concurrency: None,
     };
@@ -1917,6 +2165,7 @@ fn a_wait_opened_after_a_report_below_a_hand_on_is_not_over() {
             task: under(epic, "Report below first"),
             effort: Effort::High,
             priority: Default::default(),
+            models: vec![],
         },
     );
     let story = s
@@ -1933,6 +2182,7 @@ fn a_wait_opened_after_a_report_below_a_hand_on_is_not_over() {
             task: Delegated::Held(story),
             effort: Effort::High,
             priority: Default::default(),
+            models: vec![],
         },
     );
     s.state = s.settles(

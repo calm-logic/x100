@@ -364,4 +364,10 @@ impl Enter for Enterer {
             .stderr(Stdio::null());
         Some(c)
     }
+
+    /// The helper's `exec` stops the command inside through the runtime, which can take seconds
+    /// under load; killed first, it would leave the command running in the container.
+    fn stop_grace(&self) -> Duration {
+        crate::helper::STOP_TAKES.saturating_add(Duration::from_secs(1))
+    }
 }

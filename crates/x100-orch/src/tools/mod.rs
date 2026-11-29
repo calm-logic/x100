@@ -16,7 +16,7 @@ mod memory;
 mod process;
 mod reflect;
 mod schema;
-mod setup;
+pub(crate) mod setup;
 mod talk;
 mod team;
 mod work;
@@ -43,6 +43,7 @@ pub(crate) use memory::{MemoryPlan, QUERY_WORDS};
 pub(crate) use process::ProcessPlan;
 pub(crate) use reflect::{READ_LOG_MAX, TrialPlan};
 pub(crate) use schema::schema;
+pub(crate) use team::{read_as_image, unreadable};
 pub(crate) use work::{merged, report_failed};
 
 /// Who is calling, and what the call may assume about the world outside the log.
@@ -70,6 +71,9 @@ pub(crate) struct Ctx<'a> {
     pub pages: &'a [String],
     /// For `request_access`: what the daemon finds at the path now, or why it cannot be granted.
     pub found: Option<&'a Result<x100_core::access::Found, String>>,
+    /// For `read_file`: the file's bytes, read from the file store when the file is one the tool
+    /// reads, or why they could not be.
+    pub file_read: Option<&'a Result<Vec<u8>, String>>,
     /// The daemon's state when available, used to validate pinned harnesses and models.
     pub daemon: Option<&'a DaemonState>,
     /// For `comment`: whether the decision model judged this worker comment as FYI-only so its
@@ -194,7 +198,7 @@ impl MergePlan {
                 task,
                 by: delegator,
                 from: a.assignee,
-                into: Target::Agent(delegator),
+                into: Target::accepting(state, delegator, task),
             },
             Party::Builder => MergePlan {
                 task,
@@ -266,7 +270,8 @@ pub(crate) fn plan(state: &ProjectState, ctx: &Ctx, call: &ToolCall) -> Result<P
             task,
             effort,
             priority,
-        } => work::delegate(&at, to, task, *effort, *priority),
+            models,
+        } => work::delegate(&at, to, task, *effort, *priority, models),
         ToolCall::Review { task, verdict } => work::review(&at, *task, verdict),
         ToolCall::Report {
             task,
@@ -404,8 +409,8 @@ pub(crate) fn plan(state: &ProjectState, ctx: &Ctx, call: &ToolCall) -> Result<P
         ToolCall::FormTeam { leads } => team::form(&at, leads),
         ToolCall::SetEffort { agent, range } => team::set_effort(&at, *agent, *range),
         ToolCall::SetBudget { lead, budget } => team::set_budget(&at, *lead, *budget),
-        ToolCall::SetDriver { agent, driver } => team::set_driver(&at, *agent, driver.clone()),
         ToolCall::ReadSpec { spec } => team::read_spec(&at, *spec),
+        ToolCall::ReadFile { file } => team::read_file(&at, *file),
         ToolCall::WriteSpec { spec, status, body } => team::write_spec(&at, *spec, *status, body),
         ToolCall::AddFile {
             name,
@@ -445,7 +450,6 @@ pub(crate) fn plan(state: &ProjectState, ctx: &Ctx, call: &ToolCall) -> Result<P
             effort,
             budget,
             max_concurrency,
-            driver,
         } => team::create_worker(
             &at,
             role,
@@ -454,7 +458,6 @@ pub(crate) fn plan(state: &ProjectState, ctx: &Ctx, call: &ToolCall) -> Result<P
             *effort,
             *budget,
             *max_concurrency,
-            driver.as_deref(),
         ),
         ToolCall::ListSecrets {} => team::list_secrets(&at),
         ToolCall::UpdateProjectSettings {
@@ -816,7 +819,6 @@ pub(crate) fn reply(call: &ToolCall, events: &[ProjectEvent]) -> String {
         }
         ToolCall::SetEffort { agent, .. } => json!({ "agent": agent }),
         ToolCall::SetBudget { lead, .. } => json!({ "agent": lead }),
-        ToolCall::SetDriver { agent, driver } => json!({ "agent": agent, "driver": driver }),
         ToolCall::CreateWorker { .. } => {
             let added = events.iter().find_map(|e| match e {
                 ProjectEvent::AgentAdded(a) => Some(json!({

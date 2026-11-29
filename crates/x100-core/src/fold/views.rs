@@ -262,18 +262,15 @@ impl ProjectState {
             .collect()
     }
 
-    /// The live work driver acting for `agent` on `task` (or any live work driver when `task` is
-    /// `None`).
+    /// The live work driver acting for `agent` on `task`, by [`crate::driver::acts_for`] (or any
+    /// live work driver when `task` is `None`).
     pub fn acting_driver_for(&self, agent: AgentId, task: Option<TaskId>) -> Option<DriverId> {
         let a = self.agents.get(&agent)?;
         a.drivers.iter().rev().copied().find(|d| {
             self.drivers.get(d).is_some_and(|r| {
                 r.driver.purpose == Purpose::Work
                     && r.state.is_live()
-                    && match task {
-                        Some(t) => r.driver.task == Some(t) || r.task == Some(t),
-                        None => true,
-                    }
+                    && task.is_none_or(|t| r.task == Some(t))
             })
         })
     }
@@ -545,6 +542,7 @@ mod tests {
             purpose: Purpose::Work,
             view: View::Headless,
             why,
+            chosen: Default::default(),
             task: None,
         };
         // Cold CEO driver with 2 turns (1 warm turn), then evicted and resumed with 1 turn.

@@ -99,7 +99,6 @@ impl Log {
                 charter: "Work.".into(),
                 position,
                 appearance: Appearance::default(),
-                driver: None,
                 max_concurrency: 1,
             }));
         }
@@ -145,6 +144,7 @@ impl Log {
                     delegator,
                     assignee,
                     effort: Effort::Medium,
+                    models: vec![],
                     handed_from: None,
                 }),
                 None => Opening::Raised,
@@ -358,13 +358,9 @@ fn a_collapsed_branch_keeps_its_roll_up_and_says_what_under_it_needs_the_builder
     let mut folding = Folding::default();
     let open = Roadmap::read(&log.state, &folding);
     assert_eq!(
-        (row(&open, HALTED).needs_you, row(&open, HALTED).stoppable),
-        (1, true),
-        "the builder's own stop waits on the halted story, which it can start again"
-    );
-    assert!(
-        !row(&open, HALTED_STEP).stoppable,
-        "the step is held by its story's stop"
+        row(&open, HALTED).needs_you,
+        1,
+        "the builder's own stop waits on the halted story"
     );
     assert_eq!(row(&open, SITE).needs_words(), None);
 
@@ -413,6 +409,7 @@ fn a_finished_branch_folds_once_everything_under_it_is_done_and_comes_back_with_
             delegator: Party::Builder,
             assignee: CHIEF,
             effort: Effort::Medium,
+            models: vec![],
             handed_from: None,
         }),
     );
@@ -498,6 +495,7 @@ fn tasks_from_a_log_before_the_tree_sit_at_the_top() {
                 delegator: Party::Builder,
                 assignee: CHIEF,
                 effort: Effort::Medium,
+                models: vec![],
                 handed_from: None,
             }),
         });
@@ -558,6 +556,7 @@ fn tasks_expose_multi_spec_line_item_links_and_specs_list_linked_tasks() {
             delegator: Party::Builder,
             assignee: CHIEF,
             effort: Effort::High,
+            models: vec![],
             handed_from: None,
         }),
     });

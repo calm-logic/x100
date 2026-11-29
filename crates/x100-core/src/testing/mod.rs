@@ -202,6 +202,7 @@ impl LogBuilder {
             purpose,
             view: View::Headless,
             why,
+            chosen: Default::default(),
             task: None,
         };
         self.push(Actor::Daemon, ProjectEvent::DriverStarted(driver));

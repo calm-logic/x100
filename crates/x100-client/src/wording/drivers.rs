@@ -10,7 +10,7 @@ use x100_core::harness::{OneOffCall, OneOffPurpose, ProviderFailure};
 use x100_core::id::DriverId;
 use x100_core::ledger::BudgetReached;
 use x100_core::money::Percent;
-use x100_core::rating::{ChiefRating, Rated};
+use x100_core::rating::{ChiefRating, Rated, Rates};
 
 use super::{Names, duration, snippet};
 use crate::words;
@@ -91,7 +91,7 @@ pub(super) fn handoff(n: &Names, h: &Handoff) -> String {
     format!("taking over from {from} because {cause}{left}")
 }
 
-fn failure(f: &Failure) -> String {
+pub(crate) fn failure(f: &Failure) -> String {
     match f {
         Failure::ProcessExited { code: Some(c) } => format!("the process exited with code {c}"),
         Failure::ProcessExited { code: None } => "the process was ended by a signal".into(),
@@ -103,12 +103,13 @@ fn failure(f: &Failure) -> String {
     }
 }
 
-fn planned(p: PlannedReason) -> &'static str {
+pub(crate) fn planned(p: PlannedReason) -> &'static str {
     match p {
         PlannedReason::ContextFull => "its context was full",
         PlannedReason::EffortChanged => "the effort the task needs changed",
         PlannedReason::Disallowed => "the builder stopped allowing it",
         PlannedReason::RangeNarrowed => "the effort range was narrowed",
+        PlannedReason::Picked => "the builder picked another model in the chat",
     }
 }
 
@@ -121,10 +122,32 @@ pub(crate) fn unfit(u: Unfit) -> &'static str {
         Unfit::Allowance => "its login has used what this work may use of a usage window",
         Unfit::RangeNarrowed => "the effort range was narrowed",
         Unfit::EffortChanged => "the task needs more effort than it runs at",
+        Unfit::OffTheList => "its task is to run on a list of models it is not on",
+        Unfit::NotPicked => "the builder picked another model in the chat",
     }
 }
 
-fn stop_reason(s: StopReason) -> &'static str {
+/// Why a driver was retired, in the words the Log and an agent's transcript use.
+pub(crate) fn retired(r: RetireReason) -> &'static str {
+    match r {
+        RetireReason::ContextFull => "its context was full",
+        RetireReason::TooManyTasks => "it had done many tasks",
+        RetireReason::WarmTooLong => "it was warm too long",
+        RetireReason::TooOld => "it was too old",
+        RetireReason::CannotCompact => "it could not compact",
+        RetireReason::AgentRetired => "the agent was retired",
+        RetireReason::Unfit(why) => unfit(why),
+        RetireReason::ProjectSetUp => {
+            "the project was set up, and work goes on in its code directory"
+        }
+        RetireReason::SandboxChanged => {
+            "what the project's sandboxes show changed, and a new sandbox shows it"
+        }
+        RetireReason::SlotNeeded => "another agent needed its driver slot while it sat warm",
+    }
+}
+
+pub(crate) fn stop_reason(s: StopReason) -> &'static str {
     match s {
         StopReason::ReplacedByBuilder => "the builder replaced it",
         StopReason::DaemonRestarted => "the daemon restarted",
@@ -159,32 +182,17 @@ pub(super) fn driver_event(n: &Names, driver: DriverId, event: &DriverEvent) -> 
             "Handing {who}'s work to a new driver because {}",
             planned(*reason)
         ),
-        DriverEvent::Retired(reason) => format!(
-            "Retired {who}'s driver: {}",
-            match reason {
-                RetireReason::ContextFull => "its context was full",
-                RetireReason::TooManyTasks => "it had done many tasks",
-                RetireReason::WarmTooLong => "it was warm too long",
-                RetireReason::TooOld => "it was too old",
-                RetireReason::CannotCompact => "it could not compact",
-                RetireReason::AgentRetired => "the agent was retired",
-                RetireReason::Unfit(why) => unfit(*why),
-                RetireReason::ProjectSetUp => {
-                    "the project was set up, and work goes on in its code directory"
-                }
-                RetireReason::SandboxChanged => {
-                    "what the project's sandboxes show changed, and a new sandbox shows it"
-                }
-                RetireReason::SlotNeeded => {
-                    "another agent needed its driver slot while it sat warm"
-                }
-            }
-        ),
+        DriverEvent::Retired(reason) => format!("Retired {who}'s driver: {}", retired(*reason)),
         DriverEvent::Stopped(reason) => {
             format!("Stopped {who}'s driver: {}", stop_reason(*reason))
         }
         DriverEvent::Failed(Failure::Error {
-            provider: Some(ProviderFailure::UsageLimit { said, resets_at }),
+            provider:
+                Some(ProviderFailure::UsageLimit {
+                    said,
+                    resets_at,
+                    backoff,
+                }),
             ..
         }) => {
             let account = n
@@ -199,9 +207,16 @@ pub(super) fn driver_event(n: &Names, driver: DriverId, event: &DriverEvent) -> 
                 || "until it resets, at a time it did not give".into(),
                 |at| format!("until {}", words::moment(at)),
             );
+            let held = backoff.map_or_else(String::new, |b| {
+                format!(
+                    ", a cool-off of {}, number {} in a row with no reset given",
+                    words::duration(b.lasts),
+                    b.count
+                )
+            });
             format!(
                 "{who}'s driver stopped because {account} is out of usage, and it is skipped \
-                 {until}: {}",
+                 {until}{held}: {}",
                 snippet(said)
             )
         }
@@ -221,6 +236,9 @@ pub(super) fn one_off(n: &Names, c: &OneOffCall) -> String {
         }
         OneOffPurpose::Judge { .. } => format!("Asked {by} to judge a trial"),
         OneOffPurpose::Rate { .. } => format!("Asked {by} how hard the builder's first message is"),
+        OneOffPurpose::RateTask { task } => {
+            format!("Asked {by} how hard the builder's task {} is", n.task(task))
+        }
         OneOffPurpose::RouteTurn { agent } => {
             format!(
                 "Asked {by} to route the effort tier for {}'s next turn",
@@ -245,8 +263,12 @@ pub(super) fn one_off(n: &Names, c: &OneOffCall) -> String {
     }
 }
 
-/// What came of rating the builder's first message, and what it asks for.
-pub(super) fn rating(r: &ChiefRating) -> String {
+/// What came of rating the builder's first message or task, and what it asks for.
+pub(super) fn rating(n: &Names, r: &ChiefRating) -> String {
+    let what = match r.of {
+        Rates::Message(_) => "the builder's first message".to_owned(),
+        Rates::Task(t) => format!("the builder's task {}", n.task(t)),
+    };
     let asks = match r.effort {
         Some(e) => format!(
             "{} at {} effort",
@@ -261,16 +283,15 @@ pub(super) fn rating(r: &ChiefRating) -> String {
             confidence,
             ..
         } => format!(
-            "Rated the builder's first message {}, {}% sure: the chief gets {asks}",
+            "Rated {what} {}, {}% sure: the chief gets {asks}",
             words::difficulty(*difficulty),
             confidence.value()
         ),
-        Rated::NotConnected => format!(
-            "Did not rate the builder's first message, as no decision model is connected: the \
-             chief gets {asks}"
-        ),
+        Rated::NotConnected => {
+            format!("Did not rate {what}, as no decision model is connected: the chief gets {asks}")
+        }
         Rated::NoAnswer { why, .. } => format!(
-            "Could not rate the builder's first message ({}): the chief gets {asks}",
+            "Could not rate {what} ({}): the chief gets {asks}",
             snippet(why)
         ),
     }
@@ -289,8 +310,11 @@ pub(super) fn rated_choice(n: &Names, d: &Driver) -> Option<String> {
         .and_then(|h| h.models.iter().find(|m| m.model == d.model))
         .map(|m| m.tier)?;
     let rated = match r.difficulty() {
-        Some(d) => format!(" for a first message rated {}", words::difficulty(d)),
-        None => ", as the first message was not rated".to_owned(),
+        Some(d) => format!(" for {} rated {}", rated_what(r), words::difficulty(d)),
+        None => match r.of {
+            Rates::Message(_) => ", as the first message was not rated".to_owned(),
+            Rates::Task(_) => ", as the new task was not rated".to_owned(),
+        },
     };
     let short = if tier < r.tier {
         format!(", as the builder allows nothing on {}", words::tier(r.tier))
@@ -298,4 +322,12 @@ pub(super) fn rated_choice(n: &Names, d: &Driver) -> Option<String> {
         String::new()
     };
     Some(format!("{}{rated}{short}", words::tier(tier)))
+}
+
+/// What a rating rated, as the line for the driver it chose says it.
+fn rated_what(r: &ChiefRating) -> &'static str {
+    match r.of {
+        Rates::Message(_) => "a first message",
+        Rates::Task(_) => "a new task",
+    }
 }

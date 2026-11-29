@@ -158,6 +158,9 @@ pub enum ProjectEvent {
     /// is ruled anew: held for review again.
     MergeRemade(Remade),
     MessageSent(Message),
+    /// The builder changed the chat's pick for the chief, sending a message with it: `None` is
+    /// Auto. Only the builder sets it.
+    ChatPickSet(Option<crate::message::ChatPick>),
     JobScheduled(Job<ProjectJob>),
     Job {
         job: JobId,
@@ -311,5 +314,14 @@ pub enum ProjectEvent {
     EvidenceRecorded(EvidenceItem),
     EvidenceRemoved {
         evidence: EvidenceId,
+    },
+
+    /// What a one-off migration took out of the log, in the place of the row it replaced, so
+    /// every sequence number after it, and every reference to one, stays as it was. `migration`
+    /// names the migration by its date, and `what` says what the row was, such as `driver_set`.
+    /// It changes nothing.
+    Removed {
+        migration: String,
+        what: String,
     },
 }

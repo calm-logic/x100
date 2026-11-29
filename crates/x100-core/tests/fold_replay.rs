@@ -219,6 +219,7 @@ fn a_second_driver_acting_for_an_agent_is_an_error() {
         purpose: Purpose::Work,
         view: View::Headless,
         why: StartReason::Wake,
+        chosen: Default::default(),
         task: None,
     };
     let (mut state, e) = appended(
@@ -229,14 +230,16 @@ fn a_second_driver_acting_for_an_agent_is_an_error() {
     let err = state.apply(&e).unwrap_err();
     assert_eq!(err.cause, Corrupt::SecondDriver(f.backend_driver));
 
-    // A driver outside its agent's range is refused too.
+    // A new driver outside its agent's range is refused at admission. A stored one opens as it
+    // was: until PRD-83 a builder's message at that effort let the chief's driver start beyond
+    // its range, so a log written then may hold one.
     let low = Driver {
         agent: f.research,
         effort: Effort::Max,
         ..driver
     };
     let (mut state, e) = appended(&f, Actor::Daemon, ProjectEvent::DriverStarted(low));
-    let err = state.apply(&e).unwrap_err();
+    let err = state.admit(&e).unwrap_err();
     assert_eq!(
         err.cause,
         Corrupt::OutOfRange {
@@ -244,6 +247,9 @@ fn a_second_driver_acting_for_an_agent_is_an_error() {
             range: EffortRange::new(Effort::Low, Effort::High).unwrap(),
         }
     );
+    state
+        .apply(&e)
+        .expect("a stored start beyond the range opens");
 }
 
 #[test]
@@ -338,7 +344,6 @@ fn a_change_that_puts_the_leads_over_the_total_is_an_error() {
             budget: Money::from_dollars(20),
         },
         appearance: x100_core::appearance::Appearance::default(),
-        driver: None,
         max_concurrency: 1,
     };
     let (mut state, e) = appended(&f, Actor::Agent(f.ceo), ProjectEvent::AgentAdded(lead));

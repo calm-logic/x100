@@ -54,8 +54,6 @@ fn new_project() -> ProjectState {
             body: body.into(),
             attachments,
             in_reply_to: None,
-            model: None,
-            effort: None,
         })
     };
     let file = ProjectEvent::FileAdded(FileRef {
@@ -113,6 +111,7 @@ fn call(
         own_changes: &[],
         pages: &[],
         found: None,
+        file_read: None,
         daemon: None,
         suppress_comment_wake: false,
     };
@@ -178,8 +177,6 @@ fn says(state: &mut ProjectState, body: &str) {
         body: body.into(),
         attachments: vec![],
         in_reply_to: None,
-        model: None,
-        effort: None,
     });
     let at = Timestamp::from_millis(1_500);
     state
@@ -392,7 +389,6 @@ fn form_team() -> ToolCall {
             charter: "Builds the shop.".into(),
             effort: EffortRange::FULL,
             budget: Money::from_dollars(5),
-            driver: None,
         }],
     }
 }
@@ -443,7 +439,6 @@ fn an_import_is_initialized_once_its_brd_prd_and_add_are_written() {
         effort: None,
         budget: None,
         max_concurrency: None,
-        driver: None,
     };
     let refused = call(&named, CEO, None, &create).unwrap_err();
     assert!(
@@ -527,4 +522,69 @@ fn a_project_set_up_before_initialization_forms_its_team_only_after_initialize_p
     );
     assert!(initialized.project().unwrap().is_initialized());
     call(&initialized, CEO, Some("/x"), &form_team()).unwrap();
+}
+
+/// The same project with a lead its chief added before the rule, as its stored log holds it.
+fn with_a_lead_before_initialization() -> ProjectState {
+    let mut state = set_up_before_initialization();
+    let seq = Seq(state.seq().unwrap().0 + 1);
+    state
+        .apply(&Envelope {
+            seq,
+            at: Timestamp::from_millis(1_600),
+            by: Actor::Agent(CEO),
+            event: ProjectEvent::AgentAdded(x100_core::agent::Agent {
+                id: AgentId::from_u128(2),
+                role: "Dev".into(),
+                charter: "Builds.".into(),
+                position: x100_core::agent::Position::Lead {
+                    effort: EffortRange::FULL,
+                    budget: Money::from_dollars(10),
+                },
+                appearance: Default::default(),
+                max_concurrency: 1,
+            }),
+        })
+        .unwrap();
+    state
+}
+
+/// Applies `events` as the store would, admitted first.
+fn appended(state: &ProjectState, events: crate::ctx::Events) -> ProjectState {
+    fold(
+        state,
+        Plan {
+            events,
+            ..Plan::default()
+        },
+    )
+}
+
+#[test]
+fn a_team_never_initialized_wakes_its_chief_once_and_an_initialized_one_never() {
+    let clock = FakeClock::new(Timestamp::from_millis(3_000));
+    let state = with_a_lead_before_initialization();
+    let reminder = super::remind_to_initialize(&state, &clock);
+    let woken = appended(&state, reminder);
+    let notes: Vec<_> = woken
+        .agent(CEO)
+        .unwrap()
+        .inbox
+        .waiting()
+        .filter_map(|i| match woken.agent(CEO).unwrap().items.get(&i) {
+            Some(InboxItem::Job { note, .. }) => Some(note.clone()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(notes, vec![super::INITIALIZE_IT.to_owned()]);
+    // While the note waits unread, a second start adds none.
+    assert!(super::remind_to_initialize(&woken, &clock).is_empty());
+    // No team, nothing to hold up: a project from before the rule that never formed one.
+    assert!(super::remind_to_initialize(&set_up_before_initialization(), &clock).is_empty());
+    // Initialized, nobody is woken.
+    let initialized = fold(
+        &woken,
+        call(&woken, CEO, Some("/x"), &ToolCall::InitializeProject {}).unwrap(),
+    );
+    assert!(super::remind_to_initialize(&initialized, &clock).is_empty());
 }

@@ -35,6 +35,7 @@ use x100_store::{Git, ProjectStore};
 pub use items::{describe, turn_input};
 pub(crate) use why::last_turn;
 
+pub(crate) use items::failure;
 use items::party;
 
 use crate::branches;
@@ -548,9 +549,8 @@ fn head_split(
     if is_manager && !for_.allowed_drivers.trim().is_empty() {
         let _ = write!(
             init,
-            "\nALLOWED HARNESSES & MODELS (automatic by default; pin a worker only when asked or \
-             for a specialist role via `driver` on `form_team`/`create_worker`/`propose_change`/\
-             `delegate` `new_worker`, or `set_driver`):\n{}\n",
+            "\nALLOWED HARNESSES & MODELS (for `models` on `delegate`, the ordered model and \
+             effort pairs a task runs on; leave it out for the daemon to choose):\n{}\n",
             for_.allowed_drivers.trim_end()
         );
     }
@@ -578,7 +578,12 @@ fn head_split(
             let _ = writeln!(init, "Effort: {:?}", a.effort);
         }
         init.push_str(&place(state, t.task.id));
-        let _ = writeln!(init, "{}", t.task.ask);
+        let _ = writeln!(
+            init,
+            "{}{}",
+            t.task.ask,
+            items::attachments(state, &t.task.attachments)
+        );
         match &t.progress {
             Some(pr) => {
                 let done = pr
@@ -652,7 +657,11 @@ fn head_split(
         init.push_str("\nYOUR INBOX, NOT YET HANDLED:\n");
         for id in a.inbox.unhandled() {
             if let Some(item) = a.items.get(&id) {
-                let _ = writeln!(init, "- {}", describe(state, item).replace('\n', "\n  "));
+                let _ = writeln!(
+                    init,
+                    "- {}",
+                    describe(state, agent, item).replace('\n', "\n  ")
+                );
             }
         }
     }
@@ -873,9 +882,15 @@ fn chat(state: &ProjectState) -> String {
             if body.len() < m.message.body.len() {
                 body.push('…');
             }
-            let files = match m.message.attachments.len() {
-                0 => String::new(),
-                n => format!(" [{n} attached]"),
+            // By id, so the chief can still pass on a file from a message its inbox no longer
+            // holds.
+            let files = match &m.message.attachments[..] {
+                [] => String::new(),
+                some => {
+                    let named: Vec<String> =
+                        some.iter().map(|f| items::file_named(state, *f)).collect();
+                    format!(" [attached: {}]", named.join(", "))
+                }
             };
             Some(format!("- {who}: {}{files}\n", body.replace('\n', "\n  ")))
         })
@@ -892,25 +907,7 @@ fn member(state: &ProjectState, agent: AgentId) -> String {
         _ => "Worker",
     };
     let role = state.agent(agent).map_or("", |a| a.role.as_str());
-    let pin = state
-        .agent(agent)
-        .and_then(|a| a.driver.as_ref())
-        .filter(|d| !d.is_empty())
-        .map(|d| {
-            let mut parts = Vec::new();
-            if let Some(p) = d.provider {
-                parts.push(p.name().to_owned());
-            }
-            if let Some(h) = d.harness {
-                parts.push(h.to_string());
-            }
-            if let Some(m) = &d.model {
-                parts.push(m.0.clone());
-            }
-            format!(" [driver: {}]", parts.join(" / "))
-        })
-        .unwrap_or_default();
-    format!("{position} {role}: {agent}{pin}\n")
+    format!("{position} {role}: {agent}\n")
 }
 
 /// A child worker in volatile context: its labelled id line followed by its status and a short

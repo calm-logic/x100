@@ -60,6 +60,9 @@ pub fn binary(name: &str) -> PathBuf {
 pub struct Daemon {
     pub dir: tempfile::TempDir,
     child: Option<Child>,
+    /// What it was started with, to start it again the same way.
+    scripts: PathBuf,
+    env: Vec<(String, String)>,
 }
 
 impl Daemon {
@@ -87,14 +90,28 @@ impl Daemon {
             }
             None => PathBuf::from(SCRIPTS),
         };
-        let child = Command::new(binary("x100d"))
+        let env: Vec<(String, String)> = env
+            .iter()
+            .map(|(k, v)| ((*k).to_owned(), v.clone()))
+            .collect();
+        let child = Daemon::spawn(dir.path(), &scripts, &env);
+        Daemon {
+            dir,
+            child: Some(child),
+            scripts,
+            env,
+        }
+    }
+
+    fn spawn(dir: &Path, scripts: &Path, env: &[(String, String)]) -> Child {
+        Command::new(binary("x100d"))
             .arg("--data-dir")
-            .arg(dir.path().join("data"))
+            .arg(dir.join("data"))
             // Code directories go under the test's own directory, never the builder's `~/x100`.
             .arg("--projects-root")
-            .arg(dir.path().join("projects"))
+            .arg(dir.join("projects"))
             .arg("--scripts-dir")
-            .arg(&scripts)
+            .arg(scripts)
             .arg("--fake-harness")
             .arg(binary("x100d-fake-harness"))
             .arg("--fake-clock")
@@ -106,14 +123,21 @@ impl Daemon {
             .env("X100_NO_KEYCHAIN", "1")
             .env("X100_DOCKER", "/nonexistent/x100-test/docker")
             .env("X100_GH", "/nonexistent/x100-test/gh")
-            .envs(env.iter().map(|(k, v)| (*k, v)))
+            .envs(env.iter().map(|(k, v)| (k, v)))
             .stdin(Stdio::null())
             .spawn()
-            .expect("x100d starts");
-        Daemon {
-            dir,
-            child: Some(child),
-        }
+            .expect("x100d starts")
+    }
+
+    /// Stops it as the builder does, and waits until it has.
+    pub fn stop_now(&mut self) {
+        self.stop();
+    }
+
+    /// The same build started again on the same data, once it has stopped.
+    pub fn start_again(&mut self) {
+        assert!(self.child.is_none(), "the daemon was stopped first");
+        self.child = Some(Daemon::spawn(self.dir.path(), &self.scripts, &self.env));
     }
 
     pub fn socket(&self) -> PathBuf {
@@ -366,15 +390,9 @@ impl Screen {
     }
 
     /// Redraws until `done` holds for the screen, applying what arrives meanwhile.
-    pub fn wait_for(
-        &mut self,
-        rt: &tokio::runtime::Runtime,
-        what: &str,
-        mut done: impl FnMut(&str) -> bool,
-    ) -> String {
+    pub fn wait_for(&mut self, what: &str, mut done: impl FnMut(&str) -> bool) -> String {
         let until = Instant::now() + WAIT;
         loop {
-            let _ = rt;
             std::thread::sleep(Duration::from_millis(5));
             let text = self.text();
             if done(&text) {

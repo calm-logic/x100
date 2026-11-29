@@ -30,7 +30,7 @@ use crate::error::{Error, Result, io};
 pub use branch::MergeOutcome;
 pub use private::{Private, Synced};
 pub use review::{DiffPage, Landed, Prepared};
-pub use snapshot::{Change, ChangeKind, Diff};
+pub use snapshot::{Change, ChangeKind, Diff, Undone};
 
 /// A project's code directory: its own repository, and `.x100/` beside it with the agents' worktrees
 /// and what x100 writes there for people, kept out of the repository.
@@ -58,13 +58,14 @@ impl Git {
             .join(agent.to_string())
     }
 
-    /// Where a task's worktree is, used when a worker runs multiple tasks concurrently or a task
-    /// needs its own isolated branch checkout.
-    pub fn task_worktree_path(&self, task: TaskId) -> PathBuf {
+    /// Where an agent's worktree for one task is, used when it runs several tasks at once. Named
+    /// for the agent as well as the task: a task handed on between two such agents has a worktree
+    /// for each, so neither works on the other's checkout.
+    pub fn task_worktree_path(&self, agent: AgentId, task: TaskId) -> PathBuf {
         self.project
             .join(".x100")
             .join("worktrees")
-            .join(task.to_string())
+            .join(format!("{agent}-{task}"))
     }
 
     /// Makes the directory ready for x100: starts a repository if there is none, keeps `.x100/`

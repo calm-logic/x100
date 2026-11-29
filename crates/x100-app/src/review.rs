@@ -27,6 +27,8 @@ use crate::{glass, theme, widgets};
 
 pub enum ReviewEvent {
     Close,
+    /// An id a line's comment names was clicked.
+    OpenRef(crate::markdown::Ref),
 }
 
 pub struct ReviewView {
@@ -38,6 +40,8 @@ pub struct ReviewView {
     diff: Option<Result<MergeDiff, String>>,
     page: usize,
     rows: Vec<Row>,
+    /// Each comment row's body, with the ids it names drawn by name, parsed once per set of rows.
+    parsed: std::collections::HashMap<usize, crate::markdown::Markdown>,
     list: ListState,
     /// The line a comment is being written on: its file, its number, and whether it is one the
     /// merge removes, numbered in the file before the merge.
@@ -92,6 +96,7 @@ impl ReviewView {
             diff: None,
             page: 0,
             rows: Vec::new(),
+            parsed: Default::default(),
             list: ListState::new(0, ListAlignment::Top, px(600.)),
             line: None,
             columns: COLUMNS_BEFORE_LAYOUT,
@@ -150,14 +155,6 @@ impl ReviewView {
         let font = ts.resolve_font(&gpui::font(theme::MONO));
         let advance = ts.advance(font, px(theme::SMALL), 'm').ok()?.width;
         (advance > px(0.)).then(|| ((width - px(LINE_INSET)) / advance).floor().max(8.) as usize)
-    }
-
-    pub fn comment_input(&self) -> &Entity<TextInput> {
-        &self.comment
-    }
-
-    pub fn note_input(&self) -> &Entity<TextInput> {
-        &self.note
     }
 
     fn candidate(&self, cx: &Context<Self>) -> Option<String> {
@@ -222,6 +219,7 @@ impl ReviewView {
         if rows != self.rows {
             self.list.reset(rows.len());
             self.rows = rows;
+            self.parsed.clear();
         }
     }
 
@@ -318,6 +316,21 @@ impl ReviewView {
             this.outcome = result.err();
             cx.notify();
         });
+    }
+
+    fn comment_body(&mut self, i: usize, body: &str, cx: &mut Context<Self>) -> gpui::AnyElement {
+        let id: SharedString = format!("review-comment-md-{i}").into();
+        let this = cx.entity().downgrade();
+        let (session, project) = (&self.session, self.project);
+        self.parsed
+            .entry(i)
+            .or_insert_with(|| crate::refs::parse(session, project, body, cx))
+            .render_with_refs(
+                &id,
+                std::rc::Rc::new(move |found, _, cx| {
+                    let _ = this.update(cx, |_, cx| cx.emit(ReviewEvent::OpenRef(found)));
+                }),
+            )
     }
 
     fn row(&mut self, i: usize, cx: &mut Context<Self>) -> gpui::AnyElement {
@@ -511,7 +524,7 @@ impl ReviewView {
                                     None => who.clone(),
                                 })),
                         )
-                        .child(select::text(body)),
+                        .child(self.comment_body(i, &body, cx)),
                 )
                 .into_any_element(),
         }

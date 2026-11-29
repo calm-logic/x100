@@ -149,11 +149,13 @@ Researched and verified against `agy 1.5.14` on the local fake provider (no mode
   (`UNAUTHENTICATED`, `PERMISSION_DENIED`, `RESOURCE_EXHAUSTED`, `INTERNAL`) before finishing `session/prompt`.
   The driver detects that chunk and emits `DriverOutput::Failed` with `classify_antigravity`. In 1.5.14, 401,
   403 and 500 fail promptly, while 429 uses internal backoff before giving up. A `RESOURCE_EXHAUSTED` that
-  reaches the driver is a spent quota: it spends the account, with no reset named, for the daemon's
-  `limit_fallback`, since the next cheapest model is often on the same account (T-011). No raw line of a real
-  one has been recorded; its fixture has the shape above and says so. That shape carries only the HTTP status,
-  a message and the RPC status, with no quota id or retry delay to tell a per-minute quota from a daily one,
-  so on a Gemini key, whose account is the harness, a per-minute 429 holds the key for the hour too.
+  reaches the driver is a spent quota: it spends the account, since the next cheapest model is often on the
+  same account (T-011). No raw line of a real one has been recorded; its fixture has the shape above and says
+  so. That shape carries only the HTTP status, a message and the RPC status, with no quota id or retry delay
+  to tell a per-minute quota from a daily one, and no reset. So the account is held for its backoff (owner,
+  2026-11-28): two minutes after a first such limit, doubling on each repeat up to `limit_fallback` (an hour),
+  and back to two minutes once a turn completes on the account. A per-minute quota costs minutes, and a spent
+  daily quota still ends up held for the hour.
 - **Quota notices.** A spent quota on a login is not an error: `agy` sends its own notice as the turn's ordinary
   assistant text, and the turn ends completed. Recorded on 2026-11-27, on claude-sonnet-5-5 and
   claude-opus-5-5: "⚠ Third-party quota reached. Please switch to Gemini models or upgrade your subscription to

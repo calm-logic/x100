@@ -71,14 +71,17 @@ const TURNS: &str = r#"
 when = { start_pack_contains = "ROLE: Chief\n", input_contains = "Start: " }
 steps = [
   { call = { form_team = { leads = [{ role = "Dev", charter = "Does the work.", effort = { min = "low", max = "high" }, budget = 1000000 }] } }, save = "team" },
-  { call = { delegate = { to = { child = "{{team.Dev}}" }, task = { new = { title = "{{input:Start}}", ask = "As named.", attachments = [] } }, effort = "low" } } },
-  { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "Handed to Dev." } } },
+  { call = { delegate = { to = { child = "{{team.Dev}}" }, task = { new = { title = "{{input:Start}}", ask = "As named.", attachments = [] } }, effort = "low" } }, save = "dev" },
+  { call = { wait = { on = { report = "{{dev.task}}" }, task = "{{input:Current task}}", progress = { note = "Handed to Dev.", done = 10 } } } },
 ]
 
 [[turn]]
 when = { start_pack_contains = "ROLE: Chief\n", input_contains = "Report on: " }
 repeat = true
-steps = [{ call = { review = { task = "{{input:Report on}}", verdict = "accept" } } }]
+steps = [
+  { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
+  { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "Dev did it." } } },
+]
 
 [[turn]]
 when = { start_pack_contains = "ROLE: Chief\n" }
@@ -277,6 +280,10 @@ async fn the_floors_hold_a_driver_back_while_free_space_looks_low_and_start_it_o
     w.finish().await;
 }
 
+/// Three failures in a row and the chief stops asking for a driver until something new reaches
+/// it. Nothing here waits on the wall clock: the test waits for the third driver to have failed
+/// and for the loop to have seen its task end, then sends something new, and reads in the log that
+/// no driver started between the third failure and the new message.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_chief_with_no_task_whose_drivers_fail_stops_after_three() {
     let script = r#"
@@ -290,6 +297,11 @@ efforts = ["low", "medium", "high"]
 price = { input = 1.0, output = 5.0 }
 
 [[turn]]
+when = { input_contains = "again" }
+repeat = true
+steps = [{ text = "Back." }]
+
+[[turn]]
 repeat = true
 steps = [{ fail = "run", detail = "broken" }]
 "#;
@@ -298,19 +310,59 @@ steps = [{ fail = "run", detail = "broken" }]
     let w = World::new(setup).await;
     w.say("hello").await;
     let ceo = w.ceo;
-    w.until("three drivers failed", move |s| {
-        s.agent(ceo).unwrap().drivers.len() >= 3
-    })
-    .await;
-    tokio::time::sleep(Duration::from_millis(500)).await;
+    let failed = move |s: &ProjectState| {
+        let drivers = &s.agent(ceo).unwrap().drivers;
+        drivers.len() == 3
+            && drivers
+                .iter()
+                .all(|d| matches!(s.driver(*d).unwrap().state, DriverState::Failed(_)))
+    };
+    w.until("the third driver failed", failed).await;
+    // The loop has seen the third driver's task end. Had it not given up, it would have started
+    // a fourth before, and that task would still be running.
+    w.drivers_done().await;
+    assert_eq!(
+        w.state().agent(ceo).unwrap().drivers.len(),
+        3,
+        "no fourth driver"
+    );
+    w.say("again").await;
+    w.settle().await;
+    let log = w.log();
+    let third_failed = log
+        .iter()
+        .filter(|e| {
+            matches!(
+                &e.event,
+                x100_core::event::ProjectEvent::Driver {
+                    event: x100_core::driver::DriverEvent::Failed(_),
+                    ..
+                }
+            )
+        })
+        .nth(2)
+        .expect("three failures")
+        .seq;
+    let sent = log
+        .iter()
+        .filter(|e| matches!(&e.event, x100_core::event::ProjectEvent::MessageSent(_)))
+        .filter(|e| e.by == x100_core::party::Actor::Builder)
+        .map(|e| e.seq)
+        .nth(1)
+        .expect("the new message is in the log");
+    let started_between: Vec<_> = log
+        .iter()
+        .filter(|e| e.seq > third_failed && e.seq < sent)
+        .filter(|e| matches!(e.event, x100_core::event::ProjectEvent::DriverStarted(_)))
+        .collect();
+    assert!(
+        started_between.is_empty(),
+        "no fourth driver before something new: {started_between:?}"
+    );
     let s = w.state();
     let drivers = &s.agent(ceo).unwrap().drivers;
-    assert_eq!(drivers.len(), 3, "no fourth driver");
-    assert!(
-        drivers
-            .iter()
-            .all(|d| matches!(s.driver(*d).unwrap().state, DriverState::Failed(_)))
-    );
+    assert_eq!(drivers.len(), 4, "the new message brought one driver");
+    assert!(s.driver(drivers[3]).unwrap().turns > 0);
     w.finish().await;
 }
 
@@ -450,12 +502,196 @@ async fn a_spent_account_moves_the_work_off_every_model_on_it() {
     w.daemon.with_state(|d| {
         let windows = d.windows(&account());
         assert_eq!(windows[0].window.models, None);
-        // No reset was given: spent for the daemon's fallback.
+        // No reset was given: held for the account's first backoff, on a login as on a key.
         assert_eq!(
             windows[0].window.resets_at,
-            Some(ds[0].ended.unwrap() + d.settings().limit_fallback)
+            Some(ds[0].ended.unwrap() + x100_router::FIRST_HOLD)
         );
     });
+    w.finish().await;
+}
+
+/// A Gemini key whose Dev turns all stop on Google's `RESOURCE_EXHAUSTED`, in the shape
+/// Antigravity reports it, which names no reset. The chief's turns complete on the same key.
+fn gemini_key() -> String {
+    let shape =
+        include_str!("../../x100-drivers/fixtures/failures/antigravity-resource-exhausted.txt");
+    format!(
+        r#"
+[harness]
+name = "fake-gemini-key"
+
+[[model]]
+model = "gemini-4-argon"
+context_window = 200000
+efforts = ["low", "medium", "high"]
+price = {{ input = 2.0, output = 10.0 }}
+
+[[turn]]
+when = {{ start_pack_contains = "ROLE: Dev\n" }}
+repeat = true
+steps = [{{ fail = "usage_limit", detail = "{}" }}]
+{TURNS}"#,
+        shape.trim()
+    )
+}
+
+/// The hold the router gave a driver that stopped on a limit, and its backoff.
+fn held(d: &DriverRecord) -> (x100_core::time::Timestamp, x100_core::capacity::Backoff) {
+    match &d.state {
+        DriverState::Failed(Failure::Error {
+            provider:
+                Some(ProviderFailure::UsageLimit {
+                    resets_at: Some(at),
+                    backoff: Some(b),
+                    ..
+                }),
+            ..
+        }) => (*at, *b),
+        other => panic!("not a limit with a backoff: {other:?}"),
+    }
+}
+
+async fn dev_held(w: &World, limits: usize) -> (x100_core::time::Timestamp, (u32, u64)) {
+    w.until("Dev waits out the key's cool-off", move |s| {
+        s.agents().any(|a| {
+            a.role == "Dev"
+                && a.drivers.len() == limits
+                && matches!(a.state, AgentState::Waiting(Waiting::ForDriver(_)))
+        })
+    })
+    .await;
+    w.settle().await;
+    let s = w.state();
+    let ds = devs(&s);
+    assert_eq!(ds.len(), limits, "nothing retried during the cool-off");
+    let last = ds[limits - 1];
+    let (until, backoff) = held(last);
+    let minutes = until.since(last.ended.unwrap()).as_secs() / 60;
+    assert_eq!(
+        minutes,
+        backoff.lasts.as_secs() / 60,
+        "held for the backoff from when it stopped"
+    );
+    (until, (backoff.count, minutes))
+}
+
+/// The owner: a Gemini 429 on an API key must not hold the key for an hour. It cools off for
+/// about 2 minutes after a first one, doubling on each repeat up to an hour, so a per-minute limit
+/// costs minutes and a spent daily quota still ends up held. Nothing starts during a hold.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_keys_limit_with_no_reset_cools_off_two_minutes_doubling_to_an_hour() {
+    let w = World::new(Setup::new(&gemini_key())).await;
+    w.send("Start: quota").await;
+    let mut holds = Vec::new();
+    for limits in 1..=7 {
+        let (until, hold) = dev_held(&w, limits).await;
+        holds.push(hold);
+        w.clock_to(until - Duration::from_secs(1)).await;
+        w.settle().await;
+        assert_eq!(devs(&w.state()).len(), limits, "still cooling off");
+        w.clock_to(until + Duration::from_secs(1)).await;
+    }
+    assert_eq!(
+        holds,
+        vec![(1, 2), (2, 4), (3, 8), (4, 16), (5, 32), (6, 60), (7, 60)]
+    );
+    let s = w.state();
+    let task = s.tasks().find(|t| t.task.title == "quota").unwrap();
+    assert!(
+        matches!(task.state, TaskState::InProgress(_)),
+        "not given up"
+    );
+    w.finish().await;
+}
+
+/// The owner: a success resets the cool-off. The chief, alone on a Gemini key, stops on the key's
+/// limit at its first message; the driver that takes over once the hold ends answers it; and the
+/// limit the next message meets is held for two minutes again, not four. One agent, so nothing
+/// else races the turn that completes.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_turn_completed_on_the_key_starts_its_cool_off_again_from_two_minutes() {
+    let shape =
+        include_str!("../../x100-drivers/fixtures/failures/antigravity-resource-exhausted.txt");
+    let script = format!(
+        r#"
+[harness]
+name = "fake-gemini-key"
+
+[[model]]
+model = "gemini-4-argon"
+context_window = 200000
+efforts = ["low", "medium", "high"]
+price = {{ input = 2.0, output = 10.0 }}
+
+[[turn]]
+when = {{ input_contains = "second" }}
+steps = [{{ fail = "usage_limit", detail = "{shape}" }}]
+
+[[turn]]
+when = {{ start_pack_contains = "previous driver" }}
+repeat = true
+steps = [{{ text = "Answered once the key came back." }}]
+
+[[turn]]
+when = {{ input_contains = "first" }}
+steps = [{{ fail = "usage_limit", detail = "{shape}" }}]
+"#,
+        shape = shape.trim()
+    );
+    let w = World::new(Setup::new(&script)).await;
+    let ceo = w.ceo;
+    let account = Account::Harness(w.harnesses[0]);
+    let chiefs = move |s: &ProjectState| -> Vec<DriverRecord> {
+        let a = s.agent(ceo).unwrap();
+        a.drivers
+            .iter()
+            .map(|d| s.driver(*d).unwrap().clone())
+            .collect()
+    };
+    w.say("first").await;
+    w.until("the chief's first driver stopped on the limit", move |s| {
+        chiefs(s).first().is_some_and(|d| !d.state.is_live())
+    })
+    .await;
+    w.settle().await;
+    let s = w.state();
+    let (until, first) = held(&chiefs(&s)[0]);
+    assert_eq!((first.count, first.lasts.as_secs()), (1, 120));
+    w.clock_to(until + Duration::from_secs(1)).await;
+    w.until("the next driver answered", move |s| {
+        chiefs(s).get(1).is_some_and(|d| d.turns > 0)
+    })
+    .await;
+    w.settle().await;
+    assert_eq!(
+        w.daemon.with_state(|d| d.backoff(&account)),
+        None,
+        "the completed turn ended the backoff\n{}\n{:#?}",
+        w.summary(),
+        chiefs(&w.state())
+            .iter()
+            .map(|d| (&d.state, d.turns))
+            .collect::<Vec<_>>()
+    );
+    w.say("second").await;
+    w.until("the second message met the limit", move |s| {
+        chiefs(s).iter().filter(|d| !d.state.is_live()).count() == 2
+    })
+    .await;
+    w.settle().await;
+    let s = w.state();
+    let stopped: Vec<_> = chiefs(&s)
+        .into_iter()
+        .filter(|d| matches!(d.state, DriverState::Failed(_)))
+        .collect();
+    assert_eq!(stopped.len(), 2, "{stopped:?}");
+    let (_, second) = held(&stopped[1]);
+    assert_eq!(
+        (second.count, second.lasts.as_secs()),
+        (1, 120),
+        "back to two minutes after a completed turn"
+    );
     w.finish().await;
 }
 

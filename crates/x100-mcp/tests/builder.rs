@@ -6,6 +6,9 @@
 
 #[path = "../../x100-sandbox/tests/common/available.rs"]
 mod available;
+// A daemon of another build, as the client tests play it.
+#[path = "../../x100-proto/tests/common/old_daemon.rs"]
+mod old_daemon;
 
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
@@ -65,6 +68,11 @@ steps = [{ text = "noted" }]
 /// A binary of the workspace's, beside the test's own executable, built if missing: a test of
 /// this package cannot name another package's binary.
 fn binary(name: &str) -> PathBuf {
+    binary_of(name, "x100d")
+}
+
+/// The program `name` of package `package`, built first if this build has none yet.
+fn binary_of(name: &str, package: &str) -> PathBuf {
     let exe = std::env::current_exe().expect("the test's path");
     let dir = exe
         .parent()
@@ -74,10 +82,10 @@ fn binary(name: &str) -> PathBuf {
     if !path.exists() {
         let cargo = std::env::var("CARGO").unwrap_or_else(|_| "cargo".into());
         let status = Command::new(cargo)
-            .args(["build", "-p", "x100d", "--bins"])
+            .args(["build", "-p", package, "--bins"])
             .status()
             .expect("cargo runs");
-        assert!(status.success(), "building x100d failed");
+        assert!(status.success(), "building {package} failed");
     }
     path
 }
@@ -94,11 +102,17 @@ impl Daemon {
         let scripts = dir.path().join("scripts");
         std::fs::create_dir_all(&scripts).expect("the scripts directory");
         std::fs::write(scripts.join("fake.toml"), script).expect("the script is written");
-        let child = Command::new(binary("x100d"))
+        let child = Daemon::spawn(dir.path());
+        Daemon { dir, child }
+    }
+
+    fn spawn(dir: &Path) -> Child {
+        let scripts = dir.join("scripts");
+        Command::new(binary("x100d"))
             .arg("--data-dir")
-            .arg(dir.path().join("data"))
+            .arg(dir.join("data"))
             .arg("--projects-root")
-            .arg(dir.path().join("projects"))
+            .arg(dir.join("projects"))
             .arg("--scripts-dir")
             .arg(&scripts)
             .arg("--fake-harness")
@@ -112,12 +126,25 @@ impl Daemon {
             .env("X100_GH", "/nonexistent/x100-test/gh")
             .stdin(Stdio::null())
             .spawn()
-            .expect("x100d starts");
-        Daemon { dir, child }
+            .expect("x100d starts")
     }
 
     fn socket(&self) -> PathBuf {
         self.dir.path().join("data/x100d.sock")
+    }
+
+    /// Stops the daemon as the builder does, letting it end its drivers, and waits until it has.
+    fn stop(&mut self) {
+        let _ = Command::new("kill")
+            .args(["-TERM", &self.child.id().to_string()])
+            .status();
+        let status = self.child.wait().expect("the daemon is waited for");
+        assert!(status.success(), "the daemon stopped with {status}");
+    }
+
+    /// The same build started again on the same data, once it has stopped.
+    fn start_again(&mut self) {
+        self.child = Daemon::spawn(self.dir.path());
     }
 }
 
@@ -871,4 +898,266 @@ async fn an_unsafe_switch_never_turns_on_in_one_call_over_mcp() {
             (Actor::Builder, DaemonSetting::RunWithoutSandbox(false)),
         ]
     );
+}
+
+/// The x100 terminal's `waiting`, run against `daemon`: its rows' kind and what each is, the
+/// columns every interface lists alike.
+fn terminal_waiting(daemon: &Daemon) -> Vec<(String, String)> {
+    let out = Command::new(binary_of("x100", "x100-tui"))
+        .arg("--socket")
+        .arg(daemon.socket())
+        .arg("waiting")
+        .output()
+        .expect("x100 runs");
+    assert!(out.status.success(), "x100 waiting: {out:?}");
+    String::from_utf8(out.stdout)
+        .expect("text")
+        .lines()
+        .map(|l| {
+            let f: Vec<&str> = l.split('\t').collect();
+            assert_eq!(f.len(), 5, "a row of x100 waiting: {l}");
+            (f[2].to_owned(), f[4].to_owned())
+        })
+        .collect()
+}
+
+/// The MCP server's `inbox`, as the same pairs: "place · kind · since … · what".
+fn mcp_waiting(inbox: &str) -> Vec<(String, String)> {
+    inbox
+        .lines()
+        .filter(|l| !l.starts_with("    ") && l.contains(" · since "))
+        .map(|l| {
+            let f: Vec<&str> = l.splitn(4, " · ").collect();
+            assert_eq!(f.len(), 4, "a line of inbox: {l}");
+            (f[1].to_owned(), f[3].to_owned())
+        })
+        .collect()
+}
+
+/// The builder's two views of what waits for them read one daemon state: the terminal's
+/// `waiting`, a command that connects afresh, and the MCP server's `inbox`, from a session that
+/// has followed the daemon since it started. With the chief's question open, both list the same
+/// items, the question among them.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_terminal_and_mcp_list_the_same_waiting_items() {
+    let Session {
+        daemon,
+        mut server,
+        mcp,
+    } = session(SCRIPT).await;
+    call(
+        &mcp,
+        "new_project",
+        json!({ "message": "Build the MCP demo" }),
+    )
+    .await;
+    let question = wait_for(&mcp, "inbox", "The chief asks: Blue or green?").await;
+    assert!(question.contains("Blue or green?"), "{question}");
+    let inbox = call(&mcp, "inbox", json!({})).await;
+    let over_mcp = mcp_waiting(&inbox);
+    assert!(
+        over_mcp
+            .iter()
+            .any(|(kind, what)| kind.contains("Question") && what.contains("Blue or green?")),
+        "{inbox}"
+    );
+    assert_eq!(terminal_waiting(&daemon), over_mcp, "{inbox}");
+    mcp.cancel().await.unwrap();
+    let _ = server.wait().await;
+}
+
+/// A daemon that went away, or was started again from another build, while `x100-mcp` ran: no
+/// tool answers from the state held before, which said the project was paused when another
+/// client had resumed it on the new daemon. Each call says what is wrong and how to recover, and
+/// once the daemon of the server's own build is back, the calls answer from it again.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_daemon_gone_or_of_another_build_is_never_answered_from_the_last_snapshot() {
+    let Session {
+        mut daemon,
+        mut server,
+        mcp,
+    } = session(SCRIPT).await;
+    let created = call(
+        &mcp,
+        "new_project",
+        json!({ "message": "Build the MCP demo" }),
+    )
+    .await;
+    let project = id_in(&created, "Created project", "prj_");
+    wait_for(&mcp, "inbox", "The chief asks: Blue or green?").await;
+    call(&mcp, "pause", json!({ "project": project })).await;
+    let listed = call(&mcp, "projects", json!({})).await;
+    assert!(listed.contains("paused"), "{listed}");
+
+    // Gone: the connection is down and stays down.
+    daemon.stop();
+    for tool in ["projects", "inbox"] {
+        let (said, is_error) = try_call(&mcp, tool, json!({})).await;
+        assert!(is_error, "{tool} answered from before: {said}");
+        assert!(
+            said.contains("The connection to the daemon is lost"),
+            "{said}"
+        );
+        assert!(said.contains("restart the MCP server"), "{said}");
+        assert!(
+            !said.contains("paused") && !said.contains("Nothing waits for you"),
+            "{said}"
+        );
+    }
+
+    // Another build takes the socket. The server's client tries again until it is answered, and
+    // is told the daemon is another build: what each call then says, once the client has been.
+    old_daemon::old_daemon(&daemon.socket());
+    let deadline = Instant::now() + WAIT;
+    let said = loop {
+        let (said, is_error) = try_call(&mcp, "projects", json!({})).await;
+        assert!(is_error, "projects answered from before: {said}");
+        if said.contains("another build") {
+            break said;
+        }
+        assert!(
+            said.contains("The connection to the daemon is lost"),
+            "{said}"
+        );
+        assert!(
+            Instant::now() < deadline,
+            "never told of the other build: {said}"
+        );
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    };
+    assert!(said.contains("restart the MCP server"), "{said}");
+    assert!(!said.contains("paused"), "{said}");
+
+    // The daemon of this build is back, on the same data, and resumed by another client: the
+    // server answers from the daemon again, which says the project is not paused.
+    std::fs::remove_file(daemon.socket()).unwrap();
+    daemon.start_again();
+    let mut options = Options::new(daemon.socket(), "test");
+    options.startup_timeout = WAIT;
+    let other = Client::connect(options).await.expect("the daemon is back");
+    other
+        .request(x100_proto::ResumeProject {
+            project: project.parse().unwrap(),
+        })
+        .await
+        .expect("resumed");
+    let deadline = Instant::now() + WAIT;
+    let listed = loop {
+        let (said, is_error) = try_call(&mcp, "projects", json!({})).await;
+        if !is_error && said.contains(&project) && !said.contains("paused") {
+            break said;
+        }
+        assert!(
+            said.contains("The connection to the daemon is lost") || said.contains("paused"),
+            "{said}"
+        );
+        assert!(
+            Instant::now() < deadline,
+            "never answered from the daemon again: {said}"
+        );
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    };
+    assert!(listed.contains(&project), "{listed}");
+    mcp.cancel().await.unwrap();
+    let _ = server.wait().await;
+}
+
+/// A chief that sends the builder back what its turn was given, whole.
+const ECHO: &str = r##"
+[harness]
+name = "fake-mcp"
+
+[[model]]
+model = "fake-one"
+context_window = 200000
+cache_lifetime_secs = 604800
+efforts = ["low", "medium", "high", "max"]
+price = { input = 1.0, output = 5.0 }
+
+[[turn]]
+when = { input_contains = "A message from the builder" }
+steps = [{ call = { message = { to = "builder", body = "{{input}}", attachments = [] } } }]
+
+[[turn]]
+repeat = true
+steps = [{ text = "noted" }]
+"##;
+
+/// A file `send` attaches reaches the chief by its id, in its message item and in its start
+/// pack's chat, so the chief can pass it on (tsk_01M8JSPG12S5G1Y1P6Z1SRF5FP).
+#[tokio::test(flavor = "multi_thread")]
+async fn a_file_sent_over_mcp_reaches_the_chief_with_its_id() {
+    let Session {
+        daemon,
+        mut server,
+        mcp,
+    } = session(ECHO).await;
+    let folder = tempfile::tempdir_in(env!("CARGO_TARGET_TMPDIR")).unwrap();
+    let dir = folder.path().canonicalize().unwrap();
+    let created = call(
+        &mcp,
+        "new_project",
+        json!({ "dir": dir.display().to_string() }),
+    )
+    .await;
+    let project: x100_core::id::ProjectId =
+        id_in(&created, "Created project", "prj_").parse().unwrap();
+    let files = tempfile::tempdir_in(env!("CARGO_TARGET_TMPDIR")).unwrap();
+    let plan = files.path().join("plan.txt");
+    std::fs::write(&plan, "The plan.\n").unwrap();
+    let sent = call(
+        &mcp,
+        "send",
+        json!({ "message": "Read the plan", "attach": [plan.display().to_string()] }),
+    )
+    .await;
+    assert!(sent.starts_with("Sent msg_"), "{sent}");
+
+    let mut options = Options::new(daemon.socket(), "test");
+    options.startup_timeout = WAIT;
+    let client = Client::connect(options).await.expect("the daemon answers");
+    let (file, echoed) = client
+        .wait_for(WAIT, |s| {
+            let p = s.projects.get(&project)?;
+            let file = p.files().find(|f| f.file.name == "plan.txt")?.file.id;
+            let echoed = p
+                .messages()
+                .filter(|m| m.message.route == x100_core::message::Route::CeoToBuilder)
+                .find(|m| m.message.body.contains("A message from the builder"))?;
+            Some((file, echoed.message.body.clone()))
+        })
+        .await
+        .expect("the chief echoes the builder's message");
+    assert!(
+        echoed.contains(&format!("Read the plan\nAttached: {file} (plan.txt)")),
+        "the chief's message item names the file by its id: {echoed}"
+    );
+    let chief = client
+        .project(project)
+        .and_then(|p| p.project().map(|p| p.ceo))
+        .expect("the project has its chief");
+    let packs: Vec<String> = client
+        .request(x100_proto::ReadTranscript {
+            project,
+            agent: chief,
+            after: None,
+            limit: 10_000,
+        })
+        .await
+        .expect("the transcript is read")
+        .entries
+        .into_iter()
+        .filter_map(|e| match e.entry.item {
+            x100_core::transcript::Item::StartPack { text } => Some(text),
+            _ => None,
+        })
+        .collect();
+    assert!(
+        packs.iter().any(|s| s.contains(&format!(
+            "- The builder: Read the plan [attached: plan.txt ({file})]"
+        ))),
+        "the chief's start pack names the file by its id: {packs:#?}"
+    );
+    mcp.cancel().await.unwrap();
+    let _ = server.wait().await;
 }

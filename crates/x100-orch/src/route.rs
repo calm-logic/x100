@@ -56,7 +56,6 @@ pub(crate) fn decide(
     shared: &Shared,
     ctx: &ProjectCtx,
     agent: AgentId,
-    items: &[x100_core::id::InboxItemId],
     warm: Option<Warm>,
     failed_on: Option<(Option<TaskId>, BTreeSet<HarnessModel>)>,
     in_flight: bool,
@@ -72,7 +71,7 @@ pub(crate) fn decide(
                 Some((on, avoid)) if *on == task => avoid.clone(),
                 _ => BTreeSet::new(),
             };
-            let (model, effort) = turn_override(p, agent, items);
+            let (model, effort) = turn_override(p, agent);
             let effort = effort.or(advisory_effort);
             let decision = shared.daemon.with_state(|d| {
                 let world = World {
@@ -291,6 +290,15 @@ pub(crate) fn found(state: &ProjectState, agent: AgentId) -> Events {
     out
 }
 
+/// The start of `driver`, and with it the end of its agent's wait for a driver, in one append: a
+/// start the log refuses then refuses the end of the wait too, so the agent goes on waiting, with
+/// its deadline, as the builder sees it.
+pub(crate) fn started(state: &ProjectState, driver: x100_core::driver::Driver) -> Events {
+    let mut out = found(state, driver.agent);
+    out.push((Actor::Daemon, ProjectEvent::DriverStarted(driver)));
+    out
+}
+
 fn cancelled(jobs: &[(JobId, x100_core::time::Timestamp)]) -> Events {
     jobs.iter()
         .map(|(job, _)| {
@@ -416,13 +424,14 @@ pub(crate) fn usage_heard(
     harness: HarnessId,
     windows: Vec<UsageWindow>,
     limit: Option<String>,
+    backoff: Option<x100_core::capacity::Backoff>,
 ) {
     let now = shared.clock.now();
     let events = shared.daemon.with_state(|d| {
         let Some(account) = d.harness(harness).map(Account::of) else {
             return Vec::new();
         };
-        x100_router::heard(d, &account, windows, limit, now, || {
+        x100_router::heard(d, &account, windows, limit, backoff, now, || {
             new_id(&*shared.clock, JobId::new)
         })
     });
@@ -444,13 +453,16 @@ pub(crate) fn limit_reached(
     of: HarnessModel,
     said: String,
     resets_at: Option<x100_core::time::Timestamp>,
-) -> Option<x100_core::time::Timestamp> {
+) -> Option<(
+    x100_core::time::Timestamp,
+    Option<x100_core::capacity::Backoff>,
+)> {
     let now = shared.clock.now();
     let read = x100_drivers::limits::read_limit(&said, now);
     let harness = of.harness;
     let window = shared.daemon.with_state(|d| {
         let account = d.harness(harness).map(Account::of)?;
-        let mut window =
+        let (mut window, backoff) =
             x100_router::spent(d, &account, read.window, resets_at.or(read.resets_at), now);
         // A limit that leaves some models out, as Antigravity's third-party quota leaves its
         // Gemini ones, holds back the account's other models and the one that stopped on it.
@@ -464,12 +476,26 @@ pub(crate) fn limit_reached(
             models.insert(of.model);
             window.models = Some(models);
         }
-        Some(window)
+        Some((window, backoff))
     });
-    let window = window?;
+    let (window, backoff) = window?;
     let until = window.resets_at;
-    usage_heard(shared, harness, vec![window], Some(said));
-    until
+    usage_heard(shared, harness, vec![window], Some(said), backoff);
+    until.map(|at| (at, backoff))
+}
+
+/// A turn completed on `harness`: its account's backoff, if it has one, starts again from the
+/// shortest hold, since the account answered. Blocks.
+pub(crate) fn turn_completed(shared: &Shared, harness: HarnessId) {
+    let event = shared.daemon.with_state(|d| {
+        let account = d.harness(harness).map(Account::of)?;
+        x100_router::turn_completed(d, &account)
+    });
+    if let Some(event) = event
+        && let Err(e) = shared.daemon.append(Actor::Daemon, event)
+    {
+        eprintln!("x100: the end of a backoff could not be recorded: {e}");
+    }
 }
 
 /// A harness and model failed in a way that looks like the provider's: they cool off for every
@@ -507,51 +533,22 @@ pub(crate) fn notice(clock: &dyn Clock, body: String) -> (Actor, ProjectEvent) {
             body,
             attachments: Vec::new(),
             in_reply_to: None,
-            model: None,
-            effort: None,
         }),
     )
 }
 
-/// Model and effort overrides for `agent`'s turn.
-///
-/// Checks waiting `BuilderToCeo` messages in `items` first (so a later message sent on Auto
-/// clears an earlier undelivered override). When `agent` is the chief and this turn carries no
-/// builder message (for example a worker report, comment, or job wake), keeps the builder's
-/// currently selected model and effort from the latest `BuilderToCeo` message until the builder
-/// switches back to Auto.
+/// The builder's pick in the chat, which the chief's turns run on until the builder picks
+/// something else or Auto: the model and the effort, each `None` where the router chooses. No
+/// other agent has one.
 pub(crate) fn turn_override(
     p: &ProjectState,
     agent: AgentId,
-    items: &[x100_core::id::InboxItemId],
 ) -> (
     Option<x100_core::harness::ModelName>,
     Option<x100_core::effort::Effort>,
 ) {
-    let Some(a) = p.agent(agent) else {
-        return (None, None);
-    };
-    let mut saw_builder_msg = false;
-    let mut model = None;
-    let mut effort = None;
-    for id in items {
-        let Some(item) = a.items.get(id) else {
-            continue;
-        };
-        if let InboxItem::Message { message } = item
-            && let Some(m) = p.message(*message)
-            && m.message.route == Route::BuilderToCeo
-        {
-            saw_builder_msg = true;
-            model = m.message.model.clone();
-            effort = m.message.effort;
-        }
-    }
-    if saw_builder_msg {
-        return (model, effort);
-    }
     if p.project().is_some_and(|proj| proj.ceo == agent) {
-        return x100_router::ceo_builder_selection(p);
+        return x100_router::chat_pick(p);
     }
     (None, None)
 }
@@ -680,6 +677,82 @@ mod tests {
             .iter()
             .any(|(_, e)| matches!(e, ProjectEvent::JobScheduled(_)));
         (told, deadline)
+    }
+
+    /// `events` as the store appends them: all, or none if the fold refuses one.
+    fn appended(state: &ProjectState, events: &Events) -> Result<ProjectState, ()> {
+        let mut next = state.clone();
+        for (by, event) in events {
+            let e = x100_core::event::Envelope {
+                seq: Seq(next.seq().map_or(1, |s| s.0 + 1)),
+                at: Timestamp::from_millis(2),
+                by: *by,
+                event: event.clone(),
+            };
+            next.admit(&e).map_err(drop)?;
+            next.apply(&e).map_err(drop)?;
+        }
+        Ok(next)
+    }
+
+    /// tsk_01M8JRAKEYP74HZM6WKJ7KB25K: the end of a wait for a driver was written before the
+    /// driver's start, which the log then refused, so the agent read as working with no driver,
+    /// its deadline called off, and nothing brought it a turn. Written with the start, a refused
+    /// start leaves the agent waiting with its deadline; one that goes in ends the wait.
+    #[test]
+    fn a_refused_start_leaves_the_agent_waiting_for_a_driver_with_its_deadline() {
+        let (state, agent) = working();
+        let clock = FakeClock::new(Timestamp::from_millis(1));
+        let full = vec![Incompatible::LoginFull {
+            login: x100_core::harness::Login("/home/builder/.claude".into()),
+        }];
+        // Its driver failed, so the next turn needs a new one.
+        let failed: Events = state
+            .acting_drivers(agent)
+            .into_iter()
+            .map(|driver| {
+                let event =
+                    x100_core::driver::DriverEvent::Failed(x100_core::driver::Failure::StreamBroke);
+                (Actor::Daemon, ProjectEvent::Driver { driver, event })
+            })
+            .collect();
+        let state = appended(&state, &failed).unwrap();
+        let queued = no_driver(
+            &state,
+            &DaemonState::default(),
+            &clock,
+            agent,
+            full,
+            std::time::Duration::from_secs(3600),
+        );
+        let waiting = appended(&state, &queued).unwrap();
+        let deadline = || deadlines(&waiting, agent);
+        assert_eq!(deadline().len(), 1, "the wait has its deadline");
+        let range = waiting.project().unwrap().team.effort(agent).unwrap();
+        let record = |effort| x100_core::driver::Driver {
+            id: x100_core::id::DriverId::from_u128(0xd0),
+            agent,
+            harness: x100_core::id::HarnessId::from_u128(1),
+            model: x100_core::harness::ModelName("m".into()),
+            effort,
+            machine: x100_core::id::MachineId::from_u128(1),
+            purpose: x100_core::driver::Purpose::Work,
+            view: x100_core::driver::View::Headless,
+            why: x100_core::driver::StartReason::Wake,
+            chosen: Default::default(),
+            task: None,
+        };
+        let outside = x100_core::effort::Effort::ALL
+            .into_iter()
+            .find(|e| !range.contains(*e))
+            .expect("a range narrower than every effort");
+        assert!(
+            appended(&waiting, &started(&waiting, record(outside))).is_err(),
+            "the log refuses the start, and the wait's end with it"
+        );
+        let started = appended(&waiting, &started(&waiting, record(range.min()))).unwrap();
+        assert_eq!(started.agent(agent).unwrap().state, AgentState::Working);
+        assert!(deadlines(&started, agent).is_empty(), "its deadline is off");
     }
 
     #[test]

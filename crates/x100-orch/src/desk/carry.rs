@@ -183,6 +183,14 @@ pub(super) fn plan(
         }
         _ => None,
     };
+    // The bytes of a file `read_file` reads, from this project's own store.
+    let file_read = match call {
+        ToolCall::ReadFile { file } => w
+            .read(|s| s.file(*file).map(|f| f.file.clone()))
+            .filter(|f| tools::unreadable(f).is_none())
+            .map(|f| ctx.store.files.read(&f.hash).map_err(|e| e.to_string())),
+        _ => None,
+    };
     let daemon = using.shared.as_ref().map(|s| s.daemon.state());
     let (clock, dice) = (w.clock(), w.dice());
     w.read(|s| {
@@ -200,6 +208,7 @@ pub(super) fn plan(
             own_changes: &own_changes,
             pages: &pages,
             found: found.as_ref(),
+            file_read: file_read.as_ref(),
             daemon: daemon.as_ref(),
             suppress_comment_wake: using.suppress_comment_wake,
         };
@@ -301,9 +310,11 @@ pub(super) fn execute(
         if let Some(g) = git.as_ref() {
             if *commit_agent == agent
                 && let Some(t) = driver_task
-                && g.task_worktree_path(t).exists()
+                && g.task_worktree_path(agent, t).exists()
             {
-                let branch_id = w.read(|s| s.task_branches(t).next().map(|b| b.id));
+                // The agent's own branch for the task: one handed on has its holder's too.
+                let branch_id =
+                    w.read(|s| s.task_branches(t).find(|b| b.worker == agent).map(|b| b.id));
                 match branches::commit_task(g, *commit_agent, t, branch_id, clock) {
                     Ok(Some(rec)) => {
                         if let Some(bid) = branch_id {

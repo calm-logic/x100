@@ -234,7 +234,6 @@ impl Project {
                     budget,
                 },
                 appearance: Default::default(),
-                driver: None,
                 max_concurrency: 1,
             }),
         );
@@ -245,6 +244,16 @@ impl Project {
     pub fn task(&mut self, effort: Effort) -> TaskId {
         self.b
             .open_delegated(Party::Agent(self.ceo), self.lead, "t", "a", effort)
+    }
+
+    /// A task for the lead to run on `models`, in that order.
+    pub fn task_on(
+        &mut self,
+        effort: Effort,
+        models: Vec<x100_core::harness::ModelChoice>,
+    ) -> TaskId {
+        self.b
+            .open_delegated_on(Party::Agent(self.ceo), self.lead, effort, models)
     }
 
     pub fn spend(&mut self, payer: Payer, micros: u64) {

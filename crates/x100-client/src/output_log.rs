@@ -4,14 +4,12 @@
 
 use std::collections::HashSet;
 
-use x100_core::driver::{
-    Driver, DriverState, EndReason, Failure, HandoffCause, PlannedReason, RetireReason,
-    StartReason, StopReason, TakeoverCause,
-};
+use x100_core::driver::{Driver, DriverState, EndReason, HandoffCause, StartReason, TakeoverCause};
 use x100_core::fold::{DaemonState, ProjectState};
 use x100_core::money::Usage;
 use x100_core::transcript::{Item, TurnEnd};
 
+use crate::wording::{failure, planned, retired, snippet, stop_reason};
 use crate::words;
 
 const DIM: &str = "\x1b[2m";
@@ -23,9 +21,6 @@ const GREEN: &str = "\x1b[32m";
 const RED: &str = "\x1b[31m";
 const YELLOW: &str = "\x1b[33m";
 const RESET: &str = "\x1b[0m";
-
-/// How a tool's input or result is shortened to one line.
-const BRIEF: usize = 90;
 
 /// "Claude Code · sonnet · Medium".
 pub fn driver_label(daemon: &DaemonState, d: &Driver) -> String {
@@ -42,63 +37,19 @@ pub fn ended(state: &DriverState) -> Option<String> {
     Some(match state {
         DriverState::Ended(EndReason::Retired(r)) => format!("retired, {}", retired(*r)),
         DriverState::Ended(EndReason::HandedOff(p)) => format!("handed off, {}", planned(*p)),
-        DriverState::Ended(EndReason::Stopped(s)) => format!("stopped, {}", stopped(*s)),
+        DriverState::Ended(EndReason::Stopped(s)) => format!("stopped, {}", stop_reason(*s)),
         DriverState::Failed(f) => format!("failed, {}", failure(f)),
         _ => return None,
     })
-}
-
-fn retired(r: RetireReason) -> &'static str {
-    match r {
-        RetireReason::ContextFull => "its context was full",
-        RetireReason::TooManyTasks => "it had done its share of tasks",
-        RetireReason::WarmTooLong => "warm too long",
-        RetireReason::TooOld => "it had run too long",
-        RetireReason::CannotCompact => "it could not compact",
-        RetireReason::AgentRetired => "its agent retired",
-        RetireReason::Unfit(why) => crate::wording::unfit(why),
-        RetireReason::ProjectSetUp => "the project was set up",
-        RetireReason::SandboxChanged => "what its sandbox shows changed",
-        RetireReason::SlotNeeded => "another agent needed its slot",
-    }
-}
-
-fn planned(p: PlannedReason) -> &'static str {
-    match p {
-        PlannedReason::ContextFull => "its context filled mid-task",
-        PlannedReason::EffortChanged => "the task's effort changed",
-        PlannedReason::Disallowed => "the builder turned off its harness or model",
-        PlannedReason::RangeNarrowed => "the agent's effort range was narrowed",
-    }
-}
-
-fn stopped(s: StopReason) -> &'static str {
-    match s {
-        StopReason::ReplacedByBuilder => "replaced by the builder",
-        StopReason::DaemonRestarted => "the daemon restarted",
-        StopReason::LabRunEnded => "its lab run ended",
-        StopReason::StoppedByBuilder => "its work was stopped by the builder",
-        StopReason::AccessTakenBack => "the builder took back a path its sandbox showed",
-    }
-}
-
-fn failure(f: &Failure) -> String {
-    match f {
-        Failure::ProcessExited { code: Some(c) } => format!("its process exited with {c}"),
-        Failure::ProcessExited { code: None } => "its process was killed".into(),
-        Failure::StreamBroke => "its output broke off".into(),
-        Failure::Error { detail, .. } | Failure::Unusable { detail, .. } => detail.clone(),
-        Failure::Stalled { silent_for } => format!("silent for {}s", silent_for.as_secs()),
-        Failure::LastTurnFailed => "its last turn before a handoff failed".into(),
-        Failure::DaemonRestarted => "the daemon restarted mid-turn".into(),
-    }
 }
 
 /// Why the old driver went, as the new one records it.
 pub fn handoff_cause(cause: &HandoffCause) -> String {
     match cause {
         HandoffCause::Takeover(TakeoverCause::Failed(f)) => format!("failed, {}", failure(f)),
-        HandoffCause::Takeover(TakeoverCause::Stopped(s)) => format!("stopped, {}", stopped(*s)),
+        HandoffCause::Takeover(TakeoverCause::Stopped(s)) => {
+            format!("stopped, {}", stop_reason(*s))
+        }
         HandoffCause::Planned(p) => format!("handed off, {}", planned(*p)),
     }
 }
@@ -245,7 +196,7 @@ impl LogWriter {
             Item::TurnEnded { how } => out.push_str(&match how {
                 TurnEnd::Completed => format!("{DIM}── turn ended ──{RESET}\r\n\r\n"),
                 TurnEnd::Failed { detail } => {
-                    format!("{RED}── turn failed: {} ──{RESET}\r\n\r\n", clip(detail))
+                    format!("{RED}── turn failed: {} ──{RESET}\r\n\r\n", snippet(detail))
                 }
                 TurnEnd::Interrupted => format!("{YELLOW}── turn interrupted ──{RESET}\r\n\r\n"),
             }),
@@ -262,15 +213,6 @@ pub fn notice(text: &str) -> String {
 fn lines(text: &str, indent: &str) -> String {
     text.replace("\r\n", "\n")
         .replace('\n', &format!("\r\n{indent}"))
-}
-
-fn clip(s: &str) -> String {
-    let line = s.lines().next().unwrap_or("").trim();
-    if line.chars().count() > BRIEF {
-        format!("{}…", line.chars().take(BRIEF).collect::<String>())
-    } else {
-        line.to_owned()
-    }
 }
 
 /// The fields that say what a call is about, most telling first: a daemon tool's input is a
@@ -293,12 +235,12 @@ fn telling(value: &serde_json::Value) -> Option<&str> {
 /// A tool's input in one line: what it is about, or else its JSON.
 fn brief_input(input: &serde_json::Value) -> String {
     match input {
-        serde_json::Value::String(s) => clip(s),
+        serde_json::Value::String(s) => snippet(s),
         serde_json::Value::Object(map) if map.len() == 1 => match map.values().next() {
-            Some(serde_json::Value::String(s)) => clip(s),
-            _ => clip(telling(input).unwrap_or(&input.to_string())),
+            Some(serde_json::Value::String(s)) => snippet(s),
+            _ => snippet(telling(input).unwrap_or(&input.to_string())),
         },
-        _ => clip(telling(input).unwrap_or(&input.to_string())),
+        _ => snippet(telling(input).unwrap_or(&input.to_string())),
     }
 }
 
@@ -306,13 +248,13 @@ fn brief_input(input: &serde_json::Value) -> String {
 /// field of it is shown.
 fn brief_output(output: &str) -> String {
     if let Ok(json @ serde_json::Value::Object(_)) = serde_json::from_str(output) {
-        return telling(&json).map_or_else(|| format!("{DIM}done{RESET}"), clip);
+        return telling(&json).map_or_else(|| format!("{DIM}done{RESET}"), snippet);
     }
     let lines: Vec<&str> = output.lines().filter(|l| !l.trim().is_empty()).collect();
     match lines.as_slice() {
         [] => format!("{DIM}no output{RESET}"),
-        [one] => clip(one),
-        [first, rest @ ..] => format!("{} {DIM}(+{} lines){RESET}", clip(first), rest.len()),
+        [one] => snippet(one),
+        [first, rest @ ..] => format!("{} {DIM}(+{} lines){RESET}", snippet(first), rest.len()),
     }
 }
 
@@ -431,12 +373,12 @@ mod tests {
             number: 2,
             label: "fake-fernleaf · fake-brief · Low".into(),
             started_for: "woken by its inbox".into(),
-            previous: Some((1, "retired, warm too long".into())),
+            previous: Some((1, "retired, it was warm too long".into())),
         };
         assert_eq!(
             change.text(),
             "Driver 2 took over: fake-fernleaf · fake-brief · Low, woken by its inbox. \
-             Driver 1 ended: retired, warm too long."
+             Driver 1 ended: retired, it was warm too long."
         );
     }
 }

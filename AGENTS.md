@@ -53,10 +53,12 @@ by path. A new test that needs something reaches the rule through it: `available
 
 - Nothing is kept for compatibility. When a design changes, change the code and the document together and
   delete the old form. Until x100's first release this covers what projects have stored too: a log written by
-  an earlier build may stop being readable. A change to the shape of a stored event, a transcript entry, a
-  terminal chunk or the daemon's log replaces the saved fixtures with ones from its own build, so
-  `cargo test -p x100-store --test stored_logs` checks that a build reads what it writes. `CONTRIBUTING.md`
-  says how.
+  an earlier build may stop being readable. **Decided by the owner, 2026-11-29:** "a change may break the log of
+  a project in use, but only with a tested one-off migration in the same change, named in its report, which the
+  builder runs before restarting." The script is deleted in the next change after it has been run. A change to
+  the shape of a stored event, a transcript entry, a terminal chunk or the daemon's log replaces the saved
+  fixtures with ones from its own build, so `cargo test -p x100-store --test stored_logs` checks that a build
+  reads what it writes. `CONTRIBUTING.md` says how.
 - Report what you observed. If a check was not run, or could not run on your machine, say so.
 - Never claim a platform you did not check. Without a Mac, say "not verified on macOS"; hosted CI shows only
   what its jobs run.

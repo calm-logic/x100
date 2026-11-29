@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 
 use super::records::JobRecord;
 use super::{Changes, Corrupt, Fail, FoldError, Record, expected_after, on, unknown};
-use crate::capacity::{Account, UsageWindow};
+use crate::capacity::{Account, Backoff, UsageWindow};
 use crate::credential::Credential;
 use crate::event::{DaemonEvent, Envelope, Seq};
 use crate::harness::{Blocked, CoolOff, Harness, HarnessModel, Machine};
@@ -64,6 +64,8 @@ impl WindowRecord {
 pub struct Allowance {
     pub account: Account,
     pub windows: Vec<WindowRecord>,
+    /// The last limit with no reset given, until a turn completes on the account.
+    pub backoff: Option<Backoff>,
 }
 
 /// A harness and model cooling off after a failure that looked like the provider's.
@@ -228,6 +230,7 @@ impl DaemonState {
                 account,
                 windows,
                 limit,
+                backoff,
             } => {
                 let i = match self.allowance_at(account) {
                     Ok(i) => i,
@@ -235,11 +238,15 @@ impl DaemonState {
                         let new = Allowance {
                             account: account.clone(),
                             windows: Vec::new(),
+                            backoff: None,
                         };
                         self.allowances.insert(i, new);
                         i
                     }
                 };
+                if backoff.is_some() {
+                    self.allowances[i].backoff = *backoff;
+                }
                 let known = &mut self.allowances[i].windows;
                 for w in windows {
                     let record = WindowRecord {
@@ -252,6 +259,13 @@ impl DaemonState {
                         Err(j) => known.insert(j, record),
                     }
                 }
+                ch.part(DaemonPart::Usage);
+            }
+            D::BackoffReset { account } => {
+                let i = self
+                    .allowance_at(account)
+                    .map_err(|_| (None, Corrupt::Unknown))?;
+                self.allowances[i].backoff = None;
                 ch.part(DaemonPart::Usage);
             }
             D::WindowReset { account, window } => {
@@ -416,6 +430,13 @@ impl DaemonState {
     /// Every account's usage windows, as last reported.
     pub fn allowances(&self) -> &[Allowance] {
         &self.allowances
+    }
+
+    /// The backoff of `account`'s last limit with no reset given, until a turn completed on it.
+    pub fn backoff(&self, account: &Account) -> Option<Backoff> {
+        self.allowance_at(account)
+            .ok()
+            .and_then(|i| self.allowances[i].backoff)
     }
 
     /// The usage windows of `account`, none if its harness never reported any.

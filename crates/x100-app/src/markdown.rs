@@ -10,7 +10,7 @@ use gpui::{
     StrikethroughStyle, UnderlineStyle, Window, div, prelude::*, px,
 };
 use pulldown_cmark::{Event, HeadingLevel, Options, Parser, Tag, TagEnd};
-use x100_core::id::{AgentId, TaskId};
+use x100_core::id::{AgentId, CommentId, EvidenceId, FileId, MessageId, SpecId, TaskId};
 
 use crate::{select, theme};
 
@@ -21,11 +21,50 @@ pub struct Inline {
     links: Vec<(Range<usize>, Link)>,
 }
 
-/// Something of the project's own that a message names by its id.
+/// Something of the project's own that a message or a comment names by its id.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Ref {
     Task(TaskId),
     Agent(AgentId),
+    Comment(CommentId),
+    Message(MessageId),
+    Spec(SpecId),
+    File(FileId),
+    Evidence(EvidenceId),
+}
+
+impl Ref {
+    /// The ref `token` is, when it is a whole id of a kind a [`Ref`] can be.
+    pub fn of(token: &str) -> Option<Ref> {
+        let prefix = token.get(..3)?;
+        Some(if prefix == TaskId::PREFIX {
+            Ref::Task(token.parse().ok()?)
+        } else if prefix == AgentId::PREFIX {
+            Ref::Agent(token.parse().ok()?)
+        } else if prefix == CommentId::PREFIX {
+            Ref::Comment(token.parse().ok()?)
+        } else if prefix == MessageId::PREFIX {
+            Ref::Message(token.parse().ok()?)
+        } else if prefix == SpecId::PREFIX {
+            Ref::Spec(token.parse().ok()?)
+        } else if prefix == FileId::PREFIX {
+            Ref::File(token.parse().ok()?)
+        } else if prefix == EvidenceId::PREFIX {
+            Ref::Evidence(token.parse().ok()?)
+        } else {
+            return None;
+        })
+    }
+
+    const PREFIXES: [&str; 7] = [
+        TaskId::PREFIX,
+        AgentId::PREFIX,
+        CommentId::PREFIX,
+        MessageId::PREFIX,
+        SpecId::PREFIX,
+        FileId::PREFIX,
+        EvidenceId::PREFIX,
+    ];
 }
 
 /// How a [`Ref`] is drawn in place of its id: by name, in its own colour.
@@ -149,13 +188,7 @@ impl Builder<'_> {
     /// The ref an id names and how to draw it, when `token` is a whole id the project knows.
     fn named(&self, token: &str) -> Option<(Ref, Named)> {
         let name = self.name?;
-        let found = if token.starts_with(TaskId::PREFIX) {
-            Ref::Task(token.parse().ok()?)
-        } else if token.starts_with(AgentId::PREFIX) {
-            Ref::Agent(token.parse().ok()?)
-        } else {
-            return None;
-        };
+        let found = Ref::of(token)?;
         Some((found, name(found)?))
     }
 
@@ -321,7 +354,7 @@ fn next_id(text: &str) -> Option<(&str, &str, &str)> {
         };
         let prefix = &text[start..at];
         let end = at + 1 + ULID;
-        if !(prefix == TaskId::PREFIX || prefix == AgentId::PREFIX)
+        if !Ref::PREFIXES.contains(&prefix)
             || (start > 0 && word(bytes[start - 1]))
             || end > text.len()
             || !bytes[at + 1..end].iter().all(u8::is_ascii_alphanumeric)
@@ -638,6 +671,87 @@ mod tests {
                 ("Fix the login", Link::Ref(Ref::Task(task))),
                 ("Tech lead", Link::Ref(Ref::Agent(agent))),
             ]
+        );
+    }
+
+    #[test]
+    fn every_kind_of_id_a_comment_names_is_put_by_name_as_a_link() {
+        let id = |prefix: &str, last: char| format!("{prefix}_01JC6Q4ZB0Q1V7XK4N5W1D8M3{last}");
+        let (task, agent, comment, message, spec, file, evidence) = (
+            id("tsk", 'A'),
+            id("agt", 'B'),
+            id("cmt", 'C'),
+            id("msg", 'D'),
+            id("spc", 'E'),
+            id("fil", 'F'),
+            id("evi", 'G'),
+        );
+        let name = |r: Ref| -> Option<Named> {
+            let name = match r {
+                Ref::Task(_) => "T-004 Fix the login",
+                Ref::Agent(_) => "Tech",
+                Ref::Comment(_) => "comment by Tech",
+                Ref::Message(_) => "the chief's message",
+                Ref::Spec(_) => "PRD-92 Ids as links",
+                Ref::File(_) => "sketch.png",
+                Ref::Evidence(_) => "Screenshot evidence",
+            };
+            Some(Named {
+                name: name.into(),
+                color: theme::link().into(),
+            })
+        };
+        let unknown = id("tsk", 'Z');
+        let source = format!(
+            "@{agent} see {comment} on {task}, answering {message}. It serves {spec}; \
+             {file} and {evidence} show it. {unknown} is gone, `{task}` alone is a link, and \
+             `cargo test {task}` is code."
+        );
+        let known = |r: Ref| match r {
+            Ref::Task(t) if t.to_string() == unknown => None,
+            r => name(r),
+        };
+        let md = Markdown::parse_naming(&source, &known);
+        let Block::Paragraph(p) = &md.blocks()[0] else {
+            panic!("a paragraph")
+        };
+        assert_eq!(
+            p.text,
+            format!(
+                "@Tech see comment by Tech on T-004 Fix the login, answering the chief's message. \
+                 It serves PRD-92 Ids as links; sketch.png and Screenshot evidence show it. \
+                 {unknown} is gone, T-004 Fix the login alone is a link, and cargo test {task} is \
+                 code."
+            ),
+            "each id by its name, an @ mention as @ and the name, an unknown id and an id inside \
+             code as written"
+        );
+        let linked: Vec<_> = p
+            .links
+            .iter()
+            .map(|(r, l)| (&p.text[r.clone()], l.clone()))
+            .collect();
+        let of = |s: &str| Link::Ref(Ref::of(s).expect("an id"));
+        assert_eq!(
+            linked,
+            [
+                ("Tech", of(&agent)),
+                ("comment by Tech", of(&comment)),
+                ("T-004 Fix the login", of(&task)),
+                ("the chief's message", of(&message)),
+                ("PRD-92 Ids as links", of(&spec)),
+                ("sketch.png", of(&file)),
+                ("Screenshot evidence", of(&evidence)),
+                ("T-004 Fix the login", of(&task)),
+            ],
+            "the unknown id and the code are no links"
+        );
+        let code = p.text.find("cargo test").unwrap();
+        assert!(
+            flatten(&p.highlights)
+                .iter()
+                .any(|(r, h)| r.start == code && h.background_color.is_some()),
+            "an id among other code is drawn as code"
         );
     }
 

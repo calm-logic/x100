@@ -16,7 +16,6 @@ use crate::event::Seq;
 use crate::evidence::EvidenceItem;
 use crate::file::FileRef;
 use crate::git::CommitId;
-use crate::harness::DriverPin;
 use crate::id::{
     ActionId, AgentId, DriverId, InboxItemId, MessageId, SpecId, TaskId, TrialId, WaitId,
 };
@@ -83,9 +82,6 @@ pub struct AgentRecord {
     pub processes: BTreeMap<ProcessName, RunningProcess>,
     /// What its work drivers cost. Lab runs are on the lab's line, not here.
     pub spent: Spent,
-    /// Optional harness, provider, and/or model pinned to this agent (`None` = automatic).
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub driver: Option<DriverPin>,
     /// Maximum number of concurrent tasks (and parallel driving agents/sandboxes) this worker
     /// may run at once. Defaults to 1.
     #[serde(default = "default_one", skip_serializing_if = "is_one")]
@@ -116,8 +112,8 @@ pub struct DriverRecord {
     pub turns: u32,
     pub context: Option<ContextFill>,
     pub spent: Spent,
-    /// Its agent's current task when its latest turn started, which that turn's cost is charged
-    /// to.
+    /// The task it acts for as its latest turn started, by [`crate::driver::acts_for`], which
+    /// that turn's cost is charged to.
     #[serde(default)]
     pub task: Option<TaskId>,
 }
@@ -236,7 +232,8 @@ pub struct MessageRecord {
 }
 
 /// Where a message of the builder's stands with the chief. It is handled once the chief, after
-/// reading it, replies in the chat, reports on the builder's work, or opens or takes up work. The
+/// reading it, replies in the chat, reports on the builder's work, or opens or takes up work, and
+/// on being read if it says it needs no reply ([`crate::message::asks_nothing`]). The
 /// fold derives it, so a log written before it reads the same: the daemon only judges messages a
 /// turn that ends was given.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]

@@ -34,8 +34,8 @@ pub use actions::{kind, request, request_details};
 use crate::words;
 use actions::{action_event, routine_egress};
 pub use drivers::incompatible;
-pub(crate) use drivers::unfit;
 use drivers::{driver_event, handoff, one_off, rated_choice, rating};
+pub(crate) use drivers::{failure, planned, retired, stop_reason};
 
 /// One line of the Log: who did it, and what, as a sentence without a full stop.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -218,6 +218,15 @@ fn text(event: &ProjectEvent, n: &Names) -> String {
             }
         },
         P::Agent { agent, event } => agent_event(n, *agent, event),
+        P::ChatPickSet(Some(pick)) => format!(
+            "Picked {} for the chief, until the pick is changed",
+            words::chat_pick(Some(pick))
+        ),
+        P::ChatPickSet(None) => {
+            "Set the chief back to Auto: the router chooses its model and effort once its \
+             driver's warm period is over"
+                .into()
+        }
         P::DriverStarted(d) => {
             let what = format!(
                 "{} \u{b7} {} at {} effort for {}",
@@ -234,10 +243,22 @@ fn text(event: &ProjectEvent, n: &Names) -> String {
                     format!(", resuming {}'s session", n.driver(*from))
                 }
             };
+            let chosen = match d.chosen {
+                x100_core::driver::Chosen::Router => String::new(),
+                x100_core::driver::Chosen::Pick => ", as the builder picked in the chat".into(),
+                x100_core::driver::Chosen::List { entry } => {
+                    format!(", entry {} of its task's list of models", entry + 1)
+                }
+                x100_core::driver::Chosen::PastList => {
+                    ", the cheapest that fits, as no entry of its task's list of models could \
+                     run it"
+                        .into()
+                }
+            };
             match d.purpose {
                 Purpose::Work => match rated_choice(n, d) {
-                    Some(tier) => format!("Chose {tier}: {what}{why}"),
-                    None => format!("Chose {what}{why}"),
+                    Some(tier) => format!("Chose {tier}: {what}{why}{chosen}"),
+                    None => format!("Chose {what}{why}{chosen}"),
                 },
                 Purpose::Lab { .. } => format!("Started a lab run on {what}"),
             }
@@ -281,7 +302,7 @@ fn text(event: &ProjectEvent, n: &Names) -> String {
             n.party(*from)
         ),
         P::OneOffCalled(c) => one_off(n, c),
-        P::ChiefRated(r) => rating(r),
+        P::ChiefRated(r) => rating(n, r),
         P::Charged(c) => format!(
             "Charged {} to {} for {}",
             words::money(c.cost),
@@ -412,10 +433,7 @@ fn text(event: &ProjectEvent, n: &Names) -> String {
             if s.revision > 1 { "Revised" } else { "Wrote" },
             words::spec_name(s.kind).to_lowercase(),
             s.revision,
-            match s.status {
-                x100_core::spec::SpecStatus::Draft => "Draft",
-                x100_core::spec::SpecStatus::Approved => "Approved",
-            }
+            words::spec_status(s.status)
         ),
         P::FileAdded(f) => match &f.evidence {
             Some(e) => format!(
@@ -575,6 +593,9 @@ fn text(event: &ProjectEvent, n: &Names) -> String {
             snippet(&ev.summary)
         ),
         P::EvidenceRemoved { evidence } => format!("Removed evidence {}", n.evidence(*evidence)),
+        P::Removed { migration, what } => {
+            format!("Removed by the migration of {migration}: {what}")
+        }
         P::CredentialUsed(u) => {
             let name = n
                 .daemon
@@ -898,10 +919,6 @@ fn agent_event(n: &Names, agent: AgentId, event: &AgentEvent) -> String {
             words::money(*budget)
         ),
         AgentEvent::AppearanceSet(look) => format!("Made {who} {}", words::look(*look)),
-        AgentEvent::DriverSet(pin) => match pin.as_ref().filter(|d| !d.is_empty()) {
-            Some(pin) => format!("Assigned {who} to {}", words::driver_pin(n.daemon, pin)),
-            None => format!("Reset {who} to automatic harness selection"),
-        },
         AgentEvent::MaxConcurrencySet(limit) => {
             format!("Set {who}'s max concurrency to {limit}")
         }
@@ -1099,7 +1116,7 @@ fn trial_event(n: &Names, trial: TrialId, event: &TrialEvent) -> String {
     }
 }
 
-fn quote(s: &str) -> String {
+pub(crate) fn quote(s: &str) -> String {
     format!("\u{201c}{s}\u{201d}")
 }
 

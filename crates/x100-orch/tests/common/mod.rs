@@ -74,6 +74,10 @@ pub enum Start {
     New,
     /// New, on the existing folder `existing` in the test's directory, which holds a README.
     Existing,
+    /// Set up as Fernleaf by a build from before `initialize_project`: named, with a lead Dev on
+    /// its team, and never initialized. The lead is written into the stored log as that build
+    /// wrote it, which a new append would refuse.
+    BeforeInitialization,
 }
 
 /// One script, and more for more providers. Every provider's harness is allowed unless the setup
@@ -119,6 +123,23 @@ impl<'a> Setup<'a> {
 }
 
 pub const MACHINE: MachineId = MachineId::from_u128(1);
+
+/// Writes `event` into the closed store at `dir` as an earlier build did, past the rules a new
+/// event is held to, so the store folds it on opening as it would an old log.
+fn stored_before_admission(dir: &Path, seq: u64, at: Timestamp, by: Actor, event: ProjectEvent) {
+    let db =
+        rusqlite::Connection::open(dir.join(x100_store::DATABASE)).expect("the store's database");
+    db.execute(
+        "INSERT INTO events (seq, at, by, event) VALUES (?1, ?2, ?3, ?4)",
+        rusqlite::params![
+            seq as i64,
+            at.as_millis() as i64,
+            serde_json::to_string(&by).unwrap(),
+            serde_json::to_string(&event).unwrap()
+        ],
+    )
+    .expect("the event is stored");
+}
 
 /// The harness id of the setup's `n`th script.
 pub fn harness_id(n: usize) -> HarnessId {
@@ -318,7 +339,9 @@ impl World {
         };
         let mut events = vec![(Actor::Builder, created)];
         let code_dir = match setup.start {
-            Start::SetUp => Some(dir.path().join("projects").join("fernleaf")),
+            Start::SetUp | Start::BeforeInitialization => {
+                Some(dir.path().join("projects").join("fernleaf"))
+            }
             Start::Existing => {
                 let existing = dir.path().join("existing");
                 std::fs::create_dir_all(&existing).expect("the folder");
@@ -334,16 +357,44 @@ impl World {
                 .expect("a repository");
             events.push((Actor::Builder, ProjectEvent::CodeDirSet { dir: code }));
         }
-        if setup.start == Start::SetUp {
+        if matches!(setup.start, Start::SetUp | Start::BeforeInitialization) {
             let identity = x100_core::project::Identity {
                 name: "Fernleaf".into(),
                 intent: "A waitlist page for Fernleaf, a plant shop.".into(),
             };
             events.push((Actor::Agent(ceo), ProjectEvent::SetUp(identity)));
+        }
+        if setup.start == Start::SetUp {
             // As `set_up_project` leaves a new project: initialized, so its team can be formed.
             events.push((Actor::Agent(ceo), ProjectEvent::ProjectInitialized));
         }
         store.log.append_all(events).expect("created");
+        let store = match setup.start {
+            Start::BeforeInitialization => {
+                let lead = x100_core::agent::Agent {
+                    id: x100_orch::new_id(&*shared, AgentId::new),
+                    role: "Dev".into(),
+                    charter: "Builds.".into(),
+                    position: x100_core::agent::Position::Lead {
+                        effort: EffortRange::FULL,
+                        budget: Money::from_dollars(10),
+                    },
+                    appearance: Default::default(),
+                    max_concurrency: 1,
+                };
+                let seq = store.log.last().map_or(1, |s| s.0 + 1);
+                drop(store);
+                stored_before_admission(
+                    &store_dir,
+                    seq,
+                    clock.now(),
+                    Actor::Agent(ceo),
+                    ProjectEvent::AgentAdded(lead),
+                );
+                ProjectStore::open(&store_dir, Arc::clone(&shared)).expect("the store again")
+            }
+            _ => store,
+        };
 
         let (daemon, daemon_jobs) = daemon_log(
             &dir.path().join("daemon"),
@@ -492,6 +543,7 @@ impl World {
                 delegator: x100_core::party::Party::Builder,
                 assignee: self.ceo,
                 effort: x100_core::effort::Effort::High,
+                models: vec![],
                 handed_from: None,
             }),
         };
@@ -507,6 +559,25 @@ impl World {
     /// starting, and nothing in any inbox waiting for one, but for an agent waiting for a driver.
     pub async fn settle(&self) {
         self.until("everything settles", quiet).await;
+    }
+
+    /// Waits until the turn loop has seen every driver task it started end, asking the loop
+    /// itself, so a driver it started meanwhile counts. Fails after the usual wait.
+    pub async fn drivers_done(&self) {
+        let started = std::time::Instant::now();
+        loop {
+            let running = self.orch.drivers_running(self.project).await;
+            if running == Some(0) {
+                return;
+            }
+            if started.elapsed() > WAIT {
+                panic!(
+                    "driver tasks still running: {running:?}\n{}",
+                    self.summary()
+                );
+            }
+            tokio::task::yield_now().await;
+        }
     }
 
     /// Waits, following the log, until `done` holds.
@@ -605,6 +676,11 @@ impl World {
         }
         for t in s.tasks() {
             out.push_str(&format!("task {:?}: {}\n", t.task.title, t.state.name()));
+        }
+        for d in s.drivers() {
+            if let DriverState::Failed(f) = &d.state {
+                out.push_str(&format!("driver {} failed: {f:?}\n", d.driver.id));
+            }
         }
         let failed: Vec<_> = s.actions().filter_map(|a| a.error.clone()).collect();
         out.push_str(&format!("failed calls: {failed:#?}\n"));

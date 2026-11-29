@@ -50,8 +50,8 @@ struct Setup {
     model: Option<x100_core::harness::ModelName>,
     /// Explicit effort override for this turn (`None` = Auto).
     effort: Option<Effort>,
-    /// Standing harness/provider/model pin on the lead (`None` = Auto).
-    pin: Option<x100_core::harness::DriverPin>,
+    /// The models and efforts the lead's task is to run on, in order.
+    list: Vec<x100_core::harness::ModelChoice>,
 }
 
 fn base() -> Setup {
@@ -77,7 +77,7 @@ fn base() -> Setup {
         compact_at: None,
         model: None,
         effort: None,
-        pin: None,
+        list: vec![],
     }
 }
 
@@ -109,18 +109,13 @@ fn run(s: &Setup) -> Expect {
         warm.accepted = s.accepted;
         warm
     });
-    p.task(s.needs);
+    if s.list.is_empty() {
+        p.task(s.needs);
+    } else {
+        p.task_on(s.needs, s.list.clone());
+    }
     if let Some((min, max)) = s.narrow_to {
         p.set_effort(p.lead, EffortRange::new(min, max).unwrap());
-    }
-    if let Some(pin) = &s.pin {
-        p.b.push(
-            x100_core::party::Actor::Agent(p.ceo),
-            x100_core::event::ProjectEvent::Agent {
-                agent: p.lead,
-                event: x100_core::agent::AgentEvent::DriverSet(Some(pin.clone())),
-            },
-        );
     }
     if s.lead_spent > 0 {
         p.spend(Payer::Lead(p.lead), s.lead_spent);
@@ -626,7 +621,7 @@ fn explicit_model_and_effort_override_auto_and_retire_mismatched_warm_driver() {
             effort: Some(High),
             ..base()
         }),
-        Expect::Replace(large(), High, RetireReason::Unfit(Unfit::Disallowed))
+        Expect::Replace(large(), High, RetireReason::Unfit(Unfit::NotPicked))
     );
 
     // A warm `large` driver at `Medium` is retired when the builder raises effort to `Max`.
@@ -662,75 +657,145 @@ fn explicit_model_and_effort_override_auto_and_retire_mismatched_warm_driver() {
     );
 }
 
-#[test]
-fn standing_driver_pin_routes_to_pinned_harness_or_model_and_retires_mismatched_warm_driver() {
-    use x100_core::harness::DriverPin;
+fn entry(of: HarnessModel, effort: Effort) -> x100_core::harness::ModelChoice {
+    x100_core::harness::ModelChoice {
+        harness: Some(of.harness),
+        model: of.model,
+        effort,
+    }
+}
 
-    // Pinning the lead to DEAR selects DEAR (`large`) even though CHEAP (`small`) is cheaper.
+/// PRD-83: a task's list of models is followed in its order, over the cheapest, and fails over
+/// down the list when an entry cannot run it.
+#[test]
+fn a_tasks_list_is_followed_in_order_and_fails_over_down_it() {
+    // The first entry is taken over the cheaper `small`, at the entry's effort.
     assert_eq!(
         run(&Setup {
-            pin: Some(DriverPin {
-                harness: Some(DEAR),
-                provider: None,
-                model: None,
-            }),
+            list: vec![entry(large(), High), entry(mid(), Medium)],
             ..base()
         }),
-        Expect::Start(large(), Low)
+        Expect::Start(large(), High)
     );
-
-    // Pinning the lead to `mid` selects `mid` at Medium even though `small` is cheaper at Low.
+    // Its first entry cooling off, the second runs it.
     assert_eq!(
         run(&Setup {
-            pin: Some(DriverPin {
-                harness: None,
-                provider: None,
-                model: Some(mid().model),
-            }),
+            list: vec![entry(large(), High), entry(mid(), Medium)],
+            cooling: vec![large()],
             ..base()
         }),
         Expect::Start(mid(), Medium)
     );
-
-    // A warm driver on CHEAP is retired when the lead is pinned to DEAR.
+    // Its first entry failed on the task: the next is tried first.
     assert_eq!(
         run(&Setup {
-            warm: Some((small(), Low, 10_000)),
-            pin: Some(DriverPin {
-                harness: Some(DEAR),
-                provider: None,
-                model: None,
-            }),
+            list: vec![entry(large(), High), entry(mid(), Medium)],
+            avoid: vec![large()],
             ..base()
         }),
-        Expect::Replace(large(), Low, RetireReason::Unfit(Unfit::Disallowed))
+        Expect::Start(mid(), Medium)
     );
-
-    // A warm driver already on the pinned harness is reused.
+    // Its first entry's harness disallowed, the second runs it.
     assert_eq!(
         run(&Setup {
-            warm: Some((large(), Low, 10_000)),
-            pin: Some(DriverPin {
-                harness: Some(DEAR),
-                provider: None,
-                model: None,
-            }),
+            allowed: vec![CHEAP],
+            list: vec![entry(large(), High), entry(mid(), Medium)],
+            ..base()
+        }),
+        Expect::Start(mid(), Medium)
+    );
+    // No entry can run it: the router chooses the cheapest.
+    assert_eq!(
+        run(&Setup {
+            allowed: vec![CHEAP],
+            list: vec![entry(large(), High)],
+            ..base()
+        }),
+        Expect::Start(small(), Low)
+    );
+    // A warm driver on an entry is reused; one off the list is retired for the first entry.
+    assert_eq!(
+        run(&Setup {
+            warm: Some((mid(), Medium, 10_000)),
+            list: vec![entry(large(), High), entry(mid(), Medium)],
             ..base()
         }),
         Expect::Reuse
     );
-
-    // Pinning to a harness that is not allowed waits instead of silently falling back.
     assert_eq!(
         run(&Setup {
-            allowed: vec![CHEAP],
-            pin: Some(DriverPin {
-                harness: Some(DEAR),
-                provider: None,
-                model: None,
-            }),
+            warm: Some((small(), Low, 10_000)),
+            list: vec![entry(large(), High), entry(mid(), Medium)],
             ..base()
         }),
-        Expect::Waits(vec![Incompatible::NothingAllowed])
+        Expect::Replace(large(), High, RetireReason::Unfit(Unfit::OffTheList))
+    );
+}
+
+/// tsk_01M8J21K21AWCJDCW1KP2QWSP6: the loop keeps a warm driver in its list until it hears the
+/// driver's task end, but the driver records its end and gives its room back before that. A turn
+/// decided in between was handed that driver as warm. The router freed its room again for the
+/// driver that replaced it, so the machine ran one over its cap, or reused a driver that was gone.
+/// A warm driver whose end is in the log is no warm driver: nothing is reused or freed for it.
+#[test]
+fn a_warm_driver_that_has_ended_is_neither_reused_nor_its_room_freed_again() {
+    use x100_core::driver::{DriverEvent, StopReason};
+    use x100_core::inbox::InboxItem;
+    let cap = 2;
+    let d = daemon(cap, &[]);
+    let mut p = Project::new(
+        &[CHEAP],
+        EffortRange::FULL,
+        Money::from_dollars(10),
+        Money::from_dollars(50),
+    );
+    p.task(Low);
+    let warm = p.warm(small(), Low, 10_000);
+    let need = Need {
+        agent: p.lead,
+        purpose: Purpose::Work,
+        warm: Some(warm.clone()),
+        avoid: Default::default(),
+        in_flight: false,
+        model: None,
+        effort: None,
+    };
+    // While it is live it holds its room, one of the cap's two, and takes the next turn.
+    let installed = installed();
+    let task = p.state().current_task(p.lead).unwrap().task.id;
+    p.deliver(p.lead, InboxItem::Nudge { task, turns: 1 });
+    let with_it = occupied(cap, None);
+    assert!(matches!(
+        choose(&world(&d, p.state(), &installed, &with_it, START), &need),
+        Ok(Decision::Reuse { .. })
+    ));
+    // The builder stopped it, which is in the log, and its room went back, which another
+    // agent's driver took: the machine is full without it.
+    p.b.push(
+        x100_core::party::Actor::Daemon,
+        x100_core::event::ProjectEvent::Driver {
+            driver: warm.driver,
+            event: DriverEvent::Stopped(StopReason::ReplacedByBuilder),
+        },
+    );
+    let without_it = occupied(cap, None);
+    let decided = choose(&world(&d, p.state(), &installed, &without_it, START), &need);
+    assert!(
+        matches!(&decided, Err(why) if why.iter().any(|w| matches!(w, Incompatible::MachineFull { .. }))),
+        "no room is freed for a driver that has gone: {decided:?}"
+    );
+    // Nor when the turn wants it replaced, which freed its room for the replacement and ran the
+    // machine over its cap.
+    let replace = Need {
+        effort: Some(High),
+        ..need
+    };
+    let decided = choose(
+        &world(&d, p.state(), &installed, &without_it, START),
+        &replace,
+    );
+    assert!(
+        matches!(&decided, Err(why) if why.iter().any(|w| matches!(w, Incompatible::MachineFull { .. }))),
+        "no room is freed for a driver that has gone: {decided:?}"
     );
 }

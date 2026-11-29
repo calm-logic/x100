@@ -248,8 +248,6 @@ fn big(body: usize) -> ChatMessage {
         body: "x".repeat(body),
         attachments: vec![],
         in_reply_to: None,
-        model: None,
-        effort: None,
     }
 }
 
@@ -613,7 +611,10 @@ async fn projects_files_tasks_and_settings_work_through_the_protocol() {
         .find(|m| m.message.route == Route::CeoToBuilder)
         .unwrap();
     assert!(
-        reply.message.body.contains("Attached: sketch.png"),
+        reply
+            .message
+            .body
+            .contains(&format!("Attached: {} (sketch.png)", up.file.id)),
         "{}",
         reply.message.body
     );
@@ -1083,8 +1084,10 @@ async fn send_chat_with_effort_override_starts_chief_outside_standing_range() {
         "Run this turn at low effort.",
         vec![],
         None,
-        Some(x100_core::harness::ModelName("fake-small".into())),
-        Some(x100_core::effort::Effort::Low),
+        Some(x100_core::message::ChatPick {
+            model: Some(x100_core::harness::ModelName("fake-small".into())),
+            effort: Some(x100_core::effort::Effort::Low),
+        }),
     )
     .await
     .unwrap();

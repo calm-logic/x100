@@ -37,7 +37,8 @@ fn done(s: &ProjectState, title: &str) -> bool {
         .any(|t| t.task.title == title && matches!(t.state, TaskState::Done(..)))
 }
 
-/// A script where the chief forms a Dev lead, delegates a task, and reviews its report,
+/// A script where the chief forms a Dev lead, delegates a task, waits on its report, reviews it
+/// and reports the builder's task,
 /// distinguishing resumed from fresh starts via `when.resumed`.
 fn resume_script(fail_resume: bool) -> String {
     format!(
@@ -58,8 +59,8 @@ when = {{ system_pack_contains = "ROLE: Chief\n", initial_context_contains = "YO
 steps = [
   {{ usage = {{ input = 1000, output = 100, cache_write_short = 500 }} }},
   {{ call = {{ form_team = {{ leads = [{{ role = "Dev", charter = "Builds.", effort = {{ min = "low", max = "high" }}, budget = 1000000 }}] }} }}, save = "team" }},
-  {{ call = {{ delegate = {{ to = {{ child = "{{{{team.Dev}}}}" }}, task = {{ new = {{ title = "{{{{input:Start}}}}", ask = "Build it.", attachments = [] }} }}, effort = "low" }} }} }},
-  {{ call = {{ report = {{ task = "{{{{input:Current task}}}}", outcome = "completed", summary = "Delegated." }} }} }},
+  {{ call = {{ delegate = {{ to = {{ child = "{{{{team.Dev}}}}" }}, task = {{ new = {{ title = "{{{{input:Start}}}}", ask = "Build it.", attachments = [] }} }}, effort = "low" }} }}, save = "dev" }},
+  {{ call = {{ wait = {{ on = {{ report = "{{{{dev.task}}}}" }}, task = "{{{{input:Current task}}}}", progress = {{ note = "With Dev.", done = 10 }} }} }} }},
 ]
 
 [[turn]]
@@ -68,6 +69,7 @@ repeat = true
 steps = [
   {{ usage = {{ input = 100, output = 50, cache_read = 1400 }} }},
   {{ call = {{ review = {{ task = "{{{{input:Report on}}}}", verdict = "accept" }} }} }},
+  {{ call = {{ report = {{ task = "{{{{input:Current task}}}}", outcome = "completed", summary = "Built." }} }} }},
 ]
 
 [[turn]]
@@ -76,6 +78,7 @@ repeat = true
 steps = [
   {{ usage = {{ input = 1200, output = 50, cache_read = 0 }} }},
   {{ call = {{ review = {{ task = "{{{{input:Report on}}}}", verdict = "accept" }} }} }},
+  {{ call = {{ report = {{ task = "{{{{input:Current task}}}}", outcome = "completed", summary = "Built." }} }} }},
 ]
 
 [[turn]]
@@ -187,8 +190,8 @@ price = { input = 1.0, output = 5.0 }
 when = { system_pack_contains = "ROLE: Chief\n", input_contains = "Start: ", resumed = false }
 steps = [
   { call = { form_team = { leads = [{ role = "Dev", charter = "Builds.", effort = { min = "low", max = "high" }, budget = 1000000 }] } }, save = "team" },
-  { call = { delegate = { to = { child = "{{team.Dev}}" }, task = { new = { title = "{{input:Start}}", ask = "Build it.", attachments = [] } }, effort = "low" } } },
-  { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "Delegated." } } },
+  { call = { delegate = { to = { child = "{{team.Dev}}" }, task = { new = { title = "{{input:Start}}", ask = "Build it.", attachments = [] } }, effort = "low" } }, save = "dev" },
+  { call = { wait = { on = { report = "{{dev.task}}" }, task = "{{input:Current task}}", progress = { note = "With Dev.", done = 10 } } } },
 ]
 
 [[turn]]
@@ -206,7 +209,10 @@ steps = [
 [[turn]]
 when = { system_pack_contains = "ROLE: Chief\n", input_contains = "Report on: " }
 repeat = true
-steps = [{ call = { review = { task = "{{input:Report on}}", verdict = "accept" } } }]
+steps = [
+  { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
+  { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "Built." } } },
+]
 "#;
     let w = World::new(Setup::new(script)).await;
     w.daemon
@@ -313,8 +319,8 @@ async fn chief_keeps_builder_selected_model_and_effort_across_followup_turns() {
 when = { system_pack_contains = "ROLE: Chief\n", input_contains = "Start: " }
 steps = [
   { call = { form_team = { leads = [{ role = "Dev", charter = "Builds.", effort = { min = "low", max = "high" }, budget = 1000000 }] } }, save = "team" },
-  { call = { delegate = { to = { child = "{{team.Dev}}" }, task = { new = { title = "{{input:Start}}", ask = "Build it.", attachments = [] } }, effort = "low" } } },
-  { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "Delegated." } } },
+  { call = { delegate = { to = { child = "{{team.Dev}}" }, task = { new = { title = "{{input:Start}}", ask = "Build it.", attachments = [] } }, effort = "low" } }, save = "dev" },
+  { call = { wait = { on = { report = "{{dev.task}}" }, task = "{{input:Current task}}", progress = { note = "With Dev.", done = 10 } } } },
 ]
 
 [[turn]]
@@ -322,6 +328,7 @@ when = { system_pack_contains = "ROLE: Chief\n", input_contains = "Report on: " 
 repeat = true
 steps = [
   { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
+  { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "Built." } } },
 ]
 
 [[turn]]
@@ -409,6 +416,7 @@ price = {{ input = 5.0, output = 25.0 }}
                     delegator: x100_core::party::Party::Builder,
                     assignee: ceo,
                     effort: Effort::High,
+                    models: vec![],
                     handed_from: None,
                 }),
             },
@@ -420,11 +428,21 @@ price = {{ input = 5.0, output = 25.0 }}
             "Start: sticky".into(),
             vec![],
             None,
-            Some(ModelName("dear".into())),
-            Some(Effort::High),
+            Some(x100_core::message::ChatPick {
+                model: Some(ModelName("dear".into())),
+                effort: Some(Effort::High),
+            }),
         )
         .await
         .expect("message sent with explicit model");
+    // The project keeps the pick, for every client to read.
+    assert_eq!(
+        w.state().project().unwrap().chat_pick,
+        Some(x100_core::message::ChatPick {
+            model: Some(ModelName("dear".into())),
+            effort: Some(Effort::High),
+        })
+    );
 
     w.until("sticky task finishes", |s| done(s, "sticky")).await;
     w.settle().await;
@@ -451,7 +469,13 @@ price = {{ input = 5.0, output = 25.0 }}
     // Switching back to Auto (model = None, effort = None) allows routing to pick cheap again.
     w.clock_to(START + Duration::from_secs(600)).await;
     w.orch
-        .send_chat_with(w.project, "Auto ping".into(), vec![], None, None, None)
+        .send_chat_with(
+            w.project,
+            "Auto ping".into(),
+            vec![],
+            None,
+            Some(Default::default()),
+        )
         .await
         .expect("auto message sent");
     w.until("chief answers on auto", |s| {
@@ -491,8 +515,8 @@ price = {{ input = 1.0, output = 5.0 }}
 when = {{ system_pack_contains = "ROLE: Chief\n", input_contains = "Start: " }}
 steps = [
   {{ call = {{ form_team = {{ leads = [{{ role = "Dev", charter = "Builds.", effort = {{ min = "low", max = "high" }}, budget = 1000000 }}] }} }}, save = "team" }},
-  {{ call = {{ delegate = {{ to = {{ child = "{{{{team.Dev}}}}" }}, task = {{ new = {{ title = "{{{{input:Start}}}}", ask = "Build it.", attachments = [] }} }}, effort = "low" }} }} }},
-  {{ call = {{ report = {{ task = "{{{{input:Current task}}}}", outcome = "completed", summary = "Delegated." }} }} }},
+  {{ call = {{ delegate = {{ to = {{ child = "{{{{team.Dev}}}}" }}, task = {{ new = {{ title = "{{{{input:Start}}}}", ask = "Build it.", attachments = [] }} }}, effort = "low" }} }}, save = "dev" }},
+  {{ call = {{ wait = {{ on = {{ report = "{{{{dev.task}}}}" }}, task = "{{{{input:Current task}}}}", progress = {{ note = "With Dev.", done = 10 }} }} }} }},
 ]
 
 [[turn]]
@@ -513,6 +537,7 @@ when = {{ system_pack_contains = "ROLE: Chief\n", input_contains = "Report on: "
 repeat = true
 steps = [
   {{ call = {{ review = {{ task = "{{{{input:Report on}}}}", verdict = "accept" }} }} }},
+  {{ call = {{ report = {{ task = "{{{{input:Current task}}}}", outcome = "completed", summary = "Built." }} }} }},
 ]
 "#
     );
@@ -556,5 +581,134 @@ steps = [
             == DriverState::Ended(EndReason::Retired(RetireReason::WarmTooLong))
     })
     .await;
+    w.finish().await;
+}
+
+/// PRD-83 and T-005: the builder's pick in the chat pins the chief and the project keeps it;
+/// switching to Auto keeps the picked model while its driver is warm, and only once that driver's
+/// warm period is over does the router choose.
+#[tokio::test(flavor = "multi_thread")]
+async fn auto_keeps_the_picked_model_until_its_drivers_warm_period_ends() {
+    use x100_core::driver::Chosen;
+    use x100_core::effort::Effort;
+    use x100_core::harness::ModelName;
+    use x100_core::message::ChatPick;
+
+    let turns = r#"
+[[turn]]
+when = { system_pack_contains = "ROLE: Chief\n", input_contains = "ping" }
+repeat = true
+steps = [
+  { call = { message = { to = "builder", body = "Pong.", attachments = [] } } },
+]
+"#;
+    let model = |name: &str, price: &str| {
+        format!(
+            r#"
+[harness]
+name = "fake-{name}"
+
+[[model]]
+model = "{name}"
+context_window = 200000
+cache_lifetime_secs = 300
+efforts = ["low", "medium", "high"]
+price = {price}
+{turns}"#
+        )
+    };
+    let cheap = model("cheap", "{ input = 1.0, output = 5.0 }");
+    let dear = model("dear", "{ input = 5.0, output = 25.0 }");
+    let providers = [dear.as_str()];
+    let mut setup = Setup::new(&cheap);
+    setup.providers = &providers;
+    let w = World::new(setup).await;
+    let ceo = w.ceo;
+    let pongs = |n: usize| {
+        move |s: &ProjectState| s.messages().filter(|m| m.message.body == "Pong.").count() >= n
+    };
+    let dear_high = ChatPick {
+        model: Some(ModelName("dear".into())),
+        effort: Some(Effort::High),
+    };
+    w.orch
+        .send_chat_with(
+            w.project,
+            "ping one".into(),
+            vec![],
+            None,
+            Some(dear_high.clone()),
+        )
+        .await
+        .unwrap();
+    w.until("the chief answers on its pick", pongs(1)).await;
+    w.settle().await;
+    let s = w.state();
+    let first = drivers(&s, ceo);
+    assert_eq!(first.len(), 1);
+    assert_eq!(first[0].driver.model, ModelName("dear".into()));
+    assert_eq!(first[0].driver.effort, Effort::High);
+    assert_eq!(first[0].driver.chosen, Chosen::Pick);
+
+    // Auto while the picked driver is warm: the same driver takes the turn.
+    w.clock_to(START + Duration::from_secs(30)).await;
+    w.orch
+        .send_chat_with(
+            w.project,
+            "ping two".into(),
+            vec![],
+            None,
+            Some(ChatPick::default()),
+        )
+        .await
+        .unwrap();
+    w.until("the chief answers on Auto", pongs(2)).await;
+    w.settle().await;
+    let s = w.state();
+    assert_eq!(
+        s.project().unwrap().chat_pick,
+        None,
+        "the project is on Auto"
+    );
+    assert_eq!(
+        drivers(&s, ceo).len(),
+        1,
+        "the warm picked driver kept the turn"
+    );
+
+    // Its warm period over, the router chooses: the cheapest.
+    w.clock_to(START + Duration::from_secs(3 * 3600)).await;
+    w.settle().await;
+    w.orch
+        .send_chat_with(w.project, "ping three".into(), vec![], None, None)
+        .await
+        .unwrap();
+    w.until("the chief answers on the router's choice", pongs(3))
+        .await;
+    w.settle().await;
+    let s = w.state();
+    let all = drivers(&s, ceo);
+    assert_eq!(all.len(), 2, "{all:?}");
+    assert_eq!(all[1].driver.model, ModelName("cheap".into()));
+    assert_eq!(all[1].driver.chosen, Chosen::Router);
+    // The log holds each change of the pick, by the builder.
+    let picks: Vec<_> = w
+        .store
+        .log
+        .read_after(None, usize::MAX >> 1)
+        .unwrap()
+        .into_iter()
+        .filter_map(|e| match e.event {
+            x100_core::event::ProjectEvent::ChatPickSet(p) => Some((e.by, p)),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        picks,
+        vec![
+            (x100_core::party::Actor::Builder, Some(dear_high)),
+            (x100_core::party::Actor::Builder, None),
+        ]
+    );
     w.finish().await;
 }

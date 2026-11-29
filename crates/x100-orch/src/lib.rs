@@ -360,20 +360,20 @@ impl Orchestrator {
         attachments: Vec<FileId>,
         in_reply_to: Option<MessageId>,
     ) -> Result<Sent, Refused> {
-        self.send_chat_with(project, body, attachments, in_reply_to, None, None)
+        self.send_chat_with(project, body, attachments, in_reply_to, None)
             .await
     }
 
-    /// Like [`Self::send_chat`], with optional model and effort overrides for the chief's next
-    /// turn.
+    /// Like [`Self::send_chat`], with the builder's pick in the chat for the chief: `None` leaves
+    /// the project's pick as it is, and a pick with neither model nor effort sets it back to
+    /// Auto. A pick that changes it is recorded in the same append as the message.
     pub async fn send_chat_with(
         &self,
         project: ProjectId,
         body: String,
         attachments: Vec<FileId>,
         in_reply_to: Option<MessageId>,
-        model: Option<x100_core::harness::ModelName>,
-        effort: Option<x100_core::effort::Effort>,
+        pick: Option<x100_core::message::ChatPick>,
     ) -> Result<Sent, Refused> {
         let ctx = self.ctx(project)?;
         let daemon = self.shared.daemon.clone();
@@ -386,8 +386,7 @@ impl Orchestrator {
                 body,
                 attachments,
                 in_reply_to,
-                model,
-                effort,
+                pick,
             )
         })
         .await
@@ -611,6 +610,16 @@ impl Orchestrator {
             Ok(true) => Ok(()),
             _ => Err(DriverError::NotLive),
         }
+    }
+
+    /// How many of the project's driver tasks the turn loop has not yet seen end, asked of the loop
+    /// itself, so the answer follows everything it has handled. Tests read it to know a loop is
+    /// done with its drivers without waiting on the clock. `None` when the project is not attached.
+    pub async fn drivers_running(&self, project: ProjectId) -> Option<usize> {
+        let ctl = self.ctl(project)?;
+        let (ack, done) = oneshot::channel();
+        ctl.send(project::Ctl::Running(ack)).ok()?;
+        done.await.ok()
     }
 
     /// Stops a driver the builder chose, and records it. Whatever turn it was in is lost and its

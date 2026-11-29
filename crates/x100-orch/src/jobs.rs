@@ -72,6 +72,7 @@ pub(crate) fn fired(
                     delegator: Party::Agent(*scheduled_by),
                     assignee: *to,
                     effort: range.clamp(*effort),
+                    models: vec![],
                     handed_from: None,
                 });
                 out.push((

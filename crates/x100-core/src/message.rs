@@ -13,12 +13,47 @@ pub struct Message {
     pub body: String,
     pub attachments: Vec<FileId>,
     pub in_reply_to: Option<MessageId>,
-    /// Specific model requested by the builder for the chief's next turn (`None` = Auto).
+}
+
+/// The model and effort the builder picked in the chat, which the chief's turns run on until the
+/// builder picks something else or Auto. The project keeps it, so every client shows the same.
+/// Either part left `None` is the router's to choose; a pick with neither is Auto, kept as no
+/// pick at all.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct ChatPick {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub model: Option<ModelName>,
-    /// Specific effort level requested by the builder for the chief's next turn (`None` = Auto).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub effort: Option<Effort>,
+}
+
+impl ChatPick {
+    /// The pick as the project keeps it: `None` for Auto.
+    pub fn normalized(self) -> Option<ChatPick> {
+        (self.model.is_some() || self.effort.is_some()).then_some(self)
+    }
+}
+
+/// The ways a builder says a message asks nothing of the chief, as in "No reply needed." Read
+/// without regard to case or line breaks. The owner's decision of 2026-11-28: such a message never
+/// counts as unanswered.
+const ASKS_NOTHING: [&str; 6] = [
+    "no reply needed",
+    "no reply is needed",
+    "no need to reply",
+    "no answer needed",
+    "no need to answer",
+    "no response needed",
+];
+
+/// Whether `body` says it needs no reply, so the chief has nothing to answer.
+pub fn asks_nothing(body: &str) -> bool {
+    let flat = body
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+        .to_lowercase();
+    ASKS_NOTHING.iter().any(|p| flat.contains(p))
 }
 
 /// Who a message goes between. There is one chat per project, with the CEO: the builder messages

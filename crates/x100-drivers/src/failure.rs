@@ -33,6 +33,7 @@ pub fn classify_claude(
         return Some(ProviderFailure::UsageLimit {
             said: detail.trim().to_owned(),
             resets_at: None,
+            backoff: None,
         });
     }
     let by_category = match category {
@@ -66,6 +67,7 @@ pub fn classify_codex(info: &Value, detail: &str) -> Option<ProviderFailure> {
             "usageLimitExceeded" => Some(ProviderFailure::UsageLimit {
                 said: detail.to_owned(),
                 resets_at: None,
+                backoff: None,
             }),
             "serverOverloaded" | "internalServerError" => Some(ProviderFailure::Outage {
                 detail: detail.to_owned(),
@@ -104,13 +106,16 @@ pub fn classify_codex(info: &Value, detail: &str) -> Option<ProviderFailure> {
 /// `RESOURCE_EXHAUSTED` is Google's word for a spent quota, and `agy` reports it only once its
 /// own retries of the 429 are used up, so it spends the account rather than cooling one model
 /// off: the next cheapest model is often on the same account, and would fail the same way. It
-/// names no reset time, so the account is spent for the daemon's `limit_fallback`.
+/// names no reset time and does not say whether a per-minute or a daily quota ran out, so the
+/// router holds the account for its backoff: two minutes, doubling on each repeat up to the
+/// daemon's `limit_fallback`, and back to two minutes once a turn completes on it.
 pub fn classify_antigravity(status: Option<u16>, detail: &str) -> Option<ProviderFailure> {
     if looks_like_usage_limit(detail) || detail.to_ascii_uppercase().contains("RESOURCE_EXHAUSTED")
     {
         return Some(ProviderFailure::UsageLimit {
             said: detail.trim().to_owned(),
             resets_at: None,
+            backoff: None,
         });
     }
     if let Some(code) = status.or_else(|| status_from_detail(detail)) {
@@ -221,6 +226,7 @@ mod tests {
             Some(ProviderFailure::UsageLimit {
                 said: said.into(),
                 resets_at: None,
+                backoff: None,
             })
         );
     }
@@ -279,6 +285,7 @@ mod tests {
             Some(ProviderFailure::UsageLimit {
                 said: spent.trim().into(),
                 resets_at: None,
+                backoff: None,
             })
         );
         assert_eq!(
@@ -300,6 +307,7 @@ mod tests {
             Some(ProviderFailure::UsageLimit {
                 said: limit.into(),
                 resets_at: None,
+                backoff: None,
             })
         );
     }

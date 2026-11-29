@@ -22,6 +22,8 @@ x100-lab = { path = "../x100-lab" }
 x100-memory = { path = "../x100-memory" }
 x100-drivers = { path = "../x100-drivers" }
 x100-jobs = { path = "../x100-jobs" }
+# An image `read_file` gives back reaches the model as an MCP image block, base64 inside.
+base64 = "0.22"
 x100-router = { path = "../x100-router" }
 x100-sandbox = { path = "../x100-sandbox" }
 x100-vault = { path = "../x100-vault" }
@@ -36,6 +38,7 @@ http-body-util = "0.1"
 hyper = { version = "1", features = ["http1", "server"] }
 hyper-util = { version = "0.1", features = ["service", "tokio"] }
 nix = { version = "0.29", features = ["fs", "signal"] }
+rusqlite = { version = "0.37", features = ["bundled"] }
 sysinfo = { version = "0.31", default-features = false, features = ["system"] }
 # The official MCP SDK, for its streamable HTTP server: the protocol versions, sessionless
 # requests and JSON responses the harnesses' clients speak. Served by hyper, with no web framework.

@@ -309,11 +309,13 @@ async fn hello_gets_an_answer_and_no_task_then_a_brief_sets_the_project_up() {
         "PROJECT: Todo app\nA todo list in one page.",
         "- The builder: hi there",
         "- You: Hello! What would you like to build?",
-        &format!("- The builder: {BRIEF} [1 attached]"),
+        // The file by its id, for the chief to pass on (tsk_01M8JSPG12S5G1Y1P6Z1SRF5FP).
+        &format!("- The builder: {BRIEF} [attached: sketch.png ({sketch})]"),
         "- You: A todo app: setting it up.",
         "CURRENT TASK:",
-        "One index.html with a list that survives a reload.",
-        "sketch.png",
+        &format!(
+            "One index.html with a list that survives a reload.\nAttached: {sketch} (sketch.png)"
+        ),
     ] {
         assert!(pack.contains(needed), "the pack lacks {needed:?}:\n{pack}");
     }
@@ -461,5 +463,83 @@ async fn an_existing_folder_gives_the_ceo_a_worktree_there_at_once() {
     ));
     assert!(Path::new(&existing.join("index.html")).exists());
     assert!(!nudged(&w));
+    w.finish().await;
+}
+
+/// The upgrade gap (tsk_01M8JRAKEYP74HZM6WKJ7KB25K): a project an earlier build made before
+/// `initialize_project` existed has a team and was never initialized, so no lead or worker could
+/// join it, and nothing told the builder or woke the chief. When the daemon starts on it, the
+/// chief is woken with a note to initialize it, and the builder's list of what needs them shows
+/// it until the chief has. A start after that wakes nobody.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_project_from_before_initialization_wakes_its_chief_to_initialize_it() {
+    use x100_core::fold::{Stuck, WaitingKind};
+    let script = r#"
+[harness]
+name = "fake-upgrade"
+
+[[model]]
+model = "fake-one"
+context_window = 200000
+cache_lifetime_secs = 604800
+efforts = ["low", "medium", "high", "max"]
+price = { input = 1.0, output = 5.0 }
+
+[[turn]]
+when = { start_pack_contains = "ROLE: Chief\n", input_contains = "never initialized" }
+steps = [{ call = { initialize_project = {} } }]
+"#;
+    let mut setup = Setup::new(script);
+    setup.start = Start::BeforeInitialization;
+    let mut w = World::new(setup).await;
+    let ceo = w.ceo;
+    w.until("the chief has initialized the project", |s| {
+        s.project().unwrap().is_initialized()
+    })
+    .await;
+    w.settle().await;
+
+    // Replayed up to the initialization, the project was listed for the builder, and the chief
+    // had been given the note.
+    let log = w.log();
+    let at = log
+        .iter()
+        .position(|e| matches!(e.event, ProjectEvent::ProjectInitialized))
+        .unwrap();
+    let before = ProjectState::fold(&log[..at]).unwrap();
+    assert!(
+        before.waiting().iter().any(|i| matches!(
+            &i.kind,
+            WaitingKind::Stuck { agent, why: Stuck::NotInitialized } if *agent == ceo
+        )),
+        "the builder sees the project needs initializing: {:?}",
+        before.waiting()
+    );
+    let told = |log: &[x100_core::event::Envelope<ProjectEvent>]| {
+        log.iter()
+            .filter(|e| {
+                matches!(&e.event, ProjectEvent::Agent {
+                    agent,
+                    event: AgentEvent::Delivered { what: InboxItem::Job { note, .. }, .. },
+                } if *agent == ceo && note.contains("initialize_project"))
+            })
+            .count()
+    };
+    assert_eq!(told(&log), 1, "the chief is woken once");
+    let s = w.state();
+    assert!(
+        !s.waiting().iter().any(|i| matches!(
+            i.kind,
+            WaitingKind::Stuck {
+                why: Stuck::NotInitialized,
+                ..
+            }
+        )),
+        "the item leaves once it is initialized"
+    );
+
+    w.restart().await;
+    w.settle().await;
+    assert_eq!(told(&w.log()), 1, "an initialized project wakes nobody");
     w.finish().await;
 }

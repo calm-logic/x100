@@ -1,6 +1,6 @@
 use serde::{Deserialize, Serialize};
 
-use crate::capacity::{Account, UsageWindow};
+use crate::capacity::{Account, Backoff, UsageWindow};
 use crate::credential::{Credential, CredentialScope};
 use crate::harness::{Blocked, CoolOff, Harness, HarnessModel, Machine, PassedOver};
 use crate::id::{CredentialRef, HarnessId, JobId, MachineId, ProjectId};
@@ -56,6 +56,15 @@ pub enum DaemonEvent {
         /// until it resets. `None` for a report of how full the windows are.
         #[serde(default)]
         limit: Option<String>,
+        /// Set when nothing gave the limit's reset: the account is held for its backoff, which
+        /// the next such limit doubles.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        backoff: Option<Backoff>,
+    },
+    /// A turn completed on an account that had a backoff: the next limit with no reset given
+    /// starts again from the shortest hold.
+    BackoffReset {
+        account: Account,
     },
     /// A usage window's reset time came: it is empty again.
     WindowReset {

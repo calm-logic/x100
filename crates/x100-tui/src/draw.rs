@@ -130,7 +130,23 @@ fn hints(app: &App) -> String {
 
 impl App {
     pub fn draw(&mut self, frame: &mut Frame) {
-        let area = frame.area();
+        let mut area = frame.area();
+        // Held state the daemon has moved on from is never shown as if it were now: the notice
+        // says so above whatever view, and how to recover.
+        if let Some(stale) = self.client.stale() {
+            let text = stale.says(x100_client::link::RESTART_TERMINAL);
+            let lines: Vec<Line> = wrap(&text, area.width.max(1) as usize)
+                .into_iter()
+                .map(|l| Line::styled(l, BAD))
+                .collect();
+            let rows = Layout::vertical([
+                Constraint::Length((lines.len() as u16).min(area.height / 2)),
+                Constraint::Min(1),
+            ])
+            .split(area);
+            frame.render_widget(Paragraph::new(lines), rows[0]);
+            area = rows[1];
+        }
         match &self.at {
             Where::Projects => self.draw_list(frame, area),
             Where::New => self.draw_new(frame, area),
@@ -165,16 +181,7 @@ impl App {
             ])),
             rows[0],
         );
-        let ids: Vec<_> = {
-            let mut v: Vec<_> = self.client.with_state(|s| {
-                s.projects
-                    .iter()
-                    .map(|(id, p)| (p.project().map(|x| x.created), *id))
-                    .collect()
-            });
-            v.sort();
-            v.into_iter().map(|(_, id)| id).collect()
-        };
+        let ids = self.project_ids();
         let mut lines = Vec::new();
         self.client.with_state(|s| {
             for (i, id) in ids.iter().enumerate() {

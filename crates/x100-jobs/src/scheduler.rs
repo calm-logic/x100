@@ -1,4 +1,4 @@
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 
 use tokio::sync::Notify;
@@ -38,6 +38,10 @@ pub struct Scheduler<S: JobHost> {
     clock: Arc<dyn Clock>,
     // Woken when a job is scheduled or cancelled, so the runner's sleep follows the earliest job.
     changed: Arc<Notify>,
+    // Held while a job is fired, and by the log's other writers while they read, decide and
+    // append, through [`Scheduler::writer`]: a writer that cancels a job it read as scheduled
+    // would otherwise have its whole append refused when the job fires in between.
+    writer: Arc<Mutex<()>>,
 }
 
 impl<S: JobHost> Clone for Scheduler<S> {
@@ -46,6 +50,7 @@ impl<S: JobHost> Clone for Scheduler<S> {
             log: self.log.clone(),
             clock: self.clock.clone(),
             changed: self.changed.clone(),
+            writer: self.writer.clone(),
         }
     }
 }
@@ -59,7 +64,20 @@ impl<S: JobHost> Scheduler<S> {
             log,
             clock,
             changed: Arc::new(Notify::new()),
+            writer: Arc::new(Mutex::new(())),
         }
+    }
+
+    /// The lock the log's writers hold while they read, decide and append, which firing a job
+    /// holds too, so no job fires between a writer's read and its append. Blocks while it is held.
+    pub fn writer(&self) -> MutexGuard<'_, ()> {
+        self.writer.lock().expect("job writer lock")
+    }
+
+    /// The same lock if it is free now, without waiting, so a caller can tell whether a writer
+    /// holds it.
+    pub fn try_writer(&self) -> Option<MutexGuard<'_, ()>> {
+        self.writer.try_lock().ok()
     }
 
     /// Schedules a job. A repeat shorter than `minimum_repeat` (the daemon's setting, which the
@@ -140,15 +158,19 @@ impl<S: JobHost> Scheduler<S> {
                 .collect()
         });
         for (due, job) in due {
-            // A pause that came since the list was made holds the rest of it.
-            if !self
-                .log
-                .with_state(|s| s.runnable().any(|r| r.job.id == due.job))
-            {
-                continue;
-            }
-            let event = S::job_event(due.job, JobEvent::Fired { at: now });
-            match self.log.append(Actor::Daemon, event) {
+            let fired = {
+                let _writer = self.writer();
+                // A pause that came since the list was made holds the rest of it.
+                if !self
+                    .log
+                    .with_state(|s| s.runnable().any(|r| r.job.id == due.job))
+                {
+                    continue;
+                }
+                let event = S::job_event(due.job, JobEvent::Fired { at: now });
+                self.log.append(Actor::Daemon, event)
+            };
+            match fired {
                 Ok(_) => {}
                 // Cancelled, or fired by another scheduler, since the list was made.
                 Err(x100_store::Error::Rejected(_)) => continue,

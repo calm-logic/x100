@@ -139,8 +139,8 @@ pub const TOOLS: &[Spec] = &[
     Spec {
         tool: Tool::Settings,
         name: "settings",
-        about: "Read a project's settings: Ask me about, budget, lab share, harness accounts and \
-                their models, merge review, check command, sandbox, reflection, remote repository. \
+        about: "Read a project's settings: Ask me about, the chat pick the chief runs on, \
+                budget, lab share, harness accounts and their models, merge review, check command, sandbox, reflection, remote repository. \
                 Each line shows the `change` that `change_setting` takes for it.",
         params: &[PROJECT],
     },
@@ -204,7 +204,7 @@ pub const TOOLS: &[Spec] = &[
         tool: Tool::Send,
         name: "send",
         about: "Send a message to the project's chief, the only agent the builder talks to. It \
-                answers the chief's open question, the oldest if there are several, unless \
+                answers the chief's newest open question unless \
                 `in_reply_to` names another or `new_thread` is set. A path written with @ \
                 (@/a/path) is given to the project's agents to read and write. Returns the \
                 message's id; follow the answer with `wait`.",
@@ -229,13 +229,16 @@ pub const TOOLS: &[Spec] = &[
             opt(
                 "model",
                 Kind::Text,
-                "The model for the chief's turn on this message, one `settings` lists. Automatic \
-                 if left out.",
+                "Picks the model the chief runs on, one `settings` lists, from this message on, \
+                 until picked again: the project keeps the pick, which `settings` shows as the \
+                 chat pick. `auto` sets the pick back to Auto, where the router chooses. Left out \
+                 with `effort` left out too, the pick stays as it is.",
             ),
             opt(
                 "effort",
                 Kind::OneOf(&["low", "medium", "high", "max"]),
-                "The effort for the chief's turn on this message. Automatic if left out.",
+                "Picks the effort the chief runs at, with `model` or alone, kept the same way. \
+                 Left out with a model named, the router chooses the effort.",
             ),
         ],
     },

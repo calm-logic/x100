@@ -33,13 +33,10 @@ impl Outcome {
             other => Outcome::Failed(capital(&other.to_string())),
         }
     }
-
-    pub fn is_unavailable(&self) -> bool {
-        matches!(self, Outcome::Unavailable(_))
-    }
 }
 
-fn capital(s: &str) -> String {
+/// `s` with its first letter a capital.
+pub(crate) fn capital(s: &str) -> String {
     let mut chars = s.chars();
     chars
         .next()

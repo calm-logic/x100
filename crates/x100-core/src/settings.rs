@@ -56,8 +56,9 @@ pub struct DaemonSettings {
     /// Past this share, the chief's and the leads' turns are queued as well. What is left above it
     /// is kept for work already in flight, which runs until the window is spent.
     pub chief_and_leads_below: Percent,
-    /// How long a login is taken to be spent when its harness stops on a limit and gives no reset
-    /// time x100 can read.
+    /// The longest an account is held when its harness stops on a limit and nothing gives a reset
+    /// time x100 can read: such a hold starts at two minutes and doubles on each repeat up to
+    /// this. Also how long a full window reported with no reset time holds work back.
     pub limit_fallback: Duration,
     /// No driver starts while the machine has less free memory than this.
     pub memory_floor: ByteCount,

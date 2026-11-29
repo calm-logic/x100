@@ -69,7 +69,7 @@ fn every_daemon_setting_is_shown_set_refused_and_reset_on_its_own_page() {
 
     // 600 seconds is ten minutes, which the daemon holds and the row then says its own way.
     answer(&mut screen, Field::StallTimeout, "600s");
-    screen.wait_for(&run.rt, "the row shows the daemon's value", |t| {
+    screen.wait_for("the row shows the daemon's value", |t| {
         row(t, Field::StallTimeout).contains("10m")
     });
     assert_eq!(settings(&client).stall_timeout, Duration::from_secs(600));
@@ -80,7 +80,7 @@ fn every_daemon_setting_is_shown_set_refused_and_reset_on_its_own_page() {
     );
 
     answer(&mut screen, Field::DiskFloor, "70G");
-    screen.wait_for(&run.rt, "the disk floor is taken", |t| {
+    screen.wait_for("the disk floor is taken", |t| {
         row(t, Field::DiskFloor).contains("70G")
     });
     assert_eq!(settings(&client).disk_floor, ByteCount::gib(70));
@@ -92,14 +92,14 @@ fn every_daemon_setting_is_shown_set_refused_and_reset_on_its_own_page() {
     assert_eq!(settings(&client).stall_timeout, Duration::from_secs(600));
     // Refused by the daemon, in its words.
     answer(&mut screen, Field::NewWorkBelow, "40");
-    screen.wait_for(&run.rt, "the daemon's refusal shows", |t| {
+    screen.wait_for("the daemon's refusal shows", |t| {
         t.contains("! a usage threshold below half a window")
     });
     assert_eq!(settings(&client).new_work_below, defaults.new_work_below);
 
     assert!(screen.select(&Target::DaemonSetting(Field::StallTimeout)));
     screen.press(KeyCode::Char('d'));
-    screen.wait_for(&run.rt, "the default is back", |t| {
+    screen.wait_for("the default is back", |t| {
         row(t, Field::StallTimeout).contains("the default")
     });
     assert_eq!(settings(&client).stall_timeout, defaults.stall_timeout);
@@ -139,14 +139,10 @@ fn running_without_a_sandbox_asks_before_it_turns_on_from_the_page() {
     screen.press(KeyCode::Enter);
     screen.type_text("y");
     screen.press(KeyCode::Enter);
-    screen.wait_for(&run.rt, "the row says it is on", |t| {
-        row(t, field).contains("On")
-    });
+    screen.wait_for("the row says it is on", |t| row(t, field).contains("On"));
     assert!(settings(&client).run_without_sandbox);
     // Off needs no question.
     screen.press(KeyCode::Enter);
-    screen.wait_for(&run.rt, "the row says it is off", |t| {
-        row(t, field).contains("Off")
-    });
+    screen.wait_for("the row says it is off", |t| row(t, field).contains("Off"));
     assert!(!settings(&client).run_without_sandbox);
 }

@@ -228,6 +228,41 @@ impl MainPanel {
         }
     }
 
+    /// Opens what an id in a message or a comment names, as [`crate::refs::place`] says.
+    pub fn open_ref(&mut self, found: crate::markdown::Ref, cx: &mut Context<Self>) {
+        let place = self
+            .session
+            .read(cx)
+            .project(self.project, |p, _| crate::refs::place(p, found))
+            .flatten();
+        if let Some(place) = place {
+            crate::refs::open(self, place, cx);
+        }
+    }
+
+    /// Opens a thread: a task's or a file's in Tasks, a spec's or a spec item's in Specs.
+    pub fn open_thread(&mut self, on: x100_core::comment::Target, cx: &mut Context<Self>) {
+        use x100_core::comment::Target;
+        match on {
+            Target::Task(task) => self.open_task(task, cx),
+            Target::File(_) => {
+                self.open(Tab::Tasks, cx);
+                let view = self.view(Tab::Tasks, cx);
+                if let Ok(tasks) = view.downcast::<TasksView>() {
+                    tasks.update(cx, |t, cx| t.show_thread(on, cx));
+                }
+            }
+            Target::SpecItem { spec, item } => self.open_spec(spec, None, Some(item), cx),
+            Target::Spec(_) => {
+                self.open(Tab::Specs, cx);
+                let view = self.view(Tab::Specs, cx);
+                if let Ok(specs) = view.downcast::<SpecsView>() {
+                    specs.update(cx, |s, cx| s.show_thread(on, cx));
+                }
+            }
+        }
+    }
+
     /// Transitions to the Specs tab and opens a specific spec (and item thread if given).
     pub fn open_spec(
         &mut self,
@@ -293,6 +328,7 @@ impl MainPanel {
                 let entity = cx.new(|cx| SpecsView::new(session, project, cx));
                 let sub = cx.subscribe(&entity, |this, _, event, cx| match event {
                     SpecsEvent::OpenTask(task) => this.open_task(*task, cx),
+                    SpecsEvent::OpenRef(found) => this.open_ref(*found, cx),
                 });
                 self.tab_subs.insert(Tab::Specs, sub);
                 entity.into()
@@ -305,6 +341,7 @@ impl MainPanel {
                         section,
                         item,
                     } => this.open_spec(*spec, section.clone(), item.clone(), cx),
+                    TasksEvent::OpenRef(found) => this.open_ref(*found, cx),
                 });
                 self.tab_subs.insert(Tab::Tasks, sub);
                 entity.into()

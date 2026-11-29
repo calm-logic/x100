@@ -31,15 +31,30 @@ use crate::route;
 use crate::settle::deliver;
 use crate::tools::report_failed;
 
-/// The events that begin a turn: the branch refreshes made for it, the end of the driver's warm
-/// period being called off, and the turn with the items it is given.
+/// The events that begin a turn: the branch refreshes made for it, the end of the agent's wait for
+/// a driver if it had one, the end of the driver's warm period being called off, and the turn
+/// with the items it is given. `None` when a round of the
+/// objective has stopped since the turn was decided: the router decided it on what the log held
+/// then, and another driver's charge can end the round before the turn is written. The same rule
+/// is read again here, under the project's writer, so no turn starts in a round that has stopped;
+/// its items wait, and the agent queues for the next round as it would have had the round
+/// stopped first.
 pub(crate) fn started(
     state: &ProjectState,
     driver: DriverId,
     given: Vec<InboxItemId>,
     refreshed: Vec<ProjectEvent>,
-) -> Events {
+) -> Option<Events> {
+    if state.round_stops().is_some() {
+        return None;
+    }
     let mut out: Events = refreshed.into_iter().map(|e| (Actor::Daemon, e)).collect();
+    // An agent that waited for a driver has found one only once its turn is written: said
+    // earlier, a turn that then never started left it reading as working, with nothing to bring
+    // a turn and its wait's deadline called off.
+    if let Some(agent) = state.driver(driver).map(|d| d.driver.agent) {
+        out.extend(route::found(state, agent));
+    }
     if let Some(job) = warm_period_job(state, driver) {
         out.push((
             Actor::Daemon,
@@ -56,7 +71,7 @@ pub(crate) fn started(
             event: DriverEvent::TurnStarted { given },
         },
     ));
-    out
+    Some(out)
 }
 
 /// The job that ends `driver`'s warm period, while it can still fire.
@@ -217,9 +232,13 @@ fn carries_on(
 /// The agent's current task if a turn that just ended left it neither reported nor waited on. A
 /// task that has not reached the agent yet, such as the one setting the project up just opened,
 /// brings its own turn, so it is not one of these. A turn that `waited` did wait, even if its wait
-/// is closed by now: what it waited for came before the turn ended, and is in the inbox for the
-/// next one. For a driver pinned to a specific task (under `max_concurrency > 1`), only that task
-/// is checked so another concurrent task does not get nudged by mistake.
+/// is closed by now, while what it waited for is in the inbox for the next turn. A wait held and
+/// answered inside the turn gave the turn what came, so nothing is left to bring the next one: a
+/// turn that read it and ended without a report or another wait left its task like any other.
+/// Counting it as waiting left an agent idle for ever with its task open
+/// (tsk_01M8JJVSTY92NFNZE6SKAFR9BD). For a driver pinned to a specific task (under
+/// `max_concurrency > 1`), only that task is checked so another concurrent task does not get
+/// nudged by mistake.
 fn unfinished(
     state: &ProjectState,
     agent: AgentId,
@@ -236,7 +255,8 @@ fn unfinished(
         .inbox
         .waiting()
         .any(|i| a.items.get(&i) == Some(&InboxItem::Task { task }));
-    (!waited && a.waits.is_empty() && !to_come).then_some(task)
+    let answer_to_come = waited && a.inbox.waiting().next().is_some();
+    (!answer_to_come && a.waits.is_empty() && !to_come).then_some(task)
 }
 
 /// How many waits `driver`'s calls have opened so far. Counted at both ends of a turn, it says
@@ -454,6 +474,67 @@ fn nudged(state: &ProjectState, agent: AgentId, given: &[InboxItemId], task: Tas
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// tsk_01M8J21K21AWCJDCW1KP2QWSP6: a turn is decided on what the log holds, and written
+    /// later by its driver's task, by which time another driver's charge may have spent the
+    /// round. Read again at the write, the round's end holds the turn: nothing is written, and
+    /// the driver tells its loop, which queues the agent for the next round.
+    #[test]
+    fn no_turn_starts_in_a_round_a_charge_has_ended() {
+        use std::time::Duration;
+        use x100_core::money::Money;
+        use x100_core::objective::{Direction, Objective, Round, RoundEnd, RoundEvent, RoundNo};
+        use x100_core::testing::LogBuilder;
+
+        let f = fernleaf();
+        let mut b = LogBuilder::after(f.log);
+        let driver = b
+            .state()
+            .agent(f.backend)
+            .and_then(|a| a.drivers.last().copied())
+            .expect("backend has a driver");
+        b.push(
+            Actor::Builder,
+            ProjectEvent::ObjectiveSet {
+                objective: Objective {
+                    command: "cat score".into(),
+                    dir: "".into(),
+                    direction: Direction::Higher,
+                    eval_limit: Duration::from_secs(60),
+                    round_budget: Money::from_dollars(1),
+                    round_time: None,
+                    network: false,
+                },
+                hidden: "/data/p/objective".into(),
+            },
+        );
+        b.push(
+            Actor::Daemon,
+            ProjectEvent::RoundOpened(Round {
+                number: RoundNo(1),
+                budget: Money::from_dollars(1),
+                time: None,
+            }),
+        );
+        // Decided while the round was open: the turn would start.
+        let decided = started(b.state(), driver, Vec::new(), Vec::new()).expect("open round");
+        assert!(decided.iter().any(|(_, e)| matches!(
+            e,
+            ProjectEvent::Driver {
+                event: DriverEvent::TurnStarted { .. },
+                ..
+            }
+        )));
+        // Another driver's charge spends the round before this turn is written.
+        b.push(
+            Actor::Daemon,
+            ProjectEvent::Round {
+                round: RoundNo(1),
+                event: RoundEvent::Ended(RoundEnd::Budget),
+            },
+        );
+        assert_eq!(started(b.state(), driver, Vec::new(), Vec::new()), None);
+    }
     use x100_core::event::{Envelope, Seq};
     use x100_core::task::{Outcome, TaskEvent};
     use x100_core::testing::fernleaf;

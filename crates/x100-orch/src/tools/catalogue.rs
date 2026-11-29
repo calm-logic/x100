@@ -21,6 +21,7 @@ pub(crate) enum Tool {
     UpdateTask,
     ReadSpec,
     WriteSpec,
+    ReadFile,
     AddFile,
     SetPreview,
     LoadSkill,
@@ -34,7 +35,6 @@ pub(crate) enum Tool {
     FormTeam,
     SetEffort,
     SetBudget,
-    SetDriver,
     ReadLog,
     ReadMemories,
     ProposeChange,
@@ -109,6 +109,7 @@ impl Tool {
         Tool::UpdateTask,
         Tool::ReadSpec,
         Tool::WriteSpec,
+        Tool::ReadFile,
         Tool::AddFile,
         Tool::SetPreview,
         Tool::LoadSkill,
@@ -122,7 +123,6 @@ impl Tool {
         Tool::FormTeam,
         Tool::SetEffort,
         Tool::SetBudget,
-        Tool::SetDriver,
         Tool::ReadLog,
         Tool::ReadMemories,
         Tool::ProposeChange,
@@ -166,6 +166,7 @@ impl Tool {
             ToolCall::UpdateTask { .. } => Tool::UpdateTask,
             ToolCall::ReadSpec { .. } => Tool::ReadSpec,
             ToolCall::WriteSpec { .. } => Tool::WriteSpec,
+            ToolCall::ReadFile { .. } => Tool::ReadFile,
             ToolCall::AddFile { .. } => Tool::AddFile,
             ToolCall::SetPreview { .. } => Tool::SetPreview,
             ToolCall::LoadSkill { .. } => Tool::LoadSkill,
@@ -179,7 +180,6 @@ impl Tool {
             ToolCall::FormTeam { .. } => Tool::FormTeam,
             ToolCall::SetEffort { .. } => Tool::SetEffort,
             ToolCall::SetBudget { .. } => Tool::SetBudget,
-            ToolCall::SetDriver { .. } => Tool::SetDriver,
             ToolCall::ReadLog { .. } => Tool::ReadLog,
             ToolCall::ReadMemories { .. } => Tool::ReadMemories,
             ToolCall::ProposeChange(_) => Tool::ProposeChange,
@@ -229,6 +229,7 @@ impl Tool {
             Tool::UpdateTask => "update_task",
             Tool::ReadSpec => "read_spec",
             Tool::WriteSpec => "write_spec",
+            Tool::ReadFile => "read_file",
             Tool::AddFile => "add_file",
             Tool::SetPreview => "set_preview",
             Tool::LoadSkill => "load_skill",
@@ -242,7 +243,6 @@ impl Tool {
             Tool::FormTeam => "form_team",
             Tool::SetEffort => "set_effort",
             Tool::SetBudget => "set_budget",
-            Tool::SetDriver => "set_driver",
             Tool::ReadLog => "read_log",
             Tool::ReadMemories => "read_memories",
             Tool::ProposeChange => "propose_change",
@@ -308,7 +308,6 @@ impl Tool {
                 | Tool::Delegate
                 | Tool::Review
                 | Tool::CreateWorker
-                | Tool::SetDriver
                 | Tool::UpdateProjectSettings
                 | Tool::AddCodebase
                 | Tool::UpsertEnvironment
@@ -322,6 +321,7 @@ impl Tool {
             self,
             Tool::LoadSkill
                 | Tool::ReadSpec
+                | Tool::ReadFile
                 | Tool::ReadNote
                 | Tool::SearchNotes
                 | Tool::SearchLog
@@ -372,7 +372,12 @@ impl Tool {
                  help with `message`, not with this. The task's effort is clamped into the \
                  assignee's range. When the logins' usage or the machine runs short, work is \
                  queued, and `priority` orders the queue: mark what the builder is waiting on \
-                 urgent and background work later. Link new delegated tasks to specific BRD, PRD \
+                 urgent and background work later. Choose the models it runs on with `models`: \
+                 an ordered list of model and effort pairs, one per harness you want used, from \
+                 ALLOWED HARNESSES & MODELS; the task runs on the first that can and fails over \
+                 down the list. Leave it out and the daemon picks the cheapest that fits. Nothing \
+                 pins an agent to a model; only the builder's pick in the chat pins the chief. \
+                 Link new delegated tasks to specific BRD, PRD \
                  or ADD line items with `spec_links` when applicable. Returns the task's id and \
                  the assignee's id. The task goes under the one you hold, as a part of it; \
                  holding more than one, name it as `parent`. When the whole of a task you hold \
@@ -405,7 +410,9 @@ impl Tool {
                  the project's main branch; if a top-level builder task failed into `InReview`, \
                  the chief can also call `report` on it directly once the work is ready. The \
                  chief's and a lead's work is what they accepted from their agents: while their \
-                 working directory holds changes of their own, this is refused. This ends your \
+                 working directory holds changes of their own, this is refused, and a completed \
+                 report is refused while a task delegated under it is in progress or waits for \
+                 your review (a failed one always goes). This ends your \
                  part in the turn. Returns the task's id."
             }
             Tool::Message => {
@@ -418,8 +425,8 @@ impl Tool {
             Tool::Wait => {
                 "Stop working until something happens: the report on a task you delegated, a \
                  reply to a message you sent, a job firing, the decision on a held action, or the \
-                 merge of a task you accepted, which is over at once, saying how it went, if the \
-                 merge has ended already. \
+                 merge of a task you accepted. If it has happened already, the wait is over at \
+                 once and its answer says what happened. \
                  Give your progress note on the task you hold, so whoever picks it up next knows \
                  where it stands. Anything new in your inbox wakes you too, and so does the \
                  deadline, which defaults to the daemon's. This ends your part in the turn. \
@@ -488,6 +495,13 @@ impl Tool {
                  line items (optionally prefixed with stable codes such as BRD-1, PRD-1, ADD-1) \
                  so tasks can link to them and the builder can comment on individual points. \
                  Returns the revision's number."
+            }
+            Tool::ReadFile => {
+                "Read one of the project's files by its id (`fil_...`), as a message, a task or a \
+                 comment names it: what the builder attached, a screenshot, a recording's file. A \
+                 text file comes back as its text, up to 256 KiB; a PNG, JPEG, GIF or WebP image \
+                 comes back as the image, up to 5 MiB. Any other kind, or a larger file, is \
+                 refused. Returns the file's name, media type and size, then its contents."
             }
             Tool::AddFile => {
                 "Record a file whose bytes are already in the project's file store, by name and \
@@ -567,13 +581,6 @@ impl Tool {
             Tool::SetBudget => {
                 "Chief only. Set a lead's budget in millionths of a dollar. The leads' budgets \
                  together must fit the project's. Returns the lead's id."
-            }
-            Tool::SetDriver => {
-                "Chief and leads only. Pin an agent to a specific allowed harness, provider \
-                 (`claude_code`, `codex`, `antigravity`), and/or model, or pass `driver: null` to \
-                 return it to automatic selection. The chief may configure any live agent; a lead \
-                 may configure workers under it. Use only when the builder asks or a specialist \
-                 role needs a specific harness or model from ALLOWED HARNESSES & MODELS."
             }
             Tool::ReadLog => {
                 "Chief only, for reflection. Read the project's log from event `from` (its number, \

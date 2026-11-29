@@ -77,7 +77,7 @@ fn each_trigger_and_each_schedule_is_set_from_settings_and_held_by_the_daemon() 
         want.every = every;
         until_held(&run, project, want);
         let words = x100_client::words::reflect_every(every);
-        screen.wait_for(&run.rt, words, |s| {
+        screen.wait_for(words, |s| {
             s.lines()
                 .any(|l| l.contains("On a schedule") && l.trim_end().ends_with(words))
         });

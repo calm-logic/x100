@@ -89,6 +89,7 @@ pub fn rule(
         }
         T::SetBudget { lead, budget } => return budget_rule(state, *lead, *budget),
         T::ReadSpec { .. }
+        | T::ReadFile { .. }
         | T::ReadNote { .. }
         | T::SearchNotes { .. }
         | T::SearchLog { .. }
@@ -131,7 +132,6 @@ pub fn rule(
         | T::WriteSpec { .. }
         | T::AddFile { .. }
         | T::SetPreview { .. }
-        | T::SetDriver { .. }
         | T::LoadSkill { .. }
         | T::StopProcess { .. }
         | T::Remember { .. }

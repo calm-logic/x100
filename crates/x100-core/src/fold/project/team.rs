@@ -24,7 +24,6 @@ impl ProjectState {
         };
         self.change_team(&op, Record::Agent(a.id))?;
         let mut rec = AgentRecord::new(a.id, &a.role, &a.charter, s.at, a.appearance);
-        rec.driver = a.driver.clone();
         rec.max_concurrency = a.max_concurrency.max(1);
         self.agents.insert(a.id, rec);
         ch.part(ProjectPart::Team)
@@ -56,32 +55,10 @@ impl ProjectState {
                 TeamError::Retired(d.agent).into(),
             ));
         }
-        // The half of "every driver is compatible when it starts" that the log alone can
-        // show. Allow-lists, cool-offs and budgets are the router's to check.
-        let range = team
-            .effort(d.agent)
+        // The agent must be on the team. Whether the start is within its effort range is a rule
+        // of admission (`ProjectState::admit`), which its override changed in PRD-83.
+        team.effort(d.agent)
             .ok_or(unknown(Record::Agent(d.agent)))?;
-        // A builder chat message may override the chief's effort for that turn beyond its
-        // standing effort range without widening the standing range permanently.
-        let builder_override = self.agent(d.agent).is_some_and(|a| {
-            a.inbox.waiting().any(|item_id| {
-                matches!(
-                    a.items.get(&item_id),
-                    Some(crate::inbox::InboxItem::Message { message })
-                        if self.message(*message).is_some_and(|m| {
-                            m.message.route == crate::message::Route::BuilderToCeo
-                                && m.message.effort == Some(d.effort)
-                        })
-                )
-            })
-        });
-        if !range.contains(d.effort) && !builder_override {
-            let cause = Corrupt::OutOfRange {
-                effort: d.effort,
-                range,
-            };
-            return Err((Some(Record::Driver(id)), cause));
-        }
         if d.purpose == Purpose::Work {
             let limit = self
                 .agents
@@ -253,10 +230,6 @@ impl ProjectState {
                 rec.appearance = *look;
                 ch.part(ProjectPart::Looks);
             }
-            AgentEvent::DriverSet(pin) => {
-                rec.driver = pin.clone();
-                ch.part(ProjectPart::Team).part(ProjectPart::Settings);
-            }
             AgentEvent::MaxConcurrencySet(limit) => {
                 rec.max_concurrency = (*limit).max(1);
                 ch.part(ProjectPart::Team).part(ProjectPart::Settings);
@@ -316,15 +289,14 @@ impl ProjectState {
                 _ => {}
             }
         }
-        let current = self
-            .agents
-            .get(&agent)
-            .and_then(|a| a.open_tasks.last().copied());
+        let (current, limit) = self.agents.get(&agent).map_or((None, 1), |a| {
+            (a.open_tasks.last().copied(), a.max_concurrency)
+        });
         let rec = self.drivers.get_mut(&id).ok_or(unknown(record))?;
         match event {
             DriverEvent::TurnStarted { .. } => {
                 rec.turns += 1;
-                rec.task = current;
+                rec.task = driver::acts_for(limit, rec.driver.task, current);
             }
             DriverEvent::ContextReported(fill) => rec.context = Some(*fill),
             _ => {}
