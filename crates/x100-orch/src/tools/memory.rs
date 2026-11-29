@@ -5,6 +5,8 @@
 //! names the work in a [`MemoryPlan`]. The desk runs it ([`crate::recall`]) before it appends, since
 //! the commit it makes goes into the event.
 
+use std::collections::BTreeMap;
+
 use x100_core::event::Seq;
 use x100_core::id::AgentId;
 use x100_core::memory::{NoteName, SkillRef, SkillScope};
@@ -37,10 +39,14 @@ pub(crate) enum MemoryPlan {
     },
     ReadMemories {
         agent: AgentId,
+        /// How many times the agent has opened each note, from the log.
+        reads: BTreeMap<NoteName, u64>,
     },
     SearchLog {
         query: String,
         limit: usize,
+        /// Whose transcripts are searched too: every agent of the project.
+        agents: Vec<AgentId>,
     },
     /// The CEO reads the log from `from` to `to`, both in it.
     ReadLog {
@@ -144,10 +150,13 @@ pub(crate) fn load_skill(at: &At, skill: &SkillRef) -> Result<Plan, Refusal> {
 pub(crate) fn read_memories(at: &At, agent: AgentId) -> Result<Plan, Refusal> {
     need_code_dir(at)?;
     at.live_agent(agent)?;
-    Ok(plan(MemoryPlan::ReadMemories { agent }))
+    Ok(plan(MemoryPlan::ReadMemories {
+        agent,
+        reads: at.state.note_reads(agent),
+    }))
 }
 
-pub(crate) fn search_log(_at: &At, text: &str, limit: Option<u32>) -> Result<Plan, Refusal> {
+pub(crate) fn search_log(at: &At, text: &str, limit: Option<u32>) -> Result<Plan, Refusal> {
     query(text)?;
     let limit = limit
         .map_or(SEARCH_DEFAULT, |l| l as usize)
@@ -155,5 +164,6 @@ pub(crate) fn search_log(_at: &At, text: &str, limit: Option<u32>) -> Result<Pla
     Ok(plan(MemoryPlan::SearchLog {
         query: text.to_owned(),
         limit,
+        agents: at.state.agents().map(|a| a.id).collect(),
     }))
 }

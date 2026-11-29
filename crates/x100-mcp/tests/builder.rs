@@ -1270,3 +1270,31 @@ async fn a_file_sent_over_mcp_reaches_the_chief_with_its_id() {
     mcp.cancel().await.unwrap();
     let _ = server.wait().await;
 }
+
+/// The builder writes a shared skill over MCP as the terminal does. Without a project to write it
+/// to, the call is refused, and the tool is listed like the others.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_builder_can_write_a_skill_over_mcp() {
+    let Session {
+        mut daemon,
+        mut server,
+        mcp,
+    } = bare_session().await;
+    let tools = mcp.list_all_tools().await.expect("the tools are listed");
+    assert!(
+        tools.iter().any(|t| t.name == "write_skill"),
+        "no write_skill tool"
+    );
+    let skill = "---\nname: launch-check\ndescription: Checks a launch.\n---\n\nCheck it.\n";
+    let (text, is_error) = try_call(
+        &mcp,
+        "write_skill",
+        json!({ "name": "launch-check", "text": skill }),
+    )
+    .await;
+    assert!(is_error, "a skill needs a project: {text}");
+    assert!(text.contains("project"), "{text}");
+    drop(mcp);
+    daemon.stop();
+    let _ = server.kill().await;
+}

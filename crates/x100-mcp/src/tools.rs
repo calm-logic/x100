@@ -24,6 +24,7 @@ pub enum Tool {
     ReviewMerge,
     Files,
     ReadFile,
+    WriteSkill,
     Inbox,
     Decide,
     Team,
@@ -418,6 +419,23 @@ pub const TOOLS: &[Spec] = &[
         params: &[
             PROJECT,
             req("id", Kind::Text, "The file's or the evidence item's id."),
+        ],
+    },
+    Spec {
+        tool: Tool::WriteSkill,
+        name: "write_skill",
+        about: "Write a shared skill to the project's main branch as the builder, new or changed. \
+                `text` is the whole SKILL.md: its frontmatter with the name and description, \
+                then its instructions. Agents load it with `load_skill` when the work is what it \
+                describes.",
+        params: &[
+            PROJECT,
+            req(
+                "name",
+                Kind::Text,
+                "The skill's name, the same as the name in its frontmatter.",
+            ),
+            req("text", Kind::Text, "The whole SKILL.md."),
         ],
     },
     Spec {

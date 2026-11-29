@@ -288,9 +288,21 @@ impl ProjectState {
         Ok(())
     }
 
-    /// Reading a note changes nothing in the state; the event is the record, for reflection.
-    pub(super) fn note_read(&mut self, agent: &AgentId) -> Result<(), Fail> {
-        self.agent_mut(*agent).map(drop)
+    /// Opening a note counts it, so reflection can see which notes are used.
+    pub(super) fn note_read(&mut self, agent: &AgentId, note: &NoteName) -> Result<(), Fail> {
+        self.agent_mut(*agent)?;
+        *self
+            .note_reads
+            .entry(*agent)
+            .or_default()
+            .entry(note.clone())
+            .or_default() += 1;
+        Ok(())
+    }
+
+    /// How many times `agent` has opened each of its notes, by name.
+    pub fn note_reads(&self, agent: AgentId) -> BTreeMap<NoteName, u64> {
+        self.note_reads.get(&agent).cloned().unwrap_or_default()
     }
 
     pub(super) fn task_opened(

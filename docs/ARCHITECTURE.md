@@ -2910,7 +2910,10 @@ machine.
   once it is committed.
 - Tools: `remember` with the events a note cites, which must be in the log; `read_note`, `search_notes` and
   `search_log`, one low-risk gate row; `load_skill`. Each note read is a `NoteRead` event and each skill load a
-  `SkillLoaded` event. `search_log` covers messages, tasks, reports, progress notes and specs, not transcripts.
+  `SkillLoaded` event. `search_log` covers messages, tasks, reports, progress notes and specs, and the text each
+  agent wrote in its transcript, which it cites by agent and time, since a transcript line has no event number.
+  `read_memories` gives how many times each note was opened, counted from the `NoteRead` events, so reflection
+  sees which notes are used.
 - A start pack carries the note index, at most 4 KiB with the newest first, and the skills list, at most 6 KiB
   with only the always-loaded skills in full. Note bodies are never in a pack.
 - A skill or memory change committed without a trial has `trial: None` in its event. `skills.write` is the
