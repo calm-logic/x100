@@ -288,6 +288,7 @@ impl Loop {
             events.extend(crate::decide::unfinished(s, clock));
             events.extend(crate::lab::unfinished(s));
             events.extend(crate::reflect::schedule_job(s, clock));
+            events.extend(crate::tools::setup::remind_to_initialize(s, clock));
             events
         })
         .await;
@@ -468,6 +469,10 @@ impl Loop {
             if let Some(until) = until {
                 l.warm_until = Some(until);
             }
+            // A warm driver can be retired for an agent queued on the room it holds, so the
+            // queued agents are put to the router again now, not when its warm period ends: for
+            // the chief's warm driver, kept open while work is under way, that was never.
+            self.no_driver.clear();
         }
     }
 
@@ -954,8 +959,8 @@ impl Loop {
                 }
                 true
             }
+            // The wait for a driver, if the agent had one, ends when the turn is written.
             Ok(Planned::Reuse { compact: false }) => {
-                self.commit(move |s, _| route::found(s, agent)).await;
                 if let Some(live) = self.live.get_mut(&slot) {
                     live.busy = true;
                     live.warm_since = None;
@@ -973,7 +978,7 @@ impl Loop {
                 if let Some(e) = ending {
                     self.end(slot, e.why).await;
                 }
-                self.commit(move |s, _| route::found(s, agent)).await;
+                // The wait for a driver, if the agent had one, ends when the driver is written.
                 self.start(slot, driver, choice, items, task);
                 true
             }
