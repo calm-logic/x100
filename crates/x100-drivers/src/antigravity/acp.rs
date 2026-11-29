@@ -391,23 +391,11 @@ impl AntigravityAcp {
                 let name = tool_name(update);
                 let input = tool_input(update);
                 fx.emit(DriverOutput::ToolCall { id, name, input });
+                // A tool that finished before agy told of it comes as one `tool_call` already
+                // completed, with its result and no update after (seen on a busy machine).
+                self.on_tool_result(update, fx);
             }
-            Some("tool_call_update") => {
-                let status = update["status"].as_str();
-                if !matches!(status, Some("completed" | "failed")) {
-                    return;
-                }
-                let id = update["toolCallId"].as_str().unwrap_or_default().to_owned();
-                if !id.is_empty() && !self.emitted_results.insert(id.clone()) {
-                    return;
-                }
-                let output = tool_result_text(update);
-                fx.emit(DriverOutput::ToolResult {
-                    id,
-                    output,
-                    is_error: status == Some("failed"),
-                });
-            }
+            Some("tool_call_update") => self.on_tool_result(update, fx),
             Some("usage_update") => {
                 if let (Some(used), Some(window)) =
                     (update["used"].as_u64(), update["size"].as_u64())
@@ -418,6 +406,24 @@ impl AntigravityAcp {
             }
             _ => {}
         }
+    }
+
+    /// The result of a tool call whose `update` says it completed or failed, once per call.
+    fn on_tool_result(&mut self, update: &Value, fx: &mut Effects) {
+        let status = update["status"].as_str();
+        if !matches!(status, Some("completed" | "failed")) {
+            return;
+        }
+        let id = update["toolCallId"].as_str().unwrap_or_default().to_owned();
+        if !id.is_empty() && !self.emitted_results.insert(id.clone()) {
+            return;
+        }
+        let output = tool_result_text(update);
+        fx.emit(DriverOutput::ToolResult {
+            id,
+            output,
+            is_error: status == Some("failed"),
+        });
     }
 
     fn on_server_request(&mut self, message: &Value, fx: &mut Effects) {
@@ -767,6 +773,56 @@ mod tests {
         let ready = fx.started.unwrap().unwrap();
         assert_eq!(ready.version, "1.5.14");
         assert_eq!(ready.session.as_deref(), Some("sess-1"));
+    }
+
+    /// agy tells of a tool that finished before it reported the call in one `tool_call`, already
+    /// completed and with no update after: its result is still the turn's, once.
+    #[test]
+    fn a_tool_call_that_comes_already_completed_has_its_result() {
+        let mut p = AntigravityAcp::new(&test_spec(Effort::Low), price(), false);
+        p.session = Some("sess-1".into());
+        let mut fx = Effects::default();
+        p.input(Input::Turn("hello".into()), &mut fx).unwrap();
+        let completed = json!({
+            "jsonrpc": "2.0", "method": "session/update",
+            "params": { "update": {
+                "sessionUpdate": "tool_call",
+                "toolCallId": "call_1",
+                "name": "write_file",
+                "args": { "Path": "a.txt", "Content": "hi\n" },
+                "status": "completed",
+                "kind": "edit",
+                "rawOutput": {},
+                "content": [{ "type": "diff", "path": "a.txt", "newText": "hi\n" }]
+            }}
+        });
+        p.line(&completed.to_string(), &mut fx);
+        let results = |fx: &Effects| {
+            fx.emit
+                .iter()
+                .filter(|o| matches!(o, DriverOutput::ToolResult { id, is_error: false, .. } if id == "call_1"))
+                .count()
+        };
+        assert_eq!(results(&fx), 1, "{:?}", fx.emit);
+        // An update that comes after all the same is not a second result.
+        p.line(
+            &json!({
+                "jsonrpc": "2.0", "method": "session/update",
+                "params": { "update": {
+                    "sessionUpdate": "tool_call_update",
+                    "toolCallId": "call_1",
+                    "status": "completed"
+                }}
+            })
+            .to_string(),
+            &mut fx,
+        );
+        assert!(
+            matches!(&fx.emit[0], DriverOutput::ToolCall { id, name, .. } if id == "call_1" && name == "write_file"),
+            "{:?}",
+            fx.emit
+        );
+        assert_eq!(results(&fx), 1, "{:?}", fx.emit);
     }
 
     #[test]
