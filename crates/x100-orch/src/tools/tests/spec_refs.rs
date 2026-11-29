@@ -105,8 +105,7 @@ fn a_root_task_names_its_spec_by_code_or_by_id_and_the_same_spec_comes_back() {
             },
         )
         .expect("a worker may search by spec");
-    let reply: serde_json::Value =
-        serde_json::from_str(found.reply.as_deref().unwrap()).unwrap();
+    let reply: serde_json::Value = serde_json::from_str(found.reply.as_deref().unwrap()).unwrap();
     assert_eq!(reply["total"], 2, "{reply}");
 }
 
@@ -254,7 +253,10 @@ fn a_manager_relinks_a_task_it_handed_on_whole_and_the_holder_keeps_its_progress
     let why = s.refused(s.f.backend, &relink);
     assert!(why.contains("not yours"), "{why}");
     let why = s.refused(s.f.product, &relink);
-    assert!(why.contains("not yours") || why.contains("not in progress"), "{why}");
+    assert!(
+        why.contains("not yours") || why.contains("not in progress"),
+        "{why}"
+    );
 }
 
 #[test]

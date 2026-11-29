@@ -242,8 +242,14 @@ fn a_rewrite_that_omits_a_generated_item_removes_it_and_keeps_the_rest() {
     let mut state = scene();
     let gone = item(&state, "BRD-2");
     let kept = item(&state, "BRD-1");
-    push(&mut state, write(3, "- BRD-1 The builder controls the team.\n"));
-    assert!(state.spec_entity(gone).is_none(), "the document no longer says BRD-2");
+    push(
+        &mut state,
+        write(3, "- BRD-1 The builder controls the team.\n"),
+    );
+    assert!(
+        state.spec_entity(gone).is_none(),
+        "the document no longer says BRD-2"
+    );
     assert_eq!(
         state.spec_entity(kept).map(|s| s.spec.revision),
         Some(3),
@@ -275,8 +281,14 @@ fn a_rewrite_that_omits_a_curated_discussed_or_linked_item_keeps_it() {
         }),
     );
     push(&mut state, write(3, "- BRD-3 Something else.\n"));
-    assert!(state.spec_entity(curated).is_some(), "an individually written item stays");
-    assert!(state.spec_entity(discussed).is_some(), "an item with a thread stays");
+    assert!(
+        state.spec_entity(curated).is_some(),
+        "an individually written item stays"
+    );
+    assert!(
+        state.spec_entity(discussed).is_some(),
+        "an item with a thread stays"
+    );
 }
 
 #[test]
@@ -312,13 +324,24 @@ fn a_generated_item_a_task_links_by_id_is_kept_by_a_rewrite_that_omits_it() {
 #[test]
 fn a_generated_item_named_again_after_it_was_omitted_comes_back_once_under_its_code() {
     let mut state = scene();
-    push(&mut state, write(3, "- BRD-1 The builder controls the team.\n"));
+    push(
+        &mut state,
+        write(3, "- BRD-1 The builder controls the team.\n"),
+    );
     push(&mut state, write(4, BODY));
     let codes: Vec<_> = state
         .specs_in_doc(SpecDocId::legacy(SpecKind::Brd))
         .into_iter()
         .filter_map(|s| s.spec.code.clone())
         .collect();
-    assert_eq!(codes.iter().filter(|c| *c == "BRD-2").count(), 1, "{codes:?}");
-    assert_eq!(codes.iter().filter(|c| *c == "BRD-1").count(), 1, "{codes:?}");
+    assert_eq!(
+        codes.iter().filter(|c| *c == "BRD-2").count(),
+        1,
+        "{codes:?}"
+    );
+    assert_eq!(
+        codes.iter().filter(|c| *c == "BRD-1").count(),
+        1,
+        "{codes:?}"
+    );
 }

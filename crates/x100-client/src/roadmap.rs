@@ -334,7 +334,12 @@ impl Walk<'_> {
                 .map(SpecPart::short_label)
                 .chain(t.spec_ids().iter().filter_map(|id| {
                     let spec = p.spec_entity(*id)?;
-                    Some(spec.spec.code.clone().unwrap_or_else(|| spec.spec.title.clone()))
+                    Some(
+                        spec.spec
+                            .code
+                            .clone()
+                            .unwrap_or_else(|| spec.spec.title.clone()),
+                    )
                 }))
                 .collect(),
             workers,
