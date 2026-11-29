@@ -1,5 +1,5 @@
-# Licences the workspace may depend on, checked by `cargo deny check licenses bans --config
-# crates/x100-app/deny.toml` (the CI's `licences` job). It lives with the app because GPUI is what
+# Licences the workspace may depend on, checked by `cargo deny check licenses bans --config deny.toml`
+# (the CI's `licences` job). It lives at the workspace root because GPUI is what
 # brings in a large graph: Zed's own `terminal`, `terminal_view`, `markdown`, `ui` and `theme`
 # crates are GPL-3.0-or-later, and neither they nor any other GPL-only crate may be depended on.
 

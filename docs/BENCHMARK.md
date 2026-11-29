@@ -23,8 +23,8 @@ The mission, in the owner's words, has two parts:
   whether the team is cheaper and better on its twentieth task than on its first (learning that carries over).
 - **The comparison that matters most is x100 against itself** with evolution turned off. It isolates the
   mechanism from the model. Competitors come second.
-- **The benchmark is also a specification.** x100 cannot run it today. What it needs is the same list as the
-  open gaps in closing the learning loop, which is a reason to build the benchmark first.
+- **The benchmark is also a specification.** The runner and first product-build task exist; the remaining work
+  is the full operator-run protocol and published multi-task comparison.
 
 ## Why hill-climbing
 
@@ -130,7 +130,8 @@ carries across projects once that exists.
 
 ## What x100 needs before it can run this
 
-None of this exists yet. It is the same work as closing the learning loop.
+The runner and first product-build task exist. The remaining items below are the work needed for the full
+benchmark, not prerequisites for the runner's fake-harness tests.
 
 1. **A project objective.** An eval command the daemon runs outside the sandboxes, whose result is an event and
    shows in the app as a curve.

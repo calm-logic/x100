@@ -118,18 +118,20 @@ daemon. Closing the window does not stop the agents.
 | `x100-mcp` | The builder's MCP server: the builder's tools for an outside agent, over stdio. |
 | `x100-bench` | The benchmark's runner: one arm of a task run to its budget against a daemon, the curve of the best score against dollars, the report, and `x100-bench score`, the program a task's eval runs to play its hidden suite in a browser. |
 
-**proposed** Four binaries: `x100d` (the daemon), `x100` (the terminal interface and its single commands, from
-`x100-tui`), `x100-app` (the desktop app) and `x100-mcp` (the builder's MCP server). A fifth, `x100-preview`,
-builds only with its `webkit` feature.
-`x100-bench` is the benchmark's, not the product's.
+**As built.** The workspace builds six binaries: `x100d` (the daemon), `x100` (the terminal interface and its
+single commands, from `x100-tui`), `x100-app` (the desktop app), `x100-mcp` (the builder's MCP server),
+`x100-preview` (the Preview helper, only with its `webkit` feature), and `x100-bench` (the benchmark runner).
+The bench binary is not part of the product clients.
 
 **proposed** Dependencies point one way:
 
 - `x100-core` is at the bottom. `x100-store` and `x100-proto` sit on it.
-- `x100-drivers`, `x100-jobs`, `x100-router`, `x100-sandbox`, `x100-vault`, `x100-gate`, `x100-memory` and
-  `x100-recorder` sit on `x100-core`, use `x100-store` where they persist anything, and do not depend on each other.
-- `x100-orch` sits on all of those, `x100-lab` on `x100-orch`, and `x100d` on everything. The daemon routes the
-  reflection tools to `x100-lab`, so `x100-orch` never depends on it.
+- `x100-drivers`, `x100-router`, `x100-vault`, `x100-gate`, `x100-memory` and `x100-recorder` sit on
+  `x100-core`; `x100-jobs` sits on `x100-core` and `x100-store`; `x100-sandbox` sits on `x100-drivers`; and
+  `x100-integrations` sits on `x100-core` and `x100-vault`.
+- `x100-lab` sits on `x100-core`, and `x100-orch` sits on the storage, lab, driver, job, router, sandbox, vault,
+  gate, memory, integration and recorder crates. The daemon routes reflection tools to `x100-lab` through the
+  orchestrator, so `x100-lab` does not depend on it.
 - `x100-client` depends on `x100-core` and `x100-proto` only. The two interfaces and `x100-mcp` depend on
   `x100-client`.
 - `x100-preview` depends on no other crate of the workspace. `x100-app` depends on it.
@@ -775,7 +777,7 @@ project costs little, but its build output does not: x100's own worktree is 20 M
 `target` directory through one round of workspace builds and tests. The disk floor of 50 GB keeps one such build's
 room. The floor stops new drivers; it does not stop builds already running from filling the disk.
 
-**proposed, not built: a project's build output.** (R12 built the first step and a build room per agent instead
+**Partly built: a project's build output.** (R12 built the first step and a build room per agent instead
 of the third: see [A repository x100 did not create](#a-repository-x100-did-not-create).) Three steps, cheapest
 first. A worker's ignored build output
 (`target`, `node_modules`, `.next`) is deleted when the worker is retired, since its branch holds the work and the
@@ -911,15 +913,16 @@ agent makes it act, and the agent that delegated it can wait for the result.
 to its own workers, starting a new one when needed. A report goes back to whoever delegated the task (rule 8 in
 `PRODUCT.md`). Leads ask each other for help by message, not by delegation (rule 9).
 
-**decided (owner, 2026-11-14)** The chief and the leads always delegate the work. They plan, route, delegate
-and verify, and workers do the work. The owner's word for these workers is "builders"; x100 keeps "builder"
-for the person, so the documents and prompts say "workers".
+**decided (owner, 2026-11-14)** The chief always delegates the work and never writes project files itself.
+Leads and other managers may delegate work to workers or edit code directly when appropriate; workers do the
+work handed to them. The owner's word for these workers is "builders"; x100 keeps "builder" for the person, so
+the documents and prompts say "workers".
 
 **decided (owner, 2026-11-14)** The chief works through at least one lead and starts no workers itself. In
 the owner's words: "lets have the CEO always focus on executive work and push him to delegate out to at least
 one lead - e.g. Tech (for a web app/tech project), Marketing, Data (for a data analysis project), etc so that
 the CEO can focus on task curation and interfacing with the user". So the chief curates the tasks and talks to
-the builder, the leads run the work, and workers do it. Before it hands out any work, the chief forms a lead
+the builder, the leads run or delegate the work, and workers do it. Before it hands out any work, the chief forms a lead
 named for the work's area with `form_team`: one is enough for a small project. More leads come as the project
 grows, through a team change the builder approves, or that the chief applies itself from a
 reflection where the project's setting allows it (see
@@ -2885,7 +2888,8 @@ change is a held action, which the builder approves or denies.
   stronger models worse in that study. Cheaper models are told to read their memory before they act.
 - **Reflection checks before it rewrites.** It tests each note against the log, corrects what is wrong, merges
   duplicates, prunes what is unused, and quotes decisions and terms word for word instead of summarising them.
-  Its own instructions are a skill, so trials can improve them.
+  Its reflection instructions are generated by the orchestrator's reflection guide; they are not an agent-loaded
+  skill and therefore are not changed by `load_skill`.
 
 **decided (owner, 2026-11-11)** Markdown, git and folders are the base engine and stay supported. In V2 there
 will also be a custom storage engine: a special-purpose database, fast in the way DuckDB or SQLite is, that
@@ -3316,7 +3320,7 @@ build's facts. `scripts/save-stored-log.sh` makes a build's fixtures by playing 
 fake harness, so between them they hold about 65 kinds of event. A build that changes the shape of a stored
 event, a transcript entry, a terminal chunk or the daemon's log adds its fixtures in the same change.
 
-**proposed** SQLite per project for the event log and the agents' transcripts, under the project's id in the
+**As built.** SQLite per project stores the event log and the agents' transcripts, under the project's id in the
 daemon's data directory. Attachments and generated files go in a content-addressed directory beside it.
 
 **proposed** What belongs to the daemon and not to a project (machines, harnesses and their cool-offs,

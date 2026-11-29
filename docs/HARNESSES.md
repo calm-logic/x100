@@ -174,7 +174,7 @@ Researched and verified against `agy 1.5.14` on the local fake provider (no mode
     driver gets its own `HOME` and symlinks `antigravity-oauth-token` without x100 ever reading it. In a
     sandbox the link names that file bound alone; how `agy` rewrites it on a refresh was not seen, and a rename
     over it fails, when the driver's failure says to sign in to `agy` again outside x100. Also offers
-    `gemini-4-argon` and hosted Claude models (`claude-opus-5-5`, `claude-sonnet-5-5`).
+    `gemini-4-argon`, `gemini-4-carbon` and hosted Claude models (`claude-opus-5-5`, `claude-sonnet-5-5`).
 - **Isolation.** Each driver runs with `HOME=<driver_dir>/home` so `~/.gemini/GEMINI.md` and personal settings
   are never loaded, with telemetry and built-in customizations disabled. `agy` sends a background title request
   to `flash-lite`; `FakeProvider` answers it without consuming the test queue.

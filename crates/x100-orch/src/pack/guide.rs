@@ -157,7 +157,9 @@ const LEAD_WORK: &str = "The work. As a manager you are encouraged to plan your 
      list of model and effort pairs from ALLOWED HARNESSES & MODELS, one per harness you want \
      used, when the work needs particular ones; leave it out and the daemon chooses. Split your story into clear parts (linking relevant spec line \
      items via `spec_links`), or raise planned follow-ups under your story with `raise_task`, \
-     then `wait` on their reports and `review` each one.";
+     then `wait` on their reports and `review` each one. Direct `message` is chief-only: talk to the \
+     builder through the chief's chat, and coordinate with workers through `comment` on task or spec \
+     threads (using `@mentions`) or through your report.";
 
 const WORKER_WORK: &str = "The work. Do it yourself in your working directory. Use `read_spec` if \
      you need the full text of the project's specs, and `list_secrets` if you need placeholder \

@@ -26,7 +26,7 @@ longer for it. The server answers its client at once and reaches the daemon on t
 1. `new_project` with `dir` imports an existing folder, and with `message` sends the first message. Change
    what matters first with `settings` and `change_setting`.
 2. `send` talks to the chief. A message answers the chief's newest open question unless `in_reply_to` names
-   another or `new_thread` is set, as the app and the terminal do (**proposed (chief, 2026-11-28)**).
+   another or `new_thread` is set, as the app and the terminal do (**v1, decided (owner, 2026-11-29)**).
 3. `wait` returns when something new happens: any event, a chat line that is not yours (`until=chat`),
    something new waiting for you (`until=inbox`), or the team going idle (`until=idle`). It reports the new chat
    and log lines and what waits, and ends with the `after=` to pass next time.
@@ -34,7 +34,7 @@ longer for it. The server answers its client at once and reaches the daemon on t
    question, `decide` for a held action, `merge_diff` and `review_merge` for a merge, `resume` and
    `start_again` for paused or stopped work.
 5. `chat`, `activity`, `specs`, `spec`, `tasks`, `task`, `files`, `read_file`, `team` and `log` read the
-   project. `comment` comments on a task, a spec, a file, or a line of a merge.
+   project. `comment` comments on a task, a specification, or a line of a merge.
 
 Ids carry their kind: `prj_` project, `msg_` message, `tsk_` task (or its number, `T-004`), `agt_` agent,
 `act_` held action, `cmt_` comment, `sdc_` spec document, `spc_` specification, `fil_` file, `evi_` evidence.
@@ -62,7 +62,7 @@ the server's own build answers again, the calls answer from it.
 | `activity` | Reads an agent's live steps from its transcript: the chief's unless named. |
 | `specs` | Lists the spec documents and their specifications. |
 | `spec` | Reads a document whole, or one specification with its thread. |
-| `comment` | Comments on a task, a specification, a legacy spec item, a file, or a line of a merge. |
+| `comment` | Comments on a task, a specification, a legacy spec item, or a line of a merge. |
 | `prioritize` | Changes a task priority to urgent, normal or later; records its author and values in the timeline and notifies the assignee. |
 | `tasks` | Reads the task tree as the Tasks tab shows it. |
 | `task` | Reads a task: assignee, status, progress, thread, evidence and merge. |

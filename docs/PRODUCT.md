@@ -218,7 +218,7 @@ Each item is tagged:
     such question waits in the list of what needs the builder, one item each, however many are open and whether
     or not the chief waits on it, until the builder answers it. Before, only one the chief waited on was listed,
     and any message of the builder's took every question off the list.
-  - **proposed (chief, 2026-11-28)** Which open question a builder's message answers is one rule in the app, the
+  - **v1 (decided, owner 2026-11-29)** Which open question a builder's message answers is one rule in the app, the
     terminal interface and the builder's MCP server: a message sent as a reply answers the question it replies to;
     one sent with none answers the chief's newest open question, the one on screen as the builder types. The
     builder can still send a message that answers nothing.
@@ -371,12 +371,12 @@ Each item is tagged:
   reminder, as many times as a stalled task is nudged; then the chat tells the builder that the chief ended its
   turns without answering, so they can ask again or read the Log. That notice is all: the daemon never opens the
   request as a task. A message that asks nothing, one that says "No reply needed", never counts as unanswered.
-- **v1** The builder communicates with the team in four modes: comments directly on spec items (routed to the
-  chief), comments on work items (epics, stories or tasks, routed to the owner), comments on evidence (which
-  share the thread with their task), and the project chat with the chief. Every task has a thread holding its
-  comments (from the builder and from agents), the recordings agents made of its work, and the reports on it, in
-  order. A non-evidence file has a thread of comments too. A comment wakes the agent that owns what it is on; the
-  agent acts on it and answers in the same thread. The owner calls these steering comments.
+- **v1** The builder communicates with the team in three modes: comments directly on spec items (routed to the
+  chief), comments on work items (epics, stories or tasks, routed to the owner), and the project chat with the
+  chief. Every task has a thread holding its comments (from the builder and from agents), the recordings agents
+  made of its work, and the reports on it, in order. Evidence files share their task's thread; standalone file
+  comment threads are not created. A comment wakes the agent that owns what it is on; the agent acts on it and
+  answers in the same thread. The owner calls these steering comments.
 - **v1** Status rolls up the tree: a branch is in progress while anything in it is, planned while nothing is
   and something is a new idea, and done once all of it is. A task whose failed report was accepted is
   finished but not done: the roll-up counts it as failed ("2 of 6 done, 1 failed").
@@ -476,7 +476,7 @@ Each item is tagged:
 
 - **v1** Every action by every agent, newest first: who, when, what. Includes driver choices and handoffs, jobs
   scheduled and fired, workers started, files added or removed, deploys, settings the builder changed, and the
-  rating of the builder's first message with the chief's model and effort it chose.
+  rating of each builder request with the chief's model and effort it chose.
 - **v1** Each line about a network request names its method, its path and its host, such as "POST
   /o/r.git/git-upload-pack to github.com". Nothing of the request's query is shown or kept, so a token in a
   link never reaches the record.

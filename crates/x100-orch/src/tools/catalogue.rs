@@ -421,7 +421,7 @@ impl Tool {
                  part in the turn. Returns the task's id."
             }
             Tool::Message => {
-                "Send a message to another agent, or, for the chief alone, to the builder. Use it to \
+                "For the chief alone, send a message to the builder. Use it to \
                  ask or to tell; to hand work over use `delegate`. Sending a message does not keep \
                  you running after the turn ends: if you promised to check or do something, finish \
                  it in the same turn or open a task and `wait` before ending the turn. Returns \
@@ -542,8 +542,9 @@ impl Tool {
                 "Stop a process you started with `start_process`, and everything it started."
             }
             Tool::RecordEvidence => {
-                "Record a short GIF of your task's work running, as proof for whoever reviews it \
-                 and for the builder, who sees it in Files beside the task. x100 opens `target` \
+                "Record a short GIF of work running, as proof for whoever reviews it and for the \
+                 builder. The worker that changed the page records it; a chief or lead may record \
+                 accepted work too. x100 links the recording to the task and opens `target` \
                  in a headless browser on the builder's machine and plays `steps` as a person \
                  would: typing, clicking, pressing keys, opening another path. The target is the \
                  `address` a `start_process` with a `port` returned (a page under it too), or a \

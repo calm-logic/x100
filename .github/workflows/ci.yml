@@ -40,6 +40,8 @@ jobs:
         run: rustup show active-toolchain || rustup toolchain install
       - uses: Swatinem/rust-cache@v2
       - run: cargo build --workspace
+      - name: Check workspace dependency direction
+        run: python3 scripts/check-dependency-order.py
       - run: cargo test --workspace
       - run: cargo clippy --workspace --all-targets -- -D warnings
       - run: cargo fmt --check

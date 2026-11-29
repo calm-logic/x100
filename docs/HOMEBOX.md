@@ -95,8 +95,8 @@ could drop it.
   (the project owns the domain: production at the apex, dev at `dev.<domain>`).
 - `POST /projects/{id}/environments/{env}/stop` pauses an environment until it is resumed. Pushes while paused
   are staged and not run.
-- "Use local" has been run once by hand in a narrower form: a session signed inside the container, not a minted
-  key. The x100 mint command itself is still unrun.
+- "Use local" is covered by the stand-in integration suite, including minting an edit key through the daemon's
+  gated Docker command. A real Homebox run is not verified here.
 
 ## Unknown
 

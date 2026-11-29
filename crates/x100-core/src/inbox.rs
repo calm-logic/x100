@@ -32,7 +32,7 @@ pub enum InboxItem {
     },
     /// A task delegated to it, or sent back to it.
     Task { task: TaskId },
-    /// A message from another agent, or for the CEO, from the builder.
+    /// A message from another agent, or, for the chief, from the builder.
     Message { message: MessageId },
     /// The report on a task it delegated.
     Report { task: TaskId },
