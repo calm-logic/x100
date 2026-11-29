@@ -336,6 +336,10 @@ Each item is tagged:
   verification notes, including Evidence paragraphs and operational login-mount notes. `write_spec` and
   `upsert_spec` warn on such notes, including whole build-state sections, while still accepting the write.
   Design marks such as **decided**, **proposed** and the date of an owner's design decision do not warn.
+  A whole-document rewrite drops a generated spec item it leaves out, unless someone wrote it individually, it has a thread,
+  or a task links it; the chief removes such an item with `delete_spec`.
+- **v1** A task names the specs it serves by their id or their code (for example `PRD-105`), and the Tasks tab shows
+  those specs in the task's row. A manager that handed a task on whole can relink it once the work below is accepted.
 - **v1** Specs always describe the project itself (its business goals, product capabilities and architecture),
   never a single task or the act of importing or setting up the project. When importing an existing folder, the
   chief inspects the repository and writes project-level specs from what the software does and aims to do,

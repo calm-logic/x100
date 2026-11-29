@@ -1356,6 +1356,14 @@ Whole-document `write_spec` updates first-class records by document and requirem
 chief's document title and description and item titles, subcategories and individual approval status. A derived
 `SpecItemRecord.body_curated` flag is set by `SpecificationWritten` and is false for Markdown-generated items.
 Only generated bodies follow whole-document rewrites; individual writes keep ownership of their full body.
+A whole-document rewrite also drops a generated item it leaves out, unless someone wrote it individually, a thread is on it,
+or a task links it by id: those stay, and `delete_spec` removes them. The rewrite keeps the ids and threads of the items it still
+says, and a code it names again comes back once.
+Task spec references (`raise_task`, `delegate`, `update_task` `spec_ids`) take a spec's id or its code, in any case, resolved
+against the specs as they stand when the call is planned, so a spec written earlier in the same turn works. A code that
+names no spec, or more than one, is refused by name. The stored call keeps the reference as it was written; the task stores
+the canonical id. A manager that handed a task on whole may relink it once the work below is accepted; its progress note is
+not recorded over the holder's.
 The flag survives state snapshots and is reconstructed by replaying the existing individual-write events,
 without a new stored event or migration. Order and explicit section headings follow Markdown.
 Explicit item removals leave tombstones in derived
