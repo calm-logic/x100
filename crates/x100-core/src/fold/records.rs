@@ -173,7 +173,7 @@ pub struct TaskRecord {
     /// Current spec links when updated after opening via [`crate::task::TaskEvent::SpecLinksSet`].
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub spec_links_override: Option<Vec<crate::spec::SpecPart>>,
-    /// Reason a planned task was discarded or reported work was discarded without merging.
+    /// Reason the task was discarded without merging, if reviewed with [`crate::task::Verdict::Discard`].
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub discarded: Option<String>,
     /// Current first-class specification ids when updated after opening.

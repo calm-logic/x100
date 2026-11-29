@@ -460,7 +460,6 @@ impl ProjectState {
             {
                 rec.discarded = Some(reason.clone());
             }
-            TaskEvent::Discarded { reason } => rec.discarded = Some(reason.clone()),
             TaskEvent::MergeFailed { conflict } => {
                 rec.conflict = Some(conflict.clone());
                 rec.returns += 1;

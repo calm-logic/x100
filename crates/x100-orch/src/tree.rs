@@ -36,24 +36,10 @@ pub(crate) fn raised(
             (true, false) => Ok((None, links)),
         };
     };
-    parent_task(state, parent)?;
-    Ok((Some(parent), links))
-}
-
-/// A task that can have new work under it.
-pub(crate) fn parent_task(
-    state: &ProjectState,
-    parent: TaskId,
-) -> Result<&x100_core::fold::TaskRecord, String> {
-    let task = state
-        .task(parent)
-        .ok_or_else(|| format!("there is no task {parent} to put it under"))?;
-    if task.state == x100_core::task::TaskState::Discarded {
-        return Err(format!(
-            "task {parent} is discarded. Choose another parent."
-        ));
+    if state.task(parent).is_none() {
+        return Err(format!("there is no task {parent} to put it under"));
     }
-    Ok(task)
+    Ok((Some(parent), links))
 }
 
 /// Validates and canonicalizes every spec link in `parts`, deduplicating in order.

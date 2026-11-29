@@ -26,7 +26,6 @@ out=$root/crates/x100-store/tests/stored_logs/$name
 # event. A test missing from an older checkout is skipped.
 scenarios="
 fernleaf       fernleaf      fernleaf_runs_through_the_daemon
-discard        discard_planned the_chief_discards_a_planned_branch_and_keeps_its_history
 beginning      beginning     the_first_message_creates_a_project_that_survives_a_restart_before_it_is_set_up
 held           gate          a_held_action_survives_a_restart_and_can_be_decided
 high-risk      gate          at_high_risk_only_a_deploy_waits_for_the_builder_and_the_rest_goes_through

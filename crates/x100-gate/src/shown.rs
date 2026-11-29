@@ -200,10 +200,6 @@ fn describe(state: &ProjectState, call: &ToolCall) -> String {
         }
         T::CancelJob { .. } => "Cancel a scheduled job".to_owned(),
         T::RaiseTask { title, .. } => format!("Raise the task \"{}\"", shorten(title, 120)),
-        T::ListPlannedTasks {} => "List the planned tasks".to_owned(),
-        T::DiscardTask { task, reason } => {
-            format!("Discard {}: {}", title(state, *task), shorten(reason, 120))
-        }
         T::StartTask { task } => format!("Take up {} for the builder", title(state, *task)),
         T::Comment { on, body, .. } => {
             let on = match on {

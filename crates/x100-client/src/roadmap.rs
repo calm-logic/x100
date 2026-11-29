@@ -23,7 +23,6 @@ use crate::words;
 /// A task's own status, as its row shows it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Status {
-    Discarded,
     NewIdea,
     InProgress,
     /// In progress, and a stop of the builder's covers it.
@@ -44,7 +43,6 @@ impl Status {
         let failed = |r: &x100_core::task::Report| matches!(r.outcome, Outcome::Failed(_));
         match &t.state {
             TaskState::NewIdea => Status::NewIdea,
-            TaskState::Discarded => Status::Discarded,
             TaskState::InProgress(_) if p.stop_covering(t.task.id).is_some() => Status::Stopped,
             TaskState::InProgress(_) => Status::InProgress,
             TaskState::InReview(_, r) => Status::InReview { failed: failed(r) },
@@ -57,7 +55,6 @@ impl Status {
     pub fn label(self) -> &'static str {
         match self {
             Status::NewIdea => "New idea",
-            Status::Discarded => "Discarded",
             Status::InProgress => "In progress",
             Status::Stopped => "Stopped",
             Status::InReview { failed: false } => "In review",
@@ -143,7 +140,9 @@ pub struct Row {
 
 /// Every task in the order it was opened, which is what numbers it: the first is `T-001`.
 pub fn opened_order(p: &ProjectState) -> Vec<&TaskRecord> {
-    p.opened_tasks()
+    let mut order: Vec<_> = p.tasks().collect();
+    order.sort_by_key(|t| (t.seq, t.task.id));
+    order
 }
 
 /// Each task's number, from 1, in [`opened_order`]. A number never changes.
@@ -155,7 +154,10 @@ pub fn task_numbers(p: &ProjectState) -> HashMap<TaskId, usize> {
         .collect()
 }
 
-pub use x100_core::task::task_code;
+/// A task's number as the builder sees it: `T-007`.
+pub fn task_code(number: usize) -> String {
+    format!("T-{number:03}")
+}
 
 impl Row {
     /// The task's number as the builder sees it: `T-007`.
@@ -253,9 +255,6 @@ impl Walk<'_> {
     fn visit(&mut self, t: &TaskRecord, depth: usize, drawn: bool) -> usize {
         let p = self.p;
         let id = t.task.id;
-        if matches!(t.state, TaskState::Discarded) {
-            return 0;
-        }
         let Some(rollup) = p.rollup(id) else {
             return 0;
         };
@@ -674,9 +673,6 @@ impl Thread {
                     task_code(number),
                     Status::of(p, t).label()
                 );
-                if let (TaskState::Discarded, Some(reason)) = (&t.state, &t.discarded) {
-                    about.push_str(&format!(" \u{b7} {reason}"));
-                }
                 let links = t.spec_links();
                 if !links.is_empty() {
                     let joined = links
@@ -738,7 +734,7 @@ impl Thread {
                 let active_tasks = order
                     .into_iter()
                     .enumerate()
-                    .filter(|(_, t)| !matches!(t.state, TaskState::Done(..) | TaskState::Discarded))
+                    .filter(|(_, t)| !matches!(t.state, TaskState::Done(..)))
                     .filter_map(|(i, t)| {
                         let matches = t.spec_links().into_iter().any(|link| {
                             if link.spec != *spec {
@@ -786,8 +782,7 @@ impl Thread {
                     .into_iter()
                     .enumerate()
                     .filter(|(_, t)| {
-                        !matches!(t.state, TaskState::Done(..) | TaskState::Discarded)
-                            && t.task.spec_ids.contains(id)
+                        !matches!(t.state, TaskState::Done(..)) && t.task.spec_ids.contains(id)
                     })
                     .map(|(i, t)| SpecTaskLink {
                         id: t.task.id,

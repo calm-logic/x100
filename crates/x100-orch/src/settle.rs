@@ -121,7 +121,7 @@ pub(crate) fn already_over(state: &ProjectState, agent: AgentId, wait: &Wait) ->
             Some(JobState::Scheduled { .. }) => None,
         },
         WaitOn::Report(task) => match state.task(task).map(|t| &t.state) {
-            None | Some(TaskState::Discarded) => Some(WaitEnd::CannotHappen),
+            None => Some(WaitEnd::CannotHappen),
             Some(TaskState::InProgress(_) | TaskState::NewIdea) => None,
             // Reported below a hand-on, to an agent under the waiter: its own report is to come.
             Some(TaskState::InReview(a, _) | TaskState::Promoting(a, _)) if above(a, agent) => None,

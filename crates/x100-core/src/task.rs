@@ -125,14 +125,9 @@ impl TaskState {
             TaskState::InProgress(_) | TaskState::InReview(..) | TaskState::Promoting(..) => {
                 Phase::Active
             }
-            TaskState::Done(..) | TaskState::Discarded => Phase::Done,
+            TaskState::Done(..) => Phase::Done,
         }
     }
-}
-
-/// A task number as it appears in the roadmap.
-pub fn task_code(number: usize) -> String {
-    format!("T-{number:03}")
 }
 
 /// How a task is opened: raised as a new idea, or delegated straight away, which starts it In
@@ -256,8 +251,6 @@ pub enum Verdict {
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum TaskState {
-    /// A manager closed this planned task. Its reason stays in the log.
-    Discarded,
     NewIdea,
     InProgress(Assignment),
     InReview(Assignment, Report),
@@ -277,7 +270,6 @@ impl TaskState {
     pub fn name(&self) -> &'static str {
         match self {
             TaskState::NewIdea => "NewIdea",
-            TaskState::Discarded => "Discarded",
             TaskState::InProgress(_) => "InProgress",
             TaskState::InReview(..) => "InReview",
             TaskState::Promoting(..) => "Promoting",
@@ -287,7 +279,7 @@ impl TaskState {
 
     pub fn assignment(&self) -> Option<&Assignment> {
         match self {
-            TaskState::NewIdea | TaskState::Discarded => None,
+            TaskState::NewIdea => None,
             TaskState::InProgress(a)
             | TaskState::InReview(a, _)
             | TaskState::Promoting(a, _)
@@ -299,10 +291,6 @@ impl TaskState {
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum TaskEvent {
-    /// A planned task was closed before anyone took it up.
-    Discarded {
-        reason: String,
-    },
     Delegated(Assignment),
     ProgressNoted(Progress),
     EffortChanged(Effort),
@@ -336,7 +324,6 @@ impl TaskEvent {
     pub fn name(&self) -> &'static str {
         match self {
             TaskEvent::Delegated(_) => "Delegated",
-            TaskEvent::Discarded { .. } => "Discarded",
             TaskEvent::ProgressNoted(_) => "ProgressNoted",
             TaskEvent::EffortChanged(_) => "EffortChanged",
             TaskEvent::PrioritySet(_) => "PrioritySet",
@@ -360,8 +347,6 @@ impl TaskEvent {
 /// In review → Done when it is closed, for a reflection, which has nothing to merge. Done → In
 /// progress when the builder sends back a merge above it with comments on lines it wrote.
 ///
-/// New idea → Discarded when a manager closes the planned task with a reason.
-///
 /// In progress → In progress when its assignee hands it on to one of its own agents, delegating it
 /// again: the new assignment keeps the old one in [`Assignment::handed_from`]. A handed task's
 /// merge, or its discard, ends that assignment and not the task: it is In progress again under the
@@ -375,7 +360,6 @@ pub fn next(state: &TaskState, event: &TaskEvent) -> Result<TaskState, Rejected>
         None => S::Done(a.clone(), r.clone()),
     };
     let next = match (state, event) {
-        (S::NewIdea, E::Discarded { .. }) => Some(S::Discarded),
         (S::NewIdea, E::Delegated(a)) => Some(S::InProgress(Assignment {
             models: vec![],
             handed_from: None,

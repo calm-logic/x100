@@ -284,8 +284,7 @@ carry the reason.
   read the builder's home, write outside its scratch space or reach the network unless the builder allows it.
 - An agent has exactly one parent and the tree has one root.
 - At most one driver acts for an agent at any time, and a driver acts for one agent only, for its whole life.
-  A lab driver is not counted, since nothing it does reaches the project. If the log refuses to start a lab
-  driver's turn, the orchestrator records the driver as failed so it no longer counts as live.
+  A lab driver is not counted, since nothing it does reaches the project.
 - Every driver is compatible when it starts: inside its agent's effort range, at or above its task's effort, on
   a harness the builder allows, on a model that harness offers.
 - Nothing delivered to an agent is lost. Every inbox item is handled by a turn that completed.
@@ -1154,7 +1153,7 @@ acts on one of the [API resources](#api-resources):
 | Acts on | All workers (incl. non-managers) | Managers (Chief, Leads, `manager: true`) | Chief only |
 |---|---|---|---|
 | `/projects/` | `set_preview` | `update_project_settings` (Tier 1: name, intent, preview) | `set_up_project`, `initialize_project` |
-| `/tasks/` | `update_task`, `report`, `comment`, `list_planned_tasks` | `raise_task`, `discard_task`, `delegate`, `review` (`Accept`, `SendBack`, `Discard`) | `start_task` |
+| `/tasks/` | `update_task`, `report`, `comment` | `raise_task`, `delegate`, `review` (`Accept`, `SendBack`, `Discard`) | `start_task` |
 | `/messages/` | | | `message` (Chief <-> Builder only; worker DMs disallowed) |
 | Waits & jobs | `wait`, `schedule` (Wake self), `cancel_job` | `schedule` (Wake/Delegate children) | |
 | `/specs/` | `read_spec`, `list_spec_docs`, `read_spec_doc` | | `write_spec`, `write_spec_doc`, `delete_spec_doc`, `upsert_spec`, `delete_spec`, `reorder_specs` |
@@ -1216,8 +1215,6 @@ specs or updates per their function via `message` or `report`. Who may put a tas
 |---|---|
 | At the top | The chief alone, naming at least one section or line item of a written spec. The builder does not raise tasks directly. The first task, opened by `set_up_project` when a brief is given before any spec, names the BRD whole: the chief writes the project BRD first. Reflection's task names none: it is about the team, not the product. Nor does a round's task of the objective, which serves the builder's objective rather than a part of a spec. |
 | `delegate` | The new task goes under a task the delegator holds, or a planned one under it; left out, under the one task it holds. May attach `spec_links` to tie a story or worker task directly to specific PRD, ADD or BRD line items. A raised task is delegated only by whoever holds the task above it, and one at the top only by the chief, with `start_task`. A task the delegator holds with no tasks under it is handed on whole (`task: { held }`), opening nothing: only by the agent that holds it, only to one of its own agents, and never a task with parts or a reflection. |
-| `list_planned_tasks` | Lists planned tasks in opening order, with their roadmap number, id, title and parent id. It numbers all openings before filtering to planned tasks. |
-| `discard_task` | A manager closes a planned task with a nonempty reason. The chief can discard anywhere. Other managers can discard in a branch they hold or where they hand out the task. Planned descendants are discarded in the same append. A descendant that was taken up prevents discard. Each task retains its record, comments and reason. |
 | `raise_task` | Chief and leads only (workers are not offered `raise_task` and calls from workers are refused, directing steps to `update_task` and bugs or follow-ups to their lead). Under any existing task, or at the top for the chief with spec links. May attach `spec_links` (and `serves`) at any level. Whoever holds the task above it, or the chief, gets `Raised` in its inbox. |
 | `start_task` | The chief takes up a planned task at the top, a follow-up under finished work, or a failed builder task left in `InReview`, as the builder's. Under live work the holder delegates it instead. A failed builder task in `InReview` can also be reported directly with `report`, which resumes it into `InProgress` before submitting the new report. |
 | A scheduled delegation | Under the task the scheduler held when it scheduled the job. |
@@ -1259,11 +1256,6 @@ that says how much there is, and a finished branch folds with it once everything
 collapses and opens; any task opens to its thread, where the builder reads the comments and the evidence in
 order and leaves a comment. A file in Files shows its comments too, and a recording's card shows its first
 frame at once. The how below is as built in R6b (2026-11-18), **decided (owner, 2026-11-28)**.
-
-**Discarded tasks.** The fold records `TaskEvent::Discarded { reason }` for each planned task
-closed by the call. The roadmap skips these tasks and excludes them from roll-ups. Their
-opening records still determine T-numbers. The Log names the reason, and task links still open
-their threads. The discard event only adds a variant. Logs from earlier builds replay directly.
 
 **What shows.** `x100-client::roadmap` works the rows out from the fold and the builder's `Folding` alone, so
 both interfaces show the same ones. A task is finished when its whole branch is (`rollup(..).phase` is Done),
@@ -1749,14 +1741,13 @@ not verified on macOS). The app sends one notification for each item added while
 own since the call is a D-Bus round trip. None is sent for an item that waited when the window opened, for one in
 the project the builder is looking at in a window that has the focus, or with notifications off. Off is a daemon
 setting, `DesktopNotifications(bool)`, on by default, kept in the daemon's log with the rest so every window reads
-one value; Settings for every project turns it on and off. A process started with `X100_DESKTOP_NOTIFICATIONS=off` sends
+one value; the list's header turns it on and off. A process started with `X100_DESKTOP_NOTIFICATIONS=off` sends
 none at all, whatever the setting: every script that starts the app for a capture sources `screenshots/lib.sh`,
 which sets it, so a capture never reaches the session bus it inherits, the builder's own desktop; a script that
 shows notifications asks lib.sh for a bus of its own. A test reads the scripts and fails on one that starts the
 app without lib.sh. Tests in-process give the window a notifier of their own. Where no notification service answers, nothing is shown and the
-app logs why; the sidebar stands by itself: each project's row counts that project's items
-(`Session::waiting_in`, a filter of the same list), and the Settings-for-every-project icon counts the daemon's
-own. A click on a row opens the project on its oldest item (`Shell::show_waiting`). The terminal interface shows the count and a mark in its title line, and no system notification.
+app logs why; the sidebar's row stands by itself: it counts the items and marks those that came since the list
+was last open. The terminal interface shows the count and a mark in its title line, and no system notification.
 
 **Pause.** `ProjectEvent::Paused` and `Resumed`, the builder's alone. While a project is paused:
 
@@ -1889,12 +1880,8 @@ that fell due while the daemon was stopped fires once when it starts, however ma
 `Fired` is appended under the same lock as the project's other writers hold while they read, decide and append
 (`Scheduler::writer`), so no job fires between a writer's read and its append. Without it, a driver's end, which
 cancels its warm period's job in the same append, was refused whole when that job fired in between: the end never
-reached the log, and the driver stayed live there after its room went back (tsk_01M8J21K21AWCJDCW1KP2QWSP6).
-The daemon's writers also hold their scheduler's lock while recording usage, starting or ending a cool-off, or
-resetting a usage window. A second failure restarts the cool-off and cancels the old end job in one append.
-Without the lock, that append could be refused if the job fired in between (tsk_01M8M15ZGX03ETJM0P8Q6FGCE1).
-While a project is paused, its jobs wait, but for a warm period's end
-(see [What needs the builder](#what-needs-the-builder-pause-and-stop)).
+reached the log, and the driver stayed live there after its room went back (tsk_01M8J21K21AWCJDCW1KP2QWSP6). While a project is
+paused, its jobs wait, but for a warm period's end (see [What needs the builder](#what-needs-the-builder-pause-and-stop)).
 
 A job firing costs nothing. The work it causes is charged as usual.
 
@@ -1968,8 +1955,7 @@ by something no agent can reach.
   A turn is decided on what the log holds and written later by its driver's task, and another driver's charge
   can end the round in between, so the same rule is read again when the turn is written, under the project's
   writer. A turn held there is not written: the driver stays warm, its items wait, and the loop decides again,
-  which queues the agent for the next round. The project's total is read again at the write the same way, and
-  a turn past it is held the same way, which queues the agent on the budget.
+  which queues the agent for the next round.
   An agent stopped by this and by no budget or capacity, even with other drivers left out because they are
   not allowed, run at no effort in its range or are on a blocked harness (`DriverWait::RoundEnd`), waits for
   a driver with no deadline and tells nobody, since its wait ends within the eval's time limit; the next round

@@ -21,7 +21,7 @@ fn style(status: Status) -> ratatui::style::Style {
         Status::InReview { failed: true } | Status::Failed => BAD,
         Status::InReview { failed: false } => ACCENT,
         Status::Done => GOOD,
-        Status::NewIdea | Status::Discarded => DIM,
+        Status::NewIdea => DIM,
     }
 }
 

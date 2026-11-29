@@ -1,23 +1,20 @@
-//! The projects sidebar: every project with its live indicator, its agent count and, when
-//! something in it waits for the builder, how many; a project not set up yet as "Untitled"; and
-//! "+" in the PROJECTS heading, which opens the start of another one. That project is created
-//! only when its first message is sent. At its foot, the daemon's own settings, those for every
-//! project, marked with how many of the daemon's own items wait, such as a harness that cannot
-//! be used.
+//! The projects sidebar: every project with its live indicator and agent count, a project not set
+//! up yet as "Untitled", and "+ New project", which opens the start of another one. That
+//! project is created only when its first message is sent. At its foot, the daemon's own
+//! settings, those for every project.
 
 use std::time::Duration;
 
 use gpui::{
-    Bounds, BoxShadow, Context, Entity, FocusHandle, FontWeight, KeyDownEvent, PathBuilder, Pixels,
-    SharedString, Subscription, WeakEntity, Window, canvas, div, point, prelude::*, px,
+    Bounds, BoxShadow, Context, Entity, FontWeight, PathBuilder, Pixels, SharedString,
+    Subscription, Window, canvas, div, point, prelude::*, px,
 };
 use x100_client::Change;
 use x100_core::fold::ProjectPart;
 use x100_core::id::ProjectId;
 
 use crate::select;
-use crate::session::{Session, SessionEvent};
-use crate::shell::Shell;
+use crate::session::{Aside, Session, SessionEvent};
 use crate::{theme, widgets, words};
 
 /// Floating tooltip shown when hovering the sidebar's settings icon.
@@ -154,21 +151,16 @@ pub struct ProjectLine {
     pub agents: usize,
     pub paused: bool,
     pub archived: bool,
-    /// How many items in it wait for the builder.
-    pub waiting: usize,
 }
 
 pub struct Sidebar {
     session: Entity<Session>,
-    shell: WeakEntity<Shell>,
     show_archive: bool,
-    /// The "+" that starts a new project takes the keyboard's focus too.
-    new_focus: FocusHandle,
     _subscription: Subscription,
 }
 
 impl Sidebar {
-    pub fn new(session: Entity<Session>, shell: WeakEntity<Shell>, cx: &mut Context<Self>) -> Self {
+    pub fn new(session: Entity<Session>, cx: &mut Context<Self>) -> Self {
         let subscription = cx.subscribe(&session, |_, _, event, cx| {
             let ours = match event {
                 SessionEvent::Changed(Change::Project { changes, .. }) => {
@@ -184,17 +176,14 @@ impl Sidebar {
         });
         Self {
             session,
-            shell,
             show_archive: false,
-            new_focus: cx.focus_handle(),
             _subscription: subscription,
         }
     }
 
     /// What the sidebar lists, in the daemon's order (active and archived).
     pub fn lines(&self, cx: &gpui::App) -> Vec<ProjectLine> {
-        let session = self.session.read(cx);
-        session.client().with_state(|s| {
+        self.session.read(cx).client().with_state(|s| {
             s.daemon
                 .projects()
                 .map(|(id, entry)| {
@@ -206,7 +195,6 @@ impl Sidebar {
                         agents: p.map_or(0, |p| p.agent_count()),
                         paused: p.is_some_and(|p| p.is_paused()),
                         archived: entry.archived,
-                        waiting: session.waiting_in(Some(id)).count(),
                     }
                 })
                 .collect()
@@ -226,20 +214,6 @@ impl Sidebar {
         .detach();
     }
 
-    /// Opens `project`, on the oldest thing in it that waits for the builder if one does.
-    pub fn open(&mut self, project: ProjectId, cx: &mut Context<Self>) {
-        let first = self
-            .session
-            .read(cx)
-            .waiting_in(Some(project))
-            .next()
-            .cloned();
-        self.session.update(cx, |s, cx| s.select(project, cx));
-        if let (Some(item), Some(shell)) = (first, self.shell.upgrade()) {
-            shell.update(cx, |shell, cx| shell.show_waiting(project, &item, cx));
-        }
-    }
-
     /// Opens the start of a new project.
     pub fn start_new(&mut self, cx: &mut Context<Self>) {
         self.session.update(cx, |s, cx| s.start_new(cx));
@@ -250,8 +224,9 @@ impl Sidebar {
 impl Render for Sidebar {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let session = self.session.read(cx);
-        let daemon_waiting = session.waiting_in(None).count();
-        let selected = session.selected();
+        let (waiting, unseen, aside) = (session.needs().len(), session.unseen(), session.aside());
+        let needs_open = aside == Some(Aside::Needs);
+        let selected = session.selected().filter(|_| aside.is_none());
         let lines = self.lines(cx);
         let (archived_lines, active_lines): (Vec<_>, Vec<_>) =
             lines.into_iter().partition(|l| l.archived);
@@ -269,7 +244,9 @@ impl Render for Sidebar {
                 .p(px(8.))
                 .rounded(px(8.))
                 .when(on, |d| d.bg(theme::selected()))
-                .on_click(cx.listener(move |this, _, _, cx| this.open(id, cx)))
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.session.update(cx, |s, cx| s.select(id, cx))
+                }))
                 .child(widgets::dot(
                     7.,
                     if line.live {
@@ -285,11 +262,8 @@ impl Render for Sidebar {
                         .whitespace_nowrap()
                         .overflow_hidden()
                         .text_ellipsis()
-                        .child(select::label(line.name.clone())),
+                        .child(select::label(line.name)),
                 )
-                .when(line.waiting > 0, |d| {
-                    d.child(waiting_mark(&line.name, line.waiting))
-                })
                 .child(if line.paused {
                     div()
                         .flex_none()
@@ -370,7 +344,45 @@ impl Render for Sidebar {
         } else {
             Vec::new()
         };
-        let new_active = selected.is_none() && !session.settings_open();
+        let needs = widgets::clickable_active("needs-you", needs_open || waiting > 0)
+            .debug_selector(|| "needs-you".into())
+            .flex()
+            .items_center()
+            .gap(px(8.))
+            .p(px(8.))
+            .mb(px(8.))
+            .rounded(px(8.))
+            .when(needs_open, |d| d.bg(theme::selected()))
+            .on_click(
+                cx.listener(|this, _, _, cx| this.session.update(cx, |s, cx| s.open_needs(cx))),
+            )
+            .child(widgets::dot(
+                7.,
+                if unseen > 0 {
+                    theme::error()
+                } else if waiting > 0 {
+                    theme::ask()
+                } else {
+                    gpui::rgb(0x3a3a3d)
+                },
+            ))
+            .child(div().flex_1().child("Needs you"))
+            .child(
+                div()
+                    .flex_none()
+                    .text_size(px(theme::TINY))
+                    .text_color(if unseen > 0 {
+                        theme::error()
+                    } else {
+                        theme::body()
+                    })
+                    .child(if unseen > 0 {
+                        format!("{waiting} · {unseen} new")
+                    } else {
+                        waiting.to_string()
+                    }),
+            );
+        let new_active = selected.is_none() && aside.is_none();
         let settings_open = session.settings_open();
         div()
             .size_full()
@@ -380,46 +392,30 @@ impl Render for Sidebar {
             .px(px(10.))
             .py(px(14.))
             .text_size(px(theme::TEXT))
+            .child(needs)
             .child(
                 div()
-                    .flex()
-                    .items_center()
-                    .pl(px(8.))
-                    .pr(px(2.))
-                    .pb(px(6.))
-                    .child(
-                        div()
-                            .flex_1()
-                            .text_size(px(theme::TINY))
-                            .font_weight(FontWeight::MEDIUM)
-                            .text_color(theme::dim())
-                            .child("PROJECTS"),
-                    )
-                    .child(
-                        // Starting a new project is a place of its own, shown as selected.
-                        widgets::clickable_active("new-project", new_active)
-                            .debug_selector(|| "new-project".into())
-                            .track_focus(&self.new_focus)
-                            .size(px(24.))
-                            .rounded(px(6.))
-                            .flex()
-                            .items_center()
-                            .justify_center()
-                            .text_size(px(theme::ROW_TEXT))
-                            .text_color(theme::body())
-                            .when(new_active, |d| d.bg(theme::selected()))
-                            .tooltip_show_delay(Duration::from_millis(180))
-                            .tooltip(|_, cx| cx.new(|_| IconTooltip("New project".into())).into())
-                            .on_key_down(cx.listener(|this, e: &KeyDownEvent, _, cx| {
-                                if matches!(e.keystroke.key.as_str(), "enter" | "space") {
-                                    this.start_new(cx);
-                                }
-                            }))
-                            .on_click(cx.listener(|this, _, _, cx| this.start_new(cx)))
-                            .child("+"),
-                    ),
+                    .px(px(8.))
+                    .pt(px(4.))
+                    .pb(px(8.))
+                    .text_size(px(theme::TINY))
+                    .font_weight(FontWeight::MEDIUM)
+                    .text_color(theme::dim())
+                    .child("PROJECTS"),
             )
             .children(rows)
+            .child(
+                // Starting a new project is a place of its own, shown as selected.
+                widgets::clickable_active("new-project", new_active)
+                    .debug_selector(|| "new-project".into())
+                    .mt(px(6.))
+                    .px(px(8.))
+                    .py(px(6.))
+                    .rounded(px(8.))
+                    .when(new_active, |d| d.bg(theme::selected()))
+                    .on_click(cx.listener(|this, _, _, cx| this.start_new(cx)))
+                    .child("+ New project"),
+            )
             .when(archived_count > 0, |d| {
                 d.child(
                     widgets::clickable("archive-toggle")
@@ -458,37 +454,7 @@ impl Render for Sidebar {
                     .on_click(cx.listener(|this, _, _, cx| {
                         this.session.update(cx, |s, cx| s.open_settings(cx))
                     }))
-                    .relative()
-                    .child(settings_icon())
-                    .when(daemon_waiting > 0, |d| {
-                        d.child(
-                            div()
-                                .absolute()
-                                .top(px(-4.))
-                                .right(px(-8.))
-                                .child(waiting_mark("daemon", daemon_waiting)),
-                        )
-                    }),
+                    .child(settings_icon()),
             )
     }
-}
-
-/// The small mark on a row whose project has something waiting for the builder, with how many.
-fn waiting_mark(of: &str, count: usize) -> impl IntoElement {
-    let selector = format!("waiting-{of}");
-    div()
-        .debug_selector(move || selector.clone())
-        .flex_none()
-        .min_w(px(16.))
-        .h(px(16.))
-        .px(px(4.))
-        .rounded(px(8.))
-        .bg(theme::ask())
-        .flex()
-        .items_center()
-        .justify_center()
-        .text_size(px(theme::TINY))
-        .font_weight(FontWeight::MEDIUM)
-        .text_color(theme::bg())
-        .child(count.to_string())
 }
