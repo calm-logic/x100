@@ -123,3 +123,117 @@ mod tests {
         );
     }
 }
+
+/// Resolve a particular reply entirely from one snapshot. An obsolete choice must never become
+/// an ordinary chat message. Plain questions can still be answered with an attachment alone.
+pub fn prepare(
+    p: &ProjectState,
+    reply: Option<MessageId>,
+    choice: Option<usize>,
+    text: &str,
+    has_attachments: bool,
+) -> Result<(Option<MessageId>, String), String> {
+    let card = cards(p).into_iter().find(|c| Some(c.id) == reply);
+    if let Some(card) = card {
+        if card.options.is_empty() && choice.is_none() && text.trim().is_empty() && has_attachments
+        {
+            return Ok((reply, text.to_owned()));
+        }
+        return card.answer(choice, text).map(|body| (reply, body));
+    }
+    if choice.is_some() {
+        return Err("This question has already been answered. Your draft is kept.".into());
+    }
+    Ok((reply, text.to_owned()))
+}
+
+/// A terminal's number/text answer and its reply id are chosen from the same project snapshot.
+pub fn terminal_answer(
+    p: &ProjectState,
+    text: &str,
+    has_attachments: bool,
+) -> Result<(Option<MessageId>, String), String> {
+    let card = cards(p).into_iter().next();
+    let reply = card.as_ref().map(|c| c.id);
+    let choice = card
+        .filter(|c| !c.options.is_empty())
+        .and_then(|_| text.parse::<usize>().ok());
+    prepare(p, reply, choice, text, has_attachments)
+}
+
+#[cfg(test)]
+mod reply_tests {
+    use super::*;
+    use x100_core::event::ProjectEvent;
+    use x100_core::message::{Message, Question, Route};
+    use x100_core::party::Actor;
+    use x100_core::testing::LogBuilder;
+
+    #[test]
+    fn one_snapshot_keeps_the_id_with_its_label_and_rejects_closed_choices_but_allows_plain_attachments()
+     {
+        let f = x100_core::testing::fernleaf();
+        let mut b = LogBuilder::after(f.log.clone());
+        assert_eq!(
+            prepare(b.state(), Some(f.budget_question), None, "", true).unwrap(),
+            (Some(f.budget_question), String::new())
+        );
+        assert_eq!(
+            prepare(b.state(), None, None, "", true).unwrap(),
+            (None, String::new())
+        );
+        b.builder_says("Answered elsewhere", Some(f.budget_question));
+        let first = MessageId::from_u128(9001);
+        let second = MessageId::from_u128(9002);
+        for (id, label) in [(first, "Later"), (second, "Keep")] {
+            b.push(
+                Actor::Agent(f.ceo),
+                ProjectEvent::MessageSent(Message {
+                    id,
+                    route: Route::CeoToBuilder,
+                    body: "Choose a state".into(),
+                    attachments: vec![],
+                    in_reply_to: None,
+                    question: Some(Question {
+                        header: "States".into(),
+                        options: vec![
+                            Choice {
+                                label: "Ready".into(),
+                                description: "Start now".into(),
+                                recommended: true,
+                            },
+                            Choice {
+                                label: label.into(),
+                                description: "Defer it".into(),
+                                recommended: false,
+                            },
+                        ],
+                    }),
+                }),
+            );
+        }
+        let snapshot = b.state().clone();
+        b.builder_says("Another client chose", Some(first));
+        assert_eq!(
+            terminal_answer(&snapshot, "2", false).unwrap(),
+            (Some(first), "Later".into())
+        );
+        assert_eq!(
+            terminal_answer(b.state(), "2", false).unwrap(),
+            (Some(second), "Keep".into())
+        );
+        assert!(
+            prepare(b.state(), Some(first), Some(2), "keep my draft", true)
+                .unwrap_err()
+                .contains("already been answered")
+        );
+        assert!(
+            prepare(b.state(), Some(second), None, "", true).is_err(),
+            "attachments alone cannot answer a decision"
+        );
+        assert_eq!(
+            prepare(b.state(), Some(second), None, "Tomorrow", true).unwrap(),
+            (Some(second), "free-form: Tomorrow".into())
+        );
+    }
+}

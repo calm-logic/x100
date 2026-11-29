@@ -160,27 +160,16 @@ pub async fn run(client: Client, command: Command, remember: &Remember) -> Resul
             message: text,
         } => {
             let id = project_for(&client, project, remember)?;
-            let mut body = message(text).await?;
+            let body = message(text).await?;
             if body.is_empty() {
                 return Err(Stop::Usage("the message is empty".into()));
             }
-            // A message answers the chief's oldest open question, as in the full screen.
-            let reply = client.project(id).and_then(|p| {
-                x100_client::waiting::question_answered(&p, None).map(|m| m.message.id)
-            });
-            if let Some(card) = client
-                .project(id)
-                .and_then(|p| x100_client::questions::cards(&p).into_iter().next())
-            {
-                body = card
-                    .answer(
-                        (!card.options.is_empty())
-                            .then(|| body.parse::<usize>().ok())
-                            .flatten(),
-                        &body,
-                    )
-                    .map_err(Stop::Usage)?;
-            }
+            let snapshot = client.project(id);
+            let (reply, body) = match snapshot {
+                Some(p) => x100_client::questions::terminal_answer(&p, &body, false)
+                    .map_err(Stop::Usage)?,
+                None => (None, body),
+            };
             let sent = client.send_chat(id, body, vec![], reply).await?;
             out(&sent.to_string())
         }

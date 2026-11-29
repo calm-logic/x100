@@ -1346,3 +1346,54 @@ async fn three_decision_cards_keep_their_options_and_answers_reach_the_chief() {
     mcp.cancel().await.unwrap();
     let _ = server.wait().await;
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn wait_until_inbox_returns_when_a_new_decision_card_arrives() {
+    let script = SCRIPT.replace(
+        "body = \"Blue or green?\", attachments",
+        "body = \"Blue or green?\", question = { header = \"Colour\", options = [ { label = \"Green\", description = \"Use forest colours\", recommended = true }, { label = \"Blue\", description = \"Use cool colours\" } ] }, attachments",
+    );
+    let Session {
+        daemon: _daemon,
+        mut server,
+        mcp,
+    } = session(&script).await;
+    let created = call(&mcp, "new_project", json!({})).await;
+    let project = id_in(&created, "Created project", "prj_");
+    let before = call(&mcp, "inbox", json!({})).await;
+    assert!(
+        !before.contains("Blue or green?"),
+        "the card has not arrived: {before}"
+    );
+    let arrived = {
+        let waiter = call(
+            &mcp,
+            "wait",
+            json!({"project":project,"until":"inbox","timeout_secs":30}),
+        );
+        tokio::pin!(waiter);
+        // Send wait first, then a round trip on the same connection before the message that
+        // causes the card. No clock delay or polling of inbox can satisfy this check.
+        tokio::select! {
+            biased;
+            premature = &mut waiter => panic!("wait completed before any new card: {premature}"),
+            _ = call(&mcp,"projects",json!({})) => {},
+        }
+        call(
+            &mcp,
+            "send",
+            json!({"project":project,"message":"Build the MCP demo"}),
+        )
+        .await;
+        waiter.await
+    };
+    assert!(arrived.starts_with("New in "), "{arrived}");
+    assert!(
+        arrived.contains("Blue or green?")
+            && arrived.contains("1. Green (Recommended)")
+            && arrived.contains("2. Blue"),
+        "{arrived}"
+    );
+    mcp.cancel().await.unwrap();
+    let _ = server.wait().await;
+}

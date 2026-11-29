@@ -460,8 +460,7 @@ impl Composer {
                         ))
                         .child(div().text_color(theme::muted()).child(option.description))
                         .on_click(cx.listener(move |this, _, _, cx| {
-                            this.reply = Reply::To(id);
-                            this.send_answer(Some(i + 1), cx);
+                            this.choose(id, i + 1, cx);
                         })),
                 );
             }
@@ -508,6 +507,12 @@ impl Composer {
         cx.notify();
     }
 
+    /// Answer a particular visible option. The id remains explicit even if another client closes it.
+    pub fn choose(&mut self, question: MessageId, number: usize, cx: &mut Context<Self>) {
+        self.reply = Reply::To(question);
+        self.send_answer(Some(number), cx);
+    }
+
     pub fn send(&mut self, cx: &mut Context<Self>) {
         self.send_answer(None, cx);
     }
@@ -525,27 +530,36 @@ impl Composer {
         }
         let client = self.session.read(cx).client().clone();
         let mut files: Vec<_> = self.attachments.iter().map(|f| f.id).collect();
-        let reply = self.answering(cx).map(|(id, _)| id);
-        let card = self
-            .project()
-            .and_then(|project| {
-                self.session.read(cx).project(project, |p, _| {
-                    x100_client::questions::cards(p)
-                        .into_iter()
-                        .find(|c| Some(c.id) == reply)
+        let reply = self.reply;
+        let prepared =
+            self.project()
+                .and_then(|project| {
+                    self.session.read(cx).project(project, |p, _| {
+                        let target = match reply {
+                            Reply::Nothing => None,
+                            Reply::Latest => x100_client::waiting::question_answered(p, None)
+                                .map(|m| m.message.id),
+                            Reply::To(id) => Some(id),
+                        };
+                        x100_client::questions::prepare(p, target, choice, &body, !empty)
+                    })
                 })
-            })
-            .flatten();
-        if let Some(card) = card {
-            match card.answer(choice, &body) {
-                Ok(answer) => body = answer,
-                Err(e) => {
-                    self.error = Some(e);
-                    cx.notify();
-                    return;
-                }
+                .unwrap_or_else(|| {
+                    if choice.is_some() {
+                        Err("This question has already been answered. Your draft is kept.".into())
+                    } else {
+                        Ok((None, body.clone()))
+                    }
+                });
+        let (reply, answer) = match prepared {
+            Ok(answer) => answer,
+            Err(error) => {
+                self.error = Some(error);
+                cx.notify();
+                return;
             }
-        }
+        };
+        body = answer;
         let catalog = read_catalog(&self.session, self.project(), cx);
         let chosen = catalog.sanitize(&self.model);
         let target = self.target.clone();
@@ -858,8 +872,7 @@ impl Render for Composer {
                     && n > 0
                     && n <= card.options.len()
                 {
-                    this.reply = Reply::To(card.id);
-                    this.send_answer(Some(n), cx);
+                    this.choose(card.id, n, cx);
                     cx.stop_propagation();
                 }
             }))

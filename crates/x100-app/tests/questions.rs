@@ -91,3 +91,77 @@ fn three_cards_fold_and_answer_by_number_click_and_free_form_in_order() {
         bounds(vcx, "question-card").is_none()
     });
 }
+
+#[test]
+fn choosing_a_card_answered_elsewhere_keeps_the_draft_and_attachments_and_shows_an_error() {
+    let mut run = Run::scripted(SCRIPT);
+    let client = run.client();
+    let project = run
+        .rt
+        .block_on(client.request(CreateProject {
+            dir: None,
+            settings: None,
+        }))
+        .unwrap()
+        .project;
+    run.rt
+        .block_on(client.send_chat(project, "Ask me three things", vec![], None))
+        .unwrap();
+    let original = run.rt.block_on(until(&client, project, "three cards", |p| {
+        let cards = x100_client::questions::cards(p);
+        (cards.len() == 3).then_some(cards)
+    }));
+    let (window, mut vcx) = run.open(client.clone());
+    pump_until(&mut vcx, "the card", |vcx| {
+        bounds(vcx, "question-option-1").is_some()
+    });
+    let composer = vcx.read(|cx| {
+        window
+            .read(cx)
+            .unwrap()
+            .project(project)
+            .unwrap()
+            .chat
+            .read(cx)
+            .composer()
+            .clone()
+    });
+    let path = run.daemon.dir.path().join("notes.txt");
+    std::fs::write(&path, "Keep these notes").unwrap();
+    composer.update(&mut vcx, |c, cx| {
+        c.set_text("Keep my draft", cx);
+        c.attach(vec![path], cx);
+    });
+    pump_until(&mut vcx, "the attachment", |vcx| {
+        vcx.read(|cx| composer.read(cx).attachments().len() == 1)
+    });
+    run.rt
+        .block_on(client.send_chat(project, "Answered elsewhere", vec![], Some(original[0].id)))
+        .unwrap();
+    pump_until(&mut vcx, "the other answer arrives", |vcx| {
+        vcx.read(|cx| {
+            window
+                .read(cx)
+                .unwrap()
+                .session()
+                .read(cx)
+                .project(project, |p, _| x100_client::questions::cards(p).len() == 2)
+                .unwrap_or(false)
+        })
+    });
+    composer.update(&mut vcx, |c, cx| c.choose(original[0].id, 1, cx));
+    pump(&mut vcx);
+    vcx.read(|cx| {
+        let c = composer.read(cx);
+        assert!(c.error().unwrap().contains("already been answered"));
+        assert_eq!(c.input_text(cx), "Keep my draft");
+        assert_eq!(c.attachments().len(), 1);
+    });
+    assert!(
+        !client
+            .project(project)
+            .unwrap()
+            .messages()
+            .any(|m| m.message.body == "Keep my draft")
+    );
+}

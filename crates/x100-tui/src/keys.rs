@@ -357,33 +357,24 @@ impl App {
         let Where::Project(ui) = &mut self.at else {
             return;
         };
-        let mut body = ui.input.text().trim().to_owned();
-        if body.is_empty() {
+        let body = ui.input.text().trim().to_owned();
+        if body.is_empty() && ui.attachments.is_empty() {
             return;
         }
         let project = ui.id;
         let unsent = body.clone();
-        // A message answers the chief's oldest open question, the one on screen.
-        let reply = self
-            .client
-            .project(project)
-            .and_then(|p| x100_client::waiting::question_answered(&p, None).map(|m| m.message.id));
-        if let Some(card) = self
-            .client
-            .project(project)
-            .and_then(|p| x100_client::questions::cards(&p).into_iter().next())
-        {
-            let choice = (!card.options.is_empty())
-                .then(|| body.parse::<usize>().ok())
-                .flatten();
-            match card.answer(choice, &body) {
-                Ok(answer) => body = answer,
+        let has_attachments = !ui.attachments.is_empty();
+        let snapshot = self.client.project(project);
+        let (reply, body) = match snapshot {
+            Some(p) => match x100_client::questions::terminal_answer(&p, &body, has_attachments) {
+                Ok(answer) => answer,
                 Err(error) => {
                     self.fail(error);
                     return;
                 }
-            }
-        }
+            },
+            None => (None, body),
+        };
         let Where::Project(ui) = &mut self.at else {
             return;
         };
