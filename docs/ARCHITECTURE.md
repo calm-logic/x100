@@ -149,12 +149,19 @@ long the project runs. The Log tab reads events from the store a page at a time 
 ones. The store appends only events the fold accepts, so an event the fold rejects when a log is read back is
 corruption and is reported, not skipped.
 
+**decided (owner's rule, 2026-11-29)** `ProjectEvent::Removed { migration, what }` stands where a one-off
+migration took a row out of a log, with the row's sequence number, time and actor. It changes nothing, and the
+Log says "Removed by the migration of <date>: <what>". See [Store](#store).
+
 **decided (the builder, 2026-11-28)** A rule a new event is held to, which a log written before the rule may break,
 is a rule of admission: `ProjectState::admit` judges an event against the state before it, and the store's
 `EventLog::append_all` admits each event and then applies it, while opening a stored log only applies. So a rule
 added later needs no marker event to say which logs it covers: every log is held to it from the next append, and
 an older log that breaks it still opens as it was. Initialization is the first such rule (see "Delegation, the
-inbox and waiting"). Rules every log has always kept stay in `apply`, where a stored log that breaks one is
+inbox and waiting"). The second is that a driver starts within its agent's effort range, which the builder's chat
+pick may exceed for the chief: PRD-83 changed the override from a builder's message at that effort waiting in
+the chief's inbox to the project's `chat_pick`, so a log written before holds starts the new rule refuses
+(tsk_01M8M4N1B8DTPEMNRZG58RJJHA). Rules every log has always kept stay in `apply`, where a stored log that breaks one is
 corruption.
 
 Core entities (aligned with the 20-entity organisation model; stored-log wire names `agent`/`agt_` and `driver`/`drv_` are preserved for backward-compatible event replay):
@@ -3269,13 +3276,16 @@ and left a real project's log unreadable until the field was given a default.
 
 **decided (owner, 2026-11-29)** "A change may break the log of a project in use, but only with a tested one-off
 migration in the same change, named in its report, which the builder runs before restarting." The script is
-deleted in the next change after it has been run. **proposed (2026-11-29, tsk_01M8M0Q1VAPF87HY7S0CCTDPCT)** A
-migration never deletes a row: the fold requires sequence numbers 1, 2, 3 with no gap (`Corrupt::OutOfOrder`),
-and events, notes and comments cite them. It replaces a row it takes out with `ProjectEvent::Removed { what }`
-in place, keeping its sequence number, time and actor; the fold does nothing with it, and the Log says what a
-migration removed. The first, `scripts/drop-driver-set.py`, takes out what PRD-83's removed driver pin wrote:
-each agent's `driver_set`, and each `set_driver` call with its action's events (test:
-`x100-store --test driver_set_migration`).
+deleted in the next change after it has been run. **decided (owner's rule, 2026-11-29)** A migration never
+deletes a row: the fold requires sequence numbers 1, 2, 3 with no gap (`Corrupt::OutOfOrder`), and events,
+notes and comments cite them. It replaces a row it takes out with `ProjectEvent::Removed { migration, what }` in
+place, keeping its sequence number, time and actor; the fold does nothing with it, and the Log says "Removed by
+the migration of <date>: <what>", so a reader knows it is no bug. Every later migration uses it. The first,
+`scripts/drop-driver-set.py` (2026-11-29), takes out what PRD-83's removed driver pin wrote: each agent's
+`driver_set`, and each `set_driver` call with its action's events, whether it went through, was held and
+decided, or is still held. What else names such an action stays: the fold looks an action up only for the
+action's own events, and the daemon ends a `wait` on a decision that can no longer come as one that cannot
+happen (test: `x100-store --test driver_set_migration`).
 
 **As built.** The saved logs are fixtures in `crates/x100-store/tests/stored_logs/<build>/<scenario>/`: each
 table's rows as JSON lines, the stored text unparsed, with the paths of the machine that made them replaced by

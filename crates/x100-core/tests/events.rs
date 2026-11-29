@@ -988,6 +988,7 @@ fn project_events() -> Vec<ProjectEvent> {
             evidence: x100_core::id::EvidenceId::from_u128(1),
         },
         P::Removed {
+            migration: "2026-11-29".into(),
             what: "driver_set".into(),
         },
         P::ActionProposed(Action {
