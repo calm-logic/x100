@@ -1352,6 +1352,15 @@ shared thread for evidence recordings, or the file's own thread for non-evidence
 comment counts and linked task codes. Clicking an item (or pressing Enter / `c` in the terminal interface) opens
 its thread beside the spec, routing comments to the chief.
 
+Whole-document `write_spec` updates first-class records by document and requirement code. It preserves the
+chief's document title and description and item titles, subcategories and individual approval status. Bodies,
+order and explicit section headings follow Markdown. Explicit item removals leave tombstones in derived
+project state, keyed by id and document/code, so later whole-document writes cannot revive them. Replaying
+the existing removal events rebuilds the tombstones; no event shape changes. A state snapshot keeps them too.
+Both spec-writing tools use one advisory warning rule in their JSON result for open work, build status,
+landing dates and verification paragraphs. The rule leaves the chief's text intact and accepts the write;
+design marks remain valid specification content.
+
 **A recording's first frame.** GPUI decodes every frame of a GIF before it draws any: 3.7 s for the 138
 frames of a 960 by 617 recording in a debug build, where its first frame alone takes 90 ms
 (`x100-app/tests/first_frame.rs`). So the app decodes the first frame itself, from the bytes it reads to show

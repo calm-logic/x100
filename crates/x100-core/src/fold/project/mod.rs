@@ -214,6 +214,9 @@ pub struct ProjectState {
     /// First-class specification items inside specification documents.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub(super) spec_items: BTreeMap<SpecId, SpecItemRecord>,
+    /// Explicit removals also block Markdown from silently recreating an item under its code.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub(super) removed_specs: BTreeMap<SpecId, (SpecDocId, Option<String>)>,
     /// First-class git codebases (0..* per project).
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub(super) codebases: BTreeMap<CodebaseId, Codebase>,
