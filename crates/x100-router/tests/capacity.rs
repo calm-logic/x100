@@ -38,6 +38,7 @@ fn window(name: &str, used: u8, resets_in: Option<Duration>) -> UsageWindow {
         name: name.into(),
         used: Percent::new(used).unwrap(),
         resets_at: resets_in.map(|d| START + d),
+        models: None,
     }
 }
 

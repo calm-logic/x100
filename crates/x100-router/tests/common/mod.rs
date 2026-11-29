@@ -82,6 +82,7 @@ pub fn harnesses(compaction: bool) -> Vec<Harness> {
         context_fill: true,
         permission_hook: false,
         session_resume: true,
+        holds_calls: false,
     };
     vec![
         Harness {

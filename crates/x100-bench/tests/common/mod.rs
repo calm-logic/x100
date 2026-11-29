@@ -62,9 +62,12 @@ pub fn skip() -> Option<PathBuf> {
     browser()
 }
 
-/// A temporary directory under the build's own, short enough for the daemon's socket.
+/// A temporary directory for a run, under the system's temporary directory rather than the
+/// build's: a run's daemon listens on a socket inside it, and a socket's path is limited to about
+/// a hundred bytes, which a build in an agent's worktree under `.x100/worktrees/<agent>/target`
+/// already nearly uses up.
 pub fn dir() -> tempfile::TempDir {
-    tempfile::tempdir_in(env!("CARGO_TARGET_TMPDIR")).expect("a temporary directory")
+    tempfile::tempdir().expect("a temporary directory")
 }
 
 pub fn plan(task: &Task, arm: Arm, run: u32, out: &Path, browser: &Path) -> Plan {

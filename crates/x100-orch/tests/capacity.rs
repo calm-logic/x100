@@ -161,6 +161,14 @@ async fn moves_to_a_key(limit: &str) {
     // The login is spent until 11pm in the machine's time zone, with a job to say when it resets,
     // and nothing cooled off: a limit is not an outage.
     let until = spent_until(limit);
+    // The failure is recorded with that reset, so its Log line says until when.
+    assert!(matches!(
+        &ds[0].state,
+        DriverState::Failed(Failure::Error {
+            provider: Some(ProviderFailure::UsageLimit { resets_at: Some(at), .. }),
+            ..
+        }) if *at == until
+    ));
     w.daemon.with_state(|d| {
         let windows = d.windows(&account());
         assert_eq!(windows.len(), 1);
@@ -303,6 +311,219 @@ steps = [{ fail = "run", detail = "broken" }]
             .iter()
             .all(|d| matches!(s.driver(*d).unwrap().state, DriverState::Failed(_)))
     );
+    w.finish().await;
+}
+
+/// A login with a Claude model and a dearer Gemini one, like an Antigravity login. Dev's first
+/// driver stops on `limit`; the driver that takes over finishes the task.
+fn two_models_on_a_login(limit: &str) -> String {
+    format!(
+        r#"
+[harness]
+name = "fake-antigravity-login"
+
+[[model]]
+model = "claude-sonnet-5-5"
+context_window = 200000
+efforts = ["low", "medium", "high"]
+price = {{ input = 1.0, output = 5.0 }}
+
+[[model]]
+model = "gemini-4-argon"
+context_window = 200000
+efforts = ["low", "medium", "high"]
+price = {{ input = 2.0, output = 10.0 }}
+
+[[turn]]
+when = {{ start_pack_contains = "previous driver", input_contains = "Task: " }}
+repeat = true
+steps = [{{ call = {{ report = {{ task = "{{{{input:Task}}}}", outcome = "completed", summary = "Done after the limit." }} }} }}]
+
+[[turn]]
+when = {{ start_pack_contains = "ROLE: Dev\n" }}
+repeat = true
+steps = [{{ fail = "usage_limit", detail = "{limit}" }}]
+{TURNS}"#
+    )
+}
+
+/// PRD-84: Antigravity's third-party quota, in its recorded words, spends the login's
+/// non-Gemini models until the reset it names, read on the daemon's clock, and the work goes on
+/// on the same login's Gemini model. The agent is not stopped and the task is not given up.
+#[tokio::test(flavor = "multi_thread")]
+async fn antigravitys_third_party_quota_moves_the_work_to_the_same_logins_gemini_model() {
+    let recorded =
+        include_str!("../../x100-drivers/fixtures/failures/antigravity-third-party-quota.txt");
+    let said = recorded.lines().next().unwrap();
+    let script = two_models_on_a_login(said);
+    let key = format!("{KEY}{TURNS}");
+    let providers = [key.as_str()];
+    let mut setup = Setup::new(&script);
+    setup.providers = &providers;
+    setup.logins = &[(0, LOGIN)];
+    let w = World::new(setup).await;
+    w.send("Start: third-party").await;
+    w.until("Dev's task is done", |s| done(s, "third-party"))
+        .await;
+    w.settle().await;
+    let s = w.state();
+    let ds = devs(&s);
+    assert_eq!(
+        ds.len(),
+        2,
+        "{:?}",
+        ds.iter().map(|d| &d.driver.model).collect::<Vec<_>>()
+    );
+    assert_eq!(ds[0].driver.harness, w.harnesses[0]);
+    assert_eq!(ds[0].driver.model.0, "claude-sonnet-5-5");
+    assert_eq!(ds[1].driver.harness, w.harnesses[0], "the same login");
+    assert_eq!(ds[1].driver.model.0, "gemini-4-argon");
+    let until = ds[0].ended.unwrap() + Duration::from_secs(126 * 3600 + 29 * 60 + 45);
+    assert!(
+        matches!(
+            &ds[0].state,
+            DriverState::Failed(Failure::Error {
+                provider: Some(ProviderFailure::UsageLimit { resets_at: Some(at), .. }),
+                ..
+            }) if *at == until
+        ),
+        "{:?}",
+        ds[0].state
+    );
+    w.daemon.with_state(|d| {
+        let windows = d.windows(&account());
+        assert_eq!(windows.len(), 1);
+        assert_eq!(windows[0].window.name, "third-party");
+        assert_eq!(windows[0].window.resets_at, Some(until));
+        let models: Vec<&str> = windows[0]
+            .window
+            .models
+            .iter()
+            .flatten()
+            .map(|m| m.0.as_str())
+            .collect();
+        assert_eq!(models, ["claude-sonnet-5-5"]);
+        assert!(d.cool_offs().is_empty());
+    });
+    // The build reads what it wrote: the stored report, read back from the daemon's log, comes
+    // through serde unchanged, models and all.
+    let stored = w.daemon.read_after(None, usize::MAX >> 1).unwrap();
+    let report = stored
+        .iter()
+        .find(|e| {
+            matches!(&e.event, x100_core::event::DaemonEvent::UsageReported { windows, .. }
+            if windows.iter().any(|w| w.models.is_some()))
+        })
+        .expect("the third-party window is stored");
+    let json = serde_json::to_string(report).unwrap();
+    assert!(
+        json.contains("\"models\":[\"claude-sonnet-5-5\"]"),
+        "{json}"
+    );
+    let back: x100_core::event::Envelope<x100_core::event::DaemonEvent> =
+        serde_json::from_str(&json).unwrap();
+    assert_eq!(&back, report);
+    w.finish().await;
+}
+
+/// T-011: a spent account in words that leave no model out spends every model on it, so the
+/// work goes to another account, not to the next cheapest model on the same one.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_spent_account_moves_the_work_off_every_model_on_it() {
+    let shape =
+        include_str!("../../x100-drivers/fixtures/failures/antigravity-resource-exhausted.txt");
+    let script = two_models_on_a_login(shape.trim());
+    let key = format!("{KEY}{TURNS}");
+    let providers = [key.as_str()];
+    let mut setup = Setup::new(&script);
+    setup.providers = &providers;
+    setup.logins = &[(0, LOGIN)];
+    let w = World::new(setup).await;
+    w.send("Start: spent").await;
+    w.until("Dev's task is done", |s| done(s, "spent")).await;
+    w.settle().await;
+    let s = w.state();
+    let ds = devs(&s);
+    assert_eq!(ds.len(), 2);
+    assert_eq!(ds[0].driver.model.0, "claude-sonnet-5-5");
+    assert_eq!(ds[1].driver.harness, w.harnesses[1], "another account");
+    w.daemon.with_state(|d| {
+        let windows = d.windows(&account());
+        assert_eq!(windows[0].window.models, None);
+        // No reset was given: spent for the daemon's fallback.
+        assert_eq!(
+            windows[0].window.resets_at,
+            Some(ds[0].ended.unwrap() + d.settings().limit_fallback)
+        );
+    });
+    w.finish().await;
+}
+
+/// T-011: the chief stopped between requests when its cheapest model kept failing, because with
+/// no task the failed harness and model were not held against its next driver, which took the
+/// same cheapest one again. Now the next driver goes to the other harness and the turn is done.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_chief_with_no_task_moves_off_a_harness_and_model_that_failed() {
+    let broken = r#"
+[harness]
+name = "fake-broken"
+
+[[model]]
+model = "broken"
+context_window = 200000
+efforts = ["low", "medium", "high"]
+price = { input = 1.0, output = 5.0 }
+
+[[turn]]
+repeat = true
+steps = [{ fail = "run", detail = "broken" }]
+"#;
+    let healthy = r#"
+[harness]
+name = "fake-healthy"
+
+[[model]]
+model = "healthy"
+context_window = 200000
+efforts = ["low", "medium", "high"]
+price = { input = 1.5, output = 7.5 }
+
+[[turn]]
+repeat = true
+steps = [{ text = "Hello." }]
+"#;
+    let providers = [healthy];
+    let mut setup = Setup::new(broken);
+    setup.providers = &providers;
+    setup.start = Start::New;
+    let w = World::new(setup).await;
+    let (broken_on, healthy_on) = (w.harnesses[0], w.harnesses[1]);
+    w.say("hello").await;
+    let ceo = w.ceo;
+    w.until("a driver on the healthy harness ran", move |s| {
+        s.agent(ceo).unwrap().drivers.iter().any(|d| {
+            let r = s.driver(*d).unwrap();
+            r.driver.harness == healthy_on && r.turns > 0
+        })
+    })
+    .await;
+    w.settle().await;
+    let s = w.state();
+    let drivers: Vec<_> = s
+        .agent(ceo)
+        .unwrap()
+        .drivers
+        .iter()
+        .map(|d| s.driver(*d).unwrap())
+        .collect();
+    assert_eq!(drivers.len(), 2, "one failed, the next went elsewhere");
+    assert_eq!(
+        drivers[0].driver.harness, broken_on,
+        "the cheaper one first"
+    );
+    assert!(matches!(drivers[0].state, DriverState::Failed(_)));
+    assert_eq!(drivers[1].driver.harness, healthy_on);
+    assert!(!matches!(drivers[1].state, DriverState::Failed(_)));
     w.finish().await;
 }
 

@@ -7,11 +7,12 @@
 //! [`UsageWindow`] per window of an [`Account`]. A harness that reports nothing has no windows,
 //! and x100 learns of them only from a limit message.
 
+use std::collections::BTreeSet;
 use std::fmt;
 
 use serde::{Deserialize, Serialize};
 
-use crate::harness::{Harness, Login};
+use crate::harness::{Harness, Login, ModelName};
 use crate::id::HarnessId;
 use crate::money::Percent;
 use crate::time::Timestamp;
@@ -43,6 +44,18 @@ pub struct UsageWindow {
     pub used: Percent,
     /// `None` when the harness did not say.
     pub resets_at: Option<Timestamp>,
+    /// The account's models it holds back, when it covers only some: Antigravity's third-party
+    /// quota spends its Claude and other non-Gemini models and leaves its Gemini models free.
+    /// `None` is every model on the account, which is what every other window covers.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub models: Option<BTreeSet<ModelName>>,
+}
+
+impl UsageWindow {
+    /// Whether it holds back `model`.
+    pub fn covers(&self, model: &ModelName) -> bool {
+        self.models.as_ref().is_none_or(|m| m.contains(model))
+    }
 }
 
 /// A count of bytes: memory or disk.

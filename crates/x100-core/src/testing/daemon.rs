@@ -84,6 +84,7 @@ fn claude() -> Harness {
             context_fill: true,
             permission_hook: true,
             session_resume: true,
+            holds_calls: false,
         },
         models: vec![
             offer(
@@ -128,6 +129,7 @@ fn codex(cache_lifetime: Duration) -> Harness {
             context_fill: true,
             permission_hook: false,
             session_resume: true,
+            holds_calls: false,
         },
         models: vec![gpt],
         login: None,

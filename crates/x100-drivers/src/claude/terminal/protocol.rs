@@ -554,6 +554,7 @@ mod tests {
             name: name.into(),
             used: x100_core::money::Percent::new(used).unwrap(),
             resets_at: Some(x100_core::time::Timestamp::from_millis(resets * 1000)),
+            models: None,
         };
         assert_eq!(
             turn(&mut claude, 70),

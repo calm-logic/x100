@@ -208,6 +208,18 @@ turn and Warm between turns.
   accepts the work and it is merged, or discards it, the task is In progress again under that earlier
   assignment, so the agent that handed it on reports it to whoever gave it the task. Only that last merge
   ends the task.
+  - **proposed (2026-11-28)** Handing a task on, at any depth, takes no wait from anyone above. Every
+    delegator in the chain may `wait` on its report (`Assignment::delegated_by`), and an agent that handed it
+    on waits in it (`Assignment::handed_on_by`). A report goes to the delegator of the assignment it was made
+    under. So a `wait` on it ends only with the report that reaches the waiter: the worker's ends its hander's
+    wait, and the chief's ends only with the report of the lead it gave the task to, made once the work below
+    is accepted (`settle::reaches`). A send-back ends no wait; a wait opened after a report below is not over
+    until the report that comes to it.
+  - **proposed (2026-11-28)** The task's progress note is its current assignee's, the account a driver that
+    takes the work over resumes from. A note from an agent above, such as the one a delegator's `wait` in the
+    task carries, is kept as that agent's own (`TaskRecord::handed_notes`). Handing the task on keeps the
+    hander's note there, and the note is the task's again when the task comes back to that agent. The start
+    pack lists the task among the agent's open business with its own note.
 
 **Job.** Scheduled → Done when a one-off job fires, or back to Scheduled with its next time when a repeating job
 fires. Scheduled → Cancelled.
@@ -556,8 +568,11 @@ one subscription used up its five-hour and then its weekly window and stopped wi
 (R9)**, the design as built.
 
 **A usage window as data.** A window belongs to an `Account`: the login terminal drivers share, or for a headless
-harness the account x100 knows only as that harness. Each window has a name ("5-hour", "7-day", or "limit" for a
-limit message that names none), a share used (`Percent`) and a reset time if the harness gave one. Claude Code
+harness the account x100 knows only as that harness. Each window has a name ("5-hour", "7-day", "third-party",
+or "limit" for a limit message that names none), a share used (`Percent`), a reset time if the harness gave
+one, and the models it holds back when it covers only some of the account's (`models`, left out for every
+model). Antigravity's third-party quota is the one such window: it names the account's non-Gemini models and
+the model that stopped on it, and the router passes over only those. Claude Code
 gives its status line `rate_limits.five_hour` and `.seven_day` with `used_percentage` and `resets_at`, which the
 terminal driver reads at each turn's end; Codex sends `account/rateLimits/updated` with a primary and a secondary
 window. A harness that reports nothing has no windows, and x100 learns of them only from a limit message. Stored,
@@ -625,7 +640,12 @@ screen too; Codex's `usageLimitExceeded` gets its reset from the windows it last
 outage, so nothing cools off, and not the work's fault, so it does not count toward the three failures that
 give a task up. The window it names is recorded at 100% until the time the words name, read by
 `x100_drivers::limits::read_limit` ("11pm", "Nov 16, 11pm", "1:20pm (America/Chicago)", "try again in 2
-hours"). A time with no zone named is in the machine's own zone, which is the one the harness wrote it in. A
+hours", and Antigravity's packed "Resets in 126h29m45s", "24m59s" or "45s"), from when the failure reached the
+daemon. A limit can also come as a turn's text rather than an error: Antigravity sends "⚠ Third-party quota
+reached. … Resets in …" as an ordinary answer in a turn that ends completed, and its driver fails that turn as a
+usage limit, so it is neither the agent's answer nor a turn without progress. Google's `RESOURCE_EXHAUSTED` is a
+spent account too, not a rate limit on one model. The failure is recorded with the reset the router holds
+the account to, and its Log line names the account, the harness's words and that time. A time with no zone named is in the machine's own zone, which is the one the harness wrote it in. A
 zone this machine's database does not know, a delay longer than 31 days or below zero, or a time out of range
 makes the time unreadable; the parser never panics on the provider's words. Words that name no window are taken
 to mean the account's fullest window that resets later; words with no time it can read fall back on that
@@ -777,7 +797,11 @@ every Working agent is taken over as above.
   driver that is unfit between tasks is retired, not handed off.
 - **The builder replacing a warm driver** whose agent has an open task makes the agent's next driver a takeover,
   not a wake.
-- **The skip** of failed harnesses and models is kept in memory per task and does not survive a restart.
+- **The skip** of failed harnesses and models is kept in memory per task and does not survive a restart. An
+  agent with no task, such as the chief between the builder's requests, keeps one too, for its next driver
+  between tasks, until one of its turns completes: without it, a chief whose cheapest model failed was started on
+  the same model again and stopped after three (T-011). A spent account and a blocked harness are not in the skip:
+  the router already keeps them out, and they do not count toward the three.
 - `agents.replace_driver` is the builder's replacement. Every method in the protocol is now served.
 - **Limit.** An agent whose task was given up after three failures stays Working and starts no more drivers.
 
@@ -955,6 +979,43 @@ the one it waits for, so a member of the team can always be reached. Its other w
 
 A waiting agent has no running driver. Its driver is Warm and spends nothing. If the wait outlasts the warm
 period, the driver retires, and when the agent wakes it gets a new driver from its start pack.
+
+**decided (the builder, 2026-11-28, PRD-78)** `wait` blocks inside the turn and returns what reaches the
+agent's inbox, so the agent carries on in the same session. A comment from the agent's supervisor or the
+builder that arrives while it is busy reaches it on its next tool result, as a steer to act on now. A stop ends
+the turn.
+
+**proposed (2026-11-28)** How: on a harness that keeps one of the daemon's tool calls open
+(`Support::holds_calls`: Claude Code and Codex, headless and in a terminal), the agent keeps its session across
+its waits. The desk records a `wait` as above and then holds the call open (`desk/hold.rs`), following the log
+with no lock held, until something reaches the agent's inbox or `x100_orch::WAIT_HOLD` (four minutes) passes.
+What arrived answers the call, in the words a turn's input uses, as `arrived`. It is given to the running turn
+with `DriverEvent::ItemsGiven` (`via: wait`), so the inbox hands it out once, the turn handles it when it ends, and a turn that
+fails or is stopped gives it back, as a turn's start items are. At the hold's end the answer says nothing came
+yet, and a `wait` on the same thing resumes the open wait instead of opening another. After 30 minutes held with
+nothing (`desk::hold::IDLE_LIMIT`) the answer tells the agent to end its turn, which ends with its wait open as
+above. The hold is four minutes because Claude Code ends a call after 60 s unless `MCP_TOOL_TIMEOUT` says
+otherwise and Codex's `exec` gives its model a running cell after about 31 s (both measured on the fake provider,
+2026-11-28, by the `#[ignore]`d `how_long_*_keeps_a_tool_call_open` tests). So the drivers set
+`MCP_TOOL_TIMEOUT` and `tool_timeout_sec` to ten minutes, and the guide asks a model whose tools run inside
+`exec` to start a `wait` with `// @exec: {"yield_time_ms": 300000}`. Four minutes is also inside the providers'
+five-minute prompt cache and the warm period, so a `wait` called again reads its context from the cache, and far
+inside the stall limit while a tool runs. The hold answers early when its driver's desk is closed or its turn is
+over. A daemon that stops drops the open call; the wait stays recorded, and the next item starts a turn as
+above. With turns run one at a time (`serial`, on the fake clock) nothing is held, since a held call would keep
+every other turn from starting.
+
+**proposed (2026-11-28)** While an agent is busy on such a harness, a comment on its task from its
+supervisor or the builder rides on its next tool result, after the line "STEER (act on this now):", and is
+given to the turn the same way (`via: steer`). Each item given inside a turn has its kind in its `Delivered`,
+as a turn's first items do, so a count of turns started and one of items handled inside a turn read the same
+events. It goes to the inbox first, so it is not lost if no tool result comes. A
+supervisor's `comment` with `stop` (only the assignee's supervisor may set it) and the builder's
+`agents.interrupt_turn` stop the running turn (`DriverEvent::TurnInterrupted`): what it was given goes back to
+the inbox, the driver stays warm, and the comment, marked `stop` on its record so no held call takes it, starts
+the next turn. A driver restarts only for what `RetireReason` names; waiting inside the turn removes the turn
+ends and starts, the warm period's job scheduled and called off, and the branch refresh at each start that every
+inbox item used to bring.
 
 **proposed** An agent never sits on a task with nothing to wait for. A turn that ends with the task neither
 reported nor waited on is followed by another, which asks the agent to carry on, wait or report. After a set

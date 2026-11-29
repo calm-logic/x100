@@ -81,7 +81,50 @@ pub(super) fn wait(
     progress: &Progress,
 ) -> Result<Plan, Refusal> {
     let me = at.id();
-    at.held_task(task)?;
+    // An agent that handed its task on to one of its own agents still waits in it, on that
+    // agent's report: the task is its own again once it accepts the work.
+    let handed = handed_on_by(at, task);
+    if !handed {
+        at.held_task(task)?;
+    }
+    // The note goes on the task while it is in progress; one handed on and reported is in review.
+    let in_progress = at
+        .state
+        .task(task)
+        .is_some_and(|t| matches!(t.state, TaskState::InProgress(_)));
+    let noted = |progress: &Progress| {
+        in_progress.then(|| {
+            (
+                Actor::Agent(me),
+                ProjectEvent::Task {
+                    task,
+                    event: TaskEvent::ProgressNoted(progress.clone()),
+                },
+            )
+        })
+    };
+    // A `wait` on what the agent waits for already resumes that wait: a held `wait` that answered
+    // "nothing yet" is called again so, and opens no second one.
+    if let Some(open) = at
+        .state
+        .agent(me)
+        .and_then(|a| a.waits.values().find(|w| w.on == on))
+    {
+        return Ok(Plan {
+            events: noted(progress).into_iter().collect(),
+            reply: Some(
+                json!({
+                    "wait": open.id,
+                    "deadline": open.deadline.as_millis(),
+                    "resumed": true,
+                    // A harness that holds the call says what comes next itself, after the hold.
+                    "next": END_THE_TURN,
+                })
+                .to_string(),
+            ),
+            ..Plan::default()
+        });
+    }
     let merge_over = check_waitable(at, on)?;
     let now = at.ctx.now;
     let deadline = deadline.unwrap_or(now + at.ctx.settings.default_wait_deadline);
@@ -97,7 +140,7 @@ pub(super) fn wait(
         deadline_job,
     };
     if merge_over.is_none()
-        && let Some(end) = already_over(at.state, &wait)
+        && let Some(end) = already_over(at.state, me, &wait)
     {
         return Err(format!(
             "there is nothing to wait for: that has {}",
@@ -107,14 +150,8 @@ pub(super) fn wait(
             }
         ));
     }
-    let mut events = vec![
-        (
-            Actor::Agent(me),
-            ProjectEvent::Task {
-                task,
-                event: TaskEvent::ProgressNoted(progress.clone()),
-            },
-        ),
+    let mut events: Vec<_> = noted(progress).into_iter().collect();
+    events.extend([
         (Actor::Daemon, ProjectEvent::JobScheduled(job_of(me, &wait))),
         (
             Actor::Daemon,
@@ -123,7 +160,7 @@ pub(super) fn wait(
                 event: AgentEvent::WaitOpened(wait.clone()),
             },
         ),
-    ];
+    ]);
     let reply = merge_over.map(|ended| {
         events.extend(over_at_once(me, &wait, at.ctx.clock));
         ended.reply(&wait)
@@ -132,6 +169,17 @@ pub(super) fn wait(
         events,
         reply,
         ..Plan::default()
+    })
+}
+
+/// Whether `task` is one the caller held and handed on, which it has not had back yet: to one of
+/// its own agents, or further down by that agent handing it on again.
+fn handed_on_by(at: &At, task: TaskId) -> bool {
+    at.state.task(task).is_some_and(|t| match &t.state {
+        TaskState::InProgress(a) | TaskState::InReview(a, _) | TaskState::Promoting(a, _) => {
+            a.handed_on_by(at.id())
+        }
+        _ => false,
     })
 }
 
@@ -193,9 +241,17 @@ fn check_waitable(at: &At, on: WaitOn) -> Result<Option<MergeEnded>, Refusal> {
         },
         WaitOn::Report(task) => match at.state.task(task).map(|t| &t.state) {
             None => Err(format!("there is no task {task}")),
-            Some(s) if s.assignment().map(|a| a.delegator) != Some(Party::Agent(me)) => Err(
-                format!("you did not delegate task {task}, so its report does not come to you"),
-            ),
+            // Handing a task on below does not take its report from whoever delegated it: that
+            // report comes once the task is back with the agent it was given to.
+            Some(s)
+                if !s
+                    .assignment()
+                    .is_some_and(|a| a.delegated_by(Party::Agent(me))) =>
+            {
+                Err(format!(
+                    "you did not delegate task {task}, so its report does not come to you"
+                ))
+            }
             Some(_) => Ok(None),
         },
         WaitOn::Reply { message, from } => {

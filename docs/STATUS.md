@@ -5,6 +5,76 @@ for the session that orchestrates it. The full running log, run by run, is in `g
 
 ## Where the build stands
 
+- **A delegator above a task handed on whole keeps its wait (2026-11-28, built, reviewed by Tech).** Handing a
+  task on, at any depth, takes no wait from anyone above. Every delegator in the chain may `wait` on its report
+  (`Assignment::delegated_by`), and an agent that handed it on waits in it (`Assignment::handed_on_by`, any depth).
+  A report ends only the waits of the agent it reaches, the delegator of the assignment it was made under
+  (`settle::reaches`). So the chief's wait across a lead's hand-on ends with the lead's report, made once the work
+  below is accepted, and not with the worker's. A send-back ends none, and a wait opened after a report below is
+  not over. A delegator's progress note on a handed task is kept as its own (`TaskRecord::handed_notes`) and no
+  longer overwrites the worker's; it is the task's note again when the task comes back. Checked by `x100-orch`'s
+  `every_delegator_above_a_hand_on_waits_for_the_report_that_comes_to_it` and
+  `a_wait_opened_after_a_report_below_a_hand_on_is_not_over`, which fail on 02765793 and on keep-session alone.
+- **Failure classification and failover (PRD-84, T-011, 2026-11-28, built, reviewed by Tech).** Touches drivers
+  and logins. Antigravity's quota notice ("⚠ Third-party quota reached. … Resets in 126h29m45s.", sent as
+  assistant text in a Completed turn) is a usage limit, not the agent's answer and not "no progress". It spends a
+  "third-party" window over the login's non-Gemini models until the reset read from the packed delay (`d`, `h`,
+  `m`, `s`), and work moves to the login's Gemini model or another account. Gemini's 429 `RESOURCE_EXHAUSTED`
+  spends the account for `limit_fallback` instead of cooling one model off; on a Gemini key harness a per-minute
+  429 therefore holds the key for an hour, since the documented shape can't tell per-minute from daily. Codex
+  0.171.0's `warning` "Code Mode is unavailable because … Code mode will fail closed" (seen with
+  `codex-code-mode-host` missing, and for any other reason it fails closed) blocks the harness, and its Log line
+  says the model cannot reach x100's tools; "Falling back to direct tools" is passed on as a warning only. The
+  model's own words are not classified. A chief with no task avoids its failed harness and model on its next driver. A usage-limit failure
+  is recorded with its reset, and its Log line names the account, the words and the time. `UsageWindow` has an
+  optional `models` scope, checked by round trips through serde, a store reopen and the orchestrator's stored
+  report; fixtures from this build come with the driver-pin change. Failure texts with their
+  sources are in `crates/x100-drivers/fixtures/failures/`: the Antigravity one is the builder's recording, the
+  Codex one was recorded against x100's fake provider, and the Gemini one is the shape in docs/HARNESSES.md, not a
+  recording. Not verified on macOS; no real Antigravity, Gemini or Codex provider call.
+- **The bench's run tests pass from an agent's worktree (2026-11-28, built, not yet reviewed).** x100-bench's
+  tests made each run's directory under `CARGO_TARGET_TMPDIR`. Under `.x100/worktrees/<agent>/target`, the
+  run's daemon socket path went over the limit of about a hundred bytes, and climb and endings failed: "too
+  long a path for a socket". `tests/common`'s `dir()` now uses the system's temporary directory. From a
+  worktree's own target, with Playwright's Chromium, all 37 tests of x100-bench pass. At load average about 90,
+  climb failed once at climb.rs:66 (scores), and it passed alone. That case is with the load-flake task. Not
+  verified on macOS, where the limit is 104 bytes and `TMPDIR` is long.
+- **The bench's record of a held request names its host again (2026-11-28, built, not yet reviewed).** On
+  02765793, x100-bench `fair` `the_solo_agent_holds_no_key_and_reaches_nothing_off_the_allow_list` failed at
+  fair.rs:145. Its gate still held the off-list write and the script still denied it with a 403. Only the
+  operator's record changed: since 3f29b344 (egress, T-051) it read "POST / to off-list.invalid", the Log's
+  wording, where the test looks for "POST off-list.invalid". The record is the bench's own now, method then
+  address, host first ("POST off-list.invalid/"). The Log, the app and the terminal keep "POST /path to host".
+  `egress::tests::a_held_request_is_recorded_by_its_host_then_its_path` fails on the old wording with the
+  builder's message. With Playwright's Chromium in the sandbox, all of x100-bench passes: 21 unit tests, climb,
+  endings, fair, reach, report and suite, from a short `CARGO_TARGET_DIR`. From a worktree's own `target`,
+  climb and endings fail for a socket path over the limit. Our sandboxes' runs had skipped these tests as
+  needing a browser, which is how the change went unseen. Not verified on macOS.
+- **Agents keep their session while they wait (2026-11-28, built, not yet reviewed).** On Claude Code and
+  Codex, headless and in a terminal (`Support::holds_calls`), the desk holds a `wait` open for up to four minutes
+  (`x100_orch::WAIT_HOLD`), following the log with no lock held, and answers it with what reached the agent's
+  inbox, given to the running turn (`DriverEvent::ItemsGiven`), so the agent deals with it in the same turn
+  instead of ending it and starting another with a new start pack and a branch update. At the bound it answers
+  that nothing came yet and the next `wait` on the same thing resumes the open wait; after 30 minutes of nothing
+  it tells the agent to end its turn. The bound comes from measurements on the fake provider: Claude Code 2.1.332
+  ends a tool call at 60 s unless `MCP_TOOL_TIMEOUT` is set, and Codex 0.171.0's `exec` hands its model a running
+  cell at about 31 s unless the call's first line asks for a longer yield (`#[ignore]`d
+  `how_long_claude_code_keeps_a_tool_call_open` and `how_long_codex_keeps_a_tool_call_open`, with an MCP tool
+  `hold` added to the fake provider). The drivers now set `MCP_TOOL_TIMEOUT` and `tool_timeout_sec` to ten
+  minutes, and the guide asks for the `exec` pragma. A comment from an agent's supervisor or the builder rides
+  on its next tool result as a steer. A supervisor's `comment` with `stop`, or the builder's new
+  `agents.interrupt_turn`, ends the running turn (`DriverEvent::TurnInterrupted`); the comment, marked `stop` on
+  its record, starts the next. Each item given inside a turn is logged with how it came (`ItemsGiven.via`,
+  `wait` or `steer`), its kind in the item's `Delivered` as for a turn's first items. `wait` now also takes the task an agent handed on with `delegate` `held`. The fake
+  harness holds only for a script with `supports = { holds_calls = true }`, and plays what a held `wait`
+  answered with as the next input of the same turn; with turns one at a time (`serial`, the fake clock) nothing
+  is held. `x100d --wait-hold-secs` shortens the hold for fake harnesses only. Checked by
+  `x100d --test keep_session` (six tests: a report answering a waiting chief in one turn, a steer on a busy
+  worker's next tool result, a stop, the bound and a resumed wait, a wait in a handed-on task, and the stall
+  rule), `x100-orch`'s `only_the_assignees_supervisor_stops_its_turn`, and the terminal drivers'
+  `*_in_a_terminal_keeps_a_tool_call_open_as_long_as_x100_holds_one`. Not built: Stop turn controls in the app,
+  the terminal and the builder's MCP server, which have the protocol method to call. Not measured yet: turns per
+  hour on this project's own log after the change, which needs the daemon to run this build.
 - **No sandbox can reach the daemon's socket (2026-11-28, built, not yet reviewed).** The builder's own tools were
   kept from agents by the tool catalogue alone, and no test pinned that no sandbox shows the daemon's socket.
   `x100d --test daemon_socket` runs one probe from inside an agent's, a preview's, a check's and a lab driver's

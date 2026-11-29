@@ -264,6 +264,7 @@ pub(crate) fn post_with_options(
         at: at.map(Box::new),
         mentions: mentions.clone(),
         evidence: evidence_ids.clone(),
+        stop: false,
     };
     // Alert assignee (or line writer), supervisor when assignee comments on their own task, chief
     // on spec comments, and all @mentioned workers, excluding the author and deduplicating.

@@ -402,6 +402,7 @@ fn every_method_is_real_and_listed_here() {
         "agents.waits",
         "drivers.start_pack",
         "drivers.stop",
+        "agents.interrupt_turn",
         "agents.replace_driver",
         "daemon.set_clock",
         "machines.set_cap",
