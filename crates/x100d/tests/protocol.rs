@@ -248,6 +248,7 @@ fn big(body: usize) -> ChatMessage {
         body: "x".repeat(body),
         attachments: vec![],
         in_reply_to: None,
+        question: None,
     }
 }
 
