@@ -299,6 +299,9 @@ fn text(event: &ProjectEvent, n: &Names) -> String {
                 ProcessEnd::Exited { code: Some(c) } => format!("exited with code {c}"),
                 ProcessEnd::Exited { code: None } => "was ended by a signal".to_owned(),
                 ProcessEnd::SandboxDestroyed => "ended with its sandbox".to_owned(),
+                ProcessEnd::AccessTakenBack => "was stopped because you took back a path its \
+                                                sandbox showed; start it again when you need it"
+                    .to_owned(),
             }
         ),
         P::Checkpointed { agent, .. } => {

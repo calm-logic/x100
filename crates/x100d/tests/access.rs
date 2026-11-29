@@ -1318,4 +1318,265 @@ steps = [{ text = "noted" }]
         last,
         "nothing of the project writes the folder any more"
     );
+    // The Log says why it stopped, and what the builder does about it.
+    let page = run
+        .client
+        .request(x100_proto::ReadLog {
+            log: x100_proto::LogId::Project(a),
+            page: x100_proto::Page::OldestFirst {
+                after: None,
+                limit: 10_000,
+            },
+        })
+        .await
+        .unwrap();
+    let x100_proto::LogPage::Project { events } = page else {
+        panic!("a project's log")
+    };
+    let stopped = events
+        .iter()
+        .rfind(|e| {
+            matches!(&e.event, x100_core::event::ProjectEvent::ProcessStopped { name, .. }
+                if name.0 == "x100-preview")
+        })
+        .expect("the preview's stop is recorded");
+    let state = run.client.project(a).unwrap();
+    let daemon = run.client.with_state(|s| s.daemon.clone());
+    let files = std::collections::HashMap::new();
+    let names = x100_client::wording::Names {
+        project: &state,
+        daemon: &daemon,
+        files: &files,
+    };
+    let said = x100_client::wording::line(stopped, &names).text;
+    assert!(
+        said.contains("x100-preview was stopped because you took back a path its sandbox showed"),
+        "{said}"
+    );
+}
+
+/// What a swarm worker (`max_concurrency` above one) and the chief's reflection run on.
+const SWARM_AND_REFLECTION: &str = r#"
+[harness]
+name = "fake-anthropic"
+
+[[model]]
+model = "fake-small"
+context_window = 200000
+efforts = ["low", "medium", "high"]
+price = { input = 1.0, output = 5.0 }
+
+[[turn]]
+when = { start_pack_contains = "ROLE: Chief\n", input_contains = "Reflect on the last piece of work" }
+repeat = true
+steps = [
+  { run = "ls %ALBUM% 2>&1; echo MARK-reflect" },
+  { call = { report = { task = "{{input:Task}}", outcome = "completed", summary = "Reflected." } } },
+]
+
+# Ahead of the task's own entry: the builder's message may reach the chief with it.
+[[turn]]
+when = { input_contains = "REFLECT-TEST" }
+steps = [{ run = "ls %ALBUM% 2>&1; echo MARK-chief" }]
+
+[[turn]]
+when = { start_pack_contains = "ROLE: Chief\n", input_contains = "A task for you: " }
+repeat = true
+steps = [{ text = "waiting" }]
+
+# The chief looks at what the message named, then a lead puts two looks at it with one worker
+# that runs both at once.
+[[turn]]
+when = { input_contains = "SWARM-TEST" }
+steps = [
+  { run = "ls %ALBUM% 2>&1; echo MARK-chief" },
+  { call = { set_up_project = { name = "Pictures", intent = "The builder's pictures.", brief = "Look at them." } }, save = "setup" },
+  { call = { form_team = { leads = [{ role = "Ops", charter = "Looks at pictures.", effort = { min = "low", max = "high" }, budget = 5000000 }] } }, save = "team" },
+  { call = { delegate = { to = { child = "{{team.Ops}}" }, task = { new = { title = "Look at them", ask = "OPS-LOOK", attachments = [] } }, effort = "low" } }, save = "look" },
+  { call = { wait = { on = { report = "{{look.task}}" }, task = "{{setup.task}}", progress = { note = "Ops looks.", done = 20 } } } },
+]
+
+# Set up first, so the chief's driver that looks is the one still warm when it reflects.
+[[turn]]
+when = { input_contains = "SETUP-FIRST" }
+steps = [
+  { call = { set_up_project = { name = "Pictures", intent = "The builder's pictures.", brief = "Look at them." } } },
+]
+
+
+[[turn]]
+when = { start_pack_contains = "ROLE: Ops\n", input_contains = "OPS-LOOK" }
+steps = [
+  { call = { create_worker = { role = "Looker", charter = "Looks at one picture at a time.", manager = false, max_concurrency = 2 } }, save = "w" },
+  { call = { delegate = { to = { child = "{{w.agent}}" }, task = { new = { title = "Look one", ask = "LOOK-ONE", attachments = [] } }, effort = "low" } }, save = "one" },
+  { call = { delegate = { to = { child = "{{w.agent}}" }, task = { new = { title = "Look two", ask = "LOOK-TWO", attachments = [] } }, effort = "low" } }, save = "two" },
+  { call = { wait = { on = { report = "{{one.task}}" }, task = "{{input:Task}}", progress = { note = "Looker looks.", done = 20 } } } },
+]
+
+# A comment on its task wakes the worker on that task to look again.
+[[turn]]
+when = { start_pack_contains = "ROLE: Looker\n", input_contains = "AGAIN" }
+repeat = true
+steps = [{ run = "ls %ALBUM% 2>&1; echo MARK-again" }]
+
+[[turn]]
+when = { start_pack_contains = "ROLE: Looker\n", input_contains = "LOOK-ONE" }
+steps = [
+  { run = "ls %ALBUM% 2>&1; echo MARK-one" },
+  { call = { schedule = { when = { once = { at = 4102444800000 } }, does = { wake = { agent = "{{pack:Your id}}", note = "later" } } } }, save = "job" },
+  { call = { wait = { on = { job = "{{job.job}}" }, task = "{{input:Task}}", progress = { note = "Looked.", done = 50 } } } },
+]
+
+[[turn]]
+when = { start_pack_contains = "ROLE: Looker\n", input_contains = "LOOK-TWO" }
+steps = [
+  { run = "ls %ALBUM% 2>&1; echo MARK-two" },
+  { call = { schedule = { when = { once = { at = 4102444800000 } }, does = { wake = { agent = "{{pack:Your id}}", note = "later" } } } }, save = "job" },
+  { call = { wait = { on = { job = "{{job.job}}" }, task = "{{input:Task}}", progress = { note = "Looked.", done = 50 } } } },
+]
+
+[[turn]]
+repeat = true
+steps = [{ text = "noted" }]
+"#;
+
+/// The builder's ask (msg_01M8M0NE7ET5PG487T1HYBF7Y4): a swarm worker, one with more than one
+/// task under way at once, each on a driver and sandbox of its own, loses a folder taken back
+/// before its next turn on either task, through the same `turn()` and check as any agent's.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_grant_taken_back_is_gone_from_a_swarm_workers_next_turn_on_its_task() {
+    if common::available::skip_without_sandbox() {
+        return;
+    }
+    let env = Env::new();
+    let outside = env.dir.path().join("outside");
+    let album = folder(&outside, "album", &[("inside.txt", "in the album\n")]);
+    let script = SWARM_AND_REFLECTION.replace("%ALBUM%", &album.display().to_string());
+    let run = start(env, &script).await;
+    let a = create_project(&run.client, &run.env, "a").await;
+    run.say(a, &format!("SWARM-TEST with @{}", album.display()))
+        .await;
+    let looker = run
+        .client
+        .wait_for(WAIT, |s| {
+            let p = s.projects.get(&a)?;
+            p.agents().find(|r| r.role == "Looker").map(|r| r.id)
+        })
+        .await
+        .expect("the lead made the worker");
+    for mark in ["MARK-one", "MARK-two"] {
+        let said = run.until(a, looker, mark).await;
+        assert!(said.contains("inside.txt"), "{mark}: {said}");
+    }
+    // Both looks were under way at once, each on a driver of its own task.
+    let p = run.client.project(a).unwrap();
+    let tasks: std::collections::BTreeSet<_> = p
+        .drivers()
+        .filter(|d| d.driver.agent == looker)
+        .filter_map(|d| d.driver.task)
+        .collect();
+    assert_eq!(tasks.len(), 2, "a driver per task");
+
+    run.client
+        .revoke_access(a, album.clone())
+        .await
+        .expect("the folder is taken back");
+    let one = p
+        .tasks()
+        .find(|t| t.task.title == "Look one")
+        .expect("the first look")
+        .task
+        .id;
+    run.client
+        .request(PostComment {
+            project: a,
+            on: Target::Task(one),
+            body: "AGAIN, please".into(),
+            in_reply_to: None,
+            at: None,
+            evidence: vec![],
+        })
+        .await
+        .unwrap();
+    let said = run.until(a, looker, "MARK-again").await;
+    let said = &said[said
+        .rfind("MARK-two")
+        .max(said.rfind("MARK-one"))
+        .unwrap_or(0)..];
+    assert!(
+        !said.contains("inside.txt") && said.contains("No such file or directory"),
+        "the swarm worker's next turn saw the folder: {said}"
+    );
+    let p = run.client.project(a).unwrap();
+    let again = p
+        .drivers()
+        .filter(|d| d.driver.agent == looker)
+        .max_by_key(|d| d.started)
+        .expect("the driver of the look again");
+    assert_eq!(
+        again.driver.task,
+        Some(one),
+        "it ran on the task commented on"
+    );
+}
+
+/// The builder's ask: the chief's reflection, a task in its inbox like any other, runs in a
+/// sandbox that no longer shows a folder taken back before it.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_grant_taken_back_is_gone_from_the_chiefs_reflection() {
+    if common::available::skip_without_sandbox() {
+        return;
+    }
+    let env = Env::new();
+    let outside = env.dir.path().join("outside");
+    let album = folder(&outside, "album", &[("inside.txt", "in the album\n")]);
+    let script = SWARM_AND_REFLECTION.replace("%ALBUM%", &album.display().to_string());
+    let run = start(env, &script).await;
+    let a = create_project(&run.client, &run.env, "a").await;
+    let chief = run.ceo(a).await;
+    run.say(a, "SETUP-FIRST").await;
+    run.client
+        .wait_for(WAIT, |s| {
+            s.projects.get(&a)?.project()?.identity.as_ref().map(|_| ())
+        })
+        .await
+        .expect("the project is set up");
+    run.say(a, &format!("REFLECT-TEST with @{}", album.display()))
+        .await;
+    let said = run.until(a, chief, "MARK-chief").await;
+    assert!(said.contains("inside.txt"), "{said}");
+    // The driver that looked is warm, with its sandbox showing the folder.
+    let looked = run
+        .client
+        .wait_for(WAIT, |s| {
+            let p = s.projects.get(&a)?;
+            p.drivers()
+                .filter(|d| d.driver.agent == chief)
+                .max_by_key(|d| d.started)
+                .filter(|d| d.state == x100_core::driver::DriverState::Warm)
+                .map(|d| d.driver.id)
+        })
+        .await
+        .expect("the chief's driver is warm");
+
+    run.client
+        .revoke_access(a, album.clone())
+        .await
+        .expect("the folder is taken back");
+    run.client.reflect(a).await.expect("reflect now");
+    let said = run.until(a, chief, "MARK-reflect").await;
+    let said = &said[said.rfind("MARK-chief").unwrap_or(0)..];
+    assert!(
+        !said.contains("inside.txt") && said.contains("No such file or directory"),
+        "the reflection saw the folder: {said}"
+    );
+    let p = run.client.project(a).unwrap();
+    let old = p.driver(looked).expect("the driver that looked");
+    assert!(
+        !matches!(
+            old.state,
+            x100_core::driver::DriverState::Warm | x100_core::driver::DriverState::Running
+        ),
+        "the reflection ran on the driver whose sandbox showed the folder: {old:?}"
+    );
 }

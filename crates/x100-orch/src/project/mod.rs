@@ -732,7 +732,7 @@ impl Loop {
                     ProjectEvent::ProcessStopped {
                         agent: ceo,
                         name,
-                        end: x100_core::process::ProcessEnd::Stopped,
+                        end: x100_core::process::ProcessEnd::AccessTakenBack,
                     },
                 )]
             })

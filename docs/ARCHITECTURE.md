@@ -2050,8 +2050,11 @@ carries the driver's token, relays the hosts a terminal program's login needs un
 host, and refuses the host machine's loopback. (2026-11-28, PRD-87) An intercepted Gemini call (`:generateContent`,
 `:streamGenerateContent` or `cachedContents`) may carry only `functionDeclarations` among its `tools`: Google runs
 every other tool itself, off the machine, and `urlContext` would fetch any address the model names. The proxy
-refuses such a request, and one whose body it cannot read whole, before any credential is swapped in, and the
-Log records why. A login's relayed hosts are not read, so an Antigravity login's own search is not refused; the
+refuses such a request, and one whose body it cannot read whole or that gives a key twice, before any credential
+is swapped in, and the Log records why. The path is read percent-decoded, as Google reads it; a call named in a form
+not recognised (`;` or a second colon after it, another case) is refused. On `generativelanguage.googleapis.com`
+itself the check fails closed: an encoded path is refused, and so is every call but a read, `countTokens`,
+`embedContent`, `batchEmbedContents` and those whose tools are read. A login's relayed hosts are not read, so an Antigravity login's own search is not refused; the
 orchestrator records each such call it sees in the driver's stream as `HostedToolUsed`, with the query or address
 only, and the Log says it ran outside x100's sight. (2026-11-18) A driver's addresses, its route and any its harness
 maps, such as Claude Code's hook server, stop listening inside when the driver ends, and a process's route when
@@ -2531,11 +2534,17 @@ container's mounts are fixed at start), so a sandbox is made again when what it 
   revoke before it ends the warm driver and the turn starts on a new one; a revoke after it finds the turn under
   way, and it is stopped as above. A turn under way at the revoke is cut, not left to finish, since it could read
   the path until it ended. The project's preview, in a sandbox of its own made with what the project showed when
-  it started, is stopped too, and the builder starts it again from Preview. Checks and evals make a sandbox for
-  each run, lab trials show no grant, and viewers only resize a terminal driver, never type into it.
-  `x100d --test access a_grant_taken_back_while_a_warm_drivers_turn_is_being_routed_is_gone_in_that_turn` holds a
-  turn there with the daemon's `--hold-turns-dir` (fake harnesses only), and
-  `a_grant_taken_back_stops_the_preview_that_showed_it` checks the preview.
+  it started, is stopped too (`ProcessEnd::AccessTakenBack`, which the Log words as stopped because the builder
+  took back a path its sandbox showed), and the builder starts it again from Preview. A swarm worker's drivers,
+  one per task, and the chief's reflection take the same turn path. Checks and evals make a sandbox for each run;
+  a lab driver's sandbox shows the builder's setup only (`lab/run.rs`, `ctx.sandbox_setup().show`, never
+  `ctx.sandbox_mounts()`), so no grant reaches a trial; and viewers only resize a terminal driver, never type into
+  it. `x100d --test access a_grant_taken_back_while_a_warm_drivers_turn_is_being_routed_is_gone_in_that_turn`
+  holds a turn there with the daemon's `--hold-turns-dir`, a test-only flag the daemon refuses without
+  `--scripts-dir` (`config::tests::turns_are_held_only_on_fake_harnesses`) and that no client passes;
+  `a_grant_taken_back_is_gone_from_a_swarm_workers_next_turn_on_its_task` and
+  `a_grant_taken_back_is_gone_from_the_chiefs_reflection` check those two, and
+  `a_grant_taken_back_stops_the_preview_that_showed_it` the preview and its Log line.
 - Background processes started with `start_process` go with a sandbox made again, after a grant at the agent's next
   turn and after a revoke at once.
 

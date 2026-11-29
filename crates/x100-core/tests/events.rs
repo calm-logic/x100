@@ -293,6 +293,11 @@ fn project_events() -> Vec<ProjectEvent> {
             name: ProcessName("dev".into()),
             end: ProcessEnd::Exited { code: Some(1) },
         },
+        P::ProcessStopped {
+            agent: agent(0),
+            name: ProcessName("x100-preview".into()),
+            end: ProcessEnd::AccessTakenBack,
+        },
         P::BranchRefreshed {
             agent: agent(1),
             from: Party::Agent(agent(0)),

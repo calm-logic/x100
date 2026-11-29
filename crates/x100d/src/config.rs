@@ -439,6 +439,36 @@ mod tests {
         );
     }
 
+    /// `--hold-turns-dir` pauses turns for a test, so only a daemon on fake harnesses takes it;
+    /// nothing the builder runs (the app, the terminal, MCP) passes it.
+    #[test]
+    fn turns_are_held_only_on_fake_harnesses() {
+        let args = |extra: &[&str]| -> Vec<OsString> {
+            ["--data-dir", "/d"]
+                .iter()
+                .chain(extra)
+                .map(OsString::from)
+                .collect()
+        };
+        let refused = Config::from_args(args(&["--hold-turns-dir", "/h"]), no_env)
+            .err()
+            .expect("refused on real harnesses");
+        assert_eq!(
+            refused,
+            "--hold-turns-dir needs --scripts-dir: only fake harnesses' turns are held"
+        );
+        let c = Config::from_args(
+            args(&["--scripts-dir", "/s", "--hold-turns-dir", "/h"]),
+            no_env,
+        )
+        .unwrap();
+        assert_eq!(c.hold_turns, Some(PathBuf::from("/h")));
+        assert_eq!(
+            Config::from_args(args(&[]), no_env).unwrap().hold_turns,
+            None
+        );
+    }
+
     #[test]
     fn each_login_is_the_programs_own_directory_unless_named() {
         let home = |k: &str| (k == "HOME").then(|| OsString::from("/home/b"));
