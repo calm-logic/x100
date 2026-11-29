@@ -5,6 +5,19 @@ for the session that orchestrates it. The full running log, run by run, is in `g
 
 ## Where the build stands
 
+- **No client answers from a snapshot the daemon has moved on from (2026-11-28, built, reviewed by Tech).**
+  `x100-client` `Client::stale` says once whether the state a client holds is the daemon's now: the connection is
+  lost, or the daemon is another build. `Stale::says` writes the shared words, ending with how that client is
+  started again. The builder's MCP server refuses every tool call while the client is stale, including a call the
+  connection went down under; that was the cause of a project shown "paused" after it was resumed on a new
+  daemon, and of MCP `inbox` saying "Nothing waits for you" while `x100 waiting` listed the chief's question. The
+  terminal's full screen and the app show the words above everything until their own build is back. Tests:
+  x100-mcp `a_daemon_gone_or_of_another_build_is_never_answered_from_the_last_snapshot` and
+  `the_terminal_and_mcp_list_the_same_waiting_items`, x100-tui and x100-app `stale`; capture `capture-stale.sh`.
+  Rerun by Tech after the merge with the driver-pin and per-agent-branch changes: x100-client lib 44, x100-mcp
+  `builder` 6, x100-tui `stale` 1, x100-app `stale` 1, `other_build` 1 and `connecting` 3 pass; clippy on the four
+  crates and `cargo fmt --check` are clean. The WSL relay is not exercised by a test. Not verified on macOS or
+  Windows.
 - **No driver pin: a task's list of models, and the chat pick (PRD-83, with T-005 / PRD-13, 2026-11-28, built,
   reviewed by Tech). Touches drivers (routing).** `DriverPin`, `set_driver` and every `driver` field are gone, with
   no compatibility form. `delegate` takes `models`, an ordered list of model and effort pairs checked against what
