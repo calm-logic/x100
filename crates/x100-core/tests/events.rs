@@ -9,7 +9,7 @@ use x100_core::action::{
 };
 use x100_core::agent::{Agent, AgentEvent, Position};
 use x100_core::appearance::{Appearance, Hue, Outline};
-use x100_core::capacity::{Account, UsageWindow};
+use x100_core::capacity::{Account, Backoff, UsageWindow};
 use x100_core::comment::{Comment, Target};
 use x100_core::credential::{
     Credential, CredentialScope, CredentialUse, Projects, Refusal, UseOutcome, Via,
@@ -94,6 +94,7 @@ fn project_events() -> Vec<ProjectEvent> {
         delegator: Party::Builder,
         assignee: agent(0),
         effort: Effort::High,
+        models: vec![],
         handed_from: None,
     };
     let wait = Wait {
@@ -163,7 +164,6 @@ fn project_events() -> Vec<ProjectEvent> {
                 outline: Outline::Hexagon,
                 hue: Some(Hue::Teal),
             },
-            driver: None,
             max_concurrency: 1,
         }),
         P::Agent {
@@ -172,14 +172,6 @@ fn project_events() -> Vec<ProjectEvent> {
                 outline: Outline::Shield,
                 hue: None,
             }),
-        },
-        P::Agent {
-            agent: agent(1),
-            event: AgentEvent::DriverSet(Some(x100_core::harness::DriverPin {
-                provider: Some(x100_core::harness::HarnessProvider::Codex),
-                harness: None,
-                model: Some(x100_core::harness::ModelName("gpt-5.4".into())),
-            })),
         },
         P::Agent {
             agent: agent(1),
@@ -240,6 +232,7 @@ fn project_events() -> Vec<ProjectEvent> {
                     command: "cargo test".into(),
                 },
             }),
+            chosen: Default::default(),
             task: None,
         }),
         P::Driver {
@@ -266,6 +259,21 @@ fn project_events() -> Vec<ProjectEvent> {
         P::Driver {
             driver: DriverId::from_u128(3),
             event: DriverEvent::Retired(RetireReason::ProjectSetUp),
+        },
+        // A limit that named no reset, held for the account's backoff.
+        P::Driver {
+            driver: DriverId::from_u128(4),
+            event: DriverEvent::Failed(Failure::Error {
+                detail: "Error 429, Status: RESOURCE_EXHAUSTED".into(),
+                provider: Some(ProviderFailure::UsageLimit {
+                    said: "Error 429, Status: RESOURCE_EXHAUSTED".into(),
+                    resets_at: Some(at(240_000)),
+                    backoff: Some(Backoff {
+                        count: 2,
+                        lasts: Duration::from_secs(240),
+                    }),
+                }),
+            }),
         },
         P::ProcessStarted(Process {
             agent: agent(1),
@@ -435,9 +443,12 @@ fn project_events() -> Vec<ProjectEvent> {
             body: "Which colour?".into(),
             attachments: vec![],
             in_reply_to: None,
-            model: None,
-            effort: None,
         }),
+        P::ChatPickSet(Some(x100_core::message::ChatPick {
+            model: Some(ModelName("claude-opus-5-5".into())),
+            effort: Some(Effort::High),
+        })),
+        P::ChatPickSet(None),
         P::JobScheduled(Job {
             id: JobId::from_u128(1),
             when: Schedule::Every {
@@ -467,7 +478,6 @@ fn project_events() -> Vec<ProjectEvent> {
                         role: "QA".into(),
                         charter: "Test.".into(),
                         effort: None,
-                        driver: None,
                         manager: false,
                         max_concurrency: None,
                     },
@@ -482,6 +492,7 @@ fn project_events() -> Vec<ProjectEvent> {
                     },
                     effort: Effort::Medium,
                     priority: Default::default(),
+                    models: vec![],
                 },
             },
         }),
@@ -1166,6 +1177,7 @@ fn daemon_events() -> Vec<DaemonEvent> {
                 models: None,
             }],
             limit: Some("You've hit your 5-hour limit \u{b7} resets 11pm".into()),
+            backoff: None,
         },
         // A window that holds back only some of the account's models.
         D::UsageReported {
@@ -1181,6 +1193,26 @@ fn daemon_events() -> Vec<DaemonEvent> {
                 ),
             }],
             limit: Some("\u{26a0} Third-party quota reached. Resets in 126h29m45s.".into()),
+            backoff: None,
+        },
+        // A Gemini key's limit with no reset, held for its second backoff, and a turn that then
+        // completed on it.
+        D::UsageReported {
+            account: Account::Harness(HarnessId::from_u128(2)),
+            windows: vec![UsageWindow {
+                name: "limit".into(),
+                used: Percent::ALL,
+                resets_at: Some(at(240_000)),
+                models: None,
+            }],
+            limit: Some("Error 429, Status: RESOURCE_EXHAUSTED".into()),
+            backoff: Some(Backoff {
+                count: 2,
+                lasts: Duration::from_secs(240),
+            }),
+        },
+        D::BackoffReset {
+            account: Account::Harness(HarnessId::from_u128(2)),
         },
         D::WindowReset {
             account: Account::Login(Login("/home/b/.claude".into())),
@@ -1270,6 +1302,7 @@ fn project_variant(e: &ProjectEvent) -> &'static str {
         P::MergeApproved { .. } => "MergeApproved",
         P::MergeRemade(_) => "MergeRemade",
         P::MessageSent(_) => "MessageSent",
+        P::ChatPickSet(_) => "ChatPickSet",
         P::JobScheduled(_) => "JobScheduled",
         P::Job { .. } => "Job",
         P::ActionProposed(_) => "ActionProposed",
@@ -1329,6 +1362,7 @@ fn daemon_variant(e: &DaemonEvent) -> &'static str {
         D::HarnessBlocked { .. } => "HarnessBlocked",
         D::HarnessUnblocked { .. } => "HarnessUnblocked",
         D::UsageReported { .. } => "UsageReported",
+        D::BackoffReset { .. } => "BackoffReset",
         D::WindowReset { .. } => "WindowReset",
         D::CredentialAdded(_) => "CredentialAdded",
         D::CredentialReplaced { .. } => "CredentialReplaced",
@@ -1365,12 +1399,12 @@ where
 
 #[test]
 fn every_project_event_round_trips() {
-    round_trip(&project_events(), project_variant, 72);
+    round_trip(&project_events(), project_variant, 73);
 }
 
 #[test]
 fn every_daemon_event_round_trips() {
-    round_trip(&daemon_events(), daemon_variant, 22);
+    round_trip(&daemon_events(), daemon_variant, 23);
 }
 
 /// A project's log outlives the build that wrote it: a report recorded before recordings existed

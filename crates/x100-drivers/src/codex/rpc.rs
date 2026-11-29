@@ -396,9 +396,11 @@ impl CodexRpc {
                     Some(ProviderFailure::UsageLimit {
                         said,
                         resets_at: None,
+                        backoff: None,
                     }) => Some(ProviderFailure::UsageLimit {
                         said,
                         resets_at: limits::spent_reset(&self.windows),
+                        backoff: None,
                     }),
                     other => other,
                 };
@@ -732,6 +734,7 @@ mod tests {
             Some(ProviderFailure::UsageLimit {
                 said: "You've hit your usage limit.".into(),
                 resets_at: Some(x100_core::time::Timestamp::from_millis(1_794_975_976_000)),
+                backoff: None,
             })
         );
     }

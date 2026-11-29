@@ -301,9 +301,11 @@ pub(super) fn execute(
         if let Some(g) = git.as_ref() {
             if *commit_agent == agent
                 && let Some(t) = driver_task
-                && g.task_worktree_path(t).exists()
+                && g.task_worktree_path(agent, t).exists()
             {
-                let branch_id = w.read(|s| s.task_branches(t).next().map(|b| b.id));
+                // The agent's own branch for the task: one handed on has its holder's too.
+                let branch_id =
+                    w.read(|s| s.task_branches(t).find(|b| b.worker == agent).map(|b| b.id));
                 match branches::commit_task(g, *commit_agent, t, branch_id, clock) {
                     Ok(Some(rec)) => {
                         if let Some(bid) = branch_id {

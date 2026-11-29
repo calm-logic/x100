@@ -13,12 +13,25 @@ pub struct Message {
     pub body: String,
     pub attachments: Vec<FileId>,
     pub in_reply_to: Option<MessageId>,
-    /// Specific model requested by the builder for the chief's next turn (`None` = Auto).
+}
+
+/// The model and effort the builder picked in the chat, which the chief's turns run on until the
+/// builder picks something else or Auto. The project keeps it, so every client shows the same.
+/// Either part left `None` is the router's to choose; a pick with neither is Auto, kept as no
+/// pick at all.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct ChatPick {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub model: Option<ModelName>,
-    /// Specific effort level requested by the builder for the chief's next turn (`None` = Auto).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub effort: Option<Effort>,
+}
+
+impl ChatPick {
+    /// The pick as the project keeps it: `None` for Auto.
+    pub fn normalized(self) -> Option<ChatPick> {
+        (self.model.is_some() || self.effort.is_some()).then_some(self)
+    }
 }
 
 /// Who a message goes between. There is one chat per project, with the CEO: the builder messages

@@ -109,6 +109,7 @@ fn planned(p: PlannedReason) -> &'static str {
         PlannedReason::EffortChanged => "the effort the task needs changed",
         PlannedReason::Disallowed => "the builder stopped allowing it",
         PlannedReason::RangeNarrowed => "the effort range was narrowed",
+        PlannedReason::Picked => "the builder picked another model in the chat",
     }
 }
 
@@ -121,6 +122,8 @@ pub(crate) fn unfit(u: Unfit) -> &'static str {
         Unfit::Allowance => "its login has used what this work may use of a usage window",
         Unfit::RangeNarrowed => "the effort range was narrowed",
         Unfit::EffortChanged => "the task needs more effort than it runs at",
+        Unfit::OffTheList => "its task is to run on a list of models it is not on",
+        Unfit::NotPicked => "the builder picked another model in the chat",
     }
 }
 
@@ -184,7 +187,12 @@ pub(super) fn driver_event(n: &Names, driver: DriverId, event: &DriverEvent) -> 
             format!("Stopped {who}'s driver: {}", stop_reason(*reason))
         }
         DriverEvent::Failed(Failure::Error {
-            provider: Some(ProviderFailure::UsageLimit { said, resets_at }),
+            provider:
+                Some(ProviderFailure::UsageLimit {
+                    said,
+                    resets_at,
+                    backoff,
+                }),
             ..
         }) => {
             let account = n
@@ -199,9 +207,16 @@ pub(super) fn driver_event(n: &Names, driver: DriverId, event: &DriverEvent) -> 
                 || "until it resets, at a time it did not give".into(),
                 |at| format!("until {}", words::moment(at)),
             );
+            let held = backoff.map_or_else(String::new, |b| {
+                format!(
+                    ", a cool-off of {}, number {} in a row with no reset given",
+                    words::duration(b.lasts),
+                    b.count
+                )
+            });
             format!(
                 "{who}'s driver stopped because {account} is out of usage, and it is skipped \
-                 {until}: {}",
+                 {until}{held}: {}",
                 snippet(said)
             )
         }

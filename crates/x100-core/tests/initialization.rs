@@ -89,7 +89,6 @@ fn agent(id: AgentId) -> Agent {
             budget: Money::from_dollars(10),
         },
         appearance: Appearance::default(),
-        driver: None,
         max_concurrency: 1,
     }
 }

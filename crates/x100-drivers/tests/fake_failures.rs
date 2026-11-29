@@ -114,6 +114,7 @@ async fn a_provider_error_in_the_script_is_reported_as_that_provider_failure() {
             Some(ProviderFailure::UsageLimit {
                 said: "boom".into(),
                 resets_at: None,
+                backoff: None,
             }),
         ),
         (

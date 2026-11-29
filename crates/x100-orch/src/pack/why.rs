@@ -92,6 +92,7 @@ fn planned(reason: PlannedReason) -> &'static str {
         PlannedReason::EffortChanged => "the task's effort changed and it no longer fits",
         PlannedReason::Disallowed => "the builder disallowed its harness or model",
         PlannedReason::RangeNarrowed => "the agent's effort range was narrowed below it",
+        PlannedReason::Picked => "the builder picked another model in the chat",
     }
 }
 

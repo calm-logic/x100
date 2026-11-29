@@ -32,7 +32,6 @@ fn lead(budget: Money) -> LeadSpec {
         charter: "c".into(),
         effort: EffortRange::FULL,
         budget,
-        driver: None,
     }
 }
 
@@ -56,6 +55,7 @@ fn every_tool(f: &x100_core::testing::Fernleaf) -> Vec<(ToolCall, &'static str)>
                 task: new_task(),
                 effort: Effort::High,
                 priority: Default::default(),
+                models: vec![],
             },
             "tool.delegate",
         ),
@@ -258,13 +258,6 @@ fn every_tool(f: &x100_core::testing::Fernleaf) -> Vec<(ToolCall, &'static str)>
             "tool.set_budget.not_raised",
         ),
         (
-            ToolCall::SetDriver {
-                agent: f.backend,
-                driver: None,
-            },
-            "tool.routine",
-        ),
-        (
             ToolCall::ReadLog {
                 from: x100_core::event::Seq(1),
                 to: None,
@@ -347,7 +340,6 @@ fn every_tool(f: &x100_core::testing::Fernleaf) -> Vec<(ToolCall, &'static str)>
                 effort: None,
                 budget: None,
                 max_concurrency: Some(3),
-                driver: None,
             },
             "tool.routine",
         ),
@@ -500,7 +492,7 @@ fn variant_index(call: &ToolCall) -> usize {
         ToolCall::ProposeChange(Proposal::Team { .. }) => 29,
         ToolCall::ProposeChange(Proposal::Correction { .. }) => 30,
         ToolCall::SetUpProject { .. } => 22,
-        ToolCall::InitializeProject {} => 55,
+        ToolCall::InitializeProject {} => 37,
         ToolCall::ListIntegrations {} => 23,
         ToolCall::LinkProject { .. } => 24,
         ToolCall::Deploy { .. } => 25,
@@ -512,7 +504,6 @@ fn variant_index(call: &ToolCall) -> usize {
         ToolCall::Comment { .. } => 34,
         ToolCall::RequestAccess { .. } => 35,
         ToolCall::ReadSpec { .. } => 36,
-        ToolCall::SetDriver { .. } => 37,
         ToolCall::CreateWorker { .. } => 38,
         ToolCall::ListSecrets {} => 39,
         ToolCall::UpdateProjectSettings { .. } => 40,
@@ -541,7 +532,7 @@ fn every_tool_variant_has_a_rule() {
     seen.sort_unstable();
     assert_eq!(
         seen,
-        (0..56).collect::<Vec<_>>(),
+        (0..55).collect::<Vec<_>>(),
         "a case per variant and kind of proposal"
     );
     for (call, expected) in calls {
@@ -716,6 +707,7 @@ fn delegating_at_max_effort_is_spend() {
                 },
                 effort,
                 priority: Default::default(),
+                models: vec![],
             },
         )
     };
@@ -728,7 +720,6 @@ fn delegating_at_max_effort_is_spend() {
                 role: "r".into(),
                 charter: "c".into(),
                 effort: Some(EffortRange::FULL),
-                driver: None,
                 manager: false,
                 max_concurrency: None,
             },
@@ -743,6 +734,7 @@ fn delegating_at_max_effort_is_spend() {
             },
             effort: Effort::Low,
             priority: Default::default(),
+            models: vec![],
         },
     );
     assert_eq!(

@@ -169,7 +169,7 @@ Core entities (aligned with the 20-entity organisation model; stored-log wire na
 | `Task` | Work item with parent in task tree, linked `spec_ids` (and legacy `serves`/`also_serves`), touched `codebases`, delegator, assignee, effort, status (`NewIdea`, `InProgress`, `InReview`, `Promoting`, `Done`), progress note, report, and thread. Supports `Verdict::Discard` for closing losing swarm tasks without merging. |
 | `Comment` | Note on a `Task` or `Specification` (`Target::Task`, `Target::Spec`, `Target::SpecItem`; standalone `Target::File` comments are refused for new writes while kept foldable for stored logs), with optional `in_reply_to` and explicit `mentions` / `@Role` parsing. Alerts assignees, supervisor on assignee comment, chief on spec comment, and mentioned workers. |
 | `EvidenceItem` | First-class verification evidence (`BrowserRecording`, `Screenshot`, `CommandLog`, `Metric`, `Artifact`) linked to a `Task` and the `Environment` it was captured on (`captured_on`). |
-| `Codebase`, `Branch`, `CommitRecord` | First-class git repositories (`0..*` per project), per-`(Task, Codebase)` branches (`x100/<task>` with status `Active`/`Merged`/`Discarded`), and commit records linked to `(Codebase, Branch, Task, Worker)`. |
+| `Codebase`, `Branch`, `CommitRecord` | First-class git repositories (`0..*` per project), per-`(Task, Codebase)` branches (one per agent that works on the task, `x100/<agent>-<task>`, with status `Active`/`Merged`/`Discarded`), and commit records linked to `(Codebase, Branch, Task, Worker)`. |
 | `Vault` & `Secret` (`Credential`) | Explicit `VaultScope::Global` and `VaultScope::Project(ProjectId)` vaults; workers see placeholder refs and scope via `list_secrets` and never raw secret values. |
 | `Action`, `Project`, `Harness`, `Machine`, `Message`, `Inbox`, `Job`, `Wait`, `FileRef`, `Ledger`, `Skill`, `Memory` | Described in the sections below. |
 
@@ -202,7 +202,12 @@ turn and Warm between turns.
 - A task delegated new starts In progress. `report` moves it to In review.
 - Accepting it moves it to Promoting while the assignee's branch is merged, then to Done.
 - In review → In progress when the delegator sends it back, a failed task included.
-- Promoting → In progress when the merge fails.
+- Promoting → In progress when the merge fails. **proposed (2026-11-28, T-064)** The task is back with its
+  assignee to resolve: the assignee is told why, and the agent that accepted it is told that it is back with
+  the assignee to resolve and that its next report comes to it. Only once that report is accepted and merged is a
+  task handed on back with the agent that handed it, to report in turn. Inbox items are worded when they are
+  read, so `pack::items::describe` takes its reader: a task item read after the task has moved on says who has it
+  now, and tells the reader nothing of it is its to do.
 - In progress → In progress when its assignee hands it on whole to one of its own agents (`delegate` with
   `task: { held }`). The new assignment keeps the one it was handed on from. Once the agent that handed it
   accepts the work and it is merged, or discards it, the task is In progress again under that earlier
@@ -289,7 +294,20 @@ on lives in the daemon, in a form no provider owns, so any compatible driver can
 warm driver keeps the cache, compaction shrinks it, retirement drops it, and a handoff rebuilds it on another
 driver.
 
-**decided (owner, 2026-11-26)** A driver works for one worker for its whole life and is never moved to another, since its context is that worker's. By default (`max_concurrency == 1`), a worker has at most one active driver at a time (`Slot = (AgentId, None)`). A manager can configure a durable worker with `max_concurrency > 1` (for example, `Optimizer` with `max_concurrency: 3`) to run competing or parallel tasks concurrently: each concurrent task gets its own `Slot = (AgentId, Some(TaskId))`, its own driver (`Driver.task = Some(task)`), its own `(Worker, Task)` sandbox, and its own per-task git branch (`x100/<task>`), while sharing the worker's serialized memories and skills. When competing strategies report back, the manager accepts the winner (`Verdict::Accept`, merging its branch) and discards losing strategies (`Verdict::Discard { reason }`, closing them without merging and marking their branches `BranchStatus::Discarded`).
+**decided (owner, 2026-11-26)** A driver works for one worker for its whole life and is never moved to another, since its context is that worker's. By default (`max_concurrency == 1`), a worker has at most one active driver at a time (`Slot = (AgentId, None)`). A manager can configure a durable worker with `max_concurrency > 1` (for example, `Optimizer` with `max_concurrency: 3`) to run competing or parallel tasks concurrently: each concurrent task gets its own `Slot = (AgentId, Some(TaskId))`, its own driver (`Driver.task = Some(task)`), its own `(Worker, Task)` sandbox, and its own per-task git branch (`x100/<agent>-<task>`, as below), while sharing the worker's serialized memories and skills. When competing strategies report back, the manager accepts the winner (`Verdict::Accept`, merging its branch) and discards losing strategies (`Verdict::Discard { reason }`, closing them without merging and marking their branches `BranchStatus::Discarded`).
+
+**decided (owner, 2026-11-28, PRD-89)** A task handed on whole between two
+agents that each run several tasks at once has a branch for each of them: an agent's branch for a task is
+`x100/<agent>-<task>` (the name the owner agreed to on 2026-11-28), in `.x100/worktrees/<agent>-<task>`, so neither works on the other's checkout and each
+merge carries only its own task's commits. (`x100/<task>/<agent>` would clash with the `x100/<task>` refs in
+existing repositories, and `x100/<agent>/<task>` with the agent branch `x100/<agent>`.) The worker's branch
+starts from the hander's branch for the task, so the work begun before the hand-on moves down with the task.
+The worker's accepted work merges into the hander's branch for the task when it has one
+(`branches::Target::Task`), and the hander's report merges its own branch for the task, so nothing of the
+hander's other tasks goes with it. A send-back leaves the worker on its branch, and its next report merges
+from there. An agent with `max_concurrency == 1` still has one branch for all its tasks, so a merge of one of
+them carries the others' commits; giving every task a branch of its own for such agents would change the
+decided default above. The owner approved that change on 2026-11-28; it is not built yet.
 
 ## Harnesses
 
@@ -429,8 +447,31 @@ cache expires (`StartReason::Resumed`), falling back to a fresh start pack if re
 
 ## Finding a driver
 
-**decided (owner, 2026-11-11)** The daemon finds or allocates a compatible driver for all work. No agent and no
-builder picks one by hand.
+**decided (owner, 2026-11-11)** The daemon finds or allocates a compatible driver for all work. Nothing pins an
+agent to a harness or model.
+
+**decided (owner, 2026-11-28, PRD-83)** Two choices come before the router's cheapest, and neither is a pin on an
+agent:
+
+- **The builder's pick in the chat**, which the chief runs on. The builder sends a message with a model, an
+  effort or both picked, and the project keeps the pick (`ProjectEvent::ChatPickSet`, the builder's only, read by
+  every client from `Project::chat_pick`) for every later turn of the chief until the builder picks again or
+  picks Auto. A message sent with no pick leaves it as it is. It is the only pin. A warm chief driver on another
+  model is retired (`Unfit::NotPicked`), and one mid-task hands off (`PlannedReason::Picked`). Switching to Auto
+  retires nothing: the warm driver on the picked model keeps the chief's turns until its warm period ends, and
+  only the chief's next new driver is the router's.
+- **A task's list of models.** A manager hands a task on with `delegate` `models`, an ordered list of model and
+  effort pairs, one per harness it wants used, each optionally naming the harness (the account). The list is
+  checked against what the allowed harnesses offer, at the efforts they offer and inside the assignee's range,
+  and kept with the assignment (`Assignment::models`). The router starts the first entry every rule passes,
+  passing over the entries whose harness and model failed on the task while a later one fits: a spent account, a
+  cool-off, a disallowed harness or a failure moves the task down the list. Past the end the router chooses the
+  cheapest as for any task. A warm driver on any entry keeps the task's turns; one off the list is retired
+  (`Unfit::OffTheList`).
+
+What chose each driver is in its record (`Driver::chosen`: `Router`, `Pick`, `List { entry }`, `PastList`), and the
+Log line of its start says so: "as the builder picked in the chat", "entry 2 of its task's list of models", or
+"the cheapest that fits, as no entry of its task's list of models could run it".
 
 **proposed** Each harness publishes the models it runs, each at one or more effort levels (Low to Max) with a
 price. The delegator states the effort a task needs when it delegates it. A driver is compatible with an agent's
@@ -519,10 +560,9 @@ effort. With no decision model connected, the chief gets the mid tier at a defau
   | Very hard | Top | Max |
   | Not rated | Mid | The chief's range as it stands: Medium to High for a new project |
 
-- **Sticky builder model selection.** When the builder picks a specific model or effort in the chat selector
-  (rather than Auto), the latest builder-to-chief message's `(model, effort)` sticks across all subsequent chief
-  turns (including worker reports, comments, waits, handoffs and cold starts) and overrides router/triage
-  downgrades until the builder sends a later message on Auto.
+- **The builder's pick.** A model or effort the builder picked in the chat holds for every turn of the chief
+  (worker reports, comments, waits, handoffs and cold starts included) and comes before the rating's tier and
+  any triage of effort, until the builder picks Auto (see [Finding a driver](#finding-a-driver)).
 - **When.** Before the chief's turn on the builder's first message, so its first driver already fits. The fold
   keeps where the rating stands: awaited, due once the builder writes, rated, or passed when the chief had a
   driver after the first message with no rating, which is every log written before R5 whose chief had started.
@@ -649,7 +689,16 @@ the account to, and its Log line names the account, the harness's words and that
 zone this machine's database does not know, a delay longer than 31 days or below zero, or a time out of range
 makes the time unreadable; the parser never panics on the provider's words. Words that name no window are taken
 to mean the account's fullest window that resets later; words with no time it can read fall back on that
-window's reset, and failing that on the daemon's `limit_fallback` (an hour), after which one turn tries again.
+window's reset. When nothing gives a reset, the account is held for its backoff (owner, 2026-11-28): two
+minutes for the first such limit, doubling on each repeat (4, 8, 16, 32) up to the daemon's `limit_fallback`
+(an hour), after which one turn tries again. Google's `RESOURCE_EXHAUSTED` on a Gemini key is the case it is
+for: it does not say whether a per-minute or a daily quota ran out, so a per-minute one costs minutes and a
+spent daily quota still ends up held for the hour. Logins take the same backoff, for the same reason: a
+login's limit nearly always names its reset or has a reported window that does, and when neither does, x100
+knows no more of it than of a key's. A turn that completes on the account ends the backoff with
+`BackoffReset`, so the next limit starts again from two minutes. Each hold is recorded with its limit in
+`UsageReported` (`backoff`: its count and length), so it survives a restart as the hold itself does, and the
+failure's Log line names the account, the cool-off and its count.
 The agent's next driver is a takeover as for any failure: the router skips every harness on the spent login, so
 the work goes to another allowed harness if one fits, or is queued until the reset. Nothing retries in a loop: a
 spent login is out of every choice until its reset job fires.

@@ -20,7 +20,7 @@ use x100_core::task::TaskState;
 use x100_core::time::Timestamp;
 
 use crate::choose::{Warm, unfit};
-use crate::rules::{Ask, Candidate, ceo_builder_selection};
+use crate::rules::{Ask, Candidate, chat_pick};
 use crate::world::World;
 
 /// Whether the project has any active (in progress, in review, or promoting) task.
@@ -91,12 +91,9 @@ pub fn upkeep(world: &World, warm: &Warm) -> Upkeep {
     // left of one is decided when that turn is.
     let mut ask = Ask::new(*world, project, range, range.min(), payer, Percent::ALL);
     if d.agent == project.ceo {
-        let (model, effort) = ceo_builder_selection(world.project);
+        let (model, effort) = chat_pick(world.project);
         ask.model = model;
         ask.effort = effort;
-    }
-    if ask.model.is_none() {
-        ask.pin = world.project.agent(d.agent).and_then(|a| a.driver.clone());
     }
     let c = Candidate {
         harness: d.harness,
@@ -135,12 +132,9 @@ pub fn hand_off(world: &World, driver: DriverId) -> Option<PlannedReason> {
     let needs = crate::rules::needs(world.project, d.agent, range);
     let mut ask = Ask::new(*world, project, range, needs, payer, Percent::ALL);
     if d.agent == project.ceo {
-        let (model, effort) = ceo_builder_selection(world.project);
+        let (model, effort) = chat_pick(world.project);
         ask.model = model;
         ask.effort = effort;
-    }
-    if ask.model.is_none() {
-        ask.pin = world.project.agent(d.agent).and_then(|a| a.driver.clone());
     }
     let c = Candidate {
         harness: d.harness,
@@ -153,7 +147,7 @@ pub fn hand_off(world: &World, driver: DriverId) -> Option<PlannedReason> {
         holds_slot: true,
     };
     if ask.model.as_ref().is_some_and(|wanted| d.model != *wanted) {
-        return Some(PlannedReason::Disallowed);
+        return Some(PlannedReason::Picked);
     }
     if crate::rules::effort(&ask, &c).is_err() {
         return Some(if range.contains(d.effort) {
@@ -162,9 +156,7 @@ pub fn hand_off(world: &World, driver: DriverId) -> Option<PlannedReason> {
             PlannedReason::RangeNarrowed
         });
     }
-    if !crate::rules::pin_matches(&ask, d.harness, &d.model)
-        || crate::rules::allowed(&ask, &c).is_err()
-    {
+    if crate::rules::allowed(&ask, &c).is_err() {
         return Some(PlannedReason::Disallowed);
     }
     context_full(world, rec).then_some(PlannedReason::ContextFull)

@@ -5,6 +5,51 @@ for the session that orchestrates it. The full running log, run by run, is in `g
 
 ## Where the build stands
 
+- **No client answers from a snapshot the daemon has moved on from (2026-11-28, built, reviewed by Tech).**
+  `x100-client` `Client::stale` says once whether the state a client holds is the daemon's now: the connection is
+  lost, or the daemon is another build. `Stale::says` writes the shared words, ending with how that client is
+  started again. The builder's MCP server refuses every tool call while the client is stale, including a call the
+  connection went down under; that was the cause of a project shown "paused" after it was resumed on a new
+  daemon, and of MCP `inbox` saying "Nothing waits for you" while `x100 waiting` listed the chief's question. The
+  terminal's full screen and the app show the words above everything until their own build is back. Tests:
+  x100-mcp `a_daemon_gone_or_of_another_build_is_never_answered_from_the_last_snapshot` and
+  `the_terminal_and_mcp_list_the_same_waiting_items`, x100-tui and x100-app `stale`; capture `capture-stale.sh`.
+  Rerun by Tech after the merge with the driver-pin and per-agent-branch changes: x100-client lib 44, x100-mcp
+  `builder` 6, x100-tui `stale` 1, x100-app `stale` 1, `other_build` 1 and `connecting` 3 pass; clippy on the four
+  crates and `cargo fmt --check` are clean. The WSL relay is not exercised by a test. Not verified on macOS or
+  Windows.
+- **No driver pin: a task's list of models, and the chat pick (PRD-83, with T-005 / PRD-13, 2026-11-28, built,
+  reviewed by Tech). Touches drivers (routing).** `DriverPin`, `set_driver` and every `driver` field are gone, with
+  no compatibility form. `delegate` takes `models`, an ordered list of model and effort pairs checked against what
+  the allowed harnesses offer inside the assignee's range; the router follows it in order, skips pairs that failed
+  on the task, fails over on spent, cooling, disallowed or failed entries, and falls back to the cheapest past its
+  end. The builder's chat pick belongs to the project (`ChatPickSet`, `Project::chat_pick`), set by `chat.send`
+  `pick`, MCP `send` `model`/`effort`/`auto` and the app's picker, which follows it across restarts; it is the
+  chief's only pin, and Auto keeps the warm picked driver until its warm period ends. Each driver records what chose
+  it (`Driver::chosen`), and the Log says so. Fixtures: `stored_logs/f1102949` (expose and dogfood left out, no
+  network). Evidence: `capture-chat-pick.sh` (Xvfb, OpenGL). Tech's rerun on the merge with PRD-89
+  (`X100_SKIP=browser,containers`, none skipped): workspace build, clippy and fmt pass; core 236, router 34, gate
+  80, client 54, mcp 7, proto 27, drivers 96, store 59, all pass; x100-orch 268 passed, 1 failed under load
+  (`capacity` `a_chief_with_no_task_whose_drivers_fail_stops_after_three`, a 500 ms wall-clock sleep, 6 of 6 alone
+  after); x100d `review`, `keep_session`, `handoff`, `rating`, `beginning`, `protocol`, `process` and `capacity`
+  pass. No whole-workspace test run. Not verified on macOS.
+
+- **A task handed on between agents running several tasks keeps each agent's work apart (2026-11-28, built,
+  reviewed by Tech, PRD-89, T-064). Touches git handling.** Each agent's branch for a task is
+  `x100/<agent>-<task>` in `.x100/worktrees/<agent>-<task>` (the owner agreed to the name on 2026-11-28), not one
+  `x100/<task>` shared by every agent the task passes through. The worker's branch starts from the hander's branch
+  for the task, so earlier work moves down with it; an accept merges into the hander's branch for the task
+  (`branches::Target::Task`) and a report merges the reporter's own, so each merge carries only its own task's
+  commits. A failed merge of a handed task tells the accepting agent it is back with the worker to resolve, and the
+  worker that it is back with it; `pack::items::describe` words each item for its reader, so a task item read
+  after the task moved on no longer tells the worker it is its to report. A `wait` on a merge that gave a handed
+  task back to the caller is over at once. Tests: x100-orch `task_branches` and `handed_merge`, both failing before
+  the change. Tech's rerun on the merge (`X100_SKIP=browser,containers`, none skipped): x100-orch 268, x100-store
+  59, x100-core 236, x100d `review` 8, `keep_session` 6, `handoff` 4, all pass. Still open: an agent with
+  `max_concurrency = 1` keeps one branch for all its tasks (approved follow-up). A task running on an old
+  `x100/<task>` branch when the daemon starts on this build is not carried over to the new name. Not verified on
+  macOS.
+
 - **Load flakes, part two (2026-11-28, built, reviewed by Tech).** The x100d `beginning` restart test read the chat
   by message id, and ids made in the same millisecond do not sort by time, so the answer could come first; it now
   reads the chat's order and waits with `until` (under 96 busy loops on 32 cores, base 78 of 80, fixed 40 of 40).

@@ -132,6 +132,7 @@ pub(crate) fn builder_task(
         delegator: Party::Builder,
         assignee: ceo,
         effort: builder_effort(state, ceo),
+        models: vec![],
         handed_from: None,
     });
     (
@@ -186,8 +187,7 @@ pub(crate) fn send_chat(
     body: String,
     attachments: Vec<FileId>,
     in_reply_to: Option<MessageId>,
-    model: Option<x100_core::harness::ModelName>,
-    effort: Option<Effort>,
+    pick: Option<x100_core::message::ChatPick>,
 ) -> Result<Sent, Refused> {
     let private = ctx.store.log.with_state(|s| private.with_project(s));
     let mut named: Vec<(String, Found)> = Vec::new();
@@ -216,7 +216,7 @@ pub(crate) fn send_chat(
         if in_reply_to.is_some_and(|m| s.message(m).is_none()) {
             return refused(Refused::NotFound("no such message to reply to".into()));
         }
-        if let Some(ref wanted) = model {
+        if let Some(wanted) = pick.as_ref().and_then(|p| p.model.as_ref()) {
             let allowed = s.project().is_some_and(|p| {
                 daemon.with_state(|d| {
                     d.harnesses().any(|h| {
@@ -239,10 +239,15 @@ pub(crate) fn send_chat(
             body: body.clone(),
             attachments: attachments.clone(),
             in_reply_to,
-            model: model.clone(),
-            effort,
         };
-        let mut events = vec![(Actor::Builder, ProjectEvent::MessageSent(message))];
+        let mut events = Vec::new();
+        // The pick goes first, so the chief's turn on the message runs on it.
+        if let Some(pick) = pick.map(|p| p.normalized())
+            && s.project().map(|p| &p.chat_pick) != Some(&pick)
+        {
+            events.push((Actor::Builder, ProjectEvent::ChatPickSet(pick)));
+        }
+        events.push((Actor::Builder, ProjectEvent::MessageSent(message)));
         let mut said = Vec::new();
         for (written, f) in &named {
             let had = s.granted(&f.path, Access::ReadWrite).is_some();

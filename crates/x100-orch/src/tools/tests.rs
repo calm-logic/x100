@@ -211,6 +211,7 @@ fn delegate(to: Delegatee, effort: Effort) -> ToolCall {
         task: new_task("A task"),
         effort,
         priority: Default::default(),
+        models: vec![],
     }
 }
 
@@ -230,7 +231,6 @@ fn only_the_ceo_forms_the_team_and_only_the_first_time() {
             charter: "Ops.".into(),
             effort: EffortRange::FULL,
             budget: Money::from_dollars(1),
-            driver: None,
         }],
     };
     assert!(
@@ -266,7 +266,6 @@ fn a_new_agent_takes_its_creators_colour_and_an_outline_no_sibling_has() {
         charter: format!("{role}."),
         effort: EffortRange::FULL,
         budget: Money::from_dollars(1),
-        driver: None,
     })
     .to_vec();
     let after = s.folds(s.f.ceo, &ToolCall::FormTeam { leads });
@@ -303,7 +302,6 @@ fn a_new_agent_takes_its_creators_colour_and_an_outline_no_sibling_has() {
         role: "QA".into(),
         charter: "Test it.".into(),
         effort: None,
-        driver: None,
         manager: false,
         max_concurrency: None,
     };
@@ -427,7 +425,6 @@ fn managers_delegate_to_own_workers_and_non_managers_cannot_delegate() {
         role: "QA".into(),
         charter: "Test it.".into(),
         effort,
-        driver: None,
         manager: false,
         max_concurrency: None,
     };
@@ -466,7 +463,6 @@ fn the_chief_can_create_and_delegate_to_managers_and_non_managers() {
         role: "Optimizer".into(),
         charter: "Runs parallel strategies.".into(),
         effort: None,
-        driver: None,
         manager: false,
         max_concurrency: Some(3),
     };
@@ -489,7 +485,6 @@ fn the_chief_can_create_and_delegate_to_managers_and_non_managers() {
             effort: Some(EffortRange::FULL),
             budget: Some(Money::from_dollars(5)),
             max_concurrency: None,
-            driver: None,
         },
     );
     let plat = after
@@ -518,6 +513,7 @@ fn a_raised_task_is_delegated_only_while_nobody_holds_it() {
         task: Delegated::Raised(task),
         effort: Effort::Low,
         priority: Default::default(),
+        models: vec![],
     };
     let after = s.folds(s.f.tech, &raised(s.f.bug));
     assert!(matches!(
@@ -1176,22 +1172,18 @@ fn chief_can_resume_or_report_a_failed_builder_task_from_in_review() {
     );
 }
 
+/// PRD-83: a manager hands a task on with the models to run it on, in order. The list is checked
+/// against what the allowed harnesses offer, at the efforts they offer, and kept with the task.
 #[test]
-fn chief_and_leads_can_pin_agent_harness_and_model() {
-    use x100_core::harness::{DriverPin, HarnessProvider, ModelName};
+fn delegate_takes_an_ordered_list_of_models_checked_against_what_is_allowed() {
+    use x100_core::harness::{ModelChoice, ModelName};
+    use x100_core::testing::{gpt, opus};
 
     let s = scene();
     let daemon = x100_core::fold::DaemonState::fold(&x100_core::testing::daemon_log(
         x100_core::testing::START,
     ))
     .unwrap();
-    let codex_pin = DriverPin {
-        provider: Some(HarnessProvider::Codex),
-        harness: None,
-        model: None,
-    };
-
-    // Chief can pin any live agent (lead or worker) to an allowed provider.
     let call_with_daemon = |agent, call: &ToolCall| {
         let ctx = Ctx {
             project_id: None,
@@ -1212,82 +1204,44 @@ fn chief_and_leads_can_pin_agent_harness_and_model() {
         };
         plan(&s.state, &ctx, call)
     };
-
-    let pin_tech = ToolCall::SetDriver {
-        agent: s.f.tech,
-        driver: Some(codex_pin.clone()),
+    let on = |of: x100_core::harness::HarnessModel, effort| ModelChoice {
+        harness: Some(of.harness),
+        model: of.model,
+        effort,
     };
-    assert!(call_with_daemon(s.f.ceo, &pin_tech).is_ok());
-    let after = s.folds(s.f.ceo, &pin_tech);
-    assert_eq!(
-        after.agent(s.f.tech).unwrap().driver,
-        Some(codex_pin.clone())
-    );
-
-    // Lead can pin its own worker, but not another lead or the chief.
-    let pin_backend = ToolCall::SetDriver {
-        agent: s.f.backend,
-        driver: Some(codex_pin.clone()),
+    let with = |models: Vec<ModelChoice>| ToolCall::Delegate {
+        to: Delegatee::Child(s.f.backend),
+        task: new_task("A task"),
+        effort: Effort::Medium,
+        priority: Default::default(),
+        models,
     };
-    assert!(call_with_daemon(s.f.tech, &pin_backend).is_ok());
-    let refused_other_lead = call_with_daemon(
-        s.f.tech,
-        &ToolCall::SetDriver {
-            agent: s.f.product,
-            driver: Some(codex_pin.clone()),
-        },
-    )
-    .unwrap_err();
-    assert!(
-        refused_other_lead.contains("workers under it"),
-        "{refused_other_lead}"
-    );
+    let list = vec![on(opus(), Effort::High), on(gpt(), Effort::Medium)];
+    let plan = call_with_daemon(s.f.tech, &with(list.clone())).expect("an allowed list");
+    let opened = plan.events.iter().find_map(|(_, e)| match e {
+        x100_core::event::ProjectEvent::TaskOpened {
+            opening: x100_core::task::Opening::Delegated(a),
+            ..
+        } => Some(a.models.clone()),
+        _ => None,
+    });
+    assert_eq!(opened, Some(list.clone()));
 
-    // Workers cannot call set_driver.
-    let refused_worker = call_with_daemon(s.f.backend, &pin_backend).unwrap_err();
-    assert!(
-        refused_worker.contains("only managers") && refused_worker.contains("`set_driver`"),
-        "{refused_worker}"
-    );
-
-    // Disallowed provider/model is refused with the project's allowed list.
-    let bad_model = ToolCall::SetDriver {
-        agent: s.f.backend,
-        driver: Some(DriverPin {
-            provider: Some(HarnessProvider::Antigravity),
-            harness: None,
-            model: Some(ModelName("nonexistent-model".into())),
-        }),
+    // A model no allowed harness offers is refused, with what is allowed.
+    let unknown = ModelChoice {
+        harness: None,
+        model: ModelName("nonexistent-model".into()),
+        effort: Effort::High,
     };
-    let refused_bad = call_with_daemon(s.f.ceo, &bad_model).unwrap_err();
-    assert!(refused_bad.contains("not allowed"), "{refused_bad}");
-    assert!(refused_bad.contains("codex"), "{refused_bad}");
-
-    // Delegating to a new_worker with a driver pin persists it onto the new worker.
-    let worker = Delegatee::NewWorker {
-        role: "Design".into(),
-        charter: "Generates mockups.".into(),
-        effort: None,
-        driver: Some(Box::new(codex_pin.clone())),
-        manager: false,
-        max_concurrency: None,
-    };
-    let after = s.folds(s.f.tech, &delegate(worker, Effort::Medium));
-    let design = after
-        .agents()
-        .find(|a| a.role == "Design")
-        .expect("created");
-    assert_eq!(design.driver, Some(codex_pin));
-
-    // Passing driver: None clears the pin back to automatic.
-    let cleared = s.folds(
-        s.f.ceo,
-        &ToolCall::SetDriver {
-            agent: s.f.tech,
-            driver: None,
-        },
-    );
-    assert_eq!(cleared.agent(s.f.tech).unwrap().driver, None);
+    let refused = call_with_daemon(s.f.tech, &with(vec![unknown])).unwrap_err();
+    assert!(refused.contains("no allowed harness offers"), "{refused}");
+    assert!(refused.contains("gpt-codex"), "{refused}");
+    // So is an effort the model does not offer, and the same entry twice.
+    let refused = call_with_daemon(s.f.tech, &with(vec![on(opus(), Effort::Low)]));
+    assert!(refused.is_err(), "{refused:?}");
+    let twice = vec![on(gpt(), Effort::Medium), on(gpt(), Effort::Medium)];
+    let refused = call_with_daemon(s.f.tech, &with(twice)).unwrap_err();
+    assert!(refused.contains("twice"), "{refused}");
 }
 
 #[test]
@@ -1612,7 +1566,6 @@ fn a_project_from_before_initialization_keeps_its_team_at_work_and_grows_it_once
             charter: "Draws it.".into(),
             effort: EffortRange::FULL,
             budget: Money::from_dollars(1),
-            driver: None,
         }],
     };
     assert_eq!(s.refused(s.f.ceo, &form), wanted);
@@ -1623,7 +1576,6 @@ fn a_project_from_before_initialization_keeps_its_team_at_work_and_grows_it_once
         effort: None,
         budget: None,
         max_concurrency: None,
-        driver: None,
     };
     assert_eq!(s.refused(s.f.tech, &create), wanted);
     let to_new = delegate(
@@ -1631,7 +1583,6 @@ fn a_project_from_before_initialization_keeps_its_team_at_work_and_grows_it_once
             role: "Copy".into(),
             charter: "Writes the words.".into(),
             effort: None,
-            driver: None,
             manager: false,
             max_concurrency: None,
         },
@@ -1644,7 +1595,6 @@ fn a_project_from_before_initialization_keeps_its_team_at_work_and_grows_it_once
             charter: "Draws it.".into(),
             effort: EffortRange::FULL,
             budget: Money::from_dollars(1),
-            driver: None,
         })],
         telemetry: "Two pages wait on a designer.".into(),
         team_toml: String::new(),
@@ -1759,6 +1709,7 @@ fn every_delegator_above_a_hand_on_waits_for_the_report_that_comes_to_it() {
         task: under(epic, "Ship the waiting story"),
         effort: Effort::High,
         priority: Default::default(),
+        models: vec![],
     };
     s.state = s.settles(ceo, &story);
     let story = s
@@ -1783,12 +1734,12 @@ fn every_delegator_above_a_hand_on_waits_for_the_report_that_comes_to_it() {
         task: Delegated::Held(story),
         effort: Effort::High,
         priority: Default::default(),
+        models: vec![],
     };
     let hire = |role: &str, manager| Delegatee::NewWorker {
         role: role.into(),
         charter: "Do the story.".into(),
         effort: None,
-        driver: None,
         manager,
         max_concurrency: None,
     };
@@ -1917,6 +1868,7 @@ fn a_wait_opened_after_a_report_below_a_hand_on_is_not_over() {
             task: under(epic, "Report below first"),
             effort: Effort::High,
             priority: Default::default(),
+            models: vec![],
         },
     );
     let story = s
@@ -1933,6 +1885,7 @@ fn a_wait_opened_after_a_report_below_a_hand_on_is_not_over() {
             task: Delegated::Held(story),
             effort: Effort::High,
             priority: Default::default(),
+            models: vec![],
         },
     );
     s.state = s.settles(

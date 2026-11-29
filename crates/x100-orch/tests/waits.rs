@@ -400,6 +400,7 @@ steps = [
                     delegator: Party::Builder,
                     assignee: w.ceo,
                     effort: Effort::High,
+                    models: vec![],
                     handed_from: None,
                 }),
             },

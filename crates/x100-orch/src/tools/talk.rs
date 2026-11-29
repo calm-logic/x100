@@ -60,8 +60,6 @@ pub(super) fn message(
             body: body.to_owned(),
             attachments: attachments.to_vec(),
             in_reply_to,
-            model: None,
-            effort: None,
         }),
     )];
     if let Recipient::Agent(a) = to {
@@ -282,10 +280,17 @@ fn check_waitable(at: &At, on: WaitOn) -> Result<Option<MergeEnded>, Refusal> {
                 .state
                 .task(task)
                 .ok_or_else(|| format!("there is no task {task}"))?;
+            // A task handed on is back with the agent that handed it once the merge it accepted
+            // lands, under the assignment it holds it by: that merge is over.
+            let back_with_me = matches!(&t.state, TaskState::InProgress(a) if a.assignee == me)
+                && t.conflict.is_none();
             if t.state.assignment().map(|a| a.delegator) != Some(Party::Agent(me)) {
-                return Err(format!(
-                    "you did not delegate task {task}, so it is not merged into your branch"
-                ));
+                return match (&t.merged, back_with_me) {
+                    (Some(commit), true) => Ok(Some(MergeEnded::Landed(commit.clone()))),
+                    _ => Err(format!(
+                        "you did not delegate task {task}, so it is not merged into your branch"
+                    )),
+                };
             }
             match (&t.state, &t.merged, &t.conflict) {
                 (TaskState::Promoting(..), _, _) => Ok(None),

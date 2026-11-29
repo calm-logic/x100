@@ -56,7 +56,6 @@ pub(crate) fn decide(
     shared: &Shared,
     ctx: &ProjectCtx,
     agent: AgentId,
-    items: &[x100_core::id::InboxItemId],
     warm: Option<Warm>,
     failed_on: Option<(Option<TaskId>, BTreeSet<HarnessModel>)>,
     in_flight: bool,
@@ -72,7 +71,7 @@ pub(crate) fn decide(
                 Some((on, avoid)) if *on == task => avoid.clone(),
                 _ => BTreeSet::new(),
             };
-            let (model, effort) = turn_override(p, agent, items);
+            let (model, effort) = turn_override(p, agent);
             let effort = effort.or(advisory_effort);
             let decision = shared.daemon.with_state(|d| {
                 let world = World {
@@ -416,13 +415,14 @@ pub(crate) fn usage_heard(
     harness: HarnessId,
     windows: Vec<UsageWindow>,
     limit: Option<String>,
+    backoff: Option<x100_core::capacity::Backoff>,
 ) {
     let now = shared.clock.now();
     let events = shared.daemon.with_state(|d| {
         let Some(account) = d.harness(harness).map(Account::of) else {
             return Vec::new();
         };
-        x100_router::heard(d, &account, windows, limit, now, || {
+        x100_router::heard(d, &account, windows, limit, backoff, now, || {
             new_id(&*shared.clock, JobId::new)
         })
     });
@@ -444,13 +444,16 @@ pub(crate) fn limit_reached(
     of: HarnessModel,
     said: String,
     resets_at: Option<x100_core::time::Timestamp>,
-) -> Option<x100_core::time::Timestamp> {
+) -> Option<(
+    x100_core::time::Timestamp,
+    Option<x100_core::capacity::Backoff>,
+)> {
     let now = shared.clock.now();
     let read = x100_drivers::limits::read_limit(&said, now);
     let harness = of.harness;
     let window = shared.daemon.with_state(|d| {
         let account = d.harness(harness).map(Account::of)?;
-        let mut window =
+        let (mut window, backoff) =
             x100_router::spent(d, &account, read.window, resets_at.or(read.resets_at), now);
         // A limit that leaves some models out, as Antigravity's third-party quota leaves its
         // Gemini ones, holds back the account's other models and the one that stopped on it.
@@ -464,12 +467,26 @@ pub(crate) fn limit_reached(
             models.insert(of.model);
             window.models = Some(models);
         }
-        Some(window)
+        Some((window, backoff))
     });
-    let window = window?;
+    let (window, backoff) = window?;
     let until = window.resets_at;
-    usage_heard(shared, harness, vec![window], Some(said));
-    until
+    usage_heard(shared, harness, vec![window], Some(said), backoff);
+    until.map(|at| (at, backoff))
+}
+
+/// A turn completed on `harness`: its account's backoff, if it has one, starts again from the
+/// shortest hold, since the account answered. Blocks.
+pub(crate) fn turn_completed(shared: &Shared, harness: HarnessId) {
+    let event = shared.daemon.with_state(|d| {
+        let account = d.harness(harness).map(Account::of)?;
+        x100_router::turn_completed(d, &account)
+    });
+    if let Some(event) = event
+        && let Err(e) = shared.daemon.append(Actor::Daemon, event)
+    {
+        eprintln!("x100: the end of a backoff could not be recorded: {e}");
+    }
 }
 
 /// A harness and model failed in a way that looks like the provider's: they cool off for every
@@ -507,51 +524,22 @@ pub(crate) fn notice(clock: &dyn Clock, body: String) -> (Actor, ProjectEvent) {
             body,
             attachments: Vec::new(),
             in_reply_to: None,
-            model: None,
-            effort: None,
         }),
     )
 }
 
-/// Model and effort overrides for `agent`'s turn.
-///
-/// Checks waiting `BuilderToCeo` messages in `items` first (so a later message sent on Auto
-/// clears an earlier undelivered override). When `agent` is the chief and this turn carries no
-/// builder message (for example a worker report, comment, or job wake), keeps the builder's
-/// currently selected model and effort from the latest `BuilderToCeo` message until the builder
-/// switches back to Auto.
+/// The builder's pick in the chat, which the chief's turns run on until the builder picks
+/// something else or Auto: the model and the effort, each `None` where the router chooses. No
+/// other agent has one.
 pub(crate) fn turn_override(
     p: &ProjectState,
     agent: AgentId,
-    items: &[x100_core::id::InboxItemId],
 ) -> (
     Option<x100_core::harness::ModelName>,
     Option<x100_core::effort::Effort>,
 ) {
-    let Some(a) = p.agent(agent) else {
-        return (None, None);
-    };
-    let mut saw_builder_msg = false;
-    let mut model = None;
-    let mut effort = None;
-    for id in items {
-        let Some(item) = a.items.get(id) else {
-            continue;
-        };
-        if let InboxItem::Message { message } = item
-            && let Some(m) = p.message(*message)
-            && m.message.route == Route::BuilderToCeo
-        {
-            saw_builder_msg = true;
-            model = m.message.model.clone();
-            effort = m.message.effort;
-        }
-    }
-    if saw_builder_msg {
-        return (model, effort);
-    }
     if p.project().is_some_and(|proj| proj.ceo == agent) {
-        return x100_router::ceo_builder_selection(p);
+        return x100_router::chat_pick(p);
     }
     (None, None)
 }

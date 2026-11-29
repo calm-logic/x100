@@ -100,8 +100,6 @@ pub(super) fn opening(b: &mut LogBuilder) -> Opening {
             body: brief_text.into(),
             attachments: vec![sketch],
             in_reply_to: None,
-            model: None,
-            effort: None,
         }),
     );
     b.deliver(
@@ -159,6 +157,7 @@ pub(super) fn opening(b: &mut LogBuilder) -> Opening {
                         delegator: Party::Builder,
                         assignee: ceo,
                         effort: Effort::High,
+                        models: vec![],
                         handed_from: None,
                     }),
                 },
@@ -206,7 +205,6 @@ pub(super) fn opening(b: &mut LogBuilder) -> Opening {
             charter: format!("{role} for Fernleaf."),
             effort,
             budget: Money::from_dollars(dollars),
-            driver: None,
         });
         let call = ToolCall::FormTeam {
             leads: specs.to_vec(),
@@ -223,7 +221,6 @@ pub(super) fn opening(b: &mut LogBuilder) -> Opening {
                         budget: spec.budget,
                     },
                     appearance: b.child_look(ceo, id),
-                    driver: spec.driver,
                     max_concurrency: 1,
                 };
                 b.push(Actor::Agent(ceo), ProjectEvent::AgentAdded(agent));

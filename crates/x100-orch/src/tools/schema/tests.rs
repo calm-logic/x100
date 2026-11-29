@@ -48,7 +48,6 @@ fn lead() -> LeadSpec {
         charter: "Builds it.".into(),
         effort: EffortRange::new(Effort::Low, Effort::High).unwrap(),
         budget: Money::from_dollars(5),
-        driver: None,
     }
 }
 
@@ -82,42 +81,51 @@ fn samples(tool: Tool) -> Vec<ToolCall> {
                 },
                 effort: Effort::Medium,
                 priority: Default::default(),
+                models: vec![
+                    x100_core::harness::ModelChoice {
+                        harness: Some(x100_core::id::HarnessId::from_u128(1)),
+                        model: x100_core::harness::ModelName("gpt-6-luna".into()),
+                        effort: Effort::High,
+                    },
+                    x100_core::harness::ModelChoice {
+                        harness: None,
+                        model: x100_core::harness::ModelName("claude-opus-5-5".into()),
+                        effort: Effort::Medium,
+                    },
+                ],
             },
             ToolCall::Delegate {
                 to: Delegatee::NewWorker {
                     role: "Tester".into(),
                     charter: "Tests it.".into(),
                     effort: Some(EffortRange::FULL),
-                    driver: Some(Box::new(x100_core::harness::DriverPin {
-                        provider: Some(x100_core::harness::HarnessProvider::Codex),
-                        harness: Some(x100_core::id::HarnessId::from_u128(1)),
-                        model: Some(x100_core::harness::ModelName("gpt-5.4".into())),
-                    })),
                     manager: true,
                     max_concurrency: Some(3),
                 },
                 task: Delegated::Raised(task),
                 effort: Effort::Max,
                 priority: Default::default(),
+                models: vec![],
             },
             ToolCall::Delegate {
                 to: Delegatee::NewWorker {
                     role: "Tester".into(),
                     charter: "Tests it.".into(),
                     effort: None,
-                    driver: None,
                     manager: false,
                     max_concurrency: None,
                 },
                 task: Delegated::Raised(task),
                 effort: Effort::Low,
                 priority: Default::default(),
+                models: vec![],
             },
             ToolCall::Delegate {
                 to: Delegatee::Child(agent(2)),
                 task: Delegated::Held(task),
                 effort: Effort::Medium,
                 priority: Default::default(),
+                models: vec![],
             },
         ],
         Tool::Review => vec![
@@ -454,7 +462,6 @@ fn samples(tool: Tool) -> Vec<ToolCall> {
                 effort: None,
                 budget: None,
                 max_concurrency: Some(4),
-                driver: None,
             },
             ToolCall::CreateWorker {
                 role: "Platform".into(),
@@ -463,11 +470,6 @@ fn samples(tool: Tool) -> Vec<ToolCall> {
                 effort: Some(EffortRange::FULL),
                 budget: Some(Money::from_dollars(10)),
                 max_concurrency: None,
-                driver: Some(Box::new(x100_core::harness::DriverPin {
-                    provider: Some(x100_core::harness::HarnessProvider::Codex),
-                    harness: None,
-                    model: Some(x100_core::harness::ModelName("gpt-5.4".into())),
-                })),
             },
         ],
         Tool::ListSecrets => vec![ToolCall::ListSecrets {}],
@@ -725,20 +727,6 @@ fn samples(tool: Tool) -> Vec<ToolCall> {
             lead: agent(2),
             budget: Money::from_micros(1_500_000),
         }],
-        Tool::SetDriver => vec![
-            ToolCall::SetDriver {
-                agent: agent(2),
-                driver: Some(x100_core::harness::DriverPin {
-                    provider: Some(x100_core::harness::HarnessProvider::Codex),
-                    harness: None,
-                    model: Some(x100_core::harness::ModelName("gpt-5.4".into())),
-                }),
-            },
-            ToolCall::SetDriver {
-                agent: agent(2),
-                driver: None,
-            },
-        ],
         Tool::ReadLog => vec![
             ToolCall::ReadLog {
                 from: Seq(1),
