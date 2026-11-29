@@ -29,7 +29,7 @@ pub fn turn_input(
     let mut parts = Vec::new();
     for id in items {
         if let Some(item) = a.items.get(id) {
-            parts.push(describe(state, item));
+            parts.push(describe(state, agent, item));
         }
     }
     parts.extend(notes.iter().cloned());
@@ -73,10 +73,14 @@ pub fn turn_input(
 }
 
 /// One inbox item in words.
-pub fn describe(state: &ProjectState, item: &InboxItem) -> String {
+/// `reader` is the agent the item is for. Items are worded when they are read, which may be after
+/// the task has moved on, so what a task item tells its reader to do depends on whether the task
+/// is still with it.
+pub fn describe(state: &ProjectState, reader: AgentId, item: &InboxItem) -> String {
     match item {
         InboxItem::Task { task } => match state.task(*task) {
             Some(t) => {
+                let mine = matches!(&t.state, TaskState::InProgress(a) if a.assignee == reader);
                 let mut text = format!("A task for you: {}\nTask: {task}", t.task.title);
                 // The id alone: the title of the task above is in the start pack's CURRENT TASK,
                 // and here it would read as if that task had arrived too.
@@ -98,12 +102,24 @@ pub fn describe(state: &ProjectState, item: &InboxItem) -> String {
                     t.task.ask,
                     attachments(state, &t.task.attachments)
                 ));
+                // A task that has moved on since this item was sent is someone else's to act on.
+                if !mine {
+                    if let Some(a) = t.state.assignment().filter(|a| a.assignee != reader) {
+                        text.push_str(&format!(
+                            "\nIt is no longer with you: it is with {} now ({}), so there is \
+                             nothing in it for you to do.",
+                            party(state, Party::Agent(a.assignee)),
+                            t.state.name()
+                        ));
+                    }
+                    return text;
+                }
                 if let Some(note) = &t.sent_back {
                     text.push_str(&format!("\nIt was sent back to you: {note}"));
                 }
                 if let Some(conflict) = &t.conflict {
                     text.push_str(&format!(
-                        "\nIts merge failed, so it is back with you: {conflict}"
+                        "\nIts merge failed, so it is back with you to resolve: {conflict}"
                     ));
                 }
                 // Only a task handed on has a report by someone other than whoever holds it now.
@@ -257,12 +273,18 @@ pub fn describe(state: &ProjectState, item: &InboxItem) -> String {
             format!("Your wait {what}.\nWait: {wait}")
         }
         InboxItem::NotMerged { task, why } => {
-            let title = state.task(*task).map_or("", |t| t.task.title.as_str());
+            let t = state.task(*task);
+            let title = t.map_or("", |t| t.task.title.as_str());
+            let with = t
+                .and_then(|t| t.state.assignment())
+                .map_or("its assignee".to_owned(), |a| {
+                    party(state, Party::Agent(a.assignee))
+                });
             format!(
                 "The work of a task you accepted did not merge into your branch: {title}\nTask: \
-                 {task}\nIt went back to its assignee, who was told why: {why}\nYour branch does \
-                 not have this work. Review its report again when it comes, and do not report \
-                 your own task without it."
+                 {task}\nIt is back with {with} to resolve, who was told why: {why}\nYour branch \
+                 does not have this work. Its next report comes to you: review it then, and do \
+                 not report your own task without it."
             )
         }
         InboxItem::NoDriver { agent, why } => format!(

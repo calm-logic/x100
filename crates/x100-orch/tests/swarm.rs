@@ -4,7 +4,7 @@
 //!   Specifications, plus Local and Homebox Environments, then delegates to Tech.
 //! - Tech verifies non-chief spec writes are refused, creates one durable Optimizer worker with
 //!   `max_concurrency: 3`, and delegates three competing optimization strategy tasks concurrently.
-//! - Optimizer runs all three strategies on separate per-task branches (`x100/<task>`) and
+//! - Optimizer runs all three strategies on separate per-task branches (`x100/<agent>-<task>`) and
 //!   concurrent drivers pinned to distinct tasks, recording first-class Metric evidence on each.
 //! - Tech accepts the winning strategy (merging only its branch) and discards the two losing
 //!   strategies (closing them without merging and marking their branches Discarded).
