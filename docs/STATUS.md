@@ -5,6 +5,14 @@ for the session that orchestrates it. The full running log, run by run, is in `g
 
 ## Where the build stands
 
+- **Agents read the project's files (Core worker, tsk_01M8M35NF9CMK5FHQQAM4F3XPA, 2026-11-29, reviewed by Tech).**
+  A new agent tool, `read_file { file }`, **proposed (Tech, 2026-11-29)**. A text file comes back as text, at
+  most 256 KiB; a PNG, JPEG, GIF or WebP image as an MCP image block, at most 5 MiB. Other kinds, larger files
+  and ids of no file of the project are refused, saying why. Ruled `tool.recall`, like `read_spec`. So a
+  screenshot or patch the builder attaches can be opened by the chief and by the worker it is handed to, by the
+  id their items now give. The fake harness and Antigravity's ACP get text only. Stored shape: one additive
+  `ToolCall` variant; fixtures not regenerated. Tests: x100d `attachments` (fails without the tool) and x100-orch
+  `mcp` `read_file_gives_a_text_file_as_text_and_an_image_as_an_image`. Not verified on macOS.
 - **One-off migration of the driver pin (Core worker, tsk_01M8M0Q1VAPF87HY7S0CCTDPCT, 2026-11-29, reviewed by
   Tech). Touches stored logs.** `python3 scripts/drop-driver-set.py <data dir>`, run with the daemon stopped and
   first of the migrations. A project's log is the `events` table of `projects/<id>/store.sqlite`, not
