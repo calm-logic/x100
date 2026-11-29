@@ -51,8 +51,8 @@ pub enum WaitingKind {
         agent: AgentId,
         outcome: CheckOutcome,
     },
-    /// A question the chief asked the builder and waits on. Leaves when the builder answers it, or
-    /// writes to the chief after it.
+    /// A question the chief asked the builder, waited on or asked in words
+    /// ([`ProjectState::open_questions`]). Leaves when the builder answers it.
     Question { message: MessageId },
     /// A budget that stops new turns. Leaves when it is raised past what was spent: by the
     /// builder, or a lead's by the chief within the project's total.
@@ -291,21 +291,13 @@ impl ProjectState {
     }
 
     fn questions(&self, out: &mut Vec<Waiting>) {
-        let last = self.builder_last_wrote();
-        for e in &self.chat {
-            let ChatItem::Message(id) = e.item else {
-                continue;
-            };
-            let Some(m) = self.messages.get(&id) else {
-                continue;
-            };
-            let open = m.message.route == Route::CeoToBuilder && m.awaited && m.reply.is_none();
-            if open && last.is_none_or(|l| l < e.seq) {
-                out.push(Waiting {
-                    kind: WaitingKind::Question { message: id },
-                    since: m.at,
-                });
-            }
+        for m in self.open_questions() {
+            out.push(Waiting {
+                kind: WaitingKind::Question {
+                    message: m.message.id,
+                },
+                since: m.at,
+            });
         }
     }
 
