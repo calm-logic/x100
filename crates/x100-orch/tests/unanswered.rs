@@ -372,6 +372,7 @@ async fn a_message_no_turn_was_given_is_never_brought_up() {
                     body: "Thanks, that is all.".into(),
                     attachments: vec![],
                     in_reply_to: None,
+                    question: None,
                 }),
             ),
             (

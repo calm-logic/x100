@@ -291,17 +291,17 @@ impl ChatView {
                         Some(match m.message.route {
                             Route::BuilderToCeo => Line::Mine {
                                 at: entry.at,
-                                body: m.message.body.clone(),
+                                body: x100_client::questions::display(&m.message),
                                 files: files(&m.message.attachments),
                             },
                             Route::DaemonToBuilder => Line::Daemon {
                                 at: entry.at,
-                                body: m.message.body.clone(),
+                                body: x100_client::questions::display(&m.message),
                             },
                             _ => Line::Ceo {
                                 at: entry.at,
                                 seq: entry.seq,
-                                body: m.message.body.clone(),
+                                body: x100_client::questions::display(&m.message),
                                 files: files(&m.message.attachments),
                                 question: match (m.awaited, m.reply) {
                                     (false, _) => Question::No,

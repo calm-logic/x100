@@ -28,7 +28,7 @@ use crate::theme;
 /// Which question a message answers.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Reply {
-    /// The CEO's latest open question, if there is one.
+    /// The chief's oldest open question, if there is one.
     Latest,
     /// None: the builder dismissed the question for this message.
     Nothing,
@@ -66,6 +66,7 @@ pub struct Composer {
     pending: Vec<PathBuf>,
     uploading: usize,
     reply: Reply,
+    folded_question: Option<MessageId>,
     sending: bool,
     error: Option<String>,
     adding: Adding,
@@ -132,6 +133,7 @@ impl Composer {
             pending: Vec::new(),
             uploading: 0,
             reply: Reply::Latest,
+            folded_question: None,
             sending: false,
             error: None,
             adding: Adding::Idle,
@@ -395,6 +397,78 @@ impl Composer {
             .flatten()
     }
 
+    fn card(&self, cx: &Context<Self>) -> Option<(x100_client::questions::Card, usize)> {
+        self.session
+            .read(cx)
+            .project(self.project()?, |p, _| {
+                let cards = x100_client::questions::cards(p);
+                let count = cards.len();
+                cards.into_iter().next().map(|c| (c, count))
+            })
+            .flatten()
+    }
+
+    fn question_card(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let (card, count) = self.card(cx)?;
+        let id = card.id;
+        let folded = self.folded_question == Some(id);
+        let mut panel = div()
+            .id("question-card")
+            .debug_selector(|| "question-card".into())
+            .flex()
+            .flex_col()
+            .gap(px(8.))
+            .p(px(10.))
+            .rounded(px(8.))
+            .bg(theme::raised())
+            .child(
+                div()
+                    .id("fold-question")
+                    .debug_selector(|| "fold-question".into())
+                    .cursor_pointer()
+                    .child(format!(
+                        "{} {} · 1 of {}",
+                        if folded { "▸" } else { "▾" },
+                        card.header,
+                        count
+                    ))
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.folded_question = if folded { None } else { Some(id) };
+                        cx.notify();
+                    })),
+            );
+        if !folded {
+            panel = panel.child(select::text(card.body));
+            for (i, option) in card.options.into_iter().enumerate() {
+                panel = panel.child(
+                    div()
+                        .id(("question-option", i))
+                        .debug_selector(move || format!("question-option-{}", i + 1).into())
+                        .cursor_pointer()
+                        .p(px(6.))
+                        .rounded(px(6.))
+                        .hover(|d| d.bg(theme::raised()))
+                        .child(format!(
+                            "○ {}. {}{}",
+                            i + 1,
+                            option.label,
+                            if option.recommended {
+                                " (Recommended)"
+                            } else {
+                                ""
+                            }
+                        ))
+                        .child(div().text_color(theme::muted()).child(option.description))
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.reply = Reply::To(id);
+                            this.send_answer(Some(i + 1), cx);
+                        })),
+                );
+            }
+        }
+        Some(panel.into_any_element())
+    }
+
     /// Uploads each file and attaches it once the daemon has it, one after another, so they are
     /// attached in the order they were chosen however long each takes.
     pub fn attach(&mut self, paths: Vec<PathBuf>, cx: &mut Context<Self>) {
@@ -435,9 +509,13 @@ impl Composer {
     }
 
     pub fn send(&mut self, cx: &mut Context<Self>) {
-        let body = self.input.read(cx).text().trim().to_owned();
+        self.send_answer(None, cx);
+    }
+
+    fn send_answer(&mut self, choice: Option<usize>, cx: &mut Context<Self>) {
+        let mut body = self.input.read(cx).text().trim().to_owned();
         let empty = self.attachments.is_empty() && self.pending.is_empty();
-        if self.sending || (body.is_empty() && empty) {
+        if self.sending || (choice.is_none() && body.is_empty() && empty) {
             return;
         }
         if self.uploading > 0 {
@@ -448,6 +526,26 @@ impl Composer {
         let client = self.session.read(cx).client().clone();
         let mut files: Vec<_> = self.attachments.iter().map(|f| f.id).collect();
         let reply = self.answering(cx).map(|(id, _)| id);
+        let card = self
+            .project()
+            .and_then(|project| {
+                self.session.read(cx).project(project, |p, _| {
+                    x100_client::questions::cards(p)
+                        .into_iter()
+                        .find(|c| Some(c.id) == reply)
+                })
+            })
+            .flatten();
+        if let Some(card) = card {
+            match card.answer(choice, &body) {
+                Ok(answer) => body = answer,
+                Err(e) => {
+                    self.error = Some(e);
+                    cx.notify();
+                    return;
+                }
+            }
+        }
         let catalog = read_catalog(&self.session, self.project(), cx);
         let chosen = catalog.sanitize(&self.model);
         let target = self.target.clone();
@@ -749,8 +847,23 @@ impl Render for Composer {
             || !self.attachments.is_empty()
             || !self.pending.is_empty()
             || self.sending;
+        let card = self.question_card(cx);
         div()
             .id("composer")
+            .capture_key_down(cx.listener(|this, e: &gpui::KeyDownEvent, _, cx| {
+                if this.input.read(cx).text().is_empty()
+                    && e.keystroke.modifiers == gpui::Modifiers::none()
+                    && let Ok(n) = e.keystroke.key.parse::<usize>()
+                    && let Some((card, _)) = this.card(cx)
+                    && n > 0
+                    && n <= card.options.len()
+                {
+                    this.reply = Reply::To(card.id);
+                    this.send_answer(Some(n), cx);
+                    cx.stop_propagation();
+                }
+            }))
+            .children(card)
             .relative()
             .w_full()
             .flex()

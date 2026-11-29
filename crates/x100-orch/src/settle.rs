@@ -300,6 +300,7 @@ mod tests {
             body: "Yes.".into(),
             attachments: vec![],
             in_reply_to: Some(message),
+            question: None,
         });
         let clock = FakeClock::new(Timestamp::from_millis(1));
         let ended = settle(&state, &vec![(Actor::Builder, reply)], &clock);

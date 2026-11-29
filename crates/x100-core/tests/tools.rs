@@ -86,6 +86,7 @@ fn every_tool_call_round_trips_inside_an_action() {
             body: "Which?".into(),
             attachments: vec![],
             in_reply_to: None,
+            question: None,
         },
         ToolCall::Wait {
             on: WaitOn::Reply {

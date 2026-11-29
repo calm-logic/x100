@@ -178,12 +178,14 @@ fn samples(tool: Tool) -> Vec<ToolCall> {
                 body: "Hello.".into(),
                 attachments: vec![],
                 in_reply_to: Some(MessageId::from_u128(4)),
+                question: None,
             },
             ToolCall::Message {
                 to: Recipient::Builder,
                 body: "Hello.".into(),
                 attachments: vec![FileId::from_u128(3)],
                 in_reply_to: None,
+                question: None,
             },
         ],
         Tool::Wait => vec![

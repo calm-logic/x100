@@ -239,6 +239,7 @@ pub(crate) fn send_chat(
             body: body.clone(),
             attachments: attachments.clone(),
             in_reply_to,
+            question: None,
         };
         let mut events = Vec::new();
         // The pick goes first, so the chief's turn on the message runs on it.

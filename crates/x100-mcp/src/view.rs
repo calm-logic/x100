@@ -171,7 +171,11 @@ pub fn chat_lines(p: &ProjectState, after: Option<Seq>) -> Vec<String> {
                     } else {
                         format!(" [{}]", tags.join("; "))
                     };
-                    format!("#{} {who} {id}{tags}: {}", e.seq.0, block(&m.message.body))
+                    format!(
+                        "#{} {who} {id}{tags}: {}",
+                        e.seq.0,
+                        block(&x100_client::questions::display(&m.message))
+                    )
                 }
                 ChatItem::Report { task, report } => format!(
                     "#{} chief reports on {}: {}",
@@ -638,13 +642,21 @@ pub fn inbox_lines(s: &Snapshot, only: Option<ProjectId>) -> Vec<String> {
         .filter(|i| only.is_none() || i.project == only || i.project.is_none())
         .map(|i| {
             let p = i.project.and_then(|p| s.projects.get(&p));
+            let card = match &i.waiting.kind {
+                WaitingKind::Question { message } => p
+                    .and_then(|p| p.message(*message))
+                    .map(|m| format!("\n{}", x100_client::questions::display(&m.message)))
+                    .unwrap_or_default(),
+                _ => String::new(),
+            };
             format!(
-                "{} · {} · since {} · {}\n    settle with {}",
+                "{} · {} · since {} · {}\n    settle with {}{}",
                 waiting::place(p),
                 waiting::label(&i.waiting),
                 words::moment(i.waiting.since),
                 waiting::title(p, &s.daemon, &i.waiting),
                 settle(&i.waiting.kind, i.project),
+                card,
             )
         })
         .collect()

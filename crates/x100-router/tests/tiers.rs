@@ -120,6 +120,7 @@ fn project(allowed: &[HarnessId]) -> LogBuilder {
             body: "build it".into(),
             attachments: Vec::new(),
             in_reply_to: None,
+            question: None,
         }),
     );
     b

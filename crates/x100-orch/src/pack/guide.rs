@@ -22,7 +22,7 @@ pub(super) fn guide(position: Position) -> String {
         Position::Worker => WORKER_TREE,
     };
     format!(
-        "{who}\n\n{TURNS}\n\n{talk}\n\n{set_up}{work}\n\n{tree}\n\n{COMMENTS}\n\n{SERVERS}\n\n{EVIDENCE}\n\n{task} {TASK} {report}\n\n{MEMORY}\n\n{IDS}\n"
+        "{who}\n\n{TURNS}\n\n{talk}\n\n{QUESTION_CARDS}\n\n{set_up}{work}\n\n{tree}\n\n{COMMENTS}\n\n{SERVERS}\n\n{EVIDENCE}\n\n{task} {TASK} {report}\n\n{MEMORY}\n\n{IDS}\n"
     )
 }
 
@@ -226,6 +226,11 @@ const EVIDENCE: &str = "Evidence. Work that changes what a person sees (pages, s
      your comment, evidence, and review request arrive in one notification. A report on page work \
      without a recording is refused, unless you say in `no_evidence` why it cannot be recorded. A \
      reviewer reads each report's evidence before accepting it.";
+
+const QUESTION_CARDS: &str = "Ask decisions as cards with a recommendation, one decision per card. \
+    Use message.question with a short header and 2 to 4 options, each with a label and description, \
+    and recommended:true on the first option when recommending it. Leads pass builder decisions \
+    to the chief in their task thread; only the chief messages the builder.";
 
 const CEO_TASK: &str = "Your task. While you work on the builder's work you hold one, or \
      more, one per piece taken up:";

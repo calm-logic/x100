@@ -397,7 +397,8 @@ pub(crate) fn plan(state: &ProjectState, ctx: &Ctx, call: &ToolCall) -> Result<P
             body,
             attachments,
             in_reply_to,
-        } => talk::message(&at, *to, body, attachments, *in_reply_to),
+            question,
+        } => talk::message(&at, *to, body, attachments, *in_reply_to, question),
         ToolCall::Wait {
             on,
             deadline,

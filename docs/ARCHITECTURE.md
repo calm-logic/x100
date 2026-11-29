@@ -1647,7 +1647,7 @@ a fact of the log, never by a mark the builder sets:
 | Held action | An action in Held. | It is approved or denied. | Approve, Deny |
 | Merge to review | A held action whose request is a merge, held as the project's review setting says (R7). | It is approved or sent back. | Review, Approve, Send back |
 | Check could not run | A merge into main whose check command could not run or ran past its limit (R7). | The check runs again, the merge is sent back, or it is made again on a main that moved. | Review, Check again, Send back |
-| Question | The chief's message to the builder that it waits on a reply to, or that asks something in words (a `?` that ends a sentence) and does not say it needs no reply (2026-11-29). Each is its own item, however many are open. | The builder answers it with a message in reply to it. Clients select the newest open question for an ordinary send; a new thread answers none. | Answer |
+| Question | The chief's message to the builder that it waits on a reply to, or that asks something in words (a `?` that ends a sentence) and does not say it needs no reply (2026-11-29). Each is its own item, however many are open. | The builder answers it with a message in reply to it. Clients select the oldest open question for an ordinary send; a new thread answers none. | Answer |
 | Budget reached | The project's, a lead's or the lab's line stops turns. | It is raised past what was spent: by the builder, or a lead's by the chief, within the project's total. | Raise the budget |
 | Stuck: no driver | An agent waits for a driver and only a setting clears the wait: nothing it may run on is allowed, or nothing runs in its effort range (`DriverWait::Setting`). | A driver is found, or the wait's reasons come to something that clears by itself or is an item of its own. | Look at the agent |
 | Stuck: wait ran out | An agent's wait for a driver ran out, and what reached it (the builder's message, for the chief) is still unread in its inbox. | A driver of its starts, or anything new reaches it. | Look at the agent |
@@ -3780,3 +3780,13 @@ None of these blocks work. Each is built as written unless the owner says otherw
 
 One question is left for V2: whether a relay run by the x100 project is acceptable for phones (see
 [Multi-device and remote machines](#multi-device-and-remote-machines-later)).
+
+### Decision cards (PRD-94)
+
+`Message.question` and the message tool's `question` field carry an optional header and two to four
+`Choice` records (label, description, recommended). They default to absent and omit absent values on write,
+so existing logs still read. A recommendation is allowed only on the first option. A structured question
+counts as open even without punctuation or an explicit reply wait. `x100_client::questions` projects cards
+in chat order, formats numbered history and converts replies to the chosen label or `free-form: <text>`.
+The app, terminal and MCP use that projection; explicit reply ids select their question and an ordinary
+send selects the oldest. MCP accepts either message or choice, refusing both together and invalid numbers.

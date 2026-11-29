@@ -13,6 +13,8 @@ pub struct Message {
     pub body: String,
     pub attachments: Vec<FileId>,
     pub in_reply_to: Option<MessageId>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub question: Option<Question>,
 }
 
 /// The model and effort the builder picked in the chat, which the chief's turns run on until the
@@ -91,4 +93,39 @@ pub enum Route {
         from: AgentId,
         to: AgentId,
     },
+}
+
+/// A single decision, carried with its message so every client draws the same choices.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct Question {
+    pub header: String,
+    pub options: Vec<Choice>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct Choice {
+    pub label: String,
+    pub description: String,
+    #[serde(default)]
+    pub recommended: bool,
+}
+
+impl Question {
+    pub fn validate(&self) -> Result<(), String> {
+        if self.header.trim().is_empty() {
+            return Err("a question needs a short header".into());
+        }
+        if !(2..=4).contains(&self.options.len()) {
+            return Err("a question needs 2 to 4 options".into());
+        }
+        for (i, option) in self.options.iter().enumerate() {
+            if option.label.trim().is_empty() || option.description.trim().is_empty() {
+                return Err("each option needs a label and description".into());
+            }
+            if i != 0 && option.recommended {
+                return Err("the recommended option must come first".into());
+            }
+        }
+        Ok(())
+    }
 }

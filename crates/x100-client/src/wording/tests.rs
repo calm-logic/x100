@@ -283,6 +283,7 @@ fn the_chiefs_first_driver_after_its_rating_says_its_tier_and_why() {
                 body: "build it".into(),
                 attachments: Vec::new(),
                 in_reply_to: None,
+                question: None,
             }),
         );
         b.push(

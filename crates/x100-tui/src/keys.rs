@@ -357,26 +357,46 @@ impl App {
         let Where::Project(ui) = &mut self.at else {
             return;
         };
-        let body = ui.input.text().trim().to_owned();
+        let mut body = ui.input.text().trim().to_owned();
         if body.is_empty() {
             return;
         }
-        ui.input.clear();
-        ui.off.insert(Tab::Chat, 0);
-        let files: Vec<_> = ui.attachments.drain(..).map(|f| f.id).collect();
         let project = ui.id;
-        // A message answers the chief's newest open question, the one on screen.
+        let unsent = body.clone();
+        // A message answers the chief's oldest open question, the one on screen.
         let reply = self
             .client
             .project(project)
             .and_then(|p| x100_client::waiting::question_answered(&p, None).map(|m| m.message.id));
+        if let Some(card) = self
+            .client
+            .project(project)
+            .and_then(|p| x100_client::questions::cards(&p).into_iter().next())
+        {
+            let choice = (!card.options.is_empty())
+                .then(|| body.parse::<usize>().ok())
+                .flatten();
+            match card.answer(choice, &body) {
+                Ok(answer) => body = answer,
+                Err(error) => {
+                    self.fail(error);
+                    return;
+                }
+            }
+        }
+        let Where::Project(ui) = &mut self.at else {
+            return;
+        };
+        ui.input.clear();
+        ui.off.insert(Tab::Chat, 0);
+        let files: Vec<_> = ui.attachments.drain(..).map(|f| f.id).collect();
         let (client, tx) = (self.client.clone(), self.tx.clone());
         self.handle.spawn(async move {
             if let Err(e) = client.send_chat(project, body.clone(), files, reply).await {
                 let error = e.to_string();
                 let _ = tx.send(Msg::Unsent {
                     project,
-                    body,
+                    body: unsent,
                     error,
                 });
             }

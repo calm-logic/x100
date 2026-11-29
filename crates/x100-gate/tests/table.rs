@@ -82,6 +82,7 @@ fn every_tool(f: &x100_core::testing::Fernleaf) -> Vec<(ToolCall, &'static str)>
                 body: "b".into(),
                 attachments: vec![],
                 in_reply_to: None,
+                question: None,
             },
             "tool.routine",
         ),

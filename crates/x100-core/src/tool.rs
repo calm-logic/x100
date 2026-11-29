@@ -72,6 +72,8 @@ pub enum ToolCall {
         body: String,
         attachments: Vec<FileId>,
         in_reply_to: Option<MessageId>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        question: Option<crate::message::Question>,
     },
     /// `wait` cannot be called without a progress note. A missing deadline gets the default.
     Wait {

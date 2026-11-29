@@ -417,7 +417,8 @@ impl Tool {
             }
             Tool::Message => {
                 "Send a message to another agent, or, for the chief alone, to the builder. Use it to \
-                 ask or to tell; to hand work over use `delegate`. Sending a message does not keep \
+                 ask or to tell; use `question` with a short header and 2 to 4 options for a decision. \
+                 Put the recommended option first. Ask one decision per card. To hand work over use `delegate`. Sending a message does not keep \
                  you running after the turn ends: if you promised to check or do something, finish \
                  it in the same turn or open a task and `wait` before ending the turn. Returns \
                  the message's id. To stop until the answer comes, `wait` on a reply to it. A \

@@ -452,6 +452,7 @@ fn project_events() -> Vec<ProjectEvent> {
             body: "Which colour?".into(),
             attachments: vec![],
             in_reply_to: None,
+            question: None,
         }),
         P::ChatPickSet(Some(x100_core::message::ChatPick {
             model: Some(ModelName("claude-opus-5-5".into())),

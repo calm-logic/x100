@@ -633,6 +633,7 @@ fn a_builders_message_is_handled_by_work_the_chief_opens_not_by_a_task_opened_fo
         body: "Add a chart.".into(),
         attachments: vec![],
         in_reply_to: None,
+        question: None,
     }));
     log.push(ProjectEvent::Agent {
         agent: CHIEF,
@@ -697,6 +698,7 @@ fn a_reflections_report_is_no_answer_to_the_builder() {
         body: "Add a chart.".into(),
         attachments: vec![],
         in_reply_to: None,
+        question: None,
     }));
     log.push(ProjectEvent::Agent {
         agent: CHIEF,

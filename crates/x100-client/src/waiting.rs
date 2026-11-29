@@ -19,7 +19,7 @@ use crate::words;
 
 /// The open question a message from the builder answers, the same in the app's composer, the
 /// terminal and the builder's MCP server (proposed, chief, 2026-11-28): sent as a reply, the
-/// question it replies to while that is still open; sent with none, the chief's newest open
+/// question it replies to while that is still open; sent with none, the chief's oldest open
 /// question, the one on screen as the builder types. Only the chief asks the builder, so every
 /// open question is the chief's.
 pub fn question_answered(
@@ -30,8 +30,8 @@ pub fn question_answered(
     match replying_to {
         Some(id) => open.find(|m| m.message.id == id),
         // The fold's list is in the order the chat has them, which a shared moment cannot
-        // tie: the chief's newest is its last.
-        None => open.last(),
+        // tie: the first entry is the oldest card.
+        None => open.next(),
     }
 }
 
@@ -368,7 +368,7 @@ mod tests {
     use super::question_answered;
 
     #[test]
-    fn a_message_answers_the_question_it_replies_to_or_else_the_chiefs_newest() {
+    fn a_message_answers_the_question_it_replies_to_or_else_the_chiefs_oldest() {
         let f = x100_core::testing::fernleaf();
         let mut b = LogBuilder::after(f.log.clone());
         let chief = b
@@ -396,7 +396,7 @@ mod tests {
         assert!(open.contains(&older) && open.contains(&newer), "{open:?}");
 
         let answered = |to| question_answered(p, to).map(|m| m.message.id);
-        assert_eq!(answered(None), Some(newer), "with no reply, the newest");
+        assert_eq!(answered(None), Some(older), "with no reply, the oldest");
         assert_eq!(
             answered(Some(older)),
             Some(older),

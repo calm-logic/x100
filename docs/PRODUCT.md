@@ -215,6 +215,13 @@ Each item is tagged:
   then appear under it as it fades. None of it waits for the daemon: the app shows straight away, says it is
   connecting until the daemon answers, and its projects fill in when it does. A connection that fails is said in
   the app, where the projects would be.
+- **v1 (owner, 2026-11-29, PRD-94)** Decisions are cards above the composer. Each has a short header,
+  the question, and two to four numbered options with labels and descriptions. The first may be recommended.
+  Clicking a row or pressing its number sends its label as a reply to that question. Typing instead sends
+  `free-form: <text>`. Cards show oldest first, one at a time with a count, and fold to reveal the chat.
+  Plain questions still work. The terminal shows the same numbered choices; MCP `inbox` includes them and
+  `send` accepts `choice` or `message` with `in_reply_to`. Each open card counts separately in waiting marks
+  and notifications. The chief and leads are instructed to ask one decision per card with a recommendation.
 - **v1** The chief can ask the builder a question and wait for the answer without stopping other work.
   - **v1 (2026-11-29)** A message of the chief's to the builder is a question when the chief waits on its reply,
     or when it asks something in words (a question mark that ends a sentence) and does not say it needs no reply
@@ -224,7 +231,7 @@ Each item is tagged:
     and any message of the builder's took every question off the list.
   - **proposed (chief, 2026-11-28)** Which open question a builder's message answers is one rule in the app, the
     terminal interface and the builder's MCP server: a message sent as a reply answers the question it replies to;
-    one sent with none answers the chief's newest open question, the one on screen as the builder types. The
+    one sent with none answers the chief's oldest open question, the one on screen as the builder types. The
     builder can still send a message that answers nothing.
 - **v1 (owner, 2026-11-20, R16)** The builder gives the agents a file or folder of theirs outside the project by
   naming it with `@` in a message: `@~/photos/cat.png`, `@/home/projects/foo`. It is granted as the message

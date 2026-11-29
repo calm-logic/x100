@@ -95,10 +95,29 @@ pub(crate) fn schema(tool: Tool) -> Value {
                 ("body", text("The message.")),
                 ("attachments", files()),
             ],
-            &[(
-                "in_reply_to",
-                id(MessageId::PREFIX, "The message this answers, if any."),
-            )],
+            &[
+                (
+                    "in_reply_to",
+                    id(MessageId::PREFIX, "The message this answers, if any."),
+                ),
+                (
+                    "question",
+                    object(
+                        &[
+                            ("header", text("A short decision header.")),
+                            (
+                                "options",
+                                json!({"type":"array", "minItems":2, "maxItems":4,
+                        "items": object(&[
+                            ("label", text("Short answer label.")),
+                            ("description", text("One line explaining the effect or cost.")),
+                        ], &[("recommended", json!({"type":"boolean"}))])}),
+                            ),
+                        ],
+                        &[],
+                    ),
+                ),
+            ],
         ),
         Tool::Wait => object(
             &[

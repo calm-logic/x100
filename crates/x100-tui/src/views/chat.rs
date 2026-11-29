@@ -39,7 +39,7 @@ pub fn page(c: &Ctx) -> Page {
                     Route::DaemonToBuilder => ("x100", WARN),
                     _ => ("Chief", ACCENT.patch(BOLD)),
                 };
-                let mut body = m.message.body.clone();
+                let mut body = x100_client::questions::display(&m.message);
                 let attached = files(&m.message.attachments);
                 if !attached.is_empty() {
                     body.push('\n');
@@ -84,6 +84,12 @@ pub fn page(c: &Ctx) -> Page {
             .is_some_and(|a| a.state == AgentState::Working);
     if working {
         page.styled("The chief is working…", DIM);
+    }
+    let cards = x100_client::questions::cards(c.p);
+    if let Some(card) = cards.first() {
+        page.styled(format!("Decision · 1 of {}", cards.len()), BOLD);
+        page.paragraph(&card.numbered(), "", c.width);
+        page.text("Answer with an option number or write your own answer.");
     }
     page
 }
