@@ -726,11 +726,7 @@ pub fn log_lines(
     d: &DaemonState,
 ) -> Vec<String> {
     let mut files = HashMap::new();
-    for e in events {
-        if let ProjectEvent::FileAdded(f) = &e.event {
-            files.insert(f.id, f.name.clone());
-        }
-    }
+    x100_client::loglines::learn_file_names(events, &mut files);
     let mut lines = x100_client::loglines::LogLines::default();
     lines.add_newer(events, &names(p, d, &files));
     lines

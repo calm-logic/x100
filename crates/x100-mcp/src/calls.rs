@@ -234,13 +234,17 @@ fn task_id(p: &ProjectState, given: &str) -> Result<TaskId, String> {
         .trim_start_matches('-')
         .parse()
         .map_err(|_| format!("{given} is neither a task id (tsk_...) nor a number (T-004)"))?;
-    let mut order: Vec<_> = p.tasks().map(|t| (t.seq, t.task.id)).collect();
-    order.sort();
+    let order = x100_client::roadmap::opened_order(p);
     number
         .checked_sub(1)
         .and_then(|i| order.get(i))
-        .map(|(_, id)| *id)
-        .ok_or_else(|| format!("no task T-{number:03} in this project"))
+        .map(|t| t.task.id)
+        .ok_or_else(|| {
+            format!(
+                "no task {} in this project",
+                x100_client::roadmap::task_code(number)
+            )
+        })
 }
 
 fn stop_target(p: &ProjectState, given: &str) -> Result<StopTarget, String> {

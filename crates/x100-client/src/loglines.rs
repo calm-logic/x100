@@ -19,11 +19,21 @@ use std::collections::{HashMap, VecDeque};
 
 use x100_core::action::{ActionEvent, ActionState, Ended, Request};
 use x100_core::event::{Envelope, ProjectEvent, Seq};
-use x100_core::id::{ActionId, AgentId};
+use x100_core::id::{ActionId, AgentId, FileId};
 use x100_core::party::Actor;
 
 use crate::wording::{self, Names};
 use crate::words;
+
+/// Learns the name of every file `events` add, so a removal read later can still name it. Read
+/// oldest first, an added file is known by the time its removal is.
+pub fn learn_file_names(events: &[Envelope<ProjectEvent>], files: &mut HashMap<FileId, String>) {
+    for e in events {
+        if let ProjectEvent::FileAdded(f) = &e.event {
+            files.insert(f.id, f.name.clone());
+        }
+    }
+}
 
 /// One line of the Log as shown.
 #[derive(Debug, Clone, PartialEq, Eq)]

@@ -138,10 +138,31 @@ pub struct Row {
     pub comments: usize,
 }
 
+/// Every task in the order it was opened, which is what numbers it: the first is `T-001`.
+pub fn opened_order(p: &ProjectState) -> Vec<&TaskRecord> {
+    let mut order: Vec<_> = p.tasks().collect();
+    order.sort_by_key(|t| (t.seq, t.task.id));
+    order
+}
+
+/// Each task's number, from 1, in [`opened_order`]. A number never changes.
+pub fn task_numbers(p: &ProjectState) -> HashMap<TaskId, usize> {
+    opened_order(p)
+        .iter()
+        .enumerate()
+        .map(|(i, t)| (t.task.id, i + 1))
+        .collect()
+}
+
+/// A task's number as the builder sees it: `T-007`.
+pub fn task_code(number: usize) -> String {
+    format!("T-{number:03}")
+}
+
 impl Row {
     /// The task's number as the builder sees it: `T-007`.
     pub fn code(&self) -> String {
-        format!("T-{:03}", self.number)
+        task_code(self.number)
     }
 
     /// What its line says of what waits for the builder: on it, or hidden under it when it is
@@ -187,13 +208,7 @@ impl Roadmap {
     /// finished task with a follow-up open under it stays in sight with it. A collapsed branch
     /// keeps its row and leaves out what is under it.
     pub fn read(p: &ProjectState, folding: &Folding) -> Roadmap {
-        let mut order: Vec<_> = p.tasks().collect();
-        order.sort_by_key(|t| t.seq);
-        let numbers: HashMap<TaskId, usize> = order
-            .iter()
-            .enumerate()
-            .map(|(i, t)| (t.task.id, i + 1))
-            .collect();
+        let numbers = task_numbers(p);
         let mut needs: HashMap<TaskId, usize> = HashMap::new();
         for w in p.waiting() {
             if let Some(t) = waits_on(p, &w) {
@@ -486,12 +501,11 @@ pub fn spec_items(p: &ProjectState, kind: SpecKind) -> Vec<SpecItemRow> {
     let Some(rec) = p.spec(kind) else {
         return Vec::new();
     };
-    let mut order: Vec<_> = p.tasks().collect();
-    order.sort_by_key(|t| t.seq);
+    let order = opened_order(p);
     let task_links: Vec<(String, Vec<SpecPart>)> = order
         .into_iter()
         .enumerate()
-        .map(|(i, t)| (format!("T-{:03}", i + 1), t.spec_links()))
+        .map(|(i, t)| (task_code(i + 1), t.spec_links()))
         .collect();
 
     let mut seen = BTreeSet::new();
@@ -573,8 +587,7 @@ pub fn spec_items(p: &ProjectState, kind: SpecKind) -> Vec<SpecItemRow> {
 
 /// Every task linked to `kind`, in the order tasks were opened.
 pub fn tasks_for_spec(p: &ProjectState, kind: SpecKind) -> Vec<SpecTaskLink> {
-    let mut order: Vec<_> = p.tasks().collect();
-    order.sort_by_key(|t| t.seq);
+    let order = opened_order(p);
     order
         .into_iter()
         .enumerate()
@@ -595,7 +608,7 @@ pub fn tasks_for_spec(p: &ProjectState, kind: SpecKind) -> Vec<SpecTaskLink> {
             }
             Some(SpecTaskLink {
                 id: t.task.id,
-                code: format!("T-{:03}", i + 1),
+                code: task_code(i + 1),
                 title: t.task.title.clone(),
                 status: Status::of(p, t),
                 targets,
@@ -647,15 +660,12 @@ impl Thread {
                         body: t.task.ask.clone(),
                     },
                 });
-                let number = {
-                    let mut order: Vec<_> = p.tasks().map(|t| (t.seq, t.task.id)).collect();
-                    order.sort();
-                    order.iter().position(|(_, x)| *x == id).unwrap_or(0) + 1
-                };
+                let number = task_numbers(p).get(&id).copied().unwrap_or(0);
                 let level = p.level(id).unwrap_or(Level::Task);
                 let mut about = format!(
-                    "{} \u{b7} T-{number:03} \u{b7} {}",
+                    "{} \u{b7} {} \u{b7} {}",
                     level.label(),
+                    task_code(number),
                     Status::of(p, t).label()
                 );
                 let links = t.spec_links();
@@ -715,8 +725,7 @@ impl Thread {
                         format!("{abbr} \u{b7} removed from latest revision"),
                     ),
                 };
-                let mut order: Vec<_> = p.tasks().collect();
-                order.sort_by_key(|t| t.seq);
+                let order = opened_order(p);
                 let active_tasks = order
                     .into_iter()
                     .enumerate()
@@ -744,7 +753,7 @@ impl Thread {
                         });
                         matches.then(|| SpecTaskLink {
                             id: t.task.id,
-                            code: format!("T-{:03}", i + 1),
+                            code: task_code(i + 1),
                             title: t.task.title.clone(),
                             status: Status::of(p, t),
                             targets: Vec::new(),
@@ -763,8 +772,7 @@ impl Thread {
                     Some(sub) => format!("{doc} \u{b7} {} / {sub}", s.spec.category),
                     None => format!("{doc} \u{b7} {}", s.spec.category),
                 };
-                let mut order: Vec<_> = p.tasks().collect();
-                order.sort_by_key(|t| t.seq);
+                let order = opened_order(p);
                 let active_tasks = order
                     .into_iter()
                     .enumerate()
@@ -773,7 +781,7 @@ impl Thread {
                     })
                     .map(|(i, t)| SpecTaskLink {
                         id: t.task.id,
-                        code: format!("T-{:03}", i + 1),
+                        code: task_code(i + 1),
                         title: t.task.title.clone(),
                         status: Status::of(p, t),
                         targets: Vec::new(),

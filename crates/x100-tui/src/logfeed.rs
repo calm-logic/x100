@@ -4,7 +4,7 @@
 
 use std::collections::HashMap;
 
-use x100_client::loglines::{LogLines, Row};
+use x100_client::loglines::{LogLines, Row, learn_file_names};
 use x100_client::wording::Names;
 use x100_core::event::{Envelope, ProjectEvent, Seq};
 use x100_core::fold::{DaemonState, ProjectState};
@@ -13,15 +13,6 @@ use x100_core::id::FileId;
 pub const PAGE: u32 = 200;
 pub const CATCH_UP: u32 = 500;
 
-/// Learns the name of every file `events` add, so a removal read later can still name it.
-fn learn(events: &[Envelope<ProjectEvent>], files: &mut HashMap<FileId, String>) {
-    for e in events {
-        if let ProjectEvent::FileAdded(f) = &e.event {
-            files.insert(f.id, f.name.clone());
-        }
-    }
-}
-
 /// The lines for `events`, oldest first in and out.
 pub fn rows(
     events: &[Envelope<ProjectEvent>],
@@ -29,7 +20,7 @@ pub fn rows(
     d: &DaemonState,
     files: &mut HashMap<FileId, String>,
 ) -> Vec<Row> {
-    learn(events, files);
+    learn_file_names(events, files);
     let names = Names {
         project: p,
         daemon: d,
@@ -102,7 +93,7 @@ impl LogFeed {
         else {
             return;
         };
-        learn(&events, &mut self.files);
+        learn_file_names(&events, &mut self.files);
         let names = Names {
             project: p,
             daemon: d,
