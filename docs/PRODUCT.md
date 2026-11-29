@@ -207,6 +207,12 @@ Each item is tagged:
   connecting until the daemon answers, and its projects fill in when it does. A connection that fails is said in
   the app, where the projects would be.
 - **v1** The chief can ask the builder a question and wait for the answer without stopping other work.
+  - **v1 (2026-11-29)** A message of the chief's to the builder is a question when the chief waits on its reply,
+    or when it asks something in words (a question mark that ends a sentence) and does not say it needs no reply
+    ("No reply needed", the words the owner's decision of 2026-11-28 reads in the builder's messages). Every
+    such question waits in the list of what needs the builder, one item each, however many are open and whether
+    or not the chief waits on it, until the builder answers it. Before, only one the chief waited on was listed,
+    and any message of the builder's took every question off the list.
   - **proposed (chief, 2026-11-28)** Which open question a builder's message answers is one rule in the app, the
     terminal interface and the builder's MCP server: a message sent as a reply answers the question it replies to;
     one sent with none answers the chief's newest open question, the one on screen as the builder types. The
@@ -741,12 +747,12 @@ say whether its teams climb better than a lone agent or a team that never change
 - **v1** The "Ask me about" setting decides which actions wait for the builder. The rest go through.
 - **v1** A waiting action shows what it is, why it was flagged, and Approve and Deny.
 - **v1** One list, across every project, shows everything that waits for the builder (the owner's decision of
-  2026-11-17): held actions, questions the chief asked, merges to review, budgets reached, agents stuck (an agent
-  nothing allowed can run, a task the daemon gave up for its agent, an agent whose wait for a driver ran out or
-  whose drivers kept failing with what reached it unread, a chief that stopped without answering, a project with a
-  team that was never initialized), a harness
-  that cannot be used until the builder acts (a refused key, no login, its program gone), work the builder
-  stopped, paused projects, and a merge whose check could not run. Each says its project, what it
+  2026-11-17): held actions, every question the chief asked that the builder has not answered, merges to review,
+  budgets reached, agents stuck (an agent nothing allowed can run, a task the daemon gave up for its agent, an
+  agent whose wait for a driver ran out or whose drivers kept failing with what reached it unread, a chief that
+  stopped without answering, a project with a team that was never initialized), a harness that cannot be used
+  until the builder acts (a refused key, no login, its program gone), work the builder stopped, paused projects,
+  and a merge whose check could not run. Each says its project, what it
   concerns and since when, and carries what the builder can do: Approve or Deny, Review, Send back, Check again,
   Answer, Raise the budget, Look at the agent, Start again, Resume, Try it again. An item leaves the list when it is handled. Work that clears by itself is not in it, though a harness
   the builder turned off is among its reasons: work queued for a usage window, the machine's room or a cool-off,

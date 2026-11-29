@@ -966,6 +966,105 @@ async fn the_terminal_and_mcp_list_the_same_waiting_items() {
     let _ = server.wait().await;
 }
 
+/// A chief that asks three things in a row, waiting on one, and says two things that ask nothing.
+const THREE: &str = r##"
+[harness]
+name = "fake-mcp-three"
+
+[[model]]
+model = "fake-one"
+context_window = 200000
+cache_lifetime_secs = 604800
+efforts = ["low", "medium", "high", "max"]
+price = { input = 1.0, output = 5.0 }
+
+[[turn]]
+when = { start_pack_contains = "PROJECT: not set up yet", input_contains = "Ask me three things" }
+steps = [
+  { call = { message = { to = "builder", body = "Setting it up.", attachments = [], in_reply_to = "{{input:Message}}" } } },
+  { call = { set_up_project = { name = "Asks", intent = "Three questions.", brief = "Ask me three things." } } },
+]
+
+[[turn]]
+when = { start_pack_contains = "ROLE: Chief\n", input_contains = "A task for you: Ask me three things" }
+steps = [
+  { call = { message = { to = "builder", body = "Which revoke case comes first?", attachments = [] } } },
+  { call = { message = { to = "builder", body = "The header is in.", attachments = [] } } },
+  { call = { message = { to = "builder", body = "Is the disk alert still on?", attachments = [] } } },
+  { call = { message = { to = "builder", body = "Shall I add a footer too? No reply needed: I will unless you say.", attachments = [] } } },
+  { call = { message = { to = "builder", body = "Restart on current main?", attachments = [] } }, save = "restart" },
+  { call = { wait = { on = { reply = { message = "{{restart.message}}", from = "builder" } }, task = "{{input:Current task}}", progress = { note = "Asked three things.", done = 10 } } } },
+]
+
+[[turn]]
+repeat = true
+steps = [{ text = "noted" }]
+"##;
+
+/// The questions of the chief's the builder never saw (2026-11-29): only one it waited on was
+/// listed, and only until the builder wrote anything. Now each question waits in `inbox` and in
+/// `x100 waiting`, which the app's list reads too, whether the chief waits on it or not, until
+/// the builder answers it; a message that asks nothing is never listed.
+#[tokio::test(flavor = "multi_thread")]
+async fn every_question_the_chief_asks_waits_until_the_builder_answers_it() {
+    let Session {
+        daemon,
+        mut server,
+        mcp,
+    } = session(THREE).await;
+    call(
+        &mcp,
+        "new_project",
+        json!({ "message": "Ask me three things" }),
+    )
+    .await;
+    wait_for(&mcp, "inbox", "The chief asks: Restart on current main?").await;
+    let questions = |inbox: &str| -> Vec<String> {
+        mcp_waiting(inbox)
+            .into_iter()
+            .filter(|(kind, _)| kind.contains("Question"))
+            .map(|(_, what)| what)
+            .collect::<std::collections::BTreeSet<_>>()
+            .into_iter()
+            .collect()
+    };
+    let inbox = call(&mcp, "inbox", json!({})).await;
+    assert_eq!(
+        questions(&inbox),
+        [
+            "The chief asks: Is the disk alert still on?",
+            "The chief asks: Restart on current main?",
+            "The chief asks: Which revoke case comes first?",
+        ],
+        "{inbox}"
+    );
+    assert_eq!(terminal_waiting(&daemon), mcp_waiting(&inbox), "{inbox}");
+
+    // Answered with no reply named, the newest is answered and the other two wait.
+    let answered = call(&mcp, "send", json!({ "message": "Yes, restart." })).await;
+    assert!(answered.contains("answering msg_"), "{answered}");
+    let deadline = Instant::now() + WAIT;
+    let inbox = loop {
+        let inbox = call(&mcp, "inbox", json!({})).await;
+        if !inbox.contains("Restart on current main?") {
+            break inbox;
+        }
+        assert!(Instant::now() < deadline, "the answer never lands: {inbox}");
+        call(&mcp, "wait", json!({ "timeout_secs": 5 })).await;
+    };
+    assert_eq!(
+        questions(&inbox),
+        [
+            "The chief asks: Is the disk alert still on?",
+            "The chief asks: Which revoke case comes first?",
+        ],
+        "{inbox}"
+    );
+    assert_eq!(terminal_waiting(&daemon), mcp_waiting(&inbox), "{inbox}");
+    mcp.cancel().await.unwrap();
+    let _ = server.wait().await;
+}
+
 /// A daemon that went away, or was started again from another build, while `x100-mcp` ran: no
 /// tool answers from the state held before, which said the project was paused when another
 /// client had resumed it on the new daemon. Each call says what is wrong and how to recover, and
