@@ -183,7 +183,14 @@ pub struct Config {
     pub room_recheck: std::time::Duration,
     /// How long a `wait` is held open in the turn: [`WAIT_HOLD`], or shorter in tests.
     pub wait_hold: std::time::Duration,
+    /// Awaited between a warm driver's sandbox check and its next turn's dispatch, so a test can
+    /// hold the turn there while the builder takes a grant back. `None` but in tests.
+    pub hold_turn: Option<HoldTurn>,
 }
+
+/// See [`Config::hold_turn`].
+pub type HoldTurn =
+    Arc<dyn Fn() -> std::pin::Pin<Box<dyn std::future::Future<Output = ()> + Send>> + Send + Sync>;
 
 pub(crate) struct Shared {
     pub clock: Arc<dyn Clock>,
@@ -203,6 +210,7 @@ pub(crate) struct Shared {
     pub room: RoomProbe,
     pub room_recheck: std::time::Duration,
     pub wait_hold: std::time::Duration,
+    pub hold_turn: Option<HoldTurn>,
     /// Requests out the gate let go whose report must do more than end an action already
     /// recorded: one using an approval, and one recorded only once it has ended.
     pub in_flight: Mutex<HashMap<ActionId, admit::LetOut>>,
@@ -298,6 +306,7 @@ impl Orchestrator {
                 room: config.room,
                 room_recheck: config.room_recheck,
                 wait_hold: config.wait_hold,
+                hold_turn: config.hold_turn,
                 in_flight: Mutex::new(HashMap::new()),
                 checks: tokio::sync::Semaphore::new(check::AT_ONCE),
             }),

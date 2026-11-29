@@ -179,6 +179,7 @@ impl Daemon {
             ]),
             room_recheck: std::time::Duration::from_secs(30),
             wait_hold: config.wait_hold,
+            hold_turn: config.hold_turns.clone().map(hold_turn),
         });
         // Before any driver starts: until then the proxy lets nothing out.
         opened.proxy.admit_with(orch.admission());
@@ -286,4 +287,23 @@ impl Daemon {
         let _ = std::fs::remove_file(&self.socket);
         let _ = std::fs::remove_file(&self.pid_file);
     }
+}
+
+/// The hook `--hold-turns-dir` asks for: a turn waits while `dir/hold` exists, saying so with
+/// `dir/held`. For tests on fake harnesses only.
+fn hold_turn(dir: PathBuf) -> x100_orch::HoldTurn {
+    Arc::new(move || {
+        let dir = dir.clone();
+        Box::pin(async move {
+            let hold = dir.join("hold");
+            if !hold.exists() {
+                return;
+            }
+            let _ = std::fs::write(dir.join("held"), "");
+            while hold.exists() {
+                tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+            }
+            let _ = std::fs::remove_file(dir.join("held"));
+        })
+    })
 }

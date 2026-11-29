@@ -109,6 +109,10 @@ pub struct Config {
     /// `--wait-hold-secs` for tests of the bound, on fake harnesses only, since the real ones'
     /// limits were measured against the default.
     pub wait_hold: std::time::Duration,
+    /// Set by `--hold-turns-dir`, on fake harnesses only: while a file `hold` is in this folder,
+    /// a warm driver's next turn waits between its sandbox check and its dispatch, with a file
+    /// `held` there to say so, so a test can take a grant back in between.
+    pub hold_turns: Option<PathBuf>,
     /// What the daemon's random choices are rolled with, such as a new agent's look: the system's
     /// randomness, or with `--seed` the same numbers every run, for tests and scripted runs.
     pub dice: Arc<dyn Dice>,
@@ -152,6 +156,7 @@ impl Config {
             clock: Arc::new(SystemClock),
             fake_clock: None,
             wait_hold: x100_orch::WAIT_HOLD,
+            hold_turns: None,
             dice: Arc::new(x100_orch::OsDice),
             claude_login: home_dir(".claude", |k| std::env::var_os(k)),
             codex_login: home_dir(".codex", |k| std::env::var_os(k)),
@@ -188,6 +193,7 @@ impl Config {
         let (mut data, mut scripts, mut fake, mut clock) = (None, None, None, None);
         let (mut claude, mut codex, mut antigravity, mut root) = (None, None, None, None);
         let (mut sandbox, mut helper, mut seed, mut hold) = (None, None, None, None);
+        let mut hold_turns = None;
         let mut args = args.into_iter();
         while let Some(arg) = args.next() {
             let slot = match arg.to_str() {
@@ -203,6 +209,7 @@ impl Config {
                 Some("--sandbox-helper") => &mut helper,
                 Some("--seed") => &mut seed,
                 Some("--wait-hold-secs") => &mut hold,
+                Some("--hold-turns-dir") => &mut hold_turns,
                 _ => return Err(format!("unknown argument {arg:?}")),
             };
             let value = args
@@ -292,6 +299,15 @@ impl Config {
                 .and_then(|s| s.parse().ok())
                 .ok_or("--wait-hold-secs needs a whole number of seconds")?;
             config.wait_hold = std::time::Duration::from_secs(secs);
+        }
+        if let Some(dir) = hold_turns {
+            if config.scripts_dir.is_none() {
+                return Err(
+                    "--hold-turns-dir needs --scripts-dir: only fake harnesses' turns are held"
+                        .into(),
+                );
+            }
+            config.hold_turns = Some(PathBuf::from(dir));
         }
         if let Some(start) = clock {
             // A real harness bills real time, so only scripted ones run on a fake clock.

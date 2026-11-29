@@ -2431,6 +2431,17 @@ container's mounts are fixed at start), so a sandbox is made again when what it 
   project has ended, one in a turn too (`StopReason::AccessTakenBack`, a takeover like the builder's replacing a
   driver), and every sandbox that still showed the path is gone with what ran in it, its processes recorded as
   ended with their sandbox. Each agent goes on in a new sandbox.
+- (2026-11-28, PRD-87) No turn starts in a sandbox that still shows a path taken back. The revoke is committed
+  outside the turn loop, and a warm driver's next turn is decided by the router after its sandbox was checked, so
+  the turn is checked again and sent under the project's writer lock, which the revoke is committed under too: a
+  revoke before it ends the warm driver and the turn starts on a new one; a revoke after it finds the turn under
+  way, and it is stopped as above. A turn under way at the revoke is cut, not left to finish, since it could read
+  the path until it ended. The project's preview, in a sandbox of its own made with what the project showed when
+  it started, is stopped too, and the builder starts it again from Preview. Checks and evals make a sandbox for
+  each run, lab trials show no grant, and viewers only resize a terminal driver, never type into it.
+  `x100d --test access a_grant_taken_back_while_a_warm_drivers_turn_is_being_routed_is_gone_in_that_turn` holds a
+  turn there with the daemon's `--hold-turns-dir` (fake harnesses only), and
+  `a_grant_taken_back_stops_the_preview_that_showed_it` checks the preview.
 - Background processes started with `start_process` go with a sandbox made again, after a grant at the agent's next
   turn and after a revoke at once.
 

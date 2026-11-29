@@ -297,6 +297,8 @@ struct PreviewBox {
     name: String,
     id: u64,
     ceo: AgentId,
+    /// What the project showed when it started, fixed with its sandbox's mounts.
+    shown: Vec<Mount>,
     kind: PreviewKind,
 }
 
@@ -438,6 +440,15 @@ impl Sandboxes {
             .await
             .get(&(agent, task))
             .is_none_or(|b| b.shown == wanted)
+    }
+
+    /// What the agent's sandbox shows, if it has one.
+    pub async fn shown(&self, agent: AgentId, task: Option<TaskId>) -> Option<Vec<Mount>> {
+        self.boxes
+            .lock()
+            .await
+            .get(&(agent, task))
+            .map(|b| b.shown.clone())
     }
 
     /// Destroys every sandbox of `project` that does not show what `wanted` says, returning the
@@ -1046,6 +1057,7 @@ impl Sandboxes {
                     name,
                     id,
                     ceo,
+                    shown: shown.to_vec(),
                     kind: PreviewKind::Uncontained(Some(stop_tx)),
                 },
             );
@@ -1130,6 +1142,7 @@ impl Sandboxes {
                 name,
                 id,
                 ceo,
+                shown: shown.to_vec(),
                 kind: PreviewKind::Sandboxed(Box::new(sandbox)),
             },
         );
@@ -1145,6 +1158,26 @@ impl Sandboxes {
     /// CEO id when one was stopped.
     pub async fn stop_project_preview(&self, project: ProjectId) -> Option<AgentId> {
         let preview = self.previews.lock().await.remove(&project)?;
+        let ceo = preview.ceo;
+        self.destroy_preview(preview).await;
+        Some(ceo)
+    }
+
+    /// Stops the project's preview if it no longer shows what `wanted` says, as after a grant
+    /// was taken back, returning its CEO when it did.
+    pub async fn stop_stale_preview(
+        &self,
+        project: ProjectId,
+        wanted: &[Mount],
+    ) -> Option<AgentId> {
+        let preview = {
+            let mut previews = self.previews.lock().await;
+            if previews.get(&project).is_some_and(|p| p.shown != wanted) {
+                previews.remove(&project)
+            } else {
+                None
+            }
+        }?;
         let ceo = preview.ceo;
         self.destroy_preview(preview).await;
         Some(ceo)

@@ -1108,3 +1108,214 @@ async fn the_objectives_eval_reads_what_is_granted_and_shown_until_a_grant_is_ta
     run.client.revoke_access(a, granted.clone()).await.unwrap();
     assert_eq!(scored(2).await.summary, ["shown"]);
 }
+
+/// A warm driver whose next turn is between its sandbox check and its dispatch when the builder
+/// takes the grant back: the turn does not start in the sandbox that shows the folder. The
+/// daemon's `--hold-turns-dir` holds it there (PRD-87, the builder's msg_01M8J9RTJSJ9MP2YGK0STEM5HY).
+#[tokio::test(flavor = "multi_thread")]
+async fn a_grant_taken_back_while_a_warm_drivers_turn_is_being_routed_is_gone_in_that_turn() {
+    if common::available::skip_without_sandbox() {
+        return;
+    }
+    const HELD: &str = r#"
+[harness]
+name = "fake-anthropic"
+
+[[model]]
+model = "fake-small"
+context_window = 200000
+efforts = ["low", "medium", "high"]
+price = { input = 1.0, output = 5.0 }
+
+[[turn]]
+when = { input_contains = "FIRST" }
+repeat = true
+steps = [{ run = "ls %ALBUM% 2>&1; echo MARK-first" }]
+
+[[turn]]
+when = { input_contains = "SECOND" }
+repeat = true
+steps = [{ run = "ls %ALBUM% 2>&1; echo MARK-second" }]
+
+[[turn]]
+repeat = true
+steps = [{ text = "noted" }]
+"#;
+    let env = Env::new();
+    let outside = env.dir.path().join("outside");
+    let album = folder(&outside, "album", &[("inside.txt", "in the album\n")]);
+    let holds = env.dir.path().join("holds");
+    std::fs::create_dir_all(&holds).unwrap();
+    std::fs::write(
+        env.scripts.join("fake.toml"),
+        HELD.replace("%ALBUM%", &album.display().to_string()),
+    )
+    .unwrap();
+    let home = env.dir.path().join("home");
+    std::fs::create_dir_all(&home).unwrap();
+    let mut args = env.daemon_args(Path::new(env!("CARGO_BIN_EXE_x100d-fake-harness")));
+    args.extend(["--hold-turns-dir".into(), holds.clone().into()]);
+    let daemon = DaemonProc::spawn_adding(args, &[("HOME", home.display().to_string())]);
+    let client = env.client().await;
+    let run = Run {
+        env,
+        daemon,
+        client,
+        home,
+    };
+    let a = create_project(&run.client, &run.env, "a").await;
+    let chief = run.ceo(a).await;
+
+    run.say(a, &format!("FIRST look at @{}", album.display()))
+        .await;
+    let first = run.until(a, chief, "MARK-first").await;
+    assert!(first.contains("inside.txt"), "{first}");
+
+    // The chief's driver is warm. Its next turn is held once its sandbox has been checked.
+    std::fs::write(holds.join("hold"), "").unwrap();
+    run.say(a, "SECOND look again").await;
+    // The daemon says so with a file, which no change of its state announces.
+    let until = std::time::Instant::now() + WAIT;
+    while !holds.join("held").exists() {
+        assert!(
+            std::time::Instant::now() < until,
+            "the turn was never held\n{}",
+            dump(&run.client, a)
+        );
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+    let client = run.client.clone();
+    let path = album.clone();
+    let revoke = tokio::spawn(async move { client.revoke_access(a, path).await });
+    run.client
+        .wait_for(WAIT, |s| {
+            let p = s.projects.get(&a)?;
+            p.grants().all(|g| g.grant.path != album).then_some(())
+        })
+        .await
+        .expect("the grant is taken back while the turn is held");
+    std::fs::remove_file(holds.join("hold")).unwrap();
+
+    let second = run.until(a, chief, "MARK-second").await;
+    let second = &second[second.rfind("MARK-first").unwrap_or(0)..];
+    assert!(
+        !second.contains("inside.txt") && second.contains("No such file or directory"),
+        "the turn after the revoke saw the folder: {second}"
+    );
+    // No turn started on the driver whose sandbox was made with the folder: it ran the first
+    // turn only. Stopped mid-turn by the revoke instead, it may have read the folder first.
+    let p = run.client.project(a).unwrap();
+    let old = p
+        .drivers()
+        .filter(|d| d.driver.agent == chief)
+        .min_by_key(|d| d.started)
+        .expect("the chief's first driver");
+    assert_eq!(
+        (old.turns, &old.state),
+        (
+            1,
+            &x100_core::driver::DriverState::Ended(x100_core::driver::EndReason::Retired(
+                x100_core::driver::RetireReason::SandboxChanged
+            ))
+        ),
+        "a turn started in the sandbox that showed the folder: {old:?}"
+    );
+    revoke.await.unwrap().expect("the folder is taken back");
+    drop(run);
+}
+
+/// The project's preview runs in a sandbox of its own, made with what the project showed when it
+/// started. Taking a grant back stops it, so nothing of the project reads or writes the folder
+/// any more; the builder starts it again from Preview (PRD-87).
+#[tokio::test(flavor = "multi_thread")]
+async fn a_grant_taken_back_stops_the_preview_that_showed_it() {
+    if common::available::skip_without_sandbox() {
+        return;
+    }
+    const PREVIEWED: &str = r#"
+[harness]
+name = "fake-anthropic"
+
+[[model]]
+model = "fake-small"
+context_window = 200000
+efforts = ["low", "medium", "high"]
+price = { input = 1.0, output = 5.0 }
+
+[[turn]]
+when = { input_contains = "PREVIEW-TEST" }
+repeat = true
+steps = [
+  { call = { start_process = { name = "dev", command = "while true; do date +%s%N > %ALBUM%/alive; sleep 0.1; done & exec python3 -m http.server 18091 --bind 127.0.0.1", port = 18091 } } },
+  { call = { stop_process = { name = "dev" } } },
+  { run = "echo MARK-recorded" },
+]
+
+[[turn]]
+repeat = true
+steps = [{ text = "noted" }]
+"#;
+    let env = Env::new();
+    let outside = env.dir.path().join("outside");
+    let album = folder(&outside, "album", &[("inside.txt", "in the album\n")]);
+    let run = start(
+        env,
+        &PREVIEWED.replace("%ALBUM%", &album.display().to_string()),
+    )
+    .await;
+    let a = create_project(&run.client, &run.env, "a").await;
+    let chief = run.ceo(a).await;
+    run.say(a, &format!("PREVIEW-TEST with @{}", album.display()))
+        .await;
+    run.until(a, chief, "MARK-recorded").await;
+    run.client
+        .wait_for(WAIT, |s| {
+            s.projects
+                .get(&a)?
+                .project()?
+                .preview_command
+                .as_ref()
+                .map(|_| ())
+        })
+        .await
+        .expect("the preview's command is recorded");
+    run.client
+        .request(x100_proto::StartPreview { project: a })
+        .await
+        .expect("the preview starts");
+    let previewing = |s: &x100_proto::Snapshot| {
+        s.projects
+            .get(&a)
+            .and_then(|p| p.agent(chief))
+            .is_some_and(|r| r.processes.keys().any(|n| n.0 == "x100-preview"))
+    };
+    run.client
+        .wait_for(WAIT, |s| previewing(s).then_some(()))
+        .await
+        .expect("the preview runs");
+    // It writes the folder through the grant.
+    let until = std::time::Instant::now() + WAIT;
+    while !album.join("alive").exists() {
+        assert!(
+            std::time::Instant::now() < until,
+            "the preview never wrote the folder"
+        );
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+
+    run.client
+        .revoke_access(a, album.clone())
+        .await
+        .expect("the folder is taken back");
+    run.client
+        .wait_for(WAIT, |s| (!previewing(s)).then_some(()))
+        .await
+        .unwrap_or_else(|_| panic!("the preview went on\n{}", dump(&run.client, a)));
+    let last = std::fs::read_to_string(album.join("alive")).unwrap();
+    tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+    assert_eq!(
+        std::fs::read_to_string(album.join("alive")).unwrap(),
+        last,
+        "nothing of the project writes the folder any more"
+    );
+}

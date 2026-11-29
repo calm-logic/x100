@@ -687,6 +687,33 @@ impl Loop {
             .destroy_stale(self.ctx.id, &wanted)
             .await;
         crate::processes_ended(&self.ctx, ended).await;
+        // The project's preview runs in a sandbox of its own, made with what the project showed
+        // then, so it goes too; the builder starts it again from Preview.
+        if let Some(ceo) = self
+            .shared
+            .sandboxes
+            .stop_stale_preview(self.ctx.id, &wanted)
+            .await
+        {
+            let name = x100_core::process::ProcessName(crate::PREVIEW_PROCESS.to_owned());
+            self.commit(move |s, _| {
+                if !s
+                    .agent(ceo)
+                    .is_some_and(|a| a.processes.contains_key(&name))
+                {
+                    return Vec::new();
+                }
+                vec![(
+                    Actor::Daemon,
+                    ProjectEvent::ProcessStopped {
+                        agent: ceo,
+                        name,
+                        end: x100_core::process::ProcessEnd::Stopped,
+                    },
+                )]
+            })
+            .await;
+        }
     }
 
     async fn shutdown(&mut self) {
@@ -871,6 +898,11 @@ impl Loop {
         if self.live.contains_key(&slot) && !self.sandbox_current(slot).await {
             self.end(slot, RetireReason::SandboxChanged).await;
         }
+        if self.live.contains_key(&slot)
+            && let Some(hold) = &self.shared.hold_turn
+        {
+            hold().await;
+        }
         let advisory_effort = if !rated && !self.live.contains_key(&slot) {
             crate::triage::route_turn(&self.shared, &self.ctx, agent, &items).await
         } else {
@@ -923,13 +955,47 @@ impl Loop {
                 true
             }
             Ok(Planned::Reuse { compact: false }) => {
-                self.commit(move |s, _| route::found(s, agent)).await;
+                // The router was asked since the sandbox was checked above, and a grant can be
+                // taken back meanwhile. So the turn is checked again and sent under the project's
+                // writer lock, which the revoke is committed under too: it reaches this driver
+                // only if its sandbox still shows what the project shows. A revoke after that
+                // finds the turn under way, and `take_back` stops it.
+                let shown = self.shared.sandboxes.shown(agent, slot_task).await;
+                let Some(live) = self.live.get_mut(&slot) else {
+                    return false;
+                };
+                let mut carried = live.carried.clone();
+                carried.extend(task);
+                let (cmds, ctx) = (live.cmds.clone(), Arc::clone(&self.ctx));
+                let (turn_items, turn_carried) = (items.clone(), carried.clone());
+                let sent = blocking(move || {
+                    ctx.commit(|s, _| {
+                        if shown.is_some_and(|m| m != crate::access::mounts(s)) {
+                            return (Vec::new(), false);
+                        }
+                        let _ = cmds.send(Cmd::Turn {
+                            items: turn_items,
+                            carried: turn_carried,
+                        });
+                        (route::found(s, agent), true)
+                    })
+                })
+                .await;
+                match sent {
+                    Ok(false) => {
+                        self.end(slot, RetireReason::SandboxChanged).await;
+                        return Box::pin(self.turn(slot, items)).await;
+                    }
+                    Ok(true) => {}
+                    Err(e) => eprintln!(
+                        "x100: project {} could not record a turn's start: {e}",
+                        self.ctx.id
+                    ),
+                }
                 if let Some(live) = self.live.get_mut(&slot) {
                     live.busy = true;
                     live.warm_since = None;
-                    live.carried.extend(task);
-                    let carried = live.carried.clone();
-                    let _ = live.cmds.send(Cmd::Turn { items, carried });
+                    live.carried = carried;
                 }
                 true
             }

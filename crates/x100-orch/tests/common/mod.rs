@@ -272,6 +272,7 @@ impl Parts<'_> {
             room: Arc::new(move || *room.lock().expect("room")),
             room_recheck: Duration::from_millis(50),
             wait_hold: x100_orch::WAIT_HOLD,
+            hold_turn: None,
         })
     }
 }
