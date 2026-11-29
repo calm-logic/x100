@@ -15,6 +15,7 @@
 mod body;
 mod call;
 mod forward;
+mod hosted;
 pub(crate) mod tls;
 
 use std::collections::{BTreeSet, HashMap};
@@ -128,6 +129,9 @@ pub enum EgressOutcome {
     HostRefused,
     /// The gate did not admit it; nothing went out.
     NotAdmitted,
+    /// The proxy refused what the request carried, for the reason given; nothing went out. A
+    /// Gemini request with a tool Google runs itself is one.
+    Refused(String),
     /// A tunnel to a pass-through host was opened; what went through it is not known.
     Tunnelled,
     /// The request could not be completed: no connection, a certificate that did not check out,

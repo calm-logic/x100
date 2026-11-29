@@ -382,12 +382,24 @@ programs against the fake provider.
   stays: Claude Code fetches the page itself, through the proxy. **Headless Claude Code** runs under `--bare`,
   which offers only Bash, Edit and Read.
 - **Antigravity** 1.5 offers `search_web`, which it answers with a side request to
-  `gemini-3.1-flash-lite-preview` carrying `tools: [{"googleSearch":{}}]`: Google searches, off the machine. **Not
-  turned off yet.** No switch was found: `settings.json` under `~/.gemini/antigravity-cli/` with
-  `permissions.deny` (`search_web`, `search_web(*)`), `excludeTools`, `tools.exclude`, `disabledTools` or
-  `toolPermission: "strict"` changes nothing in `agy acp`, and `agy` asks no permission before `search_web` even
-  without `--dangerously-skip-permissions`. On a login the proxy relays its hosts untouched, so it cannot strip the
-  tool either.
+  `gemini-3.1-flash-lite-preview` carrying `tools: [{"googleSearch":{}}]`: Google searches, off the machine. No
+  switch in `agy` turns it off: `settings.json` under `~/.gemini/antigravity-cli/` with `permissions.deny`
+  (`search_web`, `search_web(*)`), `excludeTools`, `tools.exclude`, `disabledTools` or `toolPermission: "strict"`
+  changes nothing in `agy acp`, and `agy` asks no permission before `search_web` even without
+  `--dangerously-skip-permissions`.
+  - **On a key** the request goes through the proxy, which lets a Gemini call (`:generateContent`,
+    `:streamGenerateContent` or `cachedContents`, on any API version) carry only `functionDeclarations`, in
+    either spelling. Any other tool is refused with 403 and the reason, before anything of it goes out:
+    `googleSearch`, `urlContext`, `codeExecution` (which `agy` does not use) and any Google adds later, in camel
+    or snake case. So is a body the proxy cannot read whole: compressed, over 4 MiB, not JSON, or a batch or live
+    session. The model is told `search_web` failed, with the proxy's reason, and the turn goes on to its end
+    (`x100-vault --test real_tools antigravity_on_a_key_has_its_hosted_search_refused_and_the_turn_goes_on`).
+    The Log records the refused request with the harness, the tool and why, never the key
+    (`x100-vault --test hosted_tools`).
+  - **On a login** the proxy relays `agy`'s hosts untouched, so the search is not refused. The builder chose to
+    keep Antigravity logins in automatic choice (2026-11-28, PRD-87), and Settings says on the login's line that
+    `search_web` and `urlContext` can fetch any address the model names, outside x100's sight. Once `agy` has a
+    switch for either, x100 turns both off and the caveat goes.
 
 The builder denied a `POST http-intake.logs.us5.datadoghq.com` on 2026-11-28 (action `act_01M8HN7ZJZ8HE73HP6MDN6DZMS`,
 12:03:56 CST). It was not a driver's: an agent ran the real `claude -p` by hand in its sandbox with a clean

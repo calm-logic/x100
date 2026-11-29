@@ -131,6 +131,7 @@ pub fn drain(
             let end = match &report.outcome {
                 EgressOutcome::Answered(_) | EgressOutcome::Tunnelled => EgressEnd::Went,
                 EgressOutcome::HostRefused => EgressEnd::RefusedByProxy,
+                EgressOutcome::Refused(why) => EgressEnd::Refused(why.clone()),
                 EgressOutcome::NotAdmitted => EgressEnd::NotAdmitted,
                 EgressOutcome::Failed(why) => EgressEnd::Failed(why.clone()),
             };

@@ -850,6 +850,9 @@ pub fn settings(p: &ProjectState, d: &DaemonState) -> Option<String> {
                 models.join(", ")
             }
         );
+        if let Some(caveat) = words::harness_caveat(&h.kind) {
+            let _ = writeln!(out, "    {caveat}");
+        }
     }
     let grants: Vec<String> = p
         .grants()

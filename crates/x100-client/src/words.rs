@@ -89,6 +89,19 @@ pub fn harness_account(daemon: &DaemonState, h: &x100_core::harness::Harness) ->
     base.to_owned()
 }
 
+/// What the builder should know before allowing a harness: a tool of the harness's own that
+/// reaches past x100's sight and that x100 cannot turn off (PRD-87).
+pub fn harness_caveat(kind: &x100_core::harness::HarnessKind) -> Option<&'static str> {
+    match kind {
+        x100_core::harness::HarnessKind::AntigravityLogin => Some(
+            "On this login, Antigravity's web search (search_web) and Google's URL reading \
+             (urlContext) run at Google: they can fetch any address the model names, outside \
+             x100's sight. Antigravity has no switch for them yet.",
+        ),
+        _ => None,
+    }
+}
+
 /// Whose allowance a usage window is: the harnesses on a login, named with the login's
 /// directory, or a headless harness's own account.
 pub fn account(daemon: &DaemonState, account: &Account) -> String {
@@ -702,6 +715,29 @@ fn word_form(verb: &str, word: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_an_antigravity_login_carries_the_hosted_tools_caveat() {
+        use x100_core::harness::HarnessKind as K;
+        let said = harness_caveat(&K::AntigravityLogin).expect("a caveat");
+        for word in [
+            "search_web",
+            "urlContext",
+            "any address",
+            "outside x100's sight",
+        ] {
+            assert!(said.contains(word), "{word} in {said}");
+        }
+        for kind in [
+            K::Antigravity,
+            K::ClaudeCode,
+            K::ClaudeCodeTerminal,
+            K::Codex,
+            K::CodexTerminal,
+        ] {
+            assert_eq!(harness_caveat(&kind), None, "{kind:?}");
+        }
+    }
 
     #[test]
     fn a_step_says_its_verb_once() {
