@@ -5,6 +5,24 @@ for the session that orchestrates it. The full running log, run by run, is in `g
 
 ## Where the build stands
 
+- **Project sidebar waiting counts (2026-11-29, reviewed by Tech).** Project rows count the shared waiting
+  list and open the oldest item's destination. The Projects header now has a focusable new-project control.
+  The daemon's blocked harnesses and Stop everything are in Settings. Notifications still arrive when
+  Settings covers the selected project. The app worker's nine focused tests passed, including a review
+  click from the project row and the Settings notification regression. Real app evidence was captured
+  on Xvfb with OpenGL (fil_01M8M5X3HXYYHJ57XATNSKZY75). macOS and Windows remain unverified.
+- **The builder's waiting list shows every unanswered chief question (2026-11-29, reviewed by Tech).**
+  A chief message appears when a wait names it or when it asks in words and requests a reply. The shared list
+  keeps each open until its reply arrives. Ordinary sends select the latest open question in chat order, and
+  new threads leave questions open. The two new core and MCP regressions failed with the fix removed and
+  passed with it. The worker also exercised the terminal waiting command and replayed all eight stored-log
+  tests. The warm-driver stop and handoff race is tracked separately. macOS remains unverified.
+- **Daemon job and turn-start races (tsk_01M8M15ZGX03ETJM0P8Q6FGCE1, 2026-11-29, reviewed by Tech).**
+  Cool-offs, backoffs and usage resets share the daemon scheduler's writer lock. The writer checks the project
+  total again before starting a work turn. A refused lab-turn start records the driver as failed before freeing
+  its slot. Router and daemon capacity fixtures observe the report guard. The worker passed 137 orchestrator
+  unit tests, 11 router integration tests and four daemon capacity tests, with no skips under
+  `X100_SKIP=browser,containers`. Scoped Clippy and formatting passed. macOS remains unverified.
 - **Agents read the project's files (Core worker, tsk_01M8M35NF9CMK5FHQQAM4F3XPA, 2026-11-29, reviewed by Tech).**
   A new agent tool, `read_file { file }`, **proposed (Tech, 2026-11-29)**. A text file comes back as text, at
   most 256 KiB; a PNG, JPEG, GIF or WebP image as an MCP image block, at most 5 MiB. Other kinds, larger files
