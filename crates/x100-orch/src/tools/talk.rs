@@ -478,6 +478,7 @@ pub(super) fn schedule(at: &At, when: Schedule, does: &JobRequest) -> Result<Pla
                 ask,
                 effort,
                 parent: Some(parent),
+                parent_tier: at.driver_tier(),
             }
         }
     };

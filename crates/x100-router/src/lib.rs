@@ -8,8 +8,8 @@
 //! harness runs on, and the cap per login, are in the daemon's log. The log is the
 //! record, so nothing here is stored; the orchestrator calls these and appends what they decide.
 //!
-//! - [`choose`]: the agent's warm driver if it is compatible, else the cheapest compatible new
-//!   one, else every reason nothing is. Compatible is the table of seven rules in [`rules`].
+//! - [`choose`]: the first compatible choice in task-list or tier order, keeping a warm driver
+//!   at the same priority, or every reason no driver fits. [`rules`] checks compatibility.
 //! - [`upkeep`]: what becomes of a warm driver between turns: kept, compacted or ended.
 //! - [`hand_off`]: why a healthy driver mid-task should hand its task to another.
 //! - [`bill`]: who pays for a turn and which budgets the charge reaches.
@@ -34,8 +34,8 @@ pub use choose::{Choice, Decision, Ending, Need, Warm, choose};
 pub use cool::{cool_off, cool_off_over};
 pub use ledger::{Billed, bill};
 pub use rank::{Rank, Role, rank};
-pub use rules::{chat_pick, needs, task_list};
-pub use tier::floor;
+pub use rules::{chat_pick, needs};
+pub use tier::{floor, leaf_tier};
 pub use upkeep::{
     DEFAULT_WARM, LONG_CACHE_LIFETIME, Upkeep, hand_off, has_active_tasks, upkeep, warm_until,
     warm_until_with,

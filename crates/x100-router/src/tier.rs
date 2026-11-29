@@ -4,8 +4,7 @@
 //! top tier for hard and very hard work. The chief's new drivers run on that tier or above, and
 //! "cheapest" then picks the lowest that is allowed. When no harness the builder allows that this
 //! daemon can start offers a model of that tier or above, the floor drops to the highest tier the
-//! builder does allow, so the chief always starts. Nothing else's driver is chosen by tier, and a
-//! project whose first message was never rated, as in a log from before ratings, has no floor.
+//! builder does allow. A project whose first message was never rated has no floor.
 //!
 //! A warm driver is not ended for its tier: the floor only moves when the builder allows a higher
 //! tier, and the chief's next new driver takes it.
@@ -43,4 +42,22 @@ fn allowed_tiers(world: &World) -> Vec<Tier> {
         .filter(|h| allowed.contains(&h.id) && world.installed.harnesses.contains(&h.id))
         .flat_map(|h| h.models.iter().map(|m| m.tier))
         .collect()
+}
+
+/// A manager works at the delegator's tier. A leaf works one tier down, with Small as its floor.
+pub fn delegated(parent: Tier, manager: bool) -> Tier {
+    if manager { parent } else { leaf_tier(parent) }
+}
+
+/// The automatic target for a leaf worker.
+pub fn leaf_tier(parent: Tier) -> Tier {
+    match parent {
+        Tier::Top => Tier::Mid,
+        Tier::Mid | Tier::Small => Tier::Small,
+    }
+}
+
+/// Closest tiers at or below the target come first, then the higher tiers in ascending order.
+pub fn preference(target: Tier, actual: Tier) -> (bool, u8) {
+    (actual > target, (target as u8).abs_diff(actual as u8))
 }

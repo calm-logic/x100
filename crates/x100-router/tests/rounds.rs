@@ -82,12 +82,14 @@ fn decide(p: &Project, warm: Option<x100_router::Warm>) -> Result<Decision, Vec<
         &w,
         &Need {
             agent: p.lead,
+            task: None,
             purpose: Purpose::Work,
             warm,
             avoid: Default::default(),
             in_flight: false,
             model: None,
             effort: None,
+            advisory_effort: None,
         },
     )
 }
@@ -112,7 +114,7 @@ fn a_round_at_its_budget_starts_no_turn_whoever_pays() {
 #[test]
 fn an_ended_round_stops_a_warm_driver_too_until_the_next_round_opens() {
     let mut p = project();
-    let warm = p.warm(small(), Effort::Low, 1_000);
+    let warm = p.warm(mid(), Effort::Medium, 1_000);
     p.task(Effort::Low);
     round(&mut p, 1, RoundEvent::Ended(RoundEnd::Time));
     assert_eq!(
