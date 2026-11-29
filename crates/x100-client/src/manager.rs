@@ -100,6 +100,9 @@ pub(crate) async fn run(
 
 impl Manager {
     fn announce(&self, change: Change) {
+        if let Change::Connection { connected } = change {
+            self.shared.connected.store(connected, Ordering::SeqCst);
+        }
         let _ = self.shared.changes.send(change);
     }
 
@@ -277,10 +280,11 @@ impl Manager {
                 return End::Refused;
             }
         }
+        // Connected before ready: a client that has just connected is never read as stale.
+        self.announce(Change::Connection { connected: true });
         if let Some(r) = ready.take() {
             let _ = r.send(Ok(()));
         }
-        self.announce(Change::Connection { connected: true });
         loop {
             tokio::select! {
                 line = conn.lines.next_line() => match line {

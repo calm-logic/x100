@@ -123,11 +123,26 @@ impl ServerHandler for Server {
             Ok(c) => c,
             Err(why) => return Ok(result(why, true)),
         };
-        Ok(
-            match calls::call(&client, &self.daemon.confirms, spec.tool, &args).await {
-                Ok(text) => result(text, false),
-                Err(why) => result(why, true),
-            },
-        )
+        // A client that lost the daemon still holds its last snapshot: nothing is answered from
+        // it, before the call or from one the connection went down under, such as a `wait`.
+        let stale = || client.stale().map(|s| s.says(x100_client::link::RESTART_MCP));
+        if let Some(why) = stale() {
+            return Ok(result(why, true));
+        }
+        let answer = calls::call(&client, &self.daemon.confirms, spec.tool, &args).await;
+        if let Some(why) = stale() {
+            // What the call did before the connection went still happened, so it is said too.
+            return Ok(result(
+                match answer {
+                    Ok(text) => format!("{why}\nThe call had answered, before that: {text}"),
+                    Err(_) => why,
+                },
+                true,
+            ));
+        }
+        Ok(match answer {
+            Ok(text) => result(text, false),
+            Err(why) => result(why, true),
+        })
     }
 }
