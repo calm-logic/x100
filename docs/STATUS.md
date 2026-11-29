@@ -5,6 +5,49 @@ for the session that orchestrates it. The full running log, run by run, is in `g
 
 ## Where the build stands
 
+- **x100d `dogfood` passes again: a sandbox's cargo no longer depends on the daemon's PATH (2026-11-29, built by
+  Tech). Touches sandboxing (the build-slot cargo shim).** From the build slots (c098cbe4, f44d6fa7) on, the shim in
+  `sb/builds/bin/cargo` ran the first cargo on the daemon's `PATH` when `~/.cargo/bin` had none. A sandbox that
+  did not show that cargo, such as a wrapper of the builder's, exited 127 on every cargo command
+  ("ionice: failed to execute …"), a merge's check among them. That check was "could not run", so the merge
+  waited for the builder, and `a_repository_opens_as_a_project_and_a_worker_builds_tests_and_lands_a_change`
+  failed at dogfood.rs:434. The shim now takes `$CARGO_HOME/bin/cargo`, the toolchain the sandbox's setup names,
+  then the next `cargo` on its `PATH` that is not itself, and with none it says to show the toolchain.
+  - Test: x100d lib `a_cargo_the_sandbox_does_not_show_is_found_in_the_toolchain_it_is_told_of`, which fails without
+    the change with the same `ionice` line.
+  - `dogfood` in Tech's sandbox, with a wrapper `cargo` first on `PATH` and `CARGO_HOME` on the real toolchain:
+    9e779405 failed 1 of 1, at :434 with "Change and check" Promoting; the fix passed 2 of 2. With no wrapper, 9e779405
+    passed 2 of 2, so the cause depends on the machine's `PATH`. The builder's host failure is taken to be this
+    one, which is not confirmed on the host.
+  - Not verified on macOS.
+- **x100d capacity "7 drivers live on a cap of 6", explained and fixed (tsk_01M8J21K21AWCJDCW1KP2QWSP6,
+  2026-11-28, built by the Router worker, reviewed by Tech).** The project's job clock fired jobs without the
+  writer lock, so a driver's end, appended with the cancel of its warm-period job, was refused when that job fired
+  between the commit's read and its append. The driver stayed live in the log after its room went back, and later
+  starts for its agent were refused "already acts". The job clock now fires under the project writer
+  (`Scheduler::writer`). Also: the router neither reuses nor frees the room of a warm driver that has ended; a swarm
+  driver acts for its own task (`driver::acts_for`), which also charges its cost there; no turn starts in a round a
+  charge has ended; a start the log refuses is retried and is not a failure. Load (32 cores, 48 busy loops, the
+  worker's runs): x100d capacity 10 of 10 alone and loaded, orch swarm 20 of 20 and 20 of 20; before the lock fix
+  x100d failed 1 in 10 alone. Tech's rerun after the merge: core 238, jobs 21, router 36, orch 273, x100d lib 12,
+  `capacity` 4, `build_slots` 1, `done_on_main` 1 and `keep_session` 6, all passed; clippy and fmt clean. Follow-ups
+  are with the Router worker (tsk_01M8M15ZGX03ETJM0P8Q6FGCE1). Not verified on macOS.
+- **A Done builder task's work reaches main again (real_e2e red main, 2026-11-28, built, reviewed by Tech).**
+  x100-app `real_e2e` `the_same_run_goes_through_on_the_fake_provider` failed at real_e2e.rs:470 from keep-session's
+  merge (a38017d7) on, for two causes. Claude Code 2.1.332 in a terminal moves an MCP call still open after 114 s
+  into the background, so a held `wait` stopped holding the turn and the chief reported the builder's task with
+  its lead's work still open: both Claude Code drivers now set `CLAUDE_CODE_MCP_AUTO_BACKGROUND_MS=0` and
+  `CLAUDE_CODE_DISABLE_MCP_TASK_BACKGROUND=1` (`HELD`). And a turn whose held wait was answered inside it, then
+  ended without `report` or `wait`, counted as having waited and was never nudged; it is now a turn without
+  progress (`turns::unfinished`). New x100d `done_on_main` checks by commit that a Done builder task's work is on
+  main; it fails on 4a9dd5f3. The worker's real_e2e fake-provider runs: 3 of 3 idle, 2 of 2 under load, up to and
+  including the main check; the headless-Chromium step after it was SKIPPED (no `/snap/bin/chromium` in
+  sandboxes). Tech's rerun after the merge (`X100_SKIP=browser,containers`, nice'd): x100-drivers lib 48 and
+  `claude_terminal` 8, x100-orch 271, x100d `done_on_main` 1, `keep_session` 6, `handoff` 4, `review` 8 and
+  `beginning` 1 pass, real_e2e as above with its browser step SKIPPED; clippy on drivers, orch and x100d and fmt
+  clean. Not checked here: real_e2e's browser step and x100d `dogfood` (needs a network), both for the builder's
+  host run. Open: a completed `report` is not refused while a task delegated under it is still open (follow-up
+  raised). Not verified on macOS.
 - **The container backend's `stop_process` returns only once the process has ended inside (2026-11-28, built,
   reviewed by Tech). Touches sandboxing.** The load flake in `container::a_served_port_is_reachable_on_the_hosts_loopback_only`
   ("from a" at contract.rs:976) was a real bug: a stopped server still answered in its container. The helper's

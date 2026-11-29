@@ -29,7 +29,6 @@ pub(crate) struct ProjectCtx {
     pub dice: Arc<dyn Dice>,
     /// The project's job clock, which learns of a job only from `schedule` or a wake.
     jobs: Scheduler<ProjectState>,
-    lock: Mutex<()>,
     /// Held while a trial runs, so the project's trials run one after another and each one's
     /// spending is weighed against the lab's cap with nothing else spending it.
     pub lab: tokio::sync::Mutex<()>,
@@ -60,7 +59,6 @@ impl ProjectCtx {
             clock,
             dice,
             jobs,
-            lock: Mutex::new(()),
             lab: tokio::sync::Mutex::new(()),
             checking: Mutex::new(Default::default()),
             check_lanes: Mutex::new(Default::default()),
@@ -97,11 +95,13 @@ impl ProjectCtx {
         self.store.log.with_state(git_of)
     }
 
-    /// Takes the lock. Blocks, so it is called on a blocking thread.
+    /// Takes the lock, which the project's job clock holds too while it fires a job, so no job
+    /// fires between a commit's read and its append. Blocks, so it is called on a blocking
+    /// thread.
     pub fn writer(&self) -> Writer<'_> {
         Writer {
             ctx: self,
-            _held: self.lock.lock().expect("project writer lock"),
+            _held: self.jobs.writer(),
         }
     }
 
@@ -162,4 +162,48 @@ pub(crate) fn git_of(state: &ProjectState) -> Option<Git> {
         .project()
         .and_then(|p| p.code_dir.as_ref())
         .map(|dir| Git::new(dir.clone()))
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+
+    use x100_core::dice::SeededDice;
+    use x100_core::id::ProjectId;
+    use x100_core::testing::fernleaf;
+    use x100_core::time::{Clock, FakeClock};
+    use x100_jobs::Scheduler;
+    use x100_store::ProjectStore;
+
+    use super::ProjectCtx;
+
+    /// tsk_01M8J21K21AWCJDCW1KP2QWSP6: a driver's end is appended with the cancel of its warm
+    /// period's job, read as scheduled under the project's writer. The job clock fired that job
+    /// without the writer, between the read and the append, and the whole append was refused
+    /// ("Job in state Done does not accept Cancelled"): the end never reached the log, the driver
+    /// stayed live there after its room went back, and the log held 7 drivers on a cap of 6.
+    /// Firing a job now takes the writer, so it falls before a commit's read or after its append.
+    #[test]
+    fn the_job_clock_fires_under_the_project_writer() {
+        let f = fernleaf();
+        let dir = tempfile::tempdir().unwrap();
+        let fake = FakeClock::new(f.log[0].at);
+        let clock: Arc<dyn Clock> = Arc::new(fake.clone());
+        let store = ProjectStore::open(dir.path(), Arc::clone(&clock)).unwrap();
+        let jobs = Scheduler::new(store.log.clone(), Arc::clone(&clock));
+        let ctx = ProjectCtx::new(
+            ProjectId::from_u128(1),
+            store,
+            clock,
+            Arc::new(SeededDice::new(7)),
+            jobs.clone(),
+        );
+        let writer = ctx.writer();
+        assert!(
+            jobs.try_writer().is_none(),
+            "no job fires while a writer holds the log"
+        );
+        drop(writer);
+        assert!(jobs.try_writer().is_some());
+    }
 }

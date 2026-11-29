@@ -196,6 +196,20 @@ turn and Warm between turns.
 - Warm → Ended when retired. Any state that is not final → Ended when stopped, or → Failed.
 - Ended and Failed are final and record why. A **live** driver is one in any state that is not final, Warm
   included, since it still holds a process. A machine's cap counts live drivers.
+- A start's room on the machine and on its login is taken when the router decides it, inside the same lock as
+  the decision (`x100-orch` `fleet.rs`), before the driver's task writes `DriverStarted`, and given back after
+  the driver's end is in the log. So two starts decided against one free slot cannot both be admitted. A turn
+  loop hears that a driver ended only after that, and may still offer it to the router as the agent's warm
+  driver; a warm driver whose end is in the log is no warm driver, so it is neither reused nor its room freed a
+  second time for the driver that replaces it (tsk_01M8J21K21AWCJDCW1KP2QWSP6).
+- The task a work driver acts for is one rule, `x100_core::driver::acts_for`, which the orchestrator's driver
+  slots and the fold's refusal of a second driver for a task both read. A driver started for a task (a worker
+  with `max_concurrency > 1` starts one per task) acts for that task alone, whatever its agent took up last. One
+  started for no task acts for its agent's current task when the agent runs one driver at a time, and for none
+  when it runs several. Each turn's cost is charged to the task its driver acts for.
+- A start the log refuses, decided on a state that changed before the start was written, is no failure:
+  nothing ran, so it does not count toward the three that give a task up and hands nothing on. The agent is
+  tried again once one of its drivers ends, something new reaches it, or something that could help happens.
 
 **Task.** New idea → In progress → In review → Promoting → Done.
 
@@ -1047,12 +1061,22 @@ above. The hold is four minutes because Claude Code ends a call after 60 s unles
 otherwise and Codex's `exec` gives its model a running cell after about 31 s (both measured on the fake provider,
 2026-11-28, by the `#[ignore]`d `how_long_*_keeps_a_tool_call_open` tests). So the drivers set
 `MCP_TOOL_TIMEOUT` and `tool_timeout_sec` to ten minutes, and the guide asks a model whose tools run inside
-`exec` to start a `wait` with `// @exec: {"yield_time_ms": 300000}`. Four minutes is also inside the providers'
+`exec` to start a `wait` with `// @exec: {"yield_time_ms": 300000}`. Claude Code 2.1.332 in a terminal also
+moves a call still open after about two minutes (114 s measured, in `x100-app`'s `real_e2e`) into the
+background, tells the model to keep working, and brings the answer in later outside any turn the daemon gave: a
+chief whose held `wait` was moved went on to report with its lead's work still open. So both Claude Code drivers
+also set `CLAUDE_CODE_MCP_AUTO_BACKGROUND_MS=0`, which turns that timer off, and
+`CLAUDE_CODE_DISABLE_MCP_TASK_BACKGROUND=1`, which turns off moving a call aside when a message arrives (read
+in its code, not measured); `HELD` in `crates/x100-drivers/src/claude/mod.rs` lists them. Four minutes is also inside the providers'
 five-minute prompt cache and the warm period, so a `wait` called again reads its context from the cache, and far
 inside the stall limit while a tool runs. The hold answers early when its driver's desk is closed or its turn is
 over. A daemon that stops drops the open call; the wait stays recorded, and the next item starts a turn as
 above. With turns run one at a time (`serial`, on the fake clock) nothing is held, since a held call would keep
-every other turn from starting.
+every other turn from starting. A turn that waited is one without progress again once its wait was answered
+inside it: what came was given to the turn, so nothing is left in the inbox to bring the next one, and a model
+that read it and ended its turn without a report or another `wait` has left its task. It is nudged like any
+such turn (`turns::unfinished`); counting it as waiting left a lead idle for ever with its worker's report read
+and its task open (tsk_01M8JJVSTY92NFNZE6SKAFR9BD, `x100d/tests/done_on_main.rs`).
 
 **proposed (2026-11-28)** While an agent is busy on such a harness, a comment on its task from its
 supervisor or the builder rides on its next tool result, after the line "STEER (act on this now):", and is
@@ -1783,7 +1807,11 @@ set minimum is refused, and a repeating job that wakes agents is an action the g
 **proposed** One clock in the daemon fires every job, so everything time-based in x100 takes one path: it is in
 the log, it survives a restart, and in tests it runs on a fake clock that the test moves by hand. The one timer
 that is not a job is stall detection on a running driver, which `x100-drivers` keeps on the same clock. A job
-that fell due while the daemon was stopped fires once when it starts, however many times it was due. While a project is
+that fell due while the daemon was stopped fires once when it starts, however many times it was due. A job's
+`Fired` is appended under the same lock as the project's other writers hold while they read, decide and append
+(`Scheduler::writer`), so no job fires between a writer's read and its append. Without it, a driver's end, which
+cancels its warm period's job in the same append, was refused whole when that job fired in between: the end never
+reached the log, and the driver stayed live there after its room went back (tsk_01M8J21K21AWCJDCW1KP2QWSP6). While a project is
 paused, its jobs wait, but for a warm period's end (see [What needs the builder](#what-needs-the-builder-pause-and-stop)).
 
 A job firing costs nothing. The work it causes is charged as usual.
@@ -1855,6 +1883,10 @@ by something no agent can reach.
   the next round on their branches.
 - **Between rounds.** From a round's end until its score is recorded, no turn starts (the router's rule 7
   answers `Incompatible::RoundOver`), and an open round whose spend has reached its budget starts none either.
+  A turn is decided on what the log holds and written later by its driver's task, and another driver's charge
+  can end the round in between, so the same rule is read again when the turn is written, under the project's
+  writer. A turn held there is not written: the driver stays warm, its items wait, and the loop decides again,
+  which queues the agent for the next round.
   An agent stopped by this and by no budget or capacity, even with other drivers left out because they are
   not allowed, run at no effort in its range or are on a blocked harness (`DriverWait::RoundEnd`), waits for
   a driver with no deadline and tells nobody, since its wait ends within the eval's time limit; the next round
@@ -2288,8 +2320,11 @@ one folder. Three daemon settings, shown with the others in `daemon_settings`:
   its worktrees among it (x100d `build_slots` tests each);
 - `build_memory_floor`, the free memory a build waits for once it has its slot (8 GB).
 
-At start the daemon writes `sb/builds/bin/cargo`, a shim that runs the cargo in `~/.cargo/bin`
-(`x100d::contain::build_shim`), and its own slots beside it. Before a sandbox is made, the daemon makes any of
+At start the daemon writes `sb/builds/bin/cargo`, a shim that runs the cargo in `~/.cargo/bin`, else the first
+on the daemon's `PATH` (`x100d::contain::build_shim`), and its own slots beside it. A sandbox that does not show
+that cargo, such as a wrapper of the builder's earlier on the daemon's `PATH`, gets the one in `$CARGO_HOME/bin`,
+the toolchain its setup names, else the next `cargo` on its `PATH` that is not the shim; with none the shim says
+to show the toolchain and exits 127, as a missing command does. Before a sandbox is made, the daemon makes any of
 `slot0` to `slot<n-1>` missing in the folder (`ensure_slots`), leaving the others as they are. Every agent's, lab
 driver's, check's and preview's sandbox, and every process an agent starts, shows both folders read-only, with
 the shim's `bin` first on its `PATH` and the slots, their number and the floor in `X100_BUILD_SLOTS`,
