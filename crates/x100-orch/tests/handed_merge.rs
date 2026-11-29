@@ -178,18 +178,19 @@ async fn a_failed_merge_of_a_handed_on_task_tells_each_agent_what_is_its_to_do()
     })
     .await;
     let s = w.state();
-    for told in read(&s, coder, marker) {
-        assert!(
-            !told.contains("You handed it to") && !told.contains("back with you"),
-            "Coder reads an item as if the task were its own to report: {told}"
-        );
-        assert!(
-            told.contains(&format!(
-                "It is no longer with you: it is with {tech} (Tech) now"
-            )),
-            "{told}"
-        );
-    }
+    // A task item of Coder's read now, as one Coder had not read yet when the task moved on would
+    // be: the conflict notice the daemon sent it, say.
+    let told = x100_orch::pack::describe(&s, coder, &InboxItem::Task { task: marker });
+    assert!(
+        !told.contains("You handed it to") && !told.contains("back with you"),
+        "Coder reads the task as if it were its own to report: {told}"
+    );
+    assert!(
+        told.contains(&format!(
+            "It is no longer with you: it is with {tech} (Tech) now"
+        )),
+        "{told}"
+    );
     let techs = read(&s, tech, marker).join("\n");
     assert!(
         techs.contains(&format!(
