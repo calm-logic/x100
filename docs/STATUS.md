@@ -5,6 +5,21 @@ for the session that orchestrates it. The full running log, run by run, is in `g
 
 ## Where the build stands
 
+- **Tests that raced the daemon under load now wait on what it announces (2026-11-28, built, reviewed by Tech).**
+  x100d `tests/common/until.rs` (`until`, `until_while`, `working`, `HUNG`), shared by path with the app's
+  tests: a wait lasts while the project still works towards what it waits for, and fails at once, with the
+  project's state, when nothing is left working; the client catches up with the daemon before the test reads on;
+  `HUNG` (10 min) is only a hang guard, and `create_project` uses it. The x100-mcp merge test approved before the
+  merge was held for review and now waits for "Waits for your review"; `MergeView::stage` reads an action still
+  being ruled on as `Ruling`, so a client folding event by event never sees a merge landing before it is held
+  (x100-orch `a_merge_the_gate_has_not_ruled_on_never_reads_as_landing_event_by_event`); 30/30 alone, 10/10 under
+  load, base 0/10. The x100d review wait-on-merge tests (base failed 8 of 9 under load) pass 10/10 under load.
+  x100d sandbox (waits only; every containment assertion unchanged), expose, memory and triage wait with `until`;
+  two picked the chief's reply by its place in the chat and now go by id. Not fixed and raised: the restart test,
+  bench climb, the antigravity driver test, objective's round-at-budget and the app window test
+  (tsk_01M8JGBG86CAVTDS9FMQ0F1S6H); a product race in per-agent driver slots (tsk_01M8JGBKVQBNGM8HY5D5XVQVK7).
+  The capacity test's "7 drivers live over a cap of 6" was not reproduced in 17 runs and is not explained; the
+  test now replays the log and fails on the first state over the cap, naming the events around it.
 - **A delegator above a task handed on whole keeps its wait (2026-11-28, built, reviewed by Tech).** Handing a
   task on, at any depth, takes no wait from anyone above. Every delegator in the chain may `wait` on its report
   (`Assignment::delegated_by`), and an agent that handed it on waits in it (`Assignment::handed_on_by`, any depth).
