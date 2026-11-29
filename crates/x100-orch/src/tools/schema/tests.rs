@@ -250,6 +250,11 @@ fn samples(tool: Tool) -> Vec<ToolCall> {
         Tool::CancelJob => vec![ToolCall::CancelJob {
             job: JobId::from_u128(5),
         }],
+        Tool::ListPlannedTasks => vec![ToolCall::ListPlannedTasks {}],
+        Tool::DiscardTask => vec![ToolCall::DiscardTask {
+            task,
+            reason: "Superseded".into(),
+        }],
         Tool::RaiseTask => vec![
             ToolCall::RaiseTask {
                 title: "Dark mode".into(),

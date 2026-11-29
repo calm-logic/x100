@@ -105,6 +105,13 @@ impl ProjectState {
         Ok(())
     }
 
+    /// Every task in opening order, including discarded ones, so task numbers stay stable.
+    pub fn opened_tasks(&self) -> Vec<&TaskRecord> {
+        let mut order: Vec<_> = self.tasks().collect();
+        order.sort_by_key(|t| (t.seq, t.task.id));
+        order
+    }
+
     /// The tasks at the top of the tree, in the order they were opened. Those an earlier build
     /// opened are all here, since tasks were a flat list then; they name no spec.
     pub fn roots(&self) -> Vec<&TaskRecord> {
@@ -152,10 +159,13 @@ impl ProjectState {
             evidence_below: 0,
         };
         for c in &rec.children {
+            let own = self.tasks.get(c).map(|t| &t.state);
+            if matches!(own, Some(TaskState::Discarded)) {
+                continue;
+            }
             let Some(child) = self.rollup(*c) else {
                 continue;
             };
-            let own = self.tasks.get(c).map(|t| &t.state);
             out.phase = out.phase.max(child.phase);
             out.below += 1 + child.below;
             out.finished_below +=

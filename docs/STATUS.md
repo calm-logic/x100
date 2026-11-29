@@ -5,6 +5,16 @@ for the session that orchestrates it. The full running log, run by run, is in `g
 
 ## Where the build stands
 
+- **Planned work can be discarded (2026-11-29, PRD-6 and PRD-90).** The chief and branch managers can
+  discard planned work with a reason. `list_planned_tasks` uses the same opening-order numbers as the
+  roadmap. Discarded tasks leave the roadmap and retain their number, thread and reason. The existing
+  task-opening payload still replays, and the new fixture covers both discard events. Standalone tip
+  `24a78e59` starts at `8e333b0`. The discard scenario, eight stored-log tests and six desktop roadmap
+  tests passed. The Linux workspace test run before the MCP inventory test update recorded 1,401 fully
+  exercised passes, 11 failures, 39 skipped checks and 18 ignored with `X100_SKIP=browser,containers`.
+  The updated MCP inventory suite and focused stale-daemon and merge-check reruns passed. The report
+  names the failures and skips. Xvfb with OpenGL shows the before and after roadmap and retained thread
+  (fil_01M8MA5YERH2YZ3PY3SNSZZD9X). macOS and Windows remain unverified.
 - **Every unanswered chief question shows in the builder's waiting list (2026-11-29).** The shared list
   keeps each question open until its reply arrives, including questions the chief asks without opening
   a wait. Ordinary sends answer the newest open question in chat order, and new threads preserve open
