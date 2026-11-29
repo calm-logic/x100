@@ -10,13 +10,14 @@
 
 mod common;
 
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use common::*;
 use x100_client::Client;
 use x100_core::event::{ProjectEvent, Seq};
-use x100_core::id::{AgentId, DriverId, ProjectId};
+use x100_core::id::{AgentId, DriverId, MessageId, ProjectId};
 use x100_core::memory::{NoteName, SkillName, SkillRef, SkillScope};
 use x100_core::message::Route;
 use x100_core::time::Timestamp;
@@ -119,26 +120,24 @@ async fn rig(name: &str) -> Rig {
 
 impl Rig {
     /// The builder says `body`, and the CEO's answer to it is returned.
+    /// Sends `body` and returns the CEO's answer. The chat is kept in the order of its ids, which
+    /// is not always the order the messages were sent in, so the answer is told apart by its id.
     async fn say(&self, body: &str) -> String {
-        let before = self.answers();
+        let before: BTreeSet<MessageId> = common::caught_up(&self.client, self.project)
+            .await
+            .messages()
+            .map(|m| m.message.id)
+            .collect();
         self.client
             .send_chat(self.project, body, vec![], None)
             .await
             .unwrap();
-        self.client
-            .wait_for(WAIT, |s| {
-                let answers: Vec<String> = replies(s.projects.get(&self.project)?);
-                (answers.len() > before).then(|| answers.last().cloned())
-            })
-            .await
-            .expect("the CEO answers")
-            .expect("an answer")
-    }
-
-    fn answers(&self) -> usize {
-        self.client
-            .project(self.project)
-            .map_or(0, |p| replies(&p).len())
+        common::until(&self.client, self.project, "the CEO answers", |p| {
+            p.messages()
+                .find(|m| m.message.route == Route::CeoToBuilder && !before.contains(&m.message.id))
+                .map(|m| m.message.body.clone())
+        })
+        .await
     }
 
     /// Stops the CEO's driver once its turn is over, so the next message starts a new one.
@@ -261,13 +260,6 @@ fn memory_part(pack: &str) -> &str {
 /// The list of skills an agent can load.
 fn skill_list(pack: &str) -> &str {
     part(pack, "SKILLS YOU CAN LOAD", &["\n\n"])
-}
-
-fn replies(p: &x100_core::fold::ProjectState) -> Vec<String> {
-    p.messages()
-        .filter(|m| m.message.route == Route::CeoToBuilder)
-        .map(|m| m.message.body.clone())
-        .collect()
 }
 
 fn git(dir: &Path, args: &[&str]) -> String {

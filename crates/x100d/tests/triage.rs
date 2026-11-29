@@ -15,7 +15,7 @@ mod standin;
 use std::path::Path;
 use std::time::{Duration, Instant};
 
-use common::{DaemonProc, Env, WAIT, create_project};
+use common::{DaemonProc, Env, WAIT, create_project, until};
 use standin::{Says, StandIn};
 use x100_client::Client;
 use x100_core::action::AskMeAbout;
@@ -190,8 +190,10 @@ async fn saw_in_transcript(
     agent: AgentId,
     needle: &str,
 ) -> String {
-    let until = Instant::now() + WAIT;
+    let hung = Instant::now() + common::HUNG;
     loop {
+        // Looked at before the transcript: a turn writes its entries before it ends.
+        let working = common::working(&common::caught_up(client, project).await);
         let entries = client
             .request(ReadTranscript {
                 project,
@@ -209,7 +211,8 @@ async fn saw_in_transcript(
         }) {
             return hit;
         }
-        assert!(Instant::now() < until, "never saw {needle:?}");
+        assert!(working, "nothing is left working, and never saw {needle:?}");
+        assert!(Instant::now() < hung, "hung: never saw {needle:?}");
         tokio::time::sleep(Duration::from_millis(40)).await;
     }
 }
@@ -239,16 +242,10 @@ async fn jev_routes_follow_up_turn_effort_and_runs_classify_batch() {
         .send_chat(project, "hello", vec![], None)
         .await
         .unwrap();
-    r.client
-        .wait_for(WAIT, |s| {
-            s.projects
-                .get(&project)?
-                .messages()
-                .any(|m| m.message.body == "ok")
-                .then_some(())
-        })
-        .await
-        .unwrap();
+    until(&r.client, project, "the chief says ok", |p| {
+        p.messages().any(|m| m.message.body == "ok").then_some(())
+    })
+    .await;
 
     // Restart so the next turn is cold (triggers `triage::route_turn`).
     r.daemon.terminate();
@@ -294,29 +291,13 @@ async fn jev_routes_follow_up_turn_effort_and_runs_classify_batch() {
         )
         .await
         .unwrap();
-    r.client
-        .wait_for(WAIT, |s| {
-            let p = s.projects.get(&project)?;
-            let ceo_drivers: Vec<_> = p.drivers().filter(|d| d.driver.agent == ceo).collect();
-            (ceo_drivers.len() > before_drivers
-                && ceo_drivers.iter().any(|d| d.driver.effort == Effort::High))
-            .then_some(())
-        })
-        .await
-        .unwrap_or_else(|e| {
-            let p = r.client.project(project).unwrap();
-            panic!(
-                "never saw High driver ({e:?}); drivers={:?}",
-                p.drivers()
-                    .map(|d| (
-                        d.driver.id,
-                        d.driver.agent,
-                        d.driver.effort,
-                        d.state.clone()
-                    ))
-                    .collect::<Vec<_>>(),
-            );
-        });
+    until(&r.client, project, "a High driver for the chief", |p| {
+        let ceo_drivers: Vec<_> = p.drivers().filter(|d| d.driver.agent == ceo).collect();
+        (ceo_drivers.len() > before_drivers
+            && ceo_drivers.iter().any(|d| d.driver.effort == Effort::High))
+        .then_some(())
+    })
+    .await;
     let events = project_events(&r.client, project).await;
     assert!(
         events.iter().any(|e| matches!(
@@ -486,15 +467,17 @@ async fn jev_auto_retries_flaky_merge_check_once_and_lands() {
         .unwrap();
 
     // Wait until the builder's task merges cleanly into main on the automatic retry!
-    r.client
-        .wait_for(WAIT, |s| {
-            let p = s.projects.get(&project)?;
+    until(
+        &r.client,
+        project,
+        "the builder's task merges on the retry",
+        |p| {
             p.tasks()
                 .any(|t| t.task.title == "FLAKE TEST" && matches!(t.state, TaskState::Done(..)))
                 .then_some(())
-        })
-        .await
-        .unwrap();
+        },
+    )
+    .await;
 
     let events = project_events(&r.client, project).await;
     assert!(
