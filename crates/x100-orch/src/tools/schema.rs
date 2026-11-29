@@ -46,8 +46,8 @@ pub(crate) fn schema(tool: Tool) -> Value {
                         "The models and efforts to run the task on, in the order to try them, \
                          one per harness you want used, from ALLOWED HARNESSES & MODELS. The \
                          task runs on the first that can, and moves down the list when one runs \
-                         out or fails; past the end, the daemon chooses. Leave it out for the \
-                         daemon to choose the cheapest that fits.",
+                         out or fails. With no eligible entry, the daemon tries the task's \
+                         preferred tier first and chooses by price within each tier.",
                     ),
                 ),
             ],

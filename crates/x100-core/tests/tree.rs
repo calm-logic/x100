@@ -166,6 +166,7 @@ fn given(delegator: Party, assignee: AgentId) -> Opening {
         assignee,
         effort: Effort::Medium,
         models: vec![],
+        parent_tier: None,
         handed_from: None,
     })
 }
@@ -443,6 +444,7 @@ fn assignment(delegator: Party, assignee: AgentId) -> Assignment {
         assignee,
         effort: Effort::Medium,
         models: vec![],
+        parent_tier: None,
         handed_from: None,
     }
 }

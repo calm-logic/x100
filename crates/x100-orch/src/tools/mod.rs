@@ -51,6 +51,8 @@ pub(crate) use work::{merged, report_failed};
 pub(crate) struct Ctx<'a> {
     pub project_id: Option<x100_core::id::ProjectId>,
     pub agent: AgentId,
+    /// The driver making this call.
+    pub driver: Option<x100_core::id::DriverId>,
     /// The action the call is carried out as, which a team change names.
     pub action: ActionId,
     pub now: Timestamp,
@@ -75,7 +77,7 @@ pub(crate) struct Ctx<'a> {
     /// For `read_file`: the file's bytes, read from the file store when the file is one the tool
     /// reads, or why they could not be.
     pub file_read: Option<&'a Result<Vec<u8>, String>>,
-    /// The daemon's state when available, used to validate pinned harnesses and models.
+    /// The daemon's state when available, used to validate requested harnesses and models.
     pub daemon: Option<&'a DaemonState>,
     /// For `comment`: whether the decision model judged this worker comment as FYI-only so its
     /// recipients do not need to be woken.
@@ -569,6 +571,11 @@ pub(crate) struct At<'a> {
 impl At<'_> {
     pub fn id(&self) -> AgentId {
         self.me.id
+    }
+
+    pub fn driver_tier(&self) -> Option<x100_core::harness::Tier> {
+        let driver = &self.state.driver(self.ctx.driver?)?.driver;
+        self.ctx.daemon?.model_tier(driver.harness, &driver.model)
     }
 
     pub fn is_ceo(&self) -> bool {

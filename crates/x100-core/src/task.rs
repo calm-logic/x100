@@ -155,6 +155,9 @@ pub struct Assignment {
     /// leaves the choice to the router.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub models: Vec<crate::harness::ModelChoice>,
+    /// The model tier of the driver that delegated the task.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub parent_tier: Option<crate::harness::Tier>,
     /// The assignment this one was handed on from: the delegator held the task itself, with no
     /// tasks under it, and gave it to one of its own agents. Once the delegator has the work, by
     /// accepting it or by discarding it, the task is back with it under this assignment, so its
@@ -171,6 +174,7 @@ impl Assignment {
             assignee,
             effort,
             models: Vec::new(),
+            parent_tier: None,
             handed_from: None,
         }
     }
@@ -377,13 +381,11 @@ pub fn next(state: &TaskState, event: &TaskEvent) -> Result<TaskState, Rejected>
     let next = match (state, event) {
         (S::NewIdea, E::Discarded { .. }) => Some(S::Discarded),
         (S::NewIdea, E::Delegated(a)) => Some(S::InProgress(Assignment {
-            models: vec![],
             handed_from: None,
             ..a.clone()
         })),
         (S::InProgress(a), E::Delegated(b)) if b.delegator == Party::Agent(a.assignee) => {
             Some(S::InProgress(Assignment {
-                models: vec![],
                 handed_from: Some(Box::new(a.clone())),
                 ..b.clone()
             }))

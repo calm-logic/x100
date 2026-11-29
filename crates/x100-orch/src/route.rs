@@ -56,6 +56,7 @@ pub(crate) fn decide(
     shared: &Shared,
     ctx: &ProjectCtx,
     agent: AgentId,
+    slot_task: Option<TaskId>,
     warm: Option<Warm>,
     failed_on: Option<(Option<TaskId>, BTreeSet<HarnessModel>)>,
     in_flight: bool,
@@ -66,13 +67,14 @@ pub(crate) fn decide(
     let room = (shared.room)();
     shared.fleet.allocate(|occupancy| {
         let (decision, task) = ctx.store.log.with_state(|p| {
-            let task = p.current_task(agent).map(|t| t.task.id);
+            let concurrency = p.agent(agent).map_or(1, |a| a.max_concurrency);
+            let current = p.current_task(agent).map(|t| t.task.id);
+            let task = x100_core::driver::acts_for(concurrency, slot_task, current);
             let avoid = match &failed_on {
                 Some((on, avoid)) if *on == task => avoid.clone(),
                 _ => BTreeSet::new(),
             };
             let (model, effort) = turn_override(p, agent);
-            let effort = effort.or(advisory_effort);
             let decision = shared.daemon.with_state(|d| {
                 let world = World {
                     daemon: d,
@@ -84,12 +86,14 @@ pub(crate) fn decide(
                 };
                 let need = Need {
                     agent,
+                    task,
                     purpose: Purpose::Work,
                     warm,
                     avoid,
                     in_flight,
                     model,
                     effort,
+                    advisory_effort,
                 };
                 x100_router::choose(&world, &need).map(|decision| {
                     let slot = match &decision {

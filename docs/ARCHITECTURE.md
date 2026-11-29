@@ -493,8 +493,8 @@ cache expires (`StartReason::Resumed`), falling back to a fresh start pack if re
 **decided (owner, 2026-11-11)** The daemon finds or allocates a compatible driver for all work. Nothing pins an
 agent to a harness or model.
 
-**decided (owner, 2026-11-28, PRD-83)** Two choices come before the router's cheapest, and neither is a pin on an
-agent:
+**decided (owner, 2026-11-28, PRD-83)** A builder's chat pick applies to the chief. A manager's model list applies
+to the task it delegates.
 
 - **The builder's pick in the chat**, which the chief runs on. The builder sends a message with a model, an
   effort or both picked, and the project keeps the pick (`ProjectEvent::ChatPickSet`, the builder's only, read by
@@ -507,14 +507,23 @@ agent:
   effort pairs, one per harness it wants used, each optionally naming the harness (the account). The list is
   checked against what the allowed harnesses offer, at the efforts they offer and inside the assignee's range,
   and kept with the assignment (`Assignment::models`). The router starts the first entry every rule passes,
-  passing over the entries whose harness and model failed on the task while a later one fits: a spent account, a
-  cool-off, a disallowed harness or a failure moves the task down the list. Past the end the router chooses the
-  cheapest as for any task. A warm driver on any entry keeps the task's turns; one off the list is retired
-  (`Unfit::OffTheList`).
+  passing over harness and model pairs that failed on the task. A spent account, a cool-off, a disallowed
+  harness or a failure can move the task down the list.
 
-What chose each driver is in its record (`Driver::chosen`: `Router`, `Pick`, `List { entry }`, `PastList`), and the
-Log line of its start says so: "as the builder picked in the chat", "entry 2 of its task's list of models", or
-"the cheapest that fits, as no entry of its task's list of models could run it".
+**decided (owner, 2026-11-29)** With no eligible list entry, the router follows the assignee's role and the
+delegator's tier. Child managers target the delegator's tier. Leaves target Mid under Top and Small under Mid
+or Small. The exact calling driver's catalogue tier is stored in `Assignment::parent_tier`. A scheduled
+delegation uses the tier at scheduling time. An agent-delegated assignment written without a tier assumes Mid,
+so replay and takeover give it a stable target. The router tries the target tier first, then lower tiers in
+descending order, then higher tiers in ascending order. It chooses the cheapest compatible model across the
+allowed harnesses within each tier. It retries a failed harness and model pair only when every fresh option
+is exhausted.
+
+A compatible warm driver can keep its turn at the same priority. An earlier eligible list entry or an eligible
+tier earlier in the fallback order can replace it. `Driver::chosen` records the builder pick, the selected list
+entry, or the automatic choice. The delegated choice records the target and selected tiers and whether the
+task's list was exhausted so the Log can explain the fallback. Manager start packs show the active model and
+tier, explain the automatic defaults and show how to use lists for hard work or builder instructions.
 
 **proposed** Each harness publishes the models it runs, each at one or more effort levels (Low to Max) with a
 price. The delegator states the effort a task needs when it delegates it. A driver is compatible with an agent's
@@ -539,15 +548,17 @@ the next turn, not only the next driver. The chief's tier floor (see
 [The chief's model and effort](#the-chiefs-model-and-effort)) is not one of the seven: it chooses which models are
 candidates for the chief's new drivers before the rules are asked of them, and gives no reason of its own.
 
-**proposed** A worker has its parent's effort range unless the chief sets one for it. A task's effort changes in
-two ways: its delegator sends it back asking for more, or its assignee says in `update_task` that it needs more.
-Either is clamped into the agent's range.
+**decided (owner, 2026-11-29)** A new leaf worker defaults to Low through High. A manager worker inherits its
+parent's range by default. The chief can supply an explicit range for either. A task's effort can change when
+its delegator sends it back asking for more or its assignee asks for more in `update_task`. Either is clamped
+into the agent's range.
 
 The router looks in this order:
 
-1. **Find.** The agent's warm driver, if it is compatible.
-2. **Allocate.** Start the cheapest compatible harness, model and effort level. The choice and its cost go in
-   the log and the ledger.
+1. **Find.** Reuse a compatible warm driver when it matches the highest eligible list entry or tier, or when
+   automatic routing has no task preference.
+2. **Allocate.** Start the least expensive eligible driver at the highest eligible priority. The choice and its
+   cost go in the log and the ledger.
 3. **Wait.** If nothing is compatible, the agent waits for a driver and its parent is told why. A change that
    could help (a setting, a budget, a cool-off ending, a slot freeing) ends the wait. If the wait reaches its
    deadline, the daemon reports the task failed to its delegator.
@@ -3297,7 +3308,9 @@ the migration of <date>: <what>", so a reader knows it is no bug. Every later mi
 `driver_set`, and each `set_driver` call with its action's events, whether it went through, was held and
 decided, or is still held. What else names such an action stays: the fold looks an action up only for the
 action's own events, and the daemon ends a `wait` on a decision that can no longer come as one that cannot
-happen (test: `x100-store --test driver_set_migration`).
+happen. The migration script and its one-off executable test were deleted after the builder ran them, as
+the owner's rule requires. Historical pre-migration rows and the migration result remain in the stored-log
+fixtures and task review record.
 
 **As built.** The saved logs are fixtures in `crates/x100-store/tests/stored_logs/<build>/<scenario>/`: each
 table's rows as JSON lines, the stored text unparsed, with the paths of the machine that made them replaced by

@@ -102,6 +102,7 @@ fn call(
         project_id: None,
         action: x100_core::id::ActionId::from_u128(1),
         agent,
+        driver: None,
         now: clock.now(),
         settings: &settings,
         clock: &clock,

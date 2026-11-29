@@ -159,6 +159,7 @@ pub(super) fn opening(b: &mut LogBuilder) -> Opening {
                         assignee: ceo,
                         effort: Effort::High,
                         models: vec![],
+                        parent_tier: None,
                         handed_from: None,
                     }),
                 },

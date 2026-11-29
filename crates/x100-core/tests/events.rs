@@ -95,6 +95,7 @@ fn project_events() -> Vec<ProjectEvent> {
         assignee: agent(0),
         effort: Effort::High,
         models: vec![],
+        parent_tier: None,
         handed_from: None,
     };
     let wait = Wait {
@@ -472,6 +473,7 @@ fn project_events() -> Vec<ProjectEvent> {
                 ask: "Run them.".into(),
                 effort: Effort::Low,
                 parent: Some(TaskId::from_u128(1)),
+                parent_tier: None,
             },
         }),
         P::Job {
