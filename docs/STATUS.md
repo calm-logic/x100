@@ -5,6 +5,11 @@ for the session that orchestrates it. The full running log, run by run, is in `g
 
 ## Where the build stands
 
+- **Model availability recovers by itself (T-202, PRD-107, 2026-11-30).** Managers see account- and
+  model-scoped availability in start packs. The router releases quota and cooldown holds automatically and
+  retries repaired logins. On Linux WSL2 the release tree passed 289 targeted tests, the daemon build, scoped
+  Clippy and formatting, with zero skips. Whole-workspace, macOS, native Windows and live-provider behavior
+  remain unverified.
 - **Specification titles and links (T-004, 2026-11-30).** The Specs view shows the code and curated
   title alongside a distinct Markdown summary. Links by code and ID open the same thread. Spec
   writes reject missing and code-only titles, including wrapped codes. On Linux, workspace build,

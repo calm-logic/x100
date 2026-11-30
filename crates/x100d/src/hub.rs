@@ -268,6 +268,13 @@ impl Hub {
             return;
         }
         let (tx, mut rx) = mpsc::unbounded_channel();
+        let logins = self.orch.clone();
+        self.keep(tokio::spawn(async move {
+            loop {
+                logins.reassess_logins().await;
+                tokio::time::sleep(std::time::Duration::from_secs(60)).await;
+            }
+        }));
         let scheduler = self.daemon_jobs.clone();
         let clock_task = tokio::spawn(async move {
             if let Err(e) = scheduler.run(tx).await {
