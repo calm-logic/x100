@@ -50,16 +50,16 @@ fn a_write_is_recorded_for_the_writer_and_the_reply_names_the_entry_and_its_expi
             }
         )]
     );
+    // Parsed: the order of an object's keys is not part of the reply.
+    let reply: serde_json::Value = serde_json::from_str(plan.reply.as_deref().unwrap()).unwrap();
     assert_eq!(
-        plan.reply.as_deref(),
-        Some(
-            format!(
-                "{{\"bounds\":{{\"entries\":24,\"entry_chars\":1000,\"total_chars\":8000}},\
-                 \"dropped\":{{\"evicted\":[],\"expired\":[]}},\"entry\":1,\"expires\":{}}}",
-                expires.as_millis()
-            )
-            .as_str()
-        )
+        reply,
+        serde_json::json!({
+            "entry": 1,
+            "expires": expires.as_millis(),
+            "dropped": { "expired": [], "evicted": [] },
+            "bounds": { "entries": 24, "entry_chars": 1000, "total_chars": 8000 },
+        })
     );
     let notes_before = s.state.agent(backend).unwrap().memories.clone();
     s.state = s.folds(backend, &write("`make ship` needs the VPN", None));
