@@ -586,6 +586,19 @@ fn text(event: &ProjectEvent, n: &Names) -> String {
             format!("Added codebase {} at {}", quote(&c.name), c.path.display())
         }
         P::CodebaseRemoved { codebase } => format!("Removed codebase {}", n.codebase(*codebase)),
+        P::PullRequestPlanned(plan) => {
+            format!("Preparing a pull request for {}", n.task(plan.task))
+        }
+        P::PullRequestObserved { observation, .. } => format!(
+            "Pull request #{}: {}",
+            observation.number,
+            observation.status.label()
+        ),
+        P::PullRequestTargetSynced {
+            pull_request,
+            target_sync,
+            ..
+        } => format!("Pull request {pull_request}: local target {target_sync:?}"),
         P::BranchCreated(b) => format!("Created branch {} for {}", b.name, n.task(b.task)),
         P::BranchUpdated { branch, status, .. } => match status {
             Some(x100_core::codebase::BranchStatus::Merged) => {

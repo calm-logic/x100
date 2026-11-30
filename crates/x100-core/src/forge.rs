@@ -108,18 +108,18 @@ pub enum ForgeError {
     #[error("forge outcome unknown; refresh before retrying")]
     Indeterminate,
 }
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct ReviewRefs {
     pub head: String,
     pub target: String,
 }
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct DiffRefs {
     pub base: CommitId,
     pub start: CommitId,
     pub head: CommitId,
 }
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ReviewStatus {
     Draft,
@@ -129,7 +129,20 @@ pub enum ReviewStatus {
     Merged,
     Closed,
 }
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+impl ReviewStatus {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Draft => "draft",
+            Self::Open => "open",
+            Self::Approved => "approved",
+            Self::ChangesRequested => "changes requested",
+            Self::Merged => "merged",
+            Self::Closed => "closed",
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct ReviewObservation {
     pub repository: ForgeRepository,
     pub number: u64,

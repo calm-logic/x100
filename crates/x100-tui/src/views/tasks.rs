@@ -162,6 +162,7 @@ pub fn thread(c: &Ctx, on: On) -> Page {
             What::Report { summary, .. } => ("reported it done", summary),
             What::Recording { .. } => ("recorded the work", ""),
             What::Check { words, .. } => ("ran the check", words),
+            What::PullRequest { words } => ("pull request", words),
             What::Remade { words } => ("made the approved merge again", words),
         };
         // The builder's comments are set in, as the chat sets in their messages.

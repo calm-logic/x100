@@ -3828,3 +3828,12 @@ None of these blocks work. Each is built as written unless the owner says otherw
 
 One question is left for V2: whether a relay run by the x100 project is acceptable for phones (see
 [Multi-device and remote machines](#multi-device-and-remote-machines-later)).
+
+### Task pull request records
+
+A report can have a pull request in each codebase it changes. A planned record has a local ID, task,
+codebase, repository and head and target branch names before its first forge operation. Its first observation
+binds the remote number. A number in one repository belongs to one local record. Each observation and local
+target sync names the local revision it read. A material observation adds one task thread entry at the event
+sequence. A remote timestamp change alone updates the cursor. An observed merge leaves a pending fast-forward
+of the local target, even after restart. The remote merge and the local sync each leave the task state alone.

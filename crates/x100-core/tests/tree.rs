@@ -485,6 +485,7 @@ fn a_thread_holds_comments_recordings_and_reports_in_order() {
             Said::Comment(c) => format!("comment {}", c.body),
             Said::Report { by, report } => format!("report by {by}: {}", report.summary),
             Said::Check(run) => format!("check {}", run.outcome.words()),
+            Said::PullRequest { number, .. } => format!("pull request {number}"),
             Said::Remade(r) => format!("remade {}", r.commit.0),
         })
         .collect();

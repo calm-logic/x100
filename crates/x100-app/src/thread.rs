@@ -270,6 +270,9 @@ impl ThreadView {
                     })
                     .into_any_element()
             }
+            What::PullRequest { words } => card(&e, "pull request")
+                .child(select::text(words.clone()))
+                .into_any_element(),
             What::Remade { words } => card(&e, "made the approved merge again")
                 .child(
                     div()

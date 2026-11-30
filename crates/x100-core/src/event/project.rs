@@ -294,6 +294,17 @@ pub enum ProjectEvent {
     },
     /// A per-task branch created in a codebase.
     BranchCreated(Branch),
+    PullRequestPlanned(crate::pull_request::PullRequestPlan),
+    PullRequestObserved {
+        pull_request: crate::id::PullRequestId,
+        expected_revision: super::Seq,
+        observation: crate::forge::ReviewObservation,
+    },
+    PullRequestTargetSynced {
+        pull_request: crate::id::PullRequestId,
+        expected_revision: super::Seq,
+        target_sync: crate::pull_request::TargetSync,
+    },
     BranchUpdated {
         branch: BranchId,
         head: CommitId,

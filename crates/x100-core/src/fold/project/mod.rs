@@ -5,6 +5,7 @@ mod control;
 mod entities;
 mod gate;
 mod history;
+mod pull_requests;
 mod rating;
 mod review;
 mod rounds;
@@ -145,6 +146,8 @@ pub struct ProjectState {
     pub(super) agents: BTreeMap<AgentId, AgentRecord>,
     pub(super) drivers: BTreeMap<DriverId, DriverRecord>,
     pub(super) tasks: BTreeMap<TaskId, TaskRecord>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pull_requests: BTreeMap<crate::id::PullRequestId, crate::pull_request::PullRequest>,
     pub(super) messages: BTreeMap<MessageId, MessageRecord>,
     pub(super) chat: Vec<ChatEntry>,
     pub(super) jobs: BTreeMap<JobId, JobRecord<ProjectJob>>,
@@ -538,6 +541,17 @@ impl ProjectState {
             }
             P::CodebaseAdded(c) => self.codebase_added(c, ch),
             P::CodebaseRemoved { codebase } => self.codebase_removed(*codebase, ch),
+            P::PullRequestPlanned(plan) => self.plan_pull_request(s, plan, ch),
+            P::PullRequestObserved {
+                pull_request,
+                expected_revision,
+                observation,
+            } => self.observe_pull_request(s, *pull_request, *expected_revision, observation, ch),
+            P::PullRequestTargetSynced {
+                pull_request,
+                expected_revision,
+                target_sync,
+            } => self.sync_pull_request(s, *pull_request, *expected_revision, target_sync, ch),
             P::BranchCreated(b) => self.branch_created(b, ch),
             P::BranchUpdated {
                 branch,

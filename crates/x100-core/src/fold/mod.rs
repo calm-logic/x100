@@ -72,6 +72,7 @@ pub enum Record {
     SpecEntity(SpecId),
     Codebase(CodebaseId),
     Branch(BranchId),
+    PullRequest(crate::id::PullRequestId),
     Environment(EnvironmentId),
     Evidence(EvidenceId),
     File(FileId),
@@ -95,6 +96,7 @@ impl fmt::Display for Record {
             Record::SpecDoc(id) => write!(f, "spec document {id}"),
             Record::SpecEntity(id) => write!(f, "specification {id}"),
             Record::Codebase(id) => write!(f, "codebase {id}"),
+            Record::PullRequest(id) => write!(f, "pull request {id}"),
             Record::Branch(id) => write!(f, "branch {id}"),
             Record::Environment(id) => write!(f, "environment {id}"),
             Record::Evidence(id) => write!(f, "evidence {id}"),
@@ -218,6 +220,8 @@ pub enum Corrupt {
     NotRevertible(Seq),
     #[error("a team change's step does not match what it says it replaced")]
     NotAsStated,
+    #[error("{0}")]
+    InvalidPullRequest(String),
     #[error("the chief's own change to the team cites no signal, or an event that made none")]
     NotSignals,
 }

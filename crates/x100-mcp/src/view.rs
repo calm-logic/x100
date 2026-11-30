@@ -371,6 +371,7 @@ fn thread_parts(p: &ProjectState, on: Target) -> Option<(String, String)> {
                 block(summary),
                 count(*recordings, "recording")
             ),
+            What::PullRequest { words } => format!("Pull request {words}"),
             What::Remade { words } => words.clone(),
             What::Check { words, output, .. } => {
                 let tail: Vec<&str> = output.lines().rev().take(20).collect();

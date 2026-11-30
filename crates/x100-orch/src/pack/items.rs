@@ -581,6 +581,9 @@ pub(crate) fn thread_lines(state: &ProjectState, thread: &[ThreadEntry], n: usiz
                 run.of.command,
                 run.outcome.words()
             )),
+            Said::PullRequest { number, status, .. } => {
+                Some(format!("- Pull request #{number}: {}", status.label()))
+            }
             Said::Remade(r) => Some(format!(
                 "- Its approved merge was {}",
                 r.words("what it merges into")

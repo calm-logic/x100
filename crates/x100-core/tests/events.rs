@@ -77,6 +77,22 @@ fn at(ms: u64) -> Timestamp {
     Timestamp::from_millis(ms)
 }
 
+fn forge_repository() -> x100_core::forge::ForgeRepository {
+    x100_core::forge::ForgeRepository::new(
+        x100_core::forge::Forge::GitHub,
+        "github.com",
+        &["fernleaf".into()],
+        "site",
+    )
+    .unwrap()
+}
+fn review_refs() -> x100_core::forge::ReviewRefs {
+    x100_core::forge::ReviewRefs {
+        head: "x100/site".into(),
+        target: "main".into(),
+    }
+}
+
 fn project_events() -> Vec<ProjectEvent> {
     use ProjectEvent as P;
     let settings = Settings {
@@ -921,6 +937,35 @@ fn project_events() -> Vec<ProjectEvent> {
         P::CodebaseRemoved {
             codebase: x100_core::id::CodebaseId::from_u128(1),
         },
+        P::PullRequestPlanned(x100_core::pull_request::PullRequestPlan {
+            id: x100_core::id::PullRequestId::from_u128(1),
+            task: TaskId::from_u128(1),
+            codebase: x100_core::id::CodebaseId::primary(),
+            repository: forge_repository(),
+            refs: review_refs(),
+        }),
+        P::PullRequestObserved {
+            pull_request: x100_core::id::PullRequestId::from_u128(1),
+            expected_revision: x100_core::event::Seq(1),
+            observation: x100_core::forge::ReviewObservation {
+                repository: forge_repository(),
+                number: 1,
+                url: "https://github.com/fernleaf/site/pull/1".into(),
+                refs: review_refs(),
+                title: "Site".into(),
+                head: commit(),
+                diff: None,
+                target_tip: None,
+                status: x100_core::forge::ReviewStatus::Merged,
+                updated_at: at(1000),
+                merge_commit: Some(commit()),
+            },
+        },
+        P::PullRequestTargetSynced {
+            pull_request: x100_core::id::PullRequestId::from_u128(1),
+            expected_revision: x100_core::event::Seq(2),
+            target_sync: x100_core::pull_request::TargetSync::Applied { tip: commit() },
+        },
         P::BranchCreated(x100_core::codebase::Branch {
             id: x100_core::id::BranchId::from_u128(1),
             codebase: x100_core::id::CodebaseId::from_u128(1),
@@ -1354,6 +1399,9 @@ fn project_variant(e: &ProjectEvent) -> &'static str {
         P::CodebaseAdded(_) => "CodebaseAdded",
         P::CodebaseRemoved { .. } => "CodebaseRemoved",
         P::BranchCreated(_) => "BranchCreated",
+        P::PullRequestPlanned(_) => "PullRequestPlanned",
+        P::PullRequestObserved { .. } => "PullRequestObserved",
+        P::PullRequestTargetSynced { .. } => "PullRequestTargetSynced",
         P::BranchUpdated { .. } => "BranchUpdated",
         P::CommitRecorded(_) => "CommitRecorded",
         P::EnvironmentAdded(_) => "EnvironmentAdded",
@@ -1415,7 +1463,7 @@ where
 
 #[test]
 fn every_project_event_round_trips() {
-    round_trip(&project_events(), project_variant, 74);
+    round_trip(&project_events(), project_variant, 77);
 }
 
 #[test]

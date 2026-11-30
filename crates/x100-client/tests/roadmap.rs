@@ -437,6 +437,7 @@ fn a_tasks_thread_is_its_ask_then_its_evidence_reports_and_comments_in_order() {
                     failed, summary, ..
                 } => format!("reported {summary} {failed}"),
                 What::Check { words, .. } => format!("checked {words}"),
+                What::PullRequest { words } => format!("pull request {words}"),
                 What::Remade { words } => format!("remade {words}"),
             };
             (e.who.name(), what)

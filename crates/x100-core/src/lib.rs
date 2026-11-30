@@ -41,6 +41,7 @@ pub mod objective;
 pub mod party;
 pub mod process;
 pub mod project;
+pub mod pull_request;
 pub mod rating;
 pub mod review;
 pub mod sandbox;

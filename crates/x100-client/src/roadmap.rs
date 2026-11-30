@@ -418,7 +418,10 @@ pub struct AttachedEvidence {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum What {
     /// The task as it was opened: what it asks.
-    Asked { title: String, body: String },
+    Asked {
+        title: String,
+        body: String,
+    },
     Comment {
         body: String,
         /// The first line of the comment it answers.
@@ -444,7 +447,12 @@ pub enum What {
     /// The task's approved merge, made again on a target that moved since the review: "made
     /// again on main, which had moved 1 commit since the review: it carries the change approved,
     /// so the approval holds".
-    Remade { words: String },
+    PullRequest {
+        words: String,
+    },
+    Remade {
+        words: String,
+    },
     /// A run of the project's check command on the task's merge.
     Check {
         passed: bool,
@@ -863,6 +871,12 @@ impl Thread {
                             x100_core::evidence::Shown::Recorded(r) => r.len(),
                             _ => 0,
                         },
+                    },
+                ),
+                Said::PullRequest { number, status, .. } => (
+                    Who::Daemon,
+                    What::PullRequest {
+                        words: format!("#{number}: {}", status.label()),
                     },
                 ),
                 Said::Remade(r) => (
