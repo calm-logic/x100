@@ -2747,9 +2747,9 @@ is linked to its task by construction.
   recordings when it reviews, and may record the work it has accepted from several workers together, but its
   own report is covered by the recordings of the agents under it: a chief's by its leads' workers'.
 - **Target.** Either an address the project exposed with `start_process` and a port, or a page under it, or a
-  file in the agent's own worktree, which the recorder serves read-only on a loopback port of its own for that
-  recording only. It refuses `..` and links that lead out of the worktree. Any other address is refused. An
-  exposed server is given up to 15 seconds to answer its first request, since an agent records right after it
+  file in the worktree the agent's driver works in, its task's, which the recorder serves read-only on a
+  loopback port of its own for that recording only. It refuses `..` and links that lead out of the worktree.
+  Any other address is refused. An exposed server is given up to 15 seconds to answer its first request, since an agent records right after it
   starts one.
 - **Steps.** `click` a selector, `type` text into a selector a key at a time, `press` a key, `wait` up to 5
   seconds, `visit` another path of the same address. At most 30. A frame follows each step, and a ring marks where

@@ -126,14 +126,14 @@ async fn a_page_is_reported_only_with_its_recording_which_is_a_file_of_its_task(
         refusals[0]
     );
 
-    // The recording was of the worker's own page, with its steps.
+    // The recording was of the worker's own page, in its worktree for the task, with its steps.
     let asked = stand.asked.lock().unwrap().clone();
     let dir = s.project().unwrap().code_dir.clone().unwrap();
     assert_eq!(
         asked,
         vec![(
             Start::Page {
-                root: Git::new(dir).worktree_path(frontend),
+                root: Git::new(dir).task_worktree_path(frontend, page_task),
                 page: "index.html".into(),
             },
             vec![
