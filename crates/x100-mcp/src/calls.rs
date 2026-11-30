@@ -11,7 +11,7 @@ use x100_core::action::Decision;
 use x100_core::capacity::Priority;
 use x100_core::comment::Target;
 use x100_core::control::StopTarget;
-use x100_core::event::Seq;
+use x100_core::event::{ProjectEvent, Seq};
 use x100_core::fold::{ChatItem, DaemonState, ProjectState};
 use x100_core::harness::ModelName;
 use x100_core::id::{
@@ -771,6 +771,13 @@ async fn read_file(c: &Client, a: &Args) -> Result<String, String> {
 
 async fn log(c: &Client, a: &Args) -> Result<String, String> {
     let id = project(c, a)?;
+    if a.number("after").is_some_and(|after| {
+        c.project(id)
+            .and_then(|p| p.seq())
+            .is_none_or(|n| after > n.0)
+    }) {
+        return Err("after is ahead of this project's current log cursor".into());
+    }
     let events = match a.number("after") {
         Some(after) => c
             .read_events_after(id, Some(Seq(after)), 500)
@@ -784,7 +791,23 @@ async fn log(c: &Client, a: &Args) -> Result<String, String> {
         }
     };
     let next = events.last().map(|e| e.seq.0);
-    let lines = read(c, a, |p, d| Ok(view::log_lines(&events, p, d)))?;
+    let raw = a.flag("raw").unwrap_or(false);
+    let after = a
+        .number("after")
+        .map(Seq)
+        .or_else(|| events.first().map(|e| Seq(e.seq.0.saturating_sub(1))));
+    let prefix = log_prefix(c, id, next.map(Seq)).await?;
+    let at_cursor = ProjectState::fold(&prefix).map_err(|e| e.to_string())?;
+    let lines = read(c, a, |_, d| {
+        Ok(view::log_lines(
+            &prefix,
+            &at_cursor,
+            d,
+            after,
+            raw,
+            a.flag("housekeeping").unwrap_or(false),
+        ))
+    })?;
     let mut out = if lines.is_empty() {
         "Nothing in the log there.\n".to_owned()
     } else {
@@ -794,6 +817,53 @@ async fn log(c: &Client, a: &Args) -> Result<String, String> {
         out.push_str(&format!("Next: `log` after={n}\n"));
     }
     Ok(out)
+}
+
+/// Reconstruct the same projection at any cursor, including groups begun on earlier pages.
+async fn log_prefix(
+    c: &Client,
+    id: ProjectId,
+    end: Option<Seq>,
+) -> Result<Vec<x100_core::event::Envelope<ProjectEvent>>, String> {
+    log_range(c, id, None, end).await
+}
+
+/// Read exactly the requested contiguous range. A missing or replaced prefix is an error,
+/// rather than a successful partial projection with reset group counts.
+async fn log_range(
+    c: &Client,
+    id: ProjectId,
+    start: Option<Seq>,
+    end: Option<Seq>,
+) -> Result<Vec<x100_core::event::Envelope<ProjectEvent>>, String> {
+    let mut events = Vec::new();
+    let end = end.unwrap_or(Seq(0));
+    let mut cursor = start.unwrap_or(Seq(0));
+    while cursor < end {
+        let page = c
+            .read_events_after(id, Some(cursor), 500)
+            .await
+            .map_err(failed)?;
+        let before = cursor;
+        for event in page {
+            if event.seq > end {
+                break;
+            }
+            if event.seq.0 != cursor.0 + 1 {
+                return Err(
+                    "The log has a gap at this cursor; read log again without after.".into(),
+                );
+            }
+            cursor = event.seq;
+            events.push(event);
+        }
+        if before == cursor {
+            return Err(
+                "The log cursor is no longer readable; read log again without after.".into(),
+            );
+        }
+    }
+    Ok(events)
 }
 
 /// No turn running or starting, and nothing in any inbox waiting for one.
@@ -816,8 +886,34 @@ async fn wait(c: &Client, a: &Args) -> Result<String, String> {
     let id = project(c, a)?;
     let secs = a.number("timeout_secs").unwrap_or(60).min(600);
     let until = a.text("until").unwrap_or("event");
-    let (now, waited_before) = read(c, a, |p, _| Ok((p.seq(), waiting_keys(p))))?;
+    let invocation = c.state();
+    let initial = invocation
+        .projects
+        .get(&id)
+        .ok_or("The project is no longer held.")?;
+    let now = initial.seq();
     let after = a.number("after").map(Seq).or(now);
+    if after > now {
+        return Err("after is ahead of this project's current log cursor".into());
+    }
+    let use_snapshot = after == now;
+    let mut prior = if use_snapshot {
+        Vec::new()
+    } else {
+        log_prefix(c, id, after).await?
+    };
+    let before = if use_snapshot {
+        initial.clone()
+    } else {
+        ProjectState::fold(&prior).map_err(|e| e.to_string())?
+    };
+    let waited_before = waiting_keys(&before);
+    let global_before = x100_client::waiting::Across::default()
+        .update(&invocation.projects, &invocation.daemon)
+        .iter()
+        .filter(|i| i.project.is_none())
+        .map(|i| i.waiting.key())
+        .collect();
     let found = c
         .wait_for(Duration::from_secs(secs), |s| {
             let p = s.projects.get(&id)?;
@@ -839,16 +935,17 @@ async fn wait(c: &Client, a: &Args) -> Result<String, String> {
             done.then_some(())
         })
         .await;
-    let (seq, name, chat, waiting, chief) = c.with_state(|s| {
+    let snapshot = c.state();
+    let (seq, name, chat, chief) = {
+        let s = &snapshot;
         let p = s.projects.get(&id);
         (
             p.and_then(|p| p.seq()),
             words::project_name(p),
             p.map(|p| view::chat_lines(p, after)).unwrap_or_default(),
-            view::inbox_lines(s, Some(id)),
             p.map(view::chief).unwrap_or_default(),
         )
-    });
+    };
     let seq_words = seq.map_or_else(|| "0".to_owned(), |s| s.0.to_string());
     let mut out = match found {
         Ok(()) => format!(
@@ -860,31 +957,47 @@ async fn wait(c: &Client, a: &Args) -> Result<String, String> {
         }
         Err(e) => return Err(failed(e)),
     };
-    if found.is_ok() {
+    {
         if !chat.is_empty() {
             out.push_str(&format!("Chat:\n{}\n", chat.join("\n")));
         }
-        let events = c.read_events_after(id, after, 500).await.map_err(failed)?;
-        let lines = read(c, a, |p, d| Ok(view::log_lines(&events, p, d)))?;
-        const SHOWN: usize = 40;
-        if lines.len() > SHOWN {
+        let raw = a.flag("raw").unwrap_or(false);
+        let delta = log_range(c, id, after, seq).await?;
+        let events = if use_snapshot {
+            delta
+        } else {
+            prior.extend(delta);
+            prior
+        };
+        let waiting = view::new_inbox_lines(&snapshot, Some(id), Some(&before), &global_before);
+        let at_cursor = if use_snapshot {
+            snapshot
+                .projects
+                .get(&id)
+                .ok_or("The project is no longer held.")?
+                .clone()
+        } else {
+            ProjectState::fold(&events).map_err(|e| e.to_string())?
+        };
+        let lines = view::log_lines(&events, &at_cursor, &snapshot.daemon, after, raw, false);
+        if raw {
+            out.push_str("Raw log:\n");
+            for line in &lines {
+                out.push_str(line);
+                out.push('\n');
+            }
+        } else {
             out.push_str(&format!(
-                "Log, the last {SHOWN} of {} lines (`log` after={} for all):\n",
+                "Log: {} changed outcomes; read with `log` after={} (raw=true for audit).\n",
                 lines.len(),
                 after.map_or(0, |s| s.0)
             ));
-        } else if !lines.is_empty() {
-            out.push_str("Log:\n");
         }
-        for l in lines.iter().skip(lines.len().saturating_sub(SHOWN)) {
-            out.push_str(l);
-            out.push('\n');
+        if waiting.is_empty() {
+            out.push_str("No new inbox items.\n");
+        } else {
+            out.push_str(&format!("New inbox items:\n{}\n", waiting.join("\n")));
         }
-    }
-    if waiting.is_empty() {
-        out.push_str("Nothing waits for you here.\n");
-    } else {
-        out.push_str(&format!("Waiting for you:\n{}\n", waiting.join("\n")));
     }
     out.push_str(&chief);
     out.push_str(&format!(

@@ -11,6 +11,7 @@
 
 use std::time::Duration;
 
+use x100_core::capacity::Account;
 use x100_core::driver::{Driver, PlannedReason, RetireReason};
 use x100_core::fold::{DaemonState, DriverRecord, ProjectState};
 use x100_core::id::DriverId;
@@ -105,6 +106,7 @@ pub fn upkeep(world: &World, warm: &Warm) -> Upkeep {
         price: None,
         machine: d.machine,
         login: None,
+        account: world.daemon.harness(d.harness).map(Account::of),
         holds_slot: true,
     };
     if let Err(why) = unfit(&ask, &c) {
@@ -149,6 +151,7 @@ pub fn hand_off(world: &World, driver: DriverId) -> Option<PlannedReason> {
         price: None,
         machine: d.machine,
         login: None,
+        account: None,
         holds_slot: true,
     };
     if ask.model.as_ref().is_some_and(|wanted| d.model != *wanted) {

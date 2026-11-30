@@ -135,7 +135,7 @@ impl Run {
                 cool_off: CoolOff {
                     of: of.clone(),
                     why: ProviderFailure::KeyRefused,
-                    until: START + std::time::Duration::from_secs(600),
+                    until: START,
                 },
                 ends: JobId::from_u128(500 + i as u128),
             });

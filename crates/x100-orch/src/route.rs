@@ -423,12 +423,7 @@ pub(crate) fn charged(
 
 /// What a harness reported of its account's usage windows: recorded in the daemon's log if it
 /// says something new, with a reset job for each window that holds work back. Blocks.
-pub(crate) fn usage_heard(shared: &Shared, harness: HarnessId, windows: Vec<UsageWindow>) {
-    let _writer = shared.daemon_jobs.writer();
-    record_usage(shared, harness, windows, None, None);
-}
-
-fn record_usage(
+pub(crate) fn usage_heard(
     shared: &Shared,
     harness: HarnessId,
     windows: Vec<UsageWindow>,
@@ -436,56 +431,19 @@ fn record_usage(
     backoff: Option<x100_core::capacity::Backoff>,
 ) {
     let now = shared.clock.now();
-    let installed = shared.installed();
-    let held = |d: &DaemonState, account: &Account| {
-        let mut held = BTreeSet::new();
-        for h in d
-            .harnesses()
-            .filter(|h| installed.harnesses.contains(&h.id) && &Account::of(h) == account)
-        {
-            for offer in &h.models {
-                let health = x100_router::availability(d, &installed, h.id, &offer.model, now);
-                if health.missing_credential || health.blocked.is_some() || health.cooling.is_some()
-                {
-                    continue;
-                }
-                for threshold in [
-                    d.settings().new_work_below,
-                    d.settings().chief_and_leads_below,
-                    Percent::ALL,
-                ] {
-                    if health.limiting_window(threshold).is_some() {
-                        held.insert((h.id, offer.model.clone(), threshold));
-                    }
-                }
-            }
-        }
-        held
-    };
-    let change = shared.daemon.with_state(|d| {
-        let account = d.harness(harness).map(Account::of)?;
-        let events = x100_router::heard(d, &account, windows, limit, backoff, now, || {
+    let events = shared.daemon.with_state(|d| {
+        let Some(account) = d.harness(harness).map(Account::of) else {
+            return Vec::new();
+        };
+        x100_router::heard(d, &account, windows, limit, backoff, now, || {
             new_id(&*shared.clock, JobId::new)
-        });
-        if events.is_empty() {
-            return None;
-        }
-        Some((held(d, &account), account, events))
+        })
     });
-    let Some((before, account, events)) = change else {
+    if events.is_empty() {
         return;
-    };
+    }
     match shared.daemon.append_all(events) {
-        Ok(_) => {
-            shared.daemon_jobs.wake();
-            if !before.is_empty()
-                && shared
-                    .daemon
-                    .with_state(|d| !before.is_subset(&held(d, &account)))
-            {
-                shared.fleet.changed();
-            }
-        }
+        Ok(_) => shared.daemon_jobs.wake(),
         Err(e) => eprintln!("x100: a usage report could not be recorded: {e}"),
     }
 }
@@ -503,20 +461,13 @@ pub(crate) fn limit_reached(
     x100_core::time::Timestamp,
     Option<x100_core::capacity::Backoff>,
 )> {
-    let _writer = shared.daemon_jobs.writer();
     let now = shared.clock.now();
     let read = x100_drivers::limits::read_limit(&said, now);
     let harness = of.harness;
     let window = shared.daemon.with_state(|d| {
         let account = d.harness(harness).map(Account::of)?;
-        let (mut window, backoff) = x100_router::spent(
-            d,
-            &account,
-            &of.model,
-            read.window,
-            resets_at.or(read.resets_at),
-            now,
-        );
+        let (mut window, backoff) =
+            x100_router::spent(d, &account, read.window, resets_at.or(read.resets_at), now);
         // A limit that leaves some models out, as Antigravity's third-party quota leaves its
         // Gemini ones, holds back the account's other models and the one that stopped on it.
         if !read.spares.is_empty() {
@@ -533,14 +484,13 @@ pub(crate) fn limit_reached(
     });
     let (window, backoff) = window?;
     let until = window.resets_at;
-    record_usage(shared, harness, vec![window], Some(said), backoff);
+    usage_heard(shared, harness, vec![window], Some(said), backoff);
     until.map(|at| (at, backoff))
 }
 
 /// A turn completed on `harness`: its account's backoff, if it has one, starts again from the
 /// shortest hold, since the account answered. Blocks.
 pub(crate) fn turn_completed(shared: &Shared, harness: HarnessId) {
-    let _writer = shared.daemon_jobs.writer();
     let event = shared.daemon.with_state(|d| {
         let account = d.harness(harness).map(Account::of)?;
         x100_router::turn_completed(d, &account)
@@ -555,7 +505,6 @@ pub(crate) fn turn_completed(shared: &Shared, harness: HarnessId) {
 /// A harness and model failed in a way that looks like the provider's: they cool off for every
 /// project, and the daemon's job clock is told of the job that ends it. Blocks.
 pub(crate) fn cool_off(shared: &Shared, of: HarnessModel, why: ProviderFailure) {
-    let _writer = shared.daemon_jobs.writer();
     let ends = new_id(&*shared.clock, JobId::new);
     let now = shared.clock.now();
     let events = shared
@@ -570,7 +519,6 @@ pub(crate) fn cool_off(shared: &Shared, of: HarnessModel, why: ProviderFailure) 
 /// A harness failed for a reason only the builder can fix: it is kept out of every project until
 /// the builder acts, and every project's loop looks again. Blocks.
 pub(crate) fn block(shared: &Shared, harness: HarnessId, why: Blocked) {
-    let _writer = shared.daemon_jobs.writer();
     match shared
         .daemon
         .append(Actor::Daemon, DaemonEvent::HarnessBlocked { harness, why })

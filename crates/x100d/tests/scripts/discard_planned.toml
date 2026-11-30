@@ -20,7 +20,7 @@ steps = [
   { call = { raise_task = { title = "Obsolete follow-up", ask = "Confirm the wording.", attachments = [], parent = "{{obsolete.task}}" } } },
   { call = { raise_task = { title = "Publish the plan", ask = "Write down the plan.", attachments = [], parent = "{{input:Current task}}" } } },
   { call = { search_tasks = { status = ["new_idea"] } }, save = "before" },
-  { call = { message = { to = "builder", body = "Before discard: {{before}}", attachments = [] } }, save = "question" },
+  { call = { message = { to = "builder", body = "May I proceed with discarding the planned tasks? {{before}}", attachments = [] } }, save = "question" },
   { call = { wait = { on = { reply = { from = "builder", message = "{{question.message}}" } }, task = "{{input:Current task}}", progress = { note = "The roadmap is ready for cleanup." } } } },
 ]
 

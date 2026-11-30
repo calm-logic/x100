@@ -20,7 +20,6 @@
 //! - [`heard`], [`spent`] and [`window_reset`]: an account's usage windows as its harness reports
 //!   them, a limit reached, and the reset that lets queued work start again.
 
-mod availability;
 mod choose;
 mod cool;
 mod ledger;
@@ -31,7 +30,6 @@ mod upkeep;
 mod usage;
 mod world;
 
-pub use availability::{Availability, Headroom, availability};
 pub use choose::{Choice, Decision, Ending, Need, Warm, choose};
 pub use cool::{cool_off, cool_off_over};
 pub use ledger::{Billed, bill};

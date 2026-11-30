@@ -375,8 +375,8 @@ sandbox sets the same variables first.
 
 - **Claude Code** gives only its status line the login's windows: `rate_limits.five_hour` and
   `rate_limits.seven_day`, each `used_percentage` and `resets_at` in Unix seconds (seen on a Max login on
-  2026-11-12). The terminal driver records what the status line was last given and passes each new status file on once, at a
-  turn end. Reusing the last report would give an old observation a new timestamp. The status line runs only now and then, so the
+  2026-11-12). The terminal driver records what the status line was last given and passes it on at every turn's
+  end, and the daemon records it when it says something new. The status line runs only now and then, so the
   figure can be a turn old.
 - **Codex** sends `account/rateLimits/updated` with `primary` and `secondary`, each `usedPercent`,
   `windowDurationMins` and `resetsAt` (one seven-day window on a ChatGPT business login on 2026-11-12). A window

@@ -50,9 +50,7 @@ pub fn heard(
                 .iter()
                 .find(|k| k.window.name == w.name)
                 .is_none_or(|k| {
-                    k.reset
-                        || k.window.models != w.models
-                        || k.window.used != w.used
+                    k.window.used != w.used
                         || k.window.resets_at != w.resets_at
                         || now.since(k.heard) >= REHEAR
                 })
@@ -66,10 +64,12 @@ pub fn heard(
     for w in &windows {
         // A window with no reset time clears the daemon's fallback after it is heard.
         let at = w.resets_at.unwrap_or(now + settings.limit_fallback);
-        let needs_reset = at > now && w.used >= lowest;
+        if at <= now || w.used < lowest {
+            continue;
+        }
         let mut already = false;
         for (id, due) in resets(daemon, account, &w.name) {
-            if needs_reset && due == at {
+            if due == at {
                 already = true;
             } else {
                 out.push(DaemonEvent::Job {
@@ -78,7 +78,7 @@ pub fn heard(
                 });
             }
         }
-        if needs_reset && !already {
+        if !already {
             out.push(DaemonEvent::JobScheduled(Job {
                 id: new_job(),
                 when: Schedule::Once { at },
@@ -126,7 +126,6 @@ fn resets(daemon: &DaemonState, account: &Account, window: &str) -> Vec<(JobId, 
 pub fn spent(
     daemon: &DaemonState,
     account: &Account,
-    model: &x100_core::harness::ModelName,
     named: Option<String>,
     resets_at: Option<Timestamp>,
     now: Timestamp,
@@ -135,11 +134,7 @@ pub fn spent(
     let fullest = daemon
         .windows(account)
         .iter()
-        .filter(|k| {
-            k.window.covers(model)
-                && !k.reset
-                && k.clears_at(daemon.settings().limit_fallback) > now
-        })
+        .filter(|k| k.window.resets_at.is_some_and(|at| at > now))
         .filter(|k| named.as_ref().is_none_or(|n| *n == k.window.name))
         .max_by_key(|k| k.window.used);
     let name = named
@@ -156,7 +151,7 @@ pub fn spent(
         name,
         used: Percent::ALL,
         resets_at: Some(resets_at),
-        models: fullest.and_then(|k| k.window.models.clone()),
+        models: None,
     };
     (window, held)
 }

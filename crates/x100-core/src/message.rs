@@ -15,6 +15,13 @@ pub struct Message {
     pub in_reply_to: Option<MessageId>,
 }
 
+impl Message {
+    /// A written question from the chief that calls for a builder reply.
+    pub fn is_builder_question(&self) -> bool {
+        self.route == Route::CeoToBuilder && asks_in_words(&self.body) && !asks_nothing(&self.body)
+    }
+}
+
 /// The model and effort the builder picked in the chat, which the chief's turns run on until the
 /// builder picks something else or Auto. The project keeps it, so every client shows the same.
 /// Either part left `None` is the router's to choose; a pick with neither is Auto, kept as no
@@ -47,8 +54,7 @@ const ASKS_NOTHING: [&str; 6] = [
 ];
 
 /// Whether `body` asks something in words: a question mark that ends a sentence, so one in a link's
-/// query (`page?id=3`) does not count. How a message of the chief's to the builder that nobody
-/// waits on is read as a question (2026-11-29), unless it also says it needs no reply.
+/// query (`page?id=3`) does not count.
 pub fn asks_in_words(body: &str) -> bool {
     let mut chars = body.chars().peekable();
     while let Some(c) = chars.next() {

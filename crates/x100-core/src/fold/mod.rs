@@ -31,7 +31,6 @@ use serde::{Deserialize, Serialize};
 
 pub use daemon::{
     BlockedRecord, CoolOffRecord, CredentialRecord, DaemonPart, DaemonState, ProjectEntry,
-    WindowRecord,
 };
 pub use project::{
     Act, CannotRevert, ChangedBy, CurvePoint, Denial, FirstMessage, GrantRecord, Key, MergeStage,

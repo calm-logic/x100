@@ -383,12 +383,8 @@ impl ProjectState {
     /// The chief's questions to the builder that the builder has not answered, oldest first: what
     /// the list of what waits for the builder shows, one item each, however many are open.
     ///
-    /// A message of the chief's to the builder is a question if the chief waits on a reply to it,
-    /// or if it asks something in words ([`crate::message::asks_in_words`]) and does not say it
-    /// needs no reply ([`crate::message::asks_nothing`], the words the owner's decision of
-    /// 2026-11-28 reads in the builder's messages). It is answered by a message of the builder's
-    /// sent in reply to it. Clients supply the newest open question when no reply is selected,
-    /// unless the builder starts a new thread (`x100_client::waiting::question_answered`).
+    /// A wait on a reply does not make the message a question. A written question stays open
+    /// until the builder replies to it, whether or not the chief waits on it.
     pub fn open_questions(&self) -> impl Iterator<Item = &MessageRecord> {
         let mut open: Vec<MessageId> = Vec::new();
         for e in &self.chat {
@@ -399,7 +395,7 @@ impl ProjectState {
                 continue;
             };
             match m.message.route {
-                Route::CeoToBuilder if asks(m) => open.push(id),
+                Route::CeoToBuilder if m.message.is_builder_question() => open.push(id),
                 Route::BuilderToCeo => {
                     if let Some(q) = m.message.in_reply_to {
                         open.retain(|o| *o != q);
@@ -418,7 +414,7 @@ impl ProjectState {
     pub(super) fn awaited_questions(&self) -> impl Iterator<Item = &MessageRecord> {
         self.messages
             .values()
-            .filter(|m| m.message.route == Route::CeoToBuilder && m.awaited && m.reply.is_none())
+            .filter(|m| m.awaited && m.reply.is_none() && m.message.is_builder_question())
     }
 
     /// Actions waiting for the builder's Approve or Deny.
@@ -520,14 +516,6 @@ impl ProjectState {
             by_role,
         }
     }
-}
-
-/// Whether a message of the chief's to the builder asks something: see
-/// [`ProjectState::open_questions`].
-fn asks(m: &MessageRecord) -> bool {
-    m.awaited
-        || (crate::message::asks_in_words(&m.message.body)
-            && !crate::message::asks_nothing(&m.message.body))
 }
 
 #[cfg(test)]
