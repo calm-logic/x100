@@ -211,11 +211,12 @@ Each item is tagged:
   connecting until the daemon answers, and its projects fill in when it does. A connection that fails is said in
   the app, where the projects would be.
 - **v1** The chief can ask the builder a question and wait for the answer without stopping other work.
-  - A written question of the chief's ends a sentence with a question mark and calls for a reply. A
-    structured question can mark itself explicitly when question cards are available. Each unanswered
-    question has its own item in the builder's inbox until answered. Status updates and messages saying
-    “No reply needed” stay in chat. The daemon refuses a reply wait on a status message and lets the chief
-    carry on in the same turn.
+  - **v1 (2026-11-29)** A message of the chief's to the builder is a question when the chief waits on its reply,
+    or when it asks something in words (a question mark that ends a sentence) and does not say it needs no reply
+    ("No reply needed", the words the owner's decision of 2026-11-28 reads in the builder's messages). Every
+    such question waits in the list of what needs the builder, one item each, however many are open and whether
+    or not the chief waits on it, until the builder answers it. Before, only one the chief waited on was listed,
+    and any message of the builder's took every question off the list.
   - **proposed (chief, 2026-11-28)** Which open question a builder's message answers is one rule in the app, the
     terminal interface and the builder's MCP server: a message sent as a reply answers the question it replies to;
     one sent with none answers the chief's newest open question, the one on screen as the builder types. The
@@ -490,13 +491,9 @@ Each item is tagged:
 - **v1** Each line about a network request names its method, its path and its host, such as "POST
   /o/r.git/git-upload-pack to github.com". Nothing of the request's query is shown or kept, so a token in a
   link never reaches the record.
-- **v1** A successful low-risk action shows as one outcome line with the rating and the rule or reason
-  that applied. A task comment shows its text and task number on that line. Medium and High ratings, and
-  anything held, approved, denied or failed, keep their important rows. Repeated routine actions by one
-  agent show a count across pages and follow-up appends. Egress reads to the same host with the same rating
-  and rule count together within 30 seconds of the first read, including reads separated by successful writes.
-  Each write keeps its own line. The raw audit
-  view shows every event in the record.
+- **v1** Repeated routine network requests by one agent to the same host, such as package downloads, show as
+  one line with a count. Anything held, approved, denied or failed always shows on its own lines. The record
+  keeps every event.
 - **v1** A network request that the rules let through at low risk is one event in the record, with how it
   ended. Every other action is recorded step by step: proposed, rated, allowed or held, decided, and carried out
   or failed.

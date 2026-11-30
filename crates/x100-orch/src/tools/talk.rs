@@ -102,9 +102,6 @@ pub(super) fn wait(
             )
         })
     };
-    if let WaitOn::Reply { message, from } = on {
-        check_reply(at, message, from)?;
-    }
     // A `wait` on what the agent waits for already resumes that wait: a held `wait` that answered
     // "nothing yet" is called again so, and opens no second one.
     if let Some(open) = at
@@ -325,33 +322,9 @@ impl MergeEnded {
     }
 }
 
-fn check_reply(at: &At, message: MessageId, from: Party) -> Result<(), Refusal> {
-    let m = at
-        .state
-        .message(message)
-        .ok_or_else(|| format!("there is no message {message}"))?;
-    let sent_to = match m.message.route {
-        Route::Between { from: sender, to } if sender == at.id() => Party::Agent(to),
-        Route::CeoToBuilder if at.is_ceo() => Party::Builder,
-        _ => return Err(format!("you did not send message {message}")),
-    };
-    if sent_to != from {
-        return Err(format!(
-            "message {message} went to {}, so the reply comes from them",
-            who(at.state, sent_to)
-        ));
-    }
-    if from == Party::Builder && !m.message.is_builder_question() {
-        return Err(format!(
-            "message {message} does not ask the builder a question. Carry on with the work, \
-             or send a question that asks for the decision you need before waiting."
-        ));
-    }
-    Ok(())
-}
-
-/// Whether the caller may wait on a job, report, action decision or merge. Reply waits are
-/// checked before an existing wait can be resumed.
+/// Whether the caller may wait on `on`: a job of the project's that can still fire, the report on a
+/// task it delegated, a reply to a message it sent, the decision on an action it proposed, or the
+/// merge of a task it accepted, which may have ended already.
 fn check_waitable(at: &At, on: WaitOn) -> Result<Option<MergeEnded>, Refusal> {
     let me = at.id();
     match on {
@@ -377,7 +350,24 @@ fn check_waitable(at: &At, on: WaitOn) -> Result<Option<MergeEnded>, Refusal> {
             }
             Some(_) => Ok(None),
         },
-        WaitOn::Reply { .. } => Ok(None),
+        WaitOn::Reply { message, from } => {
+            let m = at
+                .state
+                .message(message)
+                .ok_or_else(|| format!("there is no message {message}"))?;
+            let sent_to = match m.message.route {
+                Route::Between { from: f, to } if f == me => Party::Agent(to),
+                Route::CeoToBuilder if at.is_ceo() => Party::Builder,
+                _ => return Err(format!("you did not send message {message}")),
+            };
+            if sent_to != from {
+                return Err(format!(
+                    "message {message} went to {}, so the reply comes from them",
+                    who(at.state, sent_to)
+                ));
+            }
+            Ok(None)
+        }
         WaitOn::Decision(action) => match at.state.action(action) {
             Some(a) if a.action.agent == me => Ok(None),
             Some(_) => Err(format!("action {action} is not yours")),

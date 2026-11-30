@@ -1,13 +1,14 @@
 //! The Log's lines, shared by the app's Log tab, the terminal's Log tab and `x100 log`: one line
-//! per event, except that a successful low-risk action shows as one outcome line and repeated
-//! routine actions show as one line with a count. Installing packages alone sends hundreds and
-//! would bury everything else. Only the lines fold: every event stays in the log as it was written.
+//! per event, except that a run of routine requests out of the sandbox shows as one line with a
+//! count. Installing packages alone sends hundreds and would bury everything else. Only the lines
+//! fold: every event stays in the log as it was written.
 //!
-//! A run is a series of successful low-risk actions by one agent. Egress reads form a run
-//! per host, so individual successful writes can fall between reads without splitting the
-//! count. Other actions end the agent's read runs. An action that was held, approved by the
-//! builder, denied, failed or is still under way never folds and ends the agent's runs.
-//! A run shows where it began, so lines already read do not move as it grows.
+//! A run is egress by one agent, with one method to one host, each request let through without
+//! asking and carried out, with nothing else of that agent's in between: no event by the agent and
+//! no step of another of its actions. Lines of other agents and of x100 may fall between. An
+//! action that was held, decided by the builder or failed never folds, nor does one still under
+//! way, and each ends its agent's run. A run of one keeps its own lines. A run shows where it
+//! began, so lines already read do not move as it grows.
 //!
 //! A request the rules let through at low risk is one `RoutineEgress` event. Any other, and every
 //! request in a log written before that event existed, is a proposal and its steps. A run takes
@@ -15,18 +16,11 @@
 
 use std::collections::hash_map::Entry;
 use std::collections::{HashMap, VecDeque};
-use std::time::Duration;
 
-use x100_core::action::{
-    ActionEvent, ActionState, Classification, Ended, Request, Risk, egress_is_read,
-};
-use x100_core::comment::{Comment, Target};
+use x100_core::action::{ActionEvent, ActionState, Ended, Request};
 use x100_core::event::{Envelope, ProjectEvent, Seq};
-use x100_core::fold::ActionRecord;
-use x100_core::id::{ActionId, AgentId, FileId, TaskId};
-use x100_core::party::{Actor, Party};
-use x100_core::time::Timestamp;
-use x100_core::tool::ToolCall;
+use x100_core::id::{ActionId, AgentId, FileId};
+use x100_core::party::Actor;
 
 use crate::wording::{self, Names};
 use crate::words;
@@ -66,9 +60,7 @@ enum Step {
 #[derive(Debug)]
 struct Made {
     row: Row,
-    at: Timestamp,
     action: Option<(ActionId, Step)>,
-    comment: Option<Comment>,
 }
 
 #[derive(Debug)]
@@ -126,14 +118,6 @@ impl LogLines {
         self.shown.iter().map(|s| self.row(s))
     }
 
-    /// Every event's line, newest first, without the presentation folding.
-    ///
-    /// The normal iterator is intentionally compact, but callers that need an audit view can
-    /// still inspect every event. The stored events themselves are never changed by folding.
-    pub fn raw_iter(&self) -> impl DoubleEndedIterator<Item = &Row> + ExactSizeIterator {
-        self.made.iter().map(|m| &m.row)
-    }
-
     fn row<'a>(&'a self, s: &'a Shown) -> &'a Row {
         match s {
             Shown::Made(i) => &self.made[*i].row,
@@ -154,115 +138,56 @@ impl LogLines {
             }
         }
 
-        let comments = comment_outcomes(&self.made, n, &seen);
         let mut runs: Vec<Run> = Vec::new();
         let mut run_of: HashMap<ActionId, usize> = HashMap::new();
         let mut open: HashMap<AgentId, usize> = HashMap::new();
-        let mut reads: HashMap<AgentId, HashMap<&str, usize>> = HashMap::new();
         for m in self.made.iter().rev() {
             let id = m.action.map(|(id, _)| id);
-            let action = id.and_then(|id| n.project.action(id));
-            let routine = action.and_then(|a| routine(a, &seen));
-            match routine {
-                Some(rated) if !comments.contains_key(&rated.record.action.id) => {
-                    let action = rated.record.action.id;
-                    let Entry::Vacant(free) = run_of.entry(action) else {
+            match id.and_then(|id| routine(n, &seen, id)) {
+                Some(r) => {
+                    let Entry::Vacant(free) = run_of.entry(r.id) else {
                         continue;
                     };
-                    let agent = rated.record.action.agent;
-                    let request = &rated.record.action.request;
-                    let read_host = match action_key(request) {
-                        Some(ActionKey::EgressRead(host)) => Some(host),
-                        _ => None,
-                    };
-                    let previous = match read_host {
-                        Some(host) => reads.get(&agent).and_then(|hosts| hosts.get(host)),
-                        None => open.get(&agent),
-                    };
-                    let i = match previous {
-                        Some(&i) if runs[i].can_join(&rated, m.at) => i,
+                    let i = match open.get(&r.agent) {
+                        Some(&i) if (runs[i].method, runs[i].host) == (r.method, r.host) => i,
                         _ => {
-                            runs.push(Run {
-                                rated,
-                                began: m.at,
-                                count: 0,
-                            });
+                            runs.push(Run { count: 0, ..r });
                             runs.len() - 1
                         }
                     };
                     runs[i].count += 1;
-                    if let Some(host) = read_host {
-                        reads.entry(agent).or_default().insert(host, i);
-                        open.remove(&agent);
-                    } else {
-                        open.insert(agent, i);
-                        if !matches!(request, Request::Egress { .. }) {
-                            reads.remove(&agent);
-                        }
-                    }
+                    open.insert(r.agent, i);
                     free.insert(i);
                 }
-                _ => {
-                    if let Some(agent) = m.row.by.or_else(|| action.map(|a| a.action.agent)) {
+                None => {
+                    let agent = m.row.by.or_else(|| {
+                        id.and_then(|id| n.project.action(id))
+                            .map(|r| r.action.agent)
+                    });
+                    if let Some(agent) = agent {
                         open.remove(&agent);
-                        reads.remove(&agent);
                     }
                 }
             }
         }
 
-        let comment_rows: HashMap<_, _> = comments
-            .iter()
-            .map(|(&action, &row)| (row, action))
-            .collect();
-        let task_numbers: HashMap<TaskId, usize> = if comments.is_empty() {
-            HashMap::new()
-        } else {
-            n.project
-                .opened_tasks()
-                .into_iter()
-                .enumerate()
-                .map(|(i, task)| (task.task.id, i + 1))
-                .collect()
-        };
         let mut placed = vec![false; runs.len()];
         let mut shown = Vec::with_capacity(self.made.len());
         for (i, m) in self.made.iter().enumerate().rev() {
-            if let Some(id) = comment_rows.get(&i)
-                && let Some(comment) = &m.comment
-                && let Target::Task(task) = comment.on
-                && let Some(rated) = n
-                    .project
-                    .action(*id)
-                    .and_then(|a| a.classification.as_ref())
-            {
-                shown.push(Shown::Run(Row {
-                    text: wording::rated_task_comment(
-                        n,
-                        comment,
-                        task,
-                        task_numbers.get(&task).copied(),
-                        rated,
-                    ),
-                    ..m.row.clone()
-                }));
-                continue;
-            }
-            let id = m.action.map(|(id, _)| id);
-            if id.is_some_and(|id| comments.contains_key(&id)) {
-                continue;
-            }
-            let run = id.and_then(|id| run_of.get(&id).copied());
+            let run = m
+                .action
+                .and_then(|(id, _)| run_of.get(&id).copied())
+                .filter(|r| runs[*r].count > 1);
             match run {
                 None => shown.push(Shown::Made(i)),
                 Some(r) if !placed[r] => {
                     placed[r] = true;
                     let run = &runs[r];
-                    let line = run.line(n);
+                    let line = wording::egress_run(n, run.agent, run.method, run.host, run.count);
                     shown.push(Shown::Run(Row {
                         seq: m.row.seq,
                         at: m.row.at.clone(),
-                        by: Some(run.rated.record.action.agent),
+                        by: Some(run.agent),
                         who: line.who,
                         text: line.text,
                     }));
@@ -275,143 +200,35 @@ impl LogLines {
     }
 }
 
-/// A burst of reads to the same destination gets one line. A later burst gets a new line.
-const EGRESS_WINDOW: Duration = Duration::from_secs(30);
-
+/// A run, or a routine action that may start or join one.
+#[derive(Clone, Copy)]
 struct Run<'a> {
-    rated: Rated<'a>,
-    began: Timestamp,
+    /// Its first action.
+    id: ActionId,
+    agent: AgentId,
+    method: &'a str,
+    host: &'a str,
     count: usize,
 }
 
-struct Rated<'a> {
-    record: &'a ActionRecord,
-    classification: &'a Classification,
-}
-
-/// The request's identity, independent of its driver and how the request is worded.
-#[derive(PartialEq, Eq)]
-enum ActionKey<'a> {
-    Tool(&'a ToolCall),
-    LogPage,
-    Command(&'a str),
-    EgressRead(&'a str),
-}
-
-fn action_key(request: &Request) -> Option<ActionKey<'_>> {
-    Some(match request {
-        Request::Tool {
-            call: ToolCall::ReadLog { .. },
-            ..
-        } => ActionKey::LogPage,
-        Request::Tool {
-            call: ToolCall::Comment { .. },
-            ..
-        } => return None,
-        Request::Tool { call, .. } => ActionKey::Tool(call),
-        Request::Command { command, .. } => ActionKey::Command(command),
-        Request::Egress {
-            method, host, git, ..
-        } if egress_is_read(method, *git) => ActionKey::EgressRead(host),
-        Request::Egress { .. } | Request::Merge { .. } => return None,
-    })
-}
-
-impl Run<'_> {
-    fn can_join(&self, rated: &Rated<'_>, at: Timestamp) -> bool {
-        let request = &rated.record.action.request;
-        let Some(key) = action_key(request) else {
-            return false;
-        };
-        if action_key(&self.rated.record.action.request).as_ref() != Some(&key) {
-            return false;
-        }
-        let (first, current) = (self.rated.classification, rated.classification);
-        match key {
-            ActionKey::EgressRead(_) => {
-                at.since(self.began) <= EGRESS_WINDOW && wording::same_egress_rating(first, current)
-            }
-            _ => first == current,
-        }
-    }
-
-    fn line(&self, n: &Names<'_>) -> wording::Line {
-        let action = &self.rated.record.action;
-        wording::successful_action(n, action, self.rated.classification, self.count)
-    }
-}
-
-fn routine<'a>(r: &'a ActionRecord, seen: &HashMap<ActionId, Step>) -> Option<Rated<'a>> {
-    let seen = seen.get(&r.action.id).copied().unwrap_or(Step::UnderWay);
+/// The action as a member of a run, if it is egress let through without asking and carried out.
+fn routine<'a>(n: &Names<'a>, seen: &HashMap<ActionId, Step>, id: ActionId) -> Option<Run<'a>> {
+    let r = n.project.action(id)?;
+    let Request::Egress { method, host, .. } = &r.action.request else {
+        return None;
+    };
+    let seen = seen.get(&id).copied().unwrap_or(Step::UnderWay);
     let unasked = r.decided.is_none()
         && !matches!(r.state, ActionState::Held | ActionState::Failed)
         && seen != Step::NeverFolds;
     let done = r.state == ActionState::CarriedOut || seen == Step::CarriedOut;
-    let classification = r.classification.as_ref()?;
-    (unasked && done && classification.risk == Risk::Low).then_some(Rated {
-        record: r,
-        classification,
+    (unasked && done).then_some(Run {
+        id,
+        agent: r.action.agent,
+        method,
+        host,
+        count: 1,
     })
-}
-
-/// The desk writes a comment between allowance and completion, in the same append as completion.
-/// A page can begin inside that append, so the completion can identify a preceding comment even
-/// when the allowance is on an older page.
-fn comment_outcomes(
-    made: &VecDeque<Made>,
-    n: &Names<'_>,
-    seen: &HashMap<ActionId, Step>,
-) -> HashMap<ActionId, usize> {
-    let mut pending = HashMap::new();
-    let mut outcomes = HashMap::new();
-    for (i, m) in made.iter().enumerate().rev() {
-        if let Some(c) = &m.comment
-            && let Party::Agent(agent) = c.by
-        {
-            pending.insert(agent, (i, c));
-        }
-        let Some((id, step)) = m.action else {
-            continue;
-        };
-        let Some(record) = n.project.action(id) else {
-            continue;
-        };
-        let Request::Tool {
-            call:
-                ToolCall::Comment {
-                    on,
-                    body,
-                    in_reply_to,
-                    stop,
-                    ..
-                },
-            ..
-        } = &record.action.request
-        else {
-            continue;
-        };
-        if let Some((index, comment)) = pending.remove(&record.action.agent)
-            && step == Step::CarriedOut
-            && routine(record, seen).is_some()
-            && task_thread(n, on).as_ref() == Some(&comment.on)
-            && comment.body == body.trim()
-            && comment.in_reply_to == *in_reply_to
-            && comment.stop == *stop
-        {
-            outcomes.insert(id, index);
-        }
-    }
-    outcomes
-}
-
-fn task_thread(n: &Names<'_>, target: &Target) -> Option<Target> {
-    match target {
-        Target::Task(task) => Some(Target::Task(*task)),
-        Target::File(file) => Some(Target::Task(
-            n.project.file(*file)?.file.evidence.as_ref()?.task,
-        )),
-        _ => None,
-    }
 }
 
 fn made(e: &Envelope<ProjectEvent>, n: &Names) -> Made {
@@ -439,11 +256,6 @@ fn made(e: &Envelope<ProjectEvent>, n: &Names) -> Made {
         _ => None,
     };
     Made {
-        at: e.at,
-        comment: match &e.event {
-            ProjectEvent::Commented(c) if matches!(c.on, Target::Task(_)) => Some(c.clone()),
-            _ => None,
-        },
         row: Row {
             seq: e.seq,
             at: words::moment(e.at),

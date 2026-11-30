@@ -22,9 +22,8 @@ commands:
   send [--project ID] MESSAGE|-    send a message to the project's chief, print its id
   chat [--project ID] [-f] [--until TEXT] [--timeout SECS]
                                    print the chat: seq, who, text
-  log [--project ID] [-n N | --all] [--raw] [-f] [--until TEXT] [--timeout SECS]
-                                   print the log, oldest first: seq, time, who, text;
-                                   --raw prints every event, none folded or hidden
+  log [--project ID] [-n N | --all] [-f] [--until TEXT] [--timeout SECS]
+                                   print the log, oldest first: seq, time, who, text
   actions [--project ID]           list the actions waiting for you
   integrations                     what is connected: homebox, address, primary domain; github, account
   approve ID [--project ID]        approve a held action
@@ -74,7 +73,6 @@ pub enum Command {
     Log {
         project: Option<ProjectId>,
         last: Option<usize>,
-        raw: bool,
         follow: Follow,
     },
     Actions {
@@ -164,7 +162,6 @@ struct Flags {
     dir: Option<String>,
     last: Option<usize>,
     all: bool,
-    raw: bool,
     follow: Follow,
     positional: Vec<String>,
 }
@@ -175,7 +172,6 @@ fn flags(rest: Vec<String>) -> Result<Flags, String> {
         dir: None,
         last: None,
         all: false,
-        raw: false,
         follow: Follow::default(),
         positional: Vec::new(),
     };
@@ -193,7 +189,6 @@ fn flags(rest: Vec<String>) -> Result<Flags, String> {
                 f.last = Some(v.parse().map_err(|_| format!("{v} is not a number"))?);
             }
             "--all" => f.all = true,
-            "--raw" => f.raw = true,
             "-f" | "--follow" => f.follow.follow = true,
             "--until" => f.follow.until = Some(value("text")?),
             "--timeout" => {
@@ -261,7 +256,6 @@ fn command(name: &str, rest: Vec<String>) -> Result<Command, String> {
             Command::Log {
                 project: f.project,
                 last,
-                raw: f.raw,
                 follow: f.follow,
             }
         }

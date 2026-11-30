@@ -1041,9 +1041,7 @@ fn open_business(state: &ProjectState, agent: AgentId) -> String {
     for m in state.messages() {
         let mine = match m.message.route {
             Route::Between { from, .. } => from == agent,
-            Route::CeoToBuilder => {
-                m.message.is_builder_question() && state.project().is_some_and(|p| p.ceo == agent)
-            }
+            Route::CeoToBuilder => state.project().is_some_and(|p| p.ceo == agent),
             _ => false,
         };
         if mine && m.awaited && m.reply.is_none() {
