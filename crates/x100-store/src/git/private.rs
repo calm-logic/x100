@@ -266,16 +266,26 @@ impl Git {
         ] {
             write_new(&dir.join(name), &text)?;
         }
-        let seen = self.sync_in();
+        // A repair turn must see the private refs exactly as its previous driver left them.
+        let repairing = self.unresolved_head(worktree, &branch)?.is_some();
         let own = own_ref(&dir, &branch);
-        let taken = seen.0.iter().any(|(d, _, _)| d == &dir) || read_ref(&own).is_none();
+        let taken = (!repairing && self.sync_in().0.iter().any(|(d, _, _)| d == &dir))
+            || read_ref(&own).is_none();
         if taken {
-            let tip = out(
+            let name = format!("refs/heads/{branch}");
+            let tip = run_raw(
                 &self.project,
-                ["rev-parse", "--verify", &format!("refs/heads/{branch}")],
+                ["rev-parse", "--verify", "--quiet", &name],
                 &[],
             )?;
-            write_new(&own, &format!("{tip}\n"))?;
+            if tip.status.success() {
+                write_new(&own, &String::from_utf8_lossy(&tip.stdout))?;
+            } else if tip.status.code() != Some(1) || !repairing {
+                return Err(Error::Git {
+                    args: format!("rev-parse --verify {name}"),
+                    said: super::said(&tip),
+                });
+            }
         }
         Self::refresh_view(&dir, &self.packed_view());
         Ok(p)
@@ -357,6 +367,53 @@ impl Git {
             &pack,
         )
         .map(drop)
+    }
+
+    /// A private topic can resolve inside the sandbox even when the daemon only sees its name.
+    /// Leave both views and the working files intact so the agent can repair its checkout.
+    pub fn unresolved_head(&self, worktree: &Path, expected: &str) -> Result<Option<String>> {
+        let result = run_raw(
+            worktree,
+            ["rev-parse", "--verify", "--quiet", "HEAD^{commit}"],
+            &[],
+        )?;
+        if result.status.success() {
+            return Ok(None);
+        }
+        if result.status.code() != Some(1) {
+            return Err(Error::Git {
+                args: "rev-parse --verify HEAD^{commit}".into(),
+                said: super::said(&result),
+            });
+        }
+        let symbolic = run_raw(worktree, ["symbolic-ref", "-q", "HEAD"], &[])?;
+        let name = if symbolic.status.success() {
+            String::from_utf8_lossy(&symbolic.stdout).trim().to_owned()
+        } else {
+            "detached HEAD".into()
+        };
+        Ok(Some(format!(
+            "The daemon cannot resolve HEAD ({name}) in {}. Its expected branch is {expected}. Preserve your work and restore the checkout before reporting or merging.",
+            worktree.display()
+        )))
+    }
+
+    pub(super) fn require_resolved_head(&self, worktree: &Path) -> Result<()> {
+        let expected = self.own_branch(worktree).or_else(|| {
+            let name = worktree
+                .strip_prefix(self.project.join(".x100/worktrees"))
+                .ok()?;
+            (name.components().count() == 1).then(|| format!("x100/{}", name.display()))
+        });
+        if let Some(expected) = expected
+            && let Some(said) = self.unresolved_head(worktree, &expected)?
+        {
+            return Err(Error::Git {
+                args: "rev-parse HEAD".into(),
+                said,
+            });
+        }
+        Ok(())
     }
 
     /// Refuses to commit, merge or land in an agent's worktree whose `HEAD` an agent pointed at
