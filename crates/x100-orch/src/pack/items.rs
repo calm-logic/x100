@@ -6,7 +6,7 @@
 use x100_core::comment::{Said, Target, ThreadEntry};
 use x100_core::evidence::{Shown, Step};
 use x100_core::fold::ProjectState;
-use x100_core::id::{AgentId, CommentId, FileId, InboxItemId};
+use x100_core::id::{AgentId, CommentId, FileId, InboxItemId, TaskId};
 use x100_core::inbox::InboxItem;
 use x100_core::message::Route;
 use x100_core::party::Party;
@@ -16,14 +16,15 @@ use x100_core::wait::WaitEnd;
 use crate::tools::who;
 
 /// The text of one turn: what the given items say, then anything the daemon must add, then the
-/// agent's current task.
+/// task the turn is for: the one its driver was `started_for`, or else the agent's current task.
 pub fn turn_input(
     state: &ProjectState,
     agent: AgentId,
+    started_for: Option<TaskId>,
     items: &[InboxItemId],
     notes: &[String],
 ) -> String {
-    turn_input_within(state, agent, items, notes, usize::MAX).0
+    turn_input_within(state, agent, started_for, items, notes, usize::MAX).0
 }
 
 /// The text of one turn held to `budget` characters for its inbox items, and the items it gives.
@@ -33,6 +34,7 @@ pub fn turn_input(
 pub fn turn_input_within(
     state: &ProjectState,
     agent: AgentId,
+    started_for: Option<TaskId>,
     items: &[InboxItemId],
     notes: &[String],
     budget: usize,
@@ -93,7 +95,12 @@ pub fn turn_input_within(
         }
     }
     // A warm driver's start pack may name a task that is over, so each turn says which is current.
-    // Its id only: the title would read as if the task had just arrived.
+    // Its id only: the title would read as if the task had just arrived. A driver started for a
+    // task acts for it alone, even once its agent has handed it on and holds no task.
+    if let Some(task_id) = started_for {
+        parts.push(format!("Current task: {task_id}"));
+        return (parts.join("\n\n---\n\n"), given);
+    }
     let given_task = given.iter().find_map(|id| match a.items.get(id)? {
         InboxItem::Task { task } | InboxItem::Nudge { task, .. } => Some(*task),
         InboxItem::Comment {

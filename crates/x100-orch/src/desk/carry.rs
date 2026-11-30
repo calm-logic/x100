@@ -113,7 +113,6 @@ pub(super) fn plan(
     let Request::Tool { driver, call } = &action.request else {
         unreachable!("only a tool call is planned by the desk")
     };
-    let driver_task = w.read(|s| s.driver(*driver).and_then(|d| d.driver.task));
     let file_stored = match call {
         ToolCall::AddFile { hash, .. } => ctx.store.files.contains(hash).unwrap_or(false),
         _ => true,
@@ -132,11 +131,15 @@ pub(super) fn plan(
         } => {
             let found = w.read(|s| {
                 let delegator = s.task(*task)?.state.assignment()?.delegator;
-                Some((git_of(s)?, delegator))
+                let theirs = match delegator {
+                    x100_core::party::Party::Agent(d) => branches::branch_task(s, d, *task),
+                    x100_core::party::Party::Builder => None,
+                };
+                Some((git_of(s)?, delegator, theirs))
             });
             match found {
-                Some((git, delegator)) => {
-                    branches::pages(&git, action.agent, driver_task.or(Some(*task)), delegator)?
+                Some((git, delegator, theirs)) => {
+                    branches::pages(&git, action.agent, Some(*task), delegator, theirs)?
                 }
                 None => Vec::new(),
             }

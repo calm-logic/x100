@@ -67,9 +67,14 @@ efforts = ["low", "medium", "high"]
 price = { input = 6.0, output = 20.0 }
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Dev\n" }
+when = { start_pack_contains = "ROLE: Dev\n", input_contains = "A task for you" }
 repeat = true
 steps = [{ call = { report = { task = "{{input:Task}}", outcome = "completed", summary = "Done." } } }]
+
+[[turn]]
+when = { start_pack_contains = "ROLE: Dev\n", input_contains = "Read this too." }
+repeat = true
+steps = [{ text = "The comment came on my next turn." }]
 "#;
 
 const TURNS: &str = r#"
@@ -297,7 +302,10 @@ async fn a_limit_whose_hold_did_not_keep_its_pair_out_counts_and_the_task_goes_t
     w.finish().await;
 }
 
-/// A model with a window so small that one of Dev's tasks fills a turn's share of it.
+/// A model with a window so small that Dev's task, or the chief's comment on it, fills a turn's
+/// share of it. The chief stops at the gate once Dev is on the team, so the test can hold Dev's
+/// first turn until both have reached it: the task and the comment go to its one driver for the
+/// task.
 const SMALL: &str = r#"
 [harness]
 name = "fake-small"
@@ -318,16 +326,22 @@ steps = [
 ]
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Dev\n" }
+when = { start_pack_contains = "ROLE: Dev\n", input_contains = "A task for you" }
 repeat = true
 steps = [{ call = { report = { task = "{{input:Task}}", outcome = "completed", summary = "Done." } } }]
+
+[[turn]]
+when = { start_pack_contains = "ROLE: Dev\n", input_contains = "Read this too." }
+repeat = true
+steps = [{ text = "The comment came on my next turn." }]
 
 [[turn]]
 when = { start_pack_contains = "ROLE: Chief\n", input_contains = "Start: " }
 steps = [
   { call = { form_team = { leads = [{ role = "Dev", charter = "Does the work.", effort = { min = "low", max = "high" }, budget = 1000000 }] } }, save = "team" },
+  { run = "until [ -e '@GATE@' ]; do sleep 0.02; done" },
   { call = { delegate = { to = { child = "{{team.Dev}}" }, task = { new = { title = "first", ask = "ASK", attachments = [] } }, effort = "low" } }, save = "one" },
-  { call = { delegate = { to = { child = "{{team.Dev}}" }, task = { new = { title = "second", ask = "ASK", attachments = [] } }, effort = "low" } } },
+  { call = { comment = { on = "{{one.task}}", body = "Read this too. ASK" } } },
   { call = { wait = { on = { report = "{{one.task}}" }, task = "{{input:Current task}}", progress = { note = "Handed to Dev.", done = 10 } } } },
 ]
 
@@ -339,17 +353,46 @@ steps = [{ text = "Noted." }]
 
 #[tokio::test(flavor = "multi_thread")]
 async fn an_item_that_does_not_fit_in_a_turn_waits_for_the_next_and_is_not_lost() {
-    // Each task's ask alone is longer than a quarter of the 2,000-token window.
-    let script = SMALL.replace("ASK", &"Read the whole of it. ".repeat(120));
+    // The task's ask alone, and the comment on it alone, is longer than a quarter of the
+    // 2,000-token window.
+    let gates = tempfile::tempdir().unwrap();
+    let gate = gates.path().join("gate");
+    let script = SMALL
+        .replace("ASK", &"Read the whole of it. ".repeat(120))
+        .replace("@GATE@", &gate.to_string_lossy());
     let w = World::new(Setup::new(&script)).await;
     w.send("Start: two").await;
-    w.until("Dev reports both tasks", |s| {
-        ["first", "second"].iter().all(|title| {
-            s.tasks().any(|t| {
-                t.task.title == *title
-                    && matches!(&t.state, TaskState::InReview(_, r) if r.outcome == Outcome::Completed)
-            })
-        })
+    w.until("Dev is on the team", |s| {
+        s.agents().any(|a| a.role == "Dev")
+    })
+    .await;
+    // Paused, Dev starts no turn while the chief's running turn hands it the task and comments.
+    w.orch.pause(w.project).await.expect("paused");
+    std::fs::write(&gate, "").unwrap();
+    w.until("the task and the comment wait for Dev", |s| {
+        s.agents()
+            .find(|a| a.role == "Dev")
+            .is_some_and(|a| a.inbox.waiting().count() == 2)
+    })
+    .await;
+    w.orch.resume(w.project).await.expect("resumed");
+    // Given the state the wait holds, which it must not take again.
+    let dev_said = |s: &ProjectState, what: &str| {
+        let Some(dev) = s.agents().find(|a| a.role == "Dev").map(|a| a.id) else {
+            return false;
+        };
+        w.store
+            .transcripts
+            .read(dev, None, 1_000)
+            .unwrap()
+            .into_iter()
+            .any(|(_, e)| matches!(e.item, Item::Text { text } if text == what))
+    };
+    w.until("Dev reports the task and reads the comment", |s| {
+        s.tasks().any(|t| {
+            t.task.title == "first"
+                && matches!(&t.state, TaskState::InReview(_, r) if r.outcome == Outcome::Completed)
+        }) && dev_said(s, "The comment came on my next turn.")
     })
     .await;
     let s = w.state();

@@ -22,7 +22,7 @@ use std::fmt::Write as _;
 
 use x100_core::agent::Position;
 use x100_core::driver::StartReason;
-use x100_core::fold::ProjectState;
+use x100_core::fold::{ProjectState, TaskRecord};
 use x100_core::harness::{ModelName, Tier};
 use x100_core::id::{AgentId, DriverId, TaskId};
 use x100_core::job::{JobState, ProjectJob};
@@ -96,6 +96,19 @@ pub(crate) struct Pack {
     /// The most characters the pack's volatile half may take whatever its window, after a model
     /// refused a prompt as too long ([`crate::driver::TooLong`]).
     pub cap: Option<usize>,
+    /// The task the driver is started for, which the pack is about; the agent's current task for
+    /// a driver started for none.
+    pub task: Option<TaskId>,
+}
+
+impl Pack {
+    /// The task this pack is about.
+    fn task<'s>(&self, state: &'s ProjectState, agent: AgentId) -> Option<&'s TaskRecord> {
+        match self.task {
+            Some(t) => state.task(t),
+            None => state.current_task(agent),
+        }
+    }
 }
 
 /// A driver's start pack split for prompt caching:
@@ -132,15 +145,14 @@ pub(crate) fn build_split(
 ) -> Split {
     let (window_tokens, share_percent) = (for_.window_tokens, for_.share_percent);
     let state = store.log.state();
-    let task = state.current_task(agent).map(|t| t.task.id);
+    let task = for_.task(&state, agent).map(|t| t.task.id);
     let history = task
         .map(|t| history::history(store, agent, t))
         .unwrap_or_default();
-    let diff = history
-        .base
-        .as_ref()
-        .zip(git)
-        .and_then(|(base, git)| branches::diff_since(git, agent, base).map(|d| (base, d)));
+    let diff =
+        history.base.as_ref().zip(git).and_then(|(base, git)| {
+            branches::diff_since(git, agent, task, base).map(|d| (base, d))
+        });
     let (system, mut initial) = head_split(&state, agent, for_, git, &history);
     let running = state.agent(agent).map(|a| &a.processes);
     if let Some(running) = running.filter(|r| !r.is_empty()) {
@@ -635,7 +647,7 @@ fn head_split(
             }
         }
     }
-    if let Some(t) = state.current_task(agent) {
+    if let Some(t) = for_.task(state, agent) {
         let _ = write!(
             init,
             "\nCURRENT TASK:\nTask: {} ({})\n",
@@ -676,7 +688,7 @@ fn head_split(
             );
         }
     }
-    let current = state.current_task(agent).map(|t| t.task.id);
+    let current = for_.task(state, agent).map(|t| t.task.id);
     let reflecting = state
         .open_reflection()
         .filter(|r| {

@@ -706,6 +706,22 @@ impl World {
     }
 }
 
+/// The branch an agent's work is on: its branch for its task, for a lead or a worker with one
+/// task, or its own for the chief.
+pub fn branch_of(state: &ProjectState, agent: AgentId) -> String {
+    let mut ours = state.branches().filter(|b| b.worker == agent);
+    match (ours.next(), ours.next()) {
+        (Some(b), None) => b.name.clone(),
+        (None, _) => format!("x100/{agent}"),
+        (Some(_), Some(_)) => panic!("{agent} has a branch for more than one task"),
+    }
+}
+
+/// The worktree an agent works in for `task`.
+pub fn task_worktree(project: &Path, agent: AgentId, task: TaskId) -> PathBuf {
+    x100_store::Git::new(project.to_path_buf()).task_worktree_path(agent, task)
+}
+
 pub fn agent(state: &ProjectState, role: &str) -> AgentId {
     state
         .agents()
@@ -759,9 +775,9 @@ pub fn read(path: &Path) -> Option<String> {
     std::fs::read_to_string(path).ok()
 }
 
-/// What `agent` wrote into the project itself, as git sees it: files changed in its worktree,
-/// and commits on its branch that are not merges and are on no worker's branch. Empty for an
-/// agent that handed all of its work out.
+/// What `agent` wrote into the project itself, as git sees it: files changed in its worktrees,
+/// its own and each of its tasks', and commits on its branches that are not merges and are on no
+/// worker's branch. Empty for an agent that handed all of its work out.
 pub fn written_by_itself(project: &Path, s: &ProjectState, agent: AgentId) -> Vec<String> {
     let git = |dir: &Path, args: &[&str]| {
         let out = std::process::Command::new("git")
@@ -773,26 +789,60 @@ pub fn written_by_itself(project: &Path, s: &ProjectState, agent: AgentId) -> Ve
         assert!(out.status.success(), "git {args:?}: {out:?}");
         String::from_utf8(out.stdout).unwrap()
     };
-    let worktree = project.join(".x100/worktrees").join(agent.to_string());
-    let mut own: Vec<String> = git(&worktree, &["status", "--porcelain"])
-        .lines()
+    let exists = |rev: &str| {
+        std::process::Command::new("git")
+            .arg("-C")
+            .arg(project)
+            .args(["rev-parse", "--verify", "--quiet", rev])
+            .output()
+            .expect("git runs")
+            .status
+            .success()
+    };
+    // An agent's own branch, if it has one, and its branch for each task.
+    let branches_of = |a: AgentId| -> Vec<(String, PathBuf)> {
+        let worktrees = project.join(".x100/worktrees");
+        let mut out: Vec<(String, PathBuf)> = s
+            .branches()
+            .filter(|b| b.worker == a)
+            .map(|b| (b.name.clone(), worktrees.join(format!("{a}-{}", b.task))))
+            .collect();
+        let own = format!("x100/{a}");
+        if exists(&own) {
+            out.push((own, worktrees.join(a.to_string())));
+        }
+        out
+    };
+    let mine = branches_of(agent);
+    let mut own: Vec<String> = mine
+        .iter()
+        .filter(|(_, dir)| dir.exists())
+        .flat_map(|(_, dir)| {
+            git(dir, &["status", "--porcelain"])
+                .lines()
+                .map(str::to_owned)
+                .collect::<Vec<_>>()
+        })
         .map(|l| format!("in its worktree: {l}"))
         .collect();
+    if mine.is_empty() {
+        return own;
+    }
     let workers: Vec<String> = s
         .project()
         .unwrap()
         .team
         .members()
         .filter(|(_, p)| matches!(p, x100_core::agent::Position::Worker { .. }))
-        .map(|(id, _)| format!("x100/{id}"))
+        .flat_map(|(id, _)| branches_of(id).into_iter().map(|(b, _)| b))
         .collect();
     let mut args = vec![
         "log".to_owned(),
         "--no-merges".into(),
         "--format=committed: %s".into(),
-        format!("x100/{agent}"),
-        "--not".into(),
     ];
+    args.extend(mine.into_iter().map(|(b, _)| b));
+    args.push("--not".into());
     args.extend(workers);
     // The commit the project began from, which no agent wrote.
     args.extend(

@@ -169,7 +169,7 @@ Core entities (aligned with the 20-entity organisation model; stored-log wire na
 | Entity | What it holds |
 |---|---|
 | `Worker` (wire: `Agent`) | Durable org-chart seat: position (`Ceo`, `Lead`, or `Worker { manager, budget }`), parent, role, charter, effort range, `max_concurrency` (default 1; `> 1` enables parallel swarm copies), appearance. No harness, provider or model is pinned to it: the router chooses each driver. Owns memories, skills, inbox, and sandboxes. |
-| `Agent` (wire: `Driver`) | Swappable runtime driving a worker's turn: one harness running one model at one effort level on one environment/machine, optionally pinned to one `TaskId` when running in swarm concurrency (`max_concurrency > 1`). |
+| `Agent` (wire: `Driver`) | Swappable runtime driving a worker's turn: one harness running one model at one effort level on one environment/machine, started for one `TaskId` for a lead or a worker (none for the chief, or for a driver given only items on no task). |
 | `Sandbox` | Isolated workspace owned by `(Worker, Option<TaskId>)` running on an `Environment` (`Local` or `Homebox`). |
 | `Environment` | First-class execution/deployment target (`0..*` per project): `Local` or `Homebox` remote, with `purpose` (`Compute`, `Preview`, `Development`, `Staging`, `Production`), optional `url`, and `status`. |
 | `SpecDocument` & `Specification` | Chief-owned free-form specification documents (`0..*` per project) and individual specifications (`0..*` per doc) with `category`, optional `subcategory`, `order`, `code`, `status`, and comment thread (`Target::Spec`). Legacy BRD/PRD/ADD `SpecWritten` events fold into these seamlessly. |
@@ -215,10 +215,11 @@ turn and Warm between turns.
   counts toward its worker's concurrency limit. In concurrent mode, other slots can still run within the
   fleet's existing machine and login limits.
 - The task a work driver acts for is one rule, `x100_core::driver::acts_for`, which the orchestrator's driver
-  slots and the fold's refusal of a second driver for a task both read. A driver started for a task (a worker
-  with `max_concurrency > 1` starts one per task) acts for that task alone, whatever its agent took up last. One
-  started for no task acts for its agent's current task when the agent runs one driver at a time, and for none
-  when it runs several. Each turn's cost is charged to the task its driver acts for.
+  slots and the fold's refusal of a second driver for a task both read. A driver started for a task (every
+  driver of a lead or a worker that is given a task's items) acts for that task alone, whatever its agent took
+  up last. One started for no task, the chief's or one given only items on no task, acts for its agent's
+  current task when the agent runs one driver at a time, and for none when it runs several. Each turn's cost
+  is charged to the task its driver acts for.
 - A start the log refuses, decided on a state that changed before the start was written, is no failure:
   nothing ran, so it does not count toward the three that give a task up and hands nothing on. The agent is
   tried again once one of its drivers ends, something new reaches it, or something that could help happens.
@@ -331,7 +332,34 @@ on lives in the daemon, in a form no provider owns, so any compatible driver can
 warm driver keeps the cache, compaction shrinks it, retirement drops it, and a handoff rebuilds it on another
 driver.
 
-**decided (owner, 2026-11-26)** A driver works for one worker for its whole life and is never moved to another, since its context is that worker's. By default (`max_concurrency == 1`), a worker has at most one active driver at a time (`Slot = (AgentId, None)`). A manager can configure a durable worker with `max_concurrency > 1` (for example, `Optimizer` with `max_concurrency: 3`) to run competing or parallel tasks concurrently: each concurrent task gets its own `Slot = (AgentId, Some(TaskId))`, its own driver (`Driver.task = Some(task)`), its own `(Worker, Task)` sandbox, and its own per-task git branch (`x100/<agent>-<task>`, as below), while sharing the worker's serialized memories and skills. When competing strategies report back, the manager accepts the winner (`Verdict::Accept`, merging its branch) and discards losing strategies (`Verdict::Discard { reason }`, closing them without merging and marking their branches `BranchStatus::Discarded`).
+**decided (owner, 2026-11-26; per-task slots for every lead and worker decided by the owner, 2026-11-28)** A
+driver works for one worker for its whole life and is never moved to another, since its context is that
+worker's. A lead's or a worker's driver is also started for one task, and works for it alone: every task it
+holds has its own `Slot = (AgentId, Some(TaskId))`, its own driver (`Driver.task = Some(task)`), its own
+`(Worker, Task)` sandbox over its own worktree, and its own git branch (`x100/<agent>-<task>`, as below), while
+the worker's memories and skills are shared and serialized. By default (`max_concurrency == 1`) a worker runs
+one such driver at a time: before a driver for another task starts, its idle driver gives up its slot
+(`RetireReason::SlotNeeded`). It takes its tasks in priority order (urgent, normal, later), then oldest first.
+An item about another task (a report on a task it delegated, a comment in another task's thread) goes with its
+own task above that one, or with that task itself when it handed it on whole and its branch for it is still
+active, since the report merges there and the task comes back to it. Items on no task of its own (a message, a
+wait that ended) go to a driver it has, or with its current task's, or with the last task it handed on whole;
+only an agent with none of these takes them on a driver for no task, in its own worktree on `x100/<agent>`.
+Each turn's input names the task its driver was started for on its "Current task" line. The chief
+keeps one slot, `(AgentId, None)`, and one branch with its settled ref (see [Delegation, the inbox and
+waiting](#delegation-the-inbox-and-waiting)). A manager can configure a durable worker with `max_concurrency > 1` (for
+example, `Optimizer` with `max_concurrency: 3`) to run competing or parallel tasks at once, each in its slot.
+When competing strategies report back, the manager accepts the winner (`Verdict::Accept`, merging its branch)
+and discards losing strategies (`Verdict::Discard { reason }`, closing them without merging and marking their
+branches `BranchStatus::Discarded`).
+
+Before 2026-11-28 a worker with `max_concurrency == 1` kept one branch and one worktree for all its tasks, so
+the merge of one of its tasks carried the commits of the others, and agents made "forward checkpoint" commits
+by hand to keep merges apart. The first start of a build with per-task branches moves that layout over
+(`branches::adopt`): for each lead or worker that has its own worktree and holds tasks with no branch, the
+daemon commits what the worktree has uncommitted to its branch, starts each such task's branch from it, and
+removes the worktree. Nothing is lost, but the first merge of each of those tasks may still carry the other
+tasks' commits that were already on the shared branch.
 
 **decided (owner, 2026-11-28, PRD-89)** A task handed on whole between two
 agents that each run several tasks at once has a branch for each of them: an agent's branch for a task is
@@ -342,9 +370,20 @@ starts from the hander's branch for the task, so the work begun before the hand-
 The worker's accepted work merges into the hander's branch for the task when it has one
 (`branches::Target::Task`), and the hander's report merges its own branch for the task, so nothing of the
 hander's other tasks goes with it. A send-back leaves the worker on its branch, and its next report merges
-from there. An agent with `max_concurrency == 1` still has one branch for all its tasks, so a merge of one of
-them carries the others' commits; giving every task a branch of its own for such agents would change the
-decided default above. The owner approved that change on 2026-11-28; it is not built yet.
+from there.
+
+**decided (owner, 2026-11-28)** The same holds for every task of a lead or a worker, whatever its
+`max_concurrency`: a task delegated as a part of the delegator's task starts from the delegator's branch for
+that task, or for the nearest task above it that the delegator has a branch for (`branches::branch_task`), and
+its accept merges back there (`Target::Task`); only the chief's branch takes its leads' work as a whole. The
+working directory, the checkpoint (`refs/x100/checkpoints/<agent>-<task>`), the start pack's current task and
+diff, the sandbox's mounts and the merges all follow the task the driver was started for, so a sandbox never
+shows another task's worktree. A worktree removed while its branch stays is made again on that branch.
+
+**decided (owner, 2026-11-28)** A task's worktree goes once the task is done: when its branch is merged or
+discarded, its ignored build output is moved aside at once (if its agent runs no process), and once no driver
+of its slot is running and its agent runs no process, its sandbox is destroyed and its worktree removed, with
+the build output in it. The branch stays for the merges above it.
 
 ## Harnesses
 
@@ -809,7 +848,8 @@ room. The floor stops new drivers; it does not stop builds already running from 
 of the third: see [A repository x100 did not create](#a-repository-x100-did-not-create).) Three steps, cheapest
 first. A worker's ignored build output
 (`target`, `node_modules`, `.next`) is deleted when the worker is retired, since its branch holds the work and the
-next worker builds again. A shared cache of compiled crates was the second step; ADD-29 decided against it and
+next worker builds again. Since 2026-11-28 each task has a worktree of its own, which goes once the task is done
+(see [Agents and drivers](#agents-and-drivers)), build output and all. A shared cache of compiled crates was the second step; ADD-29 decided against it and
 made each build smaller instead, and shares the builder's toolchain and registry read-only (see [A repository x100
 did not create](#a-repository-x100-did-not-create), Disk). And a driver whose sandbox's disk use passes a
 per-worker quota is told to clean up before it is stopped.
@@ -2430,7 +2470,8 @@ if there is none, a first commit if it has none, and the line `.x100/` in `.git/
 says it in words. A folder with no branch checked out is refused, since the builder's tasks merge into that
 branch, and asked before `prepare`, so a refused folder is left as it was. Beyond that:
 
-- Agents' branches are `x100/<agent>` and their worktrees `.x100/worktrees/<agent>`, as for any project. Main is
+- Agents' branches are `x100/<agent>-<task>` and their worktrees `.x100/worktrees/<agent>-<task>`, the chief's
+  `x100/<agent>` in `.x100/worktrees/<agent>`, as for any project. Main is
   whatever branch the folder has checked out, whatever it is called (`branches::branch_of`, unchanged).
 - A merge into main lands by a fast-forward of the builder's checkout (R7). Uncommitted work it does not touch
   stays; work it would overwrite makes git refuse it, and the merge goes back as a failed one does.
@@ -2953,7 +2994,8 @@ a link to something in an integration. Connections and links are events and fiel
 
 <code dir>/                           the project's git repository
   .x100/specs/  BRD.md PRD.md ADD.md  written from the event log for people to read
-  .x100/worktrees/<agent-id>/         each agent's worktree
+  .x100/worktrees/<agent-id>-<task>/  a lead's or a worker's worktree for one task
+  .x100/worktrees/<agent-id>/         the chief's worktree, and an agent's own for work on no task
   .x100/agents/<agent-id>/memory/     one note per file, with front matter (M13)
   .x100/agents/<agent-id>/skills/     (M13)
   .x100/skills/<name>/SKILL.md        shared in the project (M13)

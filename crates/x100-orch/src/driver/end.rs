@@ -16,7 +16,7 @@ use x100_core::driver::{DriverEvent, Failure, InFlight, PlannedReason, StopReaso
 use x100_core::event::ProjectEvent;
 use x100_core::git::CommitId;
 use x100_core::harness::{HarnessModel, ProviderFailure};
-use x100_core::id::AgentId;
+use x100_core::id::{AgentId, TaskId};
 use x100_core::job::JobEvent;
 use x100_core::party::Actor;
 use x100_core::transcript::{Item, TurnEnd as Ended};
@@ -177,10 +177,14 @@ impl Actor_ {
     /// Gives a driver that is handing off its last turn, which has no inbox items: those wait for
     /// the next driver.
     pub(super) async fn last_turn(&mut self, control: &DriverControl, reason: PlannedReason) {
-        let agent = self.agent;
-        let task = self
-            .read(move |s| s.current_task(agent).map(|t| t.task.id))
-            .await;
+        let (agent, task) = (self.agent, self.task);
+        let task = match task {
+            Some(t) => Some(t),
+            None => {
+                self.read(move |s| s.current_task(agent).map(|t| t.task.id))
+                    .await
+            }
+        };
         self.handing_off = Some((reason, self.ctx.clock.now()));
         // Its end is not judged for progress, so what it waited on is not counted.
         self.turn = Some(Turn {
@@ -207,9 +211,10 @@ impl Actor_ {
         })
         .await;
         self.shared.desk.close(self.driver).await;
-        let (ctx, agent, driver) = (Arc::clone(&self.ctx), self.agent, self.driver);
+        let (ctx, agent, driver, task) =
+            (Arc::clone(&self.ctx), self.agent, self.driver, self.task);
         blocking(move || {
-            let commit = checkpoint(&ctx, agent);
+            let commit = checkpoint(&ctx, agent, task);
             ctx.commit(|s, _| (turns::last_turn_ended(s, agent, driver, commit), ()))
         })
         .await
@@ -249,9 +254,9 @@ impl Actor_ {
 
     /// The worktree as the driver left it, once it can change it no more.
     async fn checkpoint_now(&self) {
-        let (ctx, agent) = (Arc::clone(&self.ctx), self.agent);
+        let (ctx, agent, task) = (Arc::clone(&self.ctx), self.agent, self.task);
         let done = blocking(move || {
-            let Some(commit) = checkpoint(&ctx, agent) else {
+            let Some(commit) = checkpoint(&ctx, agent, task) else {
                 return Ok(());
             };
             let event = ProjectEvent::Checkpointed { agent, commit };
@@ -264,15 +269,20 @@ impl Actor_ {
     }
 }
 
-/// Commits the agent's worktree to its hidden checkpoint ref, if the project has code and the
-/// worktree is there. Blocks.
-pub(crate) fn checkpoint(ctx: &ProjectCtx, agent: AgentId) -> Option<CommitId> {
+/// Commits the worktree the agent works in for `task`, or its own for none, to its hidden
+/// checkpoint ref, if the project has code and the worktree is there. Blocks.
+pub(crate) fn checkpoint(
+    ctx: &ProjectCtx,
+    agent: AgentId,
+    task: Option<TaskId>,
+) -> Option<CommitId> {
     let git = ctx.git()?;
-    let dir = git.worktree_path(agent);
+    let dir = crate::branches::worktree_dir(&git, agent, task);
     if !dir.exists() {
         return None;
     }
-    git.checkpoint(&dir, &agent.to_string())
+    let name = task.map_or_else(|| agent.to_string(), |t| format!("{agent}-{t}"));
+    git.checkpoint(&dir, &name)
         .inspect_err(|e| eprintln!("x100: could not checkpoint {agent}: {e}"))
         .ok()
 }

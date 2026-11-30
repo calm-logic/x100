@@ -60,6 +60,7 @@ fn pack_of(state: &ProjectState, agent: AgentId) -> String {
         allowed_drivers: String::new(),
         now: x100_core::time::Timestamp::from_millis(0),
         cap: None,
+        task: None,
     };
     head(state, agent, &for_, None, &history::History::default())
 }
@@ -371,6 +372,7 @@ fn static_system_prompt_puts_shared_project_prefix_first_and_keeps_volatile_stat
         allowed_drivers: String::new(),
         now: x100_core::time::Timestamp::from_millis(0),
         cap: None,
+        task: None,
     };
     let (backend_sys, backend_init) =
         head_split(&s, f.backend, &for_, None, &history::History::default());
@@ -468,6 +470,7 @@ fn imported_folder_start_pack_tells_chief_to_inspect_repo_and_write_project_spec
         allowed_drivers: String::new(),
         now: x100_core::time::Timestamp::from_millis(0),
         cap: None,
+        task: None,
     };
     let (sys, _init) = head_split(&s, ceo, &for_, None, &history::History::default());
     assert!(
@@ -549,6 +552,7 @@ fn specs_summary_lives_in_volatile_init_and_place_flags_dropped_line_items() {
         allowed_drivers: String::new(),
         now: x100_core::time::Timestamp::from_millis(0),
         cap: None,
+        task: None,
     };
     let (sys, init) = head_split(&s, f.tech, &for_, None, &history::History::default());
     assert!(
@@ -589,6 +593,7 @@ fn chief_and_lead_packs_enforce_internal_send_back_and_worker_reuse() {
         allowed_drivers: String::new(),
         now: x100_core::time::Timestamp::from_millis(0),
         cap: None,
+        task: None,
     };
 
     // Chief's guide tells it to send incomplete or failing work back to leads across as many
@@ -622,13 +627,13 @@ fn chief_and_lead_packs_enforce_internal_send_back_and_worker_reuse() {
     );
 
     // Warm turns for a lead carry its existing workers; the chief does not get that line.
-    let tech_turn = turn_input(&s, f.tech, &[], &[]);
+    let tech_turn = turn_input(&s, f.tech, None, &[], &[]);
     assert!(
         tech_turn.contains("Your existing agents (prefer reusing with `delegate`")
             && tech_turn.contains(&format!("Backend ({}", f.backend)),
         "{tech_turn}"
     );
-    let ceo_turn = turn_input(&s, f.ceo, &[], &[]);
+    let ceo_turn = turn_input(&s, f.ceo, None, &[], &[]);
     assert!(!ceo_turn.contains("Your existing agents"), "{ceo_turn}");
 
     // Failed reports instruct the reviewer to send them back rather than casually accepting them.
@@ -665,6 +670,7 @@ fn chief_pack_warns_against_idle_checking_promises_and_shows_failed_epic_recover
         allowed_drivers: String::new(),
         now: x100_core::time::Timestamp::from_millis(0),
         cap: None,
+        task: None,
     };
 
     // Fail the chief's top-level builder task into InReview.
@@ -890,6 +896,7 @@ fn pack_split_of(
         allowed_drivers: String::new(),
         now,
         cap: None,
+        task: None,
     };
     head_split(state, agent, &for_, None, &history::History::default())
 }
@@ -1112,4 +1119,30 @@ fn managers_are_told_to_size_tasks_with_the_scale_and_workers_are_not() {
     }
     let worker = pack_of(&s, f.backend);
     assert!(!worker.contains("Sizing."), "{worker}");
+}
+
+/// A driver started for a task names that task as current on each turn, not whatever task its
+/// agent took up last: an agent that handed its task on whole holds none, yet its driver for that
+/// task still has its waits and merges to act on.
+#[test]
+fn a_turn_names_the_task_its_driver_was_started_for() {
+    let (f, s) = scenario();
+    let current = s.current_task(f.tech).map(|t| t.task.id);
+    let other = [f.site, f.api, f.landing, f.schema]
+        .into_iter()
+        .find(|t| Some(*t) != current)
+        .unwrap();
+    let turn = turn_input(&s, f.tech, Some(other), &[], &[]);
+    assert!(turn.ends_with(&format!("Current task: {other}")), "{turn}");
+    if let Some(current) = current {
+        assert!(
+            !turn.contains(&format!("Current task: {current}")),
+            "{turn}"
+        );
+        let unstarted = turn_input(&s, f.tech, None, &[], &[]);
+        assert!(
+            unstarted.ends_with(&format!("Current task: {current}")),
+            "{unstarted}"
+        );
+    }
 }

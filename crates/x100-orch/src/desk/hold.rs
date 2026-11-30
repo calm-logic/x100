@@ -259,7 +259,7 @@ impl Desk {
                 if still.is_empty() {
                     return (Vec::new(), None);
                 }
-                let text = pack::turn_input(s, agent, &still, &ready.notes);
+                let text = pack::turn_input(s, agent, task, &still, &ready.notes);
                 let mut events: Vec<(Actor, ProjectEvent)> = ready
                     .events
                     .into_iter()

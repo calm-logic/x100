@@ -260,12 +260,18 @@ fn step(ctx: &ProjectCtx, w: &Writer, task: TaskId, tell: Tell) -> Step {
             }
             match branches::land(&git, plan.into, &commit, &base) {
                 Ok(Landed::Landed | Landed::Already) => {
-                    let idle = w.read(|s| {
-                        s.agent(plan.from).is_some_and(|a| {
-                            a.processes.is_empty() && a.open_tasks.iter().all(|t| *t == plan.task)
-                        })
+                    // Its own worktree only once it holds no other task; its worktree for the
+                    // task holds nothing else.
+                    let (idle, own) = w.read(|s| {
+                        let own = !git.task_worktree_path(plan.from, plan.task).exists();
+                        let idle = s.agent(plan.from).is_some_and(|a| {
+                            a.processes.is_empty()
+                                && (!own || a.open_tasks.iter().all(|t| *t == plan.task))
+                        });
+                        (idle, own)
                     });
-                    if idle && let Err(e) = branches::drop_build_output(&git, plan.from) {
+                    let task = (!own).then_some(plan.task);
+                    if idle && let Err(e) = branches::drop_build_output(&git, plan.from, task) {
                         eprintln!("x100: {e}");
                     }
                     let mut events =

@@ -12,7 +12,7 @@ use std::time::Duration;
 
 use common::*;
 use x100_core::agent::{AgentEvent, AgentState, Waiting};
-use x100_core::driver::{DriverEvent, DriverState, EndReason, Incompatible, RetireReason, Unfit};
+use x100_core::driver::{DriverState, EndReason, Incompatible, RetireReason};
 use x100_core::effort::{Effort, EffortRange};
 use x100_core::event::ProjectEvent;
 use x100_core::fold::{DriverRecord, ProjectState};
@@ -210,8 +210,11 @@ fn waiting_for_driver(s: &ProjectState, agent: AgentId) -> Option<Vec<Incompatib
     }
 }
 
+/// A lead's driver works on one task, in that task's worktree, so its next task does not reuse it:
+/// Dev runs one task at a time, and its warm driver gives up its slot to the next task's, which
+/// the router puts on the cheapest model again.
 #[tokio::test(flavor = "multi_thread")]
-async fn a_task_arriving_while_a_compatible_driver_is_warm_reuses_it() {
+async fn a_task_arriving_while_a_drivers_warm_on_another_gets_a_driver_of_its_own() {
     let w = world(None, Money::from_dollars(50)).await;
     w.send("Start: first\nLevel: low").await;
     w.until("the first task is done", |s| done(s, "first"))
@@ -224,43 +227,18 @@ async fn a_task_arriving_while_a_compatible_driver_is_warm_reuses_it() {
     let s = w.state();
     let dev = agent(&s, "Dev");
     let ds = drivers(&s, dev);
-    assert_eq!(ds.len(), 1, "one driver did both tasks");
-    assert_eq!(of(ds[0]), (on(&w, 0, "cheap"), Effort::Low), "the cheapest");
-    assert_eq!(ds[0].turns, 2);
-    // Its first task stayed below compact_at_context (50%), so it reused without compacting.
-    let id = ds[0].driver.id;
-    let log = w.log();
-    let compacted_early = log.iter().any(|e| {
-        matches!(&e.event, ProjectEvent::Driver { driver, event: DriverEvent::Compacted } if *driver == id)
-    });
-    assert!(
-        !compacted_early,
-        "below compact_at_context, a warm driver reuses without compacting"
+    assert_eq!(ds.len(), 2, "a driver for each task");
+    let task = |title: &str| s.tasks().find(|t| t.task.title == title).map(|t| t.task.id);
+    assert_eq!(ds[0].driver.task, task("first"));
+    assert_eq!(ds[1].driver.task, task("mid-second"));
+    assert_eq!(
+        ds[0].state,
+        DriverState::Ended(EndReason::Retired(RetireReason::SlotNeeded))
     );
-    // Its second task filled context to 55% (past 50% compact_at_context, under 70% retire), so
-    // it compacts before taking the third task on the same warm driver.
-    say(&w, "Next: third\nLevel: low").await;
-    w.until("the third task is done", |s| done(s, "third"))
-        .await;
-    let s = w.state();
-    let ds = drivers(&s, dev);
-    assert_eq!(ds.len(), 1, "still the same warm driver");
-    assert_eq!(ds[0].turns, 3);
-    let log = w.log();
-    let compacted = log.iter().position(|e| {
-        matches!(&e.event, ProjectEvent::Driver { driver, event: DriverEvent::Compacted } if *driver == id)
-    });
-    let third_turn = log
-        .iter()
-        .filter(|e| {
-            matches!(&e.event, ProjectEvent::Driver { driver, event: DriverEvent::TurnStarted { .. } } if *driver == id)
-        })
-        .nth(2)
-        .map(|e| e.seq.0 as usize - 1);
-    assert!(
-        compacted.is_some() && compacted < third_turn,
-        "compacted before the third turn once context passed compact_at_context"
-    );
+    for d in &ds {
+        assert_eq!(of(d), (on(&w, 0, "cheap"), Effort::Low), "the cheapest");
+        assert_eq!(d.turns, 1);
+    }
     w.finish().await;
 }
 
@@ -302,11 +280,10 @@ async fn one_needing_more_effort_than_the_warm_driver_has_gets_a_new_driver() {
     let s = w.state();
     let ds = drivers(&s, agent(&s, "Dev"));
     assert_eq!(ds.len(), 2);
+    // The second task has a driver of its own, which the first gives its slot up for.
     assert_eq!(
         ds[0].state,
-        DriverState::Ended(EndReason::Retired(RetireReason::Unfit(
-            Unfit::EffortChanged
-        )))
+        DriverState::Ended(EndReason::Retired(RetireReason::SlotNeeded))
     );
     // Only the dear provider runs at Max.
     assert_eq!(of(ds[1]), (on(&w, 1, "dear"), Effort::Max));
@@ -865,7 +842,7 @@ steps = [{{ fail = "run", detail = "This turn failed." }}]
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_warm_leaf_driver_yields_to_the_next_tasks_preferred_tier() {
+async fn a_leafs_next_task_runs_on_its_own_preferred_tier() {
     let turns = DELEGATED_TURNS.replace(
         r#"effort = "low" } }, save = "leaf""#,
         r#"effort = "low", models = [{ model = "small", effort = "low" }] } }, save = "leaf""#,
@@ -892,11 +869,10 @@ steps = [
     let s = w.state();
     let drivers = drivers(&s, role_id(&s, "Leaf"));
     assert_eq!(drivers[0].driver.model.0, "small");
+    // The follow-up has a driver of its own, which the first gives its slot up for.
     assert_eq!(
         drivers[0].state,
-        DriverState::Ended(EndReason::Retired(RetireReason::Unfit(
-            Unfit::PreferredModel
-        )))
+        DriverState::Ended(EndReason::Retired(RetireReason::SlotNeeded))
     );
     assert_eq!(drivers[1].driver.model.0, "mid-cheap");
     w.finish().await;

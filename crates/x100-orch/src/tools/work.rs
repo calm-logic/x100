@@ -703,6 +703,13 @@ fn delegated_parent(at: &At, parent: Option<TaskId>) -> Result<TaskId, Refusal> 
         }
         return Ok(p);
     }
+    // A driver on one of its tasks delegates a part of that task, which is where its work is.
+    if let Some(t) = at.driver_task()
+        && at.me.open_tasks.contains(&t)
+        && at.state.reflection_of(t).is_none()
+    {
+        return Ok(t);
+    }
     // A reflection changes notes and skills and merges nothing, so no work goes under it.
     let work: Vec<TaskId> = at
         .me

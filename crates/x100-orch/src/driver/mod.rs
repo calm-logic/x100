@@ -77,8 +77,8 @@ pub(crate) enum How {
 pub(crate) struct Start {
     pub agent: AgentId,
     pub driver: DriverId,
-    /// Task this driver is pinned to when running on a `max_concurrency > 1` worker (`None` for
-    /// single-concurrency workers).
+    /// The task it is started for, whose worktree it works in: `None` for the chief and for a
+    /// driver given only items on no task.
     pub task: Option<TaskId>,
     pub choice: Choice,
     pub first: Vec<InboxItemId>,
@@ -161,7 +161,7 @@ struct Actor_ {
     ctx: Arc<ProjectCtx>,
     agent: AgentId,
     driver: DriverId,
-    /// Task pinned to this driver when running under `max_concurrency > 1`.
+    /// The task it is started for, as [`Start::task`].
     task: Option<TaskId>,
     /// Its record, once it is in the log.
     record: Option<Driver>,
@@ -524,6 +524,7 @@ impl Actor_ {
     }
     async fn start_pack(&self, why: StartReason, workspace: String) -> pack::Split {
         let (ctx, agent, shared) = (Arc::clone(&self.ctx), self.agent, Arc::clone(&self.shared));
+        let task = self.task;
         let window = self.window();
         let cap = self
             .too_long
@@ -545,6 +546,7 @@ impl Actor_ {
                 allowed_drivers,
                 now: ctx.clock.now(),
                 cap,
+                task,
             };
             crate::recall::ensure_shared(&ctx);
             pack::build_split(&ctx.store, ctx.git().as_ref(), agent, &pack)
@@ -608,13 +610,13 @@ impl Actor_ {
         ready: Ready,
         msgs: &mpsc::UnboundedSender<Msg>,
     ) -> Result<(), String> {
-        let (agent, driver, notes) = (self.agent, self.driver, ready.notes);
+        let (agent, driver, task, notes) = (self.agent, self.driver, self.task, ready.notes);
         let window = self.window();
         let cap = self.too_long.and_then(|t| t.caps(window)).map(|c| c.turns);
         let budget = pack::turn_budget(window, cap);
         let (text, items, waits_before) = self
             .read(move |s| {
-                let (text, given) = pack::turn_input_within(s, agent, &items, &notes, budget);
+                let (text, given) = pack::turn_input_within(s, agent, task, &items, &notes, budget);
                 (text, given, turns::waits_opened(s, driver))
             })
             .await;
@@ -848,7 +850,8 @@ impl Actor_ {
             how: Ended::Completed,
         })
         .await;
-        let (ctx, agent, driver) = (Arc::clone(&self.ctx), self.agent, self.driver);
+        let (ctx, agent, driver, task) =
+            (Arc::clone(&self.ctx), self.agent, self.driver, self.task);
         let shared = Arc::clone(&self.shared);
         let mut close = turns::Close {
             agent,
@@ -874,7 +877,7 @@ impl Actor_ {
                     .map(|a| a.inbox.held_by(driver).collect())
                     .unwrap_or_default()
             });
-            close.checkpoint = end::checkpoint(&ctx, agent);
+            close.checkpoint = end::checkpoint(&ctx, agent, task);
             ctx.commit(|s, clock| turns::close(&shared, s, clock, close))
         })
         .await
@@ -908,9 +911,17 @@ pub(crate) fn ready_for(
             None => Party::Builder,
         };
         let hands_out = branches::hands_out(s, agent);
-        let task_from = task
-            .and_then(|t| s.task(t)?.state.assignment().map(|a| a.delegator))
-            .unwrap_or(home);
+        let task_from = task.map(|t| {
+            let from = s
+                .task(t)
+                .and_then(|r| r.state.assignment().map(|a| a.delegator))
+                .unwrap_or(home);
+            let from_task = match from {
+                Party::Agent(d) => branches::branch_task(s, d, t),
+                Party::Builder => None,
+            };
+            (t, from, from_task)
+        });
         (
             git_of(s),
             hands_out,
@@ -919,13 +930,14 @@ pub(crate) fn ready_for(
             task_from,
         )
     });
-    if let Some(t) = task {
+    if let Some((t, from, from_task)) = task_from {
         return branches::ready_task(
             git.as_ref(),
             &ctx.store.scratch(),
             agent,
             t,
-            task_from,
+            from,
+            from_task,
             &*ctx.clock,
         );
     }

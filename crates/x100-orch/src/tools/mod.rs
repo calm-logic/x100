@@ -599,6 +599,12 @@ impl At<'_> {
     pub fn is_ceo(&self) -> bool {
         self.project.team.ceo() == self.me.id
     }
+
+    /// The task the calling driver was started for, whose worktree it works in: none for the
+    /// chief's.
+    pub fn driver_task(&self) -> Option<TaskId> {
+        self.state.driver(self.ctx.driver?)?.driver.task
+    }
 }
 
 fn classify_batch(

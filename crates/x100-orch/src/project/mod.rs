@@ -31,10 +31,13 @@ use std::sync::Arc;
 use tokio::sync::{mpsc, oneshot, watch};
 use tokio::task::{JoinHandle, JoinSet};
 use x100_core::agent::{AgentEvent, AgentState, Waiting};
+use x100_core::capacity::Priority;
+use x100_core::codebase::BranchStatus;
 use x100_core::driver::{DriverEvent, Failure, Handoff, Incompatible, Purpose, RetireReason};
 use x100_core::event::ProjectEvent;
 use x100_core::harness::HarnessModel;
 use x100_core::id::{AgentId, DriverId, InboxItemId, TaskId};
+use x100_core::inbox::InboxItem;
 use x100_core::job::{Job, ProjectJob, ProjectRoutine};
 use x100_core::objective::{RoundEvent, RoundNo, RoundState};
 use x100_core::party::Actor;
@@ -51,6 +54,7 @@ use crate::route::{self, Planned};
 use crate::store::blocking;
 use crate::{jobs, settle};
 
+mod sweep;
 mod takeover;
 
 pub(crate) enum Ctl {
@@ -125,8 +129,8 @@ pub(crate) enum Msg {
     },
 }
 
-/// Key for a live or resumable driver slot: `(agent, None)` for single-concurrency workers,
-/// `(agent, Some(task))` for parallel swarm workers (`max_concurrency > 1`).
+/// Key for a live or resumable driver slot: `(agent, Some(task))` for a lead's or a worker's
+/// driver on a task, `(agent, None)` for the chief's and for one on no task.
 pub(super) type Slot = (AgentId, Option<TaskId>);
 
 struct Live {
@@ -186,6 +190,9 @@ struct Loop {
     shared: Arc<Shared>,
     ctx: Arc<ProjectCtx>,
     live: HashMap<Slot, Live>,
+    /// Every driver whose actor has not exited yet, with its slot: one ended or retired is out of
+    /// `live` at once, but still checkpoints its worktree on its way out.
+    running: HashMap<DriverId, Slot>,
     /// Provider sessions of healthy warm drivers that gave up their OS process (for example on
     /// `SlotNeeded` or `SandboxChanged`), kept until their prompt cache expires.
     resumable: HashMap<Slot, Resumable>,
@@ -209,8 +216,8 @@ struct Loop {
     failed_at: HashMap<DriverId, u64>,
     /// Each agent's driver failures since its last completed turn.
     failures: HashMap<AgentId, Vec<Failure>>,
-    /// The handoff each agent's next driver starts in, from the driver that ended mid-task.
-    handoffs: HashMap<AgentId, Handoff>,
+    /// The handoff each slot's next driver starts in, from the driver that ended mid-task.
+    handoffs: HashMap<Slot, Handoff>,
     /// The task each agent's drivers last failed on, or none for an agent with no task, and the
     /// harnesses and models that failed.
     failed_on: HashMap<AgentId, (Option<TaskId>, BTreeSet<HarnessModel>)>,
@@ -250,6 +257,7 @@ pub(crate) fn spawn(
         shared,
         ctx,
         live: HashMap::new(),
+        running: HashMap::new(),
         resumable: HashMap::new(),
         no_driver: HashSet::new(),
         refused: HashSet::new(),
@@ -271,6 +279,78 @@ pub(crate) fn spawn(
         scorers: JoinSet::new(),
     };
     (ctl_tx, tokio::spawn(lp.run(events, ctl_rx, msgs_rx)))
+}
+
+/// An agent's waiting items by the slot whose driver takes them. The chief takes all of its items
+/// on one driver started for no task. A lead or a worker takes each task's items on a driver of its
+/// own, which works in that task's worktree, so each task's work stays on its own branch; an item
+/// about another task goes with the task of its own above it, or with one it handed on whole. Items
+/// on no task of its own, such as a message, go to a driver the agent has, or else with its current
+/// task's, so a word from its lead does not end the driver working on the task; only an agent with
+/// neither takes them on a driver for no task, in its own worktree.
+fn by_task(
+    s: &x100_core::fold::ProjectState,
+    a: &x100_core::fold::AgentRecord,
+    live: &[Slot],
+    items: Vec<InboxItemId>,
+) -> std::collections::BTreeMap<Option<TaskId>, Vec<InboxItemId>> {
+    let mut grouped: std::collections::BTreeMap<Option<TaskId>, Vec<InboxItemId>> =
+        Default::default();
+    if crate::branches::hands_out(s, a.id) {
+        grouped.insert(None, items);
+        return grouped;
+    }
+    for id in items {
+        // An item about another task, such as a report on one it delegated or a comment in a
+        // thread it was named in, is for the task of its own that task is part of, if any. A
+        // task it handed on whole is still its own while its branch for it is active: the report
+        // on it merges there, and it comes back to report it.
+        let own = |task: &TaskId| {
+            s.ancestry(*task).into_iter().find(|t| {
+                a.open_tasks.contains(t)
+                    || s.task_branches(*t)
+                        .any(|b| b.worker == a.id && b.status == BranchStatus::Active)
+            })
+        };
+        let task = a.items.get(&id).and_then(|item| match item {
+            InboxItem::Task { task } => Some(*task),
+            InboxItem::Nudge { task, .. }
+            | InboxItem::Comment {
+                on: x100_core::comment::Target::Task(task),
+                ..
+            }
+            | InboxItem::Report { task }
+            | InboxItem::Stopped { task }
+            | InboxItem::NotMerged { task, .. } => own(task),
+            _ => None,
+        });
+        grouped.entry(task).or_default().push(id);
+    }
+    if let Some(loose) = grouped.remove(&None) {
+        // A driver on a task it holds first, then any it has, such as one still warm on a task
+        // just done: an answer needs no worktree of its own. With no driver, the task it holds,
+        // then one whose items wait, then the last it handed on whole, whose wait may be what
+        // ended.
+        let open = |t: &Option<TaskId>| t.is_none_or(|t| a.open_tasks.contains(&t));
+        let handed = s
+            .branches()
+            .filter(|b| b.worker == a.id && b.status == BranchStatus::Active)
+            .filter_map(|b| Some((s.task(b.task)?.seq, b.task)))
+            .max()
+            .map(|(_, t)| Some(t));
+        let home = live
+            .iter()
+            .filter(|(agent, _)| *agent == a.id)
+            .map(|(_, t)| (!open(t), *t))
+            .min()
+            .map(|(_, t)| t)
+            .or_else(|| a.open_tasks.last().map(|t| Some(*t)))
+            .or_else(|| grouped.keys().next().copied())
+            .or(handed)
+            .unwrap_or(None);
+        grouped.entry(home).or_default().extend(loose);
+    }
+    grouped
 }
 
 /// Whether `event` could let an agent waiting for a driver find one.
@@ -315,7 +395,9 @@ impl Loop {
             events
         })
         .await;
+        self.adopt().await;
         self.after_restart().await;
+        self.sweep().await;
         // A round that ended before a restart and was not scored is scored now.
         let ctx = Arc::clone(&self.ctx);
         let unscored = blocking(move || {
@@ -371,6 +453,11 @@ impl Loop {
                             self.no_driver.clear();
                             self.tidy = true;
                         }
+                        ProjectEvent::BranchUpdated {
+                            status: Some(BranchStatus::Merged | BranchStatus::Discarded),
+                            ..
+                        }
+                        | ProjectEvent::ProcessStopped { .. } => self.sweep().await,
                         other if could_help(other) => {
                             self.no_driver.clear();
                             self.refused.clear();
@@ -432,10 +519,15 @@ impl Loop {
                             self.refused.remove(&agent);
                         }
                         let slot = (agent, task);
+                        self.running.remove(&driver);
                         if self.live.get(&slot).is_some_and(|l| l.driver == driver) {
                             self.live.remove(&slot);
                         }
                         self.exited(agent, task, driver, exit).await;
+                        // A done task's worktree waits for its last driver to end.
+                        if task.is_some() {
+                            self.sweep().await;
+                        }
                     }
                 },
                 Some(_) = self.drivers.join_next(), if !self.drivers.is_empty() => {}
@@ -798,8 +890,9 @@ impl Loop {
     }
 
     /// For every agent with items waiting: give them to its warm driver, or start one, as the
-    /// router decides. Workers with `max_concurrency > 1` partition waiting items by task so up to
-    /// `max_concurrency` concurrent drivers run in parallel in separate branches and sandboxes.
+    /// router decides. A lead's or a worker's items are taken by task, as [`by_task`] says, each on
+    /// a driver of its own in that task's worktree and sandbox, up to `max_concurrency` at once:
+    /// one that runs one at a time ends its idle driver on one task before it starts on the next.
     async fn evaluate(&mut self) {
         let serial = self.shared.serial;
         // One time for every agent of this pass, so the order of the ranking is the order they
@@ -822,7 +915,8 @@ impl Loop {
             .filter(|(_, l)| l.state == LiveState::Warm)
             .map(|(s, l)| (*s, l.warm()))
             .collect();
-        let resuming: HashSet<AgentId> = self.handoffs.keys().copied().collect();
+        let resuming: HashSet<AgentId> = self.handoffs.keys().map(|(a, _)| *a).collect();
+        let live: Vec<Slot> = self.live.keys().copied().collect();
         let mut waiting: Vec<_> = blocking(move || {
             ctx.store.log.with_state(|s| {
                 // A paused project starts no turn, and work the builder stopped waits for it.
@@ -842,12 +936,12 @@ impl Loop {
                     let queued = matches!(a.state, AgentState::Waiting(Waiting::ForDriver(_)));
                     let since = a.inbox.waiting_since();
                     let max_c = a.max_concurrency.max(1);
-                    if max_c <= 1 {
-                        let slot = (a.id, None);
+                    for (task, items) in by_task(s, a, &live, items) {
+                        let slot = (a.id, task);
                         let rank = queued.then(|| {
                             let need = Need {
                                 agent: a.id,
-                                task: None,
+                                task,
                                 purpose: Purpose::Work,
                                 warm: warm.get(&slot).cloned(),
                                 avoid: Default::default(),
@@ -859,51 +953,19 @@ impl Loop {
                             };
                             x100_router::rank(s, &need)
                         });
-                        out.push((slot, max_c, items, since, rank));
-                    } else {
-                        let mut grouped: std::collections::BTreeMap<
-                            Option<TaskId>,
-                            Vec<InboxItemId>,
-                        > = std::collections::BTreeMap::new();
-                        for id in items {
-                            let task = a.items.get(&id).and_then(|item| match item {
-                                x100_core::inbox::InboxItem::Task { task }
-                                | x100_core::inbox::InboxItem::Nudge { task, .. } => Some(*task),
-                                x100_core::inbox::InboxItem::Comment {
-                                    on: x100_core::comment::Target::Task(task),
-                                    ..
-                                } => Some(*task),
-                                _ => None,
-                            });
-                            grouped.entry(task).or_default().push(id);
-                        }
-                        for (task, group_items) in grouped {
-                            // Each task's items get a driver of their own, which the fold takes
-                            // to act for that task alone: the one rule both read.
-                            let slot = (a.id, x100_core::driver::started_for(max_c, task));
-                            let rank = queued.then(|| {
-                                let need = Need {
-                                    agent: a.id,
-                                    task,
-                                    purpose: Purpose::Work,
-                                    warm: warm.get(&slot).cloned(),
-                                    avoid: Default::default(),
-                                    in_flight: resuming.contains(&a.id),
-                                    model: None,
-                                    effort: None,
-                                    advisory_effort: None,
-                                    wider_than: None,
-                                };
-                                x100_router::rank(s, &need)
-                            });
-                            out.push((slot, max_c, group_items, since, rank));
-                        }
+                        let (priority, opened) = task
+                            .and_then(|t| s.task(t))
+                            .map_or((Priority::Normal, 0), |t| (t.priority, t.seq));
+                        let order = (std::cmp::Reverse(priority), opened);
+                        out.push((slot, max_c, items, (since, order), rank));
                     }
                 }
                 out
             })
         })
         .await;
+        // Across agents by rank and how long each waited; an agent's own tasks by priority, then
+        // oldest first, so one that runs a task at a time takes the most pressing next.
         waiting.sort_by_key(|(_, _, _, since, rank)| {
             (rank.is_none(), std::cmp::Reverse(*rank), *since)
         });
@@ -971,7 +1033,7 @@ impl Loop {
         let warm = self.live.get(&slot).map(Live::warm);
         let failed_on = self.failed_on.get(&agent).cloned();
         let too_long = self.too_long.get(&agent).copied();
-        let in_flight = self.handoffs.contains_key(&agent);
+        let in_flight = self.handoffs.contains_key(&slot);
         let (planned, task) = loop {
             let (shared, ctx) = (Arc::clone(&self.shared), Arc::clone(&self.ctx));
             let (warm_try, failed_try) = (warm.clone(), failed_on.clone());
@@ -1074,7 +1136,7 @@ impl Loop {
     ) {
         let (agent, slot_task) = slot;
         let (cmds, rx) = mpsc::unbounded_channel();
-        let handoff = self.handoffs.remove(&agent);
+        let handoff = self.handoffs.remove(&slot);
         let too_long = self
             .too_long
             .get(&agent)
@@ -1103,6 +1165,7 @@ impl Loop {
             None => (None, BTreeSet::new(), false),
         };
         carried.extend(task);
+        self.running.insert(driver, slot);
         self.live.insert(
             slot,
             Live {
@@ -1135,5 +1198,68 @@ impl Loop {
             rx,
             self.msgs.clone(),
         ));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::BTreeMap;
+
+    use x100_core::codebase::Branch;
+    use x100_core::event::{Envelope, Seq};
+    use x100_core::fold::ProjectState;
+    use x100_core::git::CommitId;
+    use x100_core::id::{BranchId, CodebaseId, InboxItemId};
+    use x100_core::inbox::InboxItem;
+    use x100_core::party::Actor;
+    use x100_core::testing::fernleaf;
+
+    use super::*;
+
+    /// A worker that handed two tasks on whole holds neither, but has a driver warm on each. The
+    /// report on each goes to its slot for that task, where the report merges and from where it
+    /// reports the task once it is back, never to its driver on the other.
+    #[test]
+    fn a_report_on_a_task_handed_on_whole_goes_to_that_tasks_slot() {
+        let f = fernleaf();
+        let mut s = ProjectState::fold(&f.log).expect("the scenario folds");
+        let worker = f.frontend;
+        let (first, second) = if f.landing < f.schema {
+            (f.landing, f.schema)
+        } else {
+            (f.schema, f.landing)
+        };
+        for (n, task) in [first, second].into_iter().enumerate() {
+            let e = Envelope {
+                seq: Seq(s.seq().unwrap().0 + 1),
+                at: f.log.last().unwrap().at,
+                by: Actor::Daemon,
+                event: ProjectEvent::BranchCreated(Branch {
+                    id: BranchId::from_u128(0xb0 + n as u128),
+                    codebase: CodebaseId::primary(),
+                    task,
+                    worker,
+                    name: format!("x100/{worker}-{task}"),
+                    base: CommitId("0".repeat(40)),
+                    head: CommitId("0".repeat(40)),
+                    status: BranchStatus::Active,
+                }),
+            };
+            s.apply(&e).expect("folds");
+        }
+        let mut a = s.agent(worker).unwrap().clone();
+        a.open_tasks.clear();
+        let (on_first, on_second) = (InboxItemId::from_u128(1), InboxItemId::from_u128(2));
+        a.items.insert(on_first, InboxItem::Report { task: first });
+        a.items
+            .insert(on_second, InboxItem::Report { task: second });
+        let live = [(worker, Some(first)), (worker, Some(second))];
+        assert_eq!(
+            by_task(&s, &a, &live, vec![on_first, on_second]),
+            BTreeMap::from([
+                (Some(first), vec![on_first]),
+                (Some(second), vec![on_second]),
+            ])
+        );
     }
 }

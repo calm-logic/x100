@@ -2,7 +2,7 @@
 //! next starts in, the harnesses and models that failed on the task, and the count of failures in
 //! a row that gives the task up.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
 use std::sync::Arc;
 
 use x100_core::agent::AgentState;
@@ -16,7 +16,7 @@ use x100_core::id::{AgentId, DriverId, TaskId};
 use x100_core::party::Actor;
 use x100_core::task::TaskFailure;
 
-use super::Loop;
+use super::{Loop, Slot};
 use crate::driver::{self, Exit};
 use crate::store::blocking;
 use crate::tools;
@@ -68,7 +68,7 @@ impl Loop {
                     harness: d.driver.harness,
                     model: d.driver.model.clone(),
                 });
-                (s.current_task(agent).map(|t| t.task.id), of)
+                (slot_task.or(s.current_task(agent).map(|t| t.task.id)), of)
             })
         })
         .await;
@@ -77,7 +77,7 @@ impl Loop {
         // started again without end, and its next driver avoids what failed as a task's would.
         if task.is_some() {
             self.handoffs.insert(
-                agent,
+                slot,
                 Handoff {
                     replaces: driver,
                     cause,
@@ -148,48 +148,70 @@ impl Loop {
                 }
                 entry.1.insert(of);
             }
-            self.failed(agent, failed_at, failure).await;
+            self.failed(agent, task, failed_at, failure).await;
         }
     }
 
-    /// After a restart: every agent that was working when the daemon stopped is taken over on a
-    /// new driver, which is told its last one was ended by the restart, or by the builder's stop
-    /// if that came first. The worktree is checkpointed as the driver left it.
+    /// After a restart: every task an agent was working on when the daemon stopped is taken over
+    /// on a new driver, which is told its last one was ended by the restart, or by the builder's
+    /// stop if that came first. Each slot's last driver counts: the chief's, and a lead's or a
+    /// worker's on each task it holds, so an agent that runs a task at a time takes each up again
+    /// in turn. The worktree is checkpointed as the driver left it.
     pub(super) async fn after_restart(&mut self) {
         let ctx = Arc::clone(&self.ctx);
-        let restarted: Vec<(AgentId, Handoff)> = blocking(move || {
+        let restarted: Vec<(Slot, Handoff)> = blocking(move || {
             ctx.store.log.with_state(|s| {
-                s.agents()
-                    .filter(|a| a.state == AgentState::Working && s.current_task(a.id).is_some())
-                    .filter_map(|a| {
-                        let last = a.drivers.iter().rev().find_map(|d| {
-                            s.driver(*d)
-                                .filter(|r| r.driver.purpose == x100_core::driver::Purpose::Work)
-                        })?;
-                        let cause = match &last.state {
+                let mut out = Vec::new();
+                for a in s.agents().filter(|a| a.state == AgentState::Working) {
+                    let current = s.current_task(a.id).map(|t| t.task.id);
+                    let hands_out = crate::branches::hands_out(s, a.id);
+                    let mut last: HashMap<Option<TaskId>, &x100_core::fold::DriverRecord> =
+                        HashMap::new();
+                    for d in a.drivers.iter().filter_map(|d| s.driver(*d)) {
+                        if d.driver.purpose != x100_core::driver::Purpose::Work {
+                            continue;
+                        }
+                        // A driver an earlier build started for no task worked on the task its
+                        // agent held, which now has a slot of its own.
+                        let task = match d.driver.task {
+                            None if !hands_out => current,
+                            t => t,
+                        };
+                        last.insert(task, d);
+                    }
+                    for (task, d) in last {
+                        let open = match task {
+                            Some(t) => a.open_tasks.contains(&t),
+                            None => current.is_some(),
+                        };
+                        let cause = match &d.state {
                             DriverState::Failed(Failure::DaemonRestarted) => {
                                 TakeoverCause::Failed(Failure::DaemonRestarted)
                             }
                             DriverState::Ended(EndReason::Stopped(
                                 why @ (StopReason::DaemonRestarted | StopReason::StoppedByBuilder),
                             )) => TakeoverCause::Stopped(*why),
-                            _ => return None,
+                            _ => continue,
                         };
+                        if !open {
+                            continue;
+                        }
                         let handoff = Handoff {
-                            replaces: last.driver.id,
+                            replaces: d.driver.id,
                             cause: HandoffCause::Takeover(cause),
                             in_flight: InFlight::Nothing,
                         };
-                        Some((a.id, handoff))
-                    })
-                    .collect()
+                        out.push(((a.id, task), handoff));
+                    }
+                }
+                out
             })
         })
         .await;
-        for (agent, handoff) in restarted {
+        for ((agent, task), handoff) in restarted {
             let ctx = Arc::clone(&self.ctx);
             let checkpointed = blocking(move || {
-                let Some(commit) = driver::checkpoint(&ctx, agent) else {
+                let Some(commit) = driver::checkpoint(&ctx, agent, task) else {
                     return Ok(());
                 };
                 let event = ProjectEvent::Checkpointed { agent, commit };
@@ -199,14 +221,20 @@ impl Loop {
             if let Err(e) = checkpointed {
                 eprintln!("x100: the checkpoint of {agent} is not in the log: {e}");
             }
-            self.handoffs.insert(agent, handoff);
+            self.handoffs.insert((agent, task), handoff);
         }
     }
 
     /// Three failures in a row with no turn completed between: the agent stops trying until
     /// something new reaches it, and its task, if it has one, is reported failed to its delegator,
     /// with each failure.
-    async fn failed(&mut self, agent: AgentId, failed_at: Option<u64>, failure: Failure) {
+    async fn failed(
+        &mut self,
+        agent: AgentId,
+        task: Option<TaskId>,
+        failed_at: Option<u64>,
+        failure: Failure,
+    ) {
         let failures = self.failures.entry(agent).or_default();
         failures.push(failure);
         if (failures.len() as u32) < FAILURES_BEFORE_GIVING_UP {
@@ -221,10 +249,10 @@ impl Loop {
         if !newer {
             self.gave_up.insert(agent);
         }
-        self.handoffs.remove(&agent);
+        self.handoffs.retain(|(a, _), _| *a != agent);
         self.failed_on.remove(&agent);
         self.commit(move |s, clock| {
-            let Some(task) = s.current_task(agent).map(|t| t.task.id) else {
+            let Some(task) = task.or_else(|| s.current_task(agent).map(|t| t.task.id)) else {
                 return Vec::new();
             };
             let summary = format!("Its drivers failed {} times in a row.", failures.len());
