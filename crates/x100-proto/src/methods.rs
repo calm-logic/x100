@@ -174,6 +174,12 @@ methods! {
     /// the same way.
     TryHarnessAgain, "harnesses.try_again", TryHarnessAgain => Done, [NotFound, WrongState];
 
+    /// The builder releases an account's usage window that holds work back, when x100 held it
+    /// wrongly. The window is left empty, with no reset and no limit, until the harness next
+    /// reports it, and the reply says what it held. A window the account does not have is
+    /// `not_found`, and one that holds no work back is `wrong_state`.
+    ReleaseWindow, "harnesses.release_window", ReleaseWindow => WindowReleased, [NotFound, WrongState];
+
     /// Connects a provider account (Claude Code, Codex or Antigravity) with its own local login
     /// directory or API key so multiple accounts per provider can run with seamless handover. An
     /// API key goes to the vault scoped to the provider's host and is never returned.
@@ -374,6 +380,13 @@ methods! {
     /// merge made ready again on what it goes into now. Answered once it has started. A check
     /// not waiting for the builder is `wrong_state`.
     CheckAgain, "merges.check_again", CheckAgain => Done, [NotFound, WrongState, Rejected];
+
+    /// The builder sets or changes a task's size, 1 to 5, and says why: the change is an event
+    /// by the builder and shows in the task's timeline. A size outside 1 to 5 is
+    /// `invalid_params`; an empty reason, or the size the task already has, is `rejected`; a task
+    /// that is Done or Discarded is `wrong_state`. The agents change a size with their
+    /// `set_task_size` tool, and only a task's delegator may.
+    ChangeTaskSize, "tasks.set_size", ChangeTaskSize => Done, [NotFound, WrongState, Rejected];
 
     /// Uploads a file's bytes (base64 in `data`) and records it. Returns the file with its hash, to
     /// attach to a message or a task.

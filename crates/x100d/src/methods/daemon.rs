@@ -8,8 +8,9 @@ use x100_core::party::Actor;
 use x100_core::settings::DaemonSetting;
 use x100_proto::{
     Done, ErrorCode, GetRoom, LogId, LogPage, MachineRoom, Page, PositionedChunk, PositionedEntry,
-    ReadLog, ReadTerminal, ReadTranscript, RescanHarnesses, Rescanned, RpcError, SetClock,
-    SetDaemonSetting, SetMachineCap, TerminalPage, TranscriptPage, TryHarnessAgain,
+    ReadLog, ReadTerminal, ReadTranscript, ReleaseWindow, RescanHarnesses, Rescanned, RpcError,
+    SetClock, SetDaemonSetting, SetMachineCap, TerminalPage, TranscriptPage, TryHarnessAgain,
+    WindowReleased,
 };
 use x100_store::ProjectStore;
 
@@ -388,6 +389,40 @@ pub async fn try_again(hub: &Hub, p: TryHarnessAgain) -> Result<Done, RpcError> 
         .map_err(|e| store_error(&e))?;
     hub.orch.reconsider();
     Ok(Done {})
+}
+
+/// The builder ends a usage window's hold that x100 set wrongly. The release is the builder's
+/// in the daemon's log, and the reply says what the window held, its limit's words included.
+pub async fn release_window(hub: &Hub, p: ReleaseWindow) -> Result<WindowReleased, RpcError> {
+    let now = hub.clock.now();
+    let released = hub
+        .log
+        .with_state(|d| x100_router::release(d, &p.account, &p.window, now));
+    let (event, released) = match released {
+        Ok(r) => r,
+        Err(x100_router::NotHeld::Unknown) => {
+            return Err(RpcError::new(
+                ErrorCode::NotFound,
+                "the account has no window of that name",
+            ));
+        }
+        Err(x100_router::NotHeld::Free) => {
+            return Err(RpcError::new(
+                ErrorCode::WrongState,
+                "the window holds no work back",
+            ));
+        }
+    };
+    let log = hub.log.clone();
+    blocking(move || log.append(Actor::Builder, event))
+        .await
+        .map_err(|e| store_error(&e))?;
+    hub.orch.reconsider();
+    Ok(WindowReleased {
+        used: released.used,
+        resets_at: released.resets_at,
+        limit: released.limit,
+    })
 }
 
 pub(super) async fn rediscover(hub: &Hub) -> Result<Vec<x100_core::id::HarnessId>, RpcError> {

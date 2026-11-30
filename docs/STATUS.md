@@ -5,6 +5,56 @@ for the session that orchestrates it. The full running log, run by run, is in `g
 
 ## Where the build stands
 
+- **"Prompt is too long" is its own failure (T-226, 2026-11-30).** A model refusing a prompt as longer than
+  its window fails as `PromptTooLong` on Claude Code, Codex and Antigravity. It holds no login and cools nothing
+  off. The next driver prefers a wider window or gets half the shortenable prompt, and after three refusals the
+  task goes to its delegator. A turn's inbox items take at most a quarter of the window; the rest wait,
+  unhandled. The Claude terminal reads a limit from its screen only on Claude Code's own notice line, so a typed
+  prompt that mentions limits no longer holds the login. A usage limit whose hold did not keep its pair out now
+  counts toward the three. The builder's `harnesses.release_window` (MCP `release_window`, `x100
+  release-window`) ends a wrong hold. On Linux with X100_SKIP=browser,containers and no skips: core 277, drivers
+  70, router 39, orch 199, client 64, proto 27, x100d 19, tui 67, mcp 14 and stored_logs 8 passed, as did
+  workspace build, Clippy and fmt. Both regressions fail on 17d984e1. The x100-mcp build-mismatch test was
+  intermittent (1 of 3 solo). The whole workspace, macOS and Windows were not verified.
+- **An agent whose worktree HEAD does not resolve still starts (T-205, 2026-11-30).** Before committing or
+  comparing, the daemon checks the agent's worktree HEAD. When it names a branch the daemon cannot resolve,
+  such as a sandbox-only topic or a deleted ref, the turn starts with a note naming the path, what HEAD names
+  and the expected branch. Nothing is committed and the private topic is kept, so the agent can repair it.
+  On Linux WSL2 the workspace build, Clippy and fmt passed, as did store git 28/28 (never-created and
+  deleted refs) and orch repair_head plus undone_merge 3/3. Network-only bubblewrap, expose and eval cases
+  could not run without a network route, and the container backend was SKIPPED. macOS is not verified.
+- **Specification titles and links (T-004, 2026-11-30).** The Specs view shows the code and curated
+  title alongside a distinct Markdown summary. Links by code and ID open the same thread. Spec
+  writes reject missing and code-only titles, including wrapped codes. On Linux, workspace build,
+  Clippy and formatting passed on `a64f0e21`. The workspace suite recorded 1,459 fully exercised
+  passes, 17 failures, 18 ignored tests and 39 browser or container skips. All 35 merge-review
+  tests passed on rerun with a higher file descriptor limit. Eight failures across app access,
+  bubblewrap, port exposure and eval networking remain. macOS and Windows were unverified.
+- **Status updates stay in chat (PRD-77 and T-121, 2026-11-30).** The builder inbox and the app and
+  terminal chat use the same test for a written chief question. A reply wait on a status is refused
+  within the chief's turn. Project attach closes unresolved legacy status waits, cancels their deadlines
+  and wakes the chief. Genuine questions, replies between agents and handed-on task report waits retain
+  their behavior. The integrated `cfdf3b90` passed Linux workspace build, Clippy and format and 524 focused
+  tests, with zero skips, failures or ignored tests in that focused run. The isolated workspace results,
+  including eight environment failures and 25 named skip markers, are on the task. Native desktop evidence
+  is `fil_01M8PEQQZBVAX5QEWPJKR1ZEAB`. The structured PRD-94 question marker passed in scratch integration.
+  macOS and Windows remain unverified.
+- **Compact Log outcomes (PRD-77, 2026-11-30).** The shared Log shows a rated outcome for a successful
+  low-risk action and shows a task comment once with its task number and rule. A 30-second window counts
+  same-agent, same-host reads across intervening successful writes. Each write keeps its method and path.
+  Held, denied, failed, Medium and High actions keep their lifecycle rows. The terminal's `x100 log --raw`
+  shows the underlying events. The App, terminal and builder MCP now share the Compact, housekeeping and
+  Audit selectors (T-182, `25a234bf`). MCP pages keep cumulative group references, and `wait` returns
+  deltas with an optional raw log. On Linux, 154 scoped tests passed with zero skips, including
+  20,000-event virtualization and the wrong-build reconnect regression, along with scoped Clippy and
+  format. The native recording is `fil_01M8PMVAQ0H05TVWC78GQY5DSK`. On a scripted fixture's fixed one-hour
+  interval, 232 baseline rows became 122 Compact rows, with 232 raw. The same measurement on this
+  project's own log is pending.
+  On Linux, workspace build, Clippy and format passed on `171a9c09`. The split workspace suite recorded
+  1,453 fully run passes, eight failures matching earlier environment diagnostics, 18 ignored and 25 named
+  skip or partial-skip markers in `cmt_01M8PH2RQR2K4JPZ944BXVZJDF`. All 37 benchmark tests ran, including
+  14 Chromium cases. Focused projection and terminal tests on `96efced6` passed 13 and 4 respectively.
+  The final Xvfb recording is `fil_01M8PFX1FPVTB5F3XKBGZJ10D6`. macOS and Windows remain unverified.
 - **The undo check names a sandbox tip the daemon refused (T-184, 2026-11-29).** A commit that would
   undo merged work is checked against the branch the daemon holds, after the sandbox's tip is taken. A tip
   that does not follow that branch is refused by the import, and the check now returns that refusal rather

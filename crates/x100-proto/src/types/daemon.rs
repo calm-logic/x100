@@ -71,6 +71,22 @@ pub struct TryHarnessAgain {
     pub harness: x100_core::id::HarnessId,
 }
 
+/// Releases a usage window's hold on an account, which x100 set wrongly.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ReleaseWindow {
+    pub account: x100_core::capacity::Account,
+    pub window: String,
+}
+
+/// What the released window held.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WindowReleased {
+    pub used: x100_core::money::Percent,
+    pub resets_at: Option<x100_core::time::Timestamp>,
+    /// What the harness said when a turn stopped on the window, if one did.
+    pub limit: Option<String>,
+}
+
 /// Reads the daemon's state: machines, harnesses, credentials, cool-offs and settings.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub struct GetDaemon {}

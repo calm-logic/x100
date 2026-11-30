@@ -705,6 +705,31 @@ Errors: not_found, wrong_state
 {}
 ```
 
+### `harnesses.release_window`
+
+The builder releases an account's usage window that holds work back, when x100 held it wrongly. The window is left empty, with no reset and no limit, until the harness next reports it, and the reply says what it held. A window the account does not have is `not_found`, and one that holds no work back is `wrong_state`.
+
+Params type `ReleaseWindow`, result type `WindowReleased`.
+
+Errors: not_found, wrong_state
+
+```json params
+{
+  "account": {
+    "login": "/home/builder/.claude"
+  },
+  "window": "7-day"
+}
+```
+
+```json result
+{
+  "used": 100,
+  "resets_at": 1796101200000,
+  "limit": "Waiting for driver: Login 7-day usage limit 100%, resets Dec 1, 1am"
+}
+```
+
 ### `harnesses.connect`
 
 Connects a provider account (Claude Code, Codex or Antigravity) with its own local login directory or API key so multiple accounts per provider can run with seamless handover. An API key goes to the vault scoped to the provider's host and is never returned.
@@ -1781,6 +1806,27 @@ Errors: not_found, wrong_state, rejected
 {
   "project": "prj_01M74XBRM00000000000000001",
   "task": "tsk_01M74XBRM00000000000000005"
+}
+```
+
+```json result
+{}
+```
+
+### `tasks.set_size`
+
+The builder sets or changes a task's size, 1 to 5, and says why: the change is an event by the builder and shows in the task's timeline. A size outside 1 to 5 is `invalid_params`; an empty reason, or the size the task already has, is `rejected`; a task that is Done or Discarded is `wrong_state`. The agents change a size with their `set_task_size` tool, and only a task's delegator may.
+
+Params type `ChangeTaskSize`, result type `Done`.
+
+Errors: not_found, wrong_state, rejected
+
+```json params
+{
+  "project": "prj_01M74XBRM00000000000000001",
+  "size": 4,
+  "task": "tsk_01M74XBRM00000000000000005",
+  "why": "The check is slow and two areas are touched."
 }
 ```
 

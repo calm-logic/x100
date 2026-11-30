@@ -40,6 +40,7 @@ pub(crate) fn schema(tool: Tool) -> Value {
                          short: urgent goes before normal, later after. Leave it out for normal.",
                     ),
                 ),
+                ("size", size()),
                 (
                     "models",
                     array(
@@ -167,6 +168,23 @@ pub(crate) fn schema(tool: Tool) -> Value {
             &[("task", text("The task's id (tsk_...) or number (T-004)."))],
             &[],
         ),
+        Tool::SetTaskSize => object(
+            &[
+                (
+                    "task",
+                    id(
+                        TaskId::PREFIX,
+                        "A task you delegated, or raised and have not handed out.",
+                    ),
+                ),
+                ("size", size()),
+                (
+                    "why",
+                    text("Why the size changes, for the task's timeline."),
+                ),
+            ],
+            &[],
+        ),
         Tool::DiscardTask => object(
             &[
                 ("task", id(TaskId::PREFIX, "The planned task id.")),
@@ -181,6 +199,7 @@ pub(crate) fn schema(tool: Tool) -> Value {
                 ("attachments", files()),
             ],
             &[
+                ("size", size()),
                 (
                     "part",
                     text("The part of the project it belongs to, if any."),
@@ -204,9 +223,8 @@ pub(crate) fn schema(tool: Tool) -> Value {
                 (
                     "spec_ids",
                     array(
-                        id(
-                            SpecId::PREFIX,
-                            "A first-class specification this task serves.",
+                        text(
+                            "A first-class specification this task serves, by its id (`spc_...`) or its code (such as `PRD-105`).",
                         ),
                         "First-class specification ids this task serves.",
                     ),
@@ -312,9 +330,8 @@ pub(crate) fn schema(tool: Tool) -> Value {
                 (
                     "spec_ids",
                     array(
-                        id(
-                            SpecId::PREFIX,
-                            "A first-class specification this task serves.",
+                        text(
+                            "A first-class specification this task serves, by its id (`spc_...`) or its code (such as `PRD-105`).",
                         ),
                         "Replaces the first-class specification ids this task serves when provided.",
                     ),
@@ -1040,6 +1057,16 @@ fn text(description: &str) -> Value {
     json!({ "type": "string", "description": description })
 }
 
+/// A task's size: a whole number from 1 to 5, with the scale as the one place in core words it.
+fn size() -> Value {
+    json!({
+        "type": "integer",
+        "minimum": x100_core::size::SIZE_MIN,
+        "maximum": x100_core::size::SIZE_MAX,
+        "description": x100_core::size::guidance(),
+    })
+}
+
 fn count(description: &str) -> Value {
     json!({ "type": "integer", "minimum": 0, "description": description })
 }
@@ -1225,9 +1252,8 @@ fn delegated() -> Value {
                         (
                             "spec_ids",
                             array(
-                                id(
-                                    SpecId::PREFIX,
-                                    "A first-class specification this task serves.",
+                                text(
+                                    "A first-class specification this task serves, by its id (`spc_...`) or its code (such as `PRD-105`).",
                                 ),
                                 "First-class specification ids this task serves.",
                             ),

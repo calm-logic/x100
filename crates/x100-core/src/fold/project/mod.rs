@@ -5,7 +5,6 @@ mod control;
 mod entities;
 mod gate;
 mod history;
-mod pull_requests;
 mod rating;
 mod review;
 mod rounds;
@@ -146,8 +145,6 @@ pub struct ProjectState {
     pub(super) agents: BTreeMap<AgentId, AgentRecord>,
     pub(super) drivers: BTreeMap<DriverId, DriverRecord>,
     pub(super) tasks: BTreeMap<TaskId, TaskRecord>,
-    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    pull_requests: BTreeMap<crate::id::PullRequestId, crate::pull_request::PullRequest>,
     pub(super) messages: BTreeMap<MessageId, MessageRecord>,
     pub(super) chat: Vec<ChatEntry>,
     pub(super) jobs: BTreeMap<JobId, JobRecord<ProjectJob>>,
@@ -212,6 +209,9 @@ pub struct ProjectState {
     /// First-class specification items inside specification documents.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub(super) spec_items: BTreeMap<SpecId, SpecItemRecord>,
+    /// Explicit removals also block Markdown from silently recreating an item under its code.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub(super) removed_specs: BTreeMap<SpecId, (SpecDocId, Option<String>)>,
     /// First-class git codebases (0..* per project).
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub(super) codebases: BTreeMap<CodebaseId, Codebase>,
@@ -358,6 +358,33 @@ impl ProjectState {
             // PRD-83 the override was a builder message at that effort waiting in the chief's
             // inbox, so a log written then may hold a start this rule would refuse, and it must
             // still open as it was.
+            // Admission only: a log written before the rule still reads, with its titles as they were.
+            ProjectEvent::SpecWritten(rev) => {
+                if let Some(item) = crate::spec::untitled_items(rev).first() {
+                    return refuse(Corrupt::Untitled(format!(
+                        "line {} `{}` has no title after its code",
+                        item.line,
+                        item.text.trim()
+                    )));
+                }
+                false
+            }
+            ProjectEvent::SpecificationWritten(spec) => {
+                let title = spec.title.trim();
+                let code_only = crate::spec::code_only_title(title, spec.code.as_deref());
+                if title.is_empty() || code_only {
+                    return refuse(Corrupt::Untitled(format!(
+                        "the title is {}; write the title in words, such as `{}: The builder controls its team.`",
+                        if title.is_empty() {
+                            "empty".to_owned()
+                        } else {
+                            format!("only the code {title}")
+                        },
+                        spec.code.as_deref().unwrap_or("BRD-1"),
+                    )));
+                }
+                false
+            }
             ProjectEvent::DriverStarted(d) => {
                 if let Some(range) = project.team.effort(d.agent) {
                     let picked = project.ceo == d.agent
@@ -541,32 +568,6 @@ impl ProjectState {
             }
             P::CodebaseAdded(c) => self.codebase_added(c, ch),
             P::CodebaseRemoved { codebase } => self.codebase_removed(*codebase, ch),
-            P::PullRequestPlanned(plan) => self.plan_pull_request(s, plan, ch),
-            P::PullRequestObserved {
-                pull_request,
-                expected_revision,
-                observation,
-            } => self.observe_pull_request(s, *pull_request, *expected_revision, observation, ch),
-            P::PullRequestApproved {
-                pull_request,
-                expected_revision,
-                reviewer,
-                forge_actor,
-                pair,
-            } => self.approve_pull_request(
-                s,
-                *pull_request,
-                *expected_revision,
-                *reviewer,
-                forge_actor,
-                pair,
-                ch,
-            ),
-            P::PullRequestTargetSynced {
-                pull_request,
-                expected_revision,
-                target_sync,
-            } => self.sync_pull_request(s, *pull_request, *expected_revision, target_sync, ch),
             P::BranchCreated(b) => self.branch_created(b, ch),
             P::BranchUpdated {
                 branch,

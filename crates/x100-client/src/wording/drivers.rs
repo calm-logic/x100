@@ -100,6 +100,10 @@ pub(crate) fn failure(f: &Failure) -> String {
         Failure::Stalled { silent_for } => format!("it was silent for {}", duration(*silent_for)),
         Failure::LastTurnFailed => "its last turn failed".into(),
         Failure::DaemonRestarted => "the daemon restarted".into(),
+        Failure::PromptTooLong { detail } => format!(
+            "its prompt was too long for the model's context window ({})",
+            snippet(detail)
+        ),
     }
 }
 

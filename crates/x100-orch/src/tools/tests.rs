@@ -171,6 +171,91 @@ impl Scene {
     }
 }
 
+#[test]
+fn a_legacy_status_wait_cannot_resume_but_a_real_question_can() {
+    use x100_core::event::ProjectEvent;
+    use x100_core::party::Party;
+
+    let mut s = scene();
+    let id = s.f.budget_question;
+    let call = ToolCall::Wait {
+        on: WaitOn::Reply {
+            message: id,
+            from: Party::Builder,
+        },
+        deadline: None,
+        task: s.f.brief,
+        progress: Progress {
+            note: "Still here.".into(),
+            done: None,
+        },
+    };
+    let plan = s
+        .call(s.f.ceo, &call)
+        .expect("the genuine builder question can resume");
+    assert!(plan.reply.unwrap().contains("\"resumed\":true"));
+    for e in &mut s.f.log {
+        if let ProjectEvent::MessageSent(m) = &mut e.event
+            && m.id == id
+        {
+            m.body = "The budget is set.".into();
+        }
+    }
+    s.state = ProjectState::fold(&s.f.log).expect("the legacy status wait still folds");
+    let refused = s.refused(s.f.ceo, &call);
+    assert!(
+        refused.contains("does not ask the builder a question"),
+        "{refused}"
+    );
+}
+
+#[test]
+fn a_reply_to_an_agent_message_can_still_be_waited_on() {
+    use x100_core::event::ProjectEvent;
+    use x100_core::id::MessageId;
+    use x100_core::message::{Message, Route};
+    use x100_core::party::{Actor, Party};
+    use x100_core::testing::LogBuilder;
+
+    let mut s = scene();
+    let message = MessageId::from_u128(91);
+    let mut b = LogBuilder::after(s.f.log.clone());
+    b.push(
+        Actor::Agent(s.f.ceo),
+        ProjectEvent::MessageSent(Message {
+            id: message,
+            route: Route::Between {
+                from: s.f.ceo,
+                to: s.f.tech,
+            },
+            body: "Please confirm receipt.".into(),
+            attachments: vec![],
+            in_reply_to: None,
+        }),
+    );
+    s.state = ProjectState::fold(&b.finish()).unwrap();
+    let on = WaitOn::Reply {
+        message,
+        from: Party::Agent(s.f.tech),
+    };
+    let call = ToolCall::Wait {
+        on,
+        deadline: None,
+        task: s.f.brief,
+        progress: Progress {
+            note: "Waiting for Tech.".into(),
+            done: None,
+        },
+    };
+    let plan = s
+        .call(s.f.ceo, &call)
+        .expect("a reply from an agent can be waited on");
+    assert!(plan.events.iter().any(|(_, event)| matches!(event,
+        ProjectEvent::Agent { event: x100_core::agent::AgentEvent::WaitOpened(wait), .. }
+            if wait.on == on
+    )));
+}
+
 fn new_task(title: &str) -> Delegated {
     Delegated::New {
         title: title.into(),
@@ -214,6 +299,7 @@ fn delegate(to: Delegatee, effort: Effort) -> ToolCall {
         effort,
         priority: Default::default(),
         models: vec![],
+        size: None,
     }
 }
 
@@ -545,6 +631,7 @@ fn a_raised_task_is_delegated_only_while_nobody_holds_it() {
         effort: Effort::Low,
         priority: Default::default(),
         models: vec![],
+        size: None,
     };
     let after = s.folds(s.f.tech, &raised(s.f.bug));
     assert!(matches!(
@@ -810,6 +897,7 @@ fn specs_files_and_previews_follow_their_rules() {
         spec_links: vec![],
         spec_ids: vec![],
         codebases: vec![],
+        size: None,
     };
     assert!(
         s.refused(s.f.research, &raise(vec![]))
@@ -903,6 +991,8 @@ mod memory;
 mod reflect;
 mod reshape;
 mod search;
+mod spec_curation;
+mod spec_refs;
 mod tree;
 
 /// Pause, resume, stop and start again are the builder's own controls: the daemon serves them to
@@ -1343,6 +1433,7 @@ fn a_completed_report_waits_for_the_work_delegated_under_it() {
             spec_links: vec![],
             spec_ids: vec![],
             codebases: vec![],
+            size: None,
         },
     );
     assert!(
@@ -1543,6 +1634,7 @@ fn delegate_takes_an_ordered_list_of_models_checked_against_what_is_allowed() {
         effort: Effort::Medium,
         priority: Default::default(),
         models,
+        size: None,
     };
     let list = vec![on(opus(), Effort::High), on(gpt(), Effort::Medium)];
     let plan = call_with_daemon(s.f.tech, &with(list.clone())).expect("an allowed list");
@@ -2040,6 +2132,7 @@ fn every_delegator_above_a_hand_on_waits_for_the_report_that_comes_to_it() {
         effort: Effort::High,
         priority: Default::default(),
         models: vec![],
+        size: None,
     };
     s.state = s.settles(ceo, &story);
     let story = s
@@ -2065,6 +2158,7 @@ fn every_delegator_above_a_hand_on_waits_for_the_report_that_comes_to_it() {
         effort: Effort::High,
         priority: Default::default(),
         models: vec![],
+        size: None,
     };
     let hire = |role: &str, manager| Delegatee::NewWorker {
         role: role.into(),
@@ -2199,6 +2293,7 @@ fn a_wait_opened_after_a_report_below_a_hand_on_is_not_over() {
             effort: Effort::High,
             priority: Default::default(),
             models: vec![],
+            size: None,
         },
     );
     let story = s
@@ -2216,6 +2311,7 @@ fn a_wait_opened_after_a_report_below_a_hand_on_is_not_over() {
             effort: Effort::High,
             priority: Default::default(),
             models: vec![],
+            size: None,
         },
     );
     s.state = s.settles(

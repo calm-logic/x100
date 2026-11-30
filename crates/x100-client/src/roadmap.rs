@@ -13,8 +13,8 @@ use x100_core::comment::{Said, Target};
 use x100_core::control::StopTarget;
 use x100_core::evidence::{EvidenceKind, Step};
 use x100_core::fold::{ProjectState, Rollup, Stuck, TaskRecord, Waiting, WaitingKind};
-use x100_core::id::{AgentId, EvidenceId, FileId, TaskId};
-use x100_core::party::Party;
+use x100_core::id::{AgentId, EvidenceId, FileId, SpecDocId, TaskId};
+use x100_core::party::{Actor, Party};
 use x100_core::spec::{SpecKind, SpecPart};
 use x100_core::task::{Level, Outcome, Phase, TaskState};
 
@@ -139,6 +139,11 @@ pub struct Row {
     pub needs_you_below: usize,
     /// Comments in its thread.
     pub comments: usize,
+    /// Its place in the queue, which a list marks when it is urgent or later.
+    pub priority: x100_core::capacity::Priority,
+    /// Its estimated size, 1 to 5, which a list shows next to its priority as a badge such as
+    /// "S3". `None` for a task nobody sized.
+    pub size: Option<x100_core::size::Size>,
 }
 
 /// Every task in the order it was opened, which is what numbers it: the first is `T-001`.
@@ -157,10 +162,32 @@ pub fn task_numbers(p: &ProjectState) -> HashMap<TaskId, usize> {
 
 pub use x100_core::task::task_code;
 
+/// A priority and a size as a list shows them: the priority only when it is not normal, then the
+/// size as a badge.
+pub fn marks(
+    priority: x100_core::capacity::Priority,
+    size: Option<x100_core::size::Size>,
+) -> String {
+    let mut marks = Vec::new();
+    if !priority.is_normal() {
+        marks.push(words::priority(priority).to_owned());
+    }
+    if let Some(size) = size {
+        marks.push(size.badge());
+    }
+    marks.join(", ")
+}
+
 impl Row {
     /// The task's number as the builder sees it: `T-007`.
     pub fn code(&self) -> String {
         task_code(self.number)
+    }
+
+    /// The marks after its status in a list: its priority when it is urgent or later, and its
+    /// size as a badge, such as `urgent, S3`. Empty for a normal task nobody sized.
+    pub fn marks(&self) -> String {
+        marks(self.priority, self.size)
     }
 
     /// What its line says of what waits for the builder: on it, or hidden under it when it is
@@ -328,7 +355,20 @@ impl Walk<'_> {
                 .collect(),
             part: t.task.part.clone().unwrap_or_else(|| "-".into()),
             raised_by: party(p, t.task.raised_by),
-            serves: t.spec_links().iter().map(SpecPart::short_label).collect(),
+            serves: t
+                .spec_links()
+                .iter()
+                .map(SpecPart::short_label)
+                .chain(t.spec_ids().iter().filter_map(|id| {
+                    let spec = p.spec_entity(*id)?;
+                    Some(
+                        spec.spec
+                            .code
+                            .clone()
+                            .unwrap_or_else(|| spec.spec.title.clone()),
+                    )
+                }))
+                .collect(),
             workers,
             below: (rollup.below > 0).then_some(Below {
                 tasks: rollup.below,
@@ -340,6 +380,8 @@ impl Walk<'_> {
             needs_you: self.needs.get(&id).copied().unwrap_or(0),
             needs_you_below: 0,
             comments: t.thread.iter().filter(|e| e.comment().is_some()).count(),
+            priority: t.priority,
+            size: t.size,
         }
     }
 }
@@ -418,10 +460,7 @@ pub struct AttachedEvidence {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum What {
     /// The task as it was opened: what it asks.
-    Asked {
-        title: String,
-        body: String,
-    },
+    Asked { title: String, body: String },
     Comment {
         body: String,
         /// The first line of the comment it answers.
@@ -447,12 +486,9 @@ pub enum What {
     /// The task's approved merge, made again on a target that moved since the review: "made
     /// again on main, which had moved 1 commit since the review: it carries the change approved,
     /// so the approval holds".
-    PullRequest {
-        words: String,
-    },
-    Remade {
-        words: String,
-    },
+    Remade { words: String },
+    /// The task's size was set or changed: "size set to 3 (Medium): a review round is likely".
+    Size { words: String },
     /// A run of the project's check command on the task's merge.
     Check {
         passed: bool,
@@ -500,7 +536,11 @@ pub struct SpecItemRow {
     pub section: Option<String>,
     pub marker: Option<String>,
     pub code: Option<String>,
+    /// The item's text as the Markdown says it: how a document's line is matched to this row.
     pub text: String,
+    /// The first-class title the row shows: a curated one as written, a generated one from the
+    /// item's words, never its code.
+    pub title: String,
     pub comments: usize,
     /// True when the latest comment on this item came from an agent (not the builder), so it
     /// starts unread until the builder opens the item.
@@ -510,7 +550,17 @@ pub struct SpecItemRow {
     pub removed: bool,
 }
 
-/// Every commentable item in `kind`, plus any removed items that still have comment threads.
+impl SpecItemRow {
+    pub fn label(&self) -> String {
+        match &self.code {
+            Some(code) if code != &self.title => format!("{code} {}", self.title),
+            _ => self.title.clone(),
+        }
+    }
+}
+
+/// Every commentable item in `kind`, plus the first-class items the document no longer says, which
+/// the record keeps: a curated item, or one with a comment thread or a task linked to it.
 pub fn spec_items(p: &ProjectState, kind: SpecKind) -> Vec<SpecItemRow> {
     let Some(rec) = p.spec(kind) else {
         return Vec::new();
@@ -526,16 +576,20 @@ pub fn spec_items(p: &ProjectState, kind: SpecKind) -> Vec<SpecItemRow> {
     let mut rows = Vec::new();
     for item in rec.spec.items() {
         let key = item.key();
-        seen.insert(key.clone());
-        let (comments, latest_comment_from_agent) = rec.threads.get(&key).map_or((0, false), |t| {
+        let id = p.spec_item_of(kind, &key);
+        seen.extend(id);
+        let thread = id
+            .and_then(|id| p.spec_entity(id))
+            .map_or(&[][..], |r| r.thread.as_slice());
+        let (comments, latest_comment_from_agent) = {
             let mut count = 0usize;
             let mut latest_agent = false;
-            for c in t.iter().filter_map(|e| e.comment()) {
+            for c in thread.iter().filter_map(|e| e.comment()) {
                 count += 1;
                 latest_agent = !matches!(c.by, Party::Builder);
             }
             (count, latest_agent)
-        });
+        };
         let linked_tasks: Vec<String> = task_links
             .iter()
             .filter(|(_, links)| {
@@ -562,34 +616,41 @@ pub fn spec_items(p: &ProjectState, kind: SpecKind) -> Vec<SpecItemRow> {
             marker: item.marker.map(str::to_owned),
             code: item.code.map(str::to_owned),
             text: item.text.to_owned(),
+            title: id.and_then(|id| p.spec_entity(id)).map_or_else(
+                || x100_core::spec::title_of(item.text).to_owned(),
+                |r| r.spec.title.clone(),
+            ),
             comments,
             latest_comment_from_agent,
             linked_tasks,
             removed: false,
         });
     }
-    for (key, thread) in &rec.threads {
-        if seen.contains(key) {
+    // An item the document no longer says still has its thread, and is shown as removed. A coded
+    // one is named by its code, the way the document named it; one without a code by its id.
+    for r in p.spec_entities() {
+        if r.spec.doc != SpecDocId::legacy(kind) || seen.contains(&r.spec.id) {
             continue;
         }
         let mut comments = 0usize;
         let mut latest_comment_from_agent = false;
-        for c in thread.iter().filter_map(|e| e.comment()) {
+        for c in r.thread.iter().filter_map(|e| e.comment()) {
             comments += 1;
             latest_comment_from_agent = !matches!(c.by, Party::Builder);
         }
-        if comments == 0 {
-            continue;
-        }
         rows.push(SpecItemRow {
-            target: Target::SpecItem {
-                spec: kind,
-                item: key.clone(),
+            target: match &r.spec.code {
+                Some(code) => Target::SpecItem {
+                    spec: kind,
+                    item: code.clone(),
+                },
+                None => Target::Spec(r.spec.id),
             },
             section: None,
             marker: None,
-            code: None,
-            text: key.clone(),
+            code: r.spec.code.clone(),
+            text: r.spec.title.clone(),
+            title: r.spec.title.clone(),
             comments,
             latest_comment_from_agent,
             linked_tasks: Vec::new(),
@@ -873,16 +934,20 @@ impl Thread {
                         },
                     },
                 ),
-                Said::PullRequest { number, status, .. } => (
-                    Who::Daemon,
-                    What::PullRequest {
-                        words: format!("#{number}: {}", status.label()),
-                    },
-                ),
                 Said::Remade(r) => (
                     Who::Daemon,
                     What::Remade {
                         words: r.words(&crate::review::target(p, r.task)),
+                    },
+                ),
+                Said::Size(change) => (
+                    match change.by {
+                        Actor::Builder => Who::Builder,
+                        Actor::Agent(id) => who(p, Party::Agent(id)),
+                        Actor::Daemon => Who::Daemon,
+                    },
+                    What::Size {
+                        words: change.words(),
                     },
                 ),
                 Said::Check(run) => (

@@ -12,6 +12,7 @@ use x100_core::harness::ModelChoice;
 use x100_core::id::{ActionId, AgentId, FileId, TaskId};
 use x100_core::inbox::InboxItem;
 use x100_core::party::{Actor, Party};
+use x100_core::size::Size;
 use x100_core::spec::SpecPart;
 use x100_core::task::{
     Assignment, Opening, Outcome, Progress, Report, Task, TaskEvent, TaskFailure, TaskState,
@@ -37,6 +38,7 @@ pub(super) fn delegate(
     task: &Delegated,
     effort: Effort,
     priority: Priority,
+    size: Option<Size>,
     models: &[ModelChoice],
 ) -> Result<Plan, Refusal> {
     let me = at.id();
@@ -119,11 +121,7 @@ pub(super) fn delegate(
                 return Err("a task needs a title".into());
             }
             at.files_exist(attachments)?;
-            for sid in spec_ids {
-                if at.state.spec_entity(*sid).is_none() {
-                    return Err(format!("there is no specification {sid}"));
-                }
-            }
+            let spec_ids = &crate::tree::resolve_spec_refs(at.state, spec_ids)?;
             for cid in codebases {
                 if at.state.codebase(*cid).is_none() {
                     return Err(format!("there is no codebase {cid}"));
@@ -203,6 +201,27 @@ pub(super) fn delegate(
             Actor::Agent(me),
             id,
             TaskEvent::PrioritySet(priority),
+        ));
+    }
+    if let Some(size) = size {
+        // The delegator estimates what it hands out. A task handed on already has the estimate of
+        // whoever gave it, which only that delegator or the builder changes.
+        if let Delegated::Held(held) = task
+            && let Some(was) = at.state.task(*held).and_then(|t| t.size)
+        {
+            return Err(format!(
+                "task {held} already has size {} from its delegator: leave `size` out, or ask \
+                 the delegator to change it",
+                was.words()
+            ));
+        }
+        events.push(task_event(
+            Actor::Agent(me),
+            id,
+            TaskEvent::SizeSet {
+                size,
+                why: "set when delegated".into(),
+            },
         ));
     }
     events.push(deliver(
@@ -744,24 +763,21 @@ pub(super) fn raise(
     attachments: &[FileId],
     parent: Option<TaskId>,
     spec_links: &[SpecPart],
-    spec_ids: &[x100_core::id::SpecId],
+    spec_ids: &[x100_core::tool::SpecRef],
     codebases: &[x100_core::id::CodebaseId],
+    size: Option<Size>,
 ) -> Result<Plan, Refusal> {
     if title.trim().is_empty() {
         return Err("a task needs a title".into());
     }
     at.files_exist(attachments)?;
-    for sid in spec_ids {
-        if at.state.spec_entity(*sid).is_none() {
-            return Err(format!("there is no specification {sid}"));
-        }
-    }
+    let spec_ids = &crate::tree::resolve_spec_refs(at.state, spec_ids)?;
     for cid in codebases {
         if at.state.codebase(*cid).is_none() {
             return Err(format!("there is no codebase {cid}"));
         }
     }
-    let (parent, links) = crate::tree::raised(at.state, at.id(), parent, spec_links)?;
+    let (parent, links) = crate::tree::raised(at.state, at.id(), parent, spec_links, spec_ids)?;
     let (serves, also_serves) = Task::split_links(links);
     let task = Task {
         id: new_id(at.ctx.clock, TaskId::new),
@@ -784,6 +800,16 @@ pub(super) fn raise(
             opening: Opening::Raised,
         },
     )];
+    if let Some(size) = size {
+        events.push(task_event(
+            Actor::Agent(at.id()),
+            id,
+            TaskEvent::SizeSet {
+                size,
+                why: "set when raised".into(),
+            },
+        ));
+    }
     // Whoever would hand it out hears of it, so a bug a worker finds is not lost.
     if let Some(owner) = parent.and(at.state.hands_out(parent))
         && owner != at.id()
@@ -792,6 +818,34 @@ pub(super) fn raise(
     }
     Ok(Plan {
         events,
+        ..Plan::default()
+    })
+}
+
+/// Change a task's size, for its delegator, with the reason the timeline shows.
+pub(super) fn set_size(at: &At, task: TaskId, size: Size, why: &str) -> Result<Plan, Refusal> {
+    let why = why.trim();
+    if why.is_empty() {
+        return Err("say why the size changes in `why`: it shows in the task's timeline".into());
+    }
+    at.state.size_authority(task, Actor::Agent(at.id()))?;
+    if let Some(was) = at.state.task(task).and_then(|t| t.size)
+        && was == size
+    {
+        return Err(format!(
+            "task {task} already has size {}: nothing to change",
+            size.words()
+        ));
+    }
+    Ok(Plan {
+        events: vec![task_event(
+            Actor::Agent(at.id()),
+            task,
+            TaskEvent::SizeSet {
+                size,
+                why: why.to_owned(),
+            },
+        )],
         ..Plan::default()
     })
 }
@@ -860,14 +914,35 @@ pub(super) fn update(
     progress: &Progress,
     effort: Option<Effort>,
     spec_links: Option<&[SpecPart]>,
-    spec_ids: Option<&[x100_core::id::SpecId]>,
+    spec_ids: Option<&[x100_core::tool::SpecRef]>,
 ) -> Result<Plan, Refusal> {
-    let assignment = at.held_task(task)?;
-    let mut events = vec![task_event(
-        Actor::Agent(at.id()),
-        task,
-        TaskEvent::ProgressNoted(progress.clone()),
-    )];
+    // The agent holding the task notes its progress and may change its effort. A manager that
+    // handed the task on whole, and gets it back once the work below is accepted, may relink it
+    // alone: its progress note would overwrite the holder's, so none is recorded.
+    let (assignment, holder) = match at.held_task(task) {
+        Ok(assignment) => (assignment, true),
+        Err(refusal) => {
+            let handed_on = at
+                .state
+                .task(task)
+                .and_then(|rec| rec.state.assignment())
+                .filter(|a| a.handed_on_by(at.id()));
+            match handed_on {
+                Some(a) if (spec_links.is_some() || spec_ids.is_some()) && effort.is_none() => {
+                    (a.clone(), false)
+                }
+                _ => return Err(refusal),
+            }
+        }
+    };
+    let mut events = Vec::new();
+    if holder {
+        events.push(task_event(
+            Actor::Agent(at.id()),
+            task,
+            TaskEvent::ProgressNoted(progress.clone()),
+        ));
+    }
     if let Some(wanted) = effort {
         let range = at
             .project
@@ -907,16 +982,12 @@ pub(super) fn update(
             ));
         }
     }
-    if let Some(sids) = spec_ids {
-        for sid in sids {
-            if at.state.spec_entity(*sid).is_none() {
-                return Err(format!("there is no specification {sid}"));
-            }
-        }
+    if let Some(named) = spec_ids {
+        let sids = crate::tree::resolve_spec_refs(at.state, named)?;
         events.push(task_event(
             Actor::Agent(at.id()),
             task,
-            TaskEvent::SpecIdsSet(sids.to_vec()),
+            TaskEvent::SpecIdsSet(sids),
         ));
     }
     Ok(Plan {

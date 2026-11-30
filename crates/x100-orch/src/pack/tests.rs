@@ -56,6 +56,7 @@ fn pack_of(state: &ProjectState, agent: AgentId) -> String {
         share_percent: 10,
         driver_model: None,
         allowed_drivers: String::new(),
+        cap: None,
     };
     head(state, agent, &for_, None, &history::History::default())
 }
@@ -365,6 +366,7 @@ fn static_system_prompt_puts_shared_project_prefix_first_and_keeps_volatile_stat
         share_percent: 50,
         driver_model: None,
         allowed_drivers: String::new(),
+        cap: None,
     };
     let (backend_sys, backend_init) =
         head_split(&s, f.backend, &for_, None, &history::History::default());
@@ -460,6 +462,7 @@ fn imported_folder_start_pack_tells_chief_to_inspect_repo_and_write_project_spec
         share_percent: 50,
         driver_model: None,
         allowed_drivers: String::new(),
+        cap: None,
     };
     let (sys, _init) = head_split(&s, ceo, &for_, None, &history::History::default());
     assert!(
@@ -539,6 +542,7 @@ fn specs_summary_lives_in_volatile_init_and_place_flags_dropped_line_items() {
         share_percent: 50,
         driver_model: None,
         allowed_drivers: String::new(),
+        cap: None,
     };
     let (sys, init) = head_split(&s, f.tech, &for_, None, &history::History::default());
     assert!(
@@ -577,6 +581,7 @@ fn chief_and_lead_packs_enforce_internal_send_back_and_worker_reuse() {
         share_percent: 50,
         driver_model: None,
         allowed_drivers: String::new(),
+        cap: None,
     };
 
     // Chief's guide tells it to send incomplete or failing work back to leads across as many
@@ -651,6 +656,7 @@ fn chief_pack_warns_against_idle_checking_promises_and_shows_failed_epic_recover
         share_percent: 50,
         driver_model: None,
         allowed_drivers: String::new(),
+        cap: None,
     };
 
     // Fail the chief's top-level builder task into InReview.
@@ -825,4 +831,75 @@ fn a_head_alone_over_the_budget_is_cut_with_a_note() {
             .initial
             .contains("[cut: this start pack is over its budget]")
     );
+}
+
+/// The task a pack's reader holds shows its priority and size, and every list of tasks shows them
+/// after the title: the ones it delegated, the epics at the top, and the ones it reported.
+#[test]
+fn a_start_pack_shows_each_tasks_size_next_to_its_priority() {
+    let (f, mut s) = scenario();
+    let current = s.current_task(f.backend).expect("the worker holds a task");
+    let (id, title) = (current.task.id, current.task.title.clone());
+    let delegator = match current.state.assignment().unwrap().delegator {
+        Party::Agent(a) => a,
+        Party::Builder => panic!("a worker's task comes from its manager"),
+    };
+    let plain = pack_of(&s, f.backend);
+    assert!(
+        plain.contains("Priority: normal. Size: not set.\n"),
+        "{plain}"
+    );
+    push(
+        &mut s,
+        &f,
+        Actor::Agent(delegator),
+        ProjectEvent::Task {
+            task: id,
+            event: TaskEvent::SizeSet {
+                size: x100_core::size::Size::new(4).unwrap(),
+                why: "set when delegated".into(),
+            },
+        },
+    );
+    push(
+        &mut s,
+        &f,
+        Actor::Agent(delegator),
+        ProjectEvent::Task {
+            task: id,
+            event: TaskEvent::PrioritySet(x100_core::capacity::Priority::Urgent),
+        },
+    );
+    let pack = pack_of(&s, f.backend);
+    assert!(
+        pack.contains("Priority: urgent. Size: 4 (Complex).\n"),
+        "{pack}"
+    );
+    // Its delegator lists it among what it delegated, with the marks after the title.
+    let lists = pack_of(&s, delegator);
+    assert!(
+        lists.contains(&format!(
+            "- Task {id} \"{title}\" [urgent, S4] delegated to "
+        )),
+        "{lists}"
+    );
+    // A task nobody sized has no badge.
+    assert!(!plain.contains("[S"), "{plain}");
+}
+
+/// Managers are told to size what they raise and hand out, in the scale core words, and a worker,
+/// which neither raises nor delegates, is not.
+#[test]
+fn managers_are_told_to_size_tasks_with_the_scale_and_workers_are_not() {
+    let (f, s) = scenario();
+    let said = format!(
+        "Sizing. When you `raise_task` or `delegate` a task, set its `size`. {}",
+        x100_core::size::guidance()
+    );
+    for manager in [f.ceo, f.tech] {
+        let pack = pack_of(&s, manager);
+        assert!(pack.contains(&said), "{pack}");
+    }
+    let worker = pack_of(&s, f.backend);
+    assert!(!worker.contains("Sizing."), "{worker}");
 }

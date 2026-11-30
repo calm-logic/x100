@@ -78,7 +78,9 @@ fn samples(tool: Tool) -> Vec<ToolCall> {
                         section: Some("Auth".into()),
                         item: Some("PRD-1".into()),
                     }],
-                    spec_ids: vec![x100_core::id::SpecId::from_u128(11)],
+                    spec_ids: vec![x100_core::tool::SpecRef(
+                        x100_core::id::SpecId::from_u128(11).to_string(),
+                    )],
                     codebases: vec![x100_core::id::CodebaseId::from_u128(12)],
                 },
                 effort: Effort::Medium,
@@ -95,6 +97,7 @@ fn samples(tool: Tool) -> Vec<ToolCall> {
                         effort: Effort::Medium,
                     },
                 ],
+                size: Some(x100_core::size::Size::new(4).unwrap()),
             },
             ToolCall::Delegate {
                 to: Delegatee::NewWorker {
@@ -108,6 +111,7 @@ fn samples(tool: Tool) -> Vec<ToolCall> {
                 effort: Effort::Max,
                 priority: Default::default(),
                 models: vec![],
+                size: None,
             },
             ToolCall::Delegate {
                 to: Delegatee::NewWorker {
@@ -121,6 +125,7 @@ fn samples(tool: Tool) -> Vec<ToolCall> {
                 effort: Effort::Low,
                 priority: Default::default(),
                 models: vec![],
+                size: None,
             },
             ToolCall::Delegate {
                 to: Delegatee::Child(agent(2)),
@@ -128,6 +133,7 @@ fn samples(tool: Tool) -> Vec<ToolCall> {
                 effort: Effort::Medium,
                 priority: Default::default(),
                 models: vec![],
+                size: None,
             },
         ],
         Tool::Review => vec![
@@ -271,6 +277,11 @@ fn samples(tool: Tool) -> Vec<ToolCall> {
         Tool::ReadTask => vec![ToolCall::ReadTask {
             task: "T-004".into(),
         }],
+        Tool::SetTaskSize => vec![ToolCall::SetTaskSize {
+            task,
+            size: x100_core::size::Size::new(5).unwrap(),
+            why: "Unknowns turned up.".into(),
+        }],
         Tool::DiscardTask => vec![ToolCall::DiscardTask {
             task,
             reason: "Superseded".into(),
@@ -286,6 +297,7 @@ fn samples(tool: Tool) -> Vec<ToolCall> {
                 spec_links: vec![],
                 spec_ids: vec![],
                 codebases: vec![],
+                size: Some(x100_core::size::Size::new(1).unwrap()),
             },
             ToolCall::RaiseTask {
                 title: "Dark mode".into(),
@@ -303,8 +315,11 @@ fn samples(tool: Tool) -> Vec<ToolCall> {
                     section: Some("Styling".into()),
                     item: None,
                 }],
-                spec_ids: vec![x100_core::id::SpecId::from_u128(11)],
+                spec_ids: vec![x100_core::tool::SpecRef(
+                    x100_core::id::SpecId::from_u128(11).to_string(),
+                )],
                 codebases: vec![x100_core::id::CodebaseId::from_u128(12)],
+                size: None,
             },
             ToolCall::RaiseTask {
                 title: "Dark mode".into(),
@@ -320,6 +335,7 @@ fn samples(tool: Tool) -> Vec<ToolCall> {
                 spec_links: vec![],
                 spec_ids: vec![],
                 codebases: vec![],
+                size: None,
             },
         ],
         Tool::StartTask => vec![ToolCall::StartTask { task }],
@@ -397,7 +413,9 @@ fn samples(tool: Tool) -> Vec<ToolCall> {
                     section: Some("Goals".into()),
                     item: Some("BRD-1".into()),
                 }]),
-                spec_ids: Some(vec![x100_core::id::SpecId::from_u128(11)]),
+                spec_ids: Some(vec![x100_core::tool::SpecRef(
+                    x100_core::id::SpecId::from_u128(11).to_string(),
+                )]),
             },
             ToolCall::UpdateTask {
                 task,
@@ -1064,4 +1082,68 @@ fn no_text_a_model_reads_about_its_tools_has_a_run_of_spaces_or_a_line_break() {
         .filter(|(_, t)| t.contains("  ") || t.contains('\n') || t.trim() != t)
         .collect();
     assert!(bad.is_empty(), "{bad:#?}");
+}
+
+/// A size outside 1 to 5 is refused whichever tool carries it, in words that quote the scale; the
+/// schema says the same range to the model before it calls.
+#[test]
+fn a_size_outside_one_to_five_is_refused_with_the_scale_and_the_schema_gives_the_range() {
+    let task = x100_core::id::TaskId::from_u128(7).to_string();
+    let scale = x100_core::size::scale();
+    for n in [0, 6, 300, -2] {
+        let calls = [
+            (
+                Tool::SetTaskSize,
+                json!({ "task": task, "size": n, "why": "Because." }),
+            ),
+            (
+                Tool::RaiseTask,
+                json!({ "title": "T", "ask": "A", "attachments": [], "size": n }),
+            ),
+            (
+                Tool::Delegate,
+                json!({
+                    "to": { "child": agent(2).to_string() },
+                    "task": { "raised": task },
+                    "effort": "low",
+                    "size": n,
+                }),
+            ),
+        ];
+        for (tool, args) in calls {
+            let refusal = tool.parse(args).unwrap_err();
+            assert_eq!(
+                refusal,
+                format!(
+                    "the arguments do not fit `{}`: {n} is not a size: a size is a whole number \
+                     from 1 to 5. The scale:\n{scale}",
+                    tool.name()
+                )
+            );
+        }
+    }
+    for tool in [Tool::SetTaskSize, Tool::RaiseTask, Tool::Delegate] {
+        let schema = schema(tool);
+        let property = &schema["properties"]["size"];
+        // An optional argument is the schema or null.
+        let size = property.get("anyOf").map_or(property, |any| &any[0]);
+        assert_eq!(size["type"], "integer", "{}", tool.name());
+        assert_eq!(size["minimum"], 1, "{}", tool.name());
+        assert_eq!(size["maximum"], 5, "{}", tool.name());
+        assert_eq!(size["description"], x100_core::size::guidance());
+        assert!(
+            tool.description().ends_with(x100_core::size::guidance()),
+            "{}",
+            tool.name()
+        );
+    }
+    assert_eq!(
+        schema(Tool::SetTaskSize)["required"],
+        json!(["task", "size", "why"])
+    );
+    // Optional where it is set with the task, and left out, the task has none.
+    for tool in [Tool::RaiseTask, Tool::Delegate] {
+        let required = schema(tool)["required"].clone();
+        assert!(!required.to_string().contains("size"), "{}", tool.name());
+    }
 }

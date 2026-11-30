@@ -129,8 +129,6 @@ ids! {
     SpecId => "spc";
     /// A git codebase belonging to a project.
     CodebaseId => "cdb";
-    /// A forge review opened for a task in one codebase.
-    PullRequestId => "prq";
     /// A per-task git branch inside a codebase.
     BranchId => "brn";
     /// An execution or deployment environment (local or remote via Homebox).

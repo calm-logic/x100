@@ -200,15 +200,10 @@ pub enum Said {
     },
     /// A run of the project's check command on the task's merge.
     Check(CheckRun),
-    PullRequest {
-        pull_request: crate::id::PullRequestId,
-        number: u64,
-        status: crate::forge::ReviewStatus,
-        head: CommitId,
-        target: Option<CommitId>,
-    },
     /// The task's approved merge was made again on a target that moved since the review.
     Remade(Remade),
+    /// Its size was set or changed, by whom and why.
+    Size(crate::size::SizeChange),
 }
 
 impl ThreadEntry {

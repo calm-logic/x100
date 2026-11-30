@@ -12,6 +12,7 @@ pub enum Tool {
     ChangeSetting,
     DaemonSettings,
     ChangeDaemonSetting,
+    ReleaseWindow,
     Send,
     Chat,
     Activity,
@@ -20,6 +21,7 @@ pub enum Tool {
     Comment,
     Tasks,
     Task,
+    SetTaskSize,
     MergeDiff,
     ReviewMerge,
     Files,
@@ -197,6 +199,32 @@ pub const TOOLS: &[Spec] = &[
                 Kind::Text,
                 "The code a refused call gave, to turn on a switch that asks first. It is for \
                  that setting and value only, works once, and lasts five minutes.",
+            ),
+        ],
+    },
+    Spec {
+        tool: Tool::ReleaseWindow,
+        name: "release_window",
+        about: "End a usage window's hold on a login or a harness's account when x100 held it \
+                wrongly, such as a limit read from a prompt's own words. The window is left \
+                empty until its harness next reports it, which restores the real reading. Says \
+                what the window held and the words it was held on. A window that holds no work \
+                back is refused.",
+        params: &[
+            opt(
+                "login",
+                Kind::Text,
+                "The login's directory, such as /home/you/.claude, for a login's window.",
+            ),
+            opt(
+                "harness",
+                Kind::Text,
+                "The harness id (hns_...), for the window of a harness run on a key.",
+            ),
+            req(
+                "window",
+                Kind::Text,
+                "The window's name, such as 7-day or 5-hour.",
             ),
         ],
     },
@@ -399,6 +427,23 @@ pub const TOOLS: &[Spec] = &[
         ],
     },
     Spec {
+        tool: Tool::SetTaskSize,
+        name: "set_task_size",
+        about: "Set or change a task's size, 1 to 5, and say why: the change is an event by you \
+                and shows in the task's timeline (`task`). The size shows next to the priority in \
+                `tasks` and `task`.",
+        params: &[
+            PROJECT,
+            req(
+                "task",
+                Kind::Text,
+                "The task's id (tsk_...) or number (T-004).",
+            ),
+            req("size", Kind::Number, x100_core::size::GUIDANCE),
+            req("why", Kind::Text, "Why, for the task's timeline."),
+        ],
+    },
+    Spec {
         tool: Tool::MergeDiff,
         name: "merge_diff",
         about: "One page of a task's merge as the review shows it: each file, its changed lines \
@@ -493,6 +538,16 @@ pub const TOOLS: &[Spec] = &[
             PROJECT,
             AFTER_SEQ,
             opt(
+                "raw",
+                Kind::Flag,
+                "Every raw event, unfolded, for audit (default false).",
+            ),
+            opt(
+                "housekeeping",
+                Kind::Flag,
+                "Include routine housekeeping in compact outcomes (default false).",
+            ),
+            opt(
                 "last",
                 Kind::Number,
                 "Without `after`, how many of the latest events (default 50).",
@@ -541,13 +596,18 @@ pub const TOOLS: &[Spec] = &[
         tool: Tool::Wait,
         name: "wait",
         about: "Wait until something new happens in the project, then say what changed: new chat \
-                lines, new log lines and what waits for you. `until` picks what counts: any \
+                lines, a one-line log summary and new inbox items. `until` picks what counts: any \
                 event (the default), a line in the chat that is not yours (the chief's or \
                 x100's), something new waiting for you, or the team going idle. Gives up after \
                 `timeout_secs` (default 60) and says so. Pass the sequence number it ends with as \
                 `after` next time to follow the work without polling.",
         params: &[
             PROJECT,
+            opt(
+                "raw",
+                Kind::Flag,
+                "Include raw log events instead of the one-line log summary.",
+            ),
             opt(
                 "after",
                 Kind::Number,

@@ -249,13 +249,14 @@ turn and Warm between turns.
   accepts the work and it is merged, or discards it, the task is In progress again under that earlier
   assignment, so the agent that handed it on reports it to whoever gave it the task. Only that last merge
   ends the task.
-  - **proposed (2026-11-28)** Handing a task on, at any depth, takes no wait from anyone above. Every
-    delegator in the chain may `wait` on its report (`Assignment::delegated_by`), and an agent that handed it
-    on waits in it (`Assignment::handed_on_by`). A report goes to the delegator of the assignment it was made
-    under. So a `wait` on it ends only with the report that reaches the waiter: the worker's ends its hander's
-    wait, and the chief's ends only with the report of the lead it gave the task to, made once the work below
-    is accepted (`settle::reaches`). A send-back ends no wait; a wait opened after a report below is not over
-    until the report that comes to it.
+  - **built (2026-11-29)** Handing a task on, at any depth, takes no wait from anyone above. Every delegator
+    in the chain may `wait` on its report (`Assignment::delegated_by`), and an agent that handed it on waits in
+    it (`Assignment::handed_on_by`). A report goes to the delegator of the assignment it was made under. So a
+    `wait` on it ends only with the report that reaches the waiter: the worker's ends its hander's wait, and the
+    chief's ends only with the report of the lead it gave the task to, made once the work below is accepted
+    (`settle::reaches`). A send-back ends no wait; a wait opened after a report below is not over until the
+    report that comes to it. The whole-task wait refusal was checked against this hand-on chain and is not
+    reproduced by the current `handed_on_by` path.
   - **proposed (2026-11-28)** The task's progress note is its current assignee's, the account a driver that
     takes the work over resumes from. A note from an agent above, such as the one a delegator's `wait` in the
     task carries, is kept as that agent's own (`TaskRecord::handed_notes`). Handing the task on keeps the
@@ -725,7 +726,8 @@ queued agents first, in rank order:
 1. Work in flight before new work.
 2. The chief, then the leads, then the workers.
 3. What the delegator marked with `delegate`'s `priority`: urgent, normal (the default), later. It is recorded as
-   `TaskEvent::PrioritySet`, and a `delegate` call recorded before priorities existed reads as normal.
+   `TaskEvent::PrioritySet`, and a `delegate` call recorded before priorities existed reads as normal. A task's
+   size (see "Task size") orders nothing here.
 4. The project's work before the lab's.
 5. The longest waiting first.
 
@@ -739,10 +741,17 @@ resets_at }`. Claude Code reports a usage limit and a provider throttling every 
 category `rate_limit`, so only the words tell them apart. Any text with "limit" and "usage", "hit your" or
 "reset" beside it is a limit, broad on purpose since the wording changes between versions, except a provider's
 "(not your usage limit)", which is a rate limit that cools off. So "You've hit your 5-hour limit · resets 1:20pm
-(America/Chicago)" is a limit. Both Claude Code drivers read the turn's words, and the terminal driver its
-screen too; Codex's `usageLimitExceeded` gets its reset from the windows it last reported. A limit is not an
-outage, so nothing cools off, and not the work's fault, so it does not count toward the three failures that
-give a task up. The window it names is recorded at 100% until the time the words name, read by
+(America/Chicago)" is a limit. Both Claude Code drivers read the turn's words. The terminal driver also reads
+its screen, but only for a failure of category `rate_limit` or none, and only a line that begins as Claude
+Code's own notice does ("You've hit your …", "Claude usage limit …", "5-hour limit …", past the markers drawn
+before it, `limits::limit_notice`). The screen also shows the prompt the driver typed and the model's and
+tools' output. On 2026-11-30 a line of the App worker's inbox about a 7-day usage window was read as the notice,
+and held the login's 7-day window at 100% until its real reset (T-226). Codex's `usageLimitExceeded` gets its
+reset from the windows it last reported. A limit is not an outage, so nothing cools off, and not the work's
+fault, so it does not count toward the three failures that give a task up while its hold keeps its harness and
+model out. A report of the account's real usage replaces a hold. If the same pair is let back in before the
+reset its last limit named and stops on a limit again, the hold did not take: that limit counts toward the
+three and the pair is skipped, so a limit that does not hold cannot repeat without end. The window it names is recorded at 100% until the time the words name, read by
 `x100_drivers::limits::read_limit` ("11pm", "Nov 16, 11pm", "1:20pm (America/Chicago)", "try again in 2
 hours", and Antigravity's packed "Resets in 126h29m45s", "24m59s" or "45s"), from when the failure reached the
 daemon. A limit can also come as a turn's text rather than an error: Antigravity sends "⚠ Third-party quota
@@ -917,6 +926,29 @@ every Working agent is taken over as above.
   the router already keeps them out, and they do not count toward the three.
 - `agents.replace_driver` is the builder's replacement. Every method in the protocol is now served.
 - **Limit.** An agent whose task was given up after three failures stays Working and starts no more drivers.
+- **A prompt too long (T-226).** A model that refuses the prompt as longer than its context window fails as
+  `Failure::PromptTooLong`. Its words are Claude Code's "Prompt is too long", Codex's `contextWindowExceeded`
+  ("Codex ran out of room in the model's context window") and Gemini's "The input token count (N) exceeds the
+  maximum number of tokens allowed (M)" (`x100_drivers::is_prompt_too_long`, checked before any provider
+  classification).
+  - It holds no usage window and cools nothing off. It counts toward the three failures, and its pair is skipped.
+  - The loop keeps the refused model's window and how much of the prompt x100 can shorten (`driver::TooLong`):
+    the start pack's volatile half and the turns' input. A model with a larger window comes before every other
+    order for the next driver (`Need::wider_than`).
+  - A driver whose window is no larger gets at most half of each of those parts, so the same model never gets
+    the same prompt again. The system half (role, charter, rules) is the same for every driver.
+  - It ends when a turn of the agent's completes. After the third refusal, the task goes to its delegator with
+    each refusal.
+- **A turn's input is bounded.** A turn's inbox items take at most a quarter of the model's window
+  (`pack::turn_input_within`). They are given in order while they fit, always the first, which is cut if it alone
+  is over. The rest stay unhandled in the inbox for the next turn, and the turn says how many wait. A backlog
+  given at once had made every driver's prompt too long for its model.
+- **Releasing a hold.** `harnesses.release_window`, the builder's alone, ends a usage window's hold that x100
+  set wrongly. It appends `WindowReset` as the builder, which leaves the window empty with no reset and no
+  limit, as the scheduled reset does, and answers with what the window held and the words it was held on. The
+  next report of the account's usage is news and gives the real reading back. A window that holds no work back
+  is refused. No agent tool reaches it. The app's needs list does not offer it yet; the terminal's
+  `x100 release-window` and the builder's MCP tool `release_window` do.
 
 ## Delegation, the inbox and waiting
 
@@ -1231,12 +1263,35 @@ specs or updates per their function via `message` or `report`. Who may put a tas
 |---|---|
 | At the top | The chief alone, naming at least one section or line item of a written spec. The builder does not raise tasks directly. The first task, opened by `set_up_project` when a brief is given before any spec, names the BRD whole: the chief writes the project BRD first. Reflection's task names none: it is about the team, not the product. Nor does a round's task of the objective, which serves the builder's objective rather than a part of a spec. |
 | `delegate` | The new task goes under a task the delegator holds, or a planned one under it; left out, under the one task it holds. May attach `spec_links` to tie a story or worker task directly to specific PRD, ADD or BRD line items. A raised task is delegated only by whoever holds the task above it, and one at the top only by the chief, with `start_task`. A task the delegator holds with no tasks under it is handed on whole (`task: { held }`), opening nothing: only by the agent that holds it, only to one of its own agents, and never a task with parts or a reflection. |
+| `set_task_size` | Chief and leads (`tool.routine`). Changes the size of a task the caller delegated, or raised and has not handed out, with a nonempty `why` that the timeline shows; refused for anyone else and for a number outside 1 to 5. See "Task size". |
 | `search_tasks` | Read-only (`tool.recall`), offered to every agent. Finds tasks in any state, discarded included, by the optional filters `query` (every word, ignoring case, in the number, id, title, ask, comments or linked spec codes and text), `status` (any of `new_idea`, `in_progress`, `in_review`, `promoting`, `done`, `discarded`), `assignee` (an agent id or role), `parent` (a task id or `T-` number), `spec` (a first-class spec id or code, or a heading or line item a task links to) and `priority`, combined, with `limit` (twenty by default, at most 100). Returns the matches in opening order with their stable roadmap numbers, and the total. The numbers are the roadmap's whatever the filter. The MCP `tasks` tool takes the same filters and reuses the same matching in `x100_core::task_search`. |
 | `read_task` | Read-only (`tool.recall`), offered to every agent. Reads one task by id or `T-` number: its ask, status, requestor and owner, progress, parent and subtasks, linked specs, attachments, merge and whole thread, as the fold holds them. The MCP `task` tool reads the same record. |
 | `discard_task` | A manager closes a planned task with a nonempty reason. The chief can discard anywhere. Other managers can discard in a branch they hold or where they hand out the task. Planned descendants are discarded in the same append. A descendant that was taken up prevents discard. Each task retains its record, comments and reason. |
 | `raise_task` | Chief and leads only (workers are not offered `raise_task` and calls from workers are refused, directing steps to `update_task` and bugs or follow-ups to their lead). Under any existing task, or at the top for the chief with spec links. May attach `spec_links` (and `serves`) at any level. Whoever holds the task above it, or the chief, gets `Raised` in its inbox. |
 | `start_task` | The chief takes up a planned task at the top, a follow-up under finished work, or a failed builder task left in `InReview`, as the builder's. Under live work the holder delegates it instead. A failed builder task in `InReview` can also be reported directly with `report`, which resumes it into `InProgress` before submitting the new report. |
 | A scheduled delegation | Under the task the scheduler held when it scheduled the job. |
+
+**Task size (PRD-115).** A task has an optional `size`, a `Size` from 1 to 5 (`x100_core::size`), which cannot
+be made, read or stored outside that range: it deserialises from a whole number and refuses the rest with the
+scale in the message. The five meanings are one table in that module, from which both the array of meanings and
+the one-line text `size::guidance()` are made; the descriptions of `raise_task`, `delegate` and `set_task_size`, the
+`size` property's schema, the `set_task_size` parameter of the builder's MCP, the sizing paragraph of the chief's
+and leads' start packs and every refusal quote it. It is set the way priority is, by an event after the task opens:
+`TaskEvent::SizeSet { size, why }`, with the event's actor saying who. `raise_task` and `delegate` take an optional
+`size` and append `SizeSet` with the reason "set when raised" or "set when delegated"; a task handed on with
+`task: { held }` keeps the size its own delegator gave it, and a `size` in that call is refused. Later changes are
+`set_task_size { task, size, why }` for managers (`tool.routine`, offered to the chief and leads) and the
+builder's `tasks.set_size` (MCP `set_task_size`); both ask `ProjectState::size_authority`: the builder may change
+any open task, an agent only a task it delegated, or handed on, or, for a planned task nobody holds, one it raised
+or holds the work above, and never the task's own assignee. A task that is Done or Discarded keeps its size. The
+fold keeps `TaskRecord::size` and every change in `sizes`, and each change is one `Said::Size` entry in the task's
+thread, which is what the timeline of PRD-93 shows: "changed the size from 3 (Medium) to 4 (Complex): why". The
+roadmap row carries `priority` and `size` and `Row::marks()` joins them for a list ("urgent, S3"), which the start
+pack's lists, MCP `tasks` and `task` print and the badges of the app and the terminal are built from. Beside what
+happened, `TaskRecord::outcome()` and `ProjectState::outcomes()` give each task's current and first size, the turns
+its drivers took on it (counted when a work turn starts for it), the send-backs, and the time from opening to its
+last becoming Done: read-only, derived from the log, never stored, and read by nothing yet. `SizeSet` is a new
+event shape, so the stored-log fixtures were regenerated from this build and no migration is needed.
 
 What is left to judgement, guided by the prompts: how big a story or a task is (never a step), whether a
 builder's message joins work under way or is new work, and which spec line items a task serves. A section is
@@ -1331,6 +1386,27 @@ shared thread for evidence recordings, or the file's own thread for non-evidence
 **Specs.** The Specs tab lists each spec's numbered, lettered and bulleted items under the rendered Markdown, with
 comment counts and linked task codes. Clicking an item (or pressing Enter / `c` in the terminal interface) opens
 its thread beside the spec, routing comments to the chief.
+
+Whole-document `write_spec` updates first-class records by document and requirement code. It preserves the
+chief's document title and description and item titles, subcategories and individual approval status. A derived
+`SpecItemRecord.body_curated` flag is set by `SpecificationWritten` and is false for Markdown-generated items.
+Only generated bodies follow whole-document rewrites; individual writes keep ownership of their full body.
+A whole-document rewrite also drops a generated item it leaves out, unless someone wrote it individually, a thread is on it,
+or a task links it by id: those stay, and `delete_spec` removes them. The rewrite keeps the ids and threads of the items it still
+says, and a code it names again comes back once.
+Task spec references (`raise_task`, `delegate`, `update_task` `spec_ids`) take a spec's id or its code, in any case, resolved
+against the specs as they stand when the call is planned, so a spec written earlier in the same turn works. A code that
+names no spec, or more than one, is refused by name. The stored call keeps the reference as it was written; the task stores
+the canonical id. A manager that handed a task on whole may relink it once the work below is accepted; its progress note is
+not recorded over the holder's.
+The flag survives state snapshots and is reconstructed by replaying the existing individual-write events,
+without a new stored event or migration. Order and explicit section headings follow Markdown.
+Explicit item removals leave tombstones in derived
+project state, keyed by id and document/code, so later whole-document writes cannot revive them. Replaying
+the existing removal events rebuilds the tombstones; no event shape changes. A state snapshot keeps them too.
+Both spec-writing tools use one advisory warning rule in their JSON result for open work, build status,
+landing dates and verification paragraphs. The rule leaves the chief's text intact and accepts the write;
+design marks remain valid specification content.
 
 **A recording's first frame.** GPUI decodes every frame of a GIF before it draws any: 3.7 s for the 138
 frames of a 960 by 617 recording in a debug build, where its first frame alone takes 90 ms
@@ -1671,7 +1747,7 @@ a fact of the log, never by a mark the builder sets:
 | Held action | An action in Held. | It is approved or denied. | Approve, Deny |
 | Merge to review | A held action whose request is a merge, held as the project's review setting says (R7). | It is approved or sent back. | Review, Approve, Send back |
 | Check could not run | A merge into main whose check command could not run or ran past its limit (R7). | The check runs again, the merge is sent back, or it is made again on a main that moved. | Review, Check again, Send back |
-| Question | The chief's message to the builder that it waits on a reply to, or that asks something in words (a `?` that ends a sentence) and does not say it needs no reply (2026-11-29). Each is its own item, however many are open. | The builder answers it with a message in reply to it. Clients select the newest open question for an ordinary send; a new thread answers none. | Answer |
+| Question | The chief's message to the builder that asks a written question and calls for a reply, or a message with an explicit structured question when question cards are available. Each is its own item, however many are open. | The builder answers it with a message in reply to it. Clients select the newest open question for an ordinary send; a new thread answers none. | Answer |
 | Budget reached | The project's, a lead's or the lab's line stops turns. | It is raised past what was spent: by the builder, or a lead's by the chief, within the project's total. | Raise the budget |
 | Stuck: no driver | An agent waits for a driver and only a setting clears the wait: nothing it may run on is allowed, or nothing runs in its effort range (`DriverWait::Setting`). | A driver is found, or the wait's reasons come to something that clears by itself or is an item of its own. | Look at the agent |
 | Stuck: wait ran out | An agent's wait for a driver ran out, and what reached it (the builder's message, for the chief) is still unread in its inbox. | A driver of its starts, or anything new reaches it. | Look at the agent |
@@ -2314,6 +2390,12 @@ worktree with the daemon's older tip, which still holds what the sandbox dropped
 `a_sandbox_tip_that_does_not_follow_its_branch_is_named_not_compared_with_the_old_tip`). A worktree that follows its
 branch is compared as above, so a merge's own deletions commit (`a_worktree_following_its_branch_commits_after_a_merge_deleted_files`). On the fake harness, a lead whose worktree follows a merge that deleted a file reports without a refusal (`undone_merge`, `a_lead_that_follows_a_merge_which_deleted_a_file_reports_without_a_refusal`). A worker's uncommitted deletion of a file a merge brought is still refused as an undo; committing the deletion itself is not.
 
+A worktree can name a topic branch that resolves only in its sandbox's private refs. Before comparing
+files for a daemon commit, x100 verifies that the worktree's HEAD names a commit in the daemon's view.
+An unresolved HEAD stops the comparison. A turn on that worktree starts with the path, symbolic HEAD
+and expected branch in its input. Preparation leaves the checkout, index, refs and uncommitted files
+in place for the agent to repair. A refused sandbox import still takes precedence in the commit check.
+
 The cost, measured on this repository (45 branches, 665 commits) in an agent's sandbox on a loaded machine, 20
 worktrees each with a private store: a checkpoint takes about 24 ms against 11 ms with no store, 43 ms when the
 store has a new commit to take in, and a `resolve` 2.5 ms against 1 ms. The taking walks only what the
@@ -2745,8 +2827,10 @@ host and method do. The path the log keeps is the path as sent, with what looks 
 `/api/webhooks/<id>/<token>`), a Telegram bot's token (`/bot<id>:<token>/`), and any segment of 24 characters or
 more with letters and digits and over 3.5 bits a character, which cuts a commit's name too. The daemon's
 redactor, which knows the vault's values, runs over the path as well; a vault credential is still a reference
-when the path is read. An Approve lets the same method, host and path through once. Repeated routine requests
-still fold into one line per method and host (`egress_run`), without their paths.
+when the path is read. An Approve lets the same method, host and path through once. The shared Log counts successful reads by the
+same agent to the same host when their ratings and rules match within 30 seconds of the first read. A
+successful write has its own row and can fall between those reads. The count names the host. A single read,
+each write, and held or denied requests keep their method, host and path.
 
 **As built.** The one event is `RoutineEgress`: the agent, its driver, the method, host and path, the rule's kind and
 words, and whether the request was carried out or failed, with why. It is written when the proxy reports how the
@@ -2848,27 +2932,6 @@ a link to something in an integration. Connections and links are events and fiel
   failed. The result, the address or the reason, reaches the chief as the held action's result, or as
   `InboxItem::Finished` when the action was not held. It carries an `Address:` line. One deploy per project runs
   at a time. A deploy cut off by the daemon stopping is failed when it starts again, and the chief is told.
-- **PR/MR adapter (PRD-106, ADD-31).** A daemon caller supplies an exact forge, builder-configured
-  hostname, namespace and repository. The adapter uses `gh api` or `glab api` outside the checkout,
-  sends JSON over stdin and returns typed observations and errors. It constructs links from the bound
-  identity. A successful empty search, multiple matching reviews, a changed target and an unknown
-  write outcome have distinct results. After an unknown write, reconcile by identity before retry.
-  Search includes closed reviews for recovery. It refuses ambiguous or incomplete result sets.
-- Review observations carry the source commit, current target tip when available, and the diff's
-  base, start and head when computed. Review and merge require a complete pin and reread it.
-  Both merge APIs enforce only the source SHA at write time. The target can move after the reread.
-  GitHub reviews carry a commit ID. GitLab accepts an approval with a SHA and an inline discussion
-  with the three diff SHAs. A general note or blocking change request without a supported source
-  pin returns Unsupported. Submit approval separately from prose on GitLab. Descriptions and
-  discussions encode a leading slash on each line to keep quick actions inert.
-  The authenticated account needs permission to perform the verdict. A forged or rejected approval
-  never substitutes for a portal decision. Workflow owns x100 reviewer authority.
-  [GitHub reviews](https://docs.github.com/en/rest/pulls/reviews),
-  [GitHub merge](https://docs.github.com/en/rest/pulls/pulls#merge-a-pull-request),
-  [GitLab approvals](https://docs.gitlab.com/api/merge_request_approvals/),
-  [GitLab discussions](https://docs.gitlab.com/api/discussions/),
-  [GitLab merge requests](https://docs.gitlab.com/api/merge_requests/),
-  [GitLab quick actions](https://docs.gitlab.com/user/project/quick_actions/).
 - **Environment.** `X100_DOCKER` and `X100_GH` name the programs, `X100_GITHUB_GIT_BASE` the push address. Tests
   point them at stand-ins, so no test touches the real Docker, gh or GitHub.
 - **Scripts.** `x100 integrations` prints what is connected.
@@ -3060,7 +3123,8 @@ in `docs/BENCHMARK.md`, and what Track C, learning across tasks, measures.
   | Score rose | a round that improved the best score | the chief and the round | medium, good |
 
 - **Corrections without a classifier.** Only when the builder wrote is read, never what. A builder's message that
-  answers a question of the chief's (`in_reply_to`, or while the chief waits on a reply) is neither. Otherwise a
+  answers a question of the chief's (`in_reply_to`, or while a genuine question whose reply the chief
+  waited for is unanswered) is neither. Otherwise a
   message while the builder's task is in progress steers it, and the first message after the chief's report on
   it corrects it. The limit: a "thanks" after a report reads as a correction, and a new request after one does
   too. That is why both are weaker than a send-back, and why the reflection is given the builder's words to
@@ -3489,7 +3553,10 @@ selectors; and the Infra map's providers and services.
 
 **Not resources of their own.** Each of these looks like one, and another already covers it:
 
-- Questions to the builder: a question is a message from the chief, and waiting for the answer is a wait on the
+- Questions to the builder: `Message::is_builder_question` is used by the inbox, chat tags, reply wait admission
+  and steer signals. A historical reply wait replays as recorded. When the daemon attaches a project, it closes an
+  open builder reply wait on a status message as `CannotHappen` if no reply or deadline already settled it,
+  cancels the scheduled deadline, and wakes the chief through its inbox. A wait on a question is a wait on the
   reply.
 - Starting a worker: delegating to a new worker starts it, so there is one `delegate`, not a tool to start a
   worker and another to give it work.
@@ -3649,13 +3716,15 @@ Neither interface holds logic of its own beyond drawing and input.
 - The words for log events and an agent's output log live in `x100-client`, so both clients say the same thing.
   The mapping from state to rows is still written once per client.
 - The Log's lines are the exception: they are made in `x100-client::loglines`, which the app's Log tab, the
-  terminal's Log tab and `x100 log` share. A run of egress by one agent with one method to one host shows as one
-  line with a count, where the run began. Each request in it was let through without asking and carried out,
-  with no event by that agent and no step of another of its actions in between. A held, approved, denied or
-  failed action never folds and ends its agent's run. A run of one keeps its own lines, and an action still
-  under way shows its lines until it is carried out. A request recorded as one `RoutineEgress` event (see
-  [Gate](#gate)) and one recorded step by step join the same run. `x100 log` folds the history it reads at once;
-  with `-f` it folds within each read, since a printed line cannot change.
+  terminal's Log tab and `x100 log` share. A successful low-risk action is projected as one outcome line,
+  carrying its rating and the rule or reason recorded at the gate. The task comment from a successful
+  comment call is that action's outcome and names the task by its roadmap number. Medium and High ratings,
+  and held, approved, denied or failed actions retain their important rows. Repeated routine actions group by
+  agent, request and classification across pages and appended batches. Log page ranges count as one request
+  kind. Egress counts are for reads and use the 30-second window in [Gate](#gate). Events remain in the log,
+  and `LogLines::raw_iter` exposes every row for audit. `x100 log` folds the history it reads at once; with
+  `-f` it folds within each read, since a printed line cannot change. `x100 log --raw` prints every event, one
+  line each, none folded or hidden, for audit.
 - Tabs: Chat, Held, Team, Specs, Tasks, Budget, Log, Preview, Settings (plus Infra when linked). An agent opens to any depth, with
   its agents, output, waits and jobs, notes, skills and trials. A terminal driver's screen is drawn through
   `vt100`, without its program's input box. A secret is typed masked and never drawn.
@@ -3829,18 +3898,14 @@ None of these blocks work. Each is built as written unless the owner says otherw
 One question is left for V2: whether a relay run by the x100 project is acceptable for phones (see
 [Multi-device and remote machines](#multi-device-and-remote-machines-later)).
 
-### Task pull request records
-
-A report can have a pull request in each codebase it changes. A planned record has a local ID, task,
-codebase, repository and head and target branch names before its first forge operation. Its first observation
-binds the remote number. A number in one repository belongs to one local record. Each observation and local
-target sync names the local revision it read. A material observation adds one task thread entry at the event
-sequence. A remote timestamp change alone updates the cursor. An observed merge leaves a pending fast-forward
-of the local target, even after restart. The remote merge and the local sync each leave the task state alone.
-
-A confirmed approval records the authenticated forge account, the x100 reviewer and both commit IDs.
-The existing merge-review setting determines whether the builder or the assigner has authority. A change
-of source or target invalidates the approval, including when the forge still reports an approved status.
-Immediately before merging, the daemon rereads both commits. The merge request to the provider guards the
-source SHA. The target can advance between the reread and the provider's merge. Configured server-side
-branch protections and required checks apply to that final interval.
+Log selectors share `x100_client::loglines::View`. The projection retains each row's first sequence
+as its reference and its latest represented raw sequence as `through`. Compact excludes only the
+typed housekeeping predicate; Housekeeping adds those rows and Audit uses raw rows. MCP reconstructs
+the history through a page's raw cursor before selecting changed groups, so groups keep their
+reference and cumulative count across stateless calls. This reads the prefix again per call.
+The desktop and terminal retain their projection while ingesting pages and append batches.
+Compact terminal follow output may repeat a row's sequence to update its cumulative count.
+Raw follow output keeps one event per line in sequence order. A loaded page containing only
+hidden housekeeping automatically reads an older page, so Compact can reach meaningful outcomes.
+Numeric cursors carry no log-generation identity: a rewritten store that reuses a valid sequence
+range cannot be distinguished by the cursor alone.

@@ -211,12 +211,11 @@ Each item is tagged:
   connecting until the daemon answers, and its projects fill in when it does. A connection that fails is said in
   the app, where the projects would be.
 - **v1** The chief can ask the builder a question and wait for the answer without stopping other work.
-  - **v1 (2026-11-29)** A message of the chief's to the builder is a question when the chief waits on its reply,
-    or when it asks something in words (a question mark that ends a sentence) and does not say it needs no reply
-    ("No reply needed", the words the owner's decision of 2026-11-28 reads in the builder's messages). Every
-    such question waits in the list of what needs the builder, one item each, however many are open and whether
-    or not the chief waits on it, until the builder answers it. Before, only one the chief waited on was listed,
-    and any message of the builder's took every question off the list.
+  - A written question of the chief's ends a sentence with a question mark and calls for a reply. A
+    structured question can mark itself explicitly when question cards are available. Each unanswered
+    question has its own item in the builder's inbox until answered. Status updates and messages saying
+    “No reply needed” stay in chat. The daemon refuses a reply wait on a status message and lets the chief
+    carry on in the same turn.
   - **proposed (chief, 2026-11-28)** Which open question a builder's message answers is one rule in the app, the
     terminal interface and the builder's MCP server: a message sent as a reply answers the question it replies to;
     one sent with none answers the chief's newest open question, the one on screen as the builder types. The
@@ -327,8 +326,22 @@ Each item is tagged:
   (up-to-2-tier taxonomy), an explicit `order` for reordering, a revision number, a status of Draft or Approved,
   and its own comment thread (`Target::Spec`). Only the chief creates, updates, reorders, or deletes spec
   documents and specifications; all other workers can list, read, and comment on them (using `@mentions` when
-  needed). Legacy BRD, PRD, and ADD Markdown documents fold seamlessly into the same model and remain available
-  for stored logs and existing workflows.
+  needed). Whole-document BRD, PRD and ADD writes update the same records: a code identifies the existing item,
+  curated titles and descriptions stay, and a rewrite cannot revive a deleted specification. Item approval and
+  subcategory stay unless the chief changes them individually; an explicit Markdown heading changes category.
+  Each specification needs a title. For a Markdown item, the words after its optional code supply the title.
+  The Specs tab and builder MCP show the code and title. When a curated title differs from the document
+  summary, the Specs tab shows both and keeps the links in the summary active.
+  An individual specification write owns its full body, including acceptance criteria. A later document
+  summary cannot replace it. Markdown continues to update bodies generated from that document.
+- **v1** Specs say what the project is and must do. Tasks carry open work, build status, landing dates and
+  verification notes, including Evidence paragraphs and operational login-mount notes. `write_spec` and
+  `upsert_spec` warn on such notes, including whole build-state sections, while still accepting the write.
+  Design marks such as **decided**, **proposed** and the date of an owner's design decision do not warn.
+  A whole-document rewrite drops a generated spec item it leaves out, unless someone wrote it individually, it has a thread,
+  or a task links it; the chief removes such an item with `delete_spec`.
+- **v1** A task names the specs it serves by their id or their code (for example `PRD-105`), and the Tasks tab shows
+  those specs in the task's row. A manager that handed a task on whole can relink it once the work below is accepted.
 - **v1** Specs always describe the project itself (its business goals, product capabilities and architecture),
   never a single task or the act of importing or setting up the project. When importing an existing folder, the
   chief inspects the repository and writes project-level specs from what the software does and aims to do,
@@ -396,6 +409,18 @@ Each item is tagged:
   where they hand out the task. Discard the planned task and its planned descendants with a
   reason. They leave the roadmap, and the reason remains in the Log and task details. Numbers
   keep their original opening order, including discarded tasks.
+- **v1** A task may carry a **size** from 1 to 5 (PRD-115, owner request): an estimate of the amount of work, how
+  uncertain it is, the back-and-forth it will need and what it depends on. 1 is very simple (a contained change
+  with one obvious way to do it), 2 simple, 3 medium, 4 complex and 5 very complex, which is split into stories
+  before work starts; the five lines are written once, in `x100_core::size`, and the tool descriptions and the
+  chief's and leads' instructions quote them. Whoever raises or delegates a task sets its size (`raise_task` and
+  `delegate` take an optional `size`), and only its delegator, or the builder, changes it later: an agent with
+  `set_task_size`, the builder with the `tasks.set_size` call or MCP's `set_task_size`, each with a reason. A
+  change by anyone else is refused, and so is a number outside 1 to 5. Each set and change is an entry in the
+  task's timeline with who made it and why. The size shows next to the priority in the task lists of agents' start
+  packs, in MCP `tasks` and `task`, and in `read_task` and `search_tasks`; the desktop and terminal badge ("S3") is
+  built on the same record. Size is stored with what happened to the task (turns, send-backs, time to Done) so
+  routing and staffing can learn from it later; nothing reads it to decide anything yet.
 - **v1** Finished work comes with evidence. **Decided (owner, 2026-11-14).** Evidence items link directly to their
   task and optionally to the comment that posted them. A worker can post a comment with attached evidence and
   `request_review: true` (or attach evidence directly to `report`) in one atomic call so the task owner receives a
@@ -458,7 +483,10 @@ Each item is tagged:
 - **v1** **Decided (owner, 2026-11-17).** x100 slows before a window is spent: past 90% no new worker starts, past
   97% the chief and the leads wait too, and work already begun runs to the end of the window. A turn that stops on
   a limit anyway moves its work to another allowed harness, or queues it until the time the limit names; nothing
-  is retried in a loop. When the window resets, queued work starts in order: work in flight, the chief, the leads,
+  is retried in a loop. A limit that comes back on the same model before the reset it named counts toward the
+  three failures that send a task back to its delegator. **v1 (T-226)** The builder can release a window x100
+  held wrongly with `x100 release-window` or the MCP tool `release_window`. The window then reads as unknown
+  until its harness reports it again. When the window resets, queued work starts in order: work in flight, the chief, the leads,
   then workers, urgent before normal before later as the delegator marked them. The thresholds are settings.
 - **v1 (owner, 2026-11-17)** A project with an objective shows it here: which way is better, the current
   round's spend against the round's budget, the curve of the best score so far against money spent, and a
@@ -477,12 +505,22 @@ Each item is tagged:
 - **v1** Each line about a network request names its method, its path and its host, such as "POST
   /o/r.git/git-upload-pack to github.com". Nothing of the request's query is shown or kept, so a token in a
   link never reaches the record.
-- **v1** Repeated routine network requests by one agent to the same host, such as package downloads, show as
-  one line with a count. Anything held, approved, denied or failed always shows on its own lines. The record
-  keeps every event.
+- **v1** A successful low-risk action shows as one outcome line with the rating and the rule or reason
+  that applied. A task comment shows its text and task number on that line. Medium and High ratings, and
+  anything held, approved, denied or failed, keep their important rows. Repeated routine actions by one
+  agent show a count across pages and follow-up appends. Egress reads to the same host with the same rating
+  and rule count together within 30 seconds of the first read, including reads separated by successful writes.
+  Each write keeps its own line. The raw audit
+  view shows every event in the record.
 - **v1** A network request that the rules let through at low risk is one event in the record, with how it
   ended. Every other action is recorded step by step: proposed, rated, allowed or held, decided, and carried out
   or failed.
+
+The Log opens on Compact outcomes in the app, terminal and builder MCP. Show housekeeping adds
+only warm-period scheduling and cancellation, checkpoints, context reports, turn charges and branch
+refreshes. Audit shows every raw row. User jobs, driver transitions, failures, notices and
+decision-model charges remain in Compact. The terminal Log uses `h` for housekeeping and `a` for
+audit; `x100 log --housekeeping` and `--raw` select the same views.
 
 ### Preview
 
@@ -739,6 +777,15 @@ say whether its teams climb better than a lone agent or a team that never change
 - **v1** When a driver fails mid-task (it crashes, hangs, or its provider fails), x100 starts a compatible one,
   from another provider if need be, which carries on from where the work stood. The agent, its task, its files
   and its history are unchanged, and the Log says what happened.
+- **v1 (T-226, 2026-11-30)** A model that refuses a turn's prompt as longer than its context window ("Prompt
+  is too long") is not a usage limit or a provider failure.
+  - Nothing is held or cooled off.
+  - The next driver prefers an allowed model with a larger window. Without one, it gets a shorter prompt: half of
+    the start pack's changing part and of the turn's inbox items. So the same model never gets the same prompt
+    twice.
+  - After three refusals in a row, the task goes back to its delegator with the reason.
+  - A turn's inbox items take at most a quarter of the model's window. What does not fit waits, unhandled, for
+    the agent's next turn, which is told how many wait.
 - **v1** x100 also hands work to a new driver on purpose: when a driver's context fills up mid-task, when a
   task's effort changes, or when the builder turns off the driver's harness or model.
 - **v1** The builder can replace an agent's driver from the agent's view. The work hands off the same way.

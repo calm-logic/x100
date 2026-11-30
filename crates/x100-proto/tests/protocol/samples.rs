@@ -341,6 +341,21 @@ pub fn samples() -> Vec<Sample> {
             Done {},
         ),
         s(
+            ReleaseWindow {
+                account: x100_core::capacity::Account::Login(x100_core::harness::Login(
+                    "/home/ada/.claude".into(),
+                )),
+                window: "7-day".into(),
+            },
+            WindowReleased {
+                used: Percent::ALL,
+                resets_at: Some(x100_core::time::Timestamp::from_millis(1_796_101_200_000)),
+                limit: Some(
+                    "Waiting for driver: Login 7-day usage limit 100%, resets Dec 1, 1am".into(),
+                ),
+            },
+        ),
+        s(
             ConnectHarness {
                 provider: x100_core::harness::HarnessProvider::ClaudeCode,
                 label: Some("Work Max".into()),
@@ -636,6 +651,15 @@ pub fn samples() -> Vec<Sample> {
             CheckAgain {
                 project: prj,
                 task: tsk,
+            },
+            Done {},
+        ),
+        s(
+            ChangeTaskSize {
+                project: prj,
+                task: tsk,
+                size: x100_core::size::Size::new(4).unwrap(),
+                why: "The check is slow and two areas are touched.".into(),
             },
             Done {},
         ),

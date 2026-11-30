@@ -57,6 +57,21 @@ pub enum GitService {
     Unclear,
 }
 
+/// Safe read methods for ordinary HTTP traffic.
+pub fn http_is_read(method: &str) -> bool {
+    ["GET", "HEAD", "OPTIONS"]
+        .iter()
+        .any(|m| method.eq_ignore_ascii_case(m))
+}
+
+/// Whether the request is a read, taking git's smart HTTP service into account.
+pub fn egress_is_read(method: &str, git: Option<GitService>) -> bool {
+    match git {
+        Some(service) => service == GitService::Fetch,
+        None => http_is_read(method),
+    }
+}
+
 /// The headers of a request that git's smart HTTP sets, as the proxy sees them, for
 /// [`git_service`]: each one's every value, joined, with bytes that are not visible ASCII read
 /// in place. Read there and kept nowhere.

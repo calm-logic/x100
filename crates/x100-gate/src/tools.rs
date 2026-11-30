@@ -132,6 +132,7 @@ pub fn rule(
         | T::StartTask { .. }
         | T::Comment { .. }
         | T::UpdateTask { .. }
+        | T::SetTaskSize { .. }
         | T::WriteSpec { .. }
         | T::AddFile { .. }
         | T::SetPreview { .. }

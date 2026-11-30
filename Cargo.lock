@@ -9038,11 +9038,8 @@ name = "x100-integrations"
 version = "0.1.0-dev"
 dependencies = [
  "async-trait",
- "percent-encoding",
  "serde",
  "serde_json",
- "tempfile",
- "time",
  "tokio",
  "x100-core",
  "x100-vault",

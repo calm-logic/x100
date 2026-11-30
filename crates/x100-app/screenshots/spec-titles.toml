@@ -1,0 +1,30 @@
+# BRD-4 has a curated title and a Markdown summary with a link. BRD-9 lives outside the document.
+
+[harness]
+name = "fake-spec-titles"
+
+[[model]]
+model = "fake-one"
+context_window = 200000
+cache_lifetime_secs = 604800
+efforts = ["low", "medium", "high", "max"]
+price = { input = 1.0, output = 5.0 }
+
+[[turn]]
+when = { input_contains = "Show the specs" }
+steps = [
+  { call = { set_up_project = { name = "Titles", intent = "A look at the specs.", brief = "Show the specs." } } },
+  { text = "Writing the BRD." },
+  { call = { write_spec = { spec = "brd", status = "draft", body = "# BRD\n## Control\n- BRD-1: The builder controls the team.\n- BRD-2 The daemon owns state.\n" } } },
+  { call = { upsert_spec = { doc = "sdc_00000000000000000000000001", code = "BRD-9", title = "Acceptance is a builder decision", body = "Only the builder accepts work.", category = "Control", status = "approved" } } },
+  { call = { upsert_spec = { doc = "sdc_00000000000000000000000001", code = "BRD-4", title = "Who approves a release", body = "The builder reviews the release.", category = "Control", status = "approved" } }, save = "release" },
+  { call = { write_spec = { spec = "brd", status = "draft", body = "# BRD\n## Control\n- **BRD-1** The builder controls its team.\n- BRD-2 The daemon owns state.\n- BRD-4: Read the [release guide](https://example.org/guide).\n" } } },
+  { call = { comment = { on = "spec:brd:BRD-4", body = "Comment on the document row." } } },
+  { call = { comment = { on = "{{release.spec}}", body = "Comment on the specification ID." } } },
+  { text = "The specs are written." },
+  { sleep_ms = 600000 },
+]
+
+[[turn]]
+repeat = true
+steps = [{ text = "done" }]

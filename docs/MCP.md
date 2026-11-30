@@ -57,6 +57,7 @@ the server's own build answers again, the calls answer from it.
 | `change_setting` | Changes one setting, in the protocol's `SettingChange` form. |
 | `daemon_settings` | Reads the daemon's own settings, which hold for every project: each with its value, whether it is the default and what the default is, what it does, and the `change_daemon_setting` call that changes it, in the words of the app's and the terminal's daemon page. Also the decision models connected and whether each is on, with no credential. |
 | `change_daemon_setting` | Changes one daemon setting by `name`, with `value` as it would be typed (`70`, `4`, `10m`, `50G`, an absolute path, `on`/`off`) or `reset: true` for its default, and answers with its new line. What the daemon refuses comes back in its words. `name=decision_model value="gemini off"` turns a connected decision model on or off. A switch that asks first, today `run_without_sandbox`, is never turned on by one call: see below. |
+| `release_window` | Ends a usage window's hold that x100 set wrongly, on a login (`login`, its directory) or a key's harness (`harness`), by the window's name (`window`), and says what the window held and the words it was held on. The window reads as unknown until its harness next reports it. A window that holds no work back is refused. The daemon's `harnesses.release_window`, which no agent can reach. |
 | `send` | Sends a message to the chief, with attachments. A `model`, an `effort` or both set the project's chat pick, which the chief runs on until it is picked again; `model: "auto"` sets it back to Auto, and neither leaves it as it is. `settings` shows the pick. |
 | `chat` | Reads the chat after a point, with open questions marked, and the chief's state. |
 | `activity` | Reads an agent's live steps from its transcript: the chief's unless named. |
@@ -65,6 +66,7 @@ the server's own build answers again, the calls answer from it.
 | `comment` | Comments on a task, a specification, a legacy spec item, a file, or a line of a merge. |
 | `tasks` | Reads the task tree as the Tasks tab shows it. With any of `query`, `status`, `assignee`, `parent`, `spec`, `priority` or `limit`, lists the matching tasks in opening order with their roadmap numbers instead, across every state, using the same matching as the agents' `search_tasks`. |
 | `task` | Reads a task by its id or number (`T-004`): assignee, status, progress, thread, evidence and merge. The agents' `read_task` reads the same record. |
+| `set_task_size` | Sets or changes a task's size, 1 to 5, with the reason its timeline shows. `tasks` and `task` show the size next to the priority. |
 | `merge_diff` | Reads a page of a task's merge with the comments on its lines. |
 | `review_merge` | Approves a merge, sends it back with a note, or runs its check again. |
 | `files` | Lists the project's files and evidence. |
@@ -94,3 +96,22 @@ as the builder's, as one from the app is: the two cannot be told apart there.
 - Methods the daemon has that no tool wraps yet: renaming and archiving a project, the objective, a lead's
   budget, an agent's effort range and looks, reverting a team change, memories, skills and trials, reflecting
   now, previews and deploys, taking back a path, and cancelling a job.
+
+The Log defaults to compact successful outcomes. `housekeeping=true` adds warm-period jobs,
+checkpoints, context reports, turn charges and branch refreshes; `raw=true` returns every event.
+Each compact row's `#sequence` is its stable reference. A later page may return that reference
+again with an increased cumulative count. Replace the earlier row. The `Next: log after=N`
+cursor always names the last raw event examined, even when the compact result is empty.
+Pages reconstruct the projection through that cursor, so reconnecting does not reset a count.
+
+`wait` returns new chat and new project inbox items since `after`, and one line counting changed
+Log outcomes. Set `raw=true` to include raw log rows. Its `until` conditions keep their existing
+meaning, including status-only chat observations. The normal `inbox` tool still lists all open items.
+
+Routine `wait` calls with no `after`, or with the current cursor, reuse the invocation snapshot
+and read only the new raw range, in batches of at most 500 events. An older explicit cursor reads
+the prefix through that cursor once, then the new range through the returned sequence, and folds
+the prefix to distinguish old inbox items from new ones. Compact `log` examines at most 500 new
+events per page and reconstructs the prefix through the page's last raw event. This costs a prefix
+read per compact page. Audit currently uses the same prefix validation. An ahead-of-log cursor,
+a missing prefix or a sequence gap is an error, never a successful partial projection.

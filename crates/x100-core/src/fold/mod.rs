@@ -40,8 +40,8 @@ pub use project::{
 pub use records::{
     ActionRecord, AgentRecord, Answer, Approved, Candidate, ChatEntry, ChatItem, DriverRecord,
     EvidenceEntry, FileRecord, JobRecord, LoadedSkill, MessageRecord, ReflectionRecord,
-    RunningProcess, SkillRecord, SpecDocRecord, SpecItemRecord, SpecRecord, Spent, TaskRecord,
-    TrialRecord,
+    RunningProcess, SkillRecord, SpecDocRecord, SpecItemRecord, SpecRecord, Spent, TaskOutcome,
+    TaskRecord, TrialRecord,
 };
 pub use views::{BudgetLine, BudgetView, CacheSummary, RoleCache, RoleGroup, TeamRow};
 
@@ -72,7 +72,6 @@ pub enum Record {
     SpecEntity(SpecId),
     Codebase(CodebaseId),
     Branch(BranchId),
-    PullRequest(crate::id::PullRequestId),
     Environment(EnvironmentId),
     Evidence(EvidenceId),
     File(FileId),
@@ -96,7 +95,6 @@ impl fmt::Display for Record {
             Record::SpecDoc(id) => write!(f, "spec document {id}"),
             Record::SpecEntity(id) => write!(f, "specification {id}"),
             Record::Codebase(id) => write!(f, "codebase {id}"),
-            Record::PullRequest(id) => write!(f, "pull request {id}"),
             Record::Branch(id) => write!(f, "branch {id}"),
             Record::Environment(id) => write!(f, "environment {id}"),
             Record::Evidence(id) => write!(f, "evidence {id}"),
@@ -194,6 +192,10 @@ pub enum Corrupt {
     SecondDriver(DriverId),
     #[error("a driver at {effort:?} is outside its agent's range {range:?}")]
     OutOfRange { effort: Effort, range: EffortRange },
+    /// A specification written with no title, or a title that is only its code. Refused when it
+    /// is written; a log written before the rule still reads.
+    #[error("a specification needs a title: {0}")]
+    Untitled(String),
     #[error("only a committed trial changes skills and memories")]
     TrialNotCommitted,
     #[error("the project has no objective")]
@@ -220,8 +222,6 @@ pub enum Corrupt {
     NotRevertible(Seq),
     #[error("a team change's step does not match what it says it replaced")]
     NotAsStated,
-    #[error("{0}")]
-    InvalidPullRequest(String),
     #[error("the chief's own change to the team cites no signal, or an event that made none")]
     NotSignals,
 }

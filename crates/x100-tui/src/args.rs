@@ -22,12 +22,17 @@ commands:
   send [--project ID] MESSAGE|-    send a message to the project's chief, print its id
   chat [--project ID] [-f] [--until TEXT] [--timeout SECS]
                                    print the chat: seq, who, text
-  log [--project ID] [-n N | --all] [-f] [--until TEXT] [--timeout SECS]
-                                   print the log, oldest first: seq, time, who, text
+  log [--project ID] [-n N | --all] [--raw | --housekeeping] [-f] [--until TEXT] [--timeout SECS]
+                                   print the log, oldest first: seq, time, who, text;
+                                   --raw prints every event, none folded or hidden
+                                   --housekeeping includes routine bookkeeping
   actions [--project ID]           list the actions waiting for you
   integrations                     what is connected: homebox, address, primary domain; github, account
   approve ID [--project ID]        approve a held action
   deny ID [--project ID]           deny a held action
+  release-window login DIR|harness ID WINDOW
+                                   end a usage window's hold that x100 set wrongly: window,
+                                   used, reset, the words it was held on
   tasks [--project ID]             list the project's tasks: id, status, stopped or not, title
   waiting                          what waits for you in every project: project, kind, since, what
   pause [--project ID]             pause the project: no turn starts until it is resumed
@@ -73,12 +78,18 @@ pub enum Command {
     Log {
         project: Option<ProjectId>,
         last: Option<usize>,
+        raw: bool,
+        housekeeping: bool,
         follow: Follow,
     },
     Actions {
         project: Option<ProjectId>,
     },
     Integrations,
+    ReleaseWindow {
+        account: x100_core::capacity::Account,
+        window: String,
+    },
     Decide {
         project: Option<ProjectId>,
         action: ActionId,
@@ -162,6 +173,8 @@ struct Flags {
     dir: Option<String>,
     last: Option<usize>,
     all: bool,
+    raw: bool,
+    housekeeping: bool,
     follow: Follow,
     positional: Vec<String>,
 }
@@ -172,6 +185,8 @@ fn flags(rest: Vec<String>) -> Result<Flags, String> {
         dir: None,
         last: None,
         all: false,
+        raw: false,
+        housekeeping: false,
         follow: Follow::default(),
         positional: Vec::new(),
     };
@@ -189,6 +204,8 @@ fn flags(rest: Vec<String>) -> Result<Flags, String> {
                 f.last = Some(v.parse().map_err(|_| format!("{v} is not a number"))?);
             }
             "--all" => f.all = true,
+            "--raw" => f.raw = true,
+            "--housekeeping" => f.housekeeping = true,
             "-f" | "--follow" => f.follow.follow = true,
             "--until" => f.follow.until = Some(value("text")?),
             "--timeout" => {
@@ -256,6 +273,8 @@ fn command(name: &str, rest: Vec<String>) -> Result<Command, String> {
             Command::Log {
                 project: f.project,
                 last,
+                raw: f.raw,
+                housekeeping: f.housekeeping,
                 follow: f.follow,
             }
         }
@@ -266,6 +285,24 @@ fn command(name: &str, rest: Vec<String>) -> Result<Command, String> {
         "integrations" => {
             no_more(&f)?;
             Command::Integrations
+        }
+        "release-window" => {
+            let [kind, id, window] = f.positional.as_slice() else {
+                return Err("release-window takes login DIR or harness ID, then the window".into());
+            };
+            let account = match kind.as_str() {
+                "login" => {
+                    x100_core::capacity::Account::Login(x100_core::harness::Login(id.clone()))
+                }
+                "harness" => x100_core::capacity::Account::Harness(
+                    id.parse().map_err(|e| format!("{id}: {e}"))?,
+                ),
+                other => return Err(format!("{other}: say login or harness")),
+            };
+            Command::ReleaseWindow {
+                account,
+                window: window.clone(),
+            }
         }
         "approve" | "deny" => {
             if f.positional.len() != 1 {

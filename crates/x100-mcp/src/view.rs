@@ -371,8 +371,8 @@ fn thread_parts(p: &ProjectState, on: Target) -> Option<(String, String)> {
                 block(summary),
                 count(*recordings, "recording")
             ),
-            What::PullRequest { words } => format!("Pull request {words}"),
             What::Remade { words } => words.clone(),
+            What::Size { words } => words.clone(),
             What::Check { words, output, .. } => {
                 let tail: Vec<&str> = output.lines().rev().take(20).collect();
                 let tail: Vec<&str> = tail.into_iter().rev().collect();
@@ -425,6 +425,9 @@ pub fn tasks(p: &ProjectState, finished: bool) -> String {
             })
             .collect();
         let mut extra = Vec::new();
+        if !r.marks().is_empty() {
+            extra.push(r.marks());
+        }
         if !workers.is_empty() {
             extra.push(format!("with {}", workers.join(", ")));
         }
@@ -478,13 +481,19 @@ pub fn found_tasks(p: &ProjectState, found: &task_search::Search<'_>) -> String 
                 format!("  {role} {}", a.assignee)
             })
             .unwrap_or_default();
+        let marks = roadmap::marks(m.task.priority, m.task.size);
         let _ = writeln!(
             out,
-            "{}  {}  {}  {}{assignee}",
+            "{}  {}  {}  {}{}{assignee}",
             m.code(),
             m.task.task.id,
             TaskStatus::of(&m.task.state).name(),
             m.task.task.title,
+            if marks.is_empty() {
+                String::new()
+            } else {
+                format!("  [{marks}]")
+            },
         );
     }
     if found.total > found.matches.len() {
@@ -518,6 +527,15 @@ pub fn task(p: &ProjectState, task: TaskId) -> Option<String> {
             let _ = writeln!(out, "Assignee: nobody yet · {status}");
         }
     }
+    let _ = writeln!(
+        out,
+        "Priority: {} · Size: {}",
+        words::priority(t.priority),
+        match t.size {
+            Some(size) => size.words(),
+            None => "not set".to_owned(),
+        }
+    );
     if let Some(pr) = &t.progress {
         let done = pr
             .done
@@ -672,10 +690,30 @@ fn settle(w: &WaitingKind, project: Option<ProjectId>) -> String {
 }
 
 pub fn inbox_lines(s: &Snapshot, only: Option<ProjectId>) -> Vec<String> {
+    new_inbox_lines(s, only, None, &Default::default())
+}
+
+pub fn new_inbox_lines(
+    s: &Snapshot,
+    only: Option<ProjectId>,
+    before: Option<&ProjectState>,
+    global_before: &std::collections::BTreeSet<x100_core::fold::Key>,
+) -> Vec<String> {
     Across::default()
         .update(&s.projects, &s.daemon)
         .iter()
         .filter(|i| only.is_none() || i.project == only || i.project.is_none())
+        .filter(|i| {
+            if i.project.is_none() {
+                !global_before.contains(&i.waiting.key())
+            } else {
+                before.is_none_or(|p| {
+                    !p.waiting()
+                        .iter()
+                        .any(|old| old.key() == i.waiting.key() && old.since == i.waiting.since)
+                })
+            }
+        })
         .map(|i| {
             let p = i.project.and_then(|p| s.projects.get(&p));
             format!(
@@ -737,19 +775,31 @@ pub fn team(p: &ProjectState, d: &DaemonState) -> String {
     out
 }
 
-/// The Log's lines for `events`, oldest first in and out.
+/// Rows whose raw events changed since the supplied cursor. A group's first sequence
+/// remains its reference when later pages increase its cumulative count.
 pub fn log_lines(
     events: &[Envelope<ProjectEvent>],
     p: &ProjectState,
     d: &DaemonState,
+    after: Option<Seq>,
+    raw: bool,
+    housekeeping: bool,
 ) -> Vec<String> {
     let mut files = HashMap::new();
     x100_client::loglines::learn_file_names(events, &mut files);
     let mut lines = x100_client::loglines::LogLines::default();
     lines.add_newer(events, &names(p, d, &files));
-    lines
-        .iter()
+    use x100_client::loglines::View;
+    let rows = lines.view(if raw {
+        View::Audit
+    } else if housekeeping {
+        View::Housekeeping
+    } else {
+        View::Compact
+    });
+    rows.into_iter()
         .rev()
+        .filter(|r| Some(r.through) > after)
         .map(|r| format!("#{} {} {}: {}", r.seq.0, r.at, r.who, block(&r.text)))
         .collect()
 }
@@ -1025,4 +1075,76 @@ pub fn daemon_settings(d: &DaemonState) -> String {
         }
     }
     out
+}
+
+#[cfg(test)]
+#[path = "../../x100-client/tests/common/outcomes.rs"]
+mod outcomes;
+
+#[cfg(test)]
+mod log_tests {
+    use super::*;
+    #[test]
+    fn pages_update_a_stable_group_reference_and_audit_keeps_every_event() {
+        let (events, p, start) = outcomes::fixture();
+        let d = DaemonState::default();
+        let before = Some(Seq(start as u64));
+        let first = log_lines(&events[..start + 4], &p, &d, before, false, false);
+        let next = log_lines(
+            &events[..start + 8],
+            &p,
+            &d,
+            Some(Seq(start as u64 + 4)),
+            false,
+            false,
+        );
+        assert_eq!(first.len(), 1);
+        assert_eq!(next.len(), 1);
+        assert_eq!(
+            first[0].split_whitespace().next(),
+            next[0].split_whitespace().next()
+        );
+        assert!(next[0].contains("Completed twice"), "{next:?}");
+        assert_eq!(log_lines(&events, &p, &d, before, false, false).len(), 19);
+        assert_eq!(log_lines(&events, &p, &d, before, true, false).len(), 32);
+        let all = log_lines(&events, &p, &d, before, false, false)
+            .join("\n")
+            .to_lowercase();
+        for word in ["medium", "high", "held", "denied", "parity failure"] {
+            assert!(all.contains(word), "{word}: {all}");
+        }
+    }
+}
+
+#[cfg(test)]
+mod inbox_delta_tests {
+    use super::*;
+    #[test]
+    fn a_new_inbox_item_at_the_same_time_is_returned_once() {
+        let f = x100_core::testing::fernleaf();
+        let before = ProjectState::fold(&f.log).unwrap();
+        let mut current = before.clone();
+        let last = f.log.last().unwrap();
+        current
+            .apply(&Envelope {
+                seq: Seq(last.seq.0 + 1),
+                at: last.at,
+                by: x100_core::party::Actor::Builder,
+                event: ProjectEvent::Paused,
+            })
+            .unwrap();
+        let id = ProjectId::from_u128(99);
+        let mut snapshot = Snapshot::default();
+        snapshot.projects.insert(id, current.clone());
+        let added = new_inbox_lines(&snapshot, Some(id), Some(&before), &Default::default());
+        assert_eq!(added.len(), 1, "{added:?}");
+        assert!(added[0].to_lowercase().contains("paused"));
+        assert!(
+            new_inbox_lines(&snapshot, Some(id), Some(&current), &Default::default()).is_empty()
+        );
+        assert!(
+            !inbox_lines(&snapshot, Some(id)).is_empty(),
+            "full inbox still contains it"
+        );
+    }
 }

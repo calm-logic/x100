@@ -23,14 +23,53 @@ pub fn turn_input(
     items: &[InboxItemId],
     notes: &[String],
 ) -> String {
+    turn_input_within(state, agent, items, notes, usize::MAX).0
+}
+
+/// The text of one turn held to `budget` characters for its inbox items, and the items it gives.
+/// Items are given in order while they fit, and always the first, cut to the budget if it alone
+/// is over. The rest stay in the inbox for the next turn, and the turn says how many: a backlog
+/// delivered at once once made a prompt longer than the model's window, on every driver tried.
+pub fn turn_input_within(
+    state: &ProjectState,
+    agent: AgentId,
+    items: &[InboxItemId],
+    notes: &[String],
+    budget: usize,
+) -> (String, Vec<InboxItemId>) {
     let Some(a) = state.agent(agent) else {
-        return String::new();
+        return (String::new(), Vec::new());
     };
     let mut parts = Vec::new();
+    let mut given = Vec::new();
+    let mut used = 0;
+    let mut left = 0;
     for id in items {
-        if let Some(item) = a.items.get(id) {
-            parts.push(describe(state, agent, item));
+        let Some(item) = a.items.get(id) else {
+            continue;
+        };
+        if given.is_empty() || left == 0 {
+            let mut text = describe(state, agent, item);
+            if given.is_empty() && text.len() > budget {
+                const CUT: &str = "\n[cut: this item is longer than a turn may be]";
+                let kept = super::diff::cut(&text, budget.saturating_sub(CUT.len())).len();
+                text.truncate(kept);
+                text.push_str(CUT);
+            }
+            if given.is_empty() || used + text.len() <= budget {
+                used += text.len();
+                parts.push(text);
+                given.push(*id);
+                continue;
+            }
         }
+        left += 1;
+    }
+    if left > 0 {
+        parts.push(format!(
+            "{left} more item{} in your inbox did not fit in this turn and wait for your next one.",
+            if left == 1 { "" } else { "s" }
+        ));
     }
     parts.extend(notes.iter().cloned());
     // A warm driver's start pack may predate workers it started later, so remind leads and
@@ -55,7 +94,7 @@ pub fn turn_input(
     }
     // A warm driver's start pack may name a task that is over, so each turn says which is current.
     // Its id only: the title would read as if the task had just arrived.
-    let given_task = items.iter().find_map(|id| match a.items.get(id)? {
+    let given_task = given.iter().find_map(|id| match a.items.get(id)? {
         InboxItem::Task { task } | InboxItem::Nudge { task, .. } => Some(*task),
         InboxItem::Comment {
             on: Target::Task(task),
@@ -69,7 +108,7 @@ pub fn turn_input(
     {
         parts.push(format!("Current task: {task_id}"));
     }
-    parts.join("\n\n---\n\n")
+    (parts.join("\n\n---\n\n"), given)
 }
 
 /// One inbox item in words.
@@ -581,9 +620,15 @@ pub(crate) fn thread_lines(state: &ProjectState, thread: &[ThreadEntry], n: usiz
                 run.of.command,
                 run.outcome.words()
             )),
-            Said::PullRequest { number, status, .. } => {
-                Some(format!("- Pull request #{number}: {}", status.label()))
-            }
+            Said::Size(change) => Some(format!(
+                "- {} {}",
+                match change.by {
+                    x100_core::party::Actor::Builder => "The builder".to_owned(),
+                    x100_core::party::Actor::Agent(a) => who(state, Party::Agent(a)),
+                    x100_core::party::Actor::Daemon => "x100".to_owned(),
+                },
+                change.words()
+            )),
             Said::Remade(r) => Some(format!(
                 "- Its approved merge was {}",
                 r.words("what it merges into")
