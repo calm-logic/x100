@@ -22,11 +22,10 @@ every reference to one, stays as it was:
 Every other row is left byte for byte. The prose of the rows kept (the summary of a recording
 the recorder wrote, the replies in the transcripts) is history, and is kept as it was.
 
-Order: this runs after the migrations that came before it in CONTRIBUTING.md, in this order:
-scripts/drop-driver-set.py (run and removed), scripts/migrate-task-levels.py (run and removed),
-scripts/migrate-planned-tasks.py, and the task-states migration, which is not written yet.
-It refuses a log that still holds a `driver_set` or `set_driver`, or a `list_planned_tasks`, call,
-since the build that runs after it cannot fold them.
+Order: this runs after scripts/migrate-planned-tasks.py, and before the task-states migration,
+which must run after this one and read `recording_added`. The owner ran scripts/drop-driver-set.py,
+and T-163 removed it. It refuses a log that still holds a `driver_set` or `set_driver`, or a
+`list_planned_tasks`, call, since the build that runs after it cannot fold them.
 
 Run it with the daemon stopped, on the daemon's data directory, before a build that folds this
 shape opens the project. It refuses while a daemon holds the data directory or any project in it,
