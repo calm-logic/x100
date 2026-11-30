@@ -434,6 +434,52 @@ pub fn extract_code(text: &str) -> Option<&str> {
     boundary.then_some(&s[..end])
 }
 
+/// The title of a line item: its text after the requirement code and the separator that may follow
+/// it, so `BRD-1: The builder controls its team.` is titled `The builder controls its team.`. An
+/// item with no code is titled by its whole text. Empty for a line that is only a code.
+pub fn title_of(text: &str) -> &str {
+    let text = text.trim();
+    let Some(code) = extract_code(text) else {
+        return text;
+    };
+    let (wrappers, after) = text.split_once(code).expect("the code is part of the line");
+    let mut after = after;
+    for opening in wrappers.chars().rev() {
+        let closing = match opening {
+            '(' => ')',
+            '[' => ']',
+            other => other,
+        };
+        let Some(rest) = after.strip_prefix(closing) else {
+            break;
+        };
+        after = rest;
+    }
+    let title = after.trim_start();
+    title
+        .strip_prefix([':', '-', '–', '—', '.', ','])
+        .unwrap_or(title)
+        .trim_start()
+}
+
+/// Explicit codes can also be project-specific names outside the Markdown grammar.
+pub fn code_only_title(title: &str, code: Option<&str>) -> bool {
+    let title = title.trim();
+    !title.is_empty()
+        && (title_of(title).is_empty()
+            || code.is_some_and(|code| title.eq_ignore_ascii_case(code.trim())))
+}
+
+/// The line items of `revision` that have no title: a line that is only a requirement code, or
+/// a code and a separator with nothing after them.
+pub fn untitled_items(revision: &SpecRevision) -> Vec<SpecItem<'_>> {
+    revision
+        .items()
+        .into_iter()
+        .filter(|item| title_of(item.text).is_empty())
+        .collect()
+}
+
 /// A heading as it is compared: the words alone, in lower case, so `## Sign-up  flow` and
 /// `sign-up flow` name the same part.
 fn normal(heading: &str) -> String {

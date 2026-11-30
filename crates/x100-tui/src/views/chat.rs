@@ -45,9 +45,10 @@ pub fn page(c: &Ctx) -> Page {
                     body.push('\n');
                     body.push_str(&attached);
                 }
-                let tag = match (m.message.route, m.awaited, m.reply) {
-                    (Route::CeoToBuilder, true, None) => "  (asks you)",
-                    _ => "",
+                let tag = if m.message.is_builder_question() && m.reply.is_none() {
+                    "  (asks you)"
+                } else {
+                    ""
                 };
                 push_message(&mut page, who, style, &body, tag, c.width);
             }
@@ -112,5 +113,61 @@ fn push_message(
         } else {
             page.text(format!("       {line}"));
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use x100_core::event::ProjectEvent;
+    use x100_core::fold::{DaemonState, ProjectState};
+    use x100_core::id::MessageId;
+    use x100_core::message::Message;
+    use x100_core::party::Actor;
+    use x100_core::testing::{LogBuilder, fernleaf};
+
+    #[test]
+    fn only_unanswered_questions_get_the_asks_you_tag() {
+        let mut f = fernleaf();
+        let status = "The budget is set.";
+        for e in &mut f.log {
+            if let ProjectEvent::MessageSent(m) = &mut e.event
+                && m.id == f.budget_question
+            {
+                m.body = status.into();
+            }
+        }
+        let mut log = LogBuilder::after(f.log);
+        let question = "Should we keep the footer?";
+        log.push(
+            Actor::Agent(f.ceo),
+            ProjectEvent::MessageSent(Message {
+                id: MessageId::from_u128(91),
+                route: Route::CeoToBuilder,
+                body: question.into(),
+                attachments: vec![],
+                in_reply_to: None,
+            }),
+        );
+        let project = ProjectState::fold(&log.finish()).unwrap();
+        let rows = page(&Ctx {
+            p: &project,
+            d: &DaemonState::default(),
+            width: 100,
+            colours: crate::look::Colours::Basic,
+        })
+        .plain();
+        let has_tag = |body| {
+            rows.lines()
+                .find(|line| line.contains(body))
+                .unwrap()
+                .ends_with("(asks you)")
+        };
+        let answered = project.message(f.question).unwrap();
+        assert_eq!(answered.reply, Some(f.answer));
+        assert!(!has_tag(answered.message.body.as_str()));
+        assert!(project.message(f.budget_question).unwrap().awaited);
+        assert!(!has_tag(status));
+        assert!(has_tag(question), "{rows}");
     }
 }

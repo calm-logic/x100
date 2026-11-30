@@ -221,7 +221,7 @@ pub struct Candidate {
 pub struct MessageRecord {
     pub message: Message,
     pub at: Timestamp,
-    /// Its sender waits for a reply to it. For the CEO, a question to the builder.
+    /// A reply wait was recorded for this message. The message itself says whether it asks a question.
     pub awaited: bool,
     /// The first message sent in reply to it.
     pub reply: Option<MessageId>,
@@ -301,14 +301,12 @@ pub struct ActionRecord {
     pub error: Option<String>,
 }
 
-/// The latest revision of one legacy Markdown spec, along with comment threads keyed by spec item.
+/// The latest revision of one legacy Markdown spec. Its items' comments are in their first-class
+/// records, so an item has one thread whichever way it is named.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SpecRecord {
     pub spec: SpecRevision,
     pub at: Timestamp,
-    /// Comment threads on individual numbered, lettered, or bulleted items of this spec.
-    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    pub threads: BTreeMap<String, Vec<ThreadEntry>>,
 }
 
 /// A first-class specification document in folded project state.
@@ -323,6 +321,9 @@ pub struct SpecDocRecord {
 pub struct SpecItemRecord {
     pub spec: Specification,
     pub at: Timestamp,
+    /// An individual spec write owns its full body; a document's summary must not replace it.
+    #[serde(default)]
+    pub body_curated: bool,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub thread: Vec<ThreadEntry>,
 }

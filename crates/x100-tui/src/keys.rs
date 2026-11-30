@@ -193,6 +193,14 @@ impl App {
         let mentioning =
             chat && x100_client::paths::typed_mention(ui.input.before_cursor()).is_some();
         match key.code {
+            KeyCode::Char('h') if ui.tab == Tab::Log => {
+                ui.log.housekeeping = !ui.log.housekeeping;
+                return;
+            }
+            KeyCode::Char('a') if ui.tab == Tab::Log => {
+                ui.log.audit = !ui.log.audit;
+                return;
+            }
             KeyCode::Char('o') if ctrl => {
                 self.at = Where::Projects;
                 self.saved();
