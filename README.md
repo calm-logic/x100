@@ -130,6 +130,28 @@ The interface and the backend are both Rust, with no browser engine in the app's
 app is drawn with GPUI. A terminal interface shows the same projects, chat and tabs, because every client is
 a view onto the same local daemon.
 
+**Measured figures.** These come from one scripted project of 20 agents, run on the fake harness, which calls no
+model and spends nothing. The daemon's memory is its own peak. The agents' memory is the largest sum of the resident
+memory of the processes the daemon had running, sampled every 50 ms, which counts shared pages more than once and can
+miss a spike shorter than a sample. CPU is what each used from the brief to the end of the run.
+
+| | Daemon | Agent processes |
+|---|---|---|
+| Peak memory | 38 to 39 MB | 93 to 97 MB, at most 66 processes at once |
+| CPU over the run | 0.72 to 0.77 s | 3.20 to 3.56 s |
+
+The workload is a chief, one lead and 18 workers building an 18-part project. Six driver slots are available, so 24 to
+26 drivers start and 17 to 20 starts wait for a slot. The run takes 4.3 to 4.6 s of wall time. The ranges are four
+runs of a release build on Linux under WSL2 (kernel 5.15, 32 cores, bubblewrap sandboxes available). The one-minute
+load average at the start of each run was 5.6 to 6.7, from other work on the machine. Not verified on macOS or the
+Windows client. Figures for a real provider are not yet measured.
+
+To reproduce, run the following and read the lines that begin `TWENTY`:
+
+```sh
+X100_SKIP=browser,containers cargo test --release -p x100d --test capacity twenty_agents_run -- --nocapture
+```
+
 ## Status
 
 x100 is in active development and not yet released. Milestones M0 to M16 of the v1 plan are built and

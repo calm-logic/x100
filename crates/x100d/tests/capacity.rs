@@ -539,6 +539,10 @@ async fn twenty_agents_run_a_scripted_project_to_the_end_within_the_caps() {
     };
     let pid = daemon.pid();
     let (mut most_live, mut most_room_kb, mut most_children) = (0usize, 0u64, 0usize);
+    // The CPU of the run is counted from here, as its memory is: the daemon's own time, and the
+    // time of the children it has waited for, which holds every agent process it started.
+    let (cpu_daemon0, cpu_children0) = cpu_ticks(pid);
+    let load0 = load_average();
     let started = std::time::Instant::now();
     loop {
         let (live, done) = client.with_state(|s| {
@@ -561,6 +565,8 @@ async fn twenty_agents_run_a_scripted_project_to_the_end_within_the_caps() {
         tokio::time::sleep(Duration::from_millis(50)).await;
     }
     let took = started.elapsed();
+    let (cpu_daemon1, cpu_children1) = cpu_ticks(pid);
+    let load1 = load_average();
     let daemon_peak_kb = status_kb(pid, "VmHWM:");
     let s = client
         .with_state(|s| s.projects.get(&project).cloned())
@@ -623,6 +629,42 @@ async fn twenty_agents_run_a_scripted_project_to_the_end_within_the_caps() {
         data >> 20,
         code >> 20
     );
+    // Ticks are at USER_HZ, 100 a second on every Linux target this runs on.
+    let daemon_cpu = cpu_daemon1.saturating_sub(cpu_daemon0) as f64 / 100.0;
+    let agents_cpu = cpu_children1.saturating_sub(cpu_children0) as f64 / 100.0;
+    eprintln!(
+        "TWENTY CPU: daemon {daemon_cpu:.2} s, agent processes {agents_cpu:.2} s over {took:?} \
+         on {} cores; load average {load0} at the start, {load1} at the end",
+        std::thread::available_parallelism().map_or(0, |n| n.get())
+    );
+}
+
+/// The daemon's own CPU time and that of the children it has waited for, in clock ticks, from
+/// `/proc/<pid>/stat`: `utime + stime` and `cutime + cstime`.
+fn cpu_ticks(pid: u32) -> (u64, u64) {
+    let Ok(stat) = std::fs::read_to_string(format!("/proc/{pid}/stat")) else {
+        return (0, 0);
+    };
+    // The command name is in parentheses and may hold spaces, so the fields count from the last `)`.
+    let Some((_, rest)) = stat.rsplit_once(')') else {
+        return (0, 0);
+    };
+    // The fields after the name start at field 3, the state: utime is field 14, stime 15, cutime 16
+    // and cstime 17, which are indices 11 to 14 here.
+    let field = |i: usize| {
+        rest.split_whitespace()
+            .nth(i)
+            .and_then(|s| s.parse::<u64>().ok())
+            .unwrap_or(0)
+    };
+    (field(11) + field(12), field(13) + field(14))
+}
+
+/// The one, five and fifteen minute load averages, as the kernel reports them at this moment.
+fn load_average() -> String {
+    std::fs::read_to_string("/proc/loadavg")
+        .map(|s| s.split_whitespace().take(3).collect::<Vec<_>>().join(" "))
+        .unwrap_or_else(|_| "unknown".into())
 }
 
 /// The chief forms Dev and hands it the work, and Dev's turn stops on the login's limit in the
