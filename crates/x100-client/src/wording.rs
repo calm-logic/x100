@@ -408,6 +408,17 @@ fn text(event: &ProjectEvent, n: &Names) -> String {
         P::Checkpointed { agent, .. } => {
             format!("Saved a checkpoint of {}'s work", n.agent(*agent))
         }
+        P::BuildOutputMeasured { agent, output } => format!(
+            "{}'s builds take {}{}",
+            n.agent(*agent),
+            output.total(),
+            if output.partial { " at least" } else { "" }
+        ),
+        P::BuildOutputRemoved { agent, path, bytes } => format!(
+            "Removed {}'s build output {} ({bytes}) because the disk was low",
+            n.agent(*agent),
+            path.display()
+        ),
         P::BranchRefreshed { agent, from, .. } => format!(
             "Brought {}'s branch up to date with {}'s work",
             n.agent(*agent),

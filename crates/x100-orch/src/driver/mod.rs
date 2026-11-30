@@ -607,7 +607,28 @@ impl Actor_ {
         ready: Ready,
         msgs: &mpsc::UnboundedSender<Msg>,
     ) -> Result<(), String> {
-        let (agent, driver, notes) = (self.agent, self.driver, ready.notes);
+        let (agent, driver, mut notes) = (self.agent, self.driver, ready.notes);
+        // Past the daemon's cap on build output, the turn says so and what to remove. A figure
+        // is as of the agent's last turn, so what has gone since (a merge drops a worktree's
+        // build output) is left out.
+        let build_cap = (self.shared.settings)().build_output_cap;
+        let measured = self
+            .read(move |s| {
+                s.agent(agent)
+                    .and_then(|a| a.build_output.clone())
+                    .filter(|o| o.over(build_cap).is_some())
+            })
+            .await;
+        if let Some(mut output) = measured {
+            let note = blocking(move || {
+                output
+                    .dirs
+                    .retain(|d| crate::buildout::is_cargo_target(&d.path));
+                output.over(build_cap)
+            })
+            .await;
+            notes.extend(note);
+        }
         let window = self.window();
         let cap = self.too_long.and_then(|t| t.caps(window)).map(|c| c.turns);
         let budget = pack::turn_budget(window, cap);

@@ -51,6 +51,7 @@ use crate::route::{self, Planned};
 use crate::store::blocking;
 use crate::{jobs, settle};
 
+mod builds;
 mod takeover;
 
 pub(crate) enum Ctl {
@@ -236,6 +237,11 @@ struct Loop {
     /// Rounds whose eval this loop has started, and the evals under way.
     scoring: HashSet<RoundNo>,
     scorers: JoinSet<()>,
+    /// The agents whose build output is being measured, and the measures under way.
+    measuring: HashSet<AgentId>,
+    measures: JoinSet<AgentId>,
+    /// The removal of idle agents' build output, while the disk is low. One at a time.
+    cleaners: JoinSet<()>,
 }
 
 pub(crate) fn spawn(
@@ -269,6 +275,9 @@ pub(crate) fn spawn(
         changes,
         scoring: HashSet::new(),
         scorers: JoinSet::new(),
+        measuring: HashSet::new(),
+        measures: JoinSet::new(),
+        cleaners: JoinSet::new(),
     };
     (ctl_tx, tokio::spawn(lp.run(events, ctl_rx, msgs_rx)))
 }
@@ -332,6 +341,13 @@ impl Loop {
         // Merges a stopped daemon left underway are carried on from where each stands.
         self.merges();
         self.evaluate().await;
+        // The disk is looked at as often as a start waiting for room is tried again.
+        let mut cleanup = tokio::time::interval(
+            self.shared
+                .room_recheck
+                .max(std::time::Duration::from_millis(1)),
+        );
+        cleanup.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
         loop {
             tokio::select! {
                 event = events.recv() => {
@@ -391,6 +407,7 @@ impl Loop {
                         }
                     }
                     Msg::TurnEnded { agent, driver, task, after } => {
+                        self.measure_builds(agent);
                         self.failures.remove(&agent);
                         self.too_long.remove(&agent);
                         self.limited.remove(&agent);
@@ -440,6 +457,17 @@ impl Loop {
                 },
                 Some(_) = self.drivers.join_next(), if !self.drivers.is_empty() => {}
                 Some(_) = self.scorers.join_next(), if !self.scorers.is_empty() => {}
+                Some(done) = self.measures.join_next(), if !self.measures.is_empty() => {
+                    match done {
+                        Ok(agent) => {
+                            self.measuring.remove(&agent);
+                        }
+                        // Not known which agent it was: measure them all again after the next turn.
+                        Err(_) => self.measuring.clear(),
+                    }
+                }
+                Some(_) = self.cleaners.join_next(), if !self.cleaners.is_empty() => {}
+                _ = cleanup.tick() => self.clean_builds(),
                 Some(c) = ctl.recv() => match c {
                     Ctl::Stop { driver, ack } => self.stop(driver, ack),
                     Ctl::Resize { driver, size, ack } => self.resize(driver, size, ack),
@@ -754,6 +782,8 @@ impl Loop {
         // An eval cut off here is run again when the project is next attached.
         self.scorers.abort_all();
         while self.scorers.join_next().await.is_some() {}
+        self.measures.abort_all();
+        self.cleaners.abort_all();
         let mut stopped = Vec::new();
         for live in self.live.values() {
             let (done, rx) = oneshot::channel();

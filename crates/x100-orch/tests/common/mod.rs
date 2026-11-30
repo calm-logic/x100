@@ -223,6 +223,8 @@ fn all_settings(s: &DaemonSettings) -> Vec<DaemonSetting> {
         D::LimitFallback(s.limit_fallback),
         D::MemoryFloor(s.memory_floor),
         D::DiskFloor(s.disk_floor),
+        D::BuildOutputCap(s.build_output_cap),
+        D::BuildCleanupMargin(s.build_cleanup_margin),
         D::RunWithoutSandbox(s.run_without_sandbox),
         D::SandboxPrograms(s.sandbox_programs.clone()),
     ]

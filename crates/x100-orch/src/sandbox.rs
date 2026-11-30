@@ -305,6 +305,13 @@ enum PreviewKind {
     Uncontained(Option<tokio::sync::oneshot::Sender<()>>),
 }
 
+/// What an agent's sandboxes hold of its builds, on the host.
+#[derive(Debug, Default)]
+pub(crate) struct BuildPlaces {
+    pub roots: Vec<PathBuf>,
+    pub locks: Vec<PathBuf>,
+}
+
 /// Sandbox key: `(agent, None)` for single-concurrency workers, `(agent, Some(task))` for
 /// parallel swarm workers (`max_concurrency > 1`) so each concurrent task runs in its own sandbox.
 type BoxKey = (AgentId, Option<TaskId>);
@@ -369,6 +376,14 @@ impl Sandboxes {
             (
                 "X100_BUILD_MEMORY_FLOOR".to_owned(),
                 settings.build_memory_floor.0.to_string(),
+            ),
+            (
+                "X100_BUILD_LOCK".to_owned(),
+                sandbox
+                    .home()
+                    .join(crate::buildout::BUILDING)
+                    .display()
+                    .to_string(),
             ),
         ]);
         env
@@ -1196,6 +1211,23 @@ impl Sandboxes {
         {
             eprintln!("x100: could not remove {}: {e}", builds.display());
         }
+    }
+
+    /// Where `agent`'s builds in its sandboxes leave output on the host: each sandbox's home and
+    /// `/tmp`, and the lock file the cargo shim holds in each home while a build runs.
+    pub async fn build_places(&self, agent: AgentId) -> BuildPlaces {
+        let boxes = self.boxes.lock().await;
+        let mut places = BuildPlaces::default();
+        for (_, b) in boxes.iter().filter(|(k, _)| k.0 == agent) {
+            places.roots.push(b.sandbox.home().to_owned());
+            places.roots.push(b.sandbox.tmp());
+            places
+                .locks
+                .push(b.sandbox.home().join(crate::buildout::BUILDING));
+        }
+        places.roots.sort();
+        places.locks.sort();
+        places
     }
 
     pub async fn destroy_project(&self, project: ProjectId) -> Vec<(AgentId, Vec<ProcessName>)> {

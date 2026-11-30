@@ -739,9 +739,15 @@ pub fn team(p: &ProjectState, d: &DaemonState) -> String {
             ),
             None => " · no driver".into(),
         };
+        let builds = words::builds(
+            row.agent.build_output.as_ref(),
+            d.settings().build_output_cap,
+        )
+        .map(|b| format!(" · {b}"))
+        .unwrap_or_default();
         let _ = writeln!(
             out,
-            "{}{} {} · {} · effort {}-{}{task}{driver}",
+            "{}{} {} · {} · effort {}-{}{task}{driver}{builds}",
             "  ".repeat(depth),
             row.agent.role,
             a,

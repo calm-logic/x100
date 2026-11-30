@@ -806,7 +806,8 @@ first. A worker's ignored build output
 next worker builds again. A shared cache of compiled crates was the second step; ADD-29 decided against it and
 made each build smaller instead, and shares the builder's toolchain and registry read-only (see [A repository x100
 did not create](#a-repository-x100-did-not-create), Disk). And a driver whose sandbox's disk use passes a
-per-worker quota is told to clean up before it is stopped.
+per-worker quota is told to clean up before it is stopped: built as [Build output](#a-repository-x100-did-not-create),
+measured after each turn, a note in the turn input past a cap, and a removal from idle agents when the disk runs low.
 
 **What the builder sees.** The Budget tab, in the app and in the terminal interface, shows each account the
 project can run on with its windows (how full, when each resets, what it said when a turn stopped on it, in red
@@ -2489,6 +2490,7 @@ one folder. Three daemon settings, shown with the others in `daemon_settings`:
   inside a credential location of the builder's, x100's data (but its own `sb/builds`) or a project's folder,
   its worktrees among it (x100d `build_slots` tests each);
 - `build_memory_floor`, the free memory a build waits for once it has its slot (8 GB).
+- `build_output_cap` (30 GB) and `build_cleanup_margin` (20 GB), the settings of the build output below.
 
 At start the daemon writes `sb/builds/bin/cargo`, a shim that runs the cargo in `~/.cargo/bin`, else the first
 on the daemon's `PATH` (`x100d::contain::build_shim`), and its own slots beside it. A sandbox that does not show
@@ -2498,7 +2500,8 @@ to show the toolchain and exits 127, as a missing command does. Before a sandbox
 `slot0` to `slot<n-1>` missing in the folder (`ensure_slots`), leaving the others as they are. Every agent's, lab
 driver's, check's and preview's sandbox, and every process an agent starts, shows both folders read-only, with
 the shim's `bin` first on its `PATH` and the slots, their number and the floor in `X100_BUILD_SLOTS`,
-`X100_BUILD_SLOT_COUNT` and `X100_BUILD_MEMORY_FLOOR` (`Sandboxes::build_env`). For a command that compiles
+`X100_BUILD_SLOT_COUNT` and `X100_BUILD_MEMORY_FLOOR`, and the agent's lock in `X100_BUILD_LOCK`
+(`Sandboxes::build_env`). For a command that compiles
 (`build`, `check`, `clippy`, `test`, `bench`, `doc`, `rustc`, `fix`) the shim takes the first free slot and holds
 it with `flock -o` while cargo runs. Inside it, it waits for the memory floor (not on a machine with less memory
 than that in all), then runs cargo under `nice -n 19` and `ionice -c 2 -n 7`, or `taskpolicy -b` where there is no `ionice`, as
@@ -2519,6 +2522,43 @@ What it does not do:
 - **The builder's own builds count only through the builder's own wrapper,** pointed at the same folder.
 - **Not verified on macOS,** where a container backend's mounts cross a virtual machine and `flock` across it
   was not tried.
+
+**Build output, measured and capped (ADD-29, T-228, 2026-11-30).** Two builds at a time still left the disk
+filling: the builder's disk fell under the start floor with about 340 GB of the team's build output. So the
+daemon watches what each agent's builds leave, in three steps.
+- **Measured after every turn.** When an agent's turn ends the project loop walks its build output off the
+  project's writer lock, on the blocking pool, and records the result as `BuildOutputMeasured` when it changed.
+  It is a fact folded into the agent's record (`AgentRecord::build_output`): its cargo target directories with
+  the disk each takes, largest first. The Team view's row, the app's agent row and the builder MCP's `team` say
+  `builds 12.3 GB`, and `over the 30.0 GB cap` past the cap. The walk covers the agent's worktrees
+  (`.x100/worktrees/<agent>` and one for each task it ran at once) and each of its sandboxes' home and `/tmp`,
+  to six levels, reading at most 4 million entries; past that the figure says `at least`. A cargo target is a
+  directory cargo marked: a `CACHEDIR.TAG` that has the cache-directory signature and says cargo made it, or a
+  `debug/.fingerprint` (`x100_orch::buildout::is_cargo_target`). Never a folder's name or size: a Java
+  project's `target` is not one. It never follows a symlink, skips `.git` and `node_modules`, counts the
+  blocks a file holds, and counts a file with several links once.
+- **The cap.** `build_output_cap` (30 GB; 0 limits nothing). Past it the agent's next turn input carries a
+  note that names each directory and its size and says to run `cargo clean` or remove them
+  (`BuildOutput::over`). A directory that has gone since the measure, as a merge's removal of ignored files
+  takes a worktree's `target`, is left out of the note, and the note with it when nothing is left over the cap.
+- **Low-disk cleanup.** When free disk falls under `disk_floor` plus `build_cleanup_margin` (20 GB), the
+  project loop, tried every `room_recheck` (30 seconds), removes cargo target directories, largest first, and
+  stops at the first removal that puts the disk above it. Only an agent that is idle or between tasks: not
+  `Working`, with no driver that is not warm (mid-turn, starting or stopping), and no process of its own running
+  (`buildout::idle_targets`). Only a directory that is still a cargo target, reached by a path inside the
+  agent's own worktrees, sandbox home or sandbox `/tmp` with no link on the way (`buildout::remove`); source,
+  refs, logs, the `.git` directory and any other folder are never named. One cleanup runs at a time on the
+  machine (`Shared::cleaning`). Each removal is a `BuildOutputRemoved` event (agent, path, bytes) that the Log
+  shows, and it takes the directory out of the agent's figure.
+- **A build in progress is known by a lock.** The cargo shim of the build slots holds `X100_BUILD_LOCK`, the
+  file `.x100-building` in the sandbox's home, shared, for as long as a build that took a slot runs; the daemon
+  takes it exclusively without waiting before it removes anything of the agent's, and holds it for the
+  removal. A held lock refuses the removal, and a build that starts during one waits for it, so a build never
+  runs in a directory being removed. It covers what takes a slot: `cargo run`, a cargo that is not the shim
+  and a sandbox with `build_slots` 0 hold none. An agent whose turn starts as its directory goes finds it gone
+  and builds again.
+Not verified on macOS. Not built: a limit that stops a build at the cap; the cap is a request to the agent, and
+the cleanup is for what it did not heed.
 
 **Decided against for now (ADD-29, 2026-11-28): a cache of compiled artifacts shared between agents' builds.**
 - A shared Cargo build directory (`build.build-dir` or `CARGO_TARGET_DIR`) does not keep branches apart. Cargo
