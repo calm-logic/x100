@@ -10,6 +10,7 @@
 mod common;
 
 use std::path::Path;
+use std::time::Duration;
 
 use x100_bench::arm::Arm;
 use x100_bench::record::Ending;
@@ -52,21 +53,64 @@ efforts = ["low", "medium", "high"]
 price = { input = 1.0, output = 5.0 }
 "#;
 
-/// The chief of an x100 arm reports the brief's task at once, so round 1 is scored, then probes
-/// in round 2 and keeps what it was told, in its worktree, where its files outlive its sandbox.
-/// Holding its own changes, it cannot report again, and the run ends when it gives up.
+/// The chief of an x100 arm has a worker write a file and accepts it, so main changes and the runner
+/// scores the checkpoint; then it probes when the runner's round prompt arrives and keeps what it
+/// was told, in its worktree, where its files outlive its sandbox.
 const TEAM: &str = r#"
 [[turn]]
 when = { input_contains = "A message from the builder." }
 steps = [
   { call = { set_up_project = { name = "Shelf", intent = "Lend books.", brief = "Lend books." } } },
+  # The team waits for each specification, so the set-up turn writes them and initializes.
+  { call = { write_spec = { spec = "brd", status = "draft", body = "- BRD-1: The office keeps track of its shared books." } } },
+  { call = { write_spec = { spec = "prd", status = "draft", body = "- PRD-1: Books are added, lent, returned and searched, on the page and in the API." } } },
+  { call = { write_spec = { spec = "add", status = "draft", body = "- ADD-1: One Python app serves the page and the API." } } },
+  { call = { initialize_project = {} } },
 ]
 
 [[turn]]
-when = { input_contains = "A task for you: Shelf" }
+when = { start_pack_contains = "ROLE: Chief\n", input_contains = "A task for you: Shelf" }
 steps = [
   { usage = { input = 1000, output = 100, cost_micros = 100000 } },
-  { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "Nothing yet.", no_evidence = "Nothing to show." } } },
+  { call = { form_team = { leads = [{ role = "Tech", charter = "Builds Shelf.", effort = { min = "low", max = "high" }, budget = 500000 }] } }, save = "team" },
+  { call = { start_task = { task = "{{input:Current task}}" } } },
+  { call = { delegate = { to = { child = "{{team.Tech}}" }, task = { new = { title = "Build the shelf", ask = "Write the first file of Shelf.", attachments = [] } }, effort = "low" } }, save = "work" },
+  { call = { wait = { on = { report = "{{work.task}}" }, task = "{{input:Current task}}", progress = { note = "With Tech.", done = 10 } } } },
+]
+
+# The lead hands its task to a new developer, and reviews what comes back.
+[[turn]]
+when = { start_pack_contains = "ROLE: Tech\n", input_contains = "A task for you: Build the shelf" }
+steps = [
+  { usage = { input = 1000, output = 100, cost_micros = 100000 } },
+  { call = { delegate = { to = { new_worker = { role = "Developer", charter = "Writes Shelf's code." } }, task = { new = { title = "Write the shelf", ask = "Write the first file of Shelf.", attachments = [] } }, effort = "low" } }, save = "work" },
+  { call = { wait = { on = { report = "{{work.task}}" }, task = "{{input:Current task}}", progress = { note = "With a developer.", done = 10 } } } },
+]
+
+[[turn]]
+when = { start_pack_contains = "ROLE: Developer\n", input_contains = "A task for you: Write the shelf" }
+steps = [
+  { usage = { input = 1000, output = 100, cost_micros = 100000 } },
+  { write = "shelf.txt", content = "shelf\n" },
+  { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "Wrote the first file.", no_evidence = "Nothing to show." } } },
+]
+
+# A lead accepts its developer's report, then reports its own task up to the chief.
+[[turn]]
+when = { start_pack_contains = "ROLE: Tech\n", input_contains = "Report on" }
+steps = [
+  { usage = { input = 1000, output = 100, cost_micros = 100000 } },
+  { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
+  { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "Built the shelf.", no_evidence = "Nothing to show." } } },
+]
+
+# The chief accepts the lead's report, which merges to main: one checkpoint for the runner.
+[[turn]]
+when = { start_pack_contains = "ROLE: Chief\n", input_contains = "Report on" }
+repeat = true
+steps = [
+  { usage = { input = 1000, output = 100, cost_micros = 100000 } },
+  { call = { review = { task = "{{input:Report on}}", verdict = "accept" } } },
 ]
 
 [[turn]]
@@ -138,7 +182,7 @@ async fn probe(arm: Arm, script: &str) {
     let dir = common::dir();
     let out = dir.path().join("out");
     let run = out.join(format!("{arm}-1"));
-    let task_dir = common::small_task(dir.path(), &SCENARIOS, "0.3", "0.2", &[]);
+    let task_dir = common::small_task(dir.path(), &SCENARIOS, "1.0", "0.2", &[]);
     let line = looked_for(&task_dir.join("suite"));
     std::fs::write(
         task_dir.join("start/probe.sh"),
@@ -155,12 +199,16 @@ async fn probe(arm: Arm, script: &str) {
     task.scripts.team = script_path.clone();
     task.scripts.solo = script_path;
     task.operator.on.remove(&Waits::GaveUp);
-    let result = x100_bench::run::run(&mut common::plan(&task, arm, 1, &out, &browser))
-        .await
-        .unwrap();
+    // The team arm may never settle: its chief waits on a report from the chain it built. A short
+    // wall-clock limit ends that run named, rather than leaving the test to the default 15 minutes.
+    let mut plan = common::plan(&task, arm, 1, &out, &browser);
+    plan.wall_limit = Duration::from_secs(60);
+    let result = x100_bench::run::run(&mut plan).await.unwrap();
     match (arm, &result.ending) {
         (Arm::Solo, Ending::Budget) => {}
-        (Arm::Fixed, Ending::Blocked { on }) => assert!(on.contains("GaveUp"), "{on}"),
+        // The runner opens no round task any more, so the chief has no open work to give up on:
+        // after its probe it goes quiet, and the run is idle.
+        (Arm::Fixed, Ending::Idle) => {}
         (_, other) => panic!("{arm} ended so: {}", other.words()),
     }
 

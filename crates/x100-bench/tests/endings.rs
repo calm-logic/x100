@@ -44,7 +44,7 @@ when = { input_contains = "Benchmark round" }
 steps = [
   { usage = { input = 1000, output = 100, cost_micros = 250000 } },
   { call = { message = { to = "builder", body = "Should the page be green or blue?", attachments = [] } }, save = "q" },
-  { call = { wait = { on = { reply = { message = "{{q.message}}", from = "builder" } }, task = "{{input:Current task}}", progress = { note = "Asked.", done = 10 } } } },
+  { call = { wait = { on = { reply = { message = "{{q.message}}", from = "builder" } }, task = "{{input:Task}}", progress = { note = "Asked.", done = 10 } } } },
 ]
 
 [[turn]]
@@ -60,7 +60,7 @@ when = { input_contains = "Benchmark round" }
 repeat = true
 steps = [
   { usage = { input = 1000, output = 100, cost_micros = 250000 } },
-  { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "Done.", no_evidence = "Nothing to show." } } },
+  { call = { report = { task = "{{input:Task}}", outcome = "completed", summary = "Done.", no_evidence = "Nothing to show." } } },
 ]
 
 [[turn]]
@@ -69,7 +69,6 @@ steps = [{ text = "nothing to do" }]
 "#;
 
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "legacy operator-question scenario still assumes project-owned round wakeups"]
 async fn a_question_is_answered_by_the_script_and_without_an_answer_the_run_is_blocked() {
     let Some(browser) = common::skip() else {
         return;
@@ -174,7 +173,10 @@ when = { input_contains = "Benchmark round" }
 repeat = true
 steps = [
   { usage = { input = 1000, output = 100, cost_micros = 100000 } },
-  { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "Done.", no_evidence = "Nothing to show." } } },
+  # The round keeps the chief at work past the wall-clock limit: a running command is work,
+  # so the run is not idle while it lasts. Nothing here merges, so no checkpoint is scored.
+  { run = "sleep 60" },
+  { call = { report = { task = "{{input:Task}}", outcome = "completed", summary = "Done.", no_evidence = "Nothing to show." } } },
 ]
 
 [[turn]]
@@ -183,7 +185,6 @@ steps = [{ text = "nothing to do" }]
 "#;
 
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "legacy idle scenario still assumes project-owned round wakeups"]
 async fn a_run_in_which_nothing_happens_with_money_left_ends_idle() {
     let Some(browser) = common::skip() else {
         return;
@@ -207,7 +208,8 @@ async fn a_run_in_which_nothing_happens_with_money_left_ends_idle() {
         "money was left: {:?}",
         idle.spent
     );
-    assert_eq!(idle.rounds.iter().filter(|r| r.scored).count(), 1);
+    // Nothing merged to main, so the runner had no checkpoint to score.
+    assert_eq!(idle.rounds.iter().filter(|r| r.scored).count(), 0);
     assert_eq!(found(&out.join("fixed-1")), Found::Finished);
 }
 
@@ -244,6 +246,8 @@ async fn a_run_past_its_wall_clock_limit_ends_there() {
     assert_eq!(ran.ending, Ending::WallClock, "{}", ran.ending.words());
     assert!(started.elapsed() < Duration::from_secs(60));
     assert!(ran.spent < ran.given.budget);
+    // It was going on until the limit, not idle: the chief's command ran past the limit.
+    assert!(started.elapsed() >= Duration::from_secs(20));
     assert_eq!(found(&out.join("fixed-1")), Found::Finished);
 }
 

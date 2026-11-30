@@ -172,11 +172,12 @@ async fn prepare(
                 .project()?
                 .is_set_up()
                 .then_some(())
+                // The brief's first turn is still folding its own events until no agent is
+                // mid-turn. A round sent into that turn would be matched as part of the brief.
                 .filter(|_| {
                     s.projects
                         .get(&project)
-                        .and_then(|p| p.project())
-                        .is_some_and(|p| p.team.members().count() > 1)
+                        .is_some_and(|p| !p.agents().any(|a| a.state == AgentState::Working))
                 })
         })
         .await
@@ -343,14 +344,7 @@ async fn watch(
             }
             last_change = Instant::now();
         }
-        // A warm driver is retained for reuse but is not doing work. Idle and budget endings
-        // concern work turns, not retained processes.
-        let at_rest = !p.agents().any(|agent| {
-            agent.state == AgentState::Working
-                && p.acting_driver(agent.id)
-                    .and_then(|driver| p.driver(driver))
-                    .is_some_and(|driver| driver.state == x100_core::driver::DriverState::Running)
-        });
+        let at_rest = !mid_turn(&p);
         let spent = p
             .budget()
             .is_some_and(|b| b.project.spent >= b.project.budget);
@@ -381,6 +375,17 @@ async fn watch(
             () = tokio::time::sleep(Duration::from_millis(250)) => {}
         }
     }
+}
+
+/// Whether an agent of the project is running a turn now. A chief waiting on a delegated report is
+/// `Working` but not mid-turn, and a warm driver is retained for reuse without doing work.
+fn mid_turn(p: &ProjectState) -> bool {
+    p.agents().any(|agent| {
+        agent.state == AgentState::Working
+            && p.acting_driver(agent.id)
+                .and_then(|driver| p.driver(driver))
+                .is_some_and(|driver| driver.state == x100_core::driver::DriverState::Running)
+    })
 }
 
 /// The runner's prompt starts the next ordinary task cycle. It is a message, not a project task
