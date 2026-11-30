@@ -2746,8 +2746,9 @@ host and method do. The path the log keeps is the path as sent, with what looks 
 `/api/webhooks/<id>/<token>`), a Telegram bot's token (`/bot<id>:<token>/`), and any segment of 24 characters or
 more with letters and digits and over 3.5 bits a character, which cuts a commit's name too. The daemon's
 redactor, which knows the vault's values, runs over the path as well; a vault credential is still a reference
-when the path is read. An Approve lets the same method, host and path through once. Repeated routine requests
-still fold into one line per method and host (`egress_run`), without their paths.
+when the path is read. An Approve lets the same method, host and path through once. The shared Log projects repeated successful reads by the same agent to the same method, host and path
+with the same classification within 30 seconds of the first read. Each write, held request and denied
+request keeps its method, host and path visible.
 
 **As built.** The one event is `RoutineEgress`: the agent, its driver, the method, host and path, the rule's kind and
 words, and whether the request was carried out or failed, with why. It is written when the proxy reports how the
@@ -3630,10 +3631,12 @@ Neither interface holds logic of its own beyond drawing and input.
   The mapping from state to rows is still written once per client.
 - The Log's lines are the exception: they are made in `x100-client::loglines`, which the app's Log tab, the
   terminal's Log tab and `x100 log` share. A successful low-risk action is projected as one outcome line,
-  hiding its proposal, rating, allowance and completion steps; Medium and High ratings, and held, approved,
-  denied or failed actions retain their important rows. Repeated routine actions group by actor and action,
-  carrying across pages and appended batches. Events remain in the log, and `LogLines::raw_iter` exposes every
-  row for audit, so folding is only a presentation view. `x100 log` folds the history it reads at once; with
+  carrying its rating and the rule or reason recorded at the gate. The task comment from a successful
+  comment call is that action's outcome and names the task by its roadmap number. Medium and High ratings,
+  and held, approved, denied or failed actions retain their important rows. Repeated routine actions group by
+  agent, request and classification across pages and appended batches. Log page ranges count as one request
+  kind. Egress counts are for reads and use the 30-second window in [Gate](#gate). Events remain in the log,
+  and `LogLines::raw_iter` exposes every row for audit. `x100 log` folds the history it reads at once; with
   `-f` it folds within each read, since a printed line cannot change. `x100 log --raw` prints every event, one
   line each, none folded or hidden, for audit.
 - Tabs: Chat, Held, Team, Specs, Tasks, Budget, Log, Preview, Settings (plus Infra when linked). An agent opens to any depth, with

@@ -206,7 +206,7 @@ mod tests {
         (log, state)
     }
 
-    const RUN: &str = "Sent a GET request to registry.npmjs.org 3 times, each let through";
+    const RUN: &str = "Sent a GET request to registry.npmjs.org 3 times (low risk, by rule).";
 
     /// The Fernleaf run's routine successful actions: each is four events (proposed, rated, allowed,
     /// carried out) and one outcome line under PRD-77 rev5.
@@ -238,7 +238,8 @@ mod tests {
                 "one outcome line per routine action"
             );
             let last = printed.last().expect("a line");
-            assert_eq!((last.who.as_str(), last.text.as_str()), ("Chief", RUN));
+            assert_eq!(last.who, "Chief");
+            assert!(last.text.starts_with(RUN), "{last:?}");
 
             let mut feed = LogFeed::default();
             let page: Vec<_> = log.iter().rev().take(PAGE as usize).cloned().collect();

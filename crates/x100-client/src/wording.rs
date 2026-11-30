@@ -3,9 +3,9 @@
 
 use std::collections::HashMap;
 
-use x100_core::action::Decision;
+use x100_core::action::{Action, Classification, ClassifiedBy, Decision, Request, egress_phrase};
 use x100_core::agent::{AgentEvent, Position};
-use x100_core::comment::Target;
+use x100_core::comment::{Comment, Target};
 use x100_core::credential::{UseOutcome, Via};
 use x100_core::driver::{DriverWait, Purpose, StartReason};
 use x100_core::event::{Envelope, ProjectEvent};
@@ -167,36 +167,52 @@ impl Names<'_> {
     }
 }
 
-/// The line for a run of `count` requests out of the sandbox by `agent`, the same method to the
-/// same host, each let through without asking and carried out.
-pub fn egress_run(n: &Names, agent: AgentId, method: &str, host: &str, count: usize) -> Line {
-    let times = match count {
-        1 => String::new(),
-        2 => "twice".to_owned(),
-        n => format!("{n} times"),
-    };
-    let suffix = if times.is_empty() {
-        ", let through".to_owned()
-    } else {
-        format!(" {times}, each let through")
-    };
-    Line {
-        who: n.agent(agent),
-        text: format!("Sent a {method} request to {host}{suffix}"),
-    }
-}
-
-/// The compact line for one or more successful low-risk actions other than egress.
-pub fn successful_action(n: &Names, agent: AgentId, what: &str, count: usize) -> Line {
+/// The compact outcome for a successful action and any identical outcomes that joined it.
+pub(crate) fn successful_action(
+    n: &Names,
+    action: &Action,
+    rated: &Classification,
+    count: usize,
+) -> Line {
     let times = match count {
         1 => String::new(),
         2 => " twice".to_owned(),
         n => format!(" {n} times"),
     };
+    let outcome = match &action.request {
+        Request::Egress {
+            method, host, path, ..
+        } => {
+            format!("Sent {}{times}", egress_phrase(method, host, path))
+        }
+        request => format!("Completed{times}: {}", self::request(n, request)),
+    };
     Line {
-        who: n.agent(agent),
-        text: format!("Completed{times}: {what}"),
+        who: n.agent(action.agent),
+        text: with_rating(outcome, rated),
     }
+}
+
+/// The task comment itself is the outcome of the successful tool call that posted it.
+pub(crate) fn rated_task_comment(
+    n: &Names,
+    comment: &Comment,
+    task: TaskId,
+    number: Option<usize>,
+    rated: &Classification,
+) -> String {
+    let reference = number.map_or_else(|| task.to_string(), x100_core::task::task_code);
+    let on = format!("{reference} {}", n.task(task));
+    with_rating(comment_text(comment, n, Some(on)), rated)
+}
+
+fn with_rating(outcome: String, rated: &Classification) -> String {
+    let risk = words::risk(rated.risk).to_lowercase();
+    let by = match rated.by {
+        ClassifiedBy::Rules => "rule",
+        ClassifiedBy::Classifier(_) => "classifier",
+    };
+    format!("{outcome} ({risk}, by {by}). {}", rated.why)
 }
 
 /// The line for one event of a project's log.
@@ -209,6 +225,32 @@ pub fn line(e: &Envelope<ProjectEvent>, n: &Names) -> Line {
     Line {
         who,
         text: text(&e.event, n),
+    }
+}
+
+fn comment_text(c: &Comment, n: &Names, on: Option<String>) -> String {
+    let on = on.unwrap_or_else(|| match &c.on {
+        Target::Task(t) => n.task(*t),
+        Target::File(f) => n.file(*f),
+        Target::SpecItem { spec, item } => {
+            format!("{} item {}", words::spec_abbreviation(*spec), quote(item))
+        }
+        Target::Spec(s) => format!("specification {}", n.spec_entity(*s)),
+    });
+    let verb = if c.in_reply_to.is_some() {
+        "Answered a comment on"
+    } else {
+        "Commented on"
+    };
+    match &c.at {
+        Some(l) => format!(
+            "{verb} {}line {} of {} in {on}: {}",
+            if l.removed.is_some() { "removed " } else { "" },
+            l.line,
+            l.file,
+            snippet(&c.body)
+        ),
+        None => format!("{verb} {on}: {}", snippet(&c.body)),
     }
 }
 
@@ -380,31 +422,7 @@ fn text(event: &ProjectEvent, n: &Names) -> String {
                 ),
             }
         }
-        P::Commented(c) => {
-            let on = match &c.on {
-                Target::Task(t) => n.task(*t),
-                Target::File(f) => n.file(*f),
-                Target::SpecItem { spec, item } => {
-                    format!("{} item {}", words::spec_abbreviation(*spec), quote(item))
-                }
-                Target::Spec(s) => format!("specification {}", n.spec_entity(*s)),
-            };
-            let verb = if c.in_reply_to.is_some() {
-                "Answered a comment on"
-            } else {
-                "Commented on"
-            };
-            match &c.at {
-                Some(l) => format!(
-                    "{verb} {}line {} of {} in {on}: {}",
-                    if l.removed.is_some() { "removed " } else { "" },
-                    l.line,
-                    l.file,
-                    snippet(&c.body)
-                ),
-                None => format!("{verb} {on}: {}", snippet(&c.body)),
-            }
-        }
+        P::Commented(c) => comment_text(c, n, None),
         P::MergePrepared { task, commit } => format!(
             "Made the merge of {} ready, as {}",
             n.task(*task),

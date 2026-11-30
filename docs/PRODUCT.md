@@ -477,11 +477,12 @@ Each item is tagged:
 - **v1** Each line about a network request names its method, its path and its host, such as "POST
   /o/r.git/git-upload-pack to github.com". Nothing of the request's query is shown or kept, so a token in a
   link never reaches the record.
-- **v1** A successful low-risk action shows as one outcome line in the Log, hiding its proposal, rating,
-  allowance and completion steps. Medium and High ratings, and anything held, approved, denied or failed,
-  keep their important rows. Repeated routine actions by one agent to the same action show as one line with
-  a count, including when the run crosses pages or a follow-up append. The record keeps every event, and a
-  raw audit view can show those rows again.
+- **v1** A successful low-risk action shows as one outcome line with the rating and the rule or reason
+  that applied. A task comment shows its text and task number on that line. Medium and High ratings, and
+  anything held, approved, denied or failed, keep their important rows. Repeated routine actions by one
+  agent show a count across pages and follow-up appends. Egress reads count together when method, host,
+  path and rating match within 30 seconds of the first read. Each write keeps its own line. The raw audit
+  view shows every event in the record.
 - **v1** A network request that the rules let through at low risk is one event in the record, with how it
   ended. Every other action is recorded step by step: proposed, rated, allowed or held, decided, and carried out
   or failed.
