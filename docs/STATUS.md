@@ -5,6 +5,13 @@ for the session that orchestrates it. The full running log, run by run, is in `g
 
 ## Where the build stands
 
+- **Specification titles and links (T-004, 2026-11-30).** The Specs view shows the code and curated
+  title alongside a distinct Markdown summary. Links by code and ID open the same thread. Spec
+  writes reject missing and code-only titles, including wrapped codes. On Linux, workspace build,
+  Clippy and formatting passed on `a64f0e21`. The workspace suite recorded 1,459 fully exercised
+  passes, 17 failures, 18 ignored tests and 39 browser or container skips. All 35 merge-review
+  tests passed on rerun with a higher file descriptor limit. Eight failures across app access,
+  bubblewrap, port exposure and eval networking remain. macOS and Windows were unverified.
 - **The undo check names a sandbox tip the daemon refused (T-184, 2026-11-29).** A commit that would
   undo merged work is checked against the branch the daemon holds, after the sandbox's tip is taken. A tip
   that does not follow that branch is refused by the import, and the check now returns that refusal rather
