@@ -64,22 +64,28 @@ async fn exercise(forge: Forge) {
     assert_eq!(client.lookup(&r).await.unwrap(), r);
     assert_eq!(client.lookup_private(&r).await.unwrap(), r);
     assert_eq!(client.create_private(&r).await.unwrap(), r);
-    set("public");
-    assert_eq!(client.lookup(&r).await.unwrap(), r);
-    assert_eq!(client.lookup_private(&r).await, Err(ForgeError::Conflict));
-    set("visibility_unknown");
-    assert_eq!(client.lookup(&r).await.unwrap(), r);
-    assert_eq!(
-        client.lookup_private(&r).await,
-        Err(ForgeError::Indeterminate)
-    );
+    for (mode, error) in [
+        ("public", ForgeError::Conflict),
+        ("internal", ForgeError::Conflict),
+        ("visibility_unknown", ForgeError::Indeterminate),
+        ("visibility_unrecognized", ForgeError::Indeterminate),
+    ] {
+        set(mode);
+        assert_eq!(client.lookup(&r).await.unwrap(), r);
+        assert_eq!(client.lookup_private(&r).await, Err(error));
+        assert_eq!(client.create_private(&r).await, Err(error));
+    }
     set("normal");
     assert_eq!(client.find(&r, &refs).await.unwrap(), None);
     set("duplicates");
     assert_eq!(client.find(&r, &refs).await, Err(ForgeError::Ambiguous));
-    let body = "review text\n  /merge\n/close";
+    let body = if forge == Forge::GitLab {
+        "review text\n```sh\ncat /example\n```\n\n    cat /example"
+    } else {
+        "review text\n  /merge\n/close"
+    };
     set("normal");
-    let p = client.open(&r, &refs, "title", body).await.unwrap();
+    let p = client.open(&r, &refs, "/close", body).await.unwrap();
     assert_eq!(p.status, ReviewStatus::Open);
     assert_eq!(p.updated_at.as_millis(), 1704067200000);
     assert_eq!(p.title, "Review");
@@ -96,13 +102,70 @@ async fn exercise(forge: Forge) {
     set("target_moved");
     assert_eq!(client.merge(&p).await, Err(ForgeError::Conflict));
     set("normal");
-    client.update(&p, "updated", body).await.unwrap();
+    client.update(&p, "/merge", body).await.unwrap();
     let at = InlineLocation {
         old_path: "src/a".into(),
         new_path: "src/a".into(),
         side: Side::New,
         line: 23,
     };
+    if forge == Forge::GitLab {
+        let writes = || fs::read(dir.join("writes")).unwrap();
+        let before = writes();
+        for mode in [
+            "diff_omitted",
+            "diff_null",
+            "diff_empty",
+            "pending_base_sha",
+            "pending_start_sha",
+            "pending_head_sha",
+        ] {
+            set(mode);
+            let current = client.read(&r, &refs, 1).await.unwrap();
+            let mut expected = p.clone();
+            expected.diff = None;
+            assert_eq!(current, expected);
+            for observation in [&p, &current] {
+                assert_eq!(client.merge(observation).await, Err(ForgeError::Conflict));
+                assert_eq!(
+                    client
+                        .review(observation, Verdict::Comment, "note", Some(&at))
+                        .await,
+                    Err(ForgeError::Conflict)
+                );
+            }
+        }
+        for mode in ["bad_partial", "bad_stale", "diff_nonobject"] {
+            set(mode);
+            assert_eq!(
+                client.read(&r, &refs, 1).await,
+                Err(ForgeError::Indeterminate)
+            );
+        }
+        set("normal");
+        for unsafe_body in [
+            "/merge",
+            "```sh\n/close\n```",
+            "    /approve",
+            "\t/label example",
+        ] {
+            assert_eq!(
+                client.open(&r, &refs, "title", unsafe_body).await,
+                Err(ForgeError::Unsupported)
+            );
+            assert_eq!(
+                client.update(&p, "title", unsafe_body).await,
+                Err(ForgeError::Unsupported)
+            );
+            assert_eq!(
+                client
+                    .review(&p, Verdict::Comment, unsafe_body, Some(&at))
+                    .await,
+                Err(ForgeError::Unsupported)
+            );
+        }
+        assert_eq!(writes(), before);
+    }
     client
         .review(&p, Verdict::Comment, body, Some(&at))
         .await
@@ -146,7 +209,7 @@ async fn exercise(forge: Forge) {
         assert_eq!(
             calls
                 .iter()
-                .filter(|v| v["body"]["description"] == "review text\n  &#47;merge\n&#47;close")
+                .filter(|v| v["body"]["description"] == body)
                 .count(),
             2
         );
@@ -154,10 +217,9 @@ async fn exercise(forge: Forge) {
             .iter()
             .find(|v| !v["body"]["position"].is_null())
             .unwrap();
-        assert_eq!(
-            inline["body"]["body"],
-            "review text\n  &#47;merge\n&#47;close"
-        );
+        assert_eq!(inline["body"]["body"], body);
+        assert!(calls.iter().any(|v| v["body"]["title"] == "/close"));
+        assert!(calls.iter().any(|v| v["body"]["title"] == "/merge"));
         assert_eq!(
             inline["body"]["position"],
             json!({"position_type":"text","base_sha":"c".repeat(40),"start_sha":"b".repeat(40),"head_sha":"a".repeat(40),"old_path":"src/a","new_path":"src/a","new_line":23})

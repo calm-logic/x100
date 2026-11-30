@@ -1,6 +1,6 @@
 use super::*;
 
-fn prose(forge: Forge, text: &str) -> Result<String> {
+fn literal(text: &str) -> Result<&str> {
     if text.len() > 64 * 1024
         || text
             .chars()
@@ -8,22 +8,15 @@ fn prose(forge: Forge, text: &str) -> Result<String> {
     {
         return Err(ForgeError::Invalid);
     }
-    // Quick actions are parsed from raw Markdown lines. Encode the leading slash before submission.
-    Ok(if forge == GitLab {
-        text.split('\n')
-            .map(|line| {
-                let trimmed = line.trim_start();
-                if let Some(rest) = trimmed.strip_prefix('/') {
-                    format!("{}&#47;{}", &line[..line.len() - trimmed.len()], rest)
-                } else {
-                    line.to_string()
-                }
-            })
-            .collect::<Vec<_>>()
-            .join("\n")
-    } else {
-        text.into()
-    })
+    Ok(text)
+}
+
+fn body_text(forge: Forge, text: &str) -> Result<&str> {
+    // An entity escape can change a code example. Refuse ambiguous lines before sending Markdown.
+    if forge == GitLab && text.lines().any(|line| line.trim_start().starts_with('/')) {
+        return Err(ForgeError::Unsupported);
+    }
+    literal(text)
 }
 
 fn location(l: &InlineLocation) -> Result<()> {
@@ -51,8 +44,8 @@ impl ForgeClient {
         body: &str,
     ) -> Result<ReviewObservation> {
         check_refs(refs)?;
-        let title = prose(r.forge(), title)?;
-        let body = prose(r.forge(), body)?;
+        let title = literal(title)?;
+        let body = body_text(r.forge(), body)?;
         let input = match r.forge() {
             GitHub => json!({"head":refs.head,"base":refs.target,"title":title,"body":body}),
             GitLab => {
@@ -98,8 +91,8 @@ impl ForgeClient {
         body: &str,
     ) -> Result<ReviewObservation> {
         let r = &p.repository;
-        let title = prose(r.forge(), title)?;
-        let body = prose(r.forge(), body)?;
+        let title = literal(title)?;
+        let body = body_text(r.forge(), body)?;
         self.read(r, &p.refs, p.number).await?;
         let (method, input) = match r.forge() {
             GitHub => ("PATCH", json!({"title":title,"body":body})),
@@ -120,7 +113,7 @@ impl ForgeClient {
         if let Some(l) = at {
             location(l)?
         }
-        let body = prose(r.forge(), body)?;
+        let body = body_text(r.forge(), body)?;
         let path = format!("{}/{}", reviews(r), p.number);
         let diff = self.pinned(p).await?;
         let (path, input) = match r.forge() {

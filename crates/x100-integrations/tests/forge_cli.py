@@ -26,6 +26,8 @@ time = "2024-01-01T00:00:00Z"
 project = {"id": 3, "full_name": full, "path_with_namespace": full}
 if mode == "public":
     project.update({"private": False, "visibility": "public"})
+elif mode in ("internal", "visibility_unrecognized"):
+    project.update({"private": True, "visibility": "internal" if mode == "internal" else "unknown"})
 elif mode != "visibility_unknown":
     project.update({"private": True, "visibility": "private"})
 mr = {"title": "Review", "source_project_id": 3, "target_project_id": 3,
@@ -33,6 +35,16 @@ mr = {"title": "Review", "source_project_id": 3, "target_project_id": 3,
       "iid": 1, "source_branch": "team/work","target_branch": target, "sha": head,
       "state": mode if mode in ("merged", "closed") else "opened", "updated_at": time,
       "diff_refs": {"base_sha": base, "head_sha": head, "start_sha": start}}
+if mode == "diff_omitted":
+    del mr["diff_refs"]
+elif mode in ("diff_null", "diff_empty", "diff_nonobject"):
+    mr["diff_refs"] = {"diff_null": None, "diff_empty": {}, "diff_nonobject": []}[mode]
+elif mode.startswith("pending_"):
+    mr["diff_refs"][mode[len("pending_"):]] = None
+elif mode == "bad_partial":
+    mr["diff_refs"] = {"start_sha": "bad"}
+elif mode == "bad_stale":
+    mr["diff_refs"].update(head_sha=start, base_sha=42)
 status = 200
 if mode == "auth":
     status, result = 401, {"message": "private failure text"}

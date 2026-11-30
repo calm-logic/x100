@@ -221,16 +221,16 @@ fn check_private(r: &ForgeRepository, v: &Value) -> Result<()> {
             (Some(true), None) => Ok(()),
             (Some(true), Some(vis)) => match vis.as_str() {
                 Some("private") => Ok(()),
-                Some(_) => Err(ForgeError::Conflict),
-                None => Err(ForgeError::Indeterminate),
+                Some("public" | "internal") => Err(ForgeError::Conflict),
+                _ => Err(ForgeError::Indeterminate),
             },
             (Some(false), _) => Err(ForgeError::Conflict),
             (None, _) => Err(ForgeError::Indeterminate),
         },
         GitLab => match v.get("visibility").and_then(Value::as_str) {
             Some("private") => Ok(()),
-            Some(_) => Err(ForgeError::Conflict),
-            None => Err(ForgeError::Indeterminate),
+            Some("public" | "internal") => Err(ForgeError::Conflict),
+            _ => Err(ForgeError::Indeterminate),
         },
     }
 }

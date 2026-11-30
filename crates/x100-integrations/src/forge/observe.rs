@@ -135,18 +135,19 @@ impl ForgeClient {
         }
         let head = oid(field(&p, "/sha")?)?;
         let diff = match p.get("diff_refs").filter(|v| !v.is_null()) {
-            Some(d) => {
-                let pin = oid(field(d, "/head_sha")?)?;
-                if pin != head {
-                    None
-                } else {
-                    Some(DiffRefs {
-                        base: oid(field(d, "/base_sha")?)?,
-                        start: oid(field(d, "/start_sha")?)?,
-                        head: pin,
-                    })
-                }
-            }
+            Some(d) if d.is_object() => match (
+                optional_oid(d, "/base_sha")?,
+                optional_oid(d, "/start_sha")?,
+                optional_oid(d, "/head_sha")?,
+            ) {
+                (Some(base), Some(start), Some(pin)) if pin == head => Some(DiffRefs {
+                    base,
+                    start,
+                    head: pin,
+                }),
+                _ => None,
+            },
+            Some(_) => return Err(ForgeError::Indeterminate),
             None => None,
         };
         let status = match field(&p, "/state")? {
