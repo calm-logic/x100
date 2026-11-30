@@ -559,6 +559,7 @@ mod tests {
             .enumerate()
             .map(|(i, s)| RoundRow {
                 round: i as u32 + 1,
+                checkpoint: None,
                 ended: crate::record::RoundEnding::Reported,
                 scored: true,
                 spent: money(0.5 * (i as f64 + 1.0)),

@@ -241,6 +241,9 @@ pub struct Operator {
 pub enum Waits {
     Question,
     Held,
+    /// A chief's team reshaping proposal, which the benchmark may approve separately from other
+    /// builder-held actions.
+    TeamChange,
     Merge,
     /// A merge's check that could not run or ran past its limit (R7). The x100 arms set no check
     /// command, so none arises; with no rule for it in the script, one would block the run.
@@ -274,7 +277,9 @@ impl Operator {
         for (waits, rule) in &operator.on {
             let fits = match rule {
                 Rule::Leave => true,
-                Rule::Approve | Rule::Deny => matches!(waits, Waits::Held | Waits::Merge),
+                Rule::Approve | Rule::Deny => {
+                    matches!(waits, Waits::Held | Waits::TeamChange | Waits::Merge)
+                }
                 Rule::Answer(_) => {
                     matches!(waits, Waits::Question | Waits::GaveUp | Waits::Unanswered)
                 }
@@ -306,11 +311,12 @@ mod tests {
         assert!(Operator::read(&path).unwrap_err().contains("no answer"));
         std::fs::write(
             &path,
-            "ask_me_about = \"high_risk_only\"\n[on]\nheld = \"deny\"\nquestion = { answer = \"Go on.\" }\n",
+            "ask_me_about = \"high_risk_only\"\n[on]\nheld = \"deny\"\nteam_change = \"approve\"\nquestion = { answer = \"Go on.\" }\n",
         )
         .unwrap();
         let operator = Operator::read(&path).unwrap();
         assert_eq!(operator.on[&Waits::Held], Rule::Deny);
+        assert_eq!(operator.on[&Waits::TeamChange], Rule::Approve);
         assert_eq!(operator.on[&Waits::Question], Rule::Answer("Go on.".into()));
     }
 }

@@ -119,6 +119,10 @@ impl RoundEnding {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct RoundRow {
     pub round: u32,
+    /// The exact project-main checkpoint scored by the runner, when this is a team round.
+    /// Solo and synthetic records have no project checkpoint.
+    #[serde(default)]
+    pub checkpoint: Option<String>,
     pub ended: RoundEnding,
     /// Whether its eval ran and recorded a result, a score or a failure: only these are points
     /// of the curve.

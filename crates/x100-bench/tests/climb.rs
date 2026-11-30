@@ -109,23 +109,23 @@ async fn the_three_arms_run_to_their_budget_and_the_report_draws_each_curve() {
     let csv = std::fs::read_to_string(out.join("evolving-1/curve.csv")).unwrap();
     assert!(csv.contains("\n5,2.50,0.50,3,3,"), "{csv}");
 
-    // The evolving arm's team changed between rounds, by the chief, from the stall's reflection,
-    // and the round after ran with the new lead; the fixed arm's never changed.
-    let by_chief: Vec<_> = evolving
+    // The evolving arm's runner-owned stall signal caused the chief to propose a team change,
+    // which the scripted builder approved; the fixed arm's never changed.
+    let by_builder: Vec<_> = evolving
         .team_changes
         .iter()
-        .filter(|c| c.by.starts_with("the chief, from"))
+        .filter(|c| c.by.starts_with("the builder, approving"))
         .collect();
-    assert_eq!(by_chief.len(), 1, "{:#?}", evolving.team_changes);
-    assert_eq!(by_chief[0].round, Some(5));
-    assert!(by_chief[0].steps[0].starts_with("Product joins"));
-    assert!(by_chief[0].signals[0].starts_with("ScoreStalled"));
+    assert_eq!(by_builder.len(), 1, "{:#?}", evolving.team_changes);
+    assert_eq!(by_builder[0].round, None);
+    assert!(by_builder[0].steps[0].starts_with("Product joins"));
+    assert!(by_builder[0].signals.is_empty());
     let team = |r: &RunResult, n: u32| r.rounds.iter().find(|x| x.round == n).unwrap().team.clone();
-    assert!(!team(evolving, 5).iter().any(|l| l.starts_with("Product")));
-    assert!(team(evolving, 6).iter().any(|l| l.starts_with("Product")));
+    assert!(team(evolving, 4).iter().any(|l| l.starts_with("Product")));
+    assert!(team(evolving, 5).iter().any(|l| l.starts_with("Product")));
     assert_eq!(fixed.team_changes.len(), 1, "only the first team");
     assert!(fixed.reflections.is_empty());
-    assert!(evolving.reflections.iter().any(|f| f.proposals == 1));
+    assert!(evolving.reflections.is_empty());
 
     // Two runs of one arm give the same curve and the same team.
     let curve = |r: &RunResult| {
