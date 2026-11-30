@@ -101,7 +101,7 @@ drive click 741 23 sleep 1
 drive click 735 207 sleep 2
 shot video-thread
 # The clip's name line opens the viewer on the clip, which starts paused on its first frame.
-drive click ${CLIP_X:-600} ${CLIP_Y:-300} sleep 3
+drive click ${CLIP_X:-1290} ${CLIP_Y:-239} sleep 3
 shot video-open
 # Space plays the clip for a while; Space again pauses it, and the period key steps one frame on.
 drive key space sleep 0.6
