@@ -211,12 +211,11 @@ Each item is tagged:
   connecting until the daemon answers, and its projects fill in when it does. A connection that fails is said in
   the app, where the projects would be.
 - **v1** The chief can ask the builder a question and wait for the answer without stopping other work.
-  - **v1 (2026-11-29)** A message of the chief's to the builder is a question when the chief waits on its reply,
-    or when it asks something in words (a question mark that ends a sentence) and does not say it needs no reply
-    ("No reply needed", the words the owner's decision of 2026-11-28 reads in the builder's messages). Every
-    such question waits in the list of what needs the builder, one item each, however many are open and whether
-    or not the chief waits on it, until the builder answers it. Before, only one the chief waited on was listed,
-    and any message of the builder's took every question off the list.
+  - A written question of the chief's ends a sentence with a question mark and calls for a reply. A
+    structured question can mark itself explicitly when question cards are available. Each unanswered
+    question has its own item in the builder's inbox until answered. Status updates and messages saying
+    “No reply needed” stay in chat. The daemon refuses a reply wait on a status message and lets the chief
+    carry on in the same turn.
   - **proposed (chief, 2026-11-28)** Which open question a builder's message answers is one rule in the app, the
     terminal interface and the builder's MCP server: a message sent as a reply answers the question it replies to;
     one sent with none answers the chief's newest open question, the one on screen as the builder types. The
@@ -453,22 +452,6 @@ Each item is tagged:
   inline as looping GIF cards inside their task thread (with their first frame decoded and shown immediately while
   remaining frames decode, **decided**, owner, 2026-11-17, as part of R6b), and commenting on evidence shares the
   task's thread.
-- **v1** One full-screen viewer opens every evidence file: a recording's card or media in a thread, a file's name, the
-  picture a comment carries, and a file's own thread. It darkens the window, shows the item at full size with a caption
-  (what it is, its task and who made it), and closes with Esc, a click outside the panel or ×. The arrow keys go through
-  the files of the same thread and stop at either end; a file's own thread goes through the project's files, since it
-  holds no task. A GIF is decoded frame by frame: Play and Pause, and a step back or forward one frame, work from the
-  buttons, Space, and `,` and `.`. Its frames are read as the viewer goes, so a long recording does not fill memory.
-  Going back, or the wrap after the last frame, decodes from the start and can hold the picture for a moment. Text and
-  logs show as scrollable monospace. Save writes the file to a folder the builder picks and reveals it there. Open
-  writes a copy to a temporary folder and opens it with the system's own app. A video plays through ffmpeg when the
-  machine has it: the app looks for `ffmpeg` and `ffprobe` on the search path, and ffmpeg is optional to install and to
-  build. The same Play, Pause and frame steps work on it. It plays MP4, M4V, MOV, WebM and Matroska, read from a local
-  private copy the viewer removes when it closes. The probe and decoder accept only the expected container family
-  and keep external tracks disabled. The viewer accepts pictures up to 8,192 pixels per side and fits output frames
-  within 640 by 640 pixels at up to 30 frames a second. The player reads no network input or stdin and plays no
-  audio. Without ffmpeg, or for another format, a video is shown by name with Save and Open. The list and caption
-  come from `x100-client::viewer`, which the other clients can share.
 - **later** Automatic retention for old recordings (7, 30 or 90 days).
 
 ### Budget
@@ -485,10 +468,6 @@ Each item is tagged:
   five-hour and weekly ones) with how full each is and when it resets, the work queued because a window or the
   machine is short, with why and when it is expected to start, and the machine's free memory and disk against the
   floors below which no new agent starts. Also in the terminal interface.
-- **v1** The chief and leads see the daemon's observations beside each allowed model at driver start.
-  These include the account or model's usage windows, remaining share, reset or estimated retry, a refused
-  credential and a provider cooldown. Missing readings show as unknown. Old readings show as stale.
-  When a window resets, its hold ends and current headroom stays unknown until the provider reports again.
 - **v1** **Decided (owner, 2026-11-17).** x100 slows before a window is spent: past 90% no new worker starts, past
   97% the chief and the leads wait too, and work already begun runs to the end of the window. A turn that stops on
   a limit anyway moves its work to another allowed harness, or queues it until the time the limit names; nothing
@@ -511,12 +490,22 @@ Each item is tagged:
 - **v1** Each line about a network request names its method, its path and its host, such as "POST
   /o/r.git/git-upload-pack to github.com". Nothing of the request's query is shown or kept, so a token in a
   link never reaches the record.
-- **v1** Repeated routine network requests by one agent to the same host, such as package downloads, show as
-  one line with a count. Anything held, approved, denied or failed always shows on its own lines. The record
-  keeps every event.
+- **v1** A successful low-risk action shows as one outcome line with the rating and the rule or reason
+  that applied. A task comment shows its text and task number on that line. Medium and High ratings, and
+  anything held, approved, denied or failed, keep their important rows. Repeated routine actions by one
+  agent show a count across pages and follow-up appends. Egress reads to the same host with the same rating
+  and rule count together within 30 seconds of the first read, including reads separated by successful writes.
+  Each write keeps its own line. The raw audit
+  view shows every event in the record.
 - **v1** A network request that the rules let through at low risk is one event in the record, with how it
   ended. Every other action is recorded step by step: proposed, rated, allowed or held, decided, and carried out
   or failed.
+
+The Log opens on Compact outcomes in the app, terminal and builder MCP. Show housekeeping adds
+only warm-period scheduling and cancellation, checkpoints, context reports, turn charges and branch
+refreshes. Audit shows every raw row. User jobs, driver transitions, failures, notices and
+decision-model charges remain in Compact. The terminal Log uses `h` for housekeeping and `a` for
+audit; `x100 log --housekeeping` and `--raw` select the same views.
 
 ### Preview
 

@@ -272,7 +272,7 @@ fn the_log_lists_the_projects_events_newest_first() {
     let p = o.state();
     o.screen.tui.app.set_tab(Tab::Log);
     let newest = p.seq().unwrap();
-    let text = o.wait("the log is read", |s| s.contains("Charged"));
+    let text = o.wait("the log is read", |s| s.contains("Completed:"));
     let events = o
         .run
         .rt
@@ -287,7 +287,7 @@ fn the_log_lists_the_projects_events_newest_first() {
     );
     assert_eq!(events[0].seq, newest);
     // The newest event is the first line, and the rest follow in order.
-    let lines: Vec<&str> = text.lines().skip(2).collect();
+    let lines: Vec<&str> = text.lines().skip(4).collect();
     for (shown, row) in lines.iter().zip(rows.iter().rev()) {
         assert!(
             shown.contains(&row.who) && shown.contains(&row.at),
@@ -297,6 +297,24 @@ fn the_log_lists_the_projects_events_newest_first() {
         assert!(shown.contains(&head), "{shown} is not {row:?}");
     }
     assert!(lines.len() > 20);
+    o.screen.press(KeyCode::Char('h'));
+    let housekeeping = o.wait("housekeeping is visible", |s| {
+        s.contains("Saved a checkpoint")
+    });
+    assert!(housekeeping.contains("h: hide housekeeping"));
+    o.screen.press(KeyCode::Char('a'));
+    let audit = o.wait("the audit is visible", |s| s.contains("Audit: every event"));
+    assert!(
+        audit.contains("Carried out:") || audit.contains("Rated as"),
+        "{audit}"
+    );
+    o.screen.press(KeyCode::Char('a'));
+    o.screen.press(KeyCode::Char('h'));
+    assert!(
+        o.wait("compact is restored", |s| s
+            .contains("h: show housekeeping"))
+            .contains("Completed:")
+    );
 }
 
 #[test]

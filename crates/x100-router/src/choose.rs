@@ -3,6 +3,7 @@
 
 use std::collections::BTreeSet;
 
+use x100_core::capacity::Account;
 use x100_core::driver::{Chosen, Incompatible, Purpose, RetireReason, Unfit};
 use x100_core::effort::Effort;
 use x100_core::fold::{ProjectState, TaskRecord};
@@ -155,6 +156,7 @@ pub fn choose(world: &World, need: &Need) -> Result<Decision, Vec<Incompatible>>
             price: None,
             machine: d.machine,
             login: None,
+            account: harness.map(Account::of),
             holds_slot: true,
         };
         let kept = keep(&ask, &candidate, rec, warm, task, list.is_empty());

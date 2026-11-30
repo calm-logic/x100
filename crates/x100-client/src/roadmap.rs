@@ -1026,7 +1026,7 @@ fn role(p: &ProjectState, a: AgentId) -> String {
         .map_or_else(|| "an agent".into(), |a| a.role.clone())
 }
 
-pub(crate) fn party(p: &ProjectState, by: Party) -> String {
+fn party(p: &ProjectState, by: Party) -> String {
     match by {
         Party::Builder => "You".into(),
         Party::Agent(a) => role(p, a),
