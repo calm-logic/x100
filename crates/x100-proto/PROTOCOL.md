@@ -343,7 +343,6 @@ Errors: not_found
         "file_added": {
           "added_by": "builder",
           "attached_to": "msg_01M74XBSK80000000000000002",
-          "evidence": null,
           "hash": "sha256:sketch",
           "id": "fil_01M74XBSK80000000000000003",
           "media_type": "image/png",
@@ -1810,7 +1809,6 @@ Errors: not_found, too_large
   "file": {
     "added_by": "builder",
     "attached_to": null,
-    "evidence": null,
     "hash": "sha256:2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824",
     "id": "fil_01M74XBRM00000000000000003",
     "media_type": "image/png",
@@ -1841,7 +1839,6 @@ Errors: not_found
   "file": {
     "added_by": "builder",
     "attached_to": null,
-    "evidence": null,
     "hash": "sha256:2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824",
     "id": "fil_01M74XBRM00000000000000003",
     "media_type": "image/png",
@@ -2349,7 +2346,7 @@ The client subscribes with no cursor. The result carries the snapshot: the daemo
 Every event after the snapshot follows as a notification, in order, once. The next two events of the project's log are 2 and 3.
 
 ```json daemon
-{"jsonrpc":"2.0","method":"events.event","params":{"envelope":{"at":1794387602000,"by":"builder","event":{"file_added":{"added_by":"builder","attached_to":"msg_01M74XBSK80000000000000002","evidence":null,"hash":"sha256:sketch","id":"fil_01M74XBSK80000000000000003","media_type":"image/png","name":"sketch.png","size":48213}},"seq":2},"log":"project","project":"prj_01M74XBRM00000000000000001","subscription":1}}
+{"jsonrpc":"2.0","method":"events.event","params":{"envelope":{"at":1794387602000,"by":"builder","event":{"file_added":{"added_by":"builder","attached_to":"msg_01M74XBSK80000000000000002","hash":"sha256:sketch","id":"fil_01M74XBSK80000000000000003","media_type":"image/png","name":"sketch.png","size":48213}},"seq":2},"log":"project","project":"prj_01M74XBRM00000000000000001","subscription":1}}
 ```
 
 ```json daemon

@@ -263,7 +263,6 @@ async fn a_comment_on_a_story_and_one_on_a_file_each_wake_the_owner_who_answers_
                 hash: ContentHash("sha256:copy".into()),
                 added_by: Party::Agent(ui),
                 attached_to: None,
-                evidence: None,
             }),
         )
         .unwrap();

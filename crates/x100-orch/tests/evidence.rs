@@ -10,6 +10,7 @@ use std::sync::{Arc, Mutex};
 use async_trait::async_trait;
 use common::*;
 use x100_core::action::{ActionEvent, Request};
+use x100_core::comment::{Said, Target};
 use x100_core::event::ProjectEvent;
 use x100_core::evidence::{Shown, Step};
 use x100_core::task::TaskState;
@@ -149,13 +150,30 @@ async fn a_page_is_reported_only_with_its_recording_which_is_a_file_of_its_task(
     // It is a file of the project, linked to the task, and its bytes are the recording.
     let file = s
         .files()
-        .find(|f| f.file.evidence.is_some())
+        .find(|f| {
+            s.evidence_of_file(f.file.id)
+                .is_some_and(|e| e.item.is_recording())
+        })
         .expect("the recording is a file");
     assert_eq!(file.file.name, "todo-page.gif");
     assert_eq!(file.file.media_type, "image/gif");
-    assert_eq!(file.file.evidence.as_ref().unwrap().task, page_task);
+    assert_eq!(
+        s.evidence_of_file(file.file.id).unwrap().item.task,
+        page_task
+    );
     assert_eq!(file.file.added_by, x100_core::party::Party::Agent(frontend));
     assert_eq!(w.store.files.read(&file.file.hash).unwrap(), GIF);
+
+    // One recording is one evidence item, on its file, and the task's thread shows it once.
+    let items: Vec<_> = s.evidences().filter(|e| e.item.task == page_task).collect();
+    assert_eq!(items.len(), 1, "{items:?}");
+    assert_eq!(items[0].item.file, Some(file.file.id));
+    let thread = s.thread(Target::Task(page_task)).unwrap();
+    let shown_in_thread = thread
+        .iter()
+        .filter(|e| matches!(e.said, Said::EvidenceItem { .. }))
+        .count();
+    assert_eq!(shown_in_thread, 1, "{thread:?}");
 
     // Every report carries it: the worker's to Tech, Tech's to the chief, and the chief's to the
     // builder.
@@ -188,13 +206,9 @@ async fn a_page_is_reported_only_with_its_recording_which_is_a_file_of_its_task(
         .unwrap();
     assert!(recording.error.is_none());
     let log = w.log();
-    let added = log
-        .iter()
-        .position(|e| matches!(&e.event, ProjectEvent::FileAdded(f) if f.evidence.is_some()))
-        .unwrap();
     let recorded = log
         .iter()
-        .position(|e| matches!(&e.event, ProjectEvent::EvidenceRecorded(ev) if ev.file == Some(file.file.id)))
+        .position(|e| matches!(&e.event, ProjectEvent::RecordingAdded { evidence, .. } if evidence.file == Some(file.file.id)))
         .unwrap();
     let ended = log
         .iter()
@@ -202,7 +216,6 @@ async fn a_page_is_reported_only_with_its_recording_which_is_a_file_of_its_task(
             matches!(&e.event, ProjectEvent::Action { action, event: ActionEvent::CarriedOut } if *action == recording.action.id)
         })
         .unwrap();
-    assert_eq!(recorded, added + 1);
     assert_eq!(ended, recorded + 1);
     w.assert_log_folds();
     w.finish().await;
@@ -286,7 +299,7 @@ steps = [{ text = "noted" }]
         failed.error.as_deref(),
         Some("this daemon cannot record evidence")
     );
-    assert!(s.files().all(|f| f.file.evidence.is_none()));
+    assert!(s.evidences().all(|e| !e.item.is_recording()));
     let page_task = s
         .tasks()
         .find(|t| t.task.title == "The page")

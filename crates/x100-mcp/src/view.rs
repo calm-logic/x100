@@ -590,8 +590,11 @@ pub fn files(p: &ProjectState, task: Option<TaskId>) -> String {
             out.push_str("Files:\n");
         }
         for f in files {
-            let from = match (&f.file.evidence, f.file.attached_to) {
-                (Some(e), _) => format!(" · {}", roadmap::recorded(e)),
+            let recording = p
+                .evidence_of_file(f.file.id)
+                .filter(|e| e.item.is_recording());
+            let from = match (recording, f.file.attached_to) {
+                (Some(e), _) => format!(" · {}", e.item.summary),
                 (None, Some(m)) => format!(" · attached to {m}"),
                 (None, None) => String::new(),
             };

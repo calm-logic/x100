@@ -4,10 +4,9 @@
 use super::{Ch, ProjectPart, ProjectState, Stamp};
 use crate::agent::AgentState;
 use crate::comment::{Comment, Said, Target, ThreadEntry};
-use crate::file::FileRef;
 use crate::fold::records::TaskRecord;
 use crate::fold::{Corrupt, Fail, Record, unknown};
-use crate::id::{AgentId, FileId, TaskId};
+use crate::id::{AgentId, TaskId};
 use crate::party::Party;
 use crate::task::{Level, Outcome, Phase, TaskState};
 
@@ -29,32 +28,6 @@ pub struct Rollup {
 }
 
 impl ProjectState {
-    pub(super) fn evidence_recorded(&mut self, s: Stamp, task: TaskId, f: &FileRef, ch: &mut Ch) {
-        // A recording names a task that exists in every log a build wrote, but the fold refuses
-        // nothing it never refused before.
-        if let Some(rec) = self.tasks.get_mut(&task) {
-            rec.thread.push(ThreadEntry {
-                seq: s.seq,
-                at: s.at,
-                said: Said::Evidence {
-                    file: f.id,
-                    by: f.added_by,
-                },
-            });
-            ch.part(ProjectPart::Tasks).record(Record::Task(task));
-        }
-    }
-
-    /// The thread places a recording the file holds, so a removed file leaves no entry behind and
-    /// nothing above it counts it. The log keeps the removal.
-    pub(super) fn evidence_removed(&mut self, task: TaskId, file: FileId, ch: &mut Ch) {
-        if let Some(rec) = self.tasks.get_mut(&task) {
-            rec.thread
-                .retain(|e| !matches!(e.said, Said::Evidence { file: f, .. } if f == file));
-            ch.part(ProjectPart::Tasks).record(Record::Task(task));
-        }
-    }
-
     pub(super) fn commented(&mut self, s: Stamp, c: &Comment, ch: &mut Ch) -> Result<(), Fail> {
         if let Party::Agent(a) = c.by {
             self.agent_mut(a)?;
@@ -183,7 +156,7 @@ impl ProjectState {
         self.tasks.get(&task).map_or(0, |t| {
             t.thread
                 .iter()
-                .filter(|e| matches!(e.said, Said::Evidence { .. } | Said::EvidenceItem { .. }))
+                .filter(|e| matches!(e.said, Said::EvidenceItem { .. }))
                 .count()
         })
     }
@@ -227,10 +200,10 @@ impl ProjectState {
             }
             Target::File(f) => {
                 let file = &self.files.get(&f)?.file;
-                if let Some(ev) = &file.evidence
-                    && self.tasks.contains_key(&ev.task)
+                if let Some(ev) = self.evidence_of_file(f)
+                    && self.tasks.contains_key(&ev.item.task)
                 {
-                    self.task_owner(ev.task)
+                    self.task_owner(ev.item.task)
                 } else {
                     match file.added_by {
                         Party::Agent(a) => Some(a),

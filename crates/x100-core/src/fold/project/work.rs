@@ -7,6 +7,7 @@ use super::{Ch, ProjectPart, ProjectState, Stamp};
 use crate::action::{self, Action, ActionEvent, RoutineEgress};
 use crate::capacity::Priority;
 use crate::comment::{Said, ThreadEntry};
+use crate::evidence::EvidenceItem;
 use crate::file::FileRef;
 use crate::fold::records::{
     ActionRecord, Answer, ChatEntry, ChatItem, FileRecord, JobRecord, LoadedSkill, MessageRecord,
@@ -14,7 +15,7 @@ use crate::fold::records::{
 };
 use crate::fold::{Corrupt, Fail, Record, on, unknown};
 use crate::git::CommitId;
-use crate::id::{ActionId, AgentId, FileId, JobId, MessageId, TaskId, TrialId};
+use crate::id::{ActionId, AgentId, EvidenceId, FileId, JobId, MessageId, TaskId, TrialId};
 use crate::job::{self, Job, JobEvent, ProjectJob};
 use crate::memory::{NoteName, SkillRef, SkillScope, SkillVersion};
 use crate::message::Route;
@@ -139,12 +140,21 @@ impl ProjectState {
                 thread: Vec::new(),
             },
         );
-        if let Some(e) = &f.evidence {
-            self.evidence_recorded(s, e.task, f, ch);
-            self.sync_legacy_file_evidence(s, f);
-        }
         file_changed(f.id, f.attached_to.is_some(), ch);
         Ok(())
+    }
+
+    /// A recording is its file and its evidence item, in one event: the item's thread entry is the
+    /// one place it shows in a task's thread.
+    pub(super) fn recording_added(
+        &mut self,
+        s: Stamp,
+        f: &FileRef,
+        item: &EvidenceItem,
+        ch: &mut Ch,
+    ) -> Result<(), Fail> {
+        self.file_added(s, f, ch)?;
+        self.evidence_item_recorded(s, item, ch)
     }
 
     pub(super) fn file_removed(&mut self, file: &FileId, ch: &mut Ch) -> Result<(), Fail> {
@@ -152,10 +162,15 @@ impl ProjectState {
             .files
             .remove(file)
             .ok_or(unknown(Record::File(*file)))?;
-        if let Some(e) = &removed.file.evidence {
-            self.evidence_removed(e.task, *file, ch);
-            self.evidences
-                .remove(&crate::id::EvidenceId::from_file(*file));
+        // The evidence a file holds goes with it: its thread entry and its item.
+        let held: Vec<EvidenceId> = self
+            .evidences
+            .values()
+            .filter(|e| e.item.file == Some(*file))
+            .map(|e| e.item.id)
+            .collect();
+        for evidence in held {
+            self.evidence_item_removed(evidence, ch)?;
         }
         self.file_thread_removed(&removed.thread, ch);
         file_changed(*file, removed.file.attached_to.is_some(), ch);

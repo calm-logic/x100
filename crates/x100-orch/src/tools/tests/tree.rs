@@ -539,7 +539,6 @@ fn tasks_at_any_level_link_to_multiple_spec_line_items_and_can_update_links() {
 
 #[test]
 fn spec_item_comments_route_to_chief_and_evidence_shares_task_thread() {
-    use x100_core::evidence::Evidence;
     use x100_core::file::{ContentHash, FileRef};
     use x100_core::id::FileId;
     use x100_core::party::Actor;
@@ -662,20 +661,30 @@ fn spec_item_comments_route_to_chief_and_evidence_shares_task_thread() {
             seq: Seq(seq),
             at: s.clock.now(),
             by: Actor::Agent(s.f.frontend),
-            event: x100_core::event::ProjectEvent::FileAdded(FileRef {
-                id: ev_file,
-                name: "landing.gif".into(),
-                media_type: "image/gif".into(),
-                size: 12,
-                hash: ContentHash("sha256:ev".into()),
-                added_by: Party::Agent(s.f.frontend),
-                attached_to: None,
-                evidence: Some(Evidence {
+            event: x100_core::event::ProjectEvent::RecordingAdded {
+                file: FileRef {
+                    id: ev_file,
+                    name: "landing.gif".into(),
+                    media_type: "image/gif".into(),
+                    size: 12,
+                    hash: ContentHash("sha256:ev".into()),
+                    added_by: Party::Agent(s.f.frontend),
+                    attached_to: None,
+                },
+                evidence: x100_core::evidence::EvidenceItem {
+                    id: x100_core::id::EvidenceId::from_u128(999),
                     task: s.f.landing,
-                    of: "index.html".into(),
-                    steps: vec![],
-                }),
-            }),
+                    comment: None,
+                    captured_on: x100_core::id::EnvironmentId::local(),
+                    by: Party::Agent(s.f.frontend),
+                    kind: x100_core::evidence::EvidenceKind::BrowserRecording {
+                        of: "index.html".into(),
+                        steps: vec![],
+                    },
+                    file: Some(ev_file),
+                    summary: "Recorded index.html, 0 frames.".into(),
+                },
+            },
         })
         .unwrap();
     let (_, _, ev_events) = crate::comments::post(

@@ -279,7 +279,9 @@ impl Review {
         while let Some(t) = stack.pop() {
             if let Some(r) = p.task(t) {
                 for e in &r.thread {
-                    if let Said::Evidence { file, .. } = e.said
+                    if let Said::EvidenceItem { evidence: item, .. } = e.said
+                        && let Some(ev) = p.evidence(item).filter(|ev| ev.item.is_recording())
+                        && let Some(file) = ev.item.file
                         && let Some(f) = p.file(file)
                     {
                         evidence.push((file, f.file.name.clone()));

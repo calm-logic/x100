@@ -122,7 +122,6 @@ fn upload(w: &World) -> FileId {
         hash: ContentHash("sha256:sketch".into()),
         added_by: Party::Builder,
         attached_to: None,
-        evidence: None,
     });
     w.store.log.append(Actor::Builder, added).unwrap();
     file
