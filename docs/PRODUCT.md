@@ -327,8 +327,22 @@ Each item is tagged:
   (up-to-2-tier taxonomy), an explicit `order` for reordering, a revision number, a status of Draft or Approved,
   and its own comment thread (`Target::Spec`). Only the chief creates, updates, reorders, or deletes spec
   documents and specifications; all other workers can list, read, and comment on them (using `@mentions` when
-  needed). Legacy BRD, PRD, and ADD Markdown documents fold seamlessly into the same model and remain available
-  for stored logs and existing workflows.
+  needed). Whole-document BRD, PRD and ADD writes update the same records: a code identifies the existing item,
+  curated titles and descriptions stay, and a rewrite cannot revive a deleted specification. Item approval and
+  subcategory stay unless the chief changes them individually; an explicit Markdown heading changes category.
+  Each specification needs a title. For a Markdown item, the words after its optional code supply the title.
+  The Specs tab and builder MCP show the code and title. When a curated title differs from the document
+  summary, the Specs tab shows both and keeps the links in the summary active.
+  An individual specification write owns its full body, including acceptance criteria. A later document
+  summary cannot replace it. Markdown continues to update bodies generated from that document.
+- **v1** Specs say what the project is and must do. Tasks carry open work, build status, landing dates and
+  verification notes, including Evidence paragraphs and operational login-mount notes. `write_spec` and
+  `upsert_spec` warn on such notes, including whole build-state sections, while still accepting the write.
+  Design marks such as **decided**, **proposed** and the date of an owner's design decision do not warn.
+  A whole-document rewrite drops a generated spec item it leaves out, unless someone wrote it individually, it has a thread,
+  or a task links it; the chief removes such an item with `delete_spec`.
+- **v1** A task names the specs it serves by their id or their code (for example `PRD-105`), and the Tasks tab shows
+  those specs in the task's row. A manager that handed a task on whole can relink it once the work below is accepted.
 - **v1** Specs always describe the project itself (its business goals, product capabilities and architecture),
   never a single task or the act of importing or setting up the project. When importing an existing folder, the
   chief inspects the repository and writes project-level specs from what the software does and aims to do,
