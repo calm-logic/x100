@@ -376,6 +376,7 @@ fn every_method_is_real_and_listed_here() {
     let real = [
         "hello",
         "events.subscribe",
+        "events.cursor",
         "unsubscribe",
         "events.read",
         "transcript.read",

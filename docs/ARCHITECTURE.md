@@ -3403,7 +3403,9 @@ with how that client is started again. The builder's MCP server answers no tool 
 is refused with those words, before it runs and after one the connection went down under, since a snapshot that
 said a project was paused after it had been resumed on a new daemon once misled the builder. The terminal's full
 screen and the desktop app show the words above whatever they show, until a daemon of their own build is back
-and they follow it again.
+and they follow it again. Each MCP tool call asks for `events.cursor` and waits for the folded state to reach
+those per-log sequence numbers before running the tool. The request and catch-up together have a ten-second
+limit. If the connection ends during catch-up, the call fails and a later call takes a new cursor.
 
 | Option | For | Against |
 |---|---|---|

@@ -101,6 +101,9 @@ pub(crate) async fn run(
 impl Manager {
     fn announce(&self, change: Change) {
         if let Change::Connection { connected } = change {
+            if connected {
+                self.shared.session.fetch_add(1, Ordering::SeqCst);
+            }
             self.shared.connected.store(connected, Ordering::SeqCst);
         }
         let _ = self.shared.changes.send(change);

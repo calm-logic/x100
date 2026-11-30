@@ -47,8 +47,9 @@ Every client is a view onto the same daemon, so each shows the same projects, ch
 - **proposed (2026-11-28)** A client never passes off what it held before as the daemon's state now. When the
   connection to the daemon is lost, or the daemon is now another build, the desktop app and the terminal's
   full screen say so above whatever they show, with how to recover, until a daemon of their build is back; the
-  builder's MCP server refuses every call with the same words. A single command of the terminal connects afresh
-  each time, so it is never stale.
+  builder's MCP server refuses every call with the same words. Before using its held state, the MCP server
+  catches up with changes the daemon has already acknowledged to any client. A single command of the terminal
+  connects afresh each time, so it is never stale.
 
 ## Words
 

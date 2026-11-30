@@ -59,6 +59,7 @@ fn out<T: Serialize>(result: Result<T, RpcError>) -> Result<Value, RpcError> {
 /// Answers a request that is not about the connection (hello and the subscriptions are).
 pub async fn call(hub: &Hub, call: Call) -> Result<Value, RpcError> {
     match call {
+        Call::GetCursor(_) => out(Ok(hub.cursor())),
         Call::ReadLog(p) => out(daemon::read_log(hub, p).await),
         Call::ReadTranscript(p) => out(daemon::read_transcript(hub, p).await),
         Call::ReadTerminal(p) => out(daemon::read_terminal(hub, p).await),
