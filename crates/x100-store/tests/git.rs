@@ -1173,3 +1173,37 @@ fn a_worktree_following_its_branch_commits_after_a_merge_deleted_files() {
     assert!(!lead.join("src/old.rs").exists());
     assert!(lead.join("after.txt").exists());
 }
+
+#[test]
+fn an_unresolvable_worktree_head_names_the_path_ref_and_expected_branch_before_comparison() {
+    for previous_tip in [false, true] {
+        let (dir, git) = project_with_history();
+        let branch = "x100/lead";
+        let path = git
+            .create_worktree(AgentId::from_u128(1), branch, "main")
+            .unwrap();
+        git.private_for(&path, branch).unwrap();
+        let own = sh(dir.path(), &["rev-parse", branch]);
+        let topic = "refs/heads/saved-topic";
+        if previous_tip {
+            sh(dir.path(), &["update-ref", topic, "main"]);
+        }
+        sh(&path, &["symbolic-ref", "HEAD", topic]);
+        if previous_tip {
+            sh(dir.path(), &["update-ref", "-d", topic]);
+        }
+        write(&path.join("pending"), "keep me");
+        let before = files_of(&path);
+        let err = git.undone_merges(&path).unwrap_err().to_string();
+        assert!(
+            err.contains(&path.display().to_string())
+                && err.contains(topic)
+                && err.contains(branch),
+            "{err}"
+        );
+        assert!(!err.contains("diff-tree"), "{err}");
+        assert_eq!(sh(dir.path(), &["rev-parse", branch]), own);
+        assert_eq!(files_of(&path), before);
+        assert_eq!(sh(&path, &["symbolic-ref", "HEAD"]).trim(), topic);
+    }
+}

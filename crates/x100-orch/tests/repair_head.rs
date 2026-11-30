@@ -1,0 +1,68 @@
+//! Cold driver startup with a branch name visible only to the agent's Git view.
+mod common;
+
+use common::*;
+use std::fs;
+use std::process::Command;
+use x100_core::transcript::Item;
+
+const SCRIPT: &str = r#"
+[harness]
+name="fake-repair"
+[[model]]
+model="fake-one"
+context_window=200000
+cache_lifetime_secs=604800
+efforts=["low","medium","high","max"]
+price={input=1.0,output=5.0}
+[[turn]]
+when={input_contains="Form the team"}
+steps=[
+ {call={form_team={leads=[{role="Tech",charter="Build.",effort={min="low",max="high"},budget=10000000}]}}},
+]
+[[turn]]
+when={input_contains="Delegate the check"}
+steps=[
+ {call={delegate={to={child="{{input:Tech id}}"},task={new={title="Check",ask="Inspect the checkout.",attachments=[]}},effort="medium"}}}
+]
+[[turn]]
+when={start_pack_contains="ROLE: Tech",input_contains="refs/heads/saved-topic"}
+steps=[{text="Received the checkout repair note."}]
+"#;
+
+#[tokio::test(flavor = "multi_thread")]
+async fn cold_driver_receives_the_unresolved_head_note_and_keeps_its_work() {
+    let w = World::new(Setup::new(SCRIPT)).await;
+    w.send("Form the team").await;
+    w.until("Tech joins", |s| s.agents().any(|a| a.role == "Tech"))
+        .await;
+    let agent = w.agent("Tech");
+    let branch = format!("x100/{agent}");
+    let git = x100_store::Git::new(w.project_dir());
+    let work = git.create_worktree(agent, &branch, "main").unwrap();
+    let head = git.resolve(&branch).unwrap();
+    let topic = "refs/heads/saved-topic";
+    assert!(
+        Command::new("git")
+            .arg("-C")
+            .arg(&work)
+            .args(["symbolic-ref", "HEAD", topic])
+            .status()
+            .unwrap()
+            .success()
+    );
+    fs::write(work.join("pending"), b"uncommitted").unwrap();
+    w.send(&format!("Delegate the check\nTech id: {agent}"))
+        .await;
+    w.settle().await;
+    let received=w.store.transcripts.read(agent,None,1000).unwrap().into_iter().any(|(_,e)| matches!(e.item,Item::Text{text} if text.contains("Received the checkout repair note.")));
+    assert!(
+        received,
+        "the cold driver received the note: {}",
+        w.summary()
+    );
+    assert_eq!(git.resolve(&branch).unwrap(), head);
+    assert_eq!(fs::read(work.join("pending")).unwrap(), b"uncommitted");
+    assert_eq!(git.current_branch(&work).unwrap(), "saved-topic");
+    w.finish().await;
+}

@@ -211,6 +211,7 @@ impl Git {
             // A sandbox tip the daemon refused to take is not the branch: the worktree would be
             // compared with an older tip that still holds what the sandbox dropped. Say why.
             self.refused(worktree, seen)?;
+            self.require_resolved_head(worktree)?;
             self.take_index(worktree)?;
             self.undone_merges_now(worktree)
         })
