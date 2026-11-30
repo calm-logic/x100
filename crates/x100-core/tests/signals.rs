@@ -4,7 +4,7 @@
 use std::time::Duration;
 
 use x100_core::action::{ActionKind, AskMeAbout, ClassifiedBy, Decision, Request};
-use x100_core::agent::{Agent, Position};
+use x100_core::agent::{Agent, AgentEvent, Position};
 use x100_core::appearance::Appearance;
 use x100_core::comment::{Comment, Target};
 use x100_core::driver::{
@@ -29,7 +29,7 @@ use x100_core::task::{
     Assignment, Opening, Outcome, Report, Task, TaskEvent, TaskFailure, Verdict,
 };
 use x100_core::testing::{LogBuilder, START, commit, opus, sonnet};
-use x100_core::wait::WaitOn;
+use x100_core::wait::{WaitEnd, WaitOn};
 
 struct P {
     b: LogBuilder,
@@ -368,6 +368,75 @@ fn the_builders_message_mid_task_steers_it_unless_it_answers_the_chief() {
         1,
         "an answer is not a steer"
     );
+}
+
+#[test]
+fn a_legacy_wait_on_a_status_stays_in_history_but_leaves_the_inbox_and_steer_alone() {
+    let mut p = project();
+    let task = p.builder_task("Build the shop");
+    let (driver, chief) = (p.dc, p.ceo);
+    let body = "The old checkout task is discarded.";
+    let mut status = None;
+    p.b.turn(driver, 1_000, |b| {
+        let message = b.message(driver, x100_core::tool::Recipient::Builder, body, None);
+        b.wait(
+            driver,
+            task,
+            WaitOn::Reply {
+                message,
+                from: Party::Builder,
+            },
+            "Discarded the old task.",
+            10,
+        );
+        status = Some(message);
+    });
+    let status = status.unwrap();
+    let wait = p
+        .state()
+        .agent(chief)
+        .unwrap()
+        .waits
+        .values()
+        .next()
+        .unwrap()
+        .clone();
+    assert!(
+        p.state().open_questions().next().is_none(),
+        "the open legacy wait is not a question"
+    );
+
+    p.b.push(
+        Actor::Daemon,
+        ProjectEvent::Job {
+            job: wait.deadline_job,
+            event: x100_core::job::JobEvent::Fired { at: wait.deadline },
+        },
+    );
+    p.b.push(
+        Actor::Daemon,
+        ProjectEvent::Agent {
+            agent: chief,
+            event: AgentEvent::WaitEnded {
+                wait: wait.id,
+                end: WaitEnd::Expired,
+            },
+        },
+    );
+    p.b.builder_says("Keep the checkout changes in this release.", None);
+    let replay = ProjectState::fold(&p.b.finish()).expect("the historical log still folds");
+    assert!(replay.open_questions().next().is_none());
+    assert!(!replay.agent(chief).unwrap().waits.contains_key(&wait.id));
+    let record = replay.message(status).expect("the original status is kept");
+    assert_eq!(record.message.body, body);
+    assert!(record.awaited, "the original wait is still recorded");
+    let steer = replay
+        .signals()
+        .iter()
+        .find(|s| s.kind == SignalKind::Steered)
+        .expect("the unrelated builder message steers the work");
+    assert_eq!(steer.task, Some(task));
+    assert_eq!(steer.words, "Keep the checkout changes in this release.");
 }
 
 #[test]

@@ -32,7 +32,7 @@ steps = [
 [[turn]]
 when = { start_pack_contains = "ROLE: Chief\n", input_contains = "A task for you: Ship the Fernleaf site" }
 steps = [
-  { call = { message = { to = "builder", body = "Fernleaf is set up. Choose which merges wait for you and set the check in Settings, then say Go ahead.", attachments = [] } }, save = "question" },
+  { call = { message = { to = "builder", body = "Fernleaf is set up. Are the merge review and check settings ready? Choose them in Settings, then say Go ahead.", attachments = [] } }, save = "question" },
   { call = { wait = { on = { reply = { message = "{{question.message}}", from = "builder" } }, task = "{{input:Current task}}", progress = { note = "Waiting for go.", done = 5 } } } },
 ]
 
