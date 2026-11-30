@@ -307,6 +307,44 @@ fn the_log_lists_the_newest_events_first_and_lays_out_only_what_is_in_view() {
         .collect();
     assert_eq!(shown, want);
     assert!(newest.windows(2).all(|w| w[0].seq > w[1].seq));
+    let compact_rows = o.vcx.read(|cx| {
+        log.read(cx)
+            .visible()
+            .into_iter()
+            .cloned()
+            .collect::<Vec<_>>()
+    });
+    let compact = o.vcx.read(|cx| log.read(cx).visible().len());
+    click(&mut o.vcx, "log-housekeeping");
+    let housekeeping = o.vcx.read(|cx| log.read(cx).visible().len());
+    assert!(
+        housekeeping > compact,
+        "the same loaded history includes housekeeping"
+    );
+    click(&mut o.vcx, "log-audit");
+    o.vcx.read(|cx| {
+        let view = log.read(cx);
+        assert!(view.audit());
+        assert_eq!(view.visible().len(), view.lines().raw_iter().len());
+        assert!(view.visible().len() > housekeeping);
+    });
+    click(&mut o.vcx, "log-audit");
+    click(&mut o.vcx, "log-housekeeping");
+    assert_eq!(o.vcx.read(|cx| log.read(cx).visible().len()), compact);
+    o.vcx.read(|cx| {
+        let view = log.read(cx);
+        assert_eq!(
+            view.visible().into_iter().cloned().collect::<Vec<_>>(),
+            compact_rows
+        );
+        for (i, row) in compact_rows.iter().enumerate() {
+            assert_eq!(
+                view.lines()
+                    .view_get(x100_client::loglines::View::Compact, i),
+                Some(row)
+            );
+        }
+    });
 }
 
 #[test]

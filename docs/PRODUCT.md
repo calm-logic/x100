@@ -501,6 +501,12 @@ Each item is tagged:
   ended. Every other action is recorded step by step: proposed, rated, allowed or held, decided, and carried out
   or failed.
 
+The Log opens on Compact outcomes in the app, terminal and builder MCP. Show housekeeping adds
+only warm-period scheduling and cancellation, checkpoints, context reports, turn charges and branch
+refreshes. Audit shows every raw row. User jobs, driver transitions, failures, notices and
+decision-model charges remain in Compact. The terminal Log uses `h` for housekeeping and `a` for
+audit; `x100 log --housekeeping` and `--raw` select the same views.
+
 ### Preview
 
 - **v1** An agent that starts a server for the builder makes it reachable on the builder's machine, at an address

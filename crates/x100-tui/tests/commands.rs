@@ -145,6 +145,7 @@ fn a_pipeline_makes_a_project_talks_to_its_ceo_and_reads_the_log() {
             "--project",
             &id,
             "-f",
+            "--housekeeping",
             "--until",
             "Charged",
             "--timeout",

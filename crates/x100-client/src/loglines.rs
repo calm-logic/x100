@@ -46,11 +46,84 @@ pub fn learn_file_names(events: &[Envelope<ProjectEvent>], files: &mut HashMap<F
 pub struct Row {
     /// The event it is, or for a run, the first event of the run.
     pub seq: Seq,
+    /// Latest raw event represented by this row; pagination advances by raw events.
+    pub through: Seq,
+    /// One of the routine records hidden only by the Compact selector.
+    pub housekeeping: bool,
     pub at: String,
     /// The agent that acted, whose face the app shows. The builder and x100 have none.
     pub by: Option<AgentId>,
     pub who: String,
     pub text: String,
+}
+
+/// The same selectors on every client. Housekeeping adds routine records to compact outcomes.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub enum View {
+    #[default]
+    Compact,
+    Housekeeping,
+    Audit,
+}
+
+impl LogLines {
+    pub fn view(&self, view: View) -> Vec<&Row> {
+        (0..self.view_len(view))
+            .filter_map(|i| self.view_get(view, i))
+            .collect()
+    }
+
+    /// Number of selected rows, without walking the loaded history.
+    pub fn view_len(&self, view: View) -> usize {
+        match view {
+            View::Compact => self.compact.len(),
+            View::Housekeeping => self.shown.len(),
+            View::Audit => self.made.len(),
+        }
+    }
+
+    /// One selected row in constant time, for clients that render a viewport.
+    pub fn view_get(&self, view: View, index: usize) -> Option<&Row> {
+        match view {
+            View::Compact => self.compact.get(index).and_then(|&i| self.get(i)),
+            View::Housekeeping => self.get(index),
+            View::Audit => self.made.get(index).map(|m| &m.row),
+        }
+    }
+}
+
+/// Only PRD-77's named routine records are hidden. Job cancellation uses the typed job,
+/// so a user-scheduled job with similar wording remains visible.
+fn housekeeping(event: &ProjectEvent, n: &Names) -> bool {
+    use x100_core::driver::DriverEvent;
+    use x100_core::job::{JobEvent, ProjectJob, ProjectRoutine};
+    use x100_core::ledger::{Charge, ChargeSource};
+    match event {
+        ProjectEvent::JobScheduled(job) => matches!(
+            job.does,
+            ProjectJob::Routine(ProjectRoutine::EndWarmPeriod { .. })
+        ),
+        ProjectEvent::Job {
+            job,
+            event: JobEvent::Cancelled { .. },
+        } => n.project.job(*job).is_some_and(|j| {
+            matches!(
+                j.job.does,
+                ProjectJob::Routine(ProjectRoutine::EndWarmPeriod { .. })
+            )
+        }),
+        ProjectEvent::Checkpointed { .. }
+        | ProjectEvent::BranchRefreshed { .. }
+        | ProjectEvent::Driver {
+            event: DriverEvent::ContextReported(_),
+            ..
+        }
+        | ProjectEvent::Charged(Charge {
+            source: ChargeSource::Turn { .. },
+            ..
+        }) => true,
+        _ => false,
+    }
 }
 
 /// What one event says of its action, as far as folding goes.
@@ -84,6 +157,8 @@ pub struct LogLines {
     made: VecDeque<Made>,
     /// What is shown, newest first: indexes into `made`, and the runs.
     shown: Vec<Shown>,
+    /// Compact indexes are rebuilt with the projection, never during render or scroll.
+    compact: Vec<usize>,
 }
 
 impl LogLines {
@@ -145,8 +220,13 @@ impl LogLines {
     /// ends, so a line made while it was under way may fold later.
     fn refold(&mut self, n: &Names) {
         let mut seen: HashMap<ActionId, Step> = HashMap::new();
+        let mut latest: HashMap<ActionId, Seq> = HashMap::new();
         for m in &self.made {
             if let Some((id, step)) = m.action {
+                latest
+                    .entry(id)
+                    .and_modify(|seq| *seq = (*seq).max(m.row.seq))
+                    .or_insert(m.row.seq);
                 let s = seen.entry(id).or_insert(Step::UnderWay);
                 if step == Step::NeverFolds || *s == Step::UnderWay {
                     *s = step;
@@ -225,6 +305,12 @@ impl LogLines {
                 .map(|(i, task)| (task.task.id, i + 1))
                 .collect()
         };
+        let mut through = vec![Seq(0); runs.len()];
+        for m in &self.made {
+            if let Some(r) = m.action.and_then(|(id, _)| run_of.get(&id)) {
+                through[*r] = through[*r].max(m.row.seq);
+            }
+        }
         let mut placed = vec![false; runs.len()];
         let mut shown = Vec::with_capacity(self.made.len());
         for (i, m) in self.made.iter().enumerate().rev() {
@@ -237,6 +323,7 @@ impl LogLines {
                     .and_then(|a| a.classification.as_ref())
             {
                 shown.push(Shown::Run(Row {
+                    through: latest.get(id).copied().unwrap_or(m.row.seq).max(m.row.seq),
                     text: wording::rated_task_comment(
                         n,
                         comment,
@@ -261,6 +348,8 @@ impl LogLines {
                     let line = run.line(n);
                     shown.push(Shown::Run(Row {
                         seq: m.row.seq,
+                        through: through[r],
+                        housekeeping: false,
                         at: m.row.at.clone(),
                         by: Some(run.rated.record.action.agent),
                         who: line.who,
@@ -272,6 +361,12 @@ impl LogLines {
         }
         shown.reverse();
         self.shown = shown;
+        self.compact = self
+            .shown
+            .iter()
+            .enumerate()
+            .filter_map(|(i, shown)| (!self.row(shown).housekeeping).then_some(i))
+            .collect();
     }
 }
 
@@ -446,6 +541,8 @@ fn made(e: &Envelope<ProjectEvent>, n: &Names) -> Made {
         },
         row: Row {
             seq: e.seq,
+            through: e.seq,
+            housekeeping: housekeeping(&e.event, n),
             at: words::moment(e.at),
             by: match e.by {
                 Actor::Agent(a) => Some(a),
