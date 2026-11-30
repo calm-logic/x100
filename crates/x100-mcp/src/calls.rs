@@ -54,6 +54,7 @@ pub async fn call(
         Tool::ChangeSetting => change_setting(c, a).await,
         Tool::DaemonSettings => Ok(c.with_state(|s| view::daemon_settings(&s.daemon))),
         Tool::ChangeDaemonSetting => change_daemon_setting(c, confirms, a).await,
+        Tool::ReleaseWindow => release_window(c, a).await,
         Tool::Send => send(c, a).await,
         Tool::Chat => {
             let after = a.number("after").map(Seq);
@@ -343,6 +344,35 @@ async fn change_setting(c: &Client, a: &Args) -> Result<String, String> {
         .await;
     let now = read(c, a, |p, d| Ok(view::settings(p, d).unwrap_or_default()))?;
     Ok(format!("Changed {value}.\n\n{now}"))
+}
+
+async fn release_window(c: &Client, a: &Args) -> Result<String, String> {
+    use x100_core::capacity::Account;
+    let account = match (a.text("login"), a.text("harness")) {
+        (Some(login), None) => Account::Login(x100_core::harness::Login(login.trim().into())),
+        (None, Some(harness)) => Account::Harness(parse(harness)?),
+        _ => return Err("give either `login` or `harness`".into()),
+    };
+    let window = a.needed("window").trim().to_owned();
+    let held = c
+        .request(x100_proto::ReleaseWindow {
+            account,
+            window: window.clone(),
+        })
+        .await
+        .map_err(failed)?;
+    let until = held.resets_at.map_or_else(
+        || "no reset".into(),
+        |at| format!("until {}", words::moment(at)),
+    );
+    let said = held
+        .limit
+        .map_or_else(String::new, |l| format!(" It was held on the words: {l}"));
+    Ok(format!(
+        "Released the {window} window. It held {}% used, {until}.{said} Its harness's next \
+         report gives its real reading.",
+        held.used.value()
+    ))
 }
 
 async fn change_daemon_setting(

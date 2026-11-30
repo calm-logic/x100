@@ -216,6 +216,13 @@ pub enum Failure {
         why: Blocked,
         detail: String,
     },
+    /// The model refused the turn's prompt as longer than its context window ("Prompt is too
+    /// long"). Neither the provider nor the login is at fault, so nothing is held or cooled off.
+    /// The same model is not given the same prompt again: the next driver prefers a model with a
+    /// larger window, and its start pack and turn input are smaller.
+    PromptTooLong {
+        detail: String,
+    },
 }
 
 impl Failure {
@@ -237,6 +244,11 @@ impl Failure {
             Failure::Unusable { why, .. } => Some(*why),
             _ => None,
         }
+    }
+
+    /// Whether the model refused the prompt as longer than its context window.
+    pub fn is_prompt_too_long(&self) -> bool {
+        matches!(self, Failure::PromptTooLong { .. })
     }
 
     /// Whether the turn stopped on a subscription's usage window: the login is spent, and

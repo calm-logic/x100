@@ -59,6 +59,7 @@ pub(crate) fn decide(
     slot_task: Option<TaskId>,
     warm: Option<Warm>,
     failed_on: Option<(Option<TaskId>, BTreeSet<HarnessModel>)>,
+    too_long: Option<(Option<TaskId>, crate::driver::TooLong)>,
     in_flight: bool,
     advisory_effort: Option<x100_core::effort::Effort>,
 ) -> (Result<Planned, Vec<Incompatible>>, Option<TaskId>) {
@@ -74,6 +75,9 @@ pub(crate) fn decide(
                 Some((on, avoid)) if *on == task => avoid.clone(),
                 _ => BTreeSet::new(),
             };
+            let wider_than = too_long
+                .filter(|(on, _)| *on == task)
+                .map(|(_, t)| t.window);
             let (model, effort) = turn_override(p, agent);
             let decision = shared.daemon.with_state(|d| {
                 let world = World {
@@ -94,6 +98,7 @@ pub(crate) fn decide(
                     model,
                     effort,
                     advisory_effort,
+                    wider_than,
                 };
                 x100_router::choose(&world, &need).map(|decision| {
                     let slot = match &decision {
