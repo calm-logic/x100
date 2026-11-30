@@ -18,7 +18,6 @@ mod process;
 mod reflect;
 mod schema;
 pub(crate) mod setup;
-mod spec_curation;
 mod talk;
 mod team;
 mod work;
@@ -990,9 +989,6 @@ pub(crate) fn reply(call: &ToolCall, events: &[ProjectEvent]) -> String {
         && let Value::Object(e) = extra
     {
         m.extend(e);
-    }
-    if let Some(warning) = spec_curation::warning(call) {
-        out["warnings"] = json!([warning]);
     }
     out.to_string()
 }

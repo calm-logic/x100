@@ -179,7 +179,7 @@ pub(crate) fn post_with_options(
                 found.key()
             } else if let Ok(found) = rec.spec.resolve_item(None, &item) {
                 found.key()
-            } else if state.spec_item_of(spec, &item).is_some() {
+            } else if rec.threads.contains_key(&item) {
                 // Keep replies working on an existing thread even if a later revision removed
                 // the item from the spec body.
                 item
