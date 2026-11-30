@@ -190,7 +190,8 @@ fn the_full_screen_runs_in_a_terminal_and_the_next_run_opens_the_same_project() 
     capture("budget", &text);
     x.send("7");
     let text = x.wait_for("the Log tab", |s| {
-        s.contains("Compact outcomes") && (s.contains("Completed:") || s.contains("finished a turn"))
+        s.contains("Compact outcomes")
+            && (s.contains("Completed:") || s.contains("finished a turn"))
     });
     capture("log", &text);
     x.send("9");
