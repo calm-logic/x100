@@ -168,3 +168,66 @@ fn a_generated_item_takes_its_title_from_its_words_and_a_curated_title_survives_
     state.apply(&e).unwrap();
     assert_eq!(by_code(&state, "BRD-1").title, curated.title);
 }
+
+#[test]
+fn a_wrapped_code_is_read_as_the_parser_reads_it_and_its_closing_markers_are_no_title() {
+    assert_eq!(
+        title_of("**BRD-1**"),
+        "",
+        "a formatted code alone is untitled"
+    );
+    assert_eq!(
+        title_of("**BRD-1** The daemon owns state."),
+        "The daemon owns state."
+    );
+    assert_eq!(title_of("_BRD-2_: Keep it."), "Keep it.");
+    assert_eq!(title_of("`BRD-3` Use it."), "Use it.");
+    assert_eq!(
+        title_of("*Important* thing"),
+        "*Important* thing",
+        "no code, the text as written"
+    );
+    let rev = SpecRevision {
+        kind: SpecKind::Brd,
+        author: fernleaf().ceo,
+        revision: 1,
+        status: SpecStatus::Draft,
+        body: "- **BRD-1**\n- **BRD-2** The daemon owns state.\n".into(),
+    };
+    let untitled: Vec<usize> = untitled_items(&rev).iter().map(|i| i.line).collect();
+    assert_eq!(untitled, [1], "the wrapped code-only line is refused");
+}
+
+#[test]
+fn a_same_code_rewrite_refreshes_a_generated_title_and_keeps_a_curated_one() {
+    let f = fernleaf();
+    let mut state = ProjectState::fold(&f.log).unwrap();
+    let doc = SpecDocId::legacy(SpecKind::Brd);
+    let by_code = |state: &ProjectState| {
+        state
+            .specs_in_doc(doc)
+            .into_iter()
+            .find(|s| s.spec.code.as_deref() == Some("BRD-1"))
+            .unwrap()
+            .spec
+            .clone()
+    };
+    let e = envelope(&state, write(2, "- BRD-1: The old words.\n"));
+    state.apply(&e).unwrap();
+    assert_eq!(by_code(&state).title, "The old words.");
+
+    // The same code, reworded in the Markdown: the generated title follows the words.
+    let e = envelope(&state, write(3, "- BRD-1: The new words.\n"));
+    state.apply(&e).unwrap();
+    assert_eq!(by_code(&state).title, "The new words.");
+
+    // A curated title, written individually, stays through the next rewrite of the same code.
+    let mut curated = by_code(&state);
+    curated.title = "Builder control".into();
+    curated.revision += 1;
+    let e = envelope(&state, ProjectEvent::SpecificationWritten(curated));
+    state.apply(&e).unwrap();
+    let e = envelope(&state, write(4, "- BRD-1: Yet other words.\n"));
+    state.apply(&e).unwrap();
+    assert_eq!(by_code(&state).title, "Builder control");
+}

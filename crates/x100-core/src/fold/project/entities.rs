@@ -183,6 +183,13 @@ impl ProjectState {
             if let Some(rec) = self.spec_items.get_mut(&id) {
                 if !rec.body_curated {
                     rec.spec.body = item.text.to_owned();
+                    // A generated title follows the Markdown it came from; a curated one stays.
+                    let generated = crate::spec::title_of(item.text);
+                    rec.spec.title = if generated.is_empty() {
+                        item.code.unwrap_or(item.text).to_owned()
+                    } else {
+                        generated.to_owned()
+                    };
                 }
                 if let Some(section) = item.section {
                     rec.spec.category = section.to_owned();

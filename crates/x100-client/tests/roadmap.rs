@@ -751,7 +751,7 @@ fn spec_rows_show_first_class_titles_and_keep_curated_items_the_document_omits()
         author: CHIEF,
         revision: 1,
         status: SpecStatus::Draft,
-        body: "# BRD\n## Control\n- BRD-1: The builder controls the team.\n- BRD-2 The daemon owns state.\n"
+        body: "# BRD\n## Control\n- BRD-1: The builder controls the team.\n- BRD-2 The daemon owns state.\n- **BRD-4** Wrapped code, clean title.\n"
             .into(),
     }));
     let curated = SpecId::from_u128(9100);
@@ -788,6 +788,11 @@ fn spec_rows_show_first_class_titles_and_keep_curated_items_the_document_omits()
         Some("The builder controls the team.")
     );
     assert_eq!(title("BRD-2").as_deref(), Some("The daemon owns state."));
+    assert_eq!(
+        title("BRD-4").as_deref(),
+        Some("Wrapped code, clean title."),
+        "a formatted code is not part of the title"
+    );
     assert_eq!(
         title("BRD-9").as_deref(),
         Some("Acceptance is a builder decision"),

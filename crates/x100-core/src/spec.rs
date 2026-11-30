@@ -439,17 +439,26 @@ pub fn extract_code(text: &str) -> Option<&str> {
 /// item with no code is titled by its whole text. Empty for a line that is only a code.
 pub fn title_of(text: &str) -> &str {
     let text = text.trim();
-    let rest = match extract_code(text) {
+    let (rest, coded) = match extract_code(text) {
         Some(code) => {
             let at = code.as_ptr() as usize - text.as_ptr() as usize;
-            &text[at + code.len()..]
+            (&text[at + code.len()..], true)
         }
-        None => text,
+        None => (text, false),
     };
+    if !coded {
+        return text;
+    }
+    // A code is taken as `extract_code` reads it, wrapped in the Markdown emphasis or brackets it
+    // accepts, so the closing markers after it are not part of the title.
     rest.trim_start_matches(|c: char| {
-        c.is_whitespace() || matches!(c, ':' | '-' | '\u{2014}' | '\u{2013}' | '.')
+        c.is_whitespace()
+            || matches!(
+                c,
+                '*' | '_' | '`' | '[' | ']' | '(' | ')' | ':' | '-' | '\u{2014}' | '\u{2013}' | '.'
+            )
     })
-    .trim_end()
+    .trim_end_matches(|c: char| c.is_whitespace() || matches!(c, '*' | '_' | '`'))
 }
 
 /// The line items of `revision` that have no title: a line that is only a requirement code, or
