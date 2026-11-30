@@ -129,7 +129,7 @@ impl AntigravityLoginConfig {
 
 /// Cached reads at a tenth of input, cache writes at the input price, and twice everything above
 /// 200K input tokens for Gemini models.
-fn gemini_price(input: u64, output: u64) -> Price {
+pub(crate) fn gemini_price(input: u64, output: u64) -> Price {
     let rates = |input: u64, output: u64| Rates {
         input: Money::from_micros(input),
         output: Money::from_micros(output),
@@ -159,6 +159,19 @@ fn flat_price(input: u64, output: u64, cache_read: u64) -> Price {
     }
 }
 
+/// The listed Gemini models all have measured base rates in the bundled table.
+fn listed_gemini_price(model: &str) -> Price {
+    let x100_core::benchmark::Coverage::Measured(row) =
+        x100_core::benchmark::SNAPSHOT.lookup(model)
+    else {
+        panic!("missing bundled Gemini row for {model}");
+    };
+    let (input, output) = row
+        .rates_micros()
+        .expect("listed Gemini model has base rates");
+    gemini_price(input, output)
+}
+
 /// Gemini models available through `agy` on a Gemini API key.
 pub fn models() -> Vec<ModelOffer> {
     let offer = |model: &str, tier: Tier, price: Price| ModelOffer {
@@ -172,22 +185,22 @@ pub fn models() -> Vec<ModelOffer> {
         offer(
             "gemini-4-neon",
             Tier::Top,
-            gemini_price(2_000_000, 12_000_000),
+            listed_gemini_price("gemini-4-neon"),
         ),
         offer(
             "gemini-4-carbon",
             Tier::Mid,
-            gemini_price(1_250_000, 10_000_000),
+            listed_gemini_price("gemini-4-carbon"),
         ),
         offer(
             "gemini-4-hydrogen",
             Tier::Mid,
-            gemini_price(1_250_000, 10_000_000),
+            listed_gemini_price("gemini-4-hydrogen"),
         ),
         offer(
             "gemini-3.8-flash",
             Tier::Small,
-            gemini_price(300_000, 2_500_000),
+            listed_gemini_price("gemini-3.8-flash"),
         ),
     ]
 }
@@ -206,7 +219,7 @@ pub fn login_models() -> Vec<ModelOffer> {
         "gemini-4-argon",
         Tier::Mid,
         1_048_576,
-        gemini_price(1_250_000, 10_000_000),
+        listed_gemini_price("gemini-4-argon"),
     ));
     out.push(offer(
         "claude-opus-5-5",

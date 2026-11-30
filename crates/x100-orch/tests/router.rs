@@ -957,3 +957,53 @@ async fn a_manager_sees_the_observed_quota_of_each_login_at_start() {
     assert!(dear.contains("provider status unknown"), "{dear}");
     w.finish().await;
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_manager_pack_names_measured_legacy_and_unmeasured_models() {
+    let offers = ["claude-opus-5-5", "claude-opus-4-6", "custom-opus"]
+        .map(|model| tier_model(model, "top", r#""low", "high""#, 2))
+        .join("");
+    // The chief reports the builder's brief, so the project settles with its driver's pack read.
+    let turns = DELEGATED_TURNS.replace(
+        r#"steps = [{ text = "Ready." }]"#,
+        r#"steps = [{ call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "Ready." } } }]"#,
+    );
+    assert_ne!(turns, DELEGATED_TURNS);
+    let primary = format!("{DELEGATED_TIERS}{offers}{turns}");
+    let w = World::new(Setup::new(&primary)).await;
+    let mut h = w
+        .daemon
+        .with_state(|d| d.harness(w.harnesses[0]).unwrap().clone());
+    h.kind = x100_core::harness::HarnessKind::ClaudeCode;
+    w.daemon
+        .append(
+            Actor::Daemon,
+            x100_core::event::DaemonEvent::HarnessUpdated(h),
+        )
+        .unwrap();
+    w.send("Pick the top model").await;
+    w.settle().await;
+    let chief = drivers(&w.state(), w.ceo)[0].driver.id;
+    let pack = w.orch.start_pack(w.project, chief).unwrap();
+    for (model, expected) in [
+        (
+            "claude-opus-5-5",
+            "AA 2026-11-30 via Claude Code at max: Intel v5 59, coding 58",
+        ),
+        ("claude-opus-4-6", "AA legacy"),
+        ("custom-opus", "AA unmeasured"),
+    ] {
+        assert!(
+            pack.contains(&format!(
+                "{model} (Top, provider status unknown), {expected}"
+            )),
+            "{pack}"
+        );
+    }
+    assert!(
+        pack.contains("measured, AA USD/M in 4 out 20 blend 8, output 98 tok/s (80-117)"),
+        "{pack}"
+    );
+    assert!(pack.contains("offer USD/M in 2 out 2 blend 2.00"), "{pack}");
+    w.finish().await;
+}

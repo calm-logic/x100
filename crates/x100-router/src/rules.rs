@@ -91,6 +91,7 @@ pub(crate) struct Ask<'a> {
     pub project: &'a Project,
     pub range: EffortRange,
     pub needs: Effort,
+    pub workload: crate::strength::Workload,
     pub payer: Payer,
     pub budgets: Budgets,
     pub spend: Spend,
@@ -125,6 +126,7 @@ impl<'a> Ask<'a> {
             project,
             range,
             needs,
+            workload: Default::default(),
             payer,
             budgets: Budgets::in_force(&project.settings, &project.team),
             spend: spend.unwrap_or_default(),
@@ -179,7 +181,7 @@ pub(crate) fn allowed(ask: &Ask, c: &Candidate) -> Result<(), Incompatible> {
     }
 }
 
-fn health<'a>(ask: &Ask<'a>, c: &Candidate<'a>) -> crate::Availability<'a> {
+pub(crate) fn health<'a>(ask: &Ask<'a>, c: &Candidate<'a>) -> crate::Availability<'a> {
     crate::availability(
         ask.world.daemon,
         ask.world.installed,
