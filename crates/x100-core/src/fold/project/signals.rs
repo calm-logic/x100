@@ -612,6 +612,9 @@ fn driver_failure(f: &Failure) -> String {
         Failure::LastTurnFailed => "its driver's last turn before a handoff failed".into(),
         Failure::DaemonRestarted => "the daemon restarted".into(),
         Failure::Unusable { detail, .. } => format!("its driver could not start: {detail}"),
+        Failure::PromptTooLong { detail } => {
+            format!("its prompt was too long for the model's context window: {detail}")
+        }
     }
 }
 

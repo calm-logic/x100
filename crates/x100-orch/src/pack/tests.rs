@@ -59,6 +59,7 @@ fn pack_of(state: &ProjectState, agent: AgentId) -> String {
         driver_model: None,
         allowed_drivers: String::new(),
         now: x100_core::time::Timestamp::from_millis(0),
+        cap: None,
     };
     head(state, agent, &for_, None, &history::History::default())
 }
@@ -369,6 +370,7 @@ fn static_system_prompt_puts_shared_project_prefix_first_and_keeps_volatile_stat
         driver_model: None,
         allowed_drivers: String::new(),
         now: x100_core::time::Timestamp::from_millis(0),
+        cap: None,
     };
     let (backend_sys, backend_init) =
         head_split(&s, f.backend, &for_, None, &history::History::default());
@@ -465,6 +467,7 @@ fn imported_folder_start_pack_tells_chief_to_inspect_repo_and_write_project_spec
         driver_model: None,
         allowed_drivers: String::new(),
         now: x100_core::time::Timestamp::from_millis(0),
+        cap: None,
     };
     let (sys, _init) = head_split(&s, ceo, &for_, None, &history::History::default());
     assert!(
@@ -545,6 +548,7 @@ fn specs_summary_lives_in_volatile_init_and_place_flags_dropped_line_items() {
         driver_model: None,
         allowed_drivers: String::new(),
         now: x100_core::time::Timestamp::from_millis(0),
+        cap: None,
     };
     let (sys, init) = head_split(&s, f.tech, &for_, None, &history::History::default());
     assert!(
@@ -584,6 +588,7 @@ fn chief_and_lead_packs_enforce_internal_send_back_and_worker_reuse() {
         driver_model: None,
         allowed_drivers: String::new(),
         now: x100_core::time::Timestamp::from_millis(0),
+        cap: None,
     };
 
     // Chief's guide tells it to send incomplete or failing work back to leads across as many
@@ -659,6 +664,7 @@ fn chief_pack_warns_against_idle_checking_promises_and_shows_failed_epic_recover
         driver_model: None,
         allowed_drivers: String::new(),
         now: x100_core::time::Timestamp::from_millis(0),
+        cap: None,
     };
 
     // Fail the chief's top-level builder task into InReview.
@@ -864,6 +870,7 @@ fn pack_split_at(
         driver_model: None,
         allowed_drivers: String::new(),
         now,
+        cap: None,
     };
     head_split(state, f.backend, &for_, None, &history::History::default())
 }

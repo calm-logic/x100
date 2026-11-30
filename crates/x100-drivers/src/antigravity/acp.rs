@@ -10,7 +10,7 @@ use x100_core::ledger::CostBasis;
 use x100_core::money::{Price, Usage};
 
 use super::VERSIONS;
-use crate::failure::{classify_antigravity, login_not_saved};
+use crate::failure::{classify_antigravity, is_prompt_too_long, login_not_saved};
 use crate::handle::InputError;
 use crate::harness::{DriverSpec, ToolEndpoint};
 use crate::limits::quota_notice;
@@ -19,6 +19,9 @@ use crate::protocol::{Effects, Input, Protocol, Ready};
 
 /// A failed prompt, in the words of a login that could not be saved when that is what it is.
 fn failed(detail: String) -> Failure {
+    if is_prompt_too_long(&detail) {
+        return Failure::PromptTooLong { detail };
+    }
     match login_not_saved("Antigravity", "agy", &detail) {
         Some(said) => Failure::Error {
             detail: said,
@@ -992,6 +995,17 @@ mod tests {
             &mut fx,
         );
         fx.emit
+    }
+
+    #[test]
+    fn a_gemini_input_over_its_window_is_a_prompt_too_long() {
+        let said = include_str!("../../fixtures/failures/antigravity-input-token-count.txt");
+        assert_eq!(
+            failed(said.into()),
+            Failure::PromptTooLong {
+                detail: said.into()
+            }
+        );
     }
 
     /// PRD-84: `agy`'s notice of a spent third-party quota, as recorded, arrives as the turn's

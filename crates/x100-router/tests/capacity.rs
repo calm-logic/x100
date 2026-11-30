@@ -114,6 +114,7 @@ fn need(agent: AgentId) -> Need {
         model: None,
         effort: None,
         advisory_effort: None,
+        wider_than: None,
     }
 }
 
@@ -729,4 +730,68 @@ fn a_reflection_held_alone_queues_as_the_chiefs_work_and_waits_out_a_rounds_end(
         vec![Incompatible::RoundOver(RoundNo(1))],
         "no turn between a round's end and its score"
     );
+}
+
+#[test]
+fn the_builder_releases_a_wrong_hold_and_the_next_report_restores_the_real_reading() {
+    use x100_router::{NotHeld, release};
+    let mut d = daemon_reporting(vec![window("7-day", 70, Some(90 * HOUR))]);
+    let mut n = 0;
+    let mut job = || {
+        n += 1;
+        JobId::from_u128(900 + n)
+    };
+    // A turn's prompt mentioned a limit, and the words were taken for the login's notice.
+    let said = "Waiting for driver: Login 7-day usage limit 100%, resets Dec 1, 1am";
+    let (spent_window, backoff) = spent(&d, &account(), None, None, START);
+    let held = heard(
+        &d,
+        &account(),
+        vec![spent_window],
+        Some(said.into()),
+        backoff,
+        START,
+        &mut job,
+    );
+    apply(&mut d, START, held);
+    assert_eq!(d.windows(&account())[0].window.used, Percent::ALL);
+
+    let (event, released) = release(&d, &account(), "7-day", START).expect("it holds work back");
+    assert_eq!(released.used, Percent::ALL);
+    assert_eq!(released.resets_at, Some(START + 90 * HOUR));
+    assert_eq!(released.limit.as_deref(), Some(said));
+    apply(&mut d, START, vec![(Actor::Builder, event)]);
+    let left = &d.windows(&account())[0];
+    assert_eq!(
+        (
+            left.window.used,
+            left.window.resets_at,
+            left.limit.as_deref()
+        ),
+        (Percent::ZERO, None, None)
+    );
+    // Released once, it holds nothing to release again, and an unknown window is refused.
+    assert_eq!(release(&d, &account(), "7-day", START), Err(NotHeld::Free));
+    assert_eq!(
+        release(&d, &account(), "5-hour", START),
+        Err(NotHeld::Unknown)
+    );
+    // The harness's next report is news, and gives the real reading back.
+    let later = START + Duration::from_secs(60);
+    let real = heard(
+        &d,
+        &account(),
+        vec![window("7-day", 70, Some(90 * HOUR))],
+        None,
+        None,
+        later,
+        &mut job,
+    );
+    assert!(
+        real.iter()
+            .any(|(_, e)| matches!(e, DaemonEvent::UsageReported { .. })),
+        "{real:?}"
+    );
+    apply(&mut d, later, real);
+    assert_eq!(d.windows(&account())[0].window.used.value(), 70);
 }

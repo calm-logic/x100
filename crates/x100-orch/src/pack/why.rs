@@ -113,6 +113,11 @@ fn failure(f: &Failure) -> String {
         }
         Failure::DaemonRestarted => "the daemon restarted while it was working".into(),
         Failure::Unusable { detail, .. } => format!("it could not start, {detail}"),
+        Failure::PromptTooLong { detail } => format!(
+            "its prompt was longer than its model's context window ({detail}), so this start \
+             pack and your turns are shorter, and inbox items that do not fit wait for a later \
+             turn"
+        ),
     }
 }
 

@@ -180,7 +180,13 @@ pub(crate) fn git_private(
     uncontained: bool,
 ) -> Result<Option<x100_sandbox::GitPrivate>, String> {
     if uncontained {
-        git.forget_private(worktree);
+        if git
+            .unresolved_head(worktree, branch)
+            .map_err(|e| e.to_string())?
+            .is_none()
+        {
+            git.forget_private(worktree);
+        }
         return Ok(None);
     }
     let p = git

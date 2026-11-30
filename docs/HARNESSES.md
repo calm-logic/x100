@@ -46,7 +46,9 @@ M3's real runs settle the unknowns; delete each from this file once it is settle
 - **Provider failures.** Error categories on `assistant.error` and `api_retry.error`. Provider or account:
   `authentication_failed`, `billing_error`, `rate_limit`, `overloaded`, `server_error`, `account_on_hold`.
   Run or config: `invalid_request`, `max_output_tokens`, `model_not_found`. It retries ten times itself
-  (`CLAUDE_CODE_MAX_RETRIES`) before a turn fails with `terminal_reason: "api_error"`.
+  (`CLAUDE_CODE_MAX_RETRIES`) before a turn fails with `terminal_reason: "api_error"`. A prompt longer than the
+  model's window fails with the words "Prompt is too long" (seen on x100's App worker, 2026-11-30), which x100
+  reads as `Failure::PromptTooLong` before any category.
 - **Login.** `ANTHROPIC_API_KEY` (sent as `X-Api-Key`), `ANTHROPIC_AUTH_TOKEN` (Bearer),
   `CLAUDE_CODE_OAUTH_TOKEN` (a subscription token from `claude setup-token`), or the stored login. `--bare`
   reads only the API key. Anthropic's terms do not let third-party products offer claude.ai login without
@@ -88,7 +90,9 @@ M3's real runs settle the unknowns; delete each from this file once it is settle
 - **Provider failures.** `codexErrorInfo`. Provider: `serverOverloaded`, `internalServerError`,
   `rateLimitExceeded`, `usageLimitExceeded`, `unauthorized`, `httpConnectionFailed`,
   `responseStreamDisconnected`. Run: `badRequest`, `contextWindowExceeded`, `sandboxError`, `modelNotFound`.
-  `error{willRetry:true}` means it is still retrying.
+  `error{willRetry:true}` means it is still retrying. `contextWindowExceeded` comes with "Codex ran out of room in
+  the model's context window. Start a new thread or clear earlier history before retrying." (Codex 0.171.0's
+  schema and program, no live recording). x100 reads it as `Failure::PromptTooLong`.
 - **Code-mode host.** Codex runs its `exec` tool, the way its models reach x100's tools, in
   `codex-code-mode-host`, found next to the `codex` program. Without it, 0.171.0 sends one `warning`
   notification at the first turn, "Code Mode is unavailable because failed to spawn code-mode host
@@ -155,7 +159,9 @@ Researched and verified against `agy 1.5.14` on the local fake provider (no mode
   to tell a per-minute quota from a daily one, and no reset. So the account is held for its backoff (owner,
   2026-11-28): two minutes after a first such limit, doubling on each repeat up to `limit_fallback` (an hour),
   and back to two minutes once a turn completes on the account. A per-minute quota costs minutes, and a spent
-  daily quota still ends up held for the hour.
+  daily quota still ends up held for the hour. A prompt over a Gemini model's window is a 400 `INVALID_ARGUMENT`
+  whose message is "The input token count (N) exceeds the maximum number of tokens allowed (M)". x100 reads it
+  as `Failure::PromptTooLong`. Its fixture is the documented wording in the chunk shape above, not a recording.
 - **Quota notices.** A spent quota on a login is not an error: `agy` sends its own notice as the turn's ordinary
   assistant text, and the turn ends completed. Recorded on 2026-11-27, on claude-sonnet-5-5 and
   claude-opus-5-5: "⚠ Third-party quota reached. Please switch to Gemini models or upgrade your subscription to

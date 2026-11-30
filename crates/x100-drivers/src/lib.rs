@@ -43,7 +43,7 @@ mod wire;
 /// answers first.
 pub const MCP_TOOL_TIMEOUT_MS: u64 = 600_000;
 
-pub use failure::{classify_antigravity, classify_claude, classify_codex};
+pub use failure::{classify_antigravity, classify_claude, classify_codex, is_prompt_too_long};
 pub use handle::{DriverControl, DriverHandle, DriverInfo, InputError};
 pub use harness::{
     ApiKey, CommandLine, CommandWrapper, DriverSpec, Expose, Harness, LoginPlace, Permissions,

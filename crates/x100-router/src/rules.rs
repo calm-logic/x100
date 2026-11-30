@@ -106,6 +106,8 @@ pub(crate) struct Ask<'a> {
     pub model: Option<ModelName>,
     /// Optional explicit effort requested by the builder for this turn (`None` = Auto).
     pub effort: Option<Effort>,
+    /// Prefer models whose context window is larger than this ([`crate::Need::wider_than`]).
+    pub wider_than: Option<u64>,
 }
 
 impl<'a> Ask<'a> {
@@ -136,6 +138,7 @@ impl<'a> Ask<'a> {
             floor: None,
             model: None,
             effort: None,
+            wider_than: None,
         }
     }
 
@@ -150,6 +153,17 @@ impl<'a> Ask<'a> {
             None => Ok(()),
         }
     }
+}
+
+/// The context window of the candidate's model, as its harness offers it.
+pub(crate) fn context_window(ask: &Ask, c: &Candidate) -> Option<u64> {
+    ask.world
+        .daemon
+        .harness(c.harness)?
+        .models
+        .iter()
+        .find(|m| m.model == *c.model)
+        .map(|m| m.context_window)
 }
 
 pub(crate) type Rule = fn(&Ask, &Candidate) -> Result<(), Incompatible>;

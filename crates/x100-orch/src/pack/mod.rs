@@ -33,7 +33,7 @@ use x100_core::transcript::{Entry, Item};
 use x100_core::wait::WaitOn;
 use x100_store::{Git, ProjectStore};
 
-pub use items::{describe, turn_input};
+pub use items::{describe, turn_input, turn_input_within};
 pub(crate) use why::last_turn;
 
 pub(crate) use items::failure;
@@ -44,6 +44,18 @@ use crate::tools::who;
 
 /// Roughly how many characters a token is, for keeping the pack inside its share of the window.
 const CHARS_PER_TOKEN: u64 = 4;
+/// The most of a model's context window one turn's inbox items take. The start pack has its own
+/// share, and what is left is for the model's work.
+const TURN_SHARE_PERCENT: u64 = 25;
+
+/// How many characters one turn's input may take on a model with `window_tokens`, and no more
+/// than `cap` if a model refused a prompt as too long ([`crate::driver::TooLong`]).
+pub(crate) fn turn_budget(window_tokens: u64, cap: Option<usize>) -> usize {
+    let budget = window_tokens.saturating_mul(TURN_SHARE_PERCENT) / 100 * CHARS_PER_TOKEN;
+    usize::try_from(budget)
+        .unwrap_or(usize::MAX)
+        .min(cap.unwrap_or(usize::MAX))
+}
 /// The most of the pack's budget the diff section takes. A change the agent made is what it most
 /// needs after its task, but one big change must not crowd out the transcript tail, which is the
 /// only account of how the work got here.
@@ -81,6 +93,9 @@ pub(crate) struct Pack {
     pub allowed_drivers: String,
     /// The project's clock now, which decides which scratchpad entries have expired.
     pub now: x100_core::time::Timestamp,
+    /// The most characters the pack's volatile half may take whatever its window, after a model
+    /// refused a prompt as too long ([`crate::driver::TooLong`]).
+    pub cap: Option<usize>,
 }
 
 /// A driver's start pack split for prompt caching:
@@ -148,6 +163,10 @@ pub(crate) fn build_split(
     }
     let budget = window_tokens.saturating_mul(u64::from(share_percent)) / 100 * CHARS_PER_TOKEN;
     let budget = usize::try_from(budget).unwrap_or(usize::MAX);
+    let budget = match for_.cap {
+        Some(cap) => budget.min(system.len().saturating_add(cap)),
+        None => budget,
+    };
     assemble(
         system,
         initial,

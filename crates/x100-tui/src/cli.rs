@@ -224,6 +224,22 @@ pub async fn run(client: Client, command: Command, remember: &Remember) -> Resul
             });
             rows.iter().try_for_each(|r| out(r))
         }
+        Command::ReleaseWindow { account, window } => {
+            let held = client
+                .request(x100_proto::ReleaseWindow {
+                    account,
+                    window: window.clone(),
+                })
+                .await?;
+            out(&format!(
+                "{}\t{}%\t{}\t{}",
+                field(&window),
+                held.used.value(),
+                held.resets_at
+                    .map_or_else(|| "-".into(), x100_client::words::moment),
+                field(held.limit.as_deref().unwrap_or("-"))
+            ))
+        }
         Command::Decide {
             project,
             action,

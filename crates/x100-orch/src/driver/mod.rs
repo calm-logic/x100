@@ -87,6 +87,52 @@ pub(crate) struct Start {
     pub handoff: Option<Handoff>,
     /// Prior driver and provider session id to resume before its prompt cache expires.
     pub resume: Option<(DriverId, String)>,
+    /// The prompt a model last refused as too long on the agent's task, if one did.
+    pub too_long: Option<TooLong>,
+}
+
+/// The last prompt a model refused as longer than its context window, on the agent's task. A
+/// driver whose model's window is no larger is given at most half of each part x100 can shorten:
+/// the volatile half of its start pack and each turn's inbox items. The system half (role,
+/// charter, rules) is the same for every driver. So the same model is never given the same
+/// prompt again.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct TooLong {
+    /// The context window of the model that refused it, in tokens.
+    pub window: u64,
+    /// The characters of what was refused that x100 can shorten.
+    pub prompt: Prompt,
+}
+
+/// The characters a driver was given in the parts x100 can shorten.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) struct Prompt {
+    /// The volatile half of its start pack, given with its first turn.
+    pub initial: usize,
+    /// The input of its turns.
+    pub turns: usize,
+}
+
+impl TooLong {
+    /// The caps on the start pack's volatile half and on each turn's items for a model with
+    /// `window` tokens: none for a model whose window is larger than the one that refused.
+    pub(crate) fn caps(self, window: u64) -> Option<Prompt> {
+        (window <= self.window).then_some(Prompt {
+            initial: self.prompt.initial / 2,
+            turns: self.prompt.turns / 2,
+        })
+    }
+
+    /// The smaller of two refusals' parts, for a second refusal on the same task.
+    pub(crate) fn tighter(self, other: TooLong) -> TooLong {
+        TooLong {
+            window: self.window.max(other.window),
+            prompt: Prompt {
+                initial: self.prompt.initial.min(other.prompt.initial),
+                turns: self.prompt.turns.min(other.prompt.turns),
+            },
+        }
+    }
 }
 
 /// How often a planned handoff's last turn is checked against its time limit, which is on the
@@ -136,6 +182,10 @@ struct Actor_ {
     observed_cache_ttl: Option<Duration>,
     /// Its running turn was asked to stop, so the turn's end as interrupted is expected.
     interrupting: bool,
+    /// The prompt a model last refused as too long on this task, which caps this driver's.
+    too_long: Option<TooLong>,
+    /// The characters it has been given in the parts x100 can shorten.
+    prompt: Prompt,
 }
 
 /// Reports how the driver ended, so the loop can count failures in a row and tell the next driver
@@ -166,6 +216,8 @@ pub(crate) async fn run(
         handing_off: None,
         observed_cache_ttl: None,
         interrupting: false,
+        too_long: start.too_long,
+        prompt: Prompt::default(),
     };
     let exit = actor.drive(start, &mut cmds, &msgs).await;
     if let Some(rest) = actor.screen.finish(actor.ctx.clock.now()) {
@@ -296,6 +348,7 @@ impl Actor_ {
         };
         let workspace = spec::workspace(self.scratch, hands_out, placed.contained);
         let split = self.start_pack(why, workspace).await;
+        self.prompt.initial = split.initial.len();
         // The full pack is recorded in the transcript for the builder; only the static system
         // half goes in the harness's system prompt, and volatile state is prepended to turn 1.
         self.transcript(Item::StartPack { text: split.full() })
@@ -471,7 +524,11 @@ impl Actor_ {
     }
     async fn start_pack(&self, why: StartReason, workspace: String) -> pack::Split {
         let (ctx, agent, shared) = (Arc::clone(&self.ctx), self.agent, Arc::clone(&self.shared));
-        let window = self.offer.as_ref().map_or(200_000, |o| o.context_window);
+        let window = self.window();
+        let cap = self
+            .too_long
+            .and_then(|t| t.caps(window))
+            .map(|c| c.initial);
         let share = (self.shared.settings)().start_pack_share.value();
         let driver_model = self
             .record
@@ -487,11 +544,17 @@ impl Actor_ {
                 driver_model,
                 allowed_drivers,
                 now: ctx.clock.now(),
+                cap,
             };
             crate::recall::ensure_shared(&ctx);
             pack::build_split(&ctx.store, ctx.git().as_ref(), agent, &pack)
         })
         .await
+    }
+
+    /// Its model's context window in tokens, or a common one before its offer is known.
+    fn window(&self) -> u64 {
+        self.offer.as_ref().map_or(200_000, |o| o.context_window)
     }
 
     async fn event(&self, event: DriverEvent) -> Result<(), String> {
@@ -545,13 +608,17 @@ impl Actor_ {
         ready: Ready,
         msgs: &mpsc::UnboundedSender<Msg>,
     ) -> Result<(), String> {
-        let (agent, driver, given, notes) = (self.agent, self.driver, items.clone(), ready.notes);
-        let (text, waits_before) = self
+        let (agent, driver, notes) = (self.agent, self.driver, ready.notes);
+        let window = self.window();
+        let cap = self.too_long.and_then(|t| t.caps(window)).map(|c| c.turns);
+        let budget = pack::turn_budget(window, cap);
+        let (text, items, waits_before) = self
             .read(move |s| {
-                let text = pack::turn_input(s, agent, &given, &notes);
-                (text, turns::waits_opened(s, driver))
+                let (text, given) = pack::turn_input_within(s, agent, &items, &notes, budget);
+                (text, given, turns::waits_opened(s, driver))
             })
             .await;
+        self.prompt.turns += text.len();
         let (ctx, driver, refreshed) = (Arc::clone(&self.ctx), self.driver, ready.events);
         let given = items.clone();
         let started = blocking(move || {

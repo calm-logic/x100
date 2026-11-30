@@ -240,6 +240,7 @@ impl Run {
             model: None,
             effort: None,
             advisory_effort: None,
+            wider_than: None,
         };
         let decision = choose(
             &world(&daemon, self.state(), &installed, &occupancy, START),

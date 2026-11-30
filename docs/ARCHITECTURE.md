@@ -741,10 +741,17 @@ resets_at }`. Claude Code reports a usage limit and a provider throttling every 
 category `rate_limit`, so only the words tell them apart. Any text with "limit" and "usage", "hit your" or
 "reset" beside it is a limit, broad on purpose since the wording changes between versions, except a provider's
 "(not your usage limit)", which is a rate limit that cools off. So "You've hit your 5-hour limit · resets 1:20pm
-(America/Chicago)" is a limit. Both Claude Code drivers read the turn's words, and the terminal driver its
-screen too; Codex's `usageLimitExceeded` gets its reset from the windows it last reported. A limit is not an
-outage, so nothing cools off, and not the work's fault, so it does not count toward the three failures that
-give a task up. The window it names is recorded at 100% until the time the words name, read by
+(America/Chicago)" is a limit. Both Claude Code drivers read the turn's words. The terminal driver also reads
+its screen, but only for a failure of category `rate_limit` or none, and only a line that begins as Claude
+Code's own notice does ("You've hit your …", "Claude usage limit …", "5-hour limit …", past the markers drawn
+before it, `limits::limit_notice`). The screen also shows the prompt the driver typed and the model's and
+tools' output. On 2026-11-30 a line of the App worker's inbox about a 7-day usage window was read as the notice,
+and held the login's 7-day window at 100% until its real reset (T-226). Codex's `usageLimitExceeded` gets its
+reset from the windows it last reported. A limit is not an outage, so nothing cools off, and not the work's
+fault, so it does not count toward the three failures that give a task up while its hold keeps its harness and
+model out. A report of the account's real usage replaces a hold. If the same pair is let back in before the
+reset its last limit named and stops on a limit again, the hold did not take: that limit counts toward the
+three and the pair is skipped, so a limit that does not hold cannot repeat without end. The window it names is recorded at 100% until the time the words name, read by
 `x100_drivers::limits::read_limit` ("11pm", "Nov 16, 11pm", "1:20pm (America/Chicago)", "try again in 2
 hours", and Antigravity's packed "Resets in 126h29m45s", "24m59s" or "45s"), from when the failure reached the
 daemon. A limit can also come as a turn's text rather than an error: Antigravity sends "⚠ Third-party quota
@@ -919,6 +926,29 @@ every Working agent is taken over as above.
   the router already keeps them out, and they do not count toward the three.
 - `agents.replace_driver` is the builder's replacement. Every method in the protocol is now served.
 - **Limit.** An agent whose task was given up after three failures stays Working and starts no more drivers.
+- **A prompt too long (T-226).** A model that refuses the prompt as longer than its context window fails as
+  `Failure::PromptTooLong`. Its words are Claude Code's "Prompt is too long", Codex's `contextWindowExceeded`
+  ("Codex ran out of room in the model's context window") and Gemini's "The input token count (N) exceeds the
+  maximum number of tokens allowed (M)" (`x100_drivers::is_prompt_too_long`, checked before any provider
+  classification).
+  - It holds no usage window and cools nothing off. It counts toward the three failures, and its pair is skipped.
+  - The loop keeps the refused model's window and how much of the prompt x100 can shorten (`driver::TooLong`):
+    the start pack's volatile half and the turns' input. A model with a larger window comes before every other
+    order for the next driver (`Need::wider_than`).
+  - A driver whose window is no larger gets at most half of each of those parts, so the same model never gets
+    the same prompt again. The system half (role, charter, rules) is the same for every driver.
+  - It ends when a turn of the agent's completes. After the third refusal, the task goes to its delegator with
+    each refusal.
+- **A turn's input is bounded.** A turn's inbox items take at most a quarter of the model's window
+  (`pack::turn_input_within`). They are given in order while they fit, always the first, which is cut if it alone
+  is over. The rest stay unhandled in the inbox for the next turn, and the turn says how many wait. A backlog
+  given at once had made every driver's prompt too long for its model.
+- **Releasing a hold.** `harnesses.release_window`, the builder's alone, ends a usage window's hold that x100
+  set wrongly. It appends `WindowReset` as the builder, which leaves the window empty with no reset and no
+  limit, as the scheduled reset does, and answers with what the window held and the words it was held on. The
+  next report of the account's usage is news and gives the real reading back. A window that holds no work back
+  is refused. No agent tool reaches it. The app's needs list does not offer it yet; the terminal's
+  `x100 release-window` and the builder's MCP tool `release_window` do.
 
 ## Delegation, the inbox and waiting
 
@@ -2336,6 +2366,12 @@ branch the daemon holds, is the refusal the commit would give, and the check ret
 worktree with the daemon's older tip, which still holds what the sandbox dropped (T-184, `undone_merges`'s test
 `a_sandbox_tip_that_does_not_follow_its_branch_is_named_not_compared_with_the_old_tip`). A worktree that follows its
 branch is compared as above, so a merge's own deletions commit (`a_worktree_following_its_branch_commits_after_a_merge_deleted_files`). On the fake harness, a lead whose worktree follows a merge that deleted a file reports without a refusal (`undone_merge`, `a_lead_that_follows_a_merge_which_deleted_a_file_reports_without_a_refusal`). A worker's uncommitted deletion of a file a merge brought is still refused as an undo; committing the deletion itself is not.
+
+A worktree can name a topic branch that resolves only in its sandbox's private refs. Before comparing
+files for a daemon commit, x100 verifies that the worktree's HEAD names a commit in the daemon's view.
+An unresolved HEAD stops the comparison. A turn on that worktree starts with the path, symbolic HEAD
+and expected branch in its input. Preparation leaves the checkout, index, refs and uncommitted files
+in place for the agent to repair. A refused sandbox import still takes precedence in the commit check.
 
 The cost, measured on this repository (45 branches, 665 commits) in an agent's sandbox on a loaded machine, 20
 worktrees each with a private store: a checkpoint takes about 24 ms against 11 ms with no store, 43 ms when the

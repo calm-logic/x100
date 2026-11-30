@@ -82,6 +82,30 @@ pub(crate) fn looks_like_usage_limit(text: &str) -> bool {
         && (text.contains("usage") || text.contains("hit your") || text.contains("reset"))
 }
 
+/// Whether a line of a terminal's screen is Claude Code's own notice that a usage window is spent,
+/// such as "⎿ You've hit your 5-hour limit · resets 11pm". The screen also shows the prompt the
+/// driver typed, the model's text and tools' output, any of which may talk about usage limits
+/// (x100's own inbox does), so a line counts only if it begins as the notice does, past the
+/// markers Claude Code draws before it.
+pub(crate) fn limit_notice(line: &str) -> bool {
+    const STARTS: [&str; 9] = [
+        "you've hit your",
+        "you have hit your",
+        "you've reached your",
+        "you have reached your",
+        "claude usage limit",
+        "claude ai usage limit",
+        "5-hour limit",
+        "weekly limit",
+        "session limit",
+    ];
+    let text = line
+        .trim_start_matches(|c: char| !c.is_alphanumeric())
+        .to_lowercase()
+        .replace('\u{2019}', "'");
+    STARTS.iter().any(|s| text.starts_with(s)) && looks_like_usage_limit(&text)
+}
+
 /// The readable name of a window as a harness keys it: `five_hour` is "5-hour", `seven_day` is
 /// "7-day", and a model's own weekly window keeps the model's name after it.
 pub(crate) fn window_name(key: &str) -> String {
@@ -576,6 +600,30 @@ mod tests {
                 .spares
                 .is_empty()
         );
+    }
+
+    #[test]
+    fn a_screen_line_is_a_limit_only_if_it_begins_as_claude_codes_notice() {
+        let notices = [
+            "You've hit your 5-hour limit \u{b7} resets 11pm",
+            "  \u{23bf}  You've hit your weekly limit \u{b7} resets Nov 16, 11pm",
+            "\u{25cf} You\u{2019}ve hit your session limit \u{b7} resets 3pm",
+            "Claude usage limit reached. Your limit will reset at 3pm",
+            "5-hour limit reached \u{2219} resets 3pm",
+        ];
+        for line in notices {
+            assert!(limit_notice(line), "a notice: {line}");
+        }
+        // Lines of x100's own prompt and of agents' work, which the screen shows too.
+        let others = [
+            "Waiting for driver: Login 7-day usage limit 100%, resets Dec 1, 1am",
+            "- Usage instead of Budget: one optional project usage limit, reset weekly",
+            "> the weekly limit resets on Monday, so hold new work",
+            "fn looks_like_usage_limit(text: &str) -> bool {",
+        ];
+        for line in others {
+            assert!(!limit_notice(line), "not a notice: {line}");
+        }
     }
 
     #[test]
