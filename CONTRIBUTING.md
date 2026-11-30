@@ -44,6 +44,10 @@ Follow [Getting started](README.md#getting-started) in the README: rustup, a few
   `crates/x100-store/tests/stored_logs/<commit>/` directory, and delete the fixtures your build can no longer
   read, in a follow-up commit of the same pull request. The script replaces this machine's paths and stops if
   anything in the fixtures still names it; read the fixtures before you commit them all the same.
+
+  The planned-task migration ran on both live projects and its script was retired. When upgrading an older
+  store that still contains `list_planned_tasks` calls, retrieve `scripts/migrate-planned-tasks.py` from
+  commit `ce3c43f3` and follow its stopped-daemon instructions before running any recording-evidence migration.
 - **Test what users can observe.** Tests run on a scripted fake harness and a fake clock, so they are free and
   repeat exactly. Never make a default test call a real model provider; such tests are marked `#[ignore]`.
 - **Run the four checks** before you open the pull request. CI runs the same on Linux and macOS:
