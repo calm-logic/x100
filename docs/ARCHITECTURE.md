@@ -1672,7 +1672,7 @@ a fact of the log, never by a mark the builder sets:
 | Held action | An action in Held. | It is approved or denied. | Approve, Deny |
 | Merge to review | A held action whose request is a merge, held as the project's review setting says (R7). | It is approved or sent back. | Review, Approve, Send back |
 | Check could not run | A merge into main whose check command could not run or ran past its limit (R7). | The check runs again, the merge is sent back, or it is made again on a main that moved. | Review, Check again, Send back |
-| Question | The chief's message to the builder that it waits on a reply to, or that asks something in words (a `?` that ends a sentence) and does not say it needs no reply (2026-11-29). Each is its own item, however many are open. | The builder answers it with a message in reply to it. Clients select the newest open question for an ordinary send; a new thread answers none. | Answer |
+| Question | The chief's message to the builder that asks a written question and calls for a reply, or a message with an explicit structured question when question cards are available. Each is its own item, however many are open. | The builder answers it with a message in reply to it. Clients select the newest open question for an ordinary send; a new thread answers none. | Answer |
 | Budget reached | The project's, a lead's or the lab's line stops turns. | It is raised past what was spent: by the builder, or a lead's by the chief, within the project's total. | Raise the budget |
 | Stuck: no driver | An agent waits for a driver and only a setting clears the wait: nothing it may run on is allowed, or nothing runs in its effort range (`DriverWait::Setting`). | A driver is found, or the wait's reasons come to something that clears by itself or is an item of its own. | Look at the agent |
 | Stuck: wait ran out | An agent's wait for a driver ran out, and what reached it (the builder's message, for the chief) is still unread in its inbox. | A driver of its starts, or anything new reaches it. | Look at the agent |
@@ -3042,7 +3042,8 @@ in `docs/BENCHMARK.md`, and what Track C, learning across tasks, measures.
   | Score rose | a round that improved the best score | the chief and the round | medium, good |
 
 - **Corrections without a classifier.** Only when the builder wrote is read, never what. A builder's message that
-  answers a question of the chief's (`in_reply_to`, or while the chief waits on a reply) is neither. Otherwise a
+  answers a question of the chief's (`in_reply_to`, or while a genuine question whose reply the chief
+  waited for is unanswered) is neither. Otherwise a
   message while the builder's task is in progress steers it, and the first message after the chief's report on
   it corrects it. The limit: a "thanks" after a report reads as a correction, and a new request after one does
   too. That is why both are weaker than a send-back, and why the reflection is given the builder's words to
@@ -3471,7 +3472,10 @@ selectors; and the Infra map's providers and services.
 
 **Not resources of their own.** Each of these looks like one, and another already covers it:
 
-- Questions to the builder: a question is a message from the chief, and waiting for the answer is a wait on the
+- Questions to the builder: `Message::is_builder_question` is used by the inbox, chat tags, reply wait admission
+  and steer signals. A historical reply wait replays as recorded. When the daemon attaches a project, it closes an
+  open builder reply wait on a status message as `CannotHappen` if no reply or deadline already settled it,
+  cancels the scheduled deadline, and wakes the chief through its inbox. A wait on a question is a wait on the
   reply.
 - Starting a worker: delegating to a new worker starts it, so there is one `delegate`, not a tool to start a
   worker and another to give it work.
