@@ -109,8 +109,16 @@ pub enum ToolCall {
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         codebases: Vec<CodebaseId>,
     },
-    /// List planned tasks and their stable roadmap numbers.
-    ListPlannedTasks {},
+    /// Find tasks by what they say and where they stand, with their roadmap numbers. Read-only.
+    /// An empty filter matches every task, discarded ones included.
+    SearchTasks {
+        #[serde(flatten)]
+        filter: crate::task_search::TaskFilter,
+    },
+    /// Read one task in full: its record, its thread and what it is linked to. By id or number.
+    ReadTask {
+        task: String,
+    },
     /// Close a planned task and any planned tasks under it, retaining the reason in history.
     DiscardTask {
         task: TaskId,

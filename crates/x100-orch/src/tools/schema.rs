@@ -17,6 +17,7 @@ use x100_core::id::{
     MessageId, SpecDocId, SpecId, TaskId,
 };
 use x100_core::spec::{SpecKind, SpecStatus};
+use x100_core::task_search::TaskStatus;
 
 use super::Tool;
 use proposal::proposal;
@@ -116,7 +117,56 @@ pub(crate) fn schema(tool: Tool) -> Value {
         ),
         Tool::Schedule => object(&[("when", schedule()), ("does", job_request())], &[]),
         Tool::CancelJob => object(&[("job", id(JobId::PREFIX, "A job you scheduled."))], &[]),
-        Tool::ListPlannedTasks => object(&[], &[]),
+        Tool::SearchTasks => object(
+            &[],
+            &[
+                (
+                    "query",
+                    text(
+                        "Words that must all appear, ignoring case, in a task's number, id, \
+                         title, ask, comments or linked specs.",
+                    ),
+                ),
+                (
+                    "status",
+                    array(
+                        task_status(),
+                        "Only tasks in these states. Leave it out for every state, discarded \
+                         tasks included.",
+                    ),
+                ),
+                (
+                    "assignee",
+                    text("Only tasks assigned to this agent, by its id or its role."),
+                ),
+                (
+                    "parent",
+                    text("Only tasks directly under this task, by its id or number (T-004)."),
+                ),
+                (
+                    "spec",
+                    text(
+                        "Only tasks serving this specification: its id, its code (PRD-105), or \
+                         a heading or line item a task links to.",
+                    ),
+                ),
+                (
+                    "priority",
+                    one_of_values(
+                        [Priority::Urgent, Priority::Normal, Priority::Later],
+                        "Only tasks with this priority.",
+                    ),
+                ),
+                (
+                    "limit",
+                    count("How many matches, at most. Twenty if left out; at most 100."),
+                ),
+            ],
+        ),
+        Tool::ReadTask => object(
+            &[("task", text("The task's id (tsk_...) or number (T-004)."))],
+            &[],
+        ),
         Tool::DiscardTask => object(
             &[
                 ("task", id(TaskId::PREFIX, "The planned task id.")),
@@ -968,6 +1018,22 @@ fn one_of_values<T: Serialize, const N: usize>(values: [T; N], description: &str
         .map(|v| serde_json::to_value(v).expect("a unit variant serialises"))
         .collect();
     json!({ "type": "string", "enum": values, "description": description })
+}
+
+/// The states a task can be in, as `search_tasks` names them.
+fn task_status() -> Value {
+    let values: Vec<Value> = [
+        TaskStatus::Discarded,
+        TaskStatus::NewIdea,
+        TaskStatus::InProgress,
+        TaskStatus::InReview,
+        TaskStatus::Promoting,
+        TaskStatus::Done,
+    ]
+    .iter()
+    .map(|s| json!(s.name()))
+    .collect();
+    json!({ "type": "string", "enum": values })
 }
 
 fn text(description: &str) -> Value {

@@ -103,7 +103,7 @@ table! {
     );
     RECALL = row(
         "tool.recall",
-        "read_spec, read_note, search_notes, search_log, list_planned_tasks",
+        "read_spec, read_note, search_notes, search_log, search_tasks, read_task",
         Other,
         Low,
         "Reads project records or the agent's own notes.",
