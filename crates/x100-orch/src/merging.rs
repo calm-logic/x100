@@ -550,7 +550,6 @@ pub(crate) fn checked(
             hash: whole.hash,
             added_by: Party::Agent(owner),
             attached_to: None,
-            evidence: None,
         };
         run.log = Some(file.id);
         events.push((Actor::Daemon, ProjectEvent::FileAdded(file)));

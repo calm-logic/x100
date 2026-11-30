@@ -12,11 +12,11 @@ use x100_core::comment::{Comment, Target};
 use x100_core::control::{Stop, StopTarget};
 use x100_core::effort::{Effort, EffortRange};
 use x100_core::event::{Envelope, ProjectEvent, Seq};
-use x100_core::evidence::{Evidence, Shown};
+use x100_core::evidence::{EvidenceItem, EvidenceKind, Shown};
 use x100_core::file::{ContentHash, FileRef};
 use x100_core::fold::ProjectState;
 use x100_core::git::CommitId;
-use x100_core::id::{AgentId, CommentId, FileId, TaskId};
+use x100_core::id::{AgentId, CommentId, EnvironmentId, EvidenceId, FileId, TaskId};
 use x100_core::money::{Money, Percent};
 use x100_core::party::{Actor, Party};
 use x100_core::project::Settings;
@@ -223,20 +223,30 @@ fn every_status() -> Log {
     log.open(FAILING, "Failing story", Some(SITE), Some(TECH));
     log.report(FAILING, failed());
     log.open(FORM, "Form story", Some(SITE), Some(TECH));
-    log.push(ProjectEvent::FileAdded(FileRef {
-        id: RECORDING,
-        name: "form.gif".into(),
-        media_type: "image/gif".into(),
-        size: 10,
-        hash: ContentHash("sha256:form".into()),
-        added_by: Party::Agent(TECH),
-        attached_to: None,
-        evidence: Some(Evidence {
+    log.push(ProjectEvent::RecordingAdded {
+        file: FileRef {
+            id: RECORDING,
+            name: "form.gif".into(),
+            media_type: "image/gif".into(),
+            size: 10,
+            hash: ContentHash("sha256:form".into()),
+            added_by: Party::Agent(TECH),
+            attached_to: None,
+        },
+        evidence: EvidenceItem {
+            id: EvidenceId::from_u128(0x4f4d),
             task: FORM,
-            of: "index.html".into(),
-            steps: vec![],
-        }),
-    }));
+            comment: None,
+            captured_on: EnvironmentId::local(),
+            by: Party::Agent(TECH),
+            kind: EvidenceKind::BrowserRecording {
+                of: "index.html".into(),
+                steps: vec![],
+            },
+            file: Some(RECORDING),
+            summary: "Recorded index.html, 0 frames.".into(),
+        },
+    });
     log.finish(FORM);
     log.comment(
         1,

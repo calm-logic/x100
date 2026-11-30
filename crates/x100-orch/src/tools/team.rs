@@ -319,7 +319,6 @@ pub(super) fn add_file(
         hash: hash.clone(),
         added_by: Party::Agent(at.id()),
         attached_to: None,
-        evidence: None,
     };
     Ok(one(at, ProjectEvent::FileAdded(file)))
 }

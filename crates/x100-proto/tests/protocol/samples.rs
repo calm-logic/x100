@@ -106,7 +106,6 @@ pub fn file_ref() -> FileRef {
         ),
         added_by: Party::Builder,
         attached_to: None,
-        evidence: None,
     }
 }
 

@@ -49,6 +49,14 @@ pub struct EvidenceItem {
     pub summary: String,
 }
 
+impl EvidenceItem {
+    /// Whether it is a browser recording, the kind a report's "recorded" count and the Files tab
+    /// read as page work.
+    pub fn is_recording(&self) -> bool {
+        matches!(self.kind, EvidenceKind::BrowserRecording { .. })
+    }
+}
+
 /// Evidence attached atomically when posting a comment or reporting a task.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct EvidenceDraft {
@@ -67,13 +75,29 @@ pub const MAX_WAIT_MS: u32 = 5_000;
 /// The most characters a `type` step types.
 pub const MAX_TYPED: usize = 200;
 
-/// What a recording file shows: which task's work, played from where, and how.
+/// What a recording shows: which task's work, played from where, and how.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct Evidence {
     pub task: TaskId,
     /// The address or page it was played from, as the agent named it.
     pub of: String,
     pub steps: Vec<Step>,
+}
+
+impl Evidence {
+    /// The one description a recording's evidence item carries: what was opened, the frames it
+    /// took and the steps played.
+    pub fn summary(&self, frames: usize) -> String {
+        if self.steps.is_empty() {
+            return format!("Recorded {}, {frames} frames.", self.of);
+        }
+        let steps: Vec<String> = self.steps.iter().map(Step::describe).collect();
+        format!(
+            "Recorded {}, {frames} frames: {}.",
+            self.of,
+            steps.join("; ")
+        )
+    }
 }
 
 /// Where a recording starts.

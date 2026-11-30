@@ -158,8 +158,8 @@ pub(crate) fn post_with_options(
     // thread; standalone file comments are refused.
     let on = match on {
         Target::File(f) => match state.file(f) {
-            Some(rec) => match &rec.file.evidence {
-                Some(ev) if state.task(ev.task).is_some() => Target::Task(ev.task),
+            Some(_) => match state.evidence_of_file(f) {
+                Some(ev) if state.task(ev.item.task).is_some() => Target::Task(ev.item.task),
                 _ => {
                     return Err(
                         "comments are only allowed on tasks and specifications, not standalone files"

@@ -455,20 +455,18 @@ fn text(event: &ProjectEvent, n: &Names) -> String {
             s.revision,
             words::spec_status(s.status)
         ),
-        P::FileAdded(f) => match &f.evidence {
-            Some(e) => format!(
-                "Recorded {} as evidence of {} ({})",
-                f.name,
-                n.task(e.task),
-                words::size(f.size)
-            ),
-            None => format!(
-                "Added {} ({}, {})",
-                f.name,
-                words::kind(&f.media_type).to_lowercase(),
-                words::size(f.size)
-            ),
-        },
+        P::FileAdded(f) => format!(
+            "Added {} ({}, {})",
+            f.name,
+            words::kind(&f.media_type).to_lowercase(),
+            words::size(f.size)
+        ),
+        P::RecordingAdded { file, evidence } => format!(
+            "Recorded {} as evidence of {} ({})",
+            file.name,
+            n.task(evidence.task),
+            words::size(file.size)
+        ),
         P::FileRemoved { file } => format!("Removed {} to save space", n.file(*file)),
         P::MemoryWritten { agent, note, .. } => {
             format!("Wrote the memory note {} for {}", note.0, n.agent(*agent))

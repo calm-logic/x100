@@ -6,10 +6,10 @@
 use std::net::SocketAddr;
 
 use x100_core::event::{Envelope, ProjectEvent, Seq};
-use x100_core::evidence::{Evidence, MAX_STEPS, Shown, Step, Target};
+use x100_core::evidence::{EvidenceItem, EvidenceKind, MAX_STEPS, Shown, Step, Target};
 use x100_core::file::{ContentHash, FileRef};
 use x100_core::fold::ProjectState;
-use x100_core::id::{AgentId, FileId, TaskId};
+use x100_core::id::{AgentId, EnvironmentId, EvidenceId, FileId, TaskId};
 use x100_core::party::{Actor, Party};
 use x100_core::process::{Exposed, Process, ProcessName};
 use x100_core::task::{TaskState, Verdict};
@@ -103,15 +103,26 @@ fn evidence_by(s: &mut Scene, agent: AgentId, task: TaskId, id: u128) -> FileId 
         hash: ContentHash(format!("sha256:{id}")),
         added_by: Party::Agent(agent),
         attached_to: None,
-        evidence: Some(Evidence {
-            task,
+    };
+    let evidence = EvidenceItem {
+        id: EvidenceId::from_u128(id),
+        task,
+        comment: None,
+        captured_on: EnvironmentId::local(),
+        by: Party::Agent(agent),
+        kind: EvidenceKind::BrowserRecording {
             of: "index.html".into(),
             steps: vec![Step::Click("#add".into())],
-        }),
+        },
+        file: Some(file.id),
+        summary: "Recorded index.html, 0 frames.".into(),
     };
     push(
         s,
-        vec![(Actor::Agent(agent), ProjectEvent::FileAdded(file))],
+        vec![(
+            Actor::Agent(agent),
+            ProjectEvent::RecordingAdded { file, evidence },
+        )],
     );
     FileId::from_u128(id)
 }

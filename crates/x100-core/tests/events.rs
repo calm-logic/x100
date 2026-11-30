@@ -21,7 +21,7 @@ use x100_core::driver::{
 };
 use x100_core::effort::{Effort, EffortRange};
 use x100_core::event::{DaemonEvent, Envelope, ProjectEvent, Seq};
-use x100_core::evidence::{Evidence, Shown, Step};
+use x100_core::evidence::{Shown, Step};
 use x100_core::file::{ContentHash, FileRef};
 use x100_core::git::CommitId;
 use x100_core::harness::{
@@ -545,31 +545,40 @@ fn project_events() -> Vec<ProjectEvent> {
             hash: ContentHash("sha256:ab".into()),
             added_by: Party::Builder,
             attached_to: Some(MessageId::from_u128(1)),
-            evidence: None,
         }),
-        P::FileAdded(FileRef {
-            id: FileId::from_u128(2),
-            name: "todo-page.gif".into(),
-            media_type: "image/gif".into(),
-            size: 40_000,
-            hash: ContentHash("sha256:cd".into()),
-            added_by: Party::Agent(agent(1)),
-            attached_to: None,
-            evidence: Some(Evidence {
+        P::RecordingAdded {
+            file: FileRef {
+                id: FileId::from_u128(2),
+                name: "todo-page.gif".into(),
+                media_type: "image/gif".into(),
+                size: 40_000,
+                hash: ContentHash("sha256:cd".into()),
+                added_by: Party::Agent(agent(1)),
+                attached_to: None,
+            },
+            evidence: x100_core::evidence::EvidenceItem {
+                id: x100_core::id::EvidenceId::from_u128(2),
                 task: TaskId::from_u128(1),
-                of: "http://127.0.0.1:40123/".into(),
-                steps: vec![
-                    Step::Type {
-                        into: "#text".into(),
-                        text: "Buy milk".into(),
-                    },
-                    Step::Click("#add".into()),
-                    Step::Press("Enter".into()),
-                    Step::Wait(300),
-                    Step::Visit("/".into()),
-                ],
-            }),
-        }),
+                comment: None,
+                captured_on: x100_core::id::EnvironmentId::from_u128(1),
+                by: Party::Agent(agent(1)),
+                kind: x100_core::evidence::EvidenceKind::BrowserRecording {
+                    of: "http://127.0.0.1:40123/".into(),
+                    steps: vec![
+                        Step::Type {
+                            into: "#text".into(),
+                            text: "Buy milk".into(),
+                        },
+                        Step::Click("#add".into()),
+                        Step::Press("Enter".into()),
+                        Step::Wait(300),
+                        Step::Visit("/".into()),
+                    ],
+                },
+                file: Some(FileId::from_u128(2)),
+                summary: "Recorded http://127.0.0.1:40123/, 6 frames".into(),
+            },
+        },
         P::Task {
             task: TaskId::from_u128(1),
             event: TaskEvent::Reported(Report {
@@ -1359,6 +1368,7 @@ fn project_variant(e: &ProjectEvent) -> &'static str {
         P::EnvironmentAdded(_) => "EnvironmentAdded",
         P::EnvironmentUpdated(_) => "EnvironmentUpdated",
         P::EnvironmentRemoved { .. } => "EnvironmentRemoved",
+        P::RecordingAdded { .. } => "RecordingAdded",
         P::EvidenceRecorded(_) => "EvidenceRecorded",
         P::EvidenceRemoved { .. } => "EvidenceRemoved",
         P::Removed { .. } => "Removed",
@@ -1415,7 +1425,7 @@ where
 
 #[test]
 fn every_project_event_round_trips() {
-    round_trip(&project_events(), project_variant, 74);
+    round_trip(&project_events(), project_variant, 75);
 }
 
 #[test]
