@@ -67,7 +67,8 @@ impl ForgeClient {
             return Err(ForgeError::Invalid);
         }
         if bytes.is_some() {
-            cmd.args(["--input", "-"]).stdin(Stdio::piped());
+            cmd.args(["--header", "Content-Type: application/json", "--input", "-"])
+                .stdin(Stdio::piped());
         } else {
             cmd.stdin(Stdio::null());
         }

@@ -10,7 +10,7 @@ mode = (root / "mode").read_text()
 _, api, host_flag, host, method_flag, method, include, path, *extra = sys.argv
 assert (api, host_flag, host, method_flag, include) == ("api", "--hostname", "forge.test", "--method", "--include")
 assert os.getcwd() == "/" and os.environ["GIT_TERMINAL_PROMPT"] == "0"
-assert extra in ([], ["--input", "-"])
+assert extra in ([], ["--header", "Content-Type: application/json", "--input", "-"])
 body = json.load(sys.stdin) if extra else None
 if method != "GET" and path != "graphql":
     with (root / "writes").open("a") as f:
