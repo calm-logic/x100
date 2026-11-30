@@ -372,6 +372,7 @@ fn no_work_is_delegated_under_a_reflection() {
         effort: x100_core::effort::Effort::Low,
         priority: Default::default(),
         models: vec![],
+        size: None,
     };
     let refused = |s: &Scene, parent| {
         let said = s.refused(s.f.ceo, &give(parent));

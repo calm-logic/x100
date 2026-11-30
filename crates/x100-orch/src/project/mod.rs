@@ -802,6 +802,9 @@ impl Loop {
     /// `max_concurrency` concurrent drivers run in parallel in separate branches and sandboxes.
     async fn evaluate(&mut self) {
         let serial = self.shared.serial;
+        // One time for every agent of this pass, so the order of the ranking is the order they
+        // start in even when the clock moves past a window's reset in the middle of it.
+        let now = self.shared.clock.now();
         if serial && self.live.values().any(|l| l.state != LiveState::Warm) {
             return;
         }
@@ -930,7 +933,7 @@ impl Loop {
                     }
                 }
             }
-            if self.turn(slot, items).await && serial {
+            if self.turn(slot, items, now).await && serial {
                 return;
             }
         }
@@ -938,7 +941,7 @@ impl Loop {
 
     /// Puts `slot`'s next turn to the router and acts on the answer. `true` if a turn or a
     /// compaction began.
-    async fn turn(&mut self, slot: Slot, items: Vec<InboxItemId>) -> bool {
+    async fn turn(&mut self, slot: Slot, items: Vec<InboxItemId>, now: Timestamp) -> bool {
         let (agent, slot_task) = slot;
         let rated = crate::rate::before_turn(&self.shared, &self.ctx, agent).await;
         if rated {
@@ -983,6 +986,7 @@ impl Loop {
                     too_long,
                     in_flight,
                     advisory_effort,
+                    now,
                 )
             })
             .await;

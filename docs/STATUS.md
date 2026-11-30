@@ -5,6 +5,26 @@ for the session that orchestrates it. The full running log, run by run, is in `g
 
 ## Where the build stands
 
+- **Queued agents released by one reset start in priority order under load (T-227, 2026-11-30).** `route::decide`
+  read the clock afresh for each agent of a pass, so a reset the clock passed mid-pass let a lower rank start before
+  the one ranked above it. This was seen on the builder's host at load about 30, and beside 48 busy loops.
+  `evaluate` now reads the clock once per pass and gives that time to every judgement. The next pass, started by the
+  window job's `reconsider()`, sees the reset for every agent alike. x100-orch `start_order` fails on 17d984e1 (3 of
+  3) and passes with the fix. The x100d capacity test is unchanged and passed 25 of 25 beside 48 loops, against 8 of
+  12 on base. Tech's rerun of the merged tree, with X100_SKIP=browser,containers and no skips: fmt and workspace
+  Clippy clean, x100-orch 342 passed and x100d capacity 4 passed. Linux only; macOS and Windows not verified.
+- **Task size 1 to 5, daemon half (T-223, PRD-115, 2026-11-30).** A task has an optional `size` (1 to 5). It is set by
+  `raise_task` and `delegate`, and changed only by its delegator (`set_task_size`) or the builder (`tasks.set_size`,
+  MCP `set_task_size`). Each change is a `SizeSet { size, why }` event shown in the task's timeline. The five
+  meanings live in `x100_core::size`, which the tool text and the pack guidance use. A read-only outcomes
+  projection holds size, first size, turns, send-backs and time to Done. The pack's task lists and the MCP
+  `tasks` and `task` show size next to priority. The event shape is new and needs no migration; fixtures are at
+  `stored_logs/f0f19865` (the `expose` scenario is not saved: no network in the sandbox). The Tasks worker's
+  whole-workspace run of its tree: 1551 passed, 12 failed (the same 12 fail on main 17d984e1: sandbox, network and
+  real-harness tests), 39 SKIPPED (browser, containers). Tech merged it beside T-215 by hand: both add tools, so
+  there are now 61. On the merged tree, fmt and workspace Clippy were clean, and core, memory, gate, client,
+  proto, orch, tui and mcp passed 906, stored_logs 8, x100d memory and protocol 19, and app roadmap 6, with no skips.
+  The desktop and terminal badges are App's task. Not verified on macOS or Windows.
 - **Worker scratchpad (T-215, PRD-112/ADD-34, 2026-11-30).** Every agent has a short-term scratchpad apart from its
   long-term notes. It is folded from events (`ScratchWritten`, `ScratchUpdated`, `ScratchPruned`,
   `ScratchPromoted`), so it survives a handoff and a restart. It holds at most 24 entries and 8000 characters, and

@@ -1042,3 +1042,74 @@ fn the_excerpt_is_exact_at_its_budget_and_one_character_over_it_in_a_worker_and_
         );
     }
 }
+
+/// The task a pack's reader holds shows its priority and size, and every list of tasks shows them
+/// after the title: the ones it delegated, the epics at the top, and the ones it reported.
+#[test]
+fn a_start_pack_shows_each_tasks_size_next_to_its_priority() {
+    let (f, mut s) = scenario();
+    let current = s.current_task(f.backend).expect("the worker holds a task");
+    let (id, title) = (current.task.id, current.task.title.clone());
+    let delegator = match current.state.assignment().unwrap().delegator {
+        Party::Agent(a) => a,
+        Party::Builder => panic!("a worker's task comes from its manager"),
+    };
+    let plain = pack_of(&s, f.backend);
+    assert!(
+        plain.contains("Priority: normal. Size: not set.\n"),
+        "{plain}"
+    );
+    push(
+        &mut s,
+        &f,
+        Actor::Agent(delegator),
+        ProjectEvent::Task {
+            task: id,
+            event: TaskEvent::SizeSet {
+                size: x100_core::size::Size::new(4).unwrap(),
+                why: "set when delegated".into(),
+            },
+        },
+    );
+    push(
+        &mut s,
+        &f,
+        Actor::Agent(delegator),
+        ProjectEvent::Task {
+            task: id,
+            event: TaskEvent::PrioritySet(x100_core::capacity::Priority::Urgent),
+        },
+    );
+    let pack = pack_of(&s, f.backend);
+    assert!(
+        pack.contains("Priority: urgent. Size: 4 (Complex).\n"),
+        "{pack}"
+    );
+    // Its delegator lists it among what it delegated, with the marks after the title.
+    let lists = pack_of(&s, delegator);
+    assert!(
+        lists.contains(&format!(
+            "- Task {id} \"{title}\" [urgent, S4] delegated to "
+        )),
+        "{lists}"
+    );
+    // A task nobody sized has no badge.
+    assert!(!plain.contains("[S"), "{plain}");
+}
+
+/// Managers are told to size what they raise and hand out, in the scale core words, and a worker,
+/// which neither raises nor delegates, is not.
+#[test]
+fn managers_are_told_to_size_tasks_with_the_scale_and_workers_are_not() {
+    let (f, s) = scenario();
+    let said = format!(
+        "Sizing. When you `raise_task` or `delegate` a task, set its `size`. {}",
+        x100_core::size::guidance()
+    );
+    for manager in [f.ceo, f.tech] {
+        let pack = pack_of(&s, manager);
+        assert!(pack.contains(&said), "{pack}");
+    }
+    let worker = pack_of(&s, f.backend);
+    assert!(!worker.contains("Sizing."), "{worker}");
+}
