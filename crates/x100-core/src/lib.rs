@@ -47,6 +47,7 @@ pub mod settings;
 pub mod signal;
 pub mod spec;
 pub mod task;
+pub mod task_search;
 pub mod team;
 pub mod terminal;
 #[cfg(feature = "testing")]

@@ -95,7 +95,8 @@ pub fn rule(
         | T::SearchLog { .. }
         | T::ListSecrets {}
         | T::ListSpecDocs {}
-        | T::ListPlannedTasks {}
+        | T::SearchTasks { .. }
+        | T::ReadTask { .. }
         | T::ReadSpecDoc { .. }
         | T::ListCodebases {}
         | T::ListEnvironments {} => &rule::RECALL,
