@@ -59,6 +59,10 @@ pub struct Need {
     pub effort: Option<Effort>,
     /// The decision model's effort for an automatic choice.
     pub advisory_effort: Option<Effort>,
+    /// The context window of a model whose driver was refused the agent's prompt as too long on
+    /// this task. A model with a larger window is preferred over every other order, so the same
+    /// prompt can fit; with none, the next driver is given a shorter prompt.
+    pub wider_than: Option<u64>,
 }
 
 impl Need {
@@ -121,6 +125,7 @@ pub fn choose(world: &World, need: &Need) -> Result<Decision, Vec<Incompatible>>
     ask.floor = crate::tier::floor(world, need.agent, need.purpose);
     ask.model.clone_from(&need.model);
     ask.effort = need.effort;
+    ask.wider_than = need.wider_than;
     let picked = ask.model.is_some() || ask.effort.is_some();
     let list = assignment
         .filter(|_| !picked)
@@ -382,9 +387,14 @@ fn options<'a>(
         .collect();
     // An entry can match more than one harness. A warm match already holds its room.
     options.sort_by(|a, b| {
+        let narrow = |c: &Candidate| {
+            ask.wider_than
+                .map(|window| rules::context_window(ask, c).is_none_or(|w| w <= window))
+        };
         let tier = |c: &Candidate| target.map(|t| crate::tier::preference(t, c.tier));
-        tier(&a.candidate)
-            .cmp(&tier(&b.candidate))
+        narrow(&a.candidate)
+            .cmp(&narrow(&b.candidate))
+            .then_with(|| tier(&a.candidate).cmp(&tier(&b.candidate)))
             .then_with(|| b.candidate.holds_slot.cmp(&a.candidate.holds_slot))
             .then_with(|| a.candidate.cost_key().cmp(&b.candidate.cost_key()))
     });

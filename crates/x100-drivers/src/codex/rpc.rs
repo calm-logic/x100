@@ -11,7 +11,7 @@ use x100_core::ledger::CostBasis;
 use x100_core::money::{Money, Price, Usage};
 
 use super::{VERSIONS, effort_name};
-use crate::failure::{classify_codex, login_not_saved};
+use crate::failure::{classify_codex, is_prompt_too_long, login_not_saved};
 use crate::handle::InputError;
 use crate::harness::{DriverSpec, Permissions};
 use crate::limits::{self, window_of_minutes};
@@ -229,10 +229,17 @@ impl CodexRpc {
             ) => {
                 fx.started = Some(Err(format!("Codex refused to start: {error}")));
             }
-            (Request::TurnStart, Some(error)) => fx.emit(DriverOutput::Failed(Failure::Error {
-                detail: format!("Codex refused the turn: {error}"),
-                provider: None,
-            })),
+            (Request::TurnStart, Some(error)) => {
+                let detail = format!("Codex refused the turn: {error}");
+                fx.emit(DriverOutput::Failed(if is_prompt_too_long(&detail) {
+                    Failure::PromptTooLong { detail }
+                } else {
+                    Failure::Error {
+                        detail,
+                        provider: None,
+                    }
+                }));
+            }
             (Request::Other, Some(error)) => {
                 fx.emit(DriverOutput::Warning(format!(
                     "Codex answered with an error: {error}"
@@ -390,6 +397,11 @@ impl CodexRpc {
                         detail: said,
                         provider: Some(ProviderFailure::KeyRefused),
                     }));
+                    return;
+                }
+                if error["codexErrorInfo"] == "contextWindowExceeded" || is_prompt_too_long(&detail)
+                {
+                    fx.emit(DriverOutput::Failed(Failure::PromptTooLong { detail }));
                     return;
                 }
                 let provider = match classify_codex(&error["codexErrorInfo"], &detail) {
@@ -711,6 +723,24 @@ mod tests {
             &mut fx,
         );
         assert!(fx.emit.is_empty(), "{:?}", fx.emit);
+    }
+
+    #[test]
+    fn a_turn_out_of_context_is_a_prompt_too_long_and_no_provider_failure() {
+        let error: Value = serde_json::from_str(include_str!(
+            "../../fixtures/failures/codex-context-window-exceeded.json"
+        ))
+        .unwrap();
+        let mut rpc = rpc();
+        let mut fx = Effects::default();
+        rpc.line(&limits(100), &mut fx);
+        rpc.on_turn_completed(&json!({ "status": "failed", "error": error }), &mut fx);
+        assert_eq!(
+            fx.emit.last(),
+            Some(&DriverOutput::Failed(Failure::PromptTooLong {
+                detail: error["message"].as_str().unwrap().into()
+            }))
+        );
     }
 
     #[test]

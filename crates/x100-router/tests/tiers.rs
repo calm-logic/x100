@@ -171,6 +171,7 @@ fn chosen(daemon: &DaemonState, project: &ProjectState, agent: AgentId) -> (Stri
         model: None,
         effort: None,
         advisory_effort: None,
+        wider_than: None,
     };
     match choose(&w, &need) {
         Ok(Decision::Start { choice, .. }) => (choice.model.0, choice.effort),

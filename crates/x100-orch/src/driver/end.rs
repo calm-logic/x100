@@ -40,6 +40,8 @@ pub(crate) enum Exit {
     Failed {
         failure: Failure,
         in_flight: InFlight,
+        /// What it had been given, which a refusal as too long halves for the next driver.
+        prompt: super::Prompt,
     },
     /// The builder replaced it, or stopped its work.
     Stopped {
@@ -128,7 +130,11 @@ impl Actor_ {
         }
         let in_flight = self.end(vec![DriverEvent::Failed(failure.clone())]).await;
         self.checkpoint_now().await;
-        Exit::Failed { failure, in_flight }
+        Exit::Failed {
+            failure,
+            in_flight,
+            prompt: self.prompt,
+        }
     }
 
     /// Stops the driver for the builder or for the daemon's stopping. A process that ignores the

@@ -39,6 +39,14 @@ impl Screen {
         Self(Arc::new(Mutex::new(Emulator::new(size))))
     }
 
+    /// A screen that shows `text`, as a program's output would draw it.
+    #[cfg(test)]
+    pub fn showing(size: Size, text: &str) -> Self {
+        let mut emulator = Emulator::new(size);
+        emulator.feed(text.replace('\n', "\r\n").as_bytes());
+        Self(Arc::new(Mutex::new(emulator)))
+    }
+
     pub fn text(&self) -> String {
         self.0.lock().expect("screen").text()
     }

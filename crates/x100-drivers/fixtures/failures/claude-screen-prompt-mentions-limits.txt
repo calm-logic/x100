@@ -1,0 +1,3 @@
+> A task for you: Show why each agent waits
+Waiting for driver: Login 7-day usage limit 100%, resets Dec 1, 1am
+- Usage instead of Budget: one optional project usage limit, reset weekly
