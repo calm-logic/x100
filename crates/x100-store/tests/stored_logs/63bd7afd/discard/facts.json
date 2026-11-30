@@ -1,0 +1,423 @@
+{
+  "daemon": {
+    "cool_offs": 0,
+    "credentials": {},
+    "events": 4,
+    "harnesses": {
+      "hns_01M8NS1ZEM4Z3MA8TTFQ5KXNJA": {
+        "kind": {
+          "custom": {
+            "name": "fake-discard"
+          }
+        },
+        "models": [
+          "fake-small"
+        ],
+        "tiers": [
+          "mid"
+        ]
+      }
+    },
+    "jobs": {},
+    "machines": {
+      "mch_01M8NS1ZEMKTG6HBEE9VGKQ07T": {
+        "cap": 16,
+        "harnesses": 1,
+        "name": "local"
+      }
+    },
+    "projects": [
+      "prj_01M8NS1ZJ5C3NQZD33BSVPT8FD"
+    ],
+    "settings": {
+      "accounts": [],
+      "build_memory_floor": 8589934592,
+      "build_slots": 2,
+      "build_slots_dir": null,
+      "chief_and_leads_below": 97,
+      "compact_at_context": 50,
+      "cool_off": {
+        "nanos": 0,
+        "secs": 600
+      },
+      "decision_model": null,
+      "decision_threshold": 70,
+      "default_wait_deadline": {
+        "nanos": 0,
+        "secs": 86400
+      },
+      "desktop_notifications": true,
+      "disk_floor": 53687091200,
+      "github": null,
+      "homebox": null,
+      "last_turn_limit": {
+        "nanos": 0,
+        "secs": 180
+      },
+      "limit_fallback": {
+        "nanos": 0,
+        "secs": 3600
+      },
+      "memory_floor": 2147483648,
+      "minimum_repeat": {
+        "nanos": 0,
+        "secs": 300
+      },
+      "new_work_below": 90,
+      "projects_root": null,
+      "retire_after_age": {
+        "nanos": 0,
+        "secs": 14400
+      },
+      "retire_after_tasks": 10,
+      "retire_at_context": 70,
+      "run_without_sandbox": false,
+      "sandbox_programs": [],
+      "stall_timeout": {
+        "nanos": 0,
+        "secs": 300
+      },
+      "start_pack_share": 50,
+      "terminal_drivers_per_login": 4,
+      "turns_without_progress": 1
+    }
+  },
+  "projects": {
+    "prj_01M8NS1ZJ5C3NQZD33BSVPT8FD": {
+      "actions": {
+        "act_01M8NS1ZQ2M5QJC1J19RZ0PFZD": {
+          "agent": "agt_01M8NS1ZKCF6ZMN9YW6BYVG7MH",
+          "error": null,
+          "request": "tool",
+          "state": "CarriedOut"
+        },
+        "act_01M8NS1ZT599QA9EJSXWQVNJDR": {
+          "agent": "agt_01M8NS1ZKCF6ZMN9YW6BYVG7MH",
+          "error": null,
+          "request": "tool",
+          "state": "CarriedOut"
+        },
+        "act_01M8NS1ZT812NM8J3NXF1D18XN": {
+          "agent": "agt_01M8NS1ZKCF6ZMN9YW6BYVG7MH",
+          "error": null,
+          "request": "tool",
+          "state": "CarriedOut"
+        },
+        "act_01M8NS1ZTDBZN2ZVHVY5H27PK9": {
+          "agent": "agt_01M8NS1ZKCF6ZMN9YW6BYVG7MH",
+          "error": null,
+          "request": "tool",
+          "state": "CarriedOut"
+        },
+        "act_01M8NS1ZTHG77NEGFS8EZ0HXZS": {
+          "agent": "agt_01M8NS1ZKCF6ZMN9YW6BYVG7MH",
+          "error": null,
+          "request": "tool",
+          "state": "CarriedOut"
+        },
+        "act_01M8NS1ZTM8TCFC0NYVE3TWK64": {
+          "agent": "agt_01M8NS1ZKCF6ZMN9YW6BYVG7MH",
+          "error": null,
+          "request": "tool",
+          "state": "CarriedOut"
+        },
+        "act_01M8NS1ZTS7PG2FSDJZN7WTZK6": {
+          "agent": "agt_01M8NS1ZKCF6ZMN9YW6BYVG7MH",
+          "error": null,
+          "request": "tool",
+          "state": "CarriedOut"
+        },
+        "act_01M8NS1ZW19EGRKH9WRBD396J2": {
+          "agent": "agt_01M8NS1ZKCF6ZMN9YW6BYVG7MH",
+          "error": null,
+          "request": "tool",
+          "state": "CarriedOut"
+        },
+        "act_01M8NS1ZW5615M5PTXK45AJX46": {
+          "agent": "agt_01M8NS1ZKCF6ZMN9YW6BYVG7MH",
+          "error": null,
+          "request": "tool",
+          "state": "CarriedOut"
+        },
+        "act_01M8NS1ZWBBK971QQWT8A47QZ1": {
+          "agent": "agt_01M8NS1ZKCF6ZMN9YW6BYVG7MH",
+          "error": null,
+          "request": "tool",
+          "state": "CarriedOut"
+        },
+        "act_01M8NS1ZWEQEPDQ4XA2S3WYX2M": {
+          "agent": "agt_01M8NS1ZKCF6ZMN9YW6BYVG7MH",
+          "error": null,
+          "request": "tool",
+          "state": "CarriedOut"
+        },
+        "act_01M8NS1ZWJSJDG3AC2Q1V5Q25K": {
+          "agent": "agt_01M8NS1ZKCF6ZMN9YW6BYVG7MH",
+          "error": null,
+          "request": "tool",
+          "state": "CarriedOut"
+        },
+        "act_01M8NS1ZWQ8NF0JVGGG2YT685Q": {
+          "agent": "agt_01M8NS1ZKCF6ZMN9YW6BYVG7MH",
+          "error": null,
+          "request": "tool",
+          "state": "CarriedOut"
+        },
+        "act_01M8NS1ZWT5TC1Y417X104T45V": {
+          "agent": "agt_01M8NS1ZKCF6ZMN9YW6BYVG7MH",
+          "error": null,
+          "request": "tool",
+          "state": "CarriedOut"
+        }
+      },
+      "agents": {
+        "agt_01M8NS1ZKCF6ZMN9YW6BYVG7MH": {
+          "cost": 0,
+          "drivers": 2,
+          "memories": [],
+          "open_tasks": 1,
+          "parent": null,
+          "position": "ceo",
+          "processes": [],
+          "retired": false,
+          "role": null,
+          "skills": 0,
+          "state": "Waiting(OnWaits)",
+          "waits": 1
+        }
+      },
+      "chat": [
+        "message",
+        "message",
+        "message",
+        "message",
+        "message"
+      ],
+      "chief": "agt_01M8NS1ZKCF6ZMN9YW6BYVG7MH",
+      "chief_rating": {
+        "effort": null,
+        "message": "msg_01M8NS1ZKJYMRFDW1W48BE0MBG",
+        "rated": "not_connected",
+        "tier": "mid"
+      },
+      "code_dir": "/work/test/roadmap",
+      "drivers": {
+        "drv_01M8NS1ZKTK0QM58DYCPVSD2F9": {
+          "agent": "agt_01M8NS1ZKCF6ZMN9YW6BYVG7MH",
+          "cost": 0,
+          "ended": true,
+          "harness": "hns_01M8NS1ZEM4Z3MA8TTFQ5KXNJA",
+          "model": "fake-small",
+          "purpose": "work",
+          "state": "Ended",
+          "turns": 1,
+          "why": "wake"
+        },
+        "drv_01M8NS1ZQR55BMCJPGP0AN5NAX": {
+          "agent": "agt_01M8NS1ZKCF6ZMN9YW6BYVG7MH",
+          "cost": 0,
+          "ended": true,
+          "harness": "hns_01M8NS1ZEM4Z3MA8TTFQ5KXNJA",
+          "model": "fake-small",
+          "purpose": "work",
+          "state": "Failed",
+          "turns": 2,
+          "why": "new_task"
+        }
+      },
+      "events": 103,
+      "files": {},
+      "grants": [],
+      "homebox": false,
+      "intent": "Keep the roadmap current.",
+      "jobs": {
+        "job_01M8NS1ZQMNA80AH34GH8X4G90": {
+          "does": "routine",
+          "fired": 0,
+          "state": "Cancelled"
+        },
+        "job_01M8NS1ZTSW989TPJ910034J1A": {
+          "does": "routine",
+          "fired": 0,
+          "state": "Cancelled"
+        },
+        "job_01M8NS1ZVMTAVWNW4Q0XXXYSSB": {
+          "does": "routine",
+          "fired": 0,
+          "state": "Cancelled"
+        },
+        "job_01M8NS1ZWQKG727NQHMVMAGXVG": {
+          "does": "wake",
+          "fired": 0,
+          "state": "Scheduled"
+        },
+        "job_01M8NS1ZWTKEHHN2YM3ZC8TWZF": {
+          "does": "routine",
+          "fired": 0,
+          "state": "Scheduled"
+        }
+      },
+      "messages": {
+        "msg_01M8NS1ZKJYMRFDW1W48BE0MBG": {
+          "attachments": 0,
+          "awaited": false,
+          "body": "Prepare the roadmap",
+          "in_reply_to": null,
+          "reply": null,
+          "route": "builder_to_ceo"
+        },
+        "msg_01M8NS1ZTMTK2B9G4KJCGDCBFA": {
+          "attachments": 0,
+          "awaited": true,
+          "body": "Before discard: {\"matches\":[{\"assignee\":null,\"number\":\"T-002\",\"parent\":\"tsk_01M8NS1ZQ2QSHNX354YVCDW3TX\",\"priority\":\"normal\",\"status\":\"new_idea\",\"task\":\"tsk_01M8NS1ZT5RJBXBG2XT97ZDF6P\",\"title\":\"Obsolete decision\"},{\"assignee\":null,\"number\":\"T-003\",\"parent\":\"tsk_01M8NS1ZT5RJBXBG2XT97ZDF6P\",\"priority\":\"normal\",\"status\":\"new_idea\",\"task\":\"tsk_01M8NS1ZT8GDDVDA05A6E3Q4JY\",\"title\":\"Obsolete follow-up\"},{\"assignee\":null,\"number\":\"T-004\",\"parent\":\"tsk_01M8NS1ZQ2QSHNX354YVCDW3TX\",\"priority\":\"normal\",\"status\":\"new_idea\",\"task\":\"tsk_01M8NS1ZTDHTEYHFB69JWVSBJ8\",\"title\":\"Publish the plan\"}],\"total\":3}",
+          "in_reply_to": null,
+          "reply": "msg_01M8NS1ZV0EEH3701B4JGJ8146",
+          "route": "ceo_to_builder"
+        },
+        "msg_01M8NS1ZV0EEH3701B4JGJ8146": {
+          "attachments": 0,
+          "awaited": false,
+          "body": "Discard the obsolete plan",
+          "in_reply_to": "msg_01M8NS1ZTMTK2B9G4KJCGDCBFA",
+          "reply": null,
+          "route": "builder_to_ceo"
+        },
+        "msg_01M8NS1ZWE8E5CJ20362WJBGP6": {
+          "attachments": 0,
+          "awaited": false,
+          "body": "After discard: {\"matches\":[{\"assignee\":null,\"number\":\"T-004\",\"parent\":\"tsk_01M8NS1ZQ2QSHNX354YVCDW3TX\",\"priority\":\"normal\",\"status\":\"new_idea\",\"task\":\"tsk_01M8NS1ZTDHTEYHFB69JWVSBJ8\",\"title\":\"Publish the plan\"}],\"total\":1}",
+          "in_reply_to": null,
+          "reply": null,
+          "route": "ceo_to_builder"
+        },
+        "msg_01M8NS1ZWJKD4BQCB5X1GJQW94": {
+          "attachments": 0,
+          "awaited": false,
+          "body": "Discard history: #70 at 1796027252609 discarded by Chief (agt_01M8NS1ZKCF6ZMN9YW6BYVG7MH): tsk_01M8NS1ZT8GDDVDA05A6E3Q4JY: The owner already answered.\n#69 at 1796027252609 discarded by Chief (agt_01M8NS1ZKCF6ZMN9YW6BYVG7MH): tsk_01M8NS1ZT5RJBXBG2XT97ZDF6P: The owner already answered.",
+          "in_reply_to": null,
+          "reply": null,
+          "route": "ceo_to_builder"
+        }
+      },
+      "name": "Roadmap cleanup",
+      "preview": null,
+      "rating_due": false,
+      "reflections": [],
+      "repository": null,
+      "settings": {
+        "allowed": [
+          "hns_01M8NS1ZEM4Z3MA8TTFQ5KXNJA"
+        ],
+        "ask_me_about": "high_risk_only",
+        "budget": 100000000,
+        "lab_share": 10,
+        "reflection": {
+          "after_accepted": true,
+          "at_round_end": true,
+          "every": "off",
+          "reshape_team": false,
+          "when_stalled": true
+        },
+        "remote_repo": false,
+        "review": {
+          "check": null,
+          "merges": null
+        },
+        "sandbox": {
+          "build_room": null,
+          "env": {},
+          "show": []
+        },
+        "trial_before_commit": false
+      },
+      "signals": {},
+      "skills": [
+        {
+          "name": "executive-summary",
+          "scope": "shared"
+        }
+      ],
+      "specs": {},
+      "tasks": {
+        "tsk_01M8NS1ZQ2QSHNX354YVCDW3TX": {
+          "ask": "Prepare the roadmap.",
+          "assignee": "agt_01M8NS1ZKCF6ZMN9YW6BYVG7MH",
+          "delegator": "builder",
+          "merged": false,
+          "outcome": null,
+          "parent": null,
+          "progress": true,
+          "raised_by": "builder",
+          "serves": "BRD",
+          "state": "InProgress",
+          "summary": null,
+          "thread": 0,
+          "title": "Prepare the roadmap"
+        },
+        "tsk_01M8NS1ZT5RJBXBG2XT97ZDF6P": {
+          "ask": "Record the owner's decision.",
+          "assignee": null,
+          "delegator": null,
+          "merged": false,
+          "outcome": null,
+          "parent": "tsk_01M8NS1ZQ2QSHNX354YVCDW3TX",
+          "progress": false,
+          "raised_by": {
+            "agent": "agt_01M8NS1ZKCF6ZMN9YW6BYVG7MH"
+          },
+          "serves": null,
+          "state": "Discarded",
+          "summary": null,
+          "thread": 0,
+          "title": "Obsolete decision"
+        },
+        "tsk_01M8NS1ZT8GDDVDA05A6E3Q4JY": {
+          "ask": "Confirm the wording.",
+          "assignee": null,
+          "delegator": null,
+          "merged": false,
+          "outcome": null,
+          "parent": "tsk_01M8NS1ZT5RJBXBG2XT97ZDF6P",
+          "progress": false,
+          "raised_by": {
+            "agent": "agt_01M8NS1ZKCF6ZMN9YW6BYVG7MH"
+          },
+          "serves": null,
+          "state": "Discarded",
+          "summary": null,
+          "thread": 0,
+          "title": "Obsolete follow-up"
+        },
+        "tsk_01M8NS1ZTDHTEYHFB69JWVSBJ8": {
+          "ask": "Write down the plan.",
+          "assignee": null,
+          "delegator": null,
+          "merged": false,
+          "outcome": null,
+          "parent": "tsk_01M8NS1ZQ2QSHNX354YVCDW3TX",
+          "progress": false,
+          "raised_by": {
+            "agent": "agt_01M8NS1ZKCF6ZMN9YW6BYVG7MH"
+          },
+          "serves": null,
+          "state": "NewIdea",
+          "summary": null,
+          "thread": 0,
+          "title": "Publish the plan"
+        }
+      },
+      "terminals": {},
+      "transcripts": {
+        "agt_01M8NS1ZKCF6ZMN9YW6BYVG7MH": {
+          "driver_changed": 2,
+          "start_pack": 2,
+          "tool_call": 11,
+          "tool_result": 11,
+          "turn_ended": 3,
+          "turn_started": 3
+        }
+      },
+      "trials": {}
+    }
+  }
+}
