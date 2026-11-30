@@ -15,6 +15,7 @@ use tokio::io::AsyncReadExt;
 use x100_core::effort::Effort;
 use x100_core::harness::ModelName;
 use x100_core::money::Money;
+use x100_core::objective::read_output;
 use x100_core::time::{Clock, FakeClock, Timestamp};
 use x100_drivers::claude::{ClaudeCode, ClaudeCodeConfig};
 use x100_drivers::fake::FakeHarness;
@@ -215,7 +216,6 @@ pub async fn run(
         }
         rounds.push(RoundRow {
             round: n,
-            checkpoint: None,
             ended: if by_round_budget {
                 RoundEnding::Budget
             } else {
@@ -387,11 +387,11 @@ async fn eval(
     };
     let result = match tokio::time::timeout(ctx.task.eval_limit, ran).await {
         Ok(Ok(out)) => {
-            let (score, summary) = crate::score::read_output(&out);
+            let (score, summary) = read_output(&out);
             let failure = score
                 .is_none()
                 .then(|| "the eval's last line was not a number".to_owned());
-            (score, summary, failure)
+            (score.map(|s| s.get()), summary, failure)
         }
         Ok(Err(why)) => (None, Vec::new(), Some(why)),
         Err(_) => (None, Vec::new(), Some("the eval ran past its limit".into())),
@@ -402,7 +402,7 @@ async fn eval(
 }
 
 fn command(ctx: &Ctx<'_>) -> String {
-    crate::team::score_command(&ctx.scorer, &ctx.browser)
+    crate::team::objective_command(&ctx.scorer, &ctx.browser)
 }
 
 fn git(dir: &Path, args: &[&str]) -> Result<(), String> {

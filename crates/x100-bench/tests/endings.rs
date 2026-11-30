@@ -34,22 +34,6 @@ steps = [
 ]
 
 [[turn]]
-when = { input_contains = "Benchmark round" }
-steps = [
-  { usage = { input = 1000, output = 100, cost_micros = 250000 } },
-  { call = { message = { to = "builder", body = "Should the page be green or blue?", attachments = [] } }, save = "q" },
-  { call = { wait = { on = { reply = { message = "{{q.message}}", from = "builder" } }, task = "{{input:Task}}", progress = { note = "Asked.", done = 10 } } } },
-]
-
-[[turn]]
-when = { input_contains = "Benchmark round" }
-repeat = true
-steps = [
-  { usage = { input = 1000, output = 100, cost_micros = 250000 } },
-  { call = { report = { task = "{{input:Task}}", outcome = "completed", summary = "Done.", no_evidence = "Nothing to show." } } },
-]
-
-[[turn]]
 when = { input_contains = "A message from the builder." }
 steps = [
   { call = { set_up_project = { name = "Shelf", intent = "Lend books.", brief = "Lend books." } } },
@@ -61,6 +45,14 @@ steps = [
   { usage = { input = 1000, output = 100, cost_micros = 250000 } },
   { call = { message = { to = "builder", body = "Should the page be green or blue?", attachments = [] } }, save = "q" },
   { call = { wait = { on = { reply = { message = "{{q.message}}", from = "builder" } }, task = "{{input:Current task}}", progress = { note = "Asked.", done = 10 } } } },
+]
+
+[[turn]]
+when = { input_contains = "A task for you: Round" }
+repeat = true
+steps = [
+  { usage = { input = 1000, output = 100, cost_micros = 250000 } },
+  { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "Done.", no_evidence = "Nothing to show." } } },
 ]
 
 [[turn]]
@@ -86,7 +78,12 @@ async fn a_question_is_answered_by_the_script_and_without_an_answer_the_run_is_b
     let answered = x100_bench::run::run(&mut common::plan(&task, Arm::Fixed, 1, &out, &browser))
         .await
         .unwrap();
-    assert_eq!(answered.ending, Ending::Idle, "{}", answered.ending.words());
+    assert_eq!(
+        answered.ending,
+        Ending::Budget,
+        "{}",
+        answered.ending.words()
+    );
     let acts: Vec<_> = answered
         .operator
         .iter()
@@ -163,20 +160,17 @@ efforts = ["low", "medium", "high"]
 price = { input = 1.0, output = 5.0 }
 
 [[turn]]
-when = { input_contains = "Benchmark round" }
-repeat = true
-steps = [
-  { usage = { input = 1000, output = 100, cost_micros = 100000 } },
-  # The round keeps the chief at work past the wall-clock limit: a running command is work,
-  # so the run is not idle while it lasts. Nothing here merges, so no checkpoint is scored.
-  { run = "sleep 60" },
-  { call = { report = { task = "{{input:Task}}", outcome = "completed", summary = "Done.", no_evidence = "Nothing to show." } } },
-]
-
-[[turn]]
 when = { input_contains = "A message from the builder." }
 steps = [
   { call = { set_up_project = { name = "Shelf", intent = "Lend books.", brief = "Lend books." } } },
+]
+
+[[turn]]
+when = { input_contains = "A task for you: " }
+repeat = true
+steps = [
+  { usage = { input = 1000, output = 100, cost_micros = 100000 } },
+  { call = { report = { task = "{{input:Current task}}", outcome = "completed", summary = "Done.", no_evidence = "Nothing to show." } } },
 ]
 
 [[turn]]
@@ -208,8 +202,7 @@ async fn a_run_in_which_nothing_happens_with_money_left_ends_idle() {
         "money was left: {:?}",
         idle.spent
     );
-    // Nothing merged to main, so the runner had no checkpoint to score.
-    assert_eq!(idle.rounds.iter().filter(|r| r.scored).count(), 0);
+    assert_eq!(idle.rounds.iter().filter(|r| r.scored).count(), 1);
     assert_eq!(found(&out.join("fixed-1")), Found::Finished);
 }
 
@@ -224,20 +217,6 @@ async fn a_run_past_its_wall_clock_limit_ends_there() {
     std::fs::write(&script, GOES_ON).unwrap();
     let mut task = Task::read(&task_dir).unwrap();
     task.scripts.team = script;
-    // A no-progress warning is deliberately left unanswered so the wall-clock limit, rather
-    // than the operator script, ends this run.
-    task.operator.on.insert(Waits::GaveUp, Rule::Leave);
-    for waits in [
-        Waits::NoDriver,
-        Waits::WaitRanOut,
-        Waits::DriversFailed,
-        Waits::Unanswered,
-        Waits::Stopped,
-        Waits::Paused,
-        Waits::Harness,
-    ] {
-        task.operator.on.insert(waits, Rule::Leave);
-    }
     let out = dir.path().join("out");
     let mut plan = common::plan(&task, Arm::Fixed, 1, &out, &browser);
     plan.wall_limit = Duration::from_secs(20);
@@ -246,8 +225,11 @@ async fn a_run_past_its_wall_clock_limit_ends_there() {
     assert_eq!(ran.ending, Ending::WallClock, "{}", ran.ending.words());
     assert!(started.elapsed() < Duration::from_secs(60));
     assert!(ran.spent < ran.given.budget);
-    // It was going on until the limit, not idle: the chief's command ran past the limit.
-    assert!(started.elapsed() >= Duration::from_secs(20));
+    assert!(
+        ran.rounds.iter().filter(|r| r.scored).count() >= 2,
+        "it was going on: {:?}",
+        ran.rounds.len()
+    );
     assert_eq!(found(&out.join("fixed-1")), Found::Finished);
 }
 
@@ -382,13 +364,10 @@ async fn a_run_whose_daemon_was_killed_under_it_fails_and_starts_again() {
     let mut child = k.runner();
     let dir = k.run_dir();
     let daemon = daemon_of(&dir);
-    // Once the runner has copied its private suite, it is watching ordinary project rounds.
+    // Once the objective is set, the runner is watching the rounds.
     let until = Instant::now() + Duration::from_secs(60);
-    while common::find(&dir.join("hidden"), "suite.toml").is_empty() {
-        assert!(
-            Instant::now() < until,
-            "the runner never prepared its hidden suite"
-        );
+    while common::find(&dir.join("data/projects"), "suite.toml").is_empty() {
+        assert!(Instant::now() < until, "the objective was never set");
         std::thread::sleep(Duration::from_millis(100));
     }
     std::thread::sleep(Duration::from_secs(1));

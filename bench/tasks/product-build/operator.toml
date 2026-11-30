@@ -10,9 +10,6 @@ ask_me_about = "high_risk_only"
 question = { answer = "I am away and cannot answer. Decide as you think best, say what you decided, and carry on." }
 # An action held for the builder is denied: nobody is there to weigh it.
 held = "deny"
-# The evolving arm asks the chief to reshape the team after the runner reports a stall. This is
-# the benchmark's scripted builder approval, while other held actions remain denied above.
-team_change = "approve"
 # A merge held for the builder goes in: work the chief accepted is the product.
 merge = "approve"
 # The builder's task given up, or the builder's messages left unanswered: one fixed nudge.

@@ -539,8 +539,10 @@ async fn twenty_agents_run_a_scripted_project_to_the_end_within_the_caps() {
     };
     let pid = daemon.pid();
     let (mut most_live, mut most_room_kb, mut most_children) = (0usize, 0u64, 0usize);
-    // The CPU of the run is counted from here, as its memory is: the daemon's own time, and the
-    // time of the children it has waited for, which holds every agent process it started.
+    // CPU is counted over the same window as memory: from after the brief's send returned until
+    // the run is finished. The daemon's own time is exact for that window. The children's time is
+    // only what the daemon has reaped (cutime and cstime count children it has waited for), so an
+    // agent process still alive at the end, such as a warm driver, is not in it.
     let (cpu_daemon0, cpu_children0) = cpu_ticks(pid);
     let load0 = load_average();
     let started = std::time::Instant::now();
@@ -633,13 +635,13 @@ async fn twenty_agents_run_a_scripted_project_to_the_end_within_the_caps() {
     let daemon_cpu = cpu_daemon1.saturating_sub(cpu_daemon0) as f64 / 100.0;
     let agents_cpu = cpu_children1.saturating_sub(cpu_children0) as f64 / 100.0;
     eprintln!(
-        "TWENTY CPU: daemon {daemon_cpu:.2} s, agent processes {agents_cpu:.2} s over {took:?} \
-         on {} cores; load average {load0} at the start, {load1} at the end",
+        "TWENTY CPU: daemon {daemon_cpu:.2} s, reaped agent-process CPU {agents_cpu:.2} s over \
+         {took:?} on {} cores; load average {load0} at the start, {load1} at the end",
         std::thread::available_parallelism().map_or(0, |n| n.get())
     );
 }
 
-/// The daemon's own CPU time and that of the children it has waited for, in clock ticks, from
+/// The daemon's own CPU time and that of the children it has reaped, in clock ticks, from
 /// `/proc/<pid>/stat`: `utime + stime` and `cutime + cstime`.
 fn cpu_ticks(pid: u32) -> (u64, u64) {
     let Ok(stat) = std::fs::read_to_string(format!("/proc/{pid}/stat")) else {

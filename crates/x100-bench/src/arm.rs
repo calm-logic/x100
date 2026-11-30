@@ -24,8 +24,8 @@ pub enum Arm {
     Solo,
     /// x100 with the team the chief first forms, never changed, and reflection off.
     Fixed,
-    /// x100 with runner-owned external scoring and the chief allowed to reshape the team when
-    /// the runner reports a stall.
+    /// x100 with reflection at every round's end and on a stall, and the chief allowed to reshape
+    /// the team itself.
     Evolving,
 }
 
@@ -46,15 +46,13 @@ impl Arm {
             Arm::Solo => "one coding agent, outside x100, told each round to improve the score",
             Arm::Fixed => "x100 with the first team the chief forms, never changed, reflection off",
             Arm::Evolving => {
-                "x100 with runner-owned scoring and the chief allowed to reshape the team on a \
-                 reported stall"
+                "x100 with reflection at each round's end and on a stall, and the chief allowed \
+                 to reshape the team itself"
             }
         }
     }
 
-    /// The retained project settings for an x100 arm. Scoring is runner-owned, so project reflection
-    /// stays off; the evolving arm's runner sends stall context to the chief and permits a scripted
-    /// team reshape.
+    /// The reflection settings of an x100 arm: the one thing the two differ in.
     pub fn reflection(self) -> Option<ReflectionSettings> {
         match self {
             Arm::Solo => None,
@@ -66,11 +64,8 @@ impl Arm {
                 reshape_team: false,
             }),
             Arm::Evolving => Some(ReflectionSettings {
-                at_round_end: false,
-                when_stalled: false,
-                after_accepted: false,
-                every: ReflectEvery::Off,
                 reshape_team: true,
+                ..ReflectionSettings::NEW_PROJECT
             }),
         }
     }
@@ -167,7 +162,7 @@ pub fn lab_share() -> Percent {
 /// An x100 arm's review settings. No merge waits for the builder: nobody reads one in a run, the
 /// operator's script would answer each unread, and solo has no merge to hold. It is stated
 /// rather than left unset, since unset follows the approval level by a rule a later build may
-/// change. No check command: the score is the runner-owned scorer alone, and a check would be a
+/// change. No check command: the score is the objective's eval alone, and a check would be a
 /// second gate the task does not define.
 pub fn review() -> Review {
     Review {
