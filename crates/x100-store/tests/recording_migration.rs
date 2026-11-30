@@ -63,8 +63,8 @@ fn old_log() -> Vec<(Value, Actor, Value, Option<Value>)> {
         .iter()
         .map(|e| {
             (
-                serde_json::to_value(&e.at).unwrap(),
-                e.by.clone(),
+                serde_json::to_value(e.at).unwrap(),
+                e.by,
                 serde_json::to_value(&e.event).unwrap(),
                 None,
             )
