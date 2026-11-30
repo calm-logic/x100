@@ -438,6 +438,22 @@ Each item is tagged:
   inline as looping GIF cards inside their task thread (with their first frame decoded and shown immediately while
   remaining frames decode, **decided**, owner, 2026-11-17, as part of R6b), and commenting on evidence shares the
   task's thread.
+- **v1** One full-screen viewer opens every evidence file: a recording's card or media in a thread, a file's name, the
+  picture a comment carries, and a file's own thread. It darkens the window, shows the item at full size with a caption
+  (what it is, its task and who made it), and closes with Esc, a click outside the panel or ×. The arrow keys go through
+  the files of the same thread and stop at either end; a file's own thread goes through the project's files, since it
+  holds no task. A GIF is decoded frame by frame: Play and Pause, and a step back or forward one frame, work from the
+  buttons, Space, and `,` and `.`. Its frames are read as the viewer goes, so a long recording does not fill memory.
+  Going back, or the wrap after the last frame, decodes from the start and can hold the picture for a moment. Text and
+  logs show as scrollable monospace. Save writes the file to a folder the builder picks and reveals it there. Open
+  writes a copy to a temporary folder and opens it with the system's own app. A video plays through ffmpeg when the
+  machine has it: the app looks for `ffmpeg` and `ffprobe` on the search path, and ffmpeg is optional to install and to
+  build. The same Play, Pause and frame steps work on it. It plays MP4, M4V, MOV, WebM and Matroska, read from a local
+  private copy the viewer removes when it closes. The probe and decoder accept only the expected container family
+  and keep external tracks disabled. The viewer accepts pictures up to 8,192 pixels per side and fits output frames
+  within 640 by 640 pixels at up to 30 frames a second. The player reads no network input or stdin and plays no
+  audio. Without ffmpeg, or for another format, a video is shown by name with Save and Open. The list and caption
+  come from `x100-client::viewer`, which the other clients can share.
 - **later** Automatic retention for old recordings (7, 30 or 90 days).
 
 ### Budget
@@ -918,9 +934,3 @@ these by number.
 Questions 1 (which roles exist), 3 (sharing skills across projects) and 4 (the category's name) were decided by
 the owner on 2026-11-28 and are stated where they apply: [Team](#team), [Automatic reflection and
 evolution](#automatic-reflection-and-evolution) and [What x100 is](#what-x100-is).
-
-The Log opens on Compact outcomes in the app, terminal and builder MCP. Show housekeeping adds
-only warm-period scheduling and cancellation, checkpoints, context reports, turn charges and branch
-refreshes. Audit shows every raw row. User jobs, driver transitions, failures, notices and
-decision-model charges remain in Compact. The terminal Log uses `h` for housekeeping and `a` for
-audit; `x100 log --housekeeping` and `--raw` select the same views.

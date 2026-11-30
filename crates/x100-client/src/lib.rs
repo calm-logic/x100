@@ -34,6 +34,7 @@ pub mod paths;
 pub mod review;
 pub mod roadmap;
 /// What waits for the builder across every project, and which of it is new.
+pub mod viewer;
 pub mod waiting;
 /// How each event reads in the Log.
 pub mod wording;

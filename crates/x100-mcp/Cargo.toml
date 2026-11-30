@@ -31,5 +31,3 @@ tempfile = "3"
 # To read the daemon's log once it has stopped, for who changed a setting.
 x100-store = { path = "../x100-store" }
 tokio = { version = "1", features = ["process"] }
-# Shared Log fixtures also run when MCP is tested on its own.
-x100-core = { path = "../x100-core", features = ["testing"] }

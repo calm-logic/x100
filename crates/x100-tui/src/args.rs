@@ -22,10 +22,9 @@ commands:
   send [--project ID] MESSAGE|-    send a message to the project's chief, print its id
   chat [--project ID] [-f] [--until TEXT] [--timeout SECS]
                                    print the chat: seq, who, text
-  log [--project ID] [-n N | --all] [--raw | --housekeeping] [-f] [--until TEXT] [--timeout SECS]
+  log [--project ID] [-n N | --all] [--raw] [-f] [--until TEXT] [--timeout SECS]
                                    print the log, oldest first: seq, time, who, text;
                                    --raw prints every event, none folded or hidden
-                                   --housekeeping includes routine bookkeeping
   actions [--project ID]           list the actions waiting for you
   integrations                     what is connected: homebox, address, primary domain; github, account
   approve ID [--project ID]        approve a held action
@@ -76,7 +75,6 @@ pub enum Command {
         project: Option<ProjectId>,
         last: Option<usize>,
         raw: bool,
-        housekeeping: bool,
         follow: Follow,
     },
     Actions {
@@ -167,7 +165,6 @@ struct Flags {
     last: Option<usize>,
     all: bool,
     raw: bool,
-    housekeeping: bool,
     follow: Follow,
     positional: Vec<String>,
 }
@@ -179,7 +176,6 @@ fn flags(rest: Vec<String>) -> Result<Flags, String> {
         last: None,
         all: false,
         raw: false,
-        housekeeping: false,
         follow: Follow::default(),
         positional: Vec::new(),
     };
@@ -198,7 +194,6 @@ fn flags(rest: Vec<String>) -> Result<Flags, String> {
             }
             "--all" => f.all = true,
             "--raw" => f.raw = true,
-            "--housekeeping" => f.housekeeping = true,
             "-f" | "--follow" => f.follow.follow = true,
             "--until" => f.follow.until = Some(value("text")?),
             "--timeout" => {
@@ -267,7 +262,6 @@ fn command(name: &str, rest: Vec<String>) -> Result<Command, String> {
                 project: f.project,
                 last,
                 raw: f.raw,
-                housekeeping: f.housekeeping,
                 follow: f.follow,
             }
         }

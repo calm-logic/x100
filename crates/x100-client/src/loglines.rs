@@ -46,68 +46,11 @@ pub fn learn_file_names(events: &[Envelope<ProjectEvent>], files: &mut HashMap<F
 pub struct Row {
     /// The event it is, or for a run, the first event of the run.
     pub seq: Seq,
-    /// Latest raw event represented by this row; pagination advances by raw events.
-    pub through: Seq,
-    /// One of the routine records hidden only by the Compact selector.
-    pub housekeeping: bool,
     pub at: String,
     /// The agent that acted, whose face the app shows. The builder and x100 have none.
     pub by: Option<AgentId>,
     pub who: String,
     pub text: String,
-}
-
-/// The same selectors on every client. Housekeeping adds routine records to compact outcomes.
-#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
-pub enum View {
-    #[default]
-    Compact,
-    Housekeeping,
-    Audit,
-}
-
-impl LogLines {
-    pub fn view(&self, view: View) -> Vec<&Row> {
-        match view {
-            View::Compact => self.iter().filter(|r| !r.housekeeping).collect(),
-            View::Housekeeping => self.iter().collect(),
-            View::Audit => self.raw_iter().collect(),
-        }
-    }
-}
-
-/// Only PRD-77's named routine records are hidden. Job cancellation uses the typed job,
-/// so a user-scheduled job with similar wording remains visible.
-fn housekeeping(event: &ProjectEvent, n: &Names) -> bool {
-    use x100_core::driver::DriverEvent;
-    use x100_core::job::{JobEvent, ProjectJob, ProjectRoutine};
-    use x100_core::ledger::{Charge, ChargeSource};
-    match event {
-        ProjectEvent::JobScheduled(job) => matches!(
-            job.does,
-            ProjectJob::Routine(ProjectRoutine::EndWarmPeriod { .. })
-        ),
-        ProjectEvent::Job {
-            job,
-            event: JobEvent::Cancelled { .. },
-        } => n.project.job(*job).is_some_and(|j| {
-            matches!(
-                j.job.does,
-                ProjectJob::Routine(ProjectRoutine::EndWarmPeriod { .. })
-            )
-        }),
-        ProjectEvent::Checkpointed { .. }
-        | ProjectEvent::BranchRefreshed { .. }
-        | ProjectEvent::Driver {
-            event: DriverEvent::ContextReported(_),
-            ..
-        }
-        | ProjectEvent::Charged(Charge {
-            source: ChargeSource::Turn { .. },
-            ..
-        }) => true,
-        _ => false,
-    }
 }
 
 /// What one event says of its action, as far as folding goes.
@@ -282,12 +225,6 @@ impl LogLines {
                 .map(|(i, task)| (task.task.id, i + 1))
                 .collect()
         };
-        let mut through = vec![Seq(0); runs.len()];
-        for m in &self.made {
-            if let Some(r) = m.action.and_then(|(id, _)| run_of.get(&id)) {
-                through[*r] = through[*r].max(m.row.seq);
-            }
-        }
         let mut placed = vec![false; runs.len()];
         let mut shown = Vec::with_capacity(self.made.len());
         for (i, m) in self.made.iter().enumerate().rev() {
@@ -300,14 +237,6 @@ impl LogLines {
                     .and_then(|a| a.classification.as_ref())
             {
                 shown.push(Shown::Run(Row {
-                    through: self
-                        .made
-                        .iter()
-                        .filter(|m| m.action.is_some_and(|(action, _)| action == *id))
-                        .map(|m| m.row.seq)
-                        .max()
-                        .unwrap_or(m.row.seq)
-                        .max(m.row.seq),
                     text: wording::rated_task_comment(
                         n,
                         comment,
@@ -332,8 +261,6 @@ impl LogLines {
                     let line = run.line(n);
                     shown.push(Shown::Run(Row {
                         seq: m.row.seq,
-                        through: through[r],
-                        housekeeping: false,
                         at: m.row.at.clone(),
                         by: Some(run.rated.record.action.agent),
                         who: line.who,
@@ -519,8 +446,6 @@ fn made(e: &Envelope<ProjectEvent>, n: &Names) -> Made {
         },
         row: Row {
             seq: e.seq,
-            through: e.seq,
-            housekeeping: housekeeping(&e.event, n),
             at: words::moment(e.at),
             by: match e.by {
                 Actor::Agent(a) => Some(a),

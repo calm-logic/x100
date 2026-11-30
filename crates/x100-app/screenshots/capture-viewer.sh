@@ -1,7 +1,16 @@
 #!/usr/bin/env bash
-# Native Compact, housekeeping and audit selectors on a private display supplied by the caller.
-# Uses the normal roadmap fake-harness scenario. Build binaries first; X100_BIN may name them.
-# Usage: capture-log.sh DISPLAY OUT_DIR
+# The full-screen evidence viewer in the real window, on an X display the caller names and owns,
+# such as a private Xvfb: x100d on the fake clock with roadmap.toml, beside this script, a shop
+# project with a planned task, and the task's evidence seeded by `seed_viewer` (a recording and a
+# run log). The app opens the task's thread, the recording's card opens the viewer, the arrow keys
+# step through the thread's files and stop at each end, Space plays the GIF and pauses it, and
+# Escape closes the viewer. The window and the
+# display are recorded with ffmpeg to viewer.gif; stills are taken with xwd. Builds nothing: run
+# `cargo build -p x100d -p x100-app -p x100-tui --bins` and `cargo build -p x100-app --example
+# seed_viewer` first. Coordinates assume the app's 1400x900 window at the screen's top left, with
+# no window manager.
+#
+# Usage: capture-viewer.sh DISPLAY [OUT_DIR]   (e.g. :96; OUT_DIR defaults to this directory)
 set -euo pipefail
 
 here=$(cd "$(dirname "$0")" && pwd)
@@ -10,7 +19,7 @@ root=$(cd "$here/../../.." && pwd)
 [[ ${1:-} == :* ]] || { echo "usage: capture-viewer.sh DISPLAY [OUT_DIR]" >&2; exit 2; }
 export DISPLAY=$1
 out=${2:-$here}
-bin=${X100_BIN:-$root/target/debug}
+bin=$root/target/debug
 # Short, so the daemon's socket path stays well under the 108 characters a socket may have.
 work=$(mktemp -d /tmp/x100-viewer.XXXXXX)
 mkdir -m 700 "$work/runtime"
@@ -46,6 +55,9 @@ task() {
 
 shop=$(x100 new "Launch the Fernleaf shop")
 planned=$(task "$shop" "Add a newsletter link" NewIdea)
+# The recording and the run log, attached to the planned task's thread as evidence.
+"$bin/examples/seed_viewer" "$work/data/x100d.sock" "$shop" "$planned" "$root/docs/media/tabs.gif" >/dev/null
+
 RUST_LOG=info "$bin/x100-app" --socket "$work/data/x100d.sock" >"$work/app.log" 2>&1 &
 app=$!
 
@@ -75,18 +87,33 @@ ffmpeg -loglevel error -y -f x11grab -framerate 10 -video_size 1400x900 -i "$DIS
 ffm=$!
 sleep 1
 
-# Open the project's Log, then include housekeeping and every audit event, and return to Compact.
+# The shop's Tasks tab, then the planned task's thread beside the tree.
 drive click 85 110 sleep 1
-drive click 875 23 sleep 2
-shot log-compact
-drive click 670 62 sleep 1
-shot log-housekeeping
-drive click 730 98 sleep 1
-shot log-audit
-drive click 730 98 sleep 1
-drive click 670 62 sleep 1
-shot log-return
+drive click 741 23 sleep 1
+drive click 735 207 sleep 2
+shot viewer-thread
+
+# The recording's card opens the viewer on the recording, the first of the thread's two files.
+drive click 1282 500 sleep 2
+shot viewer-open
+# Space plays the GIF; Space again pauses it, and the period key steps one frame on.
+drive key space sleep 2
+shot viewer-playing
+drive key space sleep 1
+drive key period sleep 1
+shot viewer-frame
+# Left at the first file does not move; Right goes to the run log, and Right again stops there.
+drive key Left sleep 1
+drive key Right sleep 2
+shot viewer-log
+drive key Right sleep 1
+drive key Left sleep 1
+# Escape closes the viewer, and the thread is back.
+drive key Escape sleep 2
+shot viewer-closed
+
 kill -INT "$ffm"
 wait "$ffm" 2>/dev/null || true
 ffm=
-ffmpeg -loglevel error -y -i "$work/walk.mkv" -vf "fps=8,scale=960:-1:flags=lanczos,split[a][b];[a]palettegen[p];[b][p]paletteuse" "$out/log.gif"
+ffmpeg -loglevel error -y -i "$work/walk.mkv" -vf "fps=8,scale=960:-1:flags=lanczos,split[a][b];[a]palettegen[p];[b][p]paletteuse" "$out/viewer.gif"
+echo "captured $out/viewer.gif"

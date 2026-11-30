@@ -326,30 +326,12 @@ async fn the_builder_runs_a_project_over_mcp() {
     .await;
     assert!(answer.contains("chief"), "{answer}");
     assert!(answer.contains("A demo it is. Setting it up."), "{answer}");
-    let question = call(
-        &mcp,
-        "wait",
-        json!({ "until": "inbox", "after": after(&answer) }),
-    )
-    .await;
+    let question = call(&mcp, "wait", json!({ "until": "inbox" })).await;
     assert!(
         question.contains("The chief asks: Blue or green?"),
         "{question}"
     );
     assert!(question.contains("settle with `send`"), "{question}");
-
-    // A still-open question is not repeated by a no-after delta wait or by its current cursor.
-    for args in [
-        json!({ "until": "inbox", "timeout_secs": 0 }),
-        json!({ "after": after(&question), "timeout_secs": 0 }),
-    ] {
-        let unchanged = call(&mcp, "wait", args).await;
-        assert!(unchanged.contains("No new inbox items."), "{unchanged}");
-        assert!(
-            !unchanged.contains("The chief asks: Blue or green?"),
-            "{unchanged}"
-        );
-    }
 
     // The folder held a README, so it is an import: named, it waits for its specs and for
     // `initialize_project` before a team, and both lists say so.
@@ -467,33 +449,6 @@ async fn the_builder_runs_a_project_over_mcp() {
     assert!(team.starts_with("Chief agt_"), "{team}");
     let log = call(&mcp, "log", json!({ "last": 20 })).await;
     assert!(log.contains("Next: `log` after="), "{log}");
-    let raw = call(&mcp, "log", json!({ "after": 0, "raw": true })).await;
-    assert!(raw.lines().any(|line| line.starts_with('#')), "{raw}");
-    let summary = call(&mcp, "wait", json!({ "after": 0, "timeout_secs": 0 })).await;
-    assert!(
-        summary.contains("Log: ") && summary.contains("changed outcomes"),
-        "{summary}"
-    );
-    assert!(
-        !summary.contains("Raw log:")
-            && summary
-                .split("Log:")
-                .nth(1)
-                .unwrap()
-                .lines()
-                .all(|line| !line.starts_with('#')),
-        "{summary}"
-    );
-    let audit = call(
-        &mcp,
-        "wait",
-        json!({ "after": 0, "timeout_secs": 0, "raw": true }),
-    )
-    .await;
-    assert!(
-        audit.contains("Raw log:") && audit.lines().any(|line| line.starts_with('#')),
-        "{audit}"
-    );
     let activity = call(&mcp, "activity", json!({})).await;
     assert!(activity.contains("calls message"), "{activity}");
 
@@ -514,7 +469,7 @@ async fn wait_for(mcp: &Mcp, until: &str, needle: &str) -> String {
     let deadline = Instant::now() + 2 * WAIT;
     let mut after: Option<u64> = None;
     loop {
-        let mut args = json!({ "until": until, "timeout_secs": 10, "raw": until == "event" });
+        let mut args = json!({ "until": until, "timeout_secs": 10 });
         if let Some(a) = after {
             args["after"] = json!(a);
         }
@@ -1330,107 +1285,6 @@ async fn a_file_sent_over_mcp_reaches_the_chief_with_its_id() {
         ))),
         "the chief's start pack names the file by its id: {packs:#?}"
     );
-    mcp.cancel().await.unwrap();
-    let _ = server.wait().await;
-}
-
-#[path = "../../x100d/tests/common/until.rs"]
-mod until;
-
-fn dump(client: &Client, project: x100_core::id::ProjectId) -> String {
-    format!("{:?}", client.project(project))
-}
-
-#[tokio::test(flavor = "multi_thread")]
-async fn mcp_pages_keep_a_runs_reference_and_increase_its_count() {
-    let beginning = SCRIPT
-        .find("[[turn]]\nwhen = { start_pack_contains = \"ROLE: Chief")
-        .unwrap();
-    let ending = SCRIPT[beginning..].find("[[turn]]\nwhen = { start_pack_contains = \"ROLE: Chief\\n\", input_contains = \"Green.").unwrap() + beginning;
-    let steps = std::iter::repeat_n("  { call = { read_log = { from = 1 } } },", 140)
-        .collect::<Vec<_>>()
-        .join("\n");
-    let script = format!(
-        "{}[[turn]]\nwhen = {{ start_pack_contains = \"ROLE: Chief\\n\", input_contains = \"A task for you: Build the MCP demo\" }}\nsteps = [\n{steps}\n]\n\n{}",
-        &SCRIPT[..beginning],
-        &SCRIPT[ending..]
-    );
-    let Session {
-        daemon,
-        mut server,
-        mcp,
-    } = session(&script).await;
-    let created = call(
-        &mcp,
-        "new_project",
-        json!({ "message": "Build the MCP demo" }),
-    )
-    .await;
-    let project = id_in(&created, "Created project", "prj_").parse().unwrap();
-    let client = Client::connect(Options::new(daemon.socket(), "log-pages"))
-        .await
-        .unwrap();
-    until::until(&client, project, "140 successful log reads", |p| {
-        use x100_core::action::{ActionState, Request};
-        use x100_core::tool::ToolCall;
-        (p.actions()
-            .filter(|a| {
-                a.state == ActionState::CarriedOut
-                    && matches!(
-                        a.action.request,
-                        Request::Tool {
-                            call: ToolCall::ReadLog { .. },
-                            ..
-                        }
-                    )
-            })
-            .count()
-            == 140)
-            .then_some(())
-    })
-    .await;
-    let events = client.read_events_after(project, None, 500).await.unwrap();
-    let first = events
-        .iter()
-        .find(|e| {
-            matches!(
-                e.event,
-                x100_core::event::ProjectEvent::ActionProposed(x100_core::action::Action {
-                    request: x100_core::action::Request::Tool {
-                        call: x100_core::tool::ToolCall::ReadLog { .. },
-                        ..
-                    },
-                    ..
-                })
-            )
-        })
-        .unwrap()
-        .seq
-        .0;
-    let page = call(&mcp, "log", json!({ "after": first - 1 })).await;
-    let one = page.lines().find(|l| l.contains("read the log")).unwrap();
-    assert!(one.contains("125 times"), "{page}");
-    let next = call(&mcp, "log", json!({ "after": after(&page) })).await;
-    let two = next.lines().find(|l| l.contains("read the log")).unwrap();
-    assert_eq!(
-        one.split_whitespace().next(),
-        two.split_whitespace().next(),
-        "{page}\n{next}"
-    );
-    assert!(two.contains("140 times"), "{next}");
-    assert!(after(&next) > after(&page));
-    let raw = call(&mcp, "log", json!({ "after": first - 1, "raw": true })).await;
-    assert_eq!(raw.lines().filter(|l| l.starts_with('#')).count(), 500);
-    assert_eq!(
-        after(&raw),
-        after(&page),
-        "mode does not change the raw cursor"
-    );
-    for tool in ["log", "wait"] {
-        let (text, error) = try_call(&mcp, tool, json!({ "after": u64::MAX })).await;
-        assert!(error && text.contains("ahead"), "{tool}: {text}");
-        assert!(!text.lines().any(|line| line.starts_with('#')));
-    }
     mcp.cancel().await.unwrap();
     let _ = server.wait().await;
 }
