@@ -224,6 +224,12 @@ fn describe(state: &ProjectState, call: &ToolCall) -> String {
             format!("Comment on {on}: {}", shorten(body, 200))
         }
         T::UpdateTask { task, .. } => format!("Update the progress of {}", title(state, *task)),
+        T::SetTaskSize { task, size, why } => format!(
+            "Set the size of {} to {}: {}",
+            title(state, *task),
+            size.words(),
+            shorten(why, 160)
+        ),
         T::ReadSpec { spec } => format!("Read the {spec:?} document"),
         T::WriteSpec { spec, .. } => format!("Write the {spec:?} document"),
         T::ReadFile { file } => match state.file(*file) {
@@ -255,6 +261,27 @@ fn describe(state: &ProjectState, call: &ToolCall) -> String {
             shorten(target.shown(), 200)
         ),
         T::Remember { note, .. } => format!("Save the memory note {}", note.0),
+        T::ScratchWrite { text, .. } => {
+            format!("Note in its scratchpad: \"{}\"", shorten(text, 120))
+        }
+        T::ScratchUpdate { entry, .. } => format!("Update scratchpad entry {entry}"),
+        T::ScratchPrune { entries, agent: a } => {
+            let whose = a.map_or_else(
+                || "its own".to_owned(),
+                |a| format!("{}'s", agent(state, a)),
+            );
+            format!("Prune {} entries of {whose} scratchpad", entries.len())
+        }
+        T::Promote {
+            agent: a,
+            entry,
+            note,
+            ..
+        } => format!(
+            "Promote scratchpad entry {entry} of {} into the memory note {}",
+            agent(state, *a),
+            note.0
+        ),
         T::ReadNote { note } => format!("Read the memory note {}", note.0),
         T::SearchNotes { query } => format!("Search its notes for \"{}\"", shorten(query, 120)),
         T::SearchLog { query, .. } => {

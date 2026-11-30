@@ -85,6 +85,40 @@ steps = [
 ]
 
 [[turn]]
+when = { input_contains = "SCRATCH-WRITE" }
+repeat = true
+steps = [
+  { call = { scratch_write = { text = "make ship needs the VPN", ttl_hours = 1 } }, save = "a" },
+  { call = { scratch_write = { text = "tests live in crates/*/tests" } }, save = "b" },
+  { call = { message = { to = "builder", body = "wrote: {{a}} {{b}}", attachments = [] } } },
+]
+
+[[turn]]
+when = { input_contains = "SCRATCH-LOOK" }
+repeat = true
+steps = [
+  { call = { read_memories = { agent = "{{pack:Your id}}" } }, save = "m" },
+  { call = { message = { to = "builder", body = "looked: {{m}}", attachments = [] } } },
+]
+
+[[turn]]
+when = { input_contains = "SCRATCH-REVISE" }
+repeat = true
+steps = [
+  { call = { scratch_update = { entry = 1, text = "make ship needs the VPN on port 8443" } }, save = "u" },
+  { call = { scratch_prune = { entries = [2] } }, save = "p" },
+  { call = { message = { to = "builder", body = "revised: {{u}} {{p}}", attachments = [] } } },
+]
+
+[[turn]]
+when = { input_contains = "SCRATCH-PROMOTE" }
+repeat = true
+steps = [
+  { call = { promote = { agent = "{{pack:Your id}}", entry = 1, note = "ship-needs-vpn", prune = true } }, save = "q" },
+  { call = { message = { to = "builder", body = "promoted: {{q}}", attachments = [] } } },
+]
+
+[[turn]]
 repeat = true
 steps = [
   { call = { message = { to = "builder", body = "ok", attachments = [] } } },
@@ -101,9 +135,21 @@ struct Rig {
 }
 
 async fn rig(name: &str) -> Rig {
+    rig_on(name, None).await
+}
+
+/// A rig whose daemon runs on a fake clock that starts at `clock`, if one is given.
+async fn rig_on(name: &str, clock: Option<Timestamp>) -> Rig {
     let env = Env::new();
     std::fs::write(env.scripts.join("fake.toml"), SCRIPT).unwrap();
-    let daemon = env.spawn();
+    let daemon = match clock {
+        None => env.spawn(),
+        Some(start) => {
+            let mut args = env.daemon_args(Path::new(env!("CARGO_BIN_EXE_x100d-fake-harness")));
+            args.extend(["--fake-clock".into(), start.as_millis().to_string().into()]);
+            DaemonProc::spawn(args)
+        }
+    };
     let client = env.client().await;
     let project = create_project(&client, &env, name).await;
     let ceo = client.project(project).unwrap().project().unwrap().ceo;
@@ -637,6 +683,249 @@ async fn the_builders_skill_writes_are_checked() {
     assert!(
         matches!(missing, Err(x100_client::ClientError::Rpc(ref e)) if e.code == x100_proto::ErrorCode::NotFound),
         "{missing:?}"
+    );
+    r.daemon.terminate();
+}
+
+/// The scratchpad section of a pack: its heading line and the excerpt under it.
+fn scratch_part(pack: &str) -> &str {
+    part(
+        pack,
+        "YOUR SCRATCHPAD (",
+        &["\n\n", "\nPROJECT SPECS", "\nCURRENT TASK:"],
+    )
+}
+
+const SCRATCH_HEADING: &str = "YOUR SCRATCHPAD (short-term, apart from your memory above; \
+     entries expire; `scratch_update` and `scratch_prune` keep it true):\n";
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_scratchpad_is_recorded_survives_a_driver_replacement_and_is_promoted_with_its_source()
+{
+    let mut r = rig("scratchpad").await;
+    r.say("hello, to start a driver").await;
+
+    // Two entries, written through the daemon: events, and the CEO's record in the fold.
+    let told = r.say("SCRATCH-WRITE please").await;
+    let wrote = told.strip_prefix("wrote: ").expect("the CEO's report");
+    assert!(wrote.contains("\"entry\":1"), "{told}");
+    assert!(wrote.contains("\"entry\":2"), "{told}");
+    assert!(
+        wrote.contains("\"bounds\":{\"entries\":24,\"entry_chars\":1000,\"total_chars\":8000}")
+    );
+    let events = r.events().await;
+    let written: Vec<_> = events
+        .iter()
+        .filter_map(|(seq, e)| match e {
+            ProjectEvent::ScratchWritten {
+                agent,
+                entry,
+                text,
+                expires,
+            } => Some((*seq, *agent, entry.0, text.clone(), expires.is_some())),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        written
+            .iter()
+            .map(|(_, a, n, t, e)| (*a, *n, t.as_str(), *e))
+            .collect::<Vec<_>>(),
+        [
+            (r.ceo, 1, "make ship needs the VPN", true),
+            (r.ceo, 2, "tests live in crates/*/tests", true),
+        ],
+        "the writes are in the log, each with its own expiry"
+    );
+
+    // A new driver starts from the pack, which shows the scratchpad in a section of its own,
+    // after long-term memory and not inside it.
+    let before = r.drivers();
+    r.replace_driver().await;
+    r.say("carry on").await;
+    let pack = r.newest_pack(before).await;
+    assert_eq!(
+        scratch_part(&pack),
+        format!("{SCRATCH_HEADING}[2] tests live in crates/*/tests\n[1] make ship needs the VPN")
+    );
+    let (memory, scratchpad) = (
+        pack.find("YOUR MEMORY:").unwrap(),
+        pack.find("YOUR SCRATCHPAD (").unwrap(),
+    );
+    assert!(memory < scratchpad);
+    assert!(
+        pack[memory..scratchpad].starts_with("YOUR MEMORY: no notes yet.\n")
+            && !pack[memory..scratchpad].contains("make ship needs the VPN"),
+        "no entry is in the memory section"
+    );
+
+    // The replacement reads both tiers apart, with each entry's log event.
+    let looked = r.say("SCRATCH-LOOK please").await;
+    let (long_term, scratch) = looked
+        .split_once("# SCRATCHPAD of ")
+        .expect("the scratchpad has its own heading");
+    assert!(
+        long_term.contains(&format!("# LONG-TERM NOTES of {}", r.ceo)),
+        "{looked}"
+    );
+    assert!(!long_term.contains("make ship needs the VPN"), "{looked}");
+    let state = r.client.project(r.project).unwrap();
+    let pad = &state.agent(r.ceo).unwrap().scratchpad;
+    let second = pad.entry(x100_core::scratchpad::ScratchId(2)).unwrap();
+    assert!(
+        scratch.contains(&format!(
+            "[2] written at {}, expires at {}, log event #{}:\ntests live in crates/*/tests",
+            second.written.as_millis(),
+            second.expires.expect("a week by default").as_millis(),
+            written[1].0.0
+        )),
+        "{looked}"
+    );
+
+    // Updating and pruning change what the next driver is given.
+    let revised = r.say("SCRATCH-REVISE please").await;
+    assert!(revised.contains("\"left\":[1]"), "{revised}");
+    let before = r.drivers();
+    r.replace_driver().await;
+    r.say("carry on").await;
+    let pack = r.newest_pack(before).await;
+    assert_eq!(
+        scratch_part(&pack),
+        format!("{SCRATCH_HEADING}[1] make ship needs the VPN on port 8443")
+    );
+
+    // A promotion copies the entry into a note, cites the event that last wrote it, and prunes it.
+    let update_seq = r
+        .events()
+        .await
+        .into_iter()
+        .find_map(|(seq, e)| matches!(e, ProjectEvent::ScratchUpdated { .. }).then_some(seq))
+        .expect("the update is in the log");
+    let promoted = r.say("SCRATCH-PROMOTE please").await;
+    let reply: serde_json::Value =
+        serde_json::from_str(promoted.strip_prefix("promoted: ").expect("the report")).unwrap();
+    assert_eq!(reply["note"], "ship-needs-vpn.md");
+    assert_eq!(reply["pruned"], true);
+    assert_eq!(
+        reply["from"],
+        serde_json::json!({ "agent": r.ceo, "entry": 1, "event": update_seq.0 })
+    );
+    let note = r
+        .client
+        .list_memories(r.project, r.ceo)
+        .await
+        .expect("the daemon lists memories");
+    assert_eq!(note.notes.len(), 1);
+    assert_eq!(note.notes[0].name.0, "ship-needs-vpn.md");
+    assert_eq!(note.notes[0].sources, [update_seq]);
+    assert_eq!(
+        note.notes[0].body,
+        format!(
+            "make ship needs the VPN on port 8443\n\nPromoted by {0} from scratchpad entry 1 of \
+             {0}, written by log event #{1}.",
+            r.ceo, update_seq.0
+        )
+    );
+    assert!(
+        note.scratchpad.is_empty(),
+        "the pruned entry left the scratchpad: {:?}",
+        note.scratchpad
+    );
+    let promotion = r
+        .events()
+        .await
+        .into_iter()
+        .find_map(|(_, e)| match e {
+            ProjectEvent::ScratchPromoted {
+                agent,
+                entry,
+                source,
+                into,
+                note,
+                pruned,
+                ..
+            } => Some((agent, entry.0, source, into, note.0, pruned)),
+            _ => None,
+        })
+        .expect("the promotion is an event");
+    assert_eq!(
+        promotion,
+        (
+            r.ceo,
+            1,
+            update_seq,
+            r.ceo,
+            "ship-needs-vpn.md".to_owned(),
+            true
+        )
+    );
+    let before = r.drivers();
+    r.replace_driver().await;
+    r.say("carry on").await;
+    let pack = r.newest_pack(before).await;
+    assert!(
+        memory_part(&pack).contains("[ship-needs-vpn.md](ship-needs-vpn.md)"),
+        "{}",
+        memory_part(&pack)
+    );
+    assert!(
+        scratch_part(&pack)
+            .starts_with("YOUR SCRATCHPAD (short-term, apart from your memory above; empty:"),
+        "{}",
+        scratch_part(&pack)
+    );
+    r.daemon.terminate();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_entry_expires_on_the_daemons_clock_for_the_next_driver_and_for_the_list() {
+    let start = Timestamp::from_millis(1_794_387_600_000);
+    let hour = std::time::Duration::from_secs(3600);
+    let mut r = rig_on("expiry", Some(start)).await;
+    r.say("hello, to start a driver").await;
+    // Entry 1 lasts an hour, entry 2 the default week.
+    r.say("SCRATCH-WRITE please").await;
+    assert_eq!(
+        r.client
+            .list_memories(r.project, r.ceo)
+            .await
+            .unwrap()
+            .scratchpad
+            .iter()
+            .map(|e| (e.id.0, e.text.as_str()))
+            .collect::<Vec<_>>(),
+        [
+            (2, "tests live in crates/*/tests"),
+            (1, "make ship needs the VPN")
+        ]
+    );
+
+    // A millisecond before the hour is out, the entry still counts; at the hour, it does not.
+    r.client
+        .request(x100_proto::SetClock {
+            at: start + hour - std::time::Duration::from_millis(1),
+        })
+        .await
+        .unwrap();
+    let list = r.client.list_memories(r.project, r.ceo).await.unwrap();
+    assert_eq!(list.scratchpad.len(), 2);
+    r.client
+        .request(x100_proto::SetClock { at: start + hour })
+        .await
+        .unwrap();
+    let list = r.client.list_memories(r.project, r.ceo).await.unwrap();
+    assert_eq!(
+        list.scratchpad.iter().map(|e| e.id.0).collect::<Vec<_>>(),
+        [2]
+    );
+
+    let before = r.drivers();
+    r.replace_driver().await;
+    r.say("carry on").await;
+    let pack = r.newest_pack(before).await;
+    assert_eq!(
+        scratch_part(&pack),
+        format!("{SCRATCH_HEADING}[2] tests live in crates/*/tests")
     );
     r.daemon.terminate();
 }

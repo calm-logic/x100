@@ -372,6 +372,7 @@ fn thread_parts(p: &ProjectState, on: Target) -> Option<(String, String)> {
                 count(*recordings, "recording")
             ),
             What::Remade { words } => words.clone(),
+            What::Size { words } => words.clone(),
             What::Check { words, output, .. } => {
                 let tail: Vec<&str> = output.lines().rev().take(20).collect();
                 let tail: Vec<&str> = tail.into_iter().rev().collect();
@@ -424,6 +425,9 @@ pub fn tasks(p: &ProjectState, finished: bool) -> String {
             })
             .collect();
         let mut extra = Vec::new();
+        if !r.marks().is_empty() {
+            extra.push(r.marks());
+        }
         if !workers.is_empty() {
             extra.push(format!("with {}", workers.join(", ")));
         }
@@ -477,13 +481,19 @@ pub fn found_tasks(p: &ProjectState, found: &task_search::Search<'_>) -> String 
                 format!("  {role} {}", a.assignee)
             })
             .unwrap_or_default();
+        let marks = roadmap::marks(m.task.priority, m.task.size);
         let _ = writeln!(
             out,
-            "{}  {}  {}  {}{assignee}",
+            "{}  {}  {}  {}{}{assignee}",
             m.code(),
             m.task.task.id,
             TaskStatus::of(&m.task.state).name(),
             m.task.task.title,
+            if marks.is_empty() {
+                String::new()
+            } else {
+                format!("  [{marks}]")
+            },
         );
     }
     if found.total > found.matches.len() {
@@ -517,6 +527,15 @@ pub fn task(p: &ProjectState, task: TaskId) -> Option<String> {
             let _ = writeln!(out, "Assignee: nobody yet · {status}");
         }
     }
+    let _ = writeln!(
+        out,
+        "Priority: {} · Size: {}",
+        words::priority(t.priority),
+        match t.size {
+            Some(size) => size.words(),
+            None => "not set".to_owned(),
+        }
+    );
     if let Some(pr) = &t.progress {
         let done = pr
             .done

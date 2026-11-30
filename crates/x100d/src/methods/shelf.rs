@@ -2,21 +2,41 @@
 //! way to write a skill. Everything is read and written by the orchestrator through `x100-memory`.
 
 use x100_proto::{
-    ListMemories, ListSkills, Memories, MemoryNote, RpcError, SkillInfo, SkillWritten, Skills,
-    WriteSkill,
+    ListMemories, ListSkills, Memories, MemoryNote, RpcError, ScratchNote, SkillInfo, SkillWritten,
+    Skills, WriteSkill,
 };
 
 use super::{project, refused};
 use crate::hub::Hub;
 
 pub async fn memories(hub: &Hub, p: ListMemories) -> Result<Memories, RpcError> {
-    project(hub, p.project)?;
+    let store = project(hub, p.project)?;
     let notes = hub
         .orch
         .memories(p.project, p.agent)
         .await
         .map_err(refused)?;
+    let now = hub.clock.now();
+    let scratchpad = store.log.with_state(|s| {
+        s.agent(p.agent)
+            .map(|a| {
+                a.scratchpad
+                    .live(now)
+                    .rev()
+                    .map(|e| ScratchNote {
+                        id: e.id,
+                        text: e.text.clone(),
+                        written: e.written,
+                        touched: e.touched,
+                        expires: e.expires,
+                        source: e.source,
+                    })
+                    .collect()
+            })
+            .unwrap_or_default()
+    });
     Ok(Memories {
+        scratchpad,
         notes: notes
             .into_iter()
             .map(|n| MemoryNote {

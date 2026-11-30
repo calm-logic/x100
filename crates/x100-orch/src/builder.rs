@@ -394,6 +394,48 @@ pub(crate) fn send_back(ctx: &ProjectCtx, task: TaskId, note: String) -> Result<
     })?
 }
 
+/// The builder sets or changes a task's size and says why. Blocks.
+pub(crate) fn set_task_size(
+    ctx: &ProjectCtx,
+    task: TaskId,
+    size: x100_core::size::Size,
+    why: String,
+) -> Result<(), Refused> {
+    ctx.commit(|s, _clock| -> Decided<()> {
+        if s.task(task).is_none() {
+            return refused(Refused::NotFound(format!("no task {task}")));
+        }
+        let why = why.trim();
+        if why.is_empty() {
+            return refused(Refused::Rejected(
+                "say why the size changes: it shows in the task's timeline".into(),
+            ));
+        }
+        if let Err(e) = s.size_authority(task, Actor::Builder) {
+            return refused(Refused::WrongState(e));
+        }
+        if s.task(task).and_then(|t| t.size) == Some(size) {
+            return refused(Refused::Rejected(format!(
+                "task {task} already has size {}: nothing to change",
+                size.words()
+            )));
+        }
+        (
+            vec![(
+                Actor::Builder,
+                ProjectEvent::Task {
+                    task,
+                    event: x100_core::task::TaskEvent::SizeSet {
+                        size,
+                        why: why.to_owned(),
+                    },
+                },
+            )],
+            Ok(()),
+        )
+    })?
+}
+
 /// The builder runs a check that could not run once more: the merge is made ready again on what
 /// it goes into as it is now, and checked. Blocks.
 pub(crate) fn check_again(ctx: &ProjectCtx, task: TaskId) -> Result<(), Refused> {

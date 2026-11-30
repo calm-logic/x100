@@ -21,6 +21,7 @@ pub enum Tool {
     Comment,
     Tasks,
     Task,
+    SetTaskSize,
     MergeDiff,
     ReviewMerge,
     Files,
@@ -423,6 +424,23 @@ pub const TOOLS: &[Spec] = &[
                 Kind::Text,
                 "The task's id (tsk_...) or number (T-004).",
             ),
+        ],
+    },
+    Spec {
+        tool: Tool::SetTaskSize,
+        name: "set_task_size",
+        about: "Set or change a task's size, 1 to 5, and say why: the change is an event by you \
+                and shows in the task's timeline (`task`). The size shows next to the priority in \
+                `tasks` and `task`.",
+        params: &[
+            PROJECT,
+            req(
+                "task",
+                Kind::Text,
+                "The task's id (tsk_...) or number (T-004).",
+            ),
+            req("size", Kind::Number, x100_core::size::GUIDANCE),
+            req("why", Kind::Text, "Why, for the task's timeline."),
         ],
     },
     Spec {

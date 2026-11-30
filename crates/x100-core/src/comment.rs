@@ -202,6 +202,8 @@ pub enum Said {
     Check(CheckRun),
     /// The task's approved merge was made again on a target that moved since the review.
     Remade(Remade),
+    /// Its size was set or changed, by whom and why.
+    Size(crate::size::SizeChange),
 }
 
 impl ThreadEntry {

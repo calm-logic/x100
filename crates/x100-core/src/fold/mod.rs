@@ -40,8 +40,8 @@ pub use project::{
 pub use records::{
     ActionRecord, AgentRecord, Answer, Approved, Candidate, ChatEntry, ChatItem, DriverRecord,
     EvidenceEntry, FileRecord, JobRecord, LoadedSkill, MessageRecord, ReflectionRecord,
-    RunningProcess, SkillRecord, SpecDocRecord, SpecItemRecord, SpecRecord, Spent, TaskRecord,
-    TrialRecord,
+    RunningProcess, SkillRecord, SpecDocRecord, SpecItemRecord, SpecRecord, Spent, TaskOutcome,
+    TaskRecord, TrialRecord,
 };
 pub use views::{BudgetLine, BudgetView, CacheSummary, RoleCache, RoleGroup, TeamRow};
 
@@ -196,6 +196,10 @@ pub enum Corrupt {
     /// is written; a log written before the rule still reads.
     #[error("a specification needs a title: {0}")]
     Untitled(String),
+    #[error(transparent)]
+    Scratchpad(#[from] crate::scratchpad::ScratchError),
+    #[error("an agent's scratchpad is written and updated by that agent alone")]
+    NotYourScratchpad,
     #[error("only a committed trial changes skills and memories")]
     TrialNotCommitted,
     #[error("the project has no objective")]

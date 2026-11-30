@@ -273,6 +273,13 @@ impl ThreadView {
                     })
                     .into_any_element()
             }
+            What::Size { words } => card(&e, "sized the task")
+                .child(
+                    div()
+                        .text_color(theme::text())
+                        .child(select::text(words.clone())),
+                )
+                .into_any_element(),
             What::Remade { words } => card(&e, "made the approved merge again")
                 .child(
                     div()

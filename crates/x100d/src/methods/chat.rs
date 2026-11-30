@@ -1,6 +1,6 @@
 use x100_proto::{
-    ChatSent, CheckAgain, CommentPosted, Done, PostComment, ReadMergeDiff, RpcError, SendBackMerge,
-    SendChat,
+    ChangeTaskSize, ChatSent, CheckAgain, CommentPosted, Done, PostComment, ReadMergeDiff,
+    RpcError, SendBackMerge, SendChat,
 };
 
 use super::refused;
@@ -48,6 +48,14 @@ pub async fn send_back(hub: &Hub, p: SendBackMerge) -> Result<Done, RpcError> {
 pub async fn check_again(hub: &Hub, p: CheckAgain) -> Result<Done, RpcError> {
     hub.orch
         .check_again(p.project, p.task)
+        .await
+        .map_err(refused)?;
+    Ok(Done {})
+}
+
+pub async fn set_task_size(hub: &Hub, p: ChangeTaskSize) -> Result<Done, RpcError> {
+    hub.orch
+        .set_task_size(p.project, p.task, p.size, p.why)
         .await
         .map_err(refused)?;
     Ok(Done {})

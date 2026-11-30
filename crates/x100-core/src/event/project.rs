@@ -12,6 +12,7 @@ use crate::credential::CredentialUse;
 use crate::driver::{Driver, DriverEvent};
 use crate::effort::EffortRange;
 use crate::environment::Environment;
+use crate::event::Seq;
 use crate::evidence::EvidenceItem;
 use crate::file::FileRef;
 use crate::git::CommitId;
@@ -30,10 +31,12 @@ use crate::process::{Exposed, Process, ProcessEnd, ProcessName};
 use crate::project::{Identity, Opened, SettingChange, Settings};
 use crate::rating::ChiefRating;
 use crate::review::{Approval, CheckRun, Remade};
+use crate::scratchpad::ScratchId;
 use crate::signal::Reflection;
 use crate::spec::{SpecDocument, SpecRevision, Specification};
 use crate::task::{Opening, Task, TaskEvent};
 use crate::team::TeamChanged;
+use crate::time::Timestamp;
 use crate::trial::{Trial, TrialEvent};
 
 /// An event in one project's log.
@@ -198,6 +201,38 @@ pub enum ProjectEvent {
         agent: AgentId,
         skill: SkillRef,
         version: SkillVersion,
+    },
+    /// An agent wrote an entry in its own scratchpad, its short-term memory. `expires` is when it
+    /// stops counting. The entry's time of writing is the event's.
+    ScratchWritten {
+        agent: AgentId,
+        entry: ScratchId,
+        text: String,
+        expires: Option<Timestamp>,
+    },
+    /// An agent replaced an entry's text and time, and made it its newest.
+    ScratchUpdated {
+        agent: AgentId,
+        entry: ScratchId,
+        text: String,
+        expires: Option<Timestamp>,
+    },
+    /// Entries left a scratchpad: its agent pruned them, or the manager of an agent did.
+    ScratchPruned {
+        agent: AgentId,
+        entries: Vec<ScratchId>,
+    },
+    /// A manager copied an entry of `agent`'s scratchpad into the long-term note `note` of `into`,
+    /// at `commit` on its main branch. `source` is the log event that wrote the entry. With
+    /// `pruned`, the entry left the scratchpad in the same append.
+    ScratchPromoted {
+        agent: AgentId,
+        entry: ScratchId,
+        source: Seq,
+        into: AgentId,
+        note: NoteName,
+        commit: CommitId,
+        pruned: bool,
     },
     TrialProposed(Trial),
     Trial {

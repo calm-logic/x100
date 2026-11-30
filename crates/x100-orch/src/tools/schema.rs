@@ -40,6 +40,7 @@ pub(crate) fn schema(tool: Tool) -> Value {
                          short: urgent goes before normal, later after. Leave it out for normal.",
                     ),
                 ),
+                ("size", size()),
                 (
                     "models",
                     array(
@@ -167,6 +168,23 @@ pub(crate) fn schema(tool: Tool) -> Value {
             &[("task", text("The task's id (tsk_...) or number (T-004)."))],
             &[],
         ),
+        Tool::SetTaskSize => object(
+            &[
+                (
+                    "task",
+                    id(
+                        TaskId::PREFIX,
+                        "A task you delegated, or raised and have not handed out.",
+                    ),
+                ),
+                ("size", size()),
+                (
+                    "why",
+                    text("Why the size changes, for the task's timeline."),
+                ),
+            ],
+            &[],
+        ),
         Tool::DiscardTask => object(
             &[
                 ("task", id(TaskId::PREFIX, "The planned task id.")),
@@ -181,6 +199,7 @@ pub(crate) fn schema(tool: Tool) -> Value {
                 ("attachments", files()),
             ],
             &[
+                ("size", size()),
                 (
                     "part",
                     text("The part of the project it belongs to, if any."),
@@ -425,6 +444,56 @@ pub(crate) fn schema(tool: Tool) -> Value {
                     count("An event's number in the log, as `search_log` shows it."),
                     "The log events the note was drawn from.",
                 ),
+            )],
+        ),
+        Tool::ScratchWrite => object(
+            &[(
+                "text",
+                text("The entry: one fact or map, at most 1000 characters."),
+            )],
+            &[(
+                "ttl_hours",
+                count("How long it lasts, in hours from now: 168 if left out, at most 720."),
+            )],
+        ),
+        Tool::ScratchUpdate => object(
+            &[("entry", count("The entry's number."))],
+            &[
+                ("text", text("The entry's new text.")),
+                (
+                    "ttl_hours",
+                    count("How long it lasts from now, in hours: at most 720."),
+                ),
+            ],
+        ),
+        Tool::ScratchPrune => object(
+            &[(
+                "entries",
+                array(count("An entry's number."), "The entries to take out."),
+            )],
+            &[(
+                "agent",
+                id(
+                    AgentId::PREFIX,
+                    "A direct report whose scratchpad it is; yours if left out.",
+                ),
+            )],
+        ),
+        Tool::Promote => object(
+            &[
+                (
+                    "agent",
+                    id(AgentId::PREFIX, "The direct report whose entry it is."),
+                ),
+                ("entry", count("The entry's number.")),
+                (
+                    "note",
+                    text("The long-term note's name, which a note of that name is replaced by."),
+                ),
+            ],
+            &[(
+                "prune",
+                json!({ "type": "boolean", "description": "Take the entry out of the scratchpad afterwards." }),
             )],
         ),
         Tool::ReadNote => object(
@@ -1036,6 +1105,16 @@ fn task_status() -> Value {
 
 fn text(description: &str) -> Value {
     json!({ "type": "string", "description": description })
+}
+
+/// A task's size: a whole number from 1 to 5, with the scale as the one place in core words it.
+fn size() -> Value {
+    json!({
+        "type": "integer",
+        "minimum": x100_core::size::SIZE_MIN,
+        "maximum": x100_core::size::SIZE_MAX,
+        "description": x100_core::size::guidance(),
+    })
 }
 
 fn count(description: &str) -> Value {

@@ -456,7 +456,8 @@ two parts so the provider's prompt cache stays hot across agents and restarts (R
   2. Agent-static sections: role name, agent id, position, effort range, charter, and team roster.
 - **Volatile initial context** (prepended once to the driver's first user turn, never frozen in the system
   prompt):
-  1. The agent's memory index and a compact summary of the project's written specs (headings and line items).
+  1. The agent's memory index, then its scratchpad excerpt in a section of its own (`YOUR SCRATCHPAD`, at most
+     2000 characters, ADD-34), and a compact summary of the project's written specs (headings and line items).
   2. The current task, its place in the task tree (the tasks above it and the spec sections or line items its
      branch serves), its progress note and the end of its thread. The chief also receives its latest epics and
      recent chat.
@@ -726,12 +727,17 @@ queued agents first, in rank order:
 1. Work in flight before new work.
 2. The chief, then the leads, then the workers.
 3. What the delegator marked with `delegate`'s `priority`: urgent, normal (the default), later. It is recorded as
-   `TaskEvent::PrioritySet`, and a `delegate` call recorded before priorities existed reads as normal.
+   `TaskEvent::PrioritySet`, and a `delegate` call recorded before priorities existed reads as normal. A task's
+   size (see "Task size") orders nothing here.
 4. The project's work before the lab's.
 5. The longest waiting first.
 
 A turn is decided one at a time and each start takes its room, so a reset starts queued work in that order up to
-the caps, not all at once. The order holds within a project. Across projects, room goes to whichever project's
+the caps, not all at once. A pass of the loop judges every agent it walks at one time, read once when the pass
+begins, so a window's reset or a cool-off's end that the clock passes meanwhile counts from the next pass, which
+the job's `reconsider()` starts after its event is appended, for all of them alike. Judged each on a clock of its
+own, Urgent could be found out of room just before the reset and Normal in room just after it, and Normal would
+start first. The order holds within a project. Across projects, room goes to whichever project's
 loop asks first; a shared queue in the fleet that reserves freed room for a higher-ranked agent of another project
 is **proposed** and not built.
 
@@ -1209,7 +1215,7 @@ acts on one of the [API resources](#api-resources):
 | `/evidence/` & `/files/` | `read_file` (**proposed (Tech, 2026-11-29)**), `add_file`, `record_evidence`, `add_evidence` | | |
 | `/vault/` | `list_secrets` (placeholder refs only) | | |
 | Sandbox | `start_process`, `stop_process`, `request_access` | | |
-| `/memories/` & `/skills/` | `remember`, `read_note`, `search_notes`, `search_log`, `load_skill` | | `read_memories`, `read_log`, `propose_change` |
+| `/memories/` & `/skills/` | `remember`, `read_note`, `search_notes`, `search_log`, `load_skill`, `scratch_write`, `scratch_update`, `scratch_prune`, `read_memories` (its own, a manager's direct reports', the chief's anyone's) | `promote`, `scratch_prune` of a direct report's | `read_log`, `propose_change` |
 | `/workers/` | | `create_worker` | `form_team`, `set_effort`, `set_budget` |
 | `/integrations/` | | | `list_integrations`, `link_project`, `deploy` |
 
@@ -1262,12 +1268,35 @@ specs or updates per their function via `message` or `report`. Who may put a tas
 |---|---|
 | At the top | The chief alone, naming at least one section or line item of a written spec. The builder does not raise tasks directly. The first task, opened by `set_up_project` when a brief is given before any spec, names the BRD whole: the chief writes the project BRD first. Reflection's task names none: it is about the team, not the product. Nor does a round's task of the objective, which serves the builder's objective rather than a part of a spec. |
 | `delegate` | The new task goes under a task the delegator holds, or a planned one under it; left out, under the one task it holds. May attach `spec_links` to tie a story or worker task directly to specific PRD, ADD or BRD line items. A raised task is delegated only by whoever holds the task above it, and one at the top only by the chief, with `start_task`. A task the delegator holds with no tasks under it is handed on whole (`task: { held }`), opening nothing: only by the agent that holds it, only to one of its own agents, and never a task with parts or a reflection. |
+| `set_task_size` | Chief and leads (`tool.routine`). Changes the size of a task the caller delegated, or raised and has not handed out, with a nonempty `why` that the timeline shows; refused for anyone else and for a number outside 1 to 5. See "Task size". |
 | `search_tasks` | Read-only (`tool.recall`), offered to every agent. Finds tasks in any state, discarded included, by the optional filters `query` (every word, ignoring case, in the number, id, title, ask, comments or linked spec codes and text), `status` (any of `new_idea`, `in_progress`, `in_review`, `promoting`, `done`, `discarded`), `assignee` (an agent id or role), `parent` (a task id or `T-` number), `spec` (a first-class spec id or code, or a heading or line item a task links to) and `priority`, combined, with `limit` (twenty by default, at most 100). Returns the matches in opening order with their stable roadmap numbers, and the total. The numbers are the roadmap's whatever the filter. The MCP `tasks` tool takes the same filters and reuses the same matching in `x100_core::task_search`. |
 | `read_task` | Read-only (`tool.recall`), offered to every agent. Reads one task by id or `T-` number: its ask, status, requestor and owner, progress, parent and subtasks, linked specs, attachments, merge and whole thread, as the fold holds them. The MCP `task` tool reads the same record. |
 | `discard_task` | A manager closes a planned task with a nonempty reason. The chief can discard anywhere. Other managers can discard in a branch they hold or where they hand out the task. Planned descendants are discarded in the same append. A descendant that was taken up prevents discard. Each task retains its record, comments and reason. |
 | `raise_task` | Chief and leads only (workers are not offered `raise_task` and calls from workers are refused, directing steps to `update_task` and bugs or follow-ups to their lead). Under any existing task, or at the top for the chief with spec links. May attach `spec_links` (and `serves`) at any level. Whoever holds the task above it, or the chief, gets `Raised` in its inbox. |
 | `start_task` | The chief takes up a planned task at the top, a follow-up under finished work, or a failed builder task left in `InReview`, as the builder's. Under live work the holder delegates it instead. A failed builder task in `InReview` can also be reported directly with `report`, which resumes it into `InProgress` before submitting the new report. |
 | A scheduled delegation | Under the task the scheduler held when it scheduled the job. |
+
+**Task size (PRD-115).** A task has an optional `size`, a `Size` from 1 to 5 (`x100_core::size`), which cannot
+be made, read or stored outside that range: it deserialises from a whole number and refuses the rest with the
+scale in the message. The five meanings are one table in that module, from which both the array of meanings and
+the one-line text `size::guidance()` are made; the descriptions of `raise_task`, `delegate` and `set_task_size`, the
+`size` property's schema, the `set_task_size` parameter of the builder's MCP, the sizing paragraph of the chief's
+and leads' start packs and every refusal quote it. It is set the way priority is, by an event after the task opens:
+`TaskEvent::SizeSet { size, why }`, with the event's actor saying who. `raise_task` and `delegate` take an optional
+`size` and append `SizeSet` with the reason "set when raised" or "set when delegated"; a task handed on with
+`task: { held }` keeps the size its own delegator gave it, and a `size` in that call is refused. Later changes are
+`set_task_size { task, size, why }` for managers (`tool.routine`, offered to the chief and leads) and the
+builder's `tasks.set_size` (MCP `set_task_size`); both ask `ProjectState::size_authority`: the builder may change
+any open task, an agent only a task it delegated, or handed on, or, for a planned task nobody holds, one it raised
+or holds the work above, and never the task's own assignee. A task that is Done or Discarded keeps its size. The
+fold keeps `TaskRecord::size` and every change in `sizes`, and each change is one `Said::Size` entry in the task's
+thread, which is what the timeline of PRD-93 shows: "changed the size from 3 (Medium) to 4 (Complex): why". The
+roadmap row carries `priority` and `size` and `Row::marks()` joins them for a list ("urgent, S3"), which the start
+pack's lists, MCP `tasks` and `task` print and the badges of the app and the terminal are built from. Beside what
+happened, `TaskRecord::outcome()` and `ProjectState::outcomes()` give each task's current and first size, the turns
+its drivers took on it (counted when a work turn starts for it), the send-backs, and the time from opening to its
+last becoming Done: read-only, derived from the log, never stored, and read by nothing yet. `SizeSet` is a new
+event shape, so the stored-log fixtures were regenerated from this build and no migration is needed.
 
 What is left to judgement, guided by the prompts: how big a story or a task is (never a step), whether a
 builder's message joins work under way or is new work, and which spec line items a task serves. A section is
@@ -2982,6 +3011,42 @@ machine.
 - A skill or memory change committed without a trial has `trial: None` in its event. `skills.write` is the
   builder's way to write a skill to main.
 - Memory needs the project's code directory. Before the project is set up, the tools refuse.
+
+**As built (ADD-34, PRD-112): the scratchpad.** Memory has two tiers. The notes above are the long-term tier,
+curated by reflection. The scratchpad is the short-term tier and is not in a repository at all: it is folded from
+events, so the daemon records it like everything else and any driver, after a handoff or a restart, gets it by
+the fold.
+
+- Where it lives. `x100_core::scratchpad` holds the type and its rules, since the fold owns them; `AgentRecord`
+  has a `scratchpad` field, left out of a snapshot when empty. `x100-memory` renders it (`excerpt`,
+  `render_scratchpad`) and writes a promotion's note. Events: `ScratchWritten`, `ScratchUpdated`, `ScratchPruned`
+  and `ScratchPromoted`. Only the agent's own event writes or updates its entries (the fold refuses others'); the
+  fold takes entries out for a prune or a promotion that prunes. These are additive shapes, so no migration; the
+  `scratchpad` fixture saved from this build is in `crates/x100-store/tests/stored_logs/`.
+- Bounds, named in `x100_core::scratchpad`: `SCRATCH_ENTRIES` (24), `SCRATCH_ENTRY_CHARS` (1000),
+  `SCRATCH_TOTAL_CHARS` (8000), `SCRATCH_TTL_DEFAULT` (a week) and `SCRATCH_TTL_MAX` (30 days), all counted in
+  characters; and `x100_memory::EXCERPT_CHARS` (2000). An entry has a number that counts from 1 and is never
+  reused. A write is refused if the entry is empty or over its bound. One that does not fit is made room for by
+  the fold: first entries whose time has passed, then the entry touched longest ago, the new one never. The
+  tool's reply says which. An update moves an entry to the newest place, so it is the last dropped.
+- Expiry runs on the time the events carry, the project's clock, so the fake clock drives it in tests. An
+  expired entry stays in the record until a write makes room, and no reader shows it: the excerpt, the manager's
+  read and `memories.list` filter on `now`, and an update of one is refused.
+- The excerpt. The start pack's `YOUR SCRATCHPAD` section follows `YOUR MEMORY`, in the volatile initial context,
+  with the newest live entries first, one line each (`[3] text`, whitespace made single) and whole. It adds entries
+  while they fit in `EXCERPT_CHARS`; when it must leave some out it keeps 70 characters for a last line that counts
+  them, so the section never goes over its budget. The guidance that says what to note is a paragraph of the
+  static system prompt, and the tool descriptions say the same.
+- Who may do what. Any agent writes, updates, prunes and reads its own. `read_memories` is no longer the chief's
+  alone: it answers an agent about itself, a manager about its direct reports, and the chief about anyone, with
+  the notes under `# LONG-TERM NOTES` and the entries under `# SCRATCHPAD`. `promote` is for managers, on a direct
+  report's entry (the chief's, any agent's). It copies the entry into a note of that agent, whose body ends with
+  where it came from, cites the log event that last wrote the entry in the note's `sources`, and appends one
+  `ScratchPromoted` event naming the agent, the entry, that event, the note and its commit, and whether the entry
+  was pruned in the same append. It is the only way to long-term memory besides `remember` and reflection's
+  `propose_change`, which stays the way to rewrite or compact notes. The gate rules all four tools as routine.
+- Clients. `memories.list` answers with both tiers, and `x100_client::memory::memory_view` turns that into two
+  sections of the same row shape for the desktop app, the terminal and the builder's MCP server.
 
 ## Evals, trials and the lab
 

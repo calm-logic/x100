@@ -61,7 +61,12 @@ pub struct World {
     pub endpoints: Endpoints,
     /// The machine's room as the router is told it; `None` refuses nothing.
     pub room: Arc<Mutex<Option<x100_core::capacity::Room>>>,
+    /// Run once, by the next agent the router judges after it is set, just as the router asks for
+    /// the machine's room. A test uses it to move the clock in the middle of a pass.
+    pub on_room: OnRoom,
 }
+
+pub type OnRoom = Arc<Mutex<Option<Box<dyn FnOnce() + Send>>>>;
 
 pub type Endpoints = Arc<Mutex<HashMap<DriverId, ToolEndpoint>>>;
 
@@ -247,6 +252,7 @@ struct Parts<'a> {
     desk: &'a Arc<Desk>,
     endpoints: &'a Endpoints,
     room: &'a Arc<Mutex<Option<x100_core::capacity::Room>>>,
+    on_room: &'a OnRoom,
     serial: bool,
 }
 
@@ -276,6 +282,7 @@ impl Parts<'_> {
         let (processes, _) =
             ProcessRegistry::open_and_reap(self.dir.join("drivers.json")).expect("registry");
         let room = Arc::clone(self.room);
+        let on_room = Arc::clone(self.on_room);
         Orchestrator::new(Config {
             clock: Arc::clone(self.clock),
             // Every run rolls the same looks, as a daemon started with `--seed` does.
@@ -290,7 +297,13 @@ impl Parts<'_> {
             containment: uncontained(self.dir),
             redactor: x100_vault::Redactor::for_values(&[]),
             serial: self.serial,
-            room: Arc::new(move || *room.lock().expect("room")),
+            room: Arc::new(move || {
+                let hook = on_room.lock().expect("room hook").take();
+                if let Some(hook) = hook {
+                    hook();
+                }
+                *room.lock().expect("room")
+            }),
             room_recheck: Duration::from_millis(50),
             wait_hold: x100_orch::WAIT_HOLD,
         })
@@ -417,6 +430,7 @@ impl World {
             std::fs::write(dir.path().join(format!("script-{n}.toml")), text).expect("the script");
         }
         let room = Arc::new(Mutex::new(None));
+        let on_room = OnRoom::default();
         let parts = Parts {
             dir: dir.path(),
             clock: &shared,
@@ -426,6 +440,7 @@ impl World {
             desk: &desk,
             endpoints: &endpoints,
             room: &room,
+            on_room: &on_room,
             serial: setup.serial,
         };
         let logins: Vec<_> = setup
@@ -452,6 +467,7 @@ impl World {
             tools,
             endpoints,
             room,
+            on_room,
         }
     }
 
@@ -474,6 +490,7 @@ impl World {
             desk: &self.desk,
             endpoints: &self.endpoints,
             room: &self.room,
+            on_room: &self.on_room,
             serial: true,
         };
         self.orch = parts.orchestrator();

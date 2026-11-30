@@ -55,6 +55,7 @@ fn raise_root(named: &str) -> ToolCall {
         spec_links: vec![],
         spec_ids: vec![SpecRef(named.into())],
         codebases: vec![],
+        size: None,
     }
 }
 
@@ -137,6 +138,7 @@ fn delegate_and_update_take_a_spec_by_its_code() {
         effort: Effort::Medium,
         priority: Default::default(),
         models: vec![],
+        size: None,
     };
     s.state = s.folds(s.f.ceo, &delegate);
     let task = opened(&s.state, "Log in Tech");
@@ -199,6 +201,7 @@ fn a_manager_relinks_a_task_it_handed_on_whole_and_the_holder_keeps_its_progress
             effort: Effort::Medium,
             priority: Default::default(),
             models: vec![],
+            size: None,
         },
     );
     let task = opened(&s.state, "Hand me this");
@@ -210,6 +213,7 @@ fn a_manager_relinks_a_task_it_handed_on_whole_and_the_holder_keeps_its_progress
             effort: Effort::Low,
             priority: Default::default(),
             models: vec![],
+            size: None,
         },
     );
     // The holder notes its progress.

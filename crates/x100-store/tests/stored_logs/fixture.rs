@@ -375,6 +375,12 @@ fn project_facts(s: &ProjectState) -> Map<String, Value> {
             "open_tasks": a.open_tasks.len(),
             "waits": a.waits.len(),
             "memories": a.memories.keys().map(|n| n.0.clone()).collect::<Vec<_>>(),
+            "scratchpad": a.scratchpad.entries().iter().map(|e| json!({
+                "entry": e.id.0,
+                "text": e.text,
+                "expires": e.expires,
+                "source": e.source.0,
+            })).collect::<Vec<_>>(),
             "skills": a.skills.len(),
             "processes": a.processes.keys().map(|n| n.0.clone()).collect::<Vec<_>>(),
             "cost": a.spent.cost,

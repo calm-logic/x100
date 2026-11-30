@@ -93,10 +93,16 @@ pub(crate) fn ask(s: &ProjectState, trigger: Trigger, title: &str, from: Seq, to
     format!(
         "{title}\n\nWhy now: {}\n\n{}\n\
          Read the log of the work, events {} to {}, with `read_log`, and what your agents \
-         remember, with `read_memories`. The log is the ground truth. Then:\n\
+         remember, with `read_memories`: it shows each agent's long-term notes and, apart from \
+         them, its scratchpad. The log is the ground truth. Then:\n\
          - Check each note against the log. Correct a note the log shows to be wrong with \
          `propose_change` (a correction), citing the events that show it. Corrections are never \
          put on trial.\n\
+         - Go through each scratchpad. An entry the log bears out that a later task will need \
+         is a discovery worth keeping: `promote` it into a note of its agent (with `prune` to \
+         take it out), which records where it came from. An entry the log shows false or \
+         done with: `scratch_prune` it. `promote` only adds a note from an entry; every other \
+         change to long-term notes is a `propose_change`.\n\
          - Compact a memory that has grown, keeping what is used: `propose_change` (a trial of \
          compact_memory), with probe questions whose answers are in the notes now.\n\
          - Improve a skill that would have helped, or write a new one: `propose_change` (a trial \

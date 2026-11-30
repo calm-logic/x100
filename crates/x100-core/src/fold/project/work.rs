@@ -20,6 +20,8 @@ use crate::memory::{NoteName, SkillRef, SkillScope, SkillVersion};
 use crate::message::Route;
 use crate::money::Money;
 use crate::party::{Actor, Party};
+use crate::scratchpad::{ScratchError, ScratchId, Scratchpad};
+use crate::size::SizeChange;
 use crate::spec::SpecRevision;
 use crate::task::{self, Opening, Task, TaskEvent, TaskState, Verdict};
 use crate::time::Timestamp;
@@ -287,6 +289,89 @@ impl ProjectState {
         self.agent_mut(*agent).map(drop)
     }
 
+    /// An agent's scratchpad is its own to write and update: nobody else's event does.
+    fn own_scratchpad(&mut self, s: Stamp, agent: &AgentId) -> Result<&mut Scratchpad, Fail> {
+        if s.by != Actor::Agent(*agent) {
+            return Err((Some(Record::Agent(*agent)), Corrupt::NotYourScratchpad));
+        }
+        Ok(&mut self.agent_mut(*agent)?.scratchpad)
+    }
+
+    pub(super) fn scratch_written(
+        &mut self,
+        s: Stamp,
+        agent: &AgentId,
+        entry: &ScratchId,
+        text: &str,
+        expires: &Option<Timestamp>,
+        ch: &mut Ch,
+    ) -> Result<(), Fail> {
+        self.own_scratchpad(s, agent)?
+            .write(*entry, text, s.at, *expires, s.seq)
+            .map_err(on(Record::Agent(*agent)))?;
+        ch.part(ProjectPart::Team).record(Record::Agent(*agent));
+        Ok(())
+    }
+
+    pub(super) fn scratch_updated(
+        &mut self,
+        s: Stamp,
+        agent: &AgentId,
+        entry: &ScratchId,
+        text: &str,
+        expires: &Option<Timestamp>,
+        ch: &mut Ch,
+    ) -> Result<(), Fail> {
+        self.own_scratchpad(s, agent)?
+            .update(*entry, text, s.at, *expires, s.seq)
+            .map_err(on(Record::Agent(*agent)))?;
+        ch.part(ProjectPart::Team).record(Record::Agent(*agent));
+        Ok(())
+    }
+
+    pub(super) fn scratch_pruned(
+        &mut self,
+        agent: &AgentId,
+        entries: &[ScratchId],
+        ch: &mut Ch,
+    ) -> Result<(), Fail> {
+        self.agent_mut(*agent)?
+            .scratchpad
+            .prune(entries)
+            .map_err(on(Record::Agent(*agent)))?;
+        ch.part(ProjectPart::Team).record(Record::Agent(*agent));
+        Ok(())
+    }
+
+    #[expect(clippy::too_many_arguments, reason = "the event's own fields")]
+    pub(super) fn scratch_promoted(
+        &mut self,
+        agent: &AgentId,
+        entry: &ScratchId,
+        into: &AgentId,
+        note: &NoteName,
+        commit: &CommitId,
+        pruned: bool,
+        ch: &mut Ch,
+    ) -> Result<(), Fail> {
+        let owner = self.agent_mut(*agent)?;
+        if owner.scratchpad.entry(*entry).is_none() {
+            return Err((
+                Some(Record::Agent(*agent)),
+                ScratchError::NoSuchEntry(*entry).into(),
+            ));
+        }
+        if pruned {
+            owner
+                .scratchpad
+                .prune(&[*entry])
+                .map_err(on(Record::Agent(*agent)))?;
+        }
+        self.memory_written(into, note, commit, ch)?;
+        ch.part(ProjectPart::Team).record(Record::Agent(*agent));
+        Ok(())
+    }
+
     pub(super) fn task_opened(
         &mut self,
         at: Timestamp,
@@ -330,6 +415,11 @@ impl ProjectState {
                 progress: None,
                 handed_notes: BTreeMap::new(),
                 priority: Priority::Normal,
+                size: None,
+                sizes: Vec::new(),
+                turns: 0,
+                send_backs: 0,
+                done_at: None,
                 sent_back: None,
                 conflict: None,
                 merged: None,
@@ -409,6 +499,23 @@ impl ProjectState {
                 None => rec.progress = Some(p.clone()),
             },
             TaskEvent::PrioritySet(p) => rec.priority = *p,
+            TaskEvent::SizeSet { size, why } => {
+                let change = SizeChange {
+                    seq: s.seq,
+                    at: s.at,
+                    by: s.by,
+                    from: rec.size,
+                    to: *size,
+                    why: why.clone(),
+                };
+                rec.size = Some(*size);
+                rec.sizes.push(change.clone());
+                rec.thread.push(ThreadEntry {
+                    seq: s.seq,
+                    at: s.at,
+                    said: Said::Size(change),
+                });
+            }
             TaskEvent::SpecLinksSet(links) => rec.spec_links_override = Some(links.clone()),
             TaskEvent::SpecIdsSet(ids) => rec.spec_ids_override = Some(ids.clone()),
             TaskEvent::Delegated(a) => {
@@ -447,6 +554,7 @@ impl ProjectState {
             TaskEvent::Reviewed(Verdict::SendBack { note, .. }) => {
                 rec.sent_back = Some(note.clone());
                 rec.returns += 1;
+                rec.send_backs += 1;
             }
             // A handed task's discard closes only the hand-over: the task goes on.
             TaskEvent::Reviewed(Verdict::Discard { reason })
@@ -466,8 +574,12 @@ impl ProjectState {
             TaskEvent::Reopened { note } => {
                 rec.sent_back = Some(note.clone());
                 rec.returns += 1;
+                rec.done_at = None;
             }
             _ => {}
+        }
+        if matches!(next, TaskState::Done(..)) && !matches!(rec.state, TaskState::Done(..)) {
+            rec.done_at = Some(s.at);
         }
         if !matches!(next, TaskState::Promoting(..)) {
             rec.candidate = None;
