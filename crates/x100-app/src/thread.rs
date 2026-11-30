@@ -77,6 +77,9 @@ impl ThreadView {
                         (Record::Task(t), Target::Task(on)) => t == on,
                         (Record::File(f), Target::File(on)) => f == on,
                         (Record::Spec(s), Target::SpecItem { spec, .. }) => s == spec,
+                        // A spec item's comments are in its first-class record, whichever way
+                        // the item was named, so any change to one may be this thread's.
+                        (Record::SpecEntity(_), Target::SpecItem { .. } | Target::Spec(_)) => true,
                         _ => false,
                     });
                     // A task's thread names files, agents, specs and other comments it does not hold.

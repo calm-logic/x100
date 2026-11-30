@@ -142,6 +142,13 @@ pub(super) fn upsert_spec(
     if title.is_empty() {
         return Err("a specification needs a title".into());
     }
+    if x100_core::spec::code_only_title(title, code) {
+        let code = code.unwrap_or(title);
+        return Err(format!(
+            "the title is only the code {code}: write the title in words, such as \
+             `{code}: The builder controls its team.` in the spec, or the words alone as the title"
+        ));
+    }
     let category = category.trim();
     if category.is_empty() {
         return Err("a specification needs a category".into());
