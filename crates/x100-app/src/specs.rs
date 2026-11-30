@@ -489,7 +489,7 @@ impl Render for SpecsView {
                                 this.open_thread(target.clone(), cx);
                             }))
                             .child(bullet)
-                            .child(div().flex_1().min_w_0().child(inline_el))
+                            .child(div().flex_1().min_w_0().child(select::text(item.title.clone())))
                             .when(item.comments > 0, |d| {
                                 d.child(
                                     div()

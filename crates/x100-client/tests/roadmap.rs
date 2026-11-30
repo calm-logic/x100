@@ -781,7 +781,7 @@ fn spec_rows_show_first_class_titles_and_keep_curated_items_the_document_omits()
     let title = |code: &str| {
         rows.iter()
             .find(|r| r.code.as_deref() == Some(code))
-            .map(|r| r.text.clone())
+            .map(|r| r.title.clone())
     };
     assert_eq!(
         title("BRD-1").as_deref(),
@@ -799,7 +799,7 @@ fn spec_rows_show_first_class_titles_and_keep_curated_items_the_document_omits()
         "listed although the document does not say it"
     );
     assert!(
-        rows.iter().all(|r| r.text != "BRD-1"),
+        rows.iter().all(|r| r.title != "BRD-1"),
         "no row is titled by its code"
     );
 }

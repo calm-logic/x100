@@ -505,7 +505,11 @@ pub struct SpecItemRow {
     pub section: Option<String>,
     pub marker: Option<String>,
     pub code: Option<String>,
+    /// The item's text as the Markdown says it: how a document's line is matched to this row.
     pub text: String,
+    /// The first-class title the row shows: a curated one as written, a generated one from the
+    /// item's words, never its code.
+    pub title: String,
     pub comments: usize,
     /// True when the latest comment on this item came from an agent (not the builder), so it
     /// starts unread until the builder opens the item.
@@ -571,8 +575,8 @@ pub fn spec_items(p: &ProjectState, kind: SpecKind) -> Vec<SpecItemRow> {
             section: item.section.map(str::to_owned),
             marker: item.marker.map(str::to_owned),
             code: item.code.map(str::to_owned),
-            // The first-class title: a curated one as written, a generated one from the item's words.
-            text: id.and_then(|id| p.spec_entity(id)).map_or_else(
+            text: item.text.to_owned(),
+            title: id.and_then(|id| p.spec_entity(id)).map_or_else(
                 || x100_core::spec::title_of(item.text).to_owned(),
                 |r| r.spec.title.clone(),
             ),
@@ -606,6 +610,7 @@ pub fn spec_items(p: &ProjectState, kind: SpecKind) -> Vec<SpecItemRow> {
             marker: None,
             code: r.spec.code.clone(),
             text: r.spec.title.clone(),
+            title: r.spec.title.clone(),
             comments,
             latest_comment_from_agent,
             linked_tasks: Vec::new(),
