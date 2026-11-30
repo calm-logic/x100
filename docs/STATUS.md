@@ -5,6 +5,13 @@ for the session that orchestrates it. The full running log, run by run, is in `g
 
 ## Where the build stands
 
+- **Specification titles and links (T-004, 2026-11-30).** The Specs view shows the code and curated
+  title alongside a distinct Markdown summary. Links by code and ID open the same thread. Spec
+  writes reject missing and code-only titles, including wrapped codes. On Linux, workspace build,
+  Clippy and formatting passed on `a64f0e21`. The workspace suite recorded 1,459 fully exercised
+  passes, 17 failures, 18 ignored tests and 39 browser or container skips. All 35 merge-review
+  tests passed on rerun with a higher file descriptor limit. Eight failures across app access,
+  bubblewrap, port exposure and eval networking remain. macOS and Windows were unverified.
 - **Status updates stay in chat (PRD-77 and T-121, 2026-11-30).** The builder inbox and the app and
   terminal chat use the same test for a written chief question. A reply wait on a status is refused
   within the chief's turn. Project attach closes unresolved legacy status waits, cancels their deadlines

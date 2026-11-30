@@ -538,7 +538,8 @@ impl Tool {
                  requirements under clear Markdown headings with numbered, lettered, or bulleted \
                  line items (optionally prefixed with stable codes such as BRD-1, PRD-1, ADD-1) \
                  so tasks can link to them and the builder can comment on individual points. \
-                 Returns the revision's number."
+                 Returns the revision's number. Advisory `warnings` flag open work, build status \
+                 and verification notes that belong on tasks; the write still succeeds."
             }
             Tool::ReadFile => {
                 "Read one of the project's files by its id (`fil_...`), as a message, a task or a \
@@ -766,7 +767,8 @@ impl Tool {
             Tool::UpsertSpec => {
                 "Chief only. Create or update an individual specification inside a specification \
                  document, with a free-form `category`, optional `subcategory` (up to 2-tier \
-                 taxonomy), optional short `code`, and `order`."
+                 taxonomy), optional short `code`, and `order`. Advisory `warnings` flag open \
+                 work, build status and verification notes that belong on tasks; the write still succeeds."
             }
             Tool::DeleteSpec => "Chief only. Delete an individual specification from its document.",
             Tool::ReorderSpecs => {
