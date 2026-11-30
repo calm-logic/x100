@@ -137,12 +137,14 @@ pub fn climb_task(dir: &Path) -> PathBuf {
     let mut text = std::fs::read_to_string(&script).unwrap();
     for (from, to) in [
         ("Raise the score from 8\"", "Raise the score from 1\""),
+        ("Raise the score from 15\"", "Raise the score from 2\""),
         ("Raise the score from 21\"", "Raise the score from 3\""),
         ("Best so far: 21 ", "Best so far: 3 "),
     ] {
-        assert!(
-            text.contains(from),
-            "the team script contains the climb marker {from}"
+        assert_eq!(
+            text.matches(from).count(),
+            1,
+            "the team script reads {from} once"
         );
         text = text.replace(from, to);
     }

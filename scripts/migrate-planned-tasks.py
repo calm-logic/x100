@@ -43,6 +43,7 @@ import json
 import os
 import sqlite3
 import sys
+from pathlib import Path
 
 DATABASE = "store.sqlite"
 BACKUP = DATABASE + ".pre-planned-tasks"
@@ -109,25 +110,37 @@ def project_name(conn):
     return name or "not named yet"
 
 
-def complete_copy(path, events):
-    """Whether `path` is a readable copy of a log with `events` events, which passes SQLite's own
-    check. A zero-byte or truncated file is not."""
+def event_rows(conn):
+    """Every row of the log's events table, in sequence order."""
+    return conn.execute("SELECT seq, at, by, event FROM events ORDER BY seq").fetchall()
+
+
+def copy_state(path, rows):
+    """How the file at `path` stands as a copy of the log whose rows are `rows`:
+    "match" if it is a readable SQLite file, passes SQLite's integrity check, and holds exactly
+    those rows; "different" if it is readable and holds other rows (a copy of another log, or of
+    this one from before a change); "incomplete" if it is not a readable copy at all, such as a
+    zero-byte file or a truncated one from an interrupted run."""
     try:
-        copy = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
+        # The URI is built from the path, so a directory name with '#', '?' or '%' is taken as
+        # the path it is, not cut at the first one.
+        uri = Path(os.path.abspath(path)).as_uri() + "?mode=ro"
+        copy = sqlite3.connect(uri, uri=True)
         try:
-            ok = copy.execute("PRAGMA integrity_check").fetchone()[0] == "ok"
-            count = copy.execute("SELECT COUNT(*) FROM events").fetchone()[0]
-            return ok and count == events
+            if copy.execute("PRAGMA integrity_check").fetchone()[0] != "ok":
+                return "incomplete"
+            held = copy.execute("SELECT seq, at, by, event FROM events ORDER BY seq").fetchall()
         finally:
             copy.close()
     except sqlite3.Error:
-        return False
+        return "incomplete"
+    return "match" if held == rows else "different"
 
 
-def publish_copy(conn, backup, events):
-    """Copies the log to a temporary sibling and renames it to `backup` only once it checks out,
-    so `backup` is never a partial copy. A failed copy removes the temporary file and changes
-    nothing."""
+def publish_copy(conn, backup, rows):
+    """Copies the log to a temporary sibling, checks that the copy holds the same rows, and renames
+    it to `backup` only then, so `backup` is never a partial or wrong copy. A failed copy removes
+    the temporary file and changes nothing."""
     tmp = backup + ".tmp"
     if os.path.exists(tmp):
         os.remove(tmp)
@@ -137,7 +150,7 @@ def publish_copy(conn, backup, events):
             conn.backup(copy)
         finally:
             copy.close()
-        if not complete_copy(tmp, events):
+        if copy_state(tmp, rows) != "match":
             raise Refused(f"the copy of the log to {tmp} did not check out; nothing was changed")
         os.replace(tmp, backup)
     except BaseException:
@@ -161,14 +174,22 @@ def migrate(project_dir):
                 print(f"{label}: no list_planned_tasks call, {total} events kept as they were")
                 return 0
             backup = os.path.join(project_dir, BACKUP)
-            if os.path.exists(backup) and complete_copy(backup, total):
+            rows = event_rows(conn)
+            state = copy_state(backup, rows) if os.path.exists(backup) else None
+            if state == "match":
                 print(f"{label}: keeping the copy made before, {backup}")
+            elif state == "different":
+                # Not ours to replace: it holds other rows, and the log has not been changed.
+                raise Refused(
+                    f"{backup} holds other rows than this log. Move it aside, then run this "
+                    "again. The log was not changed."
+                )
             else:
-                if os.path.exists(backup):
+                if state == "incomplete":
                     # Left by an interrupted run. The log has not been rewritten, because a
                     # rewrite only follows a complete copy, so the log is still the one to copy.
                     print(f"{label}: the copy made before is incomplete, copying again: {backup}")
-                publish_copy(conn, backup, total)
+                publish_copy(conn, backup, rows)
             conn.execute("BEGIN IMMEDIATE")
             for seq, text in replace:
                 conn.execute("UPDATE events SET event = ? WHERE seq = ?", (text, seq))

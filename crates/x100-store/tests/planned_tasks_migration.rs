@@ -244,3 +244,68 @@ fn an_incomplete_copy_left_by_an_interrupted_run_is_replaced_before_the_log_chan
         );
     }
 }
+
+/// A valid copy of another log with the same number of rows must not be kept as this log's copy:
+/// the script refuses, and neither the log nor the copy changes (T-185, the same-count case).
+#[test]
+fn a_copy_with_the_same_number_of_rows_that_is_not_this_log_is_refused_and_nothing_changes() {
+    let Some(python) = available::installed("python3") else {
+        return;
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let data = dir.path().join("x100");
+    std::fs::create_dir_all(&data).unwrap();
+    fixture::restore(Path::new(FIXTURE), &data);
+    let db = project_db(&data);
+    let before = rows(&db);
+    let backup = db.with_file_name("store.sqlite.pre-planned-tasks");
+    std::fs::copy(&db, &backup).unwrap();
+    {
+        // The same count, and one row of another log.
+        let conn = Connection::open(&backup).unwrap();
+        let seq = before[before.len() / 2].0;
+        conn.execute(
+            "UPDATE events SET event = '{\"unrelated\":true}' WHERE seq = ?1",
+            [seq],
+        )
+        .unwrap();
+    }
+    let copy_before = rows(&backup);
+    assert_ne!(copy_before, before, "the copy differs from the log");
+
+    let out = run(&python, &data);
+    assert_eq!(out.status.code(), Some(1), "{}", said(&out));
+    assert!(
+        String::from_utf8_lossy(&out.stderr).contains("holds other rows"),
+        "{}",
+        said(&out)
+    );
+    assert_eq!(rows(&db), before, "the log is not changed");
+    assert_eq!(rows(&backup), copy_before, "the copy is not overwritten");
+}
+
+/// The copy's path goes into a SQLite URI: a directory name with '#', '?' or '%' must still be
+/// the path it is, and a copy that cannot be read is still replaced there (T-185).
+#[test]
+fn the_copy_works_in_a_directory_whose_name_has_url_characters() {
+    let Some(python) = available::installed("python3") else {
+        return;
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let data = dir.path().join("x100 #1 ?q %23");
+    std::fs::create_dir_all(&data).unwrap();
+    fixture::restore(Path::new(FIXTURE), &data);
+    let db = project_db(&data);
+    let before = rows(&db);
+    let backup = db.with_file_name("store.sqlite.pre-planned-tasks");
+    std::fs::write(&backup, b"").unwrap();
+
+    let out = run(&python, &data);
+    assert_eq!(out.status.code(), Some(0), "{}", said(&out));
+    assert_eq!(
+        rows(&backup),
+        before,
+        "the copy is complete and keeps the log as it was"
+    );
+    assert!(rows(&db).iter().any(|r| r.3.contains("search_tasks")));
+}

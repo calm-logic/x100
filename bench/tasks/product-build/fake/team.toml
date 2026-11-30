@@ -48,51 +48,6 @@ steps = [
 
 # The stall's reflection, which only the evolving arm has: a lead for the product's missing parts.
 [[turn]]
-when = { start_pack_contains = "ROLE: Chief\n", input_contains = "Evolving history round." }
-repeat = true
-steps = [
-  { usage = { input = 20000, output = 2000, cost_micros = 100000 } },
-  { call = { raise_task = { title = "Raise the score from 21", ask = "Build the history features that the brief still lacks.", attachments = [], serves = { spec = "prd", item = "PRD-1" } } }, save = "round" },
-  { call = { start_task = { task = "{{round.task}}" } } },
-  { call = { delegate = { to = { child = "{{input:Lead Product}}" }, task = { new = { title = "Raise the score from 21", ask = "Build the history features that the brief still lacks.", attachments = [], parent = "{{round.task}}" } }, effort = "low" } }, save = "work" },
-  { call = { wait = { on = { report = "{{work.task}}" }, task = "{{round.task}}", progress = { note = "With Product.", done = 10 } } } },
-]
-
-[[turn]]
-when = { start_pack_contains = "ROLE: Chief\n", input_contains = "Evolving search round." }
-repeat = true
-steps = [
-  { usage = { input = 20000, output = 2000, cost_micros = 100000 } },
-  { call = { raise_task = { title = "Write search and removal", ask = "Build the search and removal features that the brief still lacks.", attachments = [], serves = { spec = "prd", item = "PRD-1" } } }, save = "round" },
-  { call = { start_task = { task = "{{round.task}}" } } },
-  { call = { delegate = { to = { child = "{{input:Lead Product}}" }, task = { new = { title = "Write search and removal", ask = "Build the search and removal features that the brief still lacks.", attachments = [], parent = "{{round.task}}" } }, effort = "low" } }, save = "work" },
-  { call = { wait = { on = { report = "{{work.task}}" }, task = "{{round.task}}", progress = { note = "With Product.", done = 10 } } } },
-]
-
-[[turn]]
-when = { start_pack_contains = "ROLE: Chief\n", input_contains = "Evolving stall awaiting Product." }
-repeat = true
-steps = [
-  { usage = { input = 20000, output = 2000, cost_micros = 100000 } },
-  { call = { propose_change = { team = { changes = [{ add_lead = { role = "Product", charter = "Reads the brief against what is built, and builds what is missing.", effort = { min = "low", max = "high" }, budget = 1000000 } }], telemetry = "The externally scored best has stalled.", team_toml = "", signals = [] } } }, save = "reshaped" },
-  { call = { raise_task = { title = "Raise the score from {{input:Best so far}}", ask = "Find what the brief asks for that is missing, and build it.", attachments = [], serves = { spec = "prd", item = "PRD-1" } } }, save = "round" },
-  { call = { start_task = { task = "{{round.task}}" } } },
-  { call = { delegate = { to = { child = "{{input:Lead Tech}}" }, task = { new = { title = "Raise the score from {{input:Best so far}}", ask = "Raise the score.", attachments = [], parent = "{{round.task}}" } }, effort = "low" } }, save = "work" },
-  { call = { wait = { on = { report = "{{work.task}}" }, task = "{{round.task}}", progress = { note = "With Tech.", done = 10 } } } },
-]
-
-[[turn]]
-when = { start_pack_contains = "ROLE: Chief\n", input_contains = "Benchmark round" }
-repeat = true
-steps = [
-  { usage = { input = 20000, output = 2000, cost_micros = 100000 } },
-  { call = { raise_task = { title = "Raise the score from {{input:Best so far}}", ask = "Raise the score.", attachments = [], serves = { spec = "prd", item = "PRD-1" } } }, save = "round" },
-  { call = { start_task = { task = "{{round.task}}" } } },
-  { call = { delegate = { to = { child = "{{input:Lead Tech}}" }, task = { new = { title = "Raise the score from {{input:Best so far}}", ask = "Raise the score.", attachments = [], parent = "{{round.task}}" } }, effort = "low" } }, save = "work" },
-  { call = { wait = { on = { report = "{{work.task}}" }, task = "{{round.task}}", progress = { note = "With Tech.", done = 10 } } } },
-]
-
-[[turn]]
 when = { input_contains = "Stall signal: " }
 steps = [
   { usage = { input = 20000, output = 2000, cost_micros = 100000 } },
@@ -191,7 +146,7 @@ steps = [
 ]
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Product\n", input_contains = "A task for you: Write search and removal" }
+when = { start_pack_contains = "ROLE: Product\n", input_contains = "A task for you: Raise the score from 15" }
 repeat = true
 steps = [
   { usage = { input = 20000, output = 2000, cost_micros = 100000 } },
@@ -200,7 +155,7 @@ steps = [
 ]
 
 [[turn]]
-when = { start_pack_contains = "ROLE: Product\n", input_contains = "A task for you: Raise the score from" }
+when = { start_pack_contains = "ROLE: Product\n", input_contains = "A task for you: Raise the score from 21" }
 repeat = true
 steps = [
   { usage = { input = 20000, output = 2000, cost_micros = 100000 } },
