@@ -783,6 +783,15 @@ async fn log(c: &Client, a: &Args) -> Result<String, String> {
             e
         }
     };
+    if events.is_empty()
+        && a.number("after").is_some_and(|after| {
+            c.project(id)
+                .and_then(|p| p.seq())
+                .is_none_or(|n| after > n.0)
+        })
+    {
+        return Err("after is ahead of this project's current log cursor".into());
+    }
     let next = events.last().map(|e| e.seq.0);
     let raw = a.flag("raw").unwrap_or(false);
     let after = a
@@ -818,19 +827,42 @@ async fn log_prefix(
     id: ProjectId,
     end: Option<Seq>,
 ) -> Result<Vec<x100_core::event::Envelope<ProjectEvent>>, String> {
+    log_range(c, id, None, end).await
+}
+
+/// Read exactly the requested contiguous range. A missing or replaced prefix is an error,
+/// rather than a successful partial projection with reset group counts.
+async fn log_range(
+    c: &Client,
+    id: ProjectId,
+    start: Option<Seq>,
+    end: Option<Seq>,
+) -> Result<Vec<x100_core::event::Envelope<ProjectEvent>>, String> {
     let mut events = Vec::new();
-    let mut cursor = None;
+    let end = end.unwrap_or(Seq(0));
+    let mut cursor = start.unwrap_or(Seq(0));
     while cursor < end {
-        let page = c.read_events_after(id, cursor, 500).await.map_err(failed)?;
-        if page.is_empty() {
-            break;
-        }
+        let page = c
+            .read_events_after(id, Some(cursor), 500)
+            .await
+            .map_err(failed)?;
+        let before = cursor;
         for event in page {
-            if Some(event.seq) > end {
+            if event.seq > end {
                 break;
             }
-            cursor = Some(event.seq);
+            if event.seq.0 != cursor.0 + 1 {
+                return Err(
+                    "The log has a gap at this cursor; read log again without after.".into(),
+                );
+            }
+            cursor = event.seq;
             events.push(event);
+        }
+        if before == cursor {
+            return Err(
+                "The log cursor is no longer readable; read log again without after.".into(),
+            );
         }
     }
     Ok(events)
@@ -856,22 +888,34 @@ async fn wait(c: &Client, a: &Args) -> Result<String, String> {
     let id = project(c, a)?;
     let secs = a.number("timeout_secs").unwrap_or(60).min(600);
     let until = a.text("until").unwrap_or("event");
-    let (now, mut waited_before) = read(c, a, |p, _| Ok((p.seq(), waiting_keys(p))))?;
-    let global_before = c.with_state(|s| {
-        x100_client::waiting::Across::default()
-            .update(&s.projects, &s.daemon)
-            .iter()
-            .filter(|i| i.project.is_none())
-            .map(|i| i.waiting.key())
-            .collect()
-    });
+    let invocation = c.state();
+    let initial = invocation
+        .projects
+        .get(&id)
+        .ok_or("The project is no longer held.")?;
+    let now = initial.seq();
     let after = a.number("after").map(Seq).or(now);
-    if until == "inbox" && a.number("after").is_some() {
-        let prefix = log_prefix(c, id, after).await?;
-        let before = ProjectState::fold(&prefix).map_err(|e| e.to_string())?;
-        waited_before = waiting_keys(&before);
+    if after > now {
+        return Err("after is ahead of this project's current log cursor".into());
     }
-
+    let use_snapshot = after == now;
+    let mut prior = if use_snapshot {
+        Vec::new()
+    } else {
+        log_prefix(c, id, after).await?
+    };
+    let before = if use_snapshot {
+        initial.clone()
+    } else {
+        ProjectState::fold(&prior).map_err(|e| e.to_string())?
+    };
+    let waited_before = waiting_keys(&before);
+    let global_before = x100_client::waiting::Across::default()
+        .update(&invocation.projects, &invocation.daemon)
+        .iter()
+        .filter(|i| i.project.is_none())
+        .map(|i| i.waiting.key())
+        .collect();
     let found = c
         .wait_for(Duration::from_secs(secs), |s| {
             let p = s.projects.get(&id)?;
@@ -919,16 +963,24 @@ async fn wait(c: &Client, a: &Args) -> Result<String, String> {
         if !chat.is_empty() {
             out.push_str(&format!("Chat:\n{}\n", chat.join("\n")));
         }
-        let events = log_prefix(c, id, seq).await?;
         let raw = a.flag("raw").unwrap_or(false);
-        let prior: Vec<_> = events
-            .iter()
-            .take_while(|e| Some(e.seq) <= after)
-            .cloned()
-            .collect();
-        let before = ProjectState::fold(&prior).map_err(|e| e.to_string())?;
+        let delta = log_range(c, id, after, seq).await?;
+        let events = if use_snapshot {
+            delta
+        } else {
+            prior.extend(delta);
+            prior
+        };
         let waiting = view::new_inbox_lines(&snapshot, Some(id), Some(&before), &global_before);
-        let at_cursor = ProjectState::fold(&events).map_err(|e| e.to_string())?;
+        let at_cursor = if use_snapshot {
+            snapshot
+                .projects
+                .get(&id)
+                .ok_or("The project is no longer held.")?
+                .clone()
+        } else {
+            ProjectState::fold(&events).map_err(|e| e.to_string())?
+        };
         let lines = view::log_lines(&events, &at_cursor, &snapshot.daemon, after, raw, false);
         if raw {
             out.push_str("Raw log:\n");

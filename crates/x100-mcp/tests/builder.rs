@@ -338,6 +338,19 @@ async fn the_builder_runs_a_project_over_mcp() {
     );
     assert!(question.contains("settle with `send`"), "{question}");
 
+    // A still-open question is not repeated by a no-after delta wait or by its current cursor.
+    for args in [
+        json!({ "until": "inbox", "timeout_secs": 0 }),
+        json!({ "after": after(&question), "timeout_secs": 0 }),
+    ] {
+        let unchanged = call(&mcp, "wait", args).await;
+        assert!(unchanged.contains("No new inbox items."), "{unchanged}");
+        assert!(
+            !unchanged.contains("The chief asks: Blue or green?"),
+            "{unchanged}"
+        );
+    }
+
     // The folder held a README, so it is an import: named, it waits for its specs and for
     // `initialize_project` before a team, and both lists say so.
     let listed = call(&mcp, "projects", json!({})).await;
@@ -1413,6 +1426,11 @@ async fn mcp_pages_keep_a_runs_reference_and_increase_its_count() {
         after(&page),
         "mode does not change the raw cursor"
     );
+    for tool in ["log", "wait"] {
+        let (text, error) = try_call(&mcp, tool, json!({ "after": u64::MAX })).await;
+        assert!(error && text.contains("ahead"), "{tool}: {text}");
+        assert!(!text.lines().any(|line| line.starts_with('#')));
+    }
     mcp.cancel().await.unwrap();
     let _ = server.wait().await;
 }
