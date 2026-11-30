@@ -5,9 +5,10 @@ use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use serde_json::Value;
+use serde_json::{Value, json};
 use x100_client::{Client, ClientError, review, words};
 use x100_core::action::Decision;
+use x100_core::capacity::Priority;
 use x100_core::comment::Target;
 use x100_core::control::StopTarget;
 use x100_core::event::Seq;
@@ -18,6 +19,7 @@ use x100_core::id::{
 };
 use x100_core::message::{ChatPick, Route};
 use x100_core::project::SettingChange;
+use x100_core::task_search::{self, TaskFilter, TaskStatus};
 use x100_core::transcript::Pos;
 use x100_proto::{
     PauseProject, ReadTranscript, ResumeProject, SendChat, Snapshot, StartWorkAgain, StopWork,
@@ -93,7 +95,13 @@ pub async fn call(
         }
         Tool::Tasks => {
             let finished = a.flag("finished").unwrap_or(true);
-            read(c, a, |p, _| Ok(view::tasks(p, finished)))
+            match task_filter(a)? {
+                Some(filter) => read(c, a, |p, _| {
+                    let found = task_search::search(p, &filter)?;
+                    Ok(view::found_tasks(p, &found))
+                }),
+                None => read(c, a, |p, _| Ok(view::tasks(p, finished))),
+            }
         }
         Tool::Task => read(c, a, |p, _| {
             let task = task_id(p, a.needed("task"))?;
@@ -257,31 +265,46 @@ fn read<T>(
     })
 }
 
-/// A task by its id or its number, `T-004` or `4`.
-fn task_id(p: &ProjectState, given: &str) -> Result<TaskId, String> {
-    let given = given.trim();
-    if let Ok(id) = given.parse::<TaskId>() {
-        return p
-            .task(id)
-            .map(|_| id)
-            .ok_or_else(|| format!("no task {id} in this project"));
+/// The filter the `tasks` arguments name, or `None` when none is given and the roadmap is listed.
+fn task_filter(a: &Args) -> Result<Option<TaskFilter>, String> {
+    let given = |name: &str| a.text(name).is_some() || !a.list(name).is_empty();
+    if ![
+        "query", "status", "assignee", "parent", "spec", "priority", "limit",
+    ]
+    .iter()
+    .any(|n| given(n))
+    {
+        return Ok(None);
     }
-    let number: usize = given
-        .trim_start_matches(['T', 't'])
-        .trim_start_matches('-')
-        .parse()
-        .map_err(|_| format!("{given} is neither a task id (tsk_...) nor a number (T-004)"))?;
-    let order = x100_client::roadmap::opened_order(p);
-    number
-        .checked_sub(1)
-        .and_then(|i| order.get(i))
-        .map(|t| t.task.id)
-        .ok_or_else(|| {
-            format!(
-                "no task {} in this project",
-                x100_client::roadmap::task_code(number)
-            )
+    let status = a
+        .list("status")
+        .iter()
+        .map(|s| {
+            serde_json::from_value::<TaskStatus>(json!(s))
+                .map_err(|_| format!("`{s}` is not a task state"))
         })
+        .collect::<Result<_, _>>()?;
+    let priority = match a.text("priority") {
+        Some(p) => Some(
+            serde_json::from_value::<Priority>(json!(p))
+                .map_err(|_| format!("`{p}` is not a priority"))?,
+        ),
+        None => None,
+    };
+    Ok(Some(TaskFilter {
+        query: a.text("query").map(str::to_owned),
+        status,
+        assignee: a.text("assignee").map(str::to_owned),
+        parent: a.text("parent").map(str::to_owned),
+        spec: a.text("spec").map(str::to_owned),
+        priority,
+        limit: a.number("limit").map(|n| n as usize),
+    }))
+}
+
+/// A task by its id or its number, `T-004` or `4`, as the core's search reads them.
+fn task_id(p: &ProjectState, given: &str) -> Result<TaskId, String> {
+    task_search::find(p, given).map(|n| n.task.task.id)
 }
 
 fn stop_target(p: &ProjectState, given: &str) -> Result<StopTarget, String> {

@@ -37,7 +37,7 @@ async fn the_chief_discards_a_planned_branch_and_keeps_its_history() {
     })
     .await;
     let before: Value = serde_json::from_str(&before).unwrap();
-    let tasks = before["tasks"].as_array().unwrap();
+    let tasks = before["matches"].as_array().unwrap();
     assert_eq!(tasks.len(), 3);
     let id = |i: usize| tasks[i]["task"].as_str().unwrap().parse().unwrap();
     let [obsolete, follow_up, keep] = [id(0), id(1), id(2)];
@@ -63,7 +63,7 @@ async fn the_chief_discards_a_planned_branch_and_keeps_its_history() {
     })
     .await;
     let after: Value = serde_json::from_str(&after).unwrap();
-    assert_eq!(after["tasks"], json!([tasks[2]]));
+    assert_eq!(after["matches"], json!([tasks[2]]));
     for task in [obsolete, follow_up] {
         let rec = state.task(task).unwrap();
         assert_eq!(rec.state, TaskState::Discarded);

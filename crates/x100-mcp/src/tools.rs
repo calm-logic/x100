@@ -358,6 +358,45 @@ pub const TOOLS: &[Spec] = &[
                 Kind::Flag,
                 "Include finished work (default true).",
             ),
+            opt(
+                "query",
+                Kind::Text,
+                "Words that must all appear, ignoring case, in a task's number, id, title, ask, \
+                 comments or linked specs. Any filter lists the matches in opening order instead \
+                 of the roadmap, across every state unless `status` narrows it.",
+            ),
+            opt(
+                "status",
+                Kind::List,
+                "Only tasks in these states: new_idea, in_progress, in_review, promoting, done, \
+                 discarded.",
+            ),
+            opt(
+                "assignee",
+                Kind::Text,
+                "Only tasks assigned to this agent, by its id or its role.",
+            ),
+            opt(
+                "parent",
+                Kind::Text,
+                "Only tasks directly under this task, by its id or number (T-004).",
+            ),
+            opt(
+                "spec",
+                Kind::Text,
+                "Only tasks serving this specification: its id, its code (PRD-105), or a heading \
+                 or line item a task links to.",
+            ),
+            opt(
+                "priority",
+                Kind::OneOf(&["later", "normal", "urgent"]),
+                "Only tasks with this priority.",
+            ),
+            opt(
+                "limit",
+                Kind::Number,
+                "How many matches to list, at most: twenty if left out, at most 100.",
+            ),
         ],
     },
     Spec {

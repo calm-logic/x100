@@ -329,7 +329,8 @@ pub(crate) fn plan(state: &ProjectState, ctx: &Ctx, call: &ToolCall) -> Result<P
                 codebases,
             )
         }
-        ToolCall::ListPlannedTasks {} => Ok(curate::list_planned(&at)),
+        ToolCall::SearchTasks { filter } => curate::search(&at, filter),
+        ToolCall::ReadTask { task } => curate::read(&at, task),
         ToolCall::DiscardTask { task, reason } => curate::discard(&at, *task, reason),
         ToolCall::StartTask { task } => work::start(&at, *task),
         ToolCall::Comment {

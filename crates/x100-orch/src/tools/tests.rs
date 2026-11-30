@@ -903,6 +903,7 @@ mod memory;
 mod priority;
 mod reflect;
 mod reshape;
+mod search;
 mod tree;
 
 /// Pause, resume, stop and start again are the builder's own controls: the daemon serves them to

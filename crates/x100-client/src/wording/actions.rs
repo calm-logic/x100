@@ -50,7 +50,8 @@ fn tool(n: &Names, call: &ToolCall) -> String {
         ToolCall::Schedule { .. } => "schedule a job".into(),
         ToolCall::CancelJob { job } => format!("cancel {}", n.job(*job)),
         ToolCall::RaiseTask { title, .. } => format!("raise the task {}", quote(title)),
-        ToolCall::ListPlannedTasks {} => "list the planned tasks".into(),
+        ToolCall::SearchTasks { .. } => "search the tasks".into(),
+        ToolCall::ReadTask { task } => format!("read the task {task}"),
         ToolCall::DiscardTask { task, .. } => format!("discard {}", n.task(*task)),
         ToolCall::StartTask { task } => format!("take up {} for the builder", n.task(*task)),
         ToolCall::Comment { on, .. } => match on {

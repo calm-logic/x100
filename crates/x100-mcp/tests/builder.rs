@@ -361,6 +361,24 @@ async fn the_builder_runs_a_project_over_mcp() {
     let tasks = call(&mcp, "tasks", json!({})).await;
     assert!(tasks.contains("[Epic]"), "{tasks}");
     let page = id_in(&tasks, "Demo page", "tsk_");
+    // A filter lists the matches in opening order, with their ids, in place of the roadmap.
+    let found = call(&mcp, "tasks", json!({ "query": "DEMO page" })).await;
+    assert!(found.contains(&page), "{found}");
+    assert!(
+        found.contains("T-"),
+        "the roadmap number leads each line: {found}"
+    );
+    assert!(found.trim_end().ends_with("matches."), "{found}");
+    let none = call(
+        &mcp,
+        "tasks",
+        json!({ "query": "demo page", "status": ["discarded"] }),
+    )
+    .await;
+    assert_eq!(none, "No tasks match.", "{none}");
+    let (refused, is_error) = try_call(&mcp, "tasks", json!({ "status": ["soon"] })).await;
+    assert!(is_error, "{refused}");
+    assert!(refused.contains("`soon` is not a task state"), "{refused}");
     let task = call(&mcp, "task", json!({ "task": page })).await;
     assert!(task.contains("asked: Demo page"), "{task}");
     assert!(task.contains("One page that says hello."), "{task}");
@@ -1022,7 +1040,7 @@ async fn the_builder_changes_a_task_priority_and_reads_its_history_over_mcp() {
     let _ = server.wait().await;
 }
 
-/// A chief asks three things in a row, waiting on one, and says two things that ask nothing.
+/// A chief that asks three things in a row, waiting on one, and says two things that ask nothing.
 const THREE: &str = r##"
 [harness]
 name = "fake-mcp-three"
