@@ -21,6 +21,7 @@
 //! says when the daemon is another build. [`loading`] is the opening: the liquid ball that spreads
 //! into the window.
 
+pub mod animation;
 pub mod budget;
 pub mod chat;
 pub mod face;
@@ -52,6 +53,8 @@ pub mod team;
 pub mod term;
 pub mod theme;
 pub mod thread;
+pub mod video;
+pub mod viewer;
 pub mod widgets;
 pub use x100_client::words;
 
