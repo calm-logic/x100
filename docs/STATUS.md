@@ -5,6 +5,13 @@ for the session that orchestrates it. The full running log, run by run, is in `g
 
 ## Where the build stands
 
+- **An agent whose worktree HEAD does not resolve still starts (T-205, 2026-11-30).** Before committing or
+  comparing, the daemon checks the agent's worktree HEAD. When it names a branch the daemon cannot resolve,
+  such as a sandbox-only topic or a deleted ref, the turn starts with a note naming the path, what HEAD names
+  and the expected branch. Nothing is committed and the private topic is kept, so the agent can repair it.
+  On Linux WSL2 the workspace build, Clippy and fmt passed, as did store git 28/28 (never-created and
+  deleted refs) and orch repair_head plus undone_merge 3/3. Network-only bubblewrap, expose and eval cases
+  could not run without a network route, and the container backend was SKIPPED. macOS is not verified.
 - **Specification titles and links (T-004, 2026-11-30).** The Specs view shows the code and curated
   title alongside a distinct Markdown summary. Links by code and ID open the same thread. Spec
   writes reject missing and code-only titles, including wrapped codes. On Linux, workspace build,
