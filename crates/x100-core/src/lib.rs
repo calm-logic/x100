@@ -10,6 +10,7 @@ pub mod access;
 pub mod action;
 pub mod agent;
 pub mod appearance;
+pub mod benchmark;
 pub mod bytes;
 pub mod capacity;
 pub mod codebase;

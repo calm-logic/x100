@@ -26,6 +26,7 @@ mod cool;
 mod ledger;
 mod rank;
 mod rules;
+mod strength;
 mod tier;
 mod upkeep;
 mod usage;

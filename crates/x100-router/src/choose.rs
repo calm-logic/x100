@@ -117,6 +117,13 @@ pub fn choose(world: &World, need: &Need) -> Result<Decision, Vec<Incompatible>>
         .filter(|a| a.assignee == need.agent);
     let needs = assignment.map_or(range.min(), |a| range.clamp(a.effort));
     let mut ask = Ask::new(*world, project, range, needs, payer, stops_at);
+    ask.workload = if need.advisory_effort.unwrap_or(needs).max(needs) == Effort::Low {
+        crate::strength::Workload::Routine
+    } else if need.purpose == Purpose::Work && !team.is_manager(need.agent) {
+        crate::strength::Workload::Coding
+    } else {
+        crate::strength::Workload::Planning
+    };
     ask.floor = crate::tier::floor(world, need.agent, need.purpose);
     ask.model.clone_from(&need.model);
     ask.effort = need.effort;
@@ -379,12 +386,20 @@ fn options<'a>(
         }))
         .collect();
     // An entry can match more than one harness. A warm match already holds its room.
-    options.sort_by(|a, b| {
-        let tier = |c: &Candidate| target.map(|t| crate::tier::preference(t, c.tier));
-        tier(&a.candidate)
-            .cmp(&tier(&b.candidate))
-            .then_with(|| b.candidate.holds_slot.cmp(&a.candidate.holds_slot))
-            .then_with(|| a.candidate.cost_key().cmp(&b.candidate.cost_key()))
+    options.sort_by_cached_key(|o| {
+        let c = &o.candidate;
+        (
+            target
+                .or(ask.floor)
+                .map(|tier| crate::tier::preference(tier, c.tier)),
+            !c.holds_slot,
+            crate::strength::preference(ask, c),
+            c.cost_key().0,
+            c.effort,
+            c.harness,
+            c.model.clone(),
+            c.machine,
+        )
     });
     (options, no_level)
 }
