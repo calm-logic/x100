@@ -450,9 +450,10 @@ Each item is tagged:
   machine has it: the app looks for `ffmpeg` and `ffprobe` on the search path, and ffmpeg is optional to install and to
   build. The same Play, Pause and frame steps work on it. It plays MP4, M4V, MOV, WebM and Matroska, read from a local
   private copy the viewer removes when it closes. The probe and decoder accept only the expected container family
-  and keep external tracks disabled. Output frames fit within 640 by 640 pixels at up to 30 frames a second.
-  The player reads no network input or stdin and plays no audio. Without ffmpeg, or for another format, a video is shown by name with Save and Open. The list and caption come
-  from `x100-client::viewer`, which the other clients can share.
+  and keep external tracks disabled. The viewer accepts pictures up to 8,192 pixels per side and fits output frames
+  within 640 by 640 pixels at up to 30 frames a second. The player reads no network input or stdin and plays no
+  audio. Without ffmpeg, or for another format, a video is shown by name with Save and Open. The list and caption
+  come from `x100-client::viewer`, which the other clients can share.
 - **later** Automatic retention for old recordings (7, 30 or 90 days).
 
 ### Budget
