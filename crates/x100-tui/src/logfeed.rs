@@ -13,6 +13,24 @@ use x100_core::id::FileId;
 pub const PAGE: u32 = 200;
 pub const CATCH_UP: u32 = 500;
 
+/// The audit view: one line for every event, oldest first in and out, none folded or hidden.
+pub fn raw_rows(
+    events: &[Envelope<ProjectEvent>],
+    p: &ProjectState,
+    d: &DaemonState,
+    files: &mut HashMap<FileId, String>,
+) -> Vec<Row> {
+    learn_file_names(events, files);
+    let names = Names {
+        project: p,
+        daemon: d,
+        files,
+    };
+    let mut lines = LogLines::default();
+    lines.add_newer(events, &names);
+    lines.raw_iter().rev().cloned().collect()
+}
+
 /// The lines for `events`, oldest first in and out.
 pub fn rows(
     events: &[Envelope<ProjectEvent>],
@@ -28,7 +46,12 @@ pub fn rows(
     };
     let mut lines = LogLines::default();
     lines.add_newer(events, &names);
-    lines.iter().rev().cloned().collect()
+    lines
+        .view(x100_client::loglines::View::Compact)
+        .into_iter()
+        .rev()
+        .cloned()
+        .collect()
 }
 
 /// What to ask the daemon for next.
@@ -42,6 +65,8 @@ pub enum Read {
 #[derive(Debug, Default)]
 pub struct LogFeed {
     pub lines: LogLines,
+    pub audit: bool,
+    pub housekeeping: bool,
     newest: Option<Seq>,
     oldest: Option<Seq>,
     older: bool,
@@ -58,7 +83,22 @@ impl LogFeed {
         let read = match (self.newest, self.oldest) {
             (None, _) if held.is_some() => Read::First,
             (Some(n), _) if held > Some(n) => Read::After(n),
-            (_, Some(o)) if self.older && wants_older => Read::Before(o),
+            (_, Some(o))
+                if self.older
+                    && (wants_older
+                        || self
+                            .lines
+                            .view(if self.audit {
+                                x100_client::loglines::View::Audit
+                            } else if self.housekeeping {
+                                x100_client::loglines::View::Housekeeping
+                            } else {
+                                x100_client::loglines::View::Compact
+                            })
+                            .is_empty()) =>
+            {
+                Read::Before(o)
+            }
             _ => return None,
         };
         self.loading = true;
@@ -188,7 +228,13 @@ mod tests {
         (log, state)
     }
 
-    const RUN: &str = "Sent a GET request to registry.npmjs.org 3 times, each let through";
+    const RUN: &str = "Sent 3 read requests to registry.npmjs.org (low risk, by rule).";
+
+    /// The Fernleaf run's routine successful actions: each is four events (proposed, rated, allowed,
+    /// carried out) and one outcome line under PRD-77 rev5.
+    const ROUTINE_ACTIONS: usize = 68;
+    /// The rows a routine action hides: its proposal, rating and allowance. The outcome stays.
+    const HIDDEN_PER_ACTION: usize = 3;
 
     #[test]
     fn the_log_tab_and_the_log_command_show_a_run_of_egress_as_one_line() {
@@ -198,13 +244,29 @@ mod tests {
             let d = DaemonState::default();
 
             let printed = rows(&log, &p, &d, &mut HashMap::new());
+            // The old count was 685: every event a line. Now each routine action's hidden rows
+            // are gone and its outcome is one line, on top of the egress run.
             assert_eq!(
                 printed.len(),
-                log.len() - added + 1,
+                log.len() - added + 1
+                    - HIDDEN_PER_ACTION * ROUTINE_ACTIONS
+                    - raw_rows(&log, &p, &d, &mut HashMap::new())
+                        .iter()
+                        .filter(|r| r.housekeeping)
+                        .count(),
                 "{added} events, one line"
             );
+            let outcomes = printed
+                .iter()
+                .filter(|r| r.text.starts_with("Completed"))
+                .count();
+            assert_eq!(
+                outcomes, ROUTINE_ACTIONS,
+                "one outcome line per routine action"
+            );
             let last = printed.last().expect("a line");
-            assert_eq!((last.who.as_str(), last.text.as_str()), ("Chief", RUN));
+            assert_eq!(last.who, "Chief");
+            assert!(last.text.starts_with(RUN), "{last:?}");
 
             let mut feed = LogFeed::default();
             let page: Vec<_> = log.iter().rev().take(PAGE as usize).cloned().collect();
@@ -216,8 +278,43 @@ mod tests {
                 !shown.contains("let through at low risk by rule"),
                 "{shown}"
             );
-            let newest = shown.lines().next().expect("a line");
+            let newest = shown.lines().nth(2).expect("first outcome after selectors");
             assert!(newest.contains("Chief") && newest.contains(RUN), "{newest}");
         }
+    }
+}
+
+#[cfg(test)]
+mod hidden_page_tests {
+    use super::*;
+    #[test]
+    fn a_hidden_page_reads_older_outcomes_but_audit_keeps_the_page() {
+        let f = x100_core::testing::fernleaf();
+        let p = ProjectState::fold(&f.log).unwrap();
+        let mut feed = LogFeed::default();
+        let events = (1000..1200)
+            .rev()
+            .map(|seq| Envelope {
+                seq: Seq(seq),
+                at: x100_core::time::Timestamp::from_millis(seq),
+                by: x100_core::party::Actor::Daemon,
+                event: ProjectEvent::Checkpointed {
+                    agent: f.ceo,
+                    commit: x100_core::testing::commit("checkpoint"),
+                },
+            })
+            .collect();
+        feed.ingest(Read::First, events, &p, &DaemonState::default());
+        assert_eq!(
+            feed.next_read(Some(Seq(1199)), false),
+            Some(Read::Before(Seq(1000)))
+        );
+        feed.failed();
+        feed.audit = true;
+        assert_eq!(
+            feed.lines.view(x100_client::loglines::View::Audit).len(),
+            PAGE as usize
+        );
+        assert_eq!(feed.next_read(Some(Seq(1199)), false), None);
     }
 }

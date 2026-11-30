@@ -6,13 +6,15 @@ use x100_core::action::{
     Action, ActionEvent, ActionKind, Classification, ClassifiedBy, Ended, Request, Risk,
     RoutineEgress,
 };
+use x100_core::comment::{Comment, Target};
 use x100_core::event::{Envelope, ProjectEvent, Seq};
 use x100_core::fold::{DaemonState, ProjectState};
-use x100_core::id::{ActionId, AgentId, DriverId};
+use x100_core::id::{ActionId, AgentId, CommentId, DriverId, TaskId};
 use x100_core::memory::NoteName;
-use x100_core::party::Actor;
+use x100_core::party::{Actor, Party};
 use x100_core::testing::{commit, fernleaf};
 use x100_core::time::Timestamp;
+use x100_core::tool::ToolCall;
 
 use super::*;
 
@@ -27,6 +29,8 @@ struct Log {
     serial: u128,
     ceo: AgentId,
     tech: AgentId,
+    task: TaskId,
+    elapsed_ms: u64,
 }
 
 impl Log {
@@ -40,6 +44,8 @@ impl Log {
             serial: 0,
             ceo: f.ceo,
             tech: f.tech,
+            task: f.site,
+            elapsed_ms: 0,
         }
     }
 
@@ -47,7 +53,7 @@ impl Log {
         let seq = Seq(self.events.len() as u64 + 1);
         let e = Envelope {
             seq,
-            at: Timestamp::from_millis(1_900_000_000_000 + seq.0 * 1_000),
+            at: Timestamp::from_millis(1_900_000_000_000 + seq.0 * 500 + self.elapsed_ms),
             by,
             event,
         };
@@ -77,9 +83,13 @@ impl Log {
     }
 
     fn rate(&mut self, id: ActionId) {
+        self.rate_as(id, Risk::Low);
+    }
+
+    fn rate_as(&mut self, id: ActionId, risk: Risk) {
         let c = Classification {
             kind: ActionKind::Other,
-            risk: Risk::Low,
+            risk,
             by: ClassifiedBy::Rules,
             why: "Downloads packages.".into(),
         };
@@ -95,8 +105,44 @@ impl Log {
         id
     }
 
+    fn propose_tool(&mut self, agent: AgentId, call: ToolCall) -> ActionId {
+        self.serial += 1;
+        let id = ActionId::from_u128(10_000 + self.serial);
+        self.push(
+            Actor::Agent(agent),
+            ProjectEvent::ActionProposed(Action {
+                id,
+                agent,
+                request: Request::Tool {
+                    driver: DRIVER,
+                    call,
+                },
+            }),
+        );
+        id
+    }
+
+    fn low_tool(&mut self, agent: AgentId, call: ToolCall) -> ActionId {
+        let id = self.propose_tool(agent, call);
+        self.rate(id);
+        self.step(id, Actor::Daemon, ActionEvent::Allowed);
+        self.step(id, Actor::Daemon, ActionEvent::CarriedOut);
+        id
+    }
+
     /// A request out the rules let through at low risk, as one event once it ended.
     fn routine(&mut self, agent: AgentId, method: &str, host: &str, error: Option<&str>) {
+        self.routine_path(agent, method, host, "", error);
+    }
+
+    fn routine_path(
+        &mut self,
+        agent: AgentId,
+        method: &str,
+        host: &str,
+        path: &str,
+        error: Option<&str>,
+    ) {
         self.serial += 1;
         let r = RoutineEgress {
             action: ActionId::from_u128(10_000 + self.serial),
@@ -104,10 +150,16 @@ impl Log {
             driver: DRIVER,
             host: host.into(),
             method: method.into(),
-            path: String::new(),
+            path: path.into(),
             git: None,
             kind: ActionKind::Other,
-            why: "Downloads packages.".into(),
+            why: if path.is_empty() {
+                "Downloads packages.".into()
+            } else if matches!(method, "GET" | "HEAD") {
+                format!("Registry read. [egress.registry_read: {method} {path} to {host}]")
+            } else {
+                format!("Registry write. [egress.registry_write: {method} {path} to {host}]")
+            },
             ended: Ended::of(error.map(str::to_owned)),
         };
         self.push(Actor::Agent(agent), ProjectEvent::RoutineEgress(r));
@@ -194,7 +246,7 @@ fn a_run_of_routine_egress_shows_as_one_line_with_a_count() {
     for _ in 0..3 {
         log.egress(ceo, "GET", NPM);
     }
-    // Another request of the chief's ends the run.
+    // The write keeps its own row while the chief keeps reading from the same host.
     log.egress(ceo, "POST", NPM);
     log.egress(ceo, "GET", NPM);
     log.egress(ceo, "GET", NPM);
@@ -203,14 +255,101 @@ fn a_run_of_routine_egress_shows_as_one_line_with_a_count() {
     log.egress(ceo, "GET", NPM);
 
     let mut want = vec![
-        "Chief: Sent a GET request to registry.npmjs.org 5 times, each let through".to_owned(),
+        "Chief: Sent 7 read requests to registry.npmjs.org (low risk, by rule). Downloads packages.".to_owned(),
     ];
-    want.extend(four("Tech", "GET", "crates.io"));
-    want.extend(four("Chief", "POST", NPM));
-    want.push("Chief: Sent a GET request to registry.npmjs.org twice, each let through".into());
+    want.push(
+        "Tech: Sent a GET request to crates.io (low risk, by rule). Downloads packages.".into(),
+    );
+    want.push(
+        "Chief: Sent a POST request to registry.npmjs.org (low risk, by rule). Downloads packages."
+            .into(),
+    );
     want.push("Chief: Chief read the memory note stack".into());
-    want.extend(four("Chief", "GET", NPM));
+    want.push(
+        "Chief: Sent a GET request to registry.npmjs.org (low risk, by rule). Downloads packages."
+            .into(),
+    );
     assert_eq!(log.shown(), want);
+}
+
+#[test]
+fn successful_low_risk_actions_are_one_line_and_repeat_counts_keep_actors_distinct() {
+    let mut log = Log::new();
+    let (ceo, tech) = (log.ceo, log.tech);
+    log.low_tool(ceo, ToolCall::ListIntegrations {});
+    log.low_tool(ceo, ToolCall::ListIntegrations {});
+    log.low_tool(tech, ToolCall::ListIntegrations {});
+
+    let shown = log.shown();
+    assert_eq!(
+        shown,
+        [
+            "Chief: Completed twice: list the integrations (low risk, by rule). Downloads packages.",
+            "Tech: Completed: list the integrations (low risk, by rule). Downloads packages.",
+        ]
+    );
+    assert!(shown.iter().all(|line| !line.contains("wants to")));
+    assert!(shown.iter().all(|line| !line.contains("Rated as")));
+    assert!(shown.iter().all(|line| !line.contains("Let through")));
+    assert!(shown.iter().all(|line| !line.contains("Carried out")));
+}
+
+#[test]
+fn successful_low_risk_actions_fold_across_pages_but_raw_rows_remain_available() {
+    let mut log = Log::new();
+    for _ in 0..3 {
+        log.low_tool(log.ceo, ToolCall::ListIntegrations {});
+    }
+    let split = log.from + 7;
+    let (older, newer) = (&log.events[log.from..split], &log.events[split..]);
+    let mut lines = LogLines::default();
+    add(&mut lines, &log.state, newer, true);
+    add(&mut lines, &log.state, older, false);
+
+    assert_eq!(
+        text(&lines),
+        [
+            "Chief: Completed 3 times: list the integrations (low risk, by rule). Downloads packages."
+        ]
+    );
+    assert_eq!(lines.raw_iter().count(), newer.len() + older.len());
+
+    let mut appended = LogLines::default();
+    add(
+        &mut appended,
+        &log.state,
+        &log.events[log.from..log.from + 4],
+        true,
+    );
+    add(&mut appended, &log.state, &log.events[log.from + 4..], true);
+    assert_eq!(
+        text(&appended),
+        [
+            "Chief: Completed 3 times: list the integrations (low risk, by rule). Downloads packages."
+        ]
+    );
+}
+
+#[test]
+fn medium_actions_keep_their_rating_and_lifecycle_rows() {
+    let mut log = Log::new();
+    let id = log.propose(log.ceo, "POST", NPM);
+    log.rate_as(id, Risk::Medium);
+    log.step(id, Actor::Daemon, ActionEvent::Allowed);
+    log.step(id, Actor::Daemon, ActionEvent::CarriedOut);
+
+    let what = "send a POST request to registry.npmjs.org";
+    assert_eq!(
+        log.shown(),
+        [
+            format!("Chief: Chief wants to {what}"),
+            format!(
+                "x100: Rated as something else (medium risk), by rule: {what}. Downloads packages."
+            ),
+            format!("x100: Let through: {what}"),
+            format!("x100: Carried out: {what}"),
+        ]
+    );
 }
 
 #[test]
@@ -243,7 +382,7 @@ fn held_denied_and_failed_egress_never_folds_and_ends_the_run() {
     );
 
     let what = "send a GET request to registry.npmjs.org";
-    let twice = "Chief: Sent a GET request to registry.npmjs.org twice, each let through";
+    let twice = "Chief: Sent 2 read requests to registry.npmjs.org (low risk, by rule). Downloads packages.";
     let rated =
         format!("x100: Rated as something else (low risk), by rule: {what}. Downloads packages.");
     let mut want = vec![twice.to_owned()];
@@ -259,7 +398,10 @@ fn held_denied_and_failed_egress_never_folds_and_ends_the_run() {
         format!("You: The builder approved: {what}"),
         format!("x100: Carried out: {what}"),
     ]);
-    want.extend(four("Chief", "GET", NPM));
+    want.push(
+        "Chief: Sent a GET request to registry.npmjs.org (low risk, by rule). Downloads packages."
+            .into(),
+    );
     want.extend([
         format!("Chief: Chief wants to {what}"),
         rated,
@@ -284,7 +426,7 @@ fn a_request_still_under_way_shows_its_lines_then_joins_the_run_once_carried_out
     let mut lines = LogLines::default();
     add(&mut lines, &then, &log.events[log.from..so_far], true);
     let mut want =
-        vec!["Chief: Sent a GET request to registry.npmjs.org twice, each let through".to_owned()];
+        vec!["Chief: Sent 2 read requests to registry.npmjs.org (low risk, by rule). Downloads packages.".to_owned()];
     want.extend(four("Chief", "GET", NPM).into_iter().take(3));
     assert_eq!(text(&lines), want, "while the third is under way");
 
@@ -292,7 +434,9 @@ fn a_request_still_under_way_shows_its_lines_then_joins_the_run_once_carried_out
     add(&mut lines, &log.state, &log.events[so_far..], true);
     assert_eq!(
         text(&lines),
-        ["Chief: Sent a GET request to registry.npmjs.org 3 times, each let through"],
+        [
+            "Chief: Sent 3 read requests to registry.npmjs.org (low risk, by rule). Downloads packages."
+        ],
         "once it is carried out"
     );
 }
@@ -312,19 +456,14 @@ fn a_run_read_in_two_pages_shows_as_one_line_where_it_began() {
     add(&mut lines, &log.state, older, false);
     assert_eq!(
         text(&lines),
-        ["Chief: Sent a GET request to registry.npmjs.org 6 times, each let through"]
+        [
+            "Chief: Sent 6 read requests to registry.npmjs.org (low risk, by rule). Downloads packages."
+        ]
     );
     let first = lines.front().expect("a line");
     assert_eq!(first.seq, older[0].seq);
     assert_eq!(first.by, Some(ceo));
     assert_eq!(shown_from(&log.state, older, newer), text(&lines));
-}
-
-fn one(who: &str, method: &str, host: &str) -> String {
-    format!(
-        "{who}: Sent a {method} request to {host}, let through at low risk by rule. Downloads \
-         packages."
-    )
 }
 
 #[test]
@@ -357,17 +496,29 @@ fn a_run_recorded_one_event_a_request_folds_as_the_step_by_step_one_did() {
     mixed.routine(ceo, "GET", NPM, None);
     mixed.egress(ceo, "GET", NPM);
 
-    let run =
-        |n: &str| format!("Chief: Sent a GET request to registry.npmjs.org {n}, each let through");
-    let mut want = vec![run("5 times")];
-    want.extend(four("Tech", "GET", "crates.io"));
-    want.extend(four("Chief", "POST", NPM));
-    want.push(run("twice"));
+    let run = |count| {
+        format!(
+            "Chief: Sent {count} read requests to registry.npmjs.org (low risk, by rule). Downloads packages."
+        )
+    };
+    let mut want = vec![run(7)];
+    want.push(
+        "Tech: Sent a GET request to crates.io (low risk, by rule). Downloads packages.".into(),
+    );
+    want.push(
+        "Chief: Sent a POST request to registry.npmjs.org (low risk, by rule). Downloads packages."
+            .into(),
+    );
     assert_eq!(old.shown(), want, "step by step");
 
-    let mut want = vec![run("5 times"), one("Tech", "GET", "crates.io")];
-    want.extend(four("Chief", "POST", NPM));
-    want.push(run("twice"));
+    let mut want = vec![
+        run(7),
+        "Tech: Sent a GET request to crates.io (low risk, by rule). Downloads packages.".into(),
+    ];
+    want.push(
+        "Chief: Sent a POST request to registry.npmjs.org (low risk, by rule). Downloads packages."
+            .into(),
+    );
     assert_eq!(new.shown(), want, "one event a request");
     assert_eq!(mixed.shown(), want, "both forms in one log");
 }
@@ -385,11 +536,287 @@ fn a_routine_request_that_failed_shows_on_its_own_line_and_ends_the_run() {
     assert_eq!(
         log.shown(),
         [
-            "Chief: Sent a GET request to registry.npmjs.org twice, each let through".to_owned(),
+            "Chief: Sent 2 read requests to registry.npmjs.org (low risk, by rule). Downloads packages.".to_owned(),
             "Chief: Sent a GET request to registry.npmjs.org, let through at low risk by rule, and \
              it failed: connection reset. Downloads packages."
                 .to_owned(),
-            "Chief: Sent a GET request to registry.npmjs.org twice, each let through".to_owned(),
+            "Chief: Sent 2 read requests to registry.npmjs.org (low risk, by rule). Downloads packages.".to_owned(),
         ]
+    );
+}
+
+#[test]
+fn reads_of_different_paths_share_a_host_count_and_writes_keep_each_method_and_path() {
+    let mut log = Log::new();
+    let (ceo, tech) = (log.ceo, log.tech);
+    for (agent, method, host, path) in [
+        (ceo, "GET", NPM, "/alpha"),
+        (ceo, "POST", NPM, "/beta"),
+        (tech, "GET", NPM, "/alpha"),
+        (ceo, "HEAD", NPM, "/beta"),
+        (ceo, "POST", NPM, "/beta"),
+        (ceo, "GET", "crates.io", "/metadata"),
+        (ceo, "GET", NPM, "/beta"),
+        (ceo, "POST", NPM, "/alpha"),
+    ] {
+        log.routine_path(agent, method, host, path, None);
+    }
+    log.elapsed_ms += 3_600_000;
+    log.routine_path(ceo, "GET", NPM, "/beta", None);
+    assert_eq!(
+        log.shown(),
+        [
+            "Chief: Sent 3 read requests to registry.npmjs.org (low risk, by rule [egress.registry_read]). Registry read.",
+            "Chief: Sent POST /beta to registry.npmjs.org (low risk, by rule [egress.registry_write]). Registry write.",
+            "Tech: Sent GET /alpha to registry.npmjs.org (low risk, by rule [egress.registry_read]). Registry read.",
+            "Chief: Sent POST /beta to registry.npmjs.org (low risk, by rule [egress.registry_write]). Registry write.",
+            "Chief: Sent GET /metadata to crates.io (low risk, by rule [egress.registry_read]). Registry read.",
+            "Chief: Sent POST /alpha to registry.npmjs.org (low risk, by rule [egress.registry_write]). Registry write.",
+            "Chief: Sent GET /beta to registry.npmjs.org (low risk, by rule [egress.registry_read]). Registry read.",
+        ]
+    );
+}
+
+#[test]
+fn different_search_filters_are_distinct_but_log_pages_share_one_count() {
+    let mut log = Log::new();
+    for query in ["launch", "waitlist"] {
+        log.low_tool(
+            log.ceo,
+            ToolCall::SearchTasks {
+                filter: x100_core::task_search::TaskFilter {
+                    query: Some(query.into()),
+                    ..Default::default()
+                },
+            },
+        );
+    }
+    for from in [1, 10] {
+        log.low_tool(
+            log.ceo,
+            ToolCall::ReadLog {
+                from: Seq(from),
+                to: None,
+            },
+        );
+    }
+    assert_eq!(
+        log.shown(),
+        ["search the tasks", "search the tasks", "read the log",]
+            .into_iter()
+            .enumerate()
+            .map(|(i, what)| {
+                let count = if i == 2 { " twice" } else { "" };
+                format!("Chief: Completed{count}: {what} (low risk, by rule). Downloads packages.")
+            })
+            .collect::<Vec<_>>()
+    );
+}
+
+#[test]
+fn the_same_read_under_two_rules_keeps_both_ratings() {
+    let mut log = Log::new();
+    for why in [
+        "Recorded by the proxy. [egress.provider]",
+        "Registry read. [egress.registry_read]",
+    ] {
+        let id = log.propose(log.ceo, "GET", NPM);
+        log.step(
+            id,
+            Actor::Daemon,
+            ActionEvent::Classified(Classification {
+                kind: ActionKind::Other,
+                risk: Risk::Low,
+                by: ClassifiedBy::Rules,
+                why: why.into(),
+            }),
+        );
+        log.step(id, Actor::Daemon, ActionEvent::Allowed);
+        log.step(id, Actor::Daemon, ActionEvent::CarriedOut);
+    }
+    let shown = log.shown();
+    assert_eq!(shown.len(), 2, "{shown:?}");
+    assert!(shown[0].contains("low risk, by rule [egress.provider]). Recorded by the proxy."));
+    assert!(shown[1].contains("low risk, by rule [egress.registry_read]). Registry read."));
+}
+
+#[test]
+fn a_task_comments_own_row_is_the_rated_outcome_even_across_pages() {
+    let mut log = Log::new();
+    let task = log.task;
+    let body = "Ready for another look.";
+    let id = log.propose_tool(
+        log.ceo,
+        ToolCall::Comment {
+            on: Target::Task(task),
+            body: format!(" {body}  "),
+            in_reply_to: None,
+            mentions: vec![],
+            evidence: vec![],
+            request_review: false,
+            no_evidence: None,
+            stop: false,
+        },
+    );
+    log.step(
+        id,
+        Actor::Daemon,
+        ActionEvent::Classified(Classification {
+            kind: ActionKind::Other,
+            risk: Risk::Low,
+            by: ClassifiedBy::Rules,
+            why: "Routine project work. [tool.routine]".into(),
+        }),
+    );
+    log.step(id, Actor::Daemon, ActionEvent::Allowed);
+    let comment_index = log.events.len();
+    for by in [Party::Builder, Party::Agent(log.ceo)] {
+        log.push(
+            by.into(),
+            ProjectEvent::Commented(Comment {
+                id: CommentId::from_u128(log.events.len() as u128 + 100_000),
+                on: Target::Task(task),
+                by,
+                body: body.into(),
+                in_reply_to: None,
+                at: None,
+                mentions: vec![],
+                evidence: vec![],
+                stop: false,
+            }),
+        );
+    }
+    log.step(id, Actor::Daemon, ActionEvent::CarriedOut);
+
+    let mut lines = LogLines::default();
+    add(&mut lines, &log.state, &log.events[comment_index..], true);
+    add(
+        &mut lines,
+        &log.state,
+        &log.events[log.from..comment_index],
+        false,
+    );
+    let text = text(&lines);
+    let number = x100_core::task_search::number_of(&log.state, task).unwrap();
+    let title = &log.state.task(task).unwrap().task.title;
+    assert_eq!(
+        text,
+        [
+            format!("You: Commented on “{title}”: {body}"),
+            format!(
+                "Chief: Commented on T-{number:03} “{title}” (low risk, by rule [tool.routine]): {body} · Routine project work."
+            ),
+        ]
+    );
+    assert_eq!(
+        lines.front().unwrap().seq,
+        log.events[comment_index + 1].seq
+    );
+    assert_eq!(lines.raw_iter().count(), 6);
+}
+
+#[test]
+fn housekeeping_selectors_hide_only_the_named_typed_records() {
+    use x100_core::driver::{ContextFill, DriverEvent};
+    use x100_core::id::{JobId, OneOffCallId};
+    use x100_core::job::{Job, JobEvent, ProjectJob, ProjectRoutine, Schedule};
+    use x100_core::ledger::{Charge, ChargeSource, CostBasis, Payer};
+    use x100_core::money::{Money, Usage};
+    let mut log = Log::new();
+    let warm = JobId::from_u128(90_001);
+    let user = JobId::from_u128(90_002);
+    for (id, does) in [
+        (
+            warm,
+            ProjectJob::Routine(ProjectRoutine::EndWarmPeriod { driver: DRIVER }),
+        ),
+        (
+            user,
+            ProjectJob::Wake {
+                scheduled_by: log.ceo,
+                agent: log.ceo,
+                note: "EndWarmPeriod Checkpointed".into(),
+            },
+        ),
+    ] {
+        log.push(
+            Actor::Daemon,
+            ProjectEvent::JobScheduled(Job {
+                id,
+                when: Schedule::Once {
+                    at: Timestamp::from_millis(2_000_000_000_000),
+                },
+                does,
+            }),
+        );
+        log.push(
+            Actor::Daemon,
+            ProjectEvent::Job {
+                job: id,
+                event: JobEvent::Cancelled { by: Actor::Daemon },
+            },
+        );
+    }
+    // These records need no live driver to be worded. Classify against the typed job state above.
+    let mut events = log.events[log.from..].to_vec();
+    for event in [
+        ProjectEvent::Checkpointed {
+            agent: log.ceo,
+            commit: commit("1234"),
+        },
+        ProjectEvent::BranchRefreshed {
+            agent: log.ceo,
+            from: Party::Builder,
+            commit: commit("1234"),
+        },
+        ProjectEvent::Driver {
+            driver: DRIVER,
+            event: DriverEvent::ContextReported(ContextFill {
+                used: 1,
+                window: 100,
+            }),
+        },
+        ProjectEvent::Charged(Charge {
+            payer: Payer::Project,
+            source: ChargeSource::Turn {
+                driver: DRIVER,
+                agent: log.ceo,
+            },
+            usage: Usage::default(),
+            cost: Money::ZERO,
+            basis: CostBasis::Reported,
+        }),
+        ProjectEvent::Charged(Charge {
+            payer: Payer::Project,
+            source: ChargeSource::OneOff {
+                call: OneOffCallId::from_u128(90_003),
+            },
+            usage: Usage::default(),
+            cost: Money::ZERO,
+            basis: CostBasis::Reported,
+        }),
+    ] {
+        events.push(Envelope {
+            seq: Seq(events.last().unwrap().seq.0 + 1),
+            at: Timestamp::from_millis(1_900_000_000_000),
+            by: Actor::Daemon,
+            event,
+        });
+    }
+    let mut lines = LogLines::default();
+    add(&mut lines, &log.state, &events, true);
+    let compact = lines.view(View::Compact);
+    assert_eq!(
+        compact.len(),
+        3,
+        "user scheduling, cancellation and decision charge remain"
+    );
+    assert_eq!(lines.view(View::Housekeeping).len(), 9);
+    assert_eq!(lines.view(View::Audit).len(), 9);
+    assert!(
+        compact
+            .iter()
+            .any(|r| r.text.contains("EndWarmPeriod Checkpointed")),
+        "{compact:?}"
     );
 }

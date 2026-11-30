@@ -311,17 +311,14 @@ impl ThreadView {
                 ..
             } => {
                 let file = *file;
-                let shot = crate::widgets::clickable(format!("viewer-open-rec-{file}"))
-                    .debug_selector(move || format!("viewer-open-rec-{file}"))
-                    .on_click(cx.listener(move |this, _, _, cx| this.open_viewer(file, cx)))
-                    .child(crate::files::recording(
-                        &self.session,
-                        self.project,
-                        file,
-                        media_type,
-                        px(200.),
-                        cx,
-                    ));
+                let shot = crate::files::recording(
+                    &self.session,
+                    self.project,
+                    file,
+                    media_type,
+                    px(200.),
+                    cx,
+                );
                 card(&e, "recorded the work")
                     .child(shot)
                     .child(
@@ -452,30 +449,13 @@ fn render_evidence(
                     .child(select::text(detail)),
             )
         })
-        .children(media.map(|m| {
-            match ev.file.as_ref().map(|f| f.id) {
-                Some(file) => crate::widgets::clickable(format!("viewer-open-ev-{}", ev.id))
-                    .debug_selector(move || format!("viewer-open-ev-{}", ev.id))
-                    .on_click(cx.listener(move |this, _, _, cx| this.open_viewer(file, cx)))
-                    .child(m)
-                    .into_any_element(),
-                None => m,
-            }
-        }))
+        .children(media)
         .when_some(ev.file.as_ref(), |d, f| {
-            // The name opens the viewer too: a file with no picture to click, such as text, has
-            // nowhere else to open from.
-            let file = f.id;
             d.child(
-                crate::widgets::clickable(format!("viewer-open-ev-name-{}", ev.id))
-                    .debug_selector(move || format!("viewer-open-ev-name-{}", ev.id))
-                    .on_click(cx.listener(move |this, _, _, cx| this.open_viewer(file, cx)))
-                    .child(
-                        div()
-                            .text_size(px(theme::TINY))
-                            .text_color(theme::dim())
-                            .child(select::text(format!("{} \u{b7} {}", f.name, f.media_type))),
-                    ),
+                div()
+                    .text_size(px(theme::TINY))
+                    .text_color(theme::dim())
+                    .child(select::text(format!("{} \u{b7} {}", f.name, f.media_type))),
             )
         })
         .into_any_element()
@@ -573,28 +553,6 @@ fn comment(
     }
 }
 
-impl ThreadView {
-    /// Opens the evidence viewer on `file` among the files of this thread, in the thread's order.
-    pub fn open_viewer(&mut self, file: FileId, cx: &mut Context<Self>) {
-        let Some(t) = self.model.as_ref() else {
-            return;
-        };
-        // A file's own thread holds no entry for the file, so its list is the project's files.
-        let items = match t.on {
-            Target::File(_) => self
-                .session
-                .read(cx)
-                .project(self.project, |p, _| x100_client::viewer::project_items(p))
-                .unwrap_or_default(),
-            Target::Task(_) | Target::SpecItem { .. } | Target::Spec(_) => {
-                x100_client::viewer::thread_items(&t.title, &t.entries)
-            }
-        };
-        self.session
-            .update(cx, |s, cx| s.open_viewer(items, file, cx));
-    }
-}
-
 impl Render for ThreadView {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.laid = 0;
@@ -615,14 +573,7 @@ impl Render for ThreadView {
                         p.file(file).map(|f| f.file.media_type.clone())
                     })
                     .flatten()
-                    .map(|media| {
-                        let shown = preview(&self.session, self.project, file, &media, cx);
-                        crate::widgets::clickable(format!("viewer-open-file-{file}"))
-                            .debug_selector(move || format!("viewer-open-file-{file}"))
-                            .on_click(cx.listener(move |this, _, _, cx| this.open_viewer(file, cx)))
-                            .child(shown)
-                            .into_any_element()
-                    })
+                    .map(|media| preview(&self.session, self.project, file, &media, cx))
             }
             Target::Task(_) | Target::SpecItem { .. } | Target::Spec(_) => None,
         };

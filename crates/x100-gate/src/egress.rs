@@ -9,8 +9,10 @@
 //! to it. A host nobody has approved is not ruled: the classifier is asked, and its answer cannot
 //! go below the floor given here.
 
-use x100_core::action::{GitService, Risk, egress_line, normal_host};
+use x100_core::action::{GitService, Risk, egress_is_read, egress_line, normal_host};
 use x100_core::fold::ProjectState;
+
+pub use x100_core::action::http_is_read as is_read;
 
 use crate::gate::{Ruling, from_rule};
 use crate::rule::{self, Matched, Rule};
@@ -33,7 +35,7 @@ impl Settled {
     /// How a lab driver's request is settled: a read, a git fetch among them, goes; a write does
     /// not.
     pub fn lab(method: &str, git: Option<GitService>) -> Settled {
-        if is_read(method) && git.is_none() || git == Some(GitService::Fetch) {
+        if egress_is_read(method, git) {
             Settled::LabRead
         } else {
             Settled::LabWrite
@@ -198,12 +200,6 @@ const ROWS: &[Row] = &[
         rule: &rule::EGRESS_AUTH_WRITE,
     },
 ];
-
-pub fn is_read(method: &str) -> bool {
-    ["GET", "HEAD", "OPTIONS"]
-        .iter()
-        .any(|m| method.eq_ignore_ascii_case(m))
-}
 
 fn is_host(host: &str, listed: &str) -> bool {
     host == listed

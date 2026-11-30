@@ -137,10 +137,7 @@ impl ChatView {
         let subscription = cx.subscribe(&session, |this, _, event, cx| match event {
             SessionEvent::Changed(change) => this.changed(change, cx),
             SessionEvent::Preview => cx.notify(),
-            SessionEvent::Selected
-            | SessionEvent::Needs
-            | SessionEvent::Waiting
-            | SessionEvent::Viewer => {}
+            SessionEvent::Selected | SessionEvent::Needs | SessionEvent::Waiting => {}
         });
         let mut view = Self {
             session,

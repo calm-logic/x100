@@ -333,10 +333,12 @@ pub async fn run(client: Client, command: Command, remember: &Remember) -> Resul
         Command::Log {
             project,
             last,
+            raw,
+            housekeeping,
             follow,
         } => {
             let id = project_for(&client, project, remember)?;
-            log(&client, id, last, follow).await
+            log(&client, id, last, raw, housekeeping, follow).await
         }
         Command::Chat { project, follow } => {
             let id = project_for(&client, project, remember)?;
@@ -377,6 +379,8 @@ async fn log(
     client: &Client,
     id: ProjectId,
     last: Option<usize>,
+    raw: bool,
+    housekeeping: bool,
     follow: Follow,
 ) -> Result<(), Stop> {
     let deadline = follow
@@ -387,13 +391,36 @@ async fn log(
     };
     let mut files = Default::default();
     let mut changes = client.changes();
-    let format = |events: &[_], files: &mut _| -> Vec<(x100_core::event::Seq, String)> {
+    let format = |events: &[_],
+                  files: &mut _,
+                  after: Option<x100_core::event::Seq>|
+     -> Vec<(x100_core::event::Seq, String)> {
         client.with_state(|s| {
             let Some(p) = s.projects.get(&id) else {
                 return Vec::new();
             };
-            logfeed::rows(events, p, &s.daemon, files)
+            use x100_client::loglines::{LogLines, View, learn_file_names};
+            learn_file_names(events, files);
+            let mut lines = LogLines::default();
+            lines.add_newer(
+                events,
+                &x100_client::wording::Names {
+                    project: p,
+                    daemon: &s.daemon,
+                    files,
+                },
+            );
+            lines
+                .view(if raw {
+                    View::Audit
+                } else if housekeeping {
+                    View::Housekeeping
+                } else {
+                    View::Compact
+                })
                 .into_iter()
+                .rev()
+                .filter(|r| Some(r.through) > after)
                 .map(|r| {
                     (
                         r.seq,
@@ -431,8 +458,8 @@ async fn log(
         }
     }
     // One read of the whole history, so a run of egress across pages folds into one line.
-    let history: Vec<_> = pages.into_iter().rev().flatten().collect();
-    for (_, line) in format(&history, &mut files) {
+    let mut history: Vec<_> = pages.into_iter().rev().flatten().collect();
+    for (_, line) in format(&history, &mut files, None) {
         if printer.line(&line)? {
             return Ok(());
         }
@@ -444,13 +471,15 @@ async fn log(
             Ok(())
         };
     }
-    // Lines already printed cannot change, so a run folds only within what one read brings.
+    // Print updated groups at their stable sequence with cumulative counts across follow batches.
     loop {
         let held = client.project(id).and_then(|p| p.seq());
         if held > newest {
             let events = client.read_events_after(id, newest, CATCH_UP).await?;
+            let after = newest;
             newest = events.last().map(|e| e.seq).or(newest);
-            for (_, line) in format(&events, &mut files) {
+            history.extend(events);
+            for (_, line) in format(&history, &mut files, after) {
                 if printer.line(&line)? {
                     return Ok(());
                 }
