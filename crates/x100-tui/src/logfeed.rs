@@ -206,7 +206,7 @@ mod tests {
         (log, state)
     }
 
-    const RUN: &str = "Sent a GET request to registry.npmjs.org 3 times (low risk, by rule).";
+    const RUN: &str = "Sent 3 read requests to registry.npmjs.org (low risk, by rule).";
 
     /// The Fernleaf run's routine successful actions: each is four events (proposed, rated, allowed,
     /// carried out) and one outcome line under PRD-77 rev5.

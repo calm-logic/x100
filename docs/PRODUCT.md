@@ -480,8 +480,8 @@ Each item is tagged:
 - **v1** A successful low-risk action shows as one outcome line with the rating and the rule or reason
   that applied. A task comment shows its text and task number on that line. Medium and High ratings, and
   anything held, approved, denied or failed, keep their important rows. Repeated routine actions by one
-  agent show a count across pages and follow-up appends. Egress reads count together when method, host,
-  path and rating match within 30 seconds of the first read. Each write keeps its own line. The raw audit
+  agent show a count across pages and follow-up appends. Egress reads to the same host with the same rating
+  and rule count together within 30 seconds of the first read. Each write keeps its own line. The raw audit
   view shows every event in the record.
 - **v1** A network request that the rules let through at low risk is one event in the record, with how it
   ended. Every other action is recorded step by step: proposed, rated, allowed or held, decided, and carried out

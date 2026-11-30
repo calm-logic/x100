@@ -180,6 +180,9 @@ pub(crate) fn successful_action(
         n => format!(" {n} times"),
     };
     let outcome = match &action.request {
+        Request::Egress { host, .. } if count > 1 => {
+            format!("Sent {count} read requests to {host}")
+        }
         Request::Egress {
             method, host, path, ..
         } => {
@@ -187,7 +190,7 @@ pub(crate) fn successful_action(
         }
         request => format!("Completed{times}: {}", self::request(n, request)),
     };
-    let (rating, reason) = rating(rated);
+    let (rating, reason) = action_rating(rated);
     Line {
         who: n.agent(action.agent),
         text: format!("{outcome} ({rating}). {reason}"),
@@ -203,32 +206,44 @@ pub(crate) fn rated_task_comment(
     rated: &Classification,
 ) -> String {
     let reference = number.map_or_else(|| task.to_string(), x100_core::task::task_code);
-    let (rating, reason) = rating(rated);
+    let (rating, reason) = action_rating(rated);
     let on = format!("{reference} {} ({rating})", n.task(task));
     format!("{} · {reason}", comment_text(comment, n, Some(on)))
 }
 
-fn rating(rated: &Classification) -> (String, &str) {
+fn action_rating(rated: &Classification) -> (String, &str) {
     let risk = words::risk(rated.risk).to_lowercase();
     if rated.by != ClassifiedBy::Rules {
         return (format!("{risk}, by classifier"), &rated.why);
     }
 
-    // The gate stores the rule id in brackets at the end of its reason, with optional request
-    // detail after the id. Put that id beside the risk, before a client truncates the line.
-    if let Some((reason, tag)) = rated.why.split_once(" [")
-        && let Some(tag) = tag.strip_suffix(']')
-    {
-        let id = tag.split_once(": ").map_or(tag, |(id, _)| id);
-        if id.contains('.')
-            && id
-                .bytes()
-                .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'.' || c == b'_')
-        {
-            return (format!("{risk}, by rule [{id}]"), reason);
-        }
+    if let Some((reason, id)) = rule_reason(rated) {
+        return (format!("{risk}, by rule [{id}]"), reason);
     }
     (format!("{risk}, by rule"), &rated.why)
+}
+
+/// The gate stores the rule id in brackets after its reason. Action-specific details such as a
+/// path can follow the id. They are still in the raw wording for each request.
+fn rule_reason(rated: &Classification) -> Option<(&str, &str)> {
+    if rated.by != ClassifiedBy::Rules {
+        return None;
+    }
+    let (reason, tag) = rated.why.split_once(" [")?;
+    let tag = tag.strip_suffix(']')?;
+    let id = tag.split_once(": ").map_or(tag, |(id, _)| id);
+    (id.contains('.')
+        && id
+            .bytes()
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'.' || c == b'_'))
+    .then_some((reason, id))
+}
+
+pub(crate) fn same_egress_rating(first: &Classification, next: &Classification) -> bool {
+    first == next
+        || (first.kind == next.kind
+            && first.risk == next.risk
+            && rule_reason(first).is_some_and(|rule| Some(rule) == rule_reason(next)))
 }
 
 /// The line for one event of a project's log.

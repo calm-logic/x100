@@ -18,7 +18,7 @@ use std::collections::{HashMap, VecDeque};
 use std::time::Duration;
 
 use x100_core::action::{
-    ActionEvent, ActionState, Classification, Ended, GitService, Request, Risk, egress_is_read,
+    ActionEvent, ActionState, Classification, Ended, Request, Risk, egress_is_read,
 };
 use x100_core::comment::{Comment, Target};
 use x100_core::event::{Envelope, ProjectEvent, Seq};
@@ -276,12 +276,7 @@ enum ActionKey<'a> {
     Tool(&'a ToolCall),
     LogPage,
     Command(&'a str),
-    EgressRead {
-        method: &'a str,
-        host: &'a str,
-        path: &'a str,
-        git: Option<GitService>,
-    },
+    EgressRead(&'a str),
 }
 
 fn action_key(request: &Request) -> Option<ActionKey<'_>> {
@@ -297,17 +292,8 @@ fn action_key(request: &Request) -> Option<ActionKey<'_>> {
         Request::Tool { call, .. } => ActionKey::Tool(call),
         Request::Command { command, .. } => ActionKey::Command(command),
         Request::Egress {
-            method,
-            host,
-            path,
-            git,
-            ..
-        } if egress_is_read(method, *git) => ActionKey::EgressRead {
-            method,
-            host,
-            path,
-            git: *git,
-        },
+            method, host, git, ..
+        } if egress_is_read(method, *git) => ActionKey::EgressRead(host),
         Request::Egress { .. } | Request::Merge { .. } => return None,
     })
 }
@@ -318,10 +304,16 @@ impl Run<'_> {
         let Some(key) = action_key(request) else {
             return false;
         };
-        self.rated.classification == rated.classification
-            && action_key(&self.rated.record.action.request).as_ref() == Some(&key)
-            && (!matches!(key, ActionKey::EgressRead { .. })
-                || at.since(self.began) <= EGRESS_WINDOW)
+        if action_key(&self.rated.record.action.request).as_ref() != Some(&key) {
+            return false;
+        }
+        let (first, current) = (self.rated.classification, rated.classification);
+        match key {
+            ActionKey::EgressRead(_) => {
+                at.since(self.began) <= EGRESS_WINDOW && wording::same_egress_rating(first, current)
+            }
+            _ => first == current,
+        }
     }
 
     fn line(&self, n: &Names<'_>) -> wording::Line {
