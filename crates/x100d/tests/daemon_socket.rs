@@ -68,6 +68,7 @@ fn probe(data: &Path, root: &str) -> String {
 fn toolchain_probe() -> String {
     [
         "echo \"TOOLCHAIN ${CARGO_HOME:-unset} ${RUSTUP_HOME:-unset}\"",
+        "echo \"INCREMENTAL ${CARGO_INCREMENTAL:-unset}\"",
         "[ -f \"$CARGO_HOME/registry/mark\" ] && echo REGISTRY-SHOWN",
         "[ -f \"$RUSTUP_HOME/mark\" ] && echo RUSTUP-SHOWN",
         "touch \"$CARGO_HOME/registry/planted\" \"$RUSTUP_HOME/planted\" 2>/dev/null",
@@ -133,6 +134,7 @@ fn shares_the_toolchain(what: &str, out: &str, home: &Path) {
         "{what} is told to use the builder's toolchain ({told}): {out}"
     );
     for seen in [
+        "INCREMENTAL 0",
         "REGISTRY-SHOWN",
         "RUSTUP-SHOWN",
         "CARGO-HOLDS bin git registry",
