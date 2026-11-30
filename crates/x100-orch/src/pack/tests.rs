@@ -842,13 +842,24 @@ fn a_head_alone_over_the_budget_is_cut_with_a_note() {
 }
 
 fn scratch(state: &mut ProjectState, f: &Fernleaf, entry: u32, text: &str, ttl: Option<Duration>) {
+    scratch_of(state, f, f.backend, entry, text, ttl);
+}
+
+fn scratch_of(
+    state: &mut ProjectState,
+    f: &Fernleaf,
+    agent: AgentId,
+    entry: u32,
+    text: &str,
+    ttl: Option<Duration>,
+) {
     let at = f.log.last().unwrap().at;
     push(
         state,
         f,
-        Actor::Agent(f.backend),
+        Actor::Agent(agent),
         ProjectEvent::ScratchWritten {
-            agent: f.backend,
+            agent,
             entry: x100_core::scratchpad::ScratchId(entry),
             text: text.into(),
             expires: ttl.map(|t| at + t),
@@ -862,6 +873,14 @@ fn pack_split_at(
     f: &Fernleaf,
     now: x100_core::time::Timestamp,
 ) -> (String, String) {
+    pack_split_of(state, f.backend, now)
+}
+
+fn pack_split_of(
+    state: &ProjectState,
+    agent: AgentId,
+    now: x100_core::time::Timestamp,
+) -> (String, String) {
     let for_ = Pack {
         why: StartReason::Wake,
         workspace: String::new(),
@@ -872,7 +891,7 @@ fn pack_split_at(
         now,
         cap: None,
     };
-    head_split(state, f.backend, &for_, None, &history::History::default())
+    head_split(state, agent, &for_, None, &history::History::default())
 }
 
 /// The scratchpad's section of a pack: from its heading to the blank line or the next section.
@@ -979,4 +998,47 @@ fn a_full_scratchpad_is_trimmed_to_the_excerpt_budget_oldest_first() {
     assert!(excerpt.ends_with(
         "(+7 older entries not shown: `read_memories` with your own id lists them all)"
     ));
+}
+
+#[test]
+fn the_excerpt_is_exact_at_its_budget_and_one_character_over_it_in_a_worker_and_a_manager_pack() {
+    let heading = "YOUR SCRATCHPAD (short-term, apart from your memory above; entries expire; \
+                   `scratch_update` and `scratch_prune` keep it true):\n";
+    let omitted = "(+1 older entries not shown: `read_memories` with your own id lists them all)";
+    // Two lines, `[1] ` and `[2] ` and their text, with a newline between: the lines fill
+    // `EXCERPT_CHARS` exactly with 991 and 1000 characters of text.
+    let (old, new) = (991, 1000);
+    for (who, name) in [("backend", "a worker"), ("tech", "a manager")] {
+        let (f, mut s) = scenario();
+        let agent = if who == "backend" { f.backend } else { f.tech };
+        let now = f.log.last().unwrap().at;
+        scratch_of(&mut s, &f, agent, 1, &"a".repeat(old), None);
+        scratch_of(&mut s, &f, agent, 2, &"b".repeat(new), None);
+        let (_, initial) = pack_split_of(&s, agent, now);
+        let section = scratch_section(&initial);
+        assert_eq!(
+            section,
+            format!("{heading}[2] {}\n[1] {}", "b".repeat(new), "a".repeat(old)),
+            "{name}'s excerpt at exactly the budget holds both entries"
+        );
+        assert_eq!(
+            section[heading.len()..].chars().count(),
+            x100_memory::EXCERPT_CHARS
+        );
+        assert!(
+            initial.find("YOUR MEMORY:").unwrap() < initial.find("YOUR SCRATCHPAD (").unwrap(),
+            "{name}'s scratchpad follows its memory"
+        );
+
+        // One more character in the older entry, and it no longer fits: it is counted, not shown.
+        let (f, mut s) = scenario();
+        scratch_of(&mut s, &f, agent, 1, &"a".repeat(old + 1), None);
+        scratch_of(&mut s, &f, agent, 2, &"b".repeat(new), None);
+        let (_, initial) = pack_split_of(&s, agent, now);
+        assert_eq!(
+            scratch_section(&initial),
+            format!("{heading}[2] {}\n{omitted}", "b".repeat(new)),
+            "{name}'s excerpt one character over the budget leaves the older entry out"
+        );
+    }
 }

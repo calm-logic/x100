@@ -98,7 +98,7 @@ pub fn memory_view(m: &Memories) -> MemoryView {
             rows: long_term,
         },
         scratchpad: MemorySection {
-            title: "Scratchpad",
+            title: "Short-term scratchpad",
             hint: "Short-term entries that expire. A manager can promote one to a long-term note.",
             empty: "Nothing in the scratchpad.",
             usage: Some(format!(
@@ -152,7 +152,7 @@ mod tests {
         };
         let view = memory_view(&memories);
         let titles: Vec<&str> = view.sections().iter().map(|s| s.title).collect();
-        assert_eq!(titles, ["Long-term memory", "Scratchpad"]);
+        assert_eq!(titles, ["Long-term memory", "Short-term scratchpad"]);
         assert_eq!(
             view.long_term.rows,
             [MemoryRow {
