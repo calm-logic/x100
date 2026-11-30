@@ -11,7 +11,7 @@ use x100_core::driver::{
     StopReason, TakeoverCause,
 };
 use x100_core::event::ProjectEvent;
-use x100_core::harness::HarnessModel;
+use x100_core::harness::{HarnessModel, ProviderFailure};
 use x100_core::id::{AgentId, DriverId, TaskId};
 use x100_core::party::Actor;
 use x100_core::task::TaskFailure;
@@ -40,7 +40,9 @@ impl Loop {
                 self.refused.insert(agent);
                 return;
             }
-            Exit::Failed { failure, in_flight } => {
+            Exit::Failed {
+                failure, in_flight, ..
+            } => {
                 self.resumable.remove(&slot);
                 (
                     HandoffCause::Takeover(TakeoverCause::Failed(failure.clone())),
@@ -83,12 +85,58 @@ impl Loop {
                 },
             );
         }
-        if let Exit::Failed { failure, .. } = exit {
+        if let Exit::Failed {
+            failure, prompt, ..
+        } = exit
+        {
+            // A prompt longer than the model's window holds nothing and cools nothing off. The
+            // next driver prefers a model with a larger window, or is given at most half as much.
+            if failure.is_prompt_too_long()
+                && let Some(window) = of.as_ref().and_then(|of| {
+                    self.shared.daemon.with_state(|d| {
+                        d.harness(of.harness)?
+                            .models
+                            .iter()
+                            .find(|m| m.model == of.model)
+                            .map(|m| m.context_window)
+                    })
+                })
+            {
+                let refused = driver::TooLong { window, prompt };
+                let refused = match self.too_long.get(&agent) {
+                    Some((on, before)) if *on == task => refused.tighter(*before),
+                    _ => refused,
+                };
+                self.too_long.insert(agent, (task, refused));
+            }
             // A spent login or a blocked harness is not the driver's failing: the router keeps it
             // out until it resets or the builder acts, and the attempts on a task are for
-            // failures the work itself might cause.
-            if failure.is_usage_limit() || failure.blocks().is_some() {
+            // failures the work itself might cause. A blocked harness always stays out.
+            if failure.blocks().is_some() {
                 return;
+            }
+            // A usage limit is not counted while its hold keeps the pair out. If the pair is let
+            // back in before the reset its last limit named, the hold did not take (a report of
+            // the account's real usage replaced it), and the same limit again is counted and
+            // avoided like any failure, so it cannot repeat without end.
+            if let Failure::Error {
+                provider: Some(ProviderFailure::UsageLimit { resets_at, .. }),
+                ..
+            } = &failure
+            {
+                let now = self.ctx.clock.now();
+                let early = match (self.limited.get(&agent), &of) {
+                    (Some((on, pair, until)), Some(of)) => {
+                        *on == task && pair == of && until.is_some_and(|until| now < until)
+                    }
+                    _ => false,
+                };
+                if let Some(of) = &of {
+                    self.limited.insert(agent, (task, of.clone(), *resets_at));
+                }
+                if !early {
+                    return;
+                }
             }
             if let Some(of) = of.filter(|_| failure.counts_against_harness()) {
                 let entry = self

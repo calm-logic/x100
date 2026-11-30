@@ -45,7 +45,7 @@
 //!   # And the ways to fail, at any point:
 //!   # { crash = 3 }                                    # the process exits with this code
 //!   # { stall = true }                                 # it goes silent and never returns
-//!   # { fail = "rate_limited", detail = "slow down" }  # outage | rate_limited | key_refused | run
+//!   # { fail = "rate_limited", detail = "slow down" }  # outage | rate_limited | key_refused | run | prompt_too_long
 //!   # { fail = "usage_limit", detail = "You've hit your 5-hour limit · resets 11pm" }
 //! ]
 //!
@@ -258,6 +258,8 @@ pub enum FailKind {
     UsageLimit,
     /// An error that is the run's, not the provider's.
     Run,
+    /// The prompt was longer than the model's context window; `detail` is the harness's words.
+    PromptTooLong,
 }
 
 /// One thing a turn does. In the file, a table with one action key (see the module docs).

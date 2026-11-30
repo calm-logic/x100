@@ -104,6 +104,7 @@ pub async fn call(hub: &Hub, call: Call) -> Result<Value, RpcError> {
         Call::GetRoom(p) => out(Ok(daemon::room(hub, p))),
         Call::RescanHarnesses(p) => out(daemon::rescan(hub, p).await),
         Call::TryHarnessAgain(p) => out(daemon::try_again(hub, p).await),
+        Call::ReleaseWindow(p) => out(daemon::release_window(hub, p).await),
         Call::ConnectHarness(p) => out(harnesses::connect(hub, p).await),
         Call::DisconnectHarness(p) => out(harnesses::disconnect(hub, p).await),
         Call::AddCredential(p) => out(credentials::add(hub, p).await),

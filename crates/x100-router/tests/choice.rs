@@ -8,8 +8,8 @@ use x100_core::agent::{Agent, Position};
 use x100_core::driver::{DriverEvent, Incompatible, Purpose, RetireReason, StartReason, Unfit};
 use x100_core::effort::{Effort, EffortRange};
 use x100_core::event::ProjectEvent;
-use x100_core::harness::HarnessModel;
 use x100_core::harness::Login;
+use x100_core::harness::{HarnessModel, ModelName};
 use x100_core::id::{HarnessId, TrialId};
 use x100_core::ledger::{BudgetReached, Payer};
 use x100_core::money::Money;
@@ -55,6 +55,10 @@ struct Setup {
     effort: Option<Effort>,
     /// The models and efforts the lead's task is to run on, in order.
     list: Vec<x100_core::harness::ModelChoice>,
+    /// The dear harness's model has this context window instead of the common one.
+    dear_window: Option<u64>,
+    /// A model with this window refused the task's prompt as too long.
+    wider_than: Option<u64>,
 }
 
 fn base() -> Setup {
@@ -81,6 +85,8 @@ fn base() -> Setup {
         model: None,
         effort: None,
         list: vec![],
+        dear_window: None,
+        wider_than: None,
     }
 }
 
@@ -131,6 +137,19 @@ fn run(s: &Setup) -> Expect {
     }
     let login = s.cheap_login.map(|(cap, _)| (CHEAP_LOGIN, cap));
     let mut daemon = daemon_on_login(s.cap, &s.cooling, s.compaction, login);
+    if let Some(window) = s.dear_window {
+        let mut dear = daemon.harness(DEAR).unwrap().clone();
+        dear.models[0].context_window = window;
+        let seq = x100_core::event::Seq(daemon.seq().map_or(1, |q| q.0 + 1));
+        daemon
+            .apply(&x100_core::event::Envelope {
+                seq,
+                at: START,
+                by: x100_core::party::Actor::Daemon,
+                event: x100_core::event::DaemonEvent::HarnessUpdated(dear),
+            })
+            .unwrap();
+    }
     if let Some(pct) = s.compact_at {
         let next = x100_core::event::Seq(daemon.seq().map_or(1, |q| q.0 + 1));
         let ev = x100_core::event::Envelope {
@@ -175,6 +194,7 @@ fn run(s: &Setup) -> Expect {
         model: s.model.clone(),
         effort: s.effort,
         advisory_effort: None,
+        wider_than: s.wider_than,
     };
     let w = world(&daemon, p.state(), &installed, &occupancy, START);
     let model = |c: &x100_router::Choice| HarnessModel {
@@ -554,6 +574,43 @@ fn the_choice_follows_the_table() {
 }
 
 #[test]
+fn after_a_prompt_too_long_a_model_with_a_larger_window_comes_first() {
+    let large = || HarnessModel {
+        harness: DEAR,
+        model: ModelName("large".into()),
+    };
+    // With no refusal the lead's task runs on its tier's cheapest, whatever the windows.
+    let wide = Setup {
+        dear_window: Some(1_000_000),
+        ..base()
+    };
+    assert_eq!(run(&wide), Expect::Start(mid(), Medium));
+    // A model with a 200,000-token window refused the prompt: the one with a larger window comes
+    // before the tier and the price.
+    let refused = Setup {
+        wider_than: Some(200_000),
+        ..wide
+    };
+    assert_eq!(run(&refused), Expect::Start(large(), Low));
+    // It is a preference, not a rule: with no larger window, price decides as before, and a
+    // larger one that is cooling off is passed over.
+    assert_eq!(
+        run(&Setup {
+            wider_than: Some(200_000),
+            ..base()
+        }),
+        Expect::Start(mid(), Medium)
+    );
+    assert_eq!(
+        run(&Setup {
+            cooling: vec![large()],
+            ..refused
+        }),
+        Expect::Start(mid(), Medium)
+    );
+}
+
+#[test]
 fn ties_go_to_the_lower_effort_then_the_harness_then_the_model() {
     // `mid` at Medium and High cost the same: Medium wins.
     assert_eq!(run(&base()), Expect::Start(mid(), Medium));
@@ -718,6 +775,7 @@ fn legacy_assignments_recover_parent_tier_from_ended_driver_history() {
                 model: None,
                 effort: None,
                 advisory_effort: None,
+                wider_than: None,
             },
         )
         .unwrap()
@@ -848,6 +906,7 @@ fn a_warm_driver_that_has_ended_is_neither_reused_nor_its_room_freed_again() {
         model: None,
         effort: None,
         advisory_effort: None,
+        wider_than: None,
     };
     // While it is live it holds its room, one of the cap's two, and takes the next turn.
     let installed = installed();
