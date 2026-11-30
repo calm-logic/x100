@@ -14,8 +14,9 @@ and so does the reply the action carried, which is prose in the log and is kept 
 transcripts quote the old name in the start packs they stored; that prose is history, and is
 kept too. Every other row is left byte for byte.
 
-Run it with the daemon stopped, on the daemon's data directory, after scripts/drop-driver-set.py
-and before any later migration:
+Run it with the daemon stopped, on the daemon's data directory, before a build without the tool
+opens the project. It does not depend on any other migration: scripts/drop-driver-set.py, which
+ran before it on the logs that had a driver pin, has been removed from main since it ran.
 
     python3 scripts/migrate-planned-tasks.py ~/.local/share/x100
 
