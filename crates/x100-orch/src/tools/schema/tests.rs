@@ -78,9 +78,7 @@ fn samples(tool: Tool) -> Vec<ToolCall> {
                         section: Some("Auth".into()),
                         item: Some("PRD-1".into()),
                     }],
-                    spec_ids: vec![x100_core::tool::SpecRef(
-                        x100_core::id::SpecId::from_u128(11).to_string(),
-                    )],
+                    spec_ids: vec![x100_core::id::SpecId::from_u128(11)],
                     codebases: vec![x100_core::id::CodebaseId::from_u128(12)],
                 },
                 effort: Effort::Medium,
@@ -305,9 +303,7 @@ fn samples(tool: Tool) -> Vec<ToolCall> {
                     section: Some("Styling".into()),
                     item: None,
                 }],
-                spec_ids: vec![x100_core::tool::SpecRef(
-                    x100_core::id::SpecId::from_u128(11).to_string(),
-                )],
+                spec_ids: vec![x100_core::id::SpecId::from_u128(11)],
                 codebases: vec![x100_core::id::CodebaseId::from_u128(12)],
             },
             ToolCall::RaiseTask {
@@ -401,9 +397,7 @@ fn samples(tool: Tool) -> Vec<ToolCall> {
                     section: Some("Goals".into()),
                     item: Some("BRD-1".into()),
                 }]),
-                spec_ids: Some(vec![x100_core::tool::SpecRef(
-                    x100_core::id::SpecId::from_u128(11).to_string(),
-                )]),
+                spec_ids: Some(vec![x100_core::id::SpecId::from_u128(11)]),
             },
             ToolCall::UpdateTask {
                 task,

@@ -138,6 +138,16 @@ pub fn comment(p: &ProjectState, id: CommentId) -> Option<&Comment> {
         .find_map(|t| find(&t.thread, id))
         .or_else(|| p.files().find_map(|f| find(&f.thread, id)))
         .or_else(|| p.spec_entities().find_map(|s| find(&s.thread, id)))
+        .or_else(|| {
+            [
+                x100_core::spec::SpecKind::Brd,
+                x100_core::spec::SpecKind::Prd,
+                x100_core::spec::SpecKind::Add,
+            ]
+            .into_iter()
+            .filter_map(|kind| p.spec(kind))
+            .find_map(|s| s.threads.values().find_map(|t| find(t, id)))
+        })
 }
 
 fn party(p: &ProjectState, by: Party) -> String {
