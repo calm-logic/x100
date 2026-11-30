@@ -148,6 +148,7 @@ fn a_files_own_thread_lists_the_project_files_in_the_order_they_were_added() {
                     hash: ContentHash(format!("sha256:{id}")),
                     added_by: by,
                     attached_to: None,
+                    evidence: None,
                 }),
             })
             .unwrap();
