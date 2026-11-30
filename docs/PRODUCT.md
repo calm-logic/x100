@@ -468,6 +468,10 @@ Each item is tagged:
   five-hour and weekly ones) with how full each is and when it resets, the work queued because a window or the
   machine is short, with why and when it is expected to start, and the machine's free memory and disk against the
   floors below which no new agent starts. Also in the terminal interface.
+- **v1** The chief and leads see the daemon's observations beside each allowed model at driver start.
+  These include the account or model's usage windows, remaining share, reset or estimated retry, a refused
+  credential and a provider cooldown. Missing readings show as unknown. Old readings show as stale.
+  When a window resets, its hold ends and current headroom stays unknown until the provider reports again.
 - **v1** **Decided (owner, 2026-11-17).** x100 slows before a window is spent: past 90% no new worker starts, past
   97% the chief and the leads wait too, and work already begun runs to the end of the window. A turn that stops on
   a limit anyway moves its work to another allowed harness, or queues it until the time the limit names; nothing

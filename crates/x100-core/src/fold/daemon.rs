@@ -35,6 +35,12 @@ pub enum DaemonPart {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct WindowRecord {
     pub window: UsageWindow,
+    /// The scheduled reset cleared the hold since the last provider observation.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub reset: bool,
+    /// The limit had no provider reset time, so this hold ends after a local backoff.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub backoff: bool,
     /// When the harness last reported it, or the time of the limit message.
     pub heard: Timestamp,
     /// What the harness said when a turn stopped on it, until it resets.
@@ -173,11 +179,18 @@ impl DaemonState {
                 }
                 let record = Record::Machine(*machine);
                 let m = self.machines.get_mut(machine).ok_or(unknown(record))?;
-                m.harnesses = harnesses.clone();
+                let previous = std::mem::replace(&mut m.harnesses, harnesses.clone());
                 m.passed_over = passed_over.clone();
                 ch.part(DaemonPart::Machines).record(record);
-                // The daemon looked for the programs again and found something changed.
-                self.unblock(|_, _| true, ch);
+                // A different account appearing cannot repair this login or program.
+                self.unblock(
+                    |id, why| {
+                        harnesses.contains(&id)
+                            && !previous.contains(&id)
+                            && why != Blocked::KeyRefused
+                    },
+                    ch,
+                );
             }
             D::HarnessAdded(h) => {
                 insert_new(&mut self.harnesses, h.id, h.clone(), Record::Harness(h.id))?;
@@ -185,9 +198,13 @@ impl DaemonState {
             }
             D::HarnessUpdated(h) => {
                 let record = Record::Harness(h.id);
-                *self.harnesses.get_mut(&h.id).ok_or(unknown(record))? = h.clone();
+                let old = self.harnesses.get_mut(&h.id).ok_or(unknown(record))?;
+                let auth_changed = old.credential != h.credential || old.login != h.login;
+                *old = h.clone();
                 ch.part(DaemonPart::Harnesses).record(record);
-                self.unblock(|id, _| id == h.id, ch);
+                if auth_changed {
+                    self.unblock(|id, why| id == h.id && why != Blocked::ProgramMissing, ch);
+                }
             }
             D::HarnessBlocked { harness, why } => {
                 let record = Record::Harness(*harness);
@@ -251,6 +268,8 @@ impl DaemonState {
                 for w in windows {
                     let record = WindowRecord {
                         window: w.clone(),
+                        reset: false,
+                        backoff: backoff.is_some(),
                         heard: at,
                         limit: limit.clone(),
                     };
@@ -277,6 +296,7 @@ impl DaemonState {
                     return Err((None, Corrupt::Unknown));
                 };
                 let w = &mut known[j];
+                w.reset = true;
                 w.window.used = Percent::ZERO;
                 w.window.resets_at = None;
                 w.limit = None;
@@ -291,15 +311,15 @@ impl DaemonState {
                 };
                 insert_new(&mut self.credentials, c.reference, new, record)?;
                 ch.part(DaemonPart::Credentials).record(record);
-                self.unblock(|_, why| why == Blocked::KeyRefused, ch);
+                self.credential_changed(c.reference, ch);
             }
             D::CredentialReplaced { credential } => {
                 self.credential(*credential, ch)?.replaced = Some(at);
-                self.unblock(|_, why| why == Blocked::KeyRefused, ch);
+                self.credential_changed(*credential, ch);
             }
             D::CredentialScopeSet { credential, scope } => {
                 self.credential(*credential, ch)?.credential.scope = scope.clone();
-                self.unblock(|_, why| why == Blocked::KeyRefused, ch);
+                self.credential_changed(*credential, ch);
             }
             D::CredentialRemoved { credential } => {
                 let record = Record::Credential(*credential);
@@ -362,10 +382,32 @@ impl DaemonState {
         Ok(())
     }
 
-    /// A credential added, replaced or given a new scope may be the key a harness was refused
-    /// for (the log cannot say which credential is which harness's), and a harness found again
-    /// has its program and login back: each is worth another try, which blocks it again if it
-    /// fails the same way.
+    fn credential_changed(&mut self, reference: CredentialRef, ch: &mut Ch) {
+        let credential = &self.credentials[&reference].credential;
+        let harnesses = &self.harnesses;
+        let before = self.blocked.len();
+        self.blocked.retain(|id, block| {
+            let harness = &harnesses[id];
+            let uses = match harness.credential {
+                Some(bound) => bound == reference,
+                None => {
+                    harness.login.is_none()
+                        && harness.kind.provider().is_some_and(|provider| {
+                            credential
+                                .scope
+                                .hosts
+                                .iter()
+                                .any(|host| host.eq_ignore_ascii_case(provider.api_host()))
+                        })
+                }
+            };
+            !(uses && block.why == Blocked::KeyRefused)
+        });
+        if self.blocked.len() != before {
+            ch.part(DaemonPart::Harnesses);
+        }
+    }
+
     fn unblock(&mut self, which: impl Fn(HarnessId, Blocked) -> bool, ch: &mut Ch) {
         let before = self.blocked.len();
         self.blocked.retain(|h, b| !which(*h, b.why));
