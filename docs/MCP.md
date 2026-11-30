@@ -105,3 +105,11 @@ Pages reconstruct the projection through that cursor, so reconnecting does not r
 `wait` returns new chat and new project inbox items since `after`, and one line counting changed
 Log outcomes. Set `raw=true` to include raw log rows. Its `until` conditions keep their existing
 meaning, including status-only chat observations. The normal `inbox` tool still lists all open items.
+
+Routine `wait` calls with no `after`, or with the current cursor, reuse the invocation snapshot
+and read only the new raw range, in batches of at most 500 events. An older explicit cursor reads
+the prefix through that cursor once, then the new range through the returned sequence, and folds
+the prefix to distinguish old inbox items from new ones. Compact `log` examines at most 500 new
+events per page and reconstructs the prefix through the page's last raw event. This costs a prefix
+read per compact page. Audit currently uses the same prefix validation. An ahead-of-log cursor,
+a missing prefix or a sequence gap is an error, never a successful partial projection.

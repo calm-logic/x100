@@ -771,6 +771,13 @@ async fn read_file(c: &Client, a: &Args) -> Result<String, String> {
 
 async fn log(c: &Client, a: &Args) -> Result<String, String> {
     let id = project(c, a)?;
+    if a.number("after").is_some_and(|after| {
+        c.project(id)
+            .and_then(|p| p.seq())
+            .is_none_or(|n| after > n.0)
+    }) {
+        return Err("after is ahead of this project's current log cursor".into());
+    }
     let events = match a.number("after") {
         Some(after) => c
             .read_events_after(id, Some(Seq(after)), 500)
@@ -783,15 +790,6 @@ async fn log(c: &Client, a: &Args) -> Result<String, String> {
             e
         }
     };
-    if events.is_empty()
-        && a.number("after").is_some_and(|after| {
-            c.project(id)
-                .and_then(|p| p.seq())
-                .is_none_or(|n| after > n.0)
-        })
-    {
-        return Err("after is ahead of this project's current log cursor".into());
-    }
     let next = events.last().map(|e| e.seq.0);
     let raw = a.flag("raw").unwrap_or(false);
     let after = a
