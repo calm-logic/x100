@@ -18,7 +18,8 @@
 //! - [`floor`]: the least tier the chief's new drivers run on, from the rating of the
 //!   builder's first message.
 //! - [`heard`], [`spent`] and [`window_reset`]: an account's usage windows as its harness reports
-//!   them, a limit reached, and the reset that lets queued work start again.
+//!   them, a limit reached, and the reset that lets queued work start again. [`release`] is the
+//!   builder ending a hold that x100 set wrongly.
 
 mod choose;
 mod cool;
@@ -40,5 +41,8 @@ pub use upkeep::{
     DEFAULT_WARM, LONG_CACHE_LIFETIME, Upkeep, hand_off, has_active_tasks, upkeep, warm_until,
     warm_until_with,
 };
-pub use usage::{FIRST_HOLD, REHEAR, backoff, heard, spent, turn_completed, window_reset};
+pub use usage::{
+    FIRST_HOLD, NotHeld, REHEAR, Released, backoff, heard, release, spent, turn_completed,
+    window_reset,
+};
 pub use world::{Installed, Occupancy, Slot, World, slot};

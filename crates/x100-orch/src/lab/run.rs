@@ -98,6 +98,7 @@ fn choose(
                     model: None,
                     effort: None,
                     advisory_effort: None,
+                    wider_than: None,
                 };
                 x100_router::choose(&world, &need).map(|decision| match decision {
                     x100_router::Decision::Start { choice, .. } => {

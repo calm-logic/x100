@@ -163,6 +163,23 @@ fn status_from_detail(detail: &str) -> Option<u16> {
     None
 }
 
+/// Whether an error says the prompt is longer than the model's context window, in any harness's
+/// words: Claude Code's "Prompt is too long" (seen on x100's App worker, 2026-11-30), Codex's
+/// "Codex ran out of room in the model's context window" (Codex 0.171.0, whose `codexErrorInfo`
+/// is then `contextWindowExceeded`), and the Gemini API's "The input token count (N) exceeds the maximum
+/// number of tokens allowed (M)" that Antigravity passes on. It is the run's problem, not the
+/// provider's or the login's, so it is checked before any provider classification: a prompt
+/// whose own text mentions a usage limit must not read as one.
+pub fn is_prompt_too_long(detail: &str) -> bool {
+    let text = detail.to_lowercase();
+    text.contains("prompt is too long")
+        || text.contains("context window exceeded")
+        || text.contains("ran out of room in the model's context window")
+        || text.contains("context_length_exceeded")
+        || text.contains("maximum context length")
+        || (text.contains("input token count") && text.contains("exceeds the maximum"))
+}
+
 /// The words a terminal driver fails with when its program could not save a refreshed login: in
 /// a sandbox its token file is bound alone, so a program that rewrites it by renaming a new file
 /// over it gets `EBUSY` ("Resource busy", os error 16). The provider may already have replaced
@@ -267,6 +284,37 @@ mod tests {
             ),
             outage("d")
         );
+    }
+
+    #[test]
+    fn a_prompt_too_long_is_told_in_each_harnesss_words_and_nothing_else_is() {
+        let codex: Value = serde_json::from_str(include_str!(
+            "../fixtures/failures/codex-context-window-exceeded.json"
+        ))
+        .unwrap();
+        let too_long = [
+            include_str!("../fixtures/failures/claude-prompt-too-long.txt"),
+            codex["message"].as_str().unwrap(),
+            include_str!("../fixtures/failures/antigravity-input-token-count.txt"),
+            "prompt is too long: 213456 tokens > 200000 maximum",
+        ];
+        for said in too_long {
+            assert!(is_prompt_too_long(said), "too long: {said}");
+        }
+        let others = [
+            "You've hit your 5-hour limit \u{b7} resets 11pm",
+            "Claude usage limit reached. Your limit will reset at 3pm",
+            include_str!("../fixtures/failures/antigravity-resource-exhausted.txt"),
+            include_str!("../fixtures/failures/antigravity-third-party-quota.txt"),
+            "API Error: 500 fake api_error. This is a server-side issue",
+            "Please run /login \u{b7} API Error: 401",
+        ];
+        for said in others {
+            assert!(!is_prompt_too_long(said), "not too long: {said}");
+        }
+        // Gemini's over-long input is a 400, which is no provider failure either.
+        let gemini = include_str!("../fixtures/failures/antigravity-input-token-count.txt");
+        assert_eq!(classify_antigravity(None, gemini), None);
     }
 
     #[test]

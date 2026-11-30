@@ -30,6 +30,9 @@ commands:
   integrations                     what is connected: homebox, address, primary domain; github, account
   approve ID [--project ID]        approve a held action
   deny ID [--project ID]           deny a held action
+  release-window login DIR|harness ID WINDOW
+                                   end a usage window's hold that x100 set wrongly: window,
+                                   used, reset, the words it was held on
   tasks [--project ID]             list the project's tasks: id, status, stopped or not, title
   waiting                          what waits for you in every project: project, kind, since, what
   pause [--project ID]             pause the project: no turn starts until it is resumed
@@ -83,6 +86,10 @@ pub enum Command {
         project: Option<ProjectId>,
     },
     Integrations,
+    ReleaseWindow {
+        account: x100_core::capacity::Account,
+        window: String,
+    },
     Decide {
         project: Option<ProjectId>,
         action: ActionId,
@@ -278,6 +285,24 @@ fn command(name: &str, rest: Vec<String>) -> Result<Command, String> {
         "integrations" => {
             no_more(&f)?;
             Command::Integrations
+        }
+        "release-window" => {
+            let [kind, id, window] = f.positional.as_slice() else {
+                return Err("release-window takes login DIR or harness ID, then the window".into());
+            };
+            let account = match kind.as_str() {
+                "login" => {
+                    x100_core::capacity::Account::Login(x100_core::harness::Login(id.clone()))
+                }
+                "harness" => x100_core::capacity::Account::Harness(
+                    id.parse().map_err(|e| format!("{id}: {e}"))?,
+                ),
+                other => return Err(format!("{other}: say login or harness")),
+            };
+            Command::ReleaseWindow {
+                account,
+                window: window.clone(),
+            }
         }
         "approve" | "deny" => {
             if f.positional.len() != 1 {

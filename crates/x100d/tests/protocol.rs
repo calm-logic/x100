@@ -407,6 +407,7 @@ fn every_method_is_real_and_listed_here() {
         "machines.room",
         "harnesses.rescan",
         "harnesses.try_again",
+        "harnesses.release_window",
         "harnesses.connect",
         "harnesses.disconnect",
         "agents.set_budget",

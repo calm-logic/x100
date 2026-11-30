@@ -815,6 +815,28 @@ mod tests {
     /// changes them with these tools, and `daemon.set_setting` is a method of the builder's
     /// socket, which no sandbox shows. Agents reach x100 only through this catalogue, whose
     /// listing and parsing both read it, so a tool added here that read or changed them fails.
+    /// Releasing a usage window's hold is the builder's (`harnesses.release_window` on the
+    /// builder's socket): an agent that could would end the hold on a login that really is spent.
+    #[test]
+    fn no_agent_can_release_a_usage_window() {
+        for name in ["release_window", "harnesses.release_window", "window_reset"] {
+            assert_eq!(Tool::named(name), None, "`{name}` is the builder's");
+            let call =
+                json!({ name: { "account": { "login": "/home/b/.claude" }, "window": "7-day" } });
+            assert!(
+                ToolCall::from_model(call).is_err(),
+                "`{name}` is no call an agent can make"
+            );
+        }
+        for tool in Tool::ALL {
+            assert!(
+                !tool.name().contains("window"),
+                "agents are offered `{}`",
+                tool.name()
+            );
+        }
+    }
+
     #[test]
     fn no_agent_tool_reads_or_changes_the_daemons_settings() {
         const BUILDERS: [&str; 3] = ["daemon_settings", "change_daemon_setting", "set_setting"];
