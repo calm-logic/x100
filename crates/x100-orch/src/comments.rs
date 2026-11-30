@@ -40,53 +40,53 @@ fn resolve_mentions(state: &ProjectState, body: &str, explicit: &[AgentId]) -> V
     for id in explicit {
         add(*id);
     }
-    for token in mention_tokens(body) {
-        if let Ok(id) = token.parse::<AgentId>() {
-            add(id);
-            continue;
-        }
-        let norm = token.to_lowercase().replace(['-', '_'], " ");
-        let compact = token.to_lowercase().replace(['-', '_'], "");
-        for a in state.agents() {
-            if a.state == AgentState::Retired {
+    let bytes = body.as_bytes();
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'@' {
+            let boundary = i == 0
+                || !bytes[i - 1].is_ascii_alphanumeric()
+                    && bytes[i - 1] != b'_'
+                    && bytes[i - 1] != b'.';
+            if boundary {
+                let start = i + 1;
+                let mut end = start;
+                while end < bytes.len()
+                    && (bytes[end].is_ascii_alphanumeric()
+                        || bytes[end] == b'_'
+                        || bytes[end] == b'-')
+                {
+                    end += 1;
+                }
+                if end > start {
+                    let token = &body[start..end];
+                    if let Ok(id) = token.parse::<AgentId>() {
+                        add(id);
+                    } else {
+                        let norm = token.to_ascii_lowercase().replace(['-', '_'], " ");
+                        for a in state.agents() {
+                            if a.state == AgentState::Retired {
+                                continue;
+                            }
+                            let role_norm =
+                                a.role.trim().to_ascii_lowercase().replace(['-', '_'], " ");
+                            let role_compact = role_norm.replace(' ', "");
+                            if role_norm == norm
+                                || role_compact
+                                    == token.to_ascii_lowercase().replace(['-', '_'], "")
+                            {
+                                add(a.id);
+                            }
+                        }
+                    }
+                }
+                i = end;
                 continue;
             }
-            let role_norm = a.role.trim().to_lowercase().replace(['-', '_'], " ");
-            if role_norm == norm || role_norm.replace(' ', "") == compact {
-                add(a.id);
-            }
         }
+        i += 1;
     }
     out
-}
-
-/// The word after each `@` that starts a mention in `body`: an `@` that is not inside a word, then
-/// letters, digits, `_` or `-`. Letters are read in any script, so `@Café` is a mention of `Café`.
-fn mention_tokens(body: &str) -> Vec<&str> {
-    let word = |c: char| c.is_alphanumeric() || c == '_' || c == '-';
-    let mut tokens = Vec::new();
-    let mut skip_to = 0;
-    for (i, c) in body.char_indices() {
-        if i < skip_to || c != '@' {
-            continue;
-        }
-        let inside_word = body[..i]
-            .chars()
-            .next_back()
-            .is_some_and(|p| p.is_alphanumeric() || p == '_' || p == '.');
-        if inside_word {
-            continue;
-        }
-        let start = i + 1;
-        let end = body[start..]
-            .find(|c: char| !word(c))
-            .map_or(body.len(), |j| start + j);
-        skip_to = end;
-        if end > start {
-            tokens.push(&body[start..end]);
-        }
-    }
-    tokens
 }
 
 /// Walks up to the nearest live agent if `id` is retired.
@@ -462,22 +462,4 @@ fn changed_by(
             agent: a.assignee,
             task: at_task,
         })
-}
-
-#[cfg(test)]
-mod tests {
-    use super::mention_tokens;
-
-    #[test]
-    fn a_mention_is_read_in_any_script_and_only_where_it_starts_a_word() {
-        assert_eq!(mention_tokens("ask @Café first"), ["Café"]);
-        assert_eq!(
-            mention_tokens("@Ünter and @Zoë-2 and @ümlaut_x"),
-            ["Ünter", "Zoë-2", "ümlaut_x"]
-        );
-        assert_eq!(mention_tokens("@Tech, @Backend."), ["Tech", "Backend"]);
-        // An `@` inside an address or a word is not a mention.
-        assert!(mention_tokens("mail a@Café.example").is_empty());
-        assert!(mention_tokens("a lone @ sign and @").is_empty());
-    }
 }

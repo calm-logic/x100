@@ -15,7 +15,6 @@ use x100_core::message::Route;
 use x100_core::party::Party;
 use x100_core::task::TaskEvent;
 use x100_core::time::Timestamp;
-use x100_core::transcript::{Item, Pos};
 use x100_memory::{Memory, Target};
 use x100_store::ProjectStore;
 
@@ -59,6 +58,9 @@ pub(crate) fn ensure_shared(ctx: &crate::ctx::ProjectCtx) {
         Err(e) => eprintln!("x100: could not make the shared skills repository: {e}"),
     }
 }
+
+/// An event a search found, the kind it is called, and what it says.
+type Hit = (Envelope<ProjectEvent>, &'static str, String);
 
 /// How much of one event a search result shows, in characters.
 const SNIPPET: usize = 400;
@@ -141,10 +143,7 @@ pub(crate) fn run(
                 reply: loaded.text,
             })
         }
-        MemoryPlan::ReadMemories {
-            agent: whose,
-            reads,
-        } => {
+        MemoryPlan::ReadMemories { agent: whose } => {
             let notes = memory.notes(*whose).map_err(fail)?;
             let reply = if notes.is_empty() {
                 format!("{whose} has no notes.")
@@ -153,13 +152,8 @@ pub(crate) fn run(
                     .iter()
                     .map(|n| {
                         let list: Vec<String> = n.sources.iter().map(|s| s.0.to_string()).collect();
-                        let used = match reads.get(&n.name).copied().unwrap_or(0) {
-                            0 => "never opened".to_owned(),
-                            1 => "opened once".to_owned(),
-                            k => format!("opened {k} times"),
-                        };
                         format!(
-                            "## {} (written at {}, cites events [{}], {used})\n\n{}",
+                            "## {} (written at {}, cites events [{}])\n\n{}",
                             n.name.0,
                             n.written.as_millis(),
                             list.join(", "),
@@ -183,33 +177,23 @@ pub(crate) fn run(
             sources,
         } => crate::reflect::correct(&memory, *whose, note, body, sources, now),
         MemoryPlan::Commit { change } => crate::reflect::commit(&memory, change, now),
-        MemoryPlan::SearchLog {
-            query,
-            limit,
-            agents,
-        } => {
-            let hits = search_log(store, query, *limit, agents)?;
+        MemoryPlan::SearchLog { query, limit } => {
+            let hits = search_log(store, query, *limit)?;
             let reply = if hits.is_empty() {
-                "Nothing in the log or the agents' transcripts has all of those words.".to_owned()
+                "Nothing in the log has all of those words.".to_owned()
             } else {
                 let terms = terms(query);
                 store.log.with_state(|state| {
                     hits.iter()
-                        .map(|found| match found {
-                            Found::Event(e, kind, text) => format!(
+                        .map(|(e, kind, text)| {
+                            format!(
                                 "#{} at {} {} {}: {}",
                                 e.seq.0,
                                 e.at.as_millis(),
                                 kind,
                                 by(state, e),
                                 snippet(text, &terms)
-                            ),
-                            Found::Wrote { agent, at, text } => format!(
-                                "at {} {} wrote in its transcript: {}",
-                                at.as_millis(),
-                                who(state, Party::Agent(*agent)),
-                                snippet(text, &terms)
-                            ),
+                            )
                         })
                         .collect::<Vec<_>>()
                         .join("\n")
@@ -231,53 +215,11 @@ fn terms(query: &str) -> Vec<String> {
         .collect()
 }
 
-/// What a search found: an event of the log, or a line an agent wrote in its transcript. A line
-/// of a transcript has no sequence number, so it is cited by its agent and its time.
-enum Found {
-    Event(Box<Envelope<ProjectEvent>>, &'static str, String),
-    Wrote {
-        agent: AgentId,
-        at: Timestamp,
-        text: String,
-    },
-}
-
-impl Found {
-    fn at(&self) -> Timestamp {
-        match self {
-            Found::Event(e, ..) => e.at,
-            Found::Wrote { at, .. } => *at,
-        }
-    }
-}
-
-/// Whether `text` has every one of the query's words, checked in the prose: the stored text also
-/// holds keys and ids.
-fn includes(terms: &[String], text: &str) -> bool {
-    let lower = text.to_lowercase();
-    terms.iter().all(|t| lower.contains(t.as_str()))
-}
-
 /// The newest events whose words include every one of the query's, among the kinds that carry
-/// what people and agents wrote, and the newest lines the agents wrote in their transcripts. The
-/// calls an agent made are left out: what they did is in the events they caused, and a search
-/// would otherwise find itself. The newest `limit` of both, newest first.
-fn search_log(
-    store: &ProjectStore,
-    query: &str,
-    limit: usize,
-    agents: &[AgentId],
-) -> Result<Vec<Found>, String> {
+/// what people and agents wrote. The calls an agent made are left out: what they did is in the
+/// events they caused, and a search would otherwise find itself.
+fn search_log(store: &ProjectStore, query: &str, limit: usize) -> Result<Vec<Hit>, String> {
     let terms = terms(query);
-    let mut found = log_hits(store, &terms, limit)?;
-    found.extend(transcript_hits(store, &terms, agents)?);
-    found.sort_by_key(|f| std::cmp::Reverse(f.at()));
-    found.truncate(limit);
-    Ok(found)
-}
-
-/// The newest `limit` events the query's words are in, newest first.
-fn log_hits(store: &ProjectStore, terms: &[String], limit: usize) -> Result<Vec<Found>, String> {
     let words: Vec<&str> = terms.iter().map(String::as_str).collect();
     let mut found = Vec::new();
     let mut before: Option<Seq> = None;
@@ -295,8 +237,10 @@ fn log_hits(store: &ProjectStore, terms: &[String], limit: usize) -> Result<Vec<
             let Some((kind, text)) = readable(&e.event) else {
                 continue;
             };
-            if includes(terms, &text) {
-                found.push(Found::Event(Box::new(e), kind, text));
+            // The stored text also holds keys and ids, so the words are checked in the prose.
+            let lower = text.to_lowercase();
+            if terms.iter().all(|t| lower.contains(t.as_str())) {
+                found.push((e, kind, text));
                 if found.len() == limit {
                     return Ok(found);
                 }
@@ -304,42 +248,6 @@ fn log_hits(store: &ProjectStore, terms: &[String], limit: usize) -> Result<Vec<
         }
         if !more {
             break;
-        }
-    }
-    Ok(found)
-}
-
-/// Every line the agents wrote in their transcripts that has the query's words. The text the
-/// model wrote is what an agent said; the start packs and tool results are not searched.
-fn transcript_hits(
-    store: &ProjectStore,
-    terms: &[String],
-    agents: &[AgentId],
-) -> Result<Vec<Found>, String> {
-    let mut found = Vec::new();
-    for &agent in agents {
-        let mut after: Option<Pos> = None;
-        loop {
-            let page = store
-                .transcripts
-                .read(agent, after, PAGE)
-                .map_err(|e| format!("the transcripts could not be searched: {e}"))?;
-            let more = page.len() == PAGE;
-            for (pos, entry) in page {
-                after = Some(pos);
-                if let Item::Text { text } = entry.item
-                    && includes(terms, &text)
-                {
-                    found.push(Found::Wrote {
-                        agent,
-                        at: entry.at,
-                        text,
-                    });
-                }
-            }
-            if !more {
-                break;
-            }
         }
     }
     Ok(found)
@@ -438,62 +346,4 @@ fn snippet(text: &str, terms: &[String]) -> String {
         out.push_str("...");
     }
     out
-}
-
-#[cfg(test)]
-mod tests {
-    use std::sync::Arc;
-
-    use x100_core::testing::fernleaf;
-    use x100_core::time::{Clock, FakeClock};
-    use x100_core::transcript::{Entry, Item};
-    use x100_store::ProjectStore;
-
-    use super::*;
-
-    /// Searching the agents' transcripts finds what they wrote, cited by agent and time, and only
-    /// the agents the search names. The words are ones no event of the fixture has.
-    #[test]
-    fn search_log_finds_what_an_agent_wrote_in_its_transcript() {
-        let f = fernleaf();
-        let dir = tempfile::tempdir().unwrap();
-        let fake = FakeClock::new(f.log[0].at);
-        let clock: Arc<dyn Clock> = Arc::new(fake.clone());
-        let store = ProjectStore::open(dir.path(), Arc::clone(&clock)).unwrap();
-        for e in &f.log {
-            fake.set(e.at).unwrap();
-            store.log.append(e.by, e.event.clone()).unwrap();
-        }
-        let wrote = |text: &str| Entry {
-            at: f.log[0].at,
-            driver: f.backend_driver,
-            item: Item::Text { text: text.into() },
-        };
-        store
-            .transcripts
-            .append(f.tech, wrote("The waitlist table needs a unique key."))
-            .unwrap();
-        store
-            .transcripts
-            .append(f.research, wrote("Three plant shops, none of them ours."))
-            .unwrap();
-
-        let all = [f.tech, f.research];
-        let hits = search_log(&store, "unique key", 10, &all).unwrap();
-        assert_eq!(hits.len(), 1, "one line of a transcript has the words");
-        assert!(
-            matches!(&hits[0], Found::Wrote { agent, text, .. }
-                if *agent == f.tech && text.contains("unique key")),
-            "found by its agent"
-        );
-
-        // A search that names no agent does not read transcripts, so the same words find nothing.
-        assert!(
-            search_log(&store, "unique key", 10, &[])
-                .unwrap()
-                .is_empty()
-        );
-        // The limit holds across the log and the transcripts together.
-        assert_eq!(search_log(&store, "unique key", 1, &all).unwrap().len(), 1);
-    }
 }

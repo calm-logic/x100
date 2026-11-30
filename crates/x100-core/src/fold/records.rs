@@ -135,7 +135,7 @@ pub struct TaskRecord {
     /// `wait` in the task does not overwrite the note of the agent doing the work. An agent's note
     /// is its task's note again when the task comes back to it.
     pub handed_notes: BTreeMap<AgentId, Progress>,
-    /// Its work priority, also used by the driver queue when capacity is short.
+    /// Its place in the queue when capacity is short, as its delegator marked it.
     pub priority: Priority,
     /// The note of the last time it was sent back, while it is back in progress.
     pub sent_back: Option<String>,

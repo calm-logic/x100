@@ -310,7 +310,7 @@ pub enum TaskEvent {
     Delegated(Assignment),
     ProgressNoted(Progress),
     EffortChanged(Effort),
-    /// Its work priority changed, without changing its lifecycle state.
+    /// Its delegator marked its place in the queue when capacity is short.
     PrioritySet(Priority),
     /// The spec sections or line items this task serves were updated (for example, once project
     /// specs were drafted or revised with specific line items).
@@ -380,7 +380,6 @@ pub fn next(state: &TaskState, event: &TaskEvent) -> Result<TaskState, Rejected>
     };
     let next = match (state, event) {
         (S::NewIdea, E::Discarded { .. }) => Some(S::Discarded),
-        (_, E::PrioritySet(_)) => Some(state.clone()),
         (S::NewIdea, E::Delegated(a)) => Some(S::InProgress(Assignment {
             handed_from: None,
             ..a.clone()
@@ -392,9 +391,10 @@ pub fn next(state: &TaskState, event: &TaskEvent) -> Result<TaskState, Rejected>
             }))
         }
         (S::NewIdea, E::SpecLinksSet(_) | E::SpecIdsSet(_)) => Some(S::NewIdea),
-        (S::InProgress(a), E::ProgressNoted(_) | E::SpecLinksSet(_) | E::SpecIdsSet(_)) => {
-            Some(S::InProgress(a.clone()))
-        }
+        (
+            S::InProgress(a),
+            E::ProgressNoted(_) | E::PrioritySet(_) | E::SpecLinksSet(_) | E::SpecIdsSet(_),
+        ) => Some(S::InProgress(a.clone())),
         (S::InProgress(a), E::EffortChanged(effort)) => Some(S::InProgress(Assignment {
             effort: *effort,
             ..a.clone()

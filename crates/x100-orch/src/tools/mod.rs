@@ -268,16 +268,6 @@ pub(crate) fn plan(state: &ProjectState, ctx: &Ctx, call: &ToolCall) -> Result<P
         ));
     }
     match call {
-        ToolCall::Prioritize { task, priority } => Ok(Plan {
-            events: crate::priority::change(
-                at.state,
-                at.ctx.clock,
-                Party::Agent(at.id()),
-                *task,
-                *priority,
-            )?,
-            ..Plan::default()
-        }),
         ToolCall::Delegate {
             to,
             task,
@@ -439,8 +429,7 @@ pub(crate) fn plan(state: &ProjectState, ctx: &Ctx, call: &ToolCall) -> Result<P
             name,
             intent,
             brief,
-            priority,
-        } => setup::set_up(&at, name, intent, brief.as_deref(), *priority),
+        } => setup::set_up(&at, name, intent, brief.as_deref()),
         ToolCall::InitializeProject {} => setup::initialize(&at),
         ToolCall::StartProcess {
             name,
@@ -779,7 +768,6 @@ pub(crate) fn reply(call: &ToolCall, events: &[ProjectEvent]) -> String {
             json!({ "discarded": discarded })
         }
         ToolCall::StartTask { task } => json!({ "task": task }),
-        ToolCall::Prioritize { task, priority } => json!({ "task": task, "priority": priority }),
         ToolCall::Comment { request_review, .. } => {
             let comment = events.iter().find_map(|e| match e {
                 ProjectEvent::Commented(c) => Some(c.id),

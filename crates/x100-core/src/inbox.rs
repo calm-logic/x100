@@ -9,7 +9,6 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 
 use crate::action::Decision;
-use crate::capacity::Priority;
 use crate::comment::Target;
 use crate::driver::Incompatible;
 use crate::event::Seq;
@@ -17,19 +16,11 @@ use crate::id::{
     ActionId, AgentId, CommentId, DriverId, InboxItemId, JobId, MessageId, TaskId, WaitId,
 };
 use crate::objective::RoundNo;
-use crate::party::Party;
 use crate::wait::WaitEnd;
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum InboxItem {
-    /// A priority change reaches the assignee without interrupting its running turn.
-    PriorityChanged {
-        task: TaskId,
-        by: Party,
-        before: Priority,
-        priority: Priority,
-    },
     /// A task delegated to it, or sent back to it.
     Task { task: TaskId },
     /// A message from another agent, or for the CEO, from the builder.

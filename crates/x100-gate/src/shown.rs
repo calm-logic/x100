@@ -208,9 +208,6 @@ fn describe(state: &ProjectState, call: &ToolCall) -> String {
         T::DiscardTask { task, reason } => {
             format!("Discard {}: {}", title(state, *task), shorten(reason, 120))
         }
-        T::Prioritize { task, priority } => {
-            format!("Change {} priority to {priority}", title(state, *task))
-        }
         T::StartTask { task } => format!("Take up {} for the builder", title(state, *task)),
         T::Comment { on, body, .. } => {
             let on = match on {

@@ -15,13 +15,14 @@ use x100_core::harness::{
     CoolOff, Harness, HarnessKind, HarnessModel, Machine, ModelName, ModelOffer, ProviderFailure,
     Support, Tier,
 };
-use x100_core::id::{AgentId, HarnessId, JobId, MachineId, OneOffCallId, TaskId};
+use x100_core::id::{AgentId, DriverId, HarnessId, JobId, MachineId, OneOffCallId, TaskId};
 use x100_core::inbox::InboxItem;
 use x100_core::ledger::{Charge, ChargeSource, CostBasis, Payer};
 use x100_core::money::{Money, Percent, Price, Rates};
 use x100_core::party::{Actor, Party};
 use x100_core::project::Settings;
 use x100_core::settings::DaemonSetting;
+use x100_core::settings::DaemonSettings;
 use x100_core::testing::{LogBuilder, START};
 use x100_core::time::Timestamp;
 use x100_router::{Installed, Occupancy, Slot, Warm, World};
@@ -335,4 +336,12 @@ pub fn world<'a>(
         now,
         room: None,
     }
+}
+
+pub fn defaults() -> DaemonSettings {
+    DaemonSettings::default()
+}
+
+pub fn driver_id(n: u128) -> DriverId {
+    DriverId::from_u128(n)
 }

@@ -855,9 +855,6 @@ impl Loop {
                             let task = a.items.get(&id).and_then(|item| match item {
                                 x100_core::inbox::InboxItem::Task { task }
                                 | x100_core::inbox::InboxItem::Nudge { task, .. } => Some(*task),
-                                x100_core::inbox::InboxItem::PriorityChanged { task, .. } => {
-                                    a.open_tasks.contains(task).then_some(*task)
-                                }
                                 x100_core::inbox::InboxItem::Comment {
                                     on: x100_core::comment::Target::Task(task),
                                     ..

@@ -865,23 +865,6 @@ impl Thread {
                         },
                     },
                 ),
-                Said::PriorityChanged {
-                    by,
-                    before,
-                    priority,
-                } => (
-                    match by {
-                        x100_core::party::Actor::Builder => who(p, Party::Builder),
-                        x100_core::party::Actor::Agent(a) => who(p, Party::Agent(*a)),
-                        x100_core::party::Actor::Daemon => Who::Daemon,
-                    },
-                    What::Comment {
-                        body: format!("Changed priority from {before} to {priority}."),
-                        answers: None,
-                        line: None,
-                        evidence: vec![],
-                    },
-                ),
                 Said::Remade(r) => (
                     Who::Daemon,
                     What::Remade {
