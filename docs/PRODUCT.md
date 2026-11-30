@@ -483,7 +483,10 @@ Each item is tagged:
 - **v1** **Decided (owner, 2026-11-17).** x100 slows before a window is spent: past 90% no new worker starts, past
   97% the chief and the leads wait too, and work already begun runs to the end of the window. A turn that stops on
   a limit anyway moves its work to another allowed harness, or queues it until the time the limit names; nothing
-  is retried in a loop. When the window resets, queued work starts in order: work in flight, the chief, the leads,
+  is retried in a loop. A limit that comes back on the same model before the reset it named counts toward the
+  three failures that send a task back to its delegator. **v1 (T-226)** The builder can release a window x100
+  held wrongly with `x100 release-window` or the MCP tool `release_window`. The window then reads as unknown
+  until its harness reports it again. When the window resets, queued work starts in order: work in flight, the chief, the leads,
   then workers, urgent before normal before later as the delegator marked them. The thresholds are settings.
 - **v1 (owner, 2026-11-17)** A project with an objective shows it here: which way is better, the current
   round's spend against the round's budget, the curve of the best score so far against money spent, and a
@@ -774,6 +777,15 @@ say whether its teams climb better than a lone agent or a team that never change
 - **v1** When a driver fails mid-task (it crashes, hangs, or its provider fails), x100 starts a compatible one,
   from another provider if need be, which carries on from where the work stood. The agent, its task, its files
   and its history are unchanged, and the Log says what happened.
+- **v1 (T-226, 2026-11-30)** A model that refuses a turn's prompt as longer than its context window ("Prompt
+  is too long") is not a usage limit or a provider failure.
+  - Nothing is held or cooled off.
+  - The next driver prefers an allowed model with a larger window. Without one, it gets a shorter prompt: half of
+    the start pack's changing part and of the turn's inbox items. So the same model never gets the same prompt
+    twice.
+  - After three refusals in a row, the task goes back to its delegator with the reason.
+  - A turn's inbox items take at most a quarter of the model's window. What does not fit waits, unhandled, for
+    the agent's next turn, which is told how many wait.
 - **v1** x100 also hands work to a new driver on purpose: when a driver's context fills up mid-task, when a
   task's effort changes, or when the builder turns off the driver's harness or model.
 - **v1** The builder can replace an agent's driver from the agent's view. The work hands off the same way.

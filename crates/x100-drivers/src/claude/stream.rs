@@ -274,12 +274,16 @@ impl ClaudeStream {
             let status = result["api_error_status"]
                 .as_u64()
                 .and_then(|s| u16::try_from(s).ok());
+            fx.emit(DriverOutput::Spent(spent));
+            if crate::failure::is_prompt_too_long(&detail) {
+                fx.emit(DriverOutput::Failed(Failure::PromptTooLong { detail }));
+                return;
+            }
             let provider = if category.is_some() || result["terminal_reason"] == "api_error" {
                 classify_claude(category.as_deref(), status, &detail)
             } else {
                 None
             };
-            fx.emit(DriverOutput::Spent(spent));
             fx.emit(DriverOutput::Failed(Failure::Error { detail, provider }));
             return;
         }
@@ -362,5 +366,30 @@ impl Protocol for ClaudeStream {
             }
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn a_result_refusing_the_prompt_as_too_long_is_its_own_failure() {
+        let said = include_str!("../../fixtures/failures/claude-prompt-too-long.txt").trim();
+        let mut claude = ClaudeStream::new(String::new(), String::new(), false, None);
+        let mut fx = Effects::default();
+        claude.line(
+            &json!({ "type": "result", "is_error": true, "result": said,
+                     "terminal_reason": "api_error", "api_error_status": 400 })
+            .to_string(),
+            &mut fx,
+        );
+        assert_eq!(
+            fx.emit.last(),
+            Some(&DriverOutput::Failed(Failure::PromptTooLong {
+                detail: said.into()
+            }))
+        );
     }
 }

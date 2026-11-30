@@ -214,6 +214,12 @@ struct Loop {
     /// The task each agent's drivers last failed on, or none for an agent with no task, and the
     /// harnesses and models that failed.
     failed_on: HashMap<AgentId, (Option<TaskId>, BTreeSet<HarnessModel>)>,
+    /// The prompt a model last refused as too long, and the task it was on, until a turn of the
+    /// agent's completes: the next driver prefers a larger window, or is given less.
+    too_long: HashMap<AgentId, (Option<TaskId>, driver::TooLong)>,
+    /// The last usage limit each agent's driver stopped on, on which task and pair, and the reset
+    /// it was held until, until a turn of the agent's completes.
+    limited: HashMap<AgentId, (Option<TaskId>, HarnessModel, Option<Timestamp>)>,
     /// A change to the project's settings or team since warm drivers were last put to the router.
     /// A driver is put to it as its turn ends, in the same append, and otherwise only after such
     /// a change, so what the orchestrator does stays tied to what the log shows.
@@ -254,6 +260,8 @@ pub(crate) fn spawn(
         failures: HashMap::new(),
         handoffs: HashMap::new(),
         failed_on: HashMap::new(),
+        too_long: HashMap::new(),
+        limited: HashMap::new(),
         reviewed: HashSet::new(),
         tidy: false,
         msgs,
@@ -384,6 +392,8 @@ impl Loop {
                     }
                     Msg::TurnEnded { agent, driver, task, after } => {
                         self.failures.remove(&agent);
+                        self.too_long.remove(&agent);
+                        self.limited.remove(&agent);
                         // What failed between tasks is not held against the next request's
                         // driver once a turn has gone through: a task's failures stay with it.
                         if self.failed_on.get(&agent).is_some_and(|(on, _)| on.is_none()) {
@@ -842,6 +852,7 @@ impl Loop {
                                 model: None,
                                 effort: None,
                                 advisory_effort: None,
+                                wider_than: None,
                             };
                             x100_router::rank(s, &need)
                         });
@@ -878,6 +889,7 @@ impl Loop {
                                     model: None,
                                     effort: None,
                                     advisory_effort: None,
+                                    wider_than: None,
                                 };
                                 x100_router::rank(s, &need)
                             });
@@ -955,6 +967,7 @@ impl Loop {
         };
         let warm = self.live.get(&slot).map(Live::warm);
         let failed_on = self.failed_on.get(&agent).cloned();
+        let too_long = self.too_long.get(&agent).copied();
         let in_flight = self.handoffs.contains_key(&agent);
         let (planned, task) = loop {
             let (shared, ctx) = (Arc::clone(&self.shared), Arc::clone(&self.ctx));
@@ -967,6 +980,7 @@ impl Loop {
                     slot_task,
                     warm_try,
                     failed_try,
+                    too_long,
                     in_flight,
                     advisory_effort,
                 )
@@ -1057,6 +1071,11 @@ impl Loop {
         let (agent, slot_task) = slot;
         let (cmds, rx) = mpsc::unbounded_channel();
         let handoff = self.handoffs.remove(&agent);
+        let too_long = self
+            .too_long
+            .get(&agent)
+            .filter(|(on, _)| *on == task)
+            .map(|(_, t)| *t);
         let now = self.ctx.clock.now();
         let can_resume = self.shared.daemon.with_state(|d| {
             d.harness(choice.harness)
@@ -1103,6 +1122,7 @@ impl Loop {
             carried,
             handoff,
             resume,
+            too_long,
         };
         self.drivers.spawn(driver::run(
             Arc::clone(&self.shared),

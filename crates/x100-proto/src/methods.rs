@@ -174,6 +174,12 @@ methods! {
     /// the same way.
     TryHarnessAgain, "harnesses.try_again", TryHarnessAgain => Done, [NotFound, WrongState];
 
+    /// The builder releases an account's usage window that holds work back, when x100 held it
+    /// wrongly. The window is left empty, with no reset and no limit, until the harness next
+    /// reports it, and the reply says what it held. A window the account does not have is
+    /// `not_found`, and one that holds no work back is `wrong_state`.
+    ReleaseWindow, "harnesses.release_window", ReleaseWindow => WindowReleased, [NotFound, WrongState];
+
     /// Connects a provider account (Claude Code, Codex or Antigravity) with its own local login
     /// directory or API key so multiple accounts per provider can run with seamless handover. An
     /// API key goes to the vault scoped to the provider's host and is never returned.

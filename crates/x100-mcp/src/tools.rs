@@ -12,6 +12,7 @@ pub enum Tool {
     ChangeSetting,
     DaemonSettings,
     ChangeDaemonSetting,
+    ReleaseWindow,
     Send,
     Chat,
     Activity,
@@ -198,6 +199,32 @@ pub const TOOLS: &[Spec] = &[
                 Kind::Text,
                 "The code a refused call gave, to turn on a switch that asks first. It is for \
                  that setting and value only, works once, and lasts five minutes.",
+            ),
+        ],
+    },
+    Spec {
+        tool: Tool::ReleaseWindow,
+        name: "release_window",
+        about: "End a usage window's hold on a login or a harness's account when x100 held it \
+                wrongly, such as a limit read from a prompt's own words. The window is left \
+                empty until its harness next reports it, which restores the real reading. Says \
+                what the window held and the words it was held on. A window that holds no work \
+                back is refused.",
+        params: &[
+            opt(
+                "login",
+                Kind::Text,
+                "The login's directory, such as /home/you/.claude, for a login's window.",
+            ),
+            opt(
+                "harness",
+                Kind::Text,
+                "The harness id (hns_...), for the window of a harness run on a key.",
+            ),
+            req(
+                "window",
+                Kind::Text,
+                "The window's name, such as 7-day or 5-hour.",
             ),
         ],
     },

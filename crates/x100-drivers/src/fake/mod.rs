@@ -254,6 +254,10 @@ impl Protocol for FakeProtocol {
                 TurnEnd::Completed
             }),
             FromFake::Compacted => DriverOutput::Compacted,
+            FromFake::Error {
+                detail,
+                kind: FailKind::PromptTooLong,
+            } => DriverOutput::Failed(Failure::PromptTooLong { detail }),
             FromFake::Error { detail, kind } => {
                 let provider = match kind {
                     FailKind::Outage => Some(ProviderFailure::Outage {
@@ -268,7 +272,7 @@ impl Protocol for FakeProtocol {
                         resets_at: None,
                         backoff: None,
                     }),
-                    FailKind::Run => None,
+                    FailKind::Run | FailKind::PromptTooLong => None,
                 };
                 DriverOutput::Failed(Failure::Error { detail, provider })
             }

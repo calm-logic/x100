@@ -201,3 +201,56 @@ pub fn window_reset(
             window: window.clone(),
         })
 }
+
+/// What a window held when the builder released it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Released {
+    pub used: Percent,
+    pub resets_at: Option<Timestamp>,
+    /// What the harness said when a turn stopped on it, if one did.
+    pub limit: Option<String>,
+}
+
+/// Why a window cannot be released.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NotHeld {
+    /// The account has no window of that name.
+    Unknown,
+    /// It holds no work back now.
+    Free,
+}
+
+/// The builder releases `account`'s `window` at `now`: a hold x100 set wrongly ends at once. A
+/// prompt's own words once read as Claude Code's limit notice spent a login's 7-day window until
+/// its real reset, and no driver on the login could start to report the real reading. The
+/// window is left empty, with no reset and no limit, as the scheduled reset leaves it, so the
+/// next report of the account's usage is news and restores the true reading. A window that holds
+/// no work back is refused.
+pub fn release(
+    daemon: &DaemonState,
+    account: &Account,
+    window: &str,
+    now: Timestamp,
+) -> Result<(DaemonEvent, Released), NotHeld> {
+    let settings = daemon.settings();
+    let lowest = settings.new_work_below.min(settings.chief_and_leads_below);
+    let known = daemon
+        .windows(account)
+        .iter()
+        .find(|k| k.window.name == window)
+        .ok_or(NotHeld::Unknown)?;
+    if known.used_at(now, settings.limit_fallback) < lowest {
+        return Err(NotHeld::Free);
+    }
+    Ok((
+        DaemonEvent::WindowReset {
+            account: account.clone(),
+            window: window.to_owned(),
+        },
+        Released {
+            used: known.window.used,
+            resets_at: known.window.resets_at,
+            limit: known.limit.clone(),
+        },
+    ))
+}

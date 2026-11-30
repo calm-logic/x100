@@ -24,7 +24,7 @@ use x100_core::ledger::CostBasis;
 use x100_core::money::{Money, Price, Usage};
 
 use super::transcript::Transcript;
-use crate::failure::classify_claude;
+use crate::failure::{classify_claude, is_prompt_too_long};
 use crate::handle::InputError;
 use crate::harness::LoginPlace;
 use crate::limits::{self, looks_like_usage_limit, window_name};
@@ -241,26 +241,40 @@ impl ClaudeTerminal {
         }
     }
 
-    fn fail(&mut self, detail: String, provider: Option<ProviderFailure>, fx: &mut Effects) {
+    fn fail(&mut self, failure: Failure, fx: &mut Effects) {
         self.phase = None;
         self.waiting = None;
         self.spent(fx);
-        fx.emit(DriverOutput::Failed(Failure::Error { detail, provider }));
+        fx.emit(DriverOutput::Failed(failure));
+    }
+
+    /// What a failed turn was. A prompt longer than the model's window is the run's own problem
+    /// and is told first: the prompt's text, which is on the screen, may well mention limits.
+    fn failure(&self, category: Option<&str>, detail: String) -> Failure {
+        if is_prompt_too_long(&detail) {
+            return Failure::PromptTooLong { detail };
+        }
+        let provider = self.classify(category, &detail);
+        Failure::Error { detail, provider }
     }
 
     /// A failed turn's usage limit, read from what the program said or showed before its
     /// category: a subscription's limit may come with the category `rate_limit` or with none,
     /// and it is not a rate limit to cool off from but a window spent until it resets. Its words
-    /// say when; [`crate::limits::read_limit`] reads them where the clock is.
+    /// say when; [`crate::limits::read_limit`] reads them where the clock is. The screen is read
+    /// only for a failure of no other category, and only for a line that begins as Claude Code's
+    /// own notice does: the screen also shows the prompt, the model's text and tools' output.
     fn classify(&self, category: Option<&str>, detail: &str) -> Option<ProviderFailure> {
         let screen = self.screen.text();
         let said = if looks_like_usage_limit(detail) {
             Some(detail.trim().to_owned())
-        } else {
+        } else if category.is_none_or(|c| c == "rate_limit") {
             screen
                 .lines()
-                .find(|l| looks_like_usage_limit(l))
+                .find(|l| limits::limit_notice(l))
                 .map(|l| l.trim().to_owned())
+        } else {
+            None
         };
         match said {
             Some(said) => Some(ProviderFailure::UsageLimit {
@@ -358,8 +372,8 @@ impl Protocol for ClaudeTerminal {
                     .or(body["error_details"].as_str())
                     .unwrap_or("the turn failed")
                     .to_owned();
-                let provider = self.classify(body["error"].as_str(), &detail);
-                self.fail(detail, provider, fx);
+                let failure = self.failure(body["error"].as_str(), detail);
+                self.fail(failure, fx);
             }
             "PostCompact" if self.phase == Some(Phase::Compaction) => {
                 self.phase = None;
@@ -406,7 +420,13 @@ impl Protocol for ClaudeTerminal {
                 let detail = message
                     .clone()
                     .unwrap_or_else(|| "Claude Code asks for a login".into());
-                self.fail(detail, Some(ProviderFailure::KeyRefused), fx);
+                self.fail(
+                    Failure::Error {
+                        detail,
+                        provider: Some(ProviderFailure::KeyRefused),
+                    },
+                    fx,
+                );
             }
             Status::Blocked(kind) => fx.emit(DriverOutput::Warning(format!(
                 "Claude Code is waiting on its terminal for a {kind}: {}",
@@ -424,8 +444,7 @@ impl Protocol for ClaudeTerminal {
                     "Claude Code did not show its prompt within {START_LIMIT:?}; its screen:\n{}",
                     self.screen.text()
                 );
-                let provider = self.classify(None, &detail);
-                fx.emit(DriverOutput::Failed(Failure::Error { detail, provider }));
+                fx.emit(DriverOutput::Failed(self.failure(None, detail)));
             }
             Some(Waiting::Rows { want, tries }) if self.phase == Some(Phase::Turn) => {
                 self.end_when_written(want, tries, fx);
@@ -441,8 +460,8 @@ impl Protocol for ClaudeTerminal {
                         self.end_turn(fx);
                     }
                     Some(detail) => {
-                        let provider = self.classify(None, &detail);
-                        self.fail(detail, provider, fx);
+                        let failure = self.failure(None, detail);
+                        self.fail(failure, fx);
                     }
                 }
             }
@@ -568,6 +587,91 @@ mod tests {
         let said = turn(&mut claude, 92);
         assert_eq!(said.len(), 1, "{said:?}");
         assert_eq!(said[0][1], window("7-day", 92, 1794891600));
+    }
+
+    /// A terminal driver mid-turn whose screen shows `screen`.
+    fn mid_turn(screen: &str) -> (ClaudeTerminal, tempfile::TempDir) {
+        let dir = tempfile::tempdir().unwrap();
+        let price = crate::claude::models()[3].levels[0].1;
+        let setup = Setup {
+            version: "2.1.322".into(),
+            warnings: Vec::new(),
+            session: "s".into(),
+            initial_context: String::new(),
+            price,
+            window: 200_000,
+            status: dir.path().join("status.json"),
+            login: (LoginPlace::same(dir.path()), dir.path().join("link")),
+        };
+        let mut claude = ClaudeTerminal::new(setup, Screen::showing(Size::default(), screen));
+        claude
+            .input(Input::Turn("go".into()), &mut Effects::default())
+            .unwrap();
+        (claude, dir)
+    }
+
+    fn stop_failure(claude: &mut ClaudeTerminal, error: Option<&str>, said: &str) -> DriverOutput {
+        let mut fx = Effects::default();
+        let stop = HookCall {
+            event: "StopFailure".into(),
+            body: json!({ "error": error, "last_assistant_message": said }),
+            reply: None,
+        };
+        claude.hook(stop, &mut fx);
+        fx.emit.last().cloned().expect("an output")
+    }
+
+    /// Lines of x100's own typed prompt that talk about usage limits and resets, as the App
+    /// worker's inbox did when Claude Code refused its prompt on 2026-11-30.
+    const PROMPT_ON_SCREEN: &str =
+        include_str!("../../../fixtures/failures/claude-screen-prompt-mentions-limits.txt");
+
+    #[test]
+    fn a_prompt_too_long_is_its_own_failure_whatever_the_screen_says_of_limits() {
+        let said = include_str!("../../../fixtures/failures/claude-prompt-too-long.txt").trim();
+        for category in [None, Some("invalid_request"), Some("rate_limit")] {
+            let (mut claude, _dir) = mid_turn(PROMPT_ON_SCREEN);
+            assert_eq!(
+                stop_failure(&mut claude, category, said),
+                DriverOutput::Failed(Failure::PromptTooLong {
+                    detail: said.into()
+                }),
+                "{category:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn only_claude_codes_own_notice_on_the_screen_is_read_as_a_limit() {
+        // The prompt's own words about limits are no limit, and a failure of another category
+        // never reads the screen.
+        for category in [None, Some("rate_limit"), Some("server_error")] {
+            let (mut claude, _dir) = mid_turn(PROMPT_ON_SCREEN);
+            let out = stop_failure(&mut claude, category, "the turn failed");
+            assert!(
+                !matches!(
+                    out,
+                    DriverOutput::Failed(Failure::Error {
+                        provider: Some(ProviderFailure::UsageLimit { .. }),
+                        ..
+                    })
+                ),
+                "{category:?}: {out:?}"
+            );
+        }
+        let notice = "You've hit your weekly limit \u{b7} resets Nov 16, 11pm";
+        let (mut claude, _dir) = mid_turn(&format!("{PROMPT_ON_SCREEN}  \u{23bf}  {notice}\n"));
+        assert_eq!(
+            stop_failure(&mut claude, Some("rate_limit"), "the turn failed"),
+            DriverOutput::Failed(Failure::Error {
+                detail: "the turn failed".into(),
+                provider: Some(ProviderFailure::UsageLimit {
+                    said: format!("\u{23bf}  {notice}"),
+                    resets_at: None,
+                    backoff: None,
+                }),
+            })
+        );
     }
 
     #[test]

@@ -56,6 +56,7 @@ fn pack_of(state: &ProjectState, agent: AgentId) -> String {
         share_percent: 10,
         driver_model: None,
         allowed_drivers: String::new(),
+        cap: None,
     };
     head(state, agent, &for_, None, &history::History::default())
 }
@@ -365,6 +366,7 @@ fn static_system_prompt_puts_shared_project_prefix_first_and_keeps_volatile_stat
         share_percent: 50,
         driver_model: None,
         allowed_drivers: String::new(),
+        cap: None,
     };
     let (backend_sys, backend_init) =
         head_split(&s, f.backend, &for_, None, &history::History::default());
@@ -460,6 +462,7 @@ fn imported_folder_start_pack_tells_chief_to_inspect_repo_and_write_project_spec
         share_percent: 50,
         driver_model: None,
         allowed_drivers: String::new(),
+        cap: None,
     };
     let (sys, _init) = head_split(&s, ceo, &for_, None, &history::History::default());
     assert!(
@@ -539,6 +542,7 @@ fn specs_summary_lives_in_volatile_init_and_place_flags_dropped_line_items() {
         share_percent: 50,
         driver_model: None,
         allowed_drivers: String::new(),
+        cap: None,
     };
     let (sys, init) = head_split(&s, f.tech, &for_, None, &history::History::default());
     assert!(
@@ -577,6 +581,7 @@ fn chief_and_lead_packs_enforce_internal_send_back_and_worker_reuse() {
         share_percent: 50,
         driver_model: None,
         allowed_drivers: String::new(),
+        cap: None,
     };
 
     // Chief's guide tells it to send incomplete or failing work back to leads across as many
@@ -651,6 +656,7 @@ fn chief_pack_warns_against_idle_checking_promises_and_shows_failed_epic_recover
         share_percent: 50,
         driver_model: None,
         allowed_drivers: String::new(),
+        cap: None,
     };
 
     // Fail the chief's top-level builder task into InReview.
