@@ -99,8 +99,17 @@ impl LogView {
 
     pub fn set_audit(&mut self, audit: bool, cx: &mut Context<Self>) {
         self.audit = audit;
+        self.fill_empty(cx);
         self.scroll.scroll_to_item_strict(0, ScrollStrategy::Top);
         cx.notify();
+    }
+
+    /// An entirely hidden page must not strand older meaningful outcomes.
+    fn fill_empty(&mut self, cx: &mut Context<Self>) {
+        if self.visible().is_empty() && self.older {
+            self.wants_older = true;
+            self.sync(cx);
+        }
     }
 
     /// Selected rows, newest first, while retaining the full loaded audit.
@@ -205,6 +214,7 @@ impl LogView {
                         view.error = None;
                         // An empty read cannot be asked again to any more effect.
                         if view.ingest(events, forward, limit, cx) {
+                            view.fill_empty(cx);
                             view.sync(cx);
                         }
                     }
@@ -370,6 +380,7 @@ impl Render for LogView {
                     })
                     .on_click(cx.listener(|this, _, _, cx| {
                         this.housekeeping = !this.housekeeping;
+                        this.fill_empty(cx);
                         cx.notify();
                     })),
             )

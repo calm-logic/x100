@@ -83,7 +83,22 @@ impl LogFeed {
         let read = match (self.newest, self.oldest) {
             (None, _) if held.is_some() => Read::First,
             (Some(n), _) if held > Some(n) => Read::After(n),
-            (_, Some(o)) if self.older && wants_older => Read::Before(o),
+            (_, Some(o))
+                if self.older
+                    && (wants_older
+                        || self
+                            .lines
+                            .view(if self.audit {
+                                x100_client::loglines::View::Audit
+                            } else if self.housekeeping {
+                                x100_client::loglines::View::Housekeeping
+                            } else {
+                                x100_client::loglines::View::Compact
+                            })
+                            .is_empty()) =>
+            {
+                Read::Before(o)
+            }
             _ => return None,
         };
         self.loading = true;
