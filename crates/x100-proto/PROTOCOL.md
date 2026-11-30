@@ -1572,26 +1572,6 @@ Errors: not_found, wrong_state
 {}
 ```
 
-### `task.prioritize`
-
-The builder changes a task priority and notifies its assignee.
-
-Params type `PrioritizeTask`, result type `Done`.
-
-Errors: not_found, rejected
-
-```json params
-{
-  "project": "prj_01M74XBRM00000000000000001",
-  "task": "tsk_01M74XBRM00000000000000005",
-  "priority": "urgent"
-}
-```
-
-```json result
-{}
-```
-
 ### `projects.start_again`
 
 The builder starts stopped work again: the same agents carry on with the same tasks.

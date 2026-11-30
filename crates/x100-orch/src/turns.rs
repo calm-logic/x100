@@ -255,13 +255,8 @@ fn unfinished(
         .inbox
         .waiting()
         .any(|i| a.items.get(&i) == Some(&InboxItem::Task { task }));
-    // A queued change may have selected another task since this turn started. The agent must
-    // hear the new work order before its next task can be judged as stalled.
-    let changed_to_come = a.inbox.waiting().any(|i| {
-        matches!(a.items.get(&i), Some(InboxItem::PriorityChanged { task, .. }) if a.open_tasks.contains(task) && pinned.is_none_or(|own| own == *task))
-    });
     let answer_to_come = waited && a.inbox.waiting().next().is_some();
-    (!answer_to_come && a.waits.is_empty() && !to_come && !changed_to_come).then_some(task)
+    (!answer_to_come && a.waits.is_empty() && !to_come).then_some(task)
 }
 
 /// How many waits `driver`'s calls have opened so far. Counted at both ends of a turn, it says
@@ -479,63 +474,6 @@ fn nudged(state: &ProjectState, agent: AgentId, given: &[InboxItemId], task: Tas
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn a_priority_notification_not_yet_given_is_not_counted_as_a_stalled_turn() {
-        use x100_core::capacity::Priority;
-        use x100_core::testing::LogBuilder;
-        for priority in [Priority::Urgent, Priority::Later] {
-            let f = fernleaf();
-            let mut b = LogBuilder::after(f.log);
-            let driver = *b.state().agent(f.backend).unwrap().drivers.last().unwrap();
-            assert_eq!(b.state().driver(driver).unwrap().driver.task, None);
-            let mut next = b.state().task(f.api).unwrap().task.clone();
-            next.id = TaskId::from_u128(0xabcd);
-            let assignment = b
-                .state()
-                .task(f.api)
-                .unwrap()
-                .state
-                .assignment()
-                .unwrap()
-                .clone();
-            b.push(
-                Actor::Agent(f.tech),
-                ProjectEvent::TaskOpened {
-                    task: next,
-                    opening: x100_core::task::Opening::Delegated(assignment),
-                },
-            );
-            assert_eq!(unfinished(b.state(), f.backend, driver, false), Some(f.api));
-            b.push(
-                Actor::Builder,
-                ProjectEvent::Task {
-                    task: f.api,
-                    event: TaskEvent::PrioritySet(priority),
-                },
-            );
-            assert!(unfinished(b.state(), f.backend, driver, false).is_some());
-            let what: InboxItem = serde_json::from_value(serde_json::json!({ "priority_changed": {
-                "task": f.api, "by": "builder", "before": "normal", "priority": priority
-            } }))
-            .unwrap();
-            b.push(
-                Actor::Daemon,
-                ProjectEvent::Agent {
-                    agent: f.backend,
-                    event: AgentEvent::Delivered {
-                        item: InboxItemId::from_u128(0xfeed),
-                        what,
-                    },
-                },
-            );
-            assert_eq!(
-                unfinished(b.state(), f.backend, driver, false),
-                None,
-                "the new order must reach its next turn before its next task can stall"
-            );
-        }
-    }
 
     /// tsk_01M8J21K21AWCJDCW1KP2QWSP6: a turn is decided on what the log holds, and written
     /// later by its driver's task, by which time another driver's charge may have spent the

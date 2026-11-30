@@ -36,11 +36,6 @@ pub struct SpecRef(pub String);
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ToolCall {
-    /// Change a task's priority as its delegator or a manager above its assignee.
-    Prioritize {
-        task: TaskId,
-        priority: Priority,
-    },
     /// Give a task to one of the agent's children, or start a new worker to take it.
     Delegate {
         to: Delegatee,
@@ -273,9 +268,6 @@ pub enum ToolCall {
         name: String,
         intent: String,
         brief: Option<String>,
-        /// The first builder task's priority, including an urgent first request.
-        #[serde(default, skip_serializing_if = "Priority::is_normal")]
-        priority: Priority,
     },
     /// The CEO only. Initializes the project once it is ready: it has a name and an intent and, for
     /// an imported folder, its BRD, PRD and ADD are written. Until then no lead or worker can join

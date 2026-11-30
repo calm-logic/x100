@@ -1,14 +1,12 @@
 //! `set_up_project`: the CEO names a new project once it knows what the project is. The first call
 //! sets it up and opens the builder's task from the conversation; a later one renames it.
 
-use x100_core::capacity::Priority;
 use x100_core::event::ProjectEvent;
 use x100_core::id::FileId;
 use x100_core::message::Route;
 use x100_core::party::Actor;
 use x100_core::project::Identity;
 use x100_core::spec::{SpecKind, SpecPart};
-use x100_core::task::TaskEvent;
 
 use super::{At, NewCodeDir, Plan, Refusal};
 use crate::builder::{builder_task, title};
@@ -19,7 +17,6 @@ pub(super) fn set_up(
     name: &str,
     intent: &str,
     brief: Option<&str>,
-    priority: Priority,
 ) -> Result<Plan, Refusal> {
     let (name, intent) = (name.trim(), intent.trim());
     if name.is_empty() {
@@ -34,12 +31,6 @@ pub(super) fn set_up(
     };
     let me = Actor::Agent(at.id());
     if let Some(current) = &at.project.identity {
-        if !priority.is_normal() {
-            return Err(
-                "`priority` sets the first task only; use `prioritize` to change an existing task"
-                    .into(),
-            );
-        }
         if *current == identity {
             return Err("the project already has this name and intent".into());
         }
@@ -49,9 +40,6 @@ pub(super) fn set_up(
         });
     }
     let brief = brief.map(str::trim).filter(|b| !b.is_empty());
-    if !priority.is_normal() && brief.is_none() {
-        return Err("`priority` needs a `brief` that opens the first task".into());
-    }
     let code_dir = match &at.project.code_dir {
         Some(_) => None,
         None => {
@@ -99,15 +87,6 @@ pub(super) fn set_up(
             Some(brd),
         );
         events.push((me, opened.1));
-        if !priority.is_normal() {
-            events.push((
-                me,
-                ProjectEvent::Task {
-                    task,
-                    event: TaskEvent::PrioritySet(priority),
-                },
-            ));
-        }
         events.push(deliver(
             at.ctx.clock,
             ceo,

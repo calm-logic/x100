@@ -275,41 +275,10 @@ impl ProjectState {
         })
     }
 
-    /// Work in priority order, oldest first within each priority. Reflection stays beside the
-    /// builder's work, after it. Log order breaks ties on a shared clock.
-    pub fn ordered_tasks(&self, agent: AgentId) -> Vec<&TaskRecord> {
-        let Some(a) = self.agents.get(&agent) else {
-            return Vec::new();
-        };
-        let mut tasks: Vec<_> = a
-            .open_tasks
-            .iter()
-            .filter_map(|id| self.tasks.get(id))
-            .collect();
-        tasks.sort_by_key(|t| self.task_order(t));
-        tasks
-    }
-
-    /// The highest priority task `agent` holds, oldest first within its priority.
+    /// The task `agent` took up last among those it has in progress.
     pub fn current_task(&self, agent: AgentId) -> Option<&TaskRecord> {
-        self.agents
-            .get(&agent)?
-            .open_tasks
-            .iter()
-            .filter_map(|id| self.tasks.get(id))
-            .min_by_key(|t| self.task_order(t))
-    }
-
-    fn task_order(
-        &self,
-        task: &TaskRecord,
-    ) -> (bool, std::cmp::Reverse<crate::capacity::Priority>, usize) {
-        (
-            self.open_reflection()
-                .is_some_and(|r| r.reflection.task == task.task.id),
-            std::cmp::Reverse(task.priority),
-            task.seq,
-        )
+        let id = self.agents.get(&agent)?.open_tasks.last()?;
+        self.tasks.get(id)
     }
 
     pub fn row(&self, agent: AgentId) -> Option<TeamRow<'_>> {

@@ -72,27 +72,6 @@ pub async fn call(
             })
         }
         Tool::Comment => comment(c, a).await,
-        Tool::Prioritize => {
-            let project = project(c, a)?;
-            let task = read(c, a, |p, _| task_id(p, a.needed("task")))?;
-            let priority: x100_core::capacity::Priority =
-                serde_json::from_value(Value::String(a.needed("priority").to_owned()))
-                    .map_err(|e| e.to_string())?;
-            c.request(x100_proto::PrioritizeTask {
-                project,
-                task,
-                priority,
-            })
-            .await
-            .map_err(failed)?;
-            c.wait_for(SETTLE, |s| {
-                let now = s.projects.get(&project)?.task(task)?;
-                (now.priority == priority).then_some(())
-            })
-            .await
-            .map_err(failed)?;
-            Ok(format!("Changed {task} priority to {priority}."))
-        }
         Tool::Tasks => {
             let finished = a.flag("finished").unwrap_or(true);
             match task_filter(a)? {
@@ -120,22 +99,6 @@ pub async fn call(
             Ok(view::files(p, task))
         }),
         Tool::ReadFile => read_file(c, a).await,
-        Tool::WriteSkill => {
-            let id = project(c, a)?;
-            let name = a.needed("name").trim().to_owned();
-            let skill = x100_core::memory::SkillRef {
-                scope: x100_core::memory::SkillScope::Shared,
-                name: x100_core::memory::SkillName(name.clone()),
-            };
-            let written = c
-                .write_skill(id, skill, a.needed("text").to_owned())
-                .await
-                .map_err(failed)?;
-            Ok(format!(
-                "Skill {name} is on the project's main branch as version {}, commit {}.",
-                written.version.0, written.commit.0
-            ))
-        }
         Tool::Inbox => Ok(c.with_state(view::inbox)),
         Tool::Decide => {
             let id = project(c, a)?;

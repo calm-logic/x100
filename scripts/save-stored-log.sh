@@ -25,7 +25,6 @@ out=$root/crates/x100-store/tests/stored_logs/$name
 # fixture  test file  test: the daemon tests whose logs between them hold the most kinds of
 # event. A test missing from an older checkout is skipped.
 scenarios="
-priority       priority      priority_changes_and_their_history_survive_a_daemon_restart
 fernleaf       fernleaf      fernleaf_runs_through_the_daemon
 discard        discard_planned the_chief_discards_a_planned_branch_and_keeps_its_history
 beginning      beginning     the_first_message_creates_a_project_that_survives_a_restart_before_it_is_set_up

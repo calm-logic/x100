@@ -97,7 +97,6 @@ pub async fn call(hub: &Hub, call: Call) -> Result<Value, RpcError> {
         Call::ReplaceDriver(p) => out(agents::replace_driver(hub, p).await),
         Call::ResizeTerminal(p) => out(agents::resize_terminal(hub, p).await),
         Call::SetLeadBudget(p) => out(agents::set_budget(hub, p).await),
-        Call::PrioritizeTask(p) => out(agents::prioritize(hub, p).await),
         Call::SetEffortRange(p) => out(agents::set_effort(hub, p).await),
         Call::SetAppearance(p) => out(agents::set_appearance(hub, p).await),
         Call::RevertTeamChange(p) => out(agents::revert_team_change(hub, p).await),

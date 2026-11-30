@@ -316,32 +316,6 @@ fn a_note_read_by_an_agent_that_is_not_on_the_team_is_an_error() {
 }
 
 #[test]
-fn every_read_of_a_note_is_counted_for_the_agent_that_opened_it() {
-    // Reflection reads these counts to see which notes the agents use, so each read counts once,
-    // by its agent and by its note's name, and nobody else's count moves.
-    let f = fernleaf();
-    let auth = x100_core::memory::NoteName("auth".into());
-    let last = f.log.last().unwrap();
-    let mut state = ProjectState::fold(&f.log).unwrap();
-    for n in 1..=3u64 {
-        let e = Envelope {
-            seq: Seq(last.seq.0 + n),
-            at: last.at,
-            by: Actor::Daemon,
-            event: ProjectEvent::NoteRead {
-                agent: f.tech,
-                note: auth.clone(),
-                commit: CommitId("c".into()),
-            },
-        };
-        state.apply(&e).expect("a read by a member");
-    }
-    assert_eq!(state.note_reads(f.tech).get(&auth), Some(&3));
-    assert_eq!(state.note_reads(f.tech).len(), 1);
-    assert!(state.note_reads(f.research).is_empty());
-}
-
-#[test]
 fn a_change_that_puts_the_leads_over_the_total_is_an_error() {
     let f = fernleaf();
     // Leads hold 18 + 8 + 5 of 50. Raising Product to 28 would make 51.

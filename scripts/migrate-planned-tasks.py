@@ -22,7 +22,8 @@ ran before it on the logs that had a driver pin, has been removed from main sinc
 
 (`$X100_DATA_DIR`, or `$XDG_DATA_HOME/x100`, if the daemon uses one of those.) It refuses while a
 daemon holds the data directory or any project in it, taking the lock the daemon takes. Before it
-changes a project it copies the database beside it, as
+changes a project it copies the database beside it (through a temporary file, so an interrupted
+copy is never mistaken for the copy), as
 `projects/<id>/store.sqlite.pre-planned-tasks`, and it changes the rows in one SQLite transaction,
 so a crash leaves the old log whole. Run twice, the second run changes nothing.
 
@@ -42,6 +43,7 @@ import json
 import os
 import sqlite3
 import sys
+from pathlib import Path
 
 DATABASE = "store.sqlite"
 BACKUP = DATABASE + ".pre-planned-tasks"
@@ -108,6 +110,55 @@ def project_name(conn):
     return name or "not named yet"
 
 
+def event_rows(conn):
+    """Every row of the log's events table, in sequence order."""
+    return conn.execute("SELECT seq, at, by, event FROM events ORDER BY seq").fetchall()
+
+
+def copy_state(path, rows):
+    """How the file at `path` stands as a copy of the log whose rows are `rows`:
+    "match" if it is a readable SQLite file, passes SQLite's integrity check, and holds exactly
+    those rows; "different" if it is readable and holds other rows (a copy of another log, or of
+    this one from before a change); "incomplete" if it is not a readable copy at all, such as a
+    zero-byte file or a truncated one from an interrupted run."""
+    try:
+        # The URI is built from the path, so a directory name with '#', '?' or '%' is taken as
+        # the path it is, not cut at the first one.
+        uri = Path(os.path.abspath(path)).as_uri() + "?mode=ro"
+        copy = sqlite3.connect(uri, uri=True)
+        try:
+            if copy.execute("PRAGMA integrity_check").fetchone()[0] != "ok":
+                return "incomplete"
+            held = copy.execute("SELECT seq, at, by, event FROM events ORDER BY seq").fetchall()
+        finally:
+            copy.close()
+    except sqlite3.Error:
+        return "incomplete"
+    return "match" if held == rows else "different"
+
+
+def publish_copy(conn, backup, rows):
+    """Copies the log to a temporary sibling, checks that the copy holds the same rows, and renames
+    it to `backup` only then, so `backup` is never a partial or wrong copy. A failed copy removes
+    the temporary file and changes nothing."""
+    tmp = backup + ".tmp"
+    if os.path.exists(tmp):
+        os.remove(tmp)
+    try:
+        copy = sqlite3.connect(tmp)
+        try:
+            conn.backup(copy)
+        finally:
+            copy.close()
+        if copy_state(tmp, rows) != "match":
+            raise Refused(f"the copy of the log to {tmp} did not check out; nothing was changed")
+        os.replace(tmp, backup)
+    except BaseException:
+        if os.path.exists(tmp):
+            os.remove(tmp)
+        raise
+
+
 def migrate(project_dir):
     db = os.path.join(project_dir, DATABASE)
     held = locked(os.path.join(project_dir, "store.lock"))
@@ -123,12 +174,22 @@ def migrate(project_dir):
                 print(f"{label}: no list_planned_tasks call, {total} events kept as they were")
                 return 0
             backup = os.path.join(project_dir, BACKUP)
-            if os.path.exists(backup):
+            rows = event_rows(conn)
+            state = copy_state(backup, rows) if os.path.exists(backup) else None
+            if state == "match":
                 print(f"{label}: keeping the copy made before, {backup}")
+            elif state == "different":
+                # Not ours to replace: it holds other rows, and the log has not been changed.
+                raise Refused(
+                    f"{backup} holds other rows than this log. Move it aside, then run this "
+                    "again. The log was not changed."
+                )
             else:
-                copy = sqlite3.connect(backup)
-                conn.backup(copy)
-                copy.close()
+                if state == "incomplete":
+                    # Left by an interrupted run. The log has not been rewritten, because a
+                    # rewrite only follows a complete copy, so the log is still the one to copy.
+                    print(f"{label}: the copy made before is incomplete, copying again: {backup}")
+                publish_copy(conn, backup, rows)
             conn.execute("BEGIN IMMEDIATE")
             for seq, text in replace:
                 conn.execute("UPDATE events SET event = ? WHERE seq = ?", (text, seq))

@@ -13,24 +13,6 @@ use x100_core::id::FileId;
 pub const PAGE: u32 = 200;
 pub const CATCH_UP: u32 = 500;
 
-/// The audit view: one line for every event, oldest first in and out, none folded or hidden.
-pub fn raw_rows(
-    events: &[Envelope<ProjectEvent>],
-    p: &ProjectState,
-    d: &DaemonState,
-    files: &mut HashMap<FileId, String>,
-) -> Vec<Row> {
-    learn_file_names(events, files);
-    let names = Names {
-        project: p,
-        daemon: d,
-        files,
-    };
-    let mut lines = LogLines::default();
-    lines.add_newer(events, &names);
-    lines.raw_iter().rev().cloned().collect()
-}
-
 /// The lines for `events`, oldest first in and out.
 pub fn rows(
     events: &[Envelope<ProjectEvent>],
@@ -208,12 +190,6 @@ mod tests {
 
     const RUN: &str = "Sent a GET request to registry.npmjs.org 3 times, each let through";
 
-    /// The Fernleaf run's routine successful actions: each is four events (proposed, rated, allowed,
-    /// carried out) and one outcome line under PRD-77 rev5.
-    const ROUTINE_ACTIONS: usize = 68;
-    /// The rows a routine action hides: its proposal, rating and allowance. The outcome stays.
-    const HIDDEN_PER_ACTION: usize = 3;
-
     #[test]
     fn the_log_tab_and_the_log_command_show_a_run_of_egress_as_one_line() {
         // Twelve events step by step, or three of one event each: one line either way.
@@ -222,20 +198,10 @@ mod tests {
             let d = DaemonState::default();
 
             let printed = rows(&log, &p, &d, &mut HashMap::new());
-            // The old count was 685: every event a line. Now each routine action's hidden rows
-            // are gone and its outcome is one line, on top of the egress run.
             assert_eq!(
                 printed.len(),
-                log.len() - added + 1 - HIDDEN_PER_ACTION * ROUTINE_ACTIONS,
+                log.len() - added + 1,
                 "{added} events, one line"
-            );
-            let outcomes = printed
-                .iter()
-                .filter(|r| r.text.starts_with("Completed"))
-                .count();
-            assert_eq!(
-                outcomes, ROUTINE_ACTIONS,
-                "one outcome line per routine action"
             );
             let last = printed.last().expect("a line");
             assert_eq!((last.who.as_str(), last.text.as_str()), ("Chief", RUN));

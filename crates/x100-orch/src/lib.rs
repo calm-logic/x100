@@ -47,7 +47,6 @@ mod mcp;
 mod merging;
 mod oneoff;
 pub mod pack;
-mod priority;
 mod processes;
 mod project;
 mod rate;
@@ -668,17 +667,6 @@ impl Orchestrator {
     ) -> Result<(), Refused> {
         let ctx = self.ctx(project)?;
         blocking(move || builder::set_budget(&ctx, lead, budget)).await
-    }
-
-    /// The builder changes a task's priority and notifies its assignee.
-    pub async fn prioritize(
-        &self,
-        project: ProjectId,
-        task: TaskId,
-        priority: x100_core::capacity::Priority,
-    ) -> Result<(), Refused> {
-        let ctx = self.ctx(project)?;
-        blocking(move || builder::prioritize(&ctx, task, priority)).await
     }
 
     /// The builder sets an agent's effort range. A warm driver outside it is replaced at the

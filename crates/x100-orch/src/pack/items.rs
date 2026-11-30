@@ -56,9 +56,7 @@ pub fn turn_input(
     // A warm driver's start pack may name a task that is over, so each turn says which is current.
     // Its id only: the title would read as if the task had just arrived.
     let given_task = items.iter().find_map(|id| match a.items.get(id)? {
-        InboxItem::Task { task }
-        | InboxItem::PriorityChanged { task, .. }
-        | InboxItem::Nudge { task, .. } => Some(*task),
+        InboxItem::Task { task } | InboxItem::Nudge { task, .. } => Some(*task),
         InboxItem::Comment {
             on: Target::Task(task),
             ..
@@ -66,30 +64,12 @@ pub fn turn_input(
         _ => None,
     });
     if let Some(task_id) = given_task
-        .filter(|_| a.max_concurrency > 1)
         .filter(|t| a.open_tasks.contains(t) && state.reflection_of(*t).is_none())
         .or_else(|| state.current_task(agent).map(|t| t.task.id))
     {
         parts.push(format!("Current task: {task_id}"));
     }
-    if !state.ordered_tasks(agent).is_empty() {
-        parts.push(format!(
-            "OPEN TASKS IN PRIORITY ORDER:\n{}",
-            task_list(state, agent)
-        ));
-    }
     parts.join("\n\n---\n\n")
-}
-
-/// The work order is repeated for warm drivers. Titles stay in task items and the start pack:
-/// repeating a title here can read like a fresh assignment.
-pub(super) fn task_list(state: &ProjectState, agent: AgentId) -> String {
-    state
-        .ordered_tasks(agent)
-        .iter()
-        .map(|t| format!("- {} [{}]", t.task.id, t.priority))
-        .collect::<Vec<_>>()
-        .join("\n")
 }
 
 /// One inbox item in words.
@@ -98,25 +78,10 @@ pub(super) fn task_list(state: &ProjectState, agent: AgentId) -> String {
 /// is still with it.
 pub fn describe(state: &ProjectState, reader: AgentId, item: &InboxItem) -> String {
     match item {
-        InboxItem::PriorityChanged {
-            task,
-            by,
-            before,
-            priority,
-        } => format!(
-            "{} changed task {task}'s priority from {before} to {priority}.\nTask: {task}\nPriority: {priority}\nWork your tasks in priority order. If urgent work is now first, set other work aside at a commit or progress note before taking it up.",
-            party(state, *by)
-        ),
         InboxItem::Task { task } => match state.task(*task) {
             Some(t) => {
                 let mine = matches!(&t.state, TaskState::InProgress(a) if a.assignee == reader);
-                let mut text = format!(
-                    "A task for you: {}\nTask: {task}\nPriority: {}",
-                    t.task.title, t.priority
-                );
-                if mine && t.priority == x100_core::capacity::Priority::Urgent {
-                    text.push_str("\nUrgent work takes precedence at this turn. Set other work aside at a commit or progress note, then work the first task in priority order.");
-                }
+                let mut text = format!("A task for you: {}\nTask: {task}", t.task.title);
                 // The id alone: the title of the task above is in the start pack's CURRENT TASK,
                 // and here it would read as if that task had arrived too.
                 if let Some(p) = t.task.parent {
@@ -611,20 +576,6 @@ pub(crate) fn thread_lines(state: &ProjectState, thread: &[ThreadEntry], n: usiz
                 who(state, Party::Agent(*by)),
                 report.summary
             )),
-            Said::PriorityChanged {
-                by,
-                before,
-                priority,
-            } => {
-                let name = match by {
-                    x100_core::party::Actor::Builder => who(state, Party::Builder),
-                    x100_core::party::Actor::Agent(a) => who(state, Party::Agent(*a)),
-                    x100_core::party::Actor::Daemon => "the daemon".into(),
-                };
-                Some(format!(
-                    "- {name} changed priority from {before} to {priority}"
-                ))
-            }
             Said::Check(run) => Some(format!(
                 "- The check `{}` on its merge: {}",
                 run.of.command,

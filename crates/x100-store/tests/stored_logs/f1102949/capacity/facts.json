@@ -577,7 +577,7 @@
           "serves": null,
           "state": "InReview",
           "summary": "Built.",
-          "thread": 2,
+          "thread": 1,
           "title": "w-later"
         },
         "tsk_01M74XBRM0C2HM92DPXMM6NCH6": {
@@ -596,7 +596,7 @@
           "serves": null,
           "state": "Done",
           "summary": "Built.",
-          "thread": 2,
+          "thread": 1,
           "title": "w-urgent"
         },
         "tsk_01M74XBRM0HJJS92004PQHZ0F3": {

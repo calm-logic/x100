@@ -234,19 +234,14 @@ const EVIDENCE: &str = "Evidence. Work that changes what a person sees (pages, s
      without a recording is refused, unless you say in `no_evidence` why it cannot be recorded. A \
      reviewer reads each report's evidence before accepting it.";
 
-const CEO_TASK: &str = "Your tasks. While you work on the builder's work you hold one, or \
+const CEO_TASK: &str = "Your task. While you work on the builder's work you hold one, or \
      more, one per piece taken up:";
 
-const MEMBER_TASK: &str = "Your tasks. You may hold several:";
+const MEMBER_TASK: &str = "Your task. You always hold one:";
 
-const TASK: &str = "Work tasks in priority order: urgent, normal, later, oldest first within each. \
-     When urgent work reaches you, set other work aside at a commit or progress note and work it \
-     first at your next turn. Managers set priority with the `priority` field when delegating \
-     or with `prioritize`, never in prose. A builder request marked urgent becomes an urgent task: \
-     use `set_up_project.priority` for the first request, or set its planned task priority before \
-     `start_task`. Your current task is the task on the \"Current task\" line of each turn's input. \
-     After each real step, bring its progress note up to date with `update_task`: what is done and \
-     what is next. If your driver stops, the next one starts from that note. End every turn in one of two ways: `report` the task once its work is \
+const TASK: &str = "the task on the \"Current task\" line of each turn's input. After each \
+     real step, bring its progress note up to date with `update_task`: what is done and what is next. If your driver stops, the next one starts \
+     from that note. End every turn in one of two ways: `report` the task once its work is \
      done, as completed or as failed with the reason, or `wait` for what it still needs. Never \
      end a turn with the task neither reported nor waited on. A `wait` may answer inside the \
      turn: when its answer has `arrived`, that is what reached your inbox, so deal with it now and \
