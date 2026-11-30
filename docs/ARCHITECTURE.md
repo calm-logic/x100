@@ -2851,9 +2851,11 @@ a link to something in an integration. Connections and links are events and fiel
 - **PR/MR adapter (PRD-106, ADD-31).** A daemon caller supplies an exact forge, builder-configured
   hostname, namespace and repository. The adapter uses `gh api` or `glab api` outside the checkout,
   sends JSON over stdin and returns typed observations and errors. It constructs links from the bound
-  identity. A successful empty search, multiple matching reviews, a changed target and an unknown
-  write outcome have distinct results. After an unknown write, reconcile by identity before retry.
-  Search includes closed reviews for recovery. It refuses ambiguous or incomplete result sets.
+  identity. Binding lookup checks the canonical repository identity; recovering a private creation
+  intent also requires confirmed private visibility. A successful empty search, multiple matching
+  reviews, a changed target and an unknown write outcome have distinct results. After an unknown
+  write, reconcile by identity before retry. Search includes closed reviews for recovery. It refuses
+  ambiguous or incomplete result sets.
 - Review observations carry the source commit, current target tip when available, and the diff's
   base, start and head when computed. Review and merge require a complete pin and reread it.
   Both merge APIs enforce only the source SHA at write time. The target can move after the reread.

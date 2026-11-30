@@ -23,7 +23,11 @@ head, start, base = [c * 40 for c in "abc"]
 target = "elsewhere" if mode == "retarget" else "main"
 tip = "d" * 40 if mode == "target_moved" else start
 time = "2024-01-01T00:00:00Z"
-project = {"id": 3, "full_name": full, "path_with_namespace": full, "private": True, "visibility": "private"}
+project = {"id": 3, "full_name": full, "path_with_namespace": full}
+if mode == "public":
+    project.update({"private": False, "visibility": "public"})
+elif mode != "visibility_unknown":
+    project.update({"private": True, "visibility": "private"})
 mr = {"title": "Review", "source_project_id": 3, "target_project_id": 3,
       "draft":mode=="draft","detailed_merge_status":"requested_changes" if mode=="changes" else "mergeable",
       "iid": 1, "source_branch": "team/work","target_branch": target, "sha": head,

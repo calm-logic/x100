@@ -62,7 +62,18 @@ async fn exercise(forge: Forge) {
     set("normal");
     assert_eq!(client.account(forge, r.host()).await.unwrap(), "owner");
     assert_eq!(client.lookup(&r).await.unwrap(), r);
+    assert_eq!(client.lookup_private(&r).await.unwrap(), r);
     assert_eq!(client.create_private(&r).await.unwrap(), r);
+    set("public");
+    assert_eq!(client.lookup(&r).await.unwrap(), r);
+    assert_eq!(client.lookup_private(&r).await, Err(ForgeError::Conflict));
+    set("visibility_unknown");
+    assert_eq!(client.lookup(&r).await.unwrap(), r);
+    assert_eq!(
+        client.lookup_private(&r).await,
+        Err(ForgeError::Indeterminate)
+    );
+    set("normal");
     assert_eq!(client.find(&r, &refs).await.unwrap(), None);
     set("duplicates");
     assert_eq!(client.find(&r, &refs).await, Err(ForgeError::Ambiguous));
