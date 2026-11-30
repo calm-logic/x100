@@ -5,6 +5,16 @@ for the session that orchestrates it. The full running log, run by run, is in `g
 
 ## Where the build stands
 
+- **Compact Log outcomes (PRD-77, 2026-11-30).** The shared Log shows a rated outcome for a successful
+  low-risk action and shows a task comment once with its task number and rule. A 30-second window counts
+  same-agent, same-host reads across intervening successful writes. Each write keeps its method and path.
+  Held, denied, failed, Medium and High actions keep their lifecycle rows. The terminal's `x100 log --raw`
+  shows the underlying events. The App, terminal and MCP switches and same-project measurement are pending.
+  On Linux, workspace build, Clippy and format passed on `171a9c09`. The split workspace suite recorded
+  1,453 fully run passes, eight failures matching earlier environment diagnostics, 18 ignored and 25 named
+  skip or partial-skip markers in `cmt_01M8PH2RQR2K4JPZ944BXVZJDF`. All 37 benchmark tests ran, including
+  14 Chromium cases. Focused projection and terminal tests on `96efced6` passed 13 and 4 respectively.
+  The final Xvfb recording is `fil_01M8PFX1FPVTB5F3XKBGZJ10D6`. macOS and Windows remain unverified.
 - **The undo check names a sandbox tip the daemon refused (T-184, 2026-11-29).** A commit that would
   undo merged work is checked against the branch the daemon holds, after the sandbox's tip is taken. A tip
   that does not follow that branch is refused by the import, and the check now returns that refusal rather
