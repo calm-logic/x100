@@ -7,27 +7,16 @@
 #
 # Usage: capture-video.sh DISPLAY [OUT_DIR]   (e.g. :96)
 #
-# The full-screen evidence viewer in the real window, on an X display the caller names and owns,
-# such as a private Xvfb: x100d on the fake clock with roadmap.toml, beside this script, a shop
-# project with a planned task, and the task's evidence seeded by `seed_viewer` (a recording and a
-# run log). The app opens the task's thread, the recording's card opens the viewer, the arrow keys
-# step through the thread's files and stop at each end, Space plays the GIF and pauses it, and
-# Escape closes the viewer. The window and the
-# display are recorded with ffmpeg to viewer.gif; stills are taken with xwd. Builds nothing: run
-# `cargo build -p x100d -p x100-app -p x100-tui --bins` and `cargo build -p x100-app --example
-# seed_viewer` first. Coordinates assume the app's 1400x900 window at the screen's top left, with
-# no window manager.
-#
-# Usage: capture-viewer.sh DISPLAY [OUT_DIR]   (e.g. :96; OUT_DIR defaults to this directory)
 set -euo pipefail
 
 here=$(cd "$(dirname "$0")" && pwd)
 . "$here/lib.sh"
 root=$(cd "$here/../../.." && pwd)
-[[ ${1:-} == :* ]] || { echo "usage: capture-viewer.sh DISPLAY [OUT_DIR]" >&2; exit 2; }
+[[ ${1:-} == :* ]] || { echo "usage: capture-video.sh DISPLAY [OUT_DIR]" >&2; exit 2; }
 export DISPLAY=$1
 out=${2:-$here}
-bin=$root/target/debug
+bin=${X100_BIN:-$root/target/debug}
+mkdir -p "$out"
 # Short, so the daemon's socket path stays well under the 108 characters a socket may have.
 work=$(mktemp -d /tmp/x100-viewer.XXXXXX)
 mkdir -m 700 "$work/runtime"
@@ -50,7 +39,7 @@ cp "$here/roadmap.toml" "$work/scripts/fake.toml"
 daemon=$!
 until [[ -S $work/data/x100d.sock ]]; do sleep 0.2; done
 x100() { "$bin/x100" --socket "$work/data/x100d.sock" "$@"; }
-fail() { echo "capture-viewer: $*" >&2; exit 1; }
+fail() { echo "capture-video: $*" >&2; exit 1; }
 # The id of the task titled $2 in project $1, once its status is $3.
 task() {
   for _ in $(seq 240); do
@@ -109,6 +98,8 @@ shot video-playing
 drive key space sleep 1
 drive key period sleep 1
 shot video-frame
+drive key comma sleep 1
+shot video-frame-back
 # Escape closes the viewer.
 drive key Escape sleep 2
 shot video-closed

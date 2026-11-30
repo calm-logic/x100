@@ -1244,6 +1244,17 @@ fn video_of(o: &Open) -> Option<(usize, usize, bool)> {
     })
 }
 
+fn video_path(o: &Open) -> std::path::PathBuf {
+    o.vcx.read(|cx| {
+        o.window
+            .read(cx)
+            .unwrap()
+            .viewer()
+            .and_then(|v| v.read(cx).video_path().map(std::path::Path::to_owned))
+            .expect("the video holds a private copy")
+    })
+}
+
 /// Lets the window and the decoder run: the GPUI clock moves on, and a moment passes for ffmpeg.
 fn run_a_moment(o: &mut Open, by: Duration) {
     o.vcx.executor().advance_clock(by);
@@ -1269,16 +1280,8 @@ fn needs_ffmpeg() -> bool {
     if x100_app::video::installed().is_some() {
         return true;
     }
-    let skipped = std::env::var("X100_SKIP").unwrap_or_default();
-    if skipped.split(',').any(|s| s.trim() == "ffmpeg") {
-        eprintln!(
-            "SKIPPED a_video_plays_through_ffmpeg: ffmpeg is listed in X100_SKIP and is not installed"
-        );
-        return false;
-    }
-    panic!(
-        "this test plays a video through ffmpeg: install ffmpeg, or list ffmpeg in X100_SKIP to skip it"
-    );
+    available::missing("ffmpeg", "both ffmpeg and ffprobe are required");
+    false
 }
 
 /// An uploaded video plays through ffmpeg in the viewer: it starts paused on its first frame,
@@ -1391,9 +1394,7 @@ fn a_video_plays_through_ffmpeg_pauses_steps_and_leaves_no_copy_behind() {
     assert_eq!(total, 20, "2 seconds at 10 frames a second");
     assert!(!playing);
     assert!(bounds(&mut o.vcx, "viewer-video-frame").is_some());
-    let copy = std::env::temp_dir()
-        .join("x100-viewer")
-        .join(format!("{clip}-clip.mp4"));
+    let copy = video_path(&o);
     assert!(
         copy.is_file(),
         "ffmpeg reads a local copy: {}",
@@ -1463,12 +1464,17 @@ fn a_video_plays_through_ffmpeg_pauses_steps_and_leaves_no_copy_behind() {
         s.is_some_and(|s| s.0 == 1)
     });
 
+    let reopened_copy = video_path(&o);
+    assert_ne!(reopened_copy, copy, "reopening uses a new private copy");
+
     // Esc closes the viewer, and the local copy goes with it.
     o.vcx.simulate_keystrokes("escape");
     pump_until(&mut o.vcx, "Esc closes the viewer", |vcx| {
         vcx.read(|cx| session.read(cx).viewing().is_none())
     });
-    pump_until(&mut o.vcx, "the local copy is removed", |_| !copy.exists());
+    pump_until(&mut o.vcx, "the local copy is removed", |_| {
+        !reopened_copy.exists()
+    });
 
     // The same clip opens again from its name, and closes three ways.
     click(&mut o.vcx, name);

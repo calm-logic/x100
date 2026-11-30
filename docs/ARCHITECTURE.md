@@ -2656,7 +2656,11 @@ is linked to its task by construction.
   browser is looked for at each recording, in `CHROME`, then by name on the path, then in the usual places,
   including `/Applications` on a Mac. Without one, `record_evidence` fails with what to install, and the agent
   reports with `no_evidence` quoting it.
-- **Not built.** Video other than GIF; retention (see PRODUCT's Files); a recording of anything but a web page.
+- **Playback in the desktop viewer.** The app probes and decodes uploaded videos with optional local ffmpeg
+  tools. It writes the bytes to a private temporary file held by the decoder, selects the container family
+  using a demuxer allowlist, and disables external tracks. It samples into a bounded frame queue. A load or
+  seek result can update the viewer only while its file and request generation are current.
+- **Not built.** Recording anything other than a web page, and automatic retention (see PRODUCT's Files).
 
 ## Vault and auth proxy
 

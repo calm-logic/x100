@@ -5,12 +5,12 @@
 //! One ffmpeg process plays one open video. It runs as a child process, not on the window's
 //! thread: a reader thread turns its raw frames into images and waits while the window is behind,
 //! so a paused video holds only a few frames. The input is a local copy of the file, read with a
-//! protocol whitelist that admits no network input, with nothing on stdin. Frames come out at no
-//! more than `MAX_FPS` and no wider than `MAX_WIDTH`. The process stops when the viewer closes or
-//! moves to another item. Audio is not played.
+//! whitelist for its container and only the file protocol, with external tracks off and nothing
+//! on stdin. Frames come out at no more than `MAX_FPS`, with both sides capped at `MAX_SIDE`. The
+//! process stops when the viewer closes or moves to another item. Audio is not played.
 
 use std::ffi::OsStr;
-use std::io::Read;
+use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::Arc;
@@ -19,21 +19,70 @@ use std::thread::JoinHandle;
 
 use gpui::RenderImage;
 use image::{Frame, RgbaImage};
+use tempfile::TempPath;
 
 /// The most frames a second a video plays at; a faster one is sampled down to this.
 pub const MAX_FPS: f64 = 30.0;
-/// The widest a frame is decoded. A wider video is scaled down to this, keeping its shape.
-pub const MAX_WIDTH: u32 = 640;
+/// Bound the memory used by each frame GPUI holds, even for very tall clips.
+const MAX_SIDE: u32 = 640;
+/// Bound the source decoder's frame size before the scale filter has run.
+const MAX_SOURCE_SIDE: u32 = 8192;
+const MAX_SOURCE_PIXELS: u32 = MAX_SOURCE_SIDE * MAX_SOURCE_SIDE;
 /// Frames the reader may hold ahead of the window. A paused video holds no more than this.
 const AHEAD: usize = 4;
 
-/// The media types this module plays, which are read from a local copy only. Any other video is
-/// saved or opened, not played.
+/// The demuxer used for each supported media type. The probe still checks the bytes.
+fn demuxer(media_type: &str) -> Option<&'static str> {
+    match media_type {
+        "video/mp4" | "video/x-m4v" | "video/quicktime" => Some("mov"),
+        "video/webm" | "video/x-matroska" => Some("matroska"),
+        _ => None,
+    }
+}
+
 pub fn playable(media_type: &str) -> bool {
-    matches!(
-        media_type,
-        "video/mp4" | "video/x-m4v" | "video/quicktime" | "video/webm" | "video/x-matroska"
-    )
+    demuxer(media_type).is_some()
+}
+
+/// The input stays private and lives until the last probe or decoder using it has stopped.
+#[derive(Clone)]
+pub(crate) struct Input {
+    path: Arc<TempPath>,
+    demuxer: &'static str,
+}
+
+impl Input {
+    pub(crate) fn write(bytes: &[u8], media_type: &str) -> Result<Self, String> {
+        let demuxer = demuxer(media_type).ok_or("this format has no player here")?;
+        let mut file = tempfile::Builder::new()
+            .prefix("x100-video-")
+            .tempfile()
+            .map_err(|e| e.to_string())?;
+        file.write_all(bytes).map_err(|e| e.to_string())?;
+        Ok(Self {
+            path: Arc::new(file.into_temp_path()),
+            demuxer,
+        })
+    }
+
+    pub(crate) fn path(&self) -> &Path {
+        &self.path
+    }
+
+    fn options(&self, command: &mut Command) {
+        command
+            .args([
+                "-protocol_whitelist",
+                "file",
+                "-format_whitelist",
+                self.demuxer,
+            ])
+            .arg("-max_pixels")
+            .arg(MAX_SOURCE_PIXELS.to_string());
+        if self.demuxer == "mov" {
+            command.args(["-enable_drefs", "0", "-use_absolute_path", "0"]);
+        }
+    }
 }
 
 /// The two programs that play a video: `ffmpeg` decodes it, `ffprobe` reads its shape.
@@ -65,13 +114,13 @@ pub fn installed() -> Option<Tool> {
 
 /// A video's shape, as ffprobe reads it.
 #[derive(Clone, Debug, PartialEq)]
-pub struct Clip {
-    pub width: u32,
-    pub height: u32,
+pub(crate) struct Clip {
+    width: u32,
+    height: u32,
     /// The video's own frame rate; zero when it says none.
-    pub fps: f64,
+    fps: f64,
     /// Its length in seconds, when the file says.
-    pub seconds: Option<f64>,
+    seconds: Option<f64>,
 }
 
 impl Clip {
@@ -80,17 +129,21 @@ impl Clip {
         self.fps.clamp(1.0, MAX_FPS)
     }
 
-    /// The size frames are decoded at: the video's, scaled down to `MAX_WIDTH`, with even sides.
-    pub fn decoded_size(&self) -> (u32, u32) {
-        let width = self.width.min(MAX_WIDTH);
-        let height = (f64::from(self.height) * f64::from(width) / f64::from(self.width)).round();
-        (even(width), even(height as u32))
+    /// Fit both sides in the output bounds, keeping the aspect ratio to the nearest even size.
+    fn decoded_size(&self) -> (u32, u32) {
+        let largest = self.width.max(self.height);
+        let scale = f64::from(largest.min(MAX_SIDE)) / f64::from(largest);
+        (
+            even((f64::from(self.width) * scale).round() as u32),
+            even((f64::from(self.height) * scale).round() as u32),
+        )
     }
 
     /// How many frames it has at the rate they play at, when its length is known.
     pub fn frames(&self) -> Option<usize> {
-        self.seconds
-            .map(|s| (s * self.frame_fps()).round() as usize)
+        let frames = (self.seconds? * self.frame_fps()).round();
+        // Converting usize::MAX to f64 can round up, so use a strict upper bound.
+        (frames < usize::MAX as f64).then_some(frames as usize)
     }
 }
 
@@ -99,13 +152,12 @@ fn even(n: u32) -> u32 {
 }
 
 /// Reads a local file's shape with ffprobe.
-pub fn probe(tool: &Tool, path: &Path) -> Result<Clip, String> {
-    let out = Command::new(&tool.ffprobe)
+pub(crate) fn probe(tool: &Tool, input: &Input) -> Result<Clip, String> {
+    let mut command = Command::new(&tool.ffprobe);
+    command.args(["-v", "error"]);
+    input.options(&mut command);
+    let out = command
         .args([
-            "-v",
-            "error",
-            "-protocol_whitelist",
-            "file",
             "-select_streams",
             "v:0",
             "-show_entries",
@@ -113,7 +165,7 @@ pub fn probe(tool: &Tool, path: &Path) -> Result<Clip, String> {
             "-of",
             "json",
         ])
-        .arg(path)
+        .arg(input.path())
         .stdin(Stdio::null())
         .output()
         .map_err(|e| format!("ffprobe did not run: {e}"))?;
@@ -126,18 +178,28 @@ pub fn probe(tool: &Tool, path: &Path) -> Result<Clip, String> {
 fn parse_probe(json: &[u8]) -> Result<Clip, String> {
     let value: serde_json::Value = serde_json::from_slice(json).map_err(|e| e.to_string())?;
     let stream = value["streams"].get(0).ok_or("it has no picture to play")?;
-    let width = stream["width"].as_u64().unwrap_or(0) as u32;
-    let height = stream["height"].as_u64().unwrap_or(0) as u32;
-    if width == 0 || height == 0 {
-        return Err("it has no picture size".into());
+    let dimension = |key: &str| {
+        stream[key]
+            .as_u64()
+            .and_then(|d| u32::try_from(d).ok())
+            .filter(|d| (1..=MAX_SOURCE_SIDE).contains(d))
+            .ok_or("the picture size is missing or too large")
+    };
+    let fps = parse_rate(stream["avg_frame_rate"].as_str().unwrap_or("0/0"));
+    if !fps.is_finite() || fps < 0.0 {
+        return Err("the video reports an invalid frame rate".into());
+    }
+    let seconds = value["format"]["duration"]
+        .as_str()
+        .and_then(|d| d.parse::<f64>().ok());
+    if seconds.is_some_and(|s| !s.is_finite() || s < 0.0) {
+        return Err("the video reports an invalid duration".into());
     }
     Ok(Clip {
-        width,
-        height,
-        fps: parse_rate(stream["avg_frame_rate"].as_str().unwrap_or("0/0")),
-        seconds: value["format"]["duration"]
-            .as_str()
-            .and_then(|d| d.parse().ok()),
+        width: dimension("width")?,
+        height: dimension("height")?,
+        fps,
+        seconds,
     })
 }
 
@@ -146,7 +208,13 @@ fn parse_rate(text: &str) -> f64 {
     match text.split_once('/') {
         Some((n, d)) => {
             let (n, d): (f64, f64) = (n.parse().unwrap_or(0.0), d.parse().unwrap_or(0.0));
-            if d > 0.0 { n / d } else { 0.0 }
+            if !n.is_finite() || !d.is_finite() {
+                f64::NAN
+            } else if n == 0.0 && d == 0.0 {
+                0.0
+            } else {
+                n / d
+            }
         }
         None => text.parse().unwrap_or(0.0),
     }
@@ -166,26 +234,31 @@ pub struct Playback {
     child: Child,
     frames: Option<Receiver<Arc<RenderImage>>>,
     reader: Option<JoinHandle<()>>,
+    _input: Input,
 }
 
 impl Playback {
-    /// Starts decoding `path` at its frame `from`, at the clip's frame rate.
-    pub fn start(tool: &Tool, path: &Path, clip: &Clip, from: usize) -> Result<Self, String> {
+    /// Starts decoding the private input at its frame `from`, at the clip's frame rate.
+    pub(crate) fn start(
+        tool: &Tool,
+        input: Input,
+        clip: &Clip,
+        from: usize,
+    ) -> Result<Self, String> {
         let fps = clip.frame_fps();
         let (width, height) = clip.decoded_size();
-        let mut child = Command::new(&tool.ffmpeg)
-            .args([
-                "-nostdin",
-                "-hide_banner",
-                "-loglevel",
-                "error",
-                "-protocol_whitelist",
-                "file",
-            ])
+        let len = (width as usize)
+            .checked_mul(height as usize)
+            .and_then(|pixels| pixels.checked_mul(4))
+            .ok_or("the decoded frame is too large")?;
+        let mut command = Command::new(&tool.ffmpeg);
+        command.args(["-nostdin", "-hide_banner", "-loglevel", "error"]);
+        input.options(&mut command);
+        let child = command
             .arg("-ss")
             .arg(format!("{:.4}", from as f64 / fps))
             .arg("-i")
-            .arg(path)
+            .arg(input.path())
             .args(["-map", "0:v:0", "-an", "-sn", "-dn"])
             .arg("-vf")
             .arg(format!("fps={fps},scale={width}:{height}"))
@@ -195,9 +268,18 @@ impl Playback {
             .stderr(Stdio::null())
             .spawn()
             .map_err(|e| format!("ffmpeg did not start: {e}"))?;
-        let mut out = child.stdout.take().ok_or("ffmpeg gave no pipe to read")?;
+        let mut playback = Self {
+            child,
+            frames: None,
+            reader: None,
+            _input: input,
+        };
+        let mut out = playback
+            .child
+            .stdout
+            .take()
+            .ok_or("ffmpeg gave no pipe to read")?;
         let (tx, rx) = mpsc::sync_channel::<Arc<RenderImage>>(AHEAD);
-        let len = width as usize * height as usize * 4;
         let reader = std::thread::Builder::new()
             .name("x100-video".into())
             .spawn(move || {
@@ -219,11 +301,9 @@ impl Playback {
                 }
             })
             .map_err(|e| e.to_string())?;
-        Ok(Self {
-            child,
-            frames: Some(rx),
-            reader: Some(reader),
-        })
+        playback.frames = Some(rx);
+        playback.reader = Some(reader);
+        Ok(playback)
     }
 
     /// The frame that is ready, if one is, without waiting for one.
@@ -251,14 +331,9 @@ impl Drop for Playback {
     }
 }
 
-/// A local copy of an uploaded video, which ffmpeg reads. It is removed when the viewer lets go.
-pub struct Copy(pub PathBuf);
-
-impl Drop for Copy {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_file(&self.0);
-    }
-}
+#[cfg(test)]
+#[path = "../../x100-sandbox/tests/common/available.rs"]
+mod available;
 
 #[cfg(test)]
 mod tests {
@@ -308,6 +383,123 @@ mod tests {
             "scaled to the widest frame"
         );
         assert!(parse_probe(br#"{"streams":[]}"#).is_err(), "no picture");
+    }
+
+    #[test]
+    fn portrait_and_landscape_frames_fit_the_same_bounds() {
+        for (width, height, expected) in [(720, 1280, (360, 640)), (1280, 720, (640, 360))] {
+            let shape = format!(
+                r#"{{"streams":[{{"width":{width},"height":{height},"avg_frame_rate":"10"}}]}}"#
+            );
+            assert_eq!(
+                parse_probe(shape.as_bytes()).unwrap().decoded_size(),
+                expected
+            );
+        }
+    }
+
+    #[test]
+    fn invalid_dimensions_and_nonfinite_timing_are_refused() {
+        for (width, height, rate, duration) in [
+            (0, 1, "10", "1"),
+            (u64::from(u32::MAX) + 2, 1, "10", "1"),
+            (1, 8193, "10", "1"),
+            (1, 1, "NaN/1", "1"),
+            (1, 1, "10/0", "1"),
+            (1, 1, "10/inf", "1"),
+            (1, 1, "-10", "1"),
+            (1, 1, "10", "NaN"),
+            (1, 1, "10", "inf"),
+            (1, 1, "10", "-1"),
+        ] {
+            let shape = format!(
+                r#"{{"streams":[{{"width":{width},"height":{height},"avg_frame_rate":"{rate}"}}],"format":{{"duration":"{duration}"}}}}"#
+            );
+            assert!(parse_probe(shape.as_bytes()).is_err(), "{shape}");
+        }
+        let unknown = br#"{"streams":[{"width":1,"height":1,"avg_frame_rate":"0/0"}],"format":{"duration":"N/A"}}"#;
+        assert_eq!(parse_probe(unknown).unwrap().frames(), None);
+        let huge = br#"{"streams":[{"width":1,"height":1,"avg_frame_rate":"30"}],"format":{"duration":"1e308"}}"#;
+        assert_eq!(parse_probe(huge).unwrap().frames(), None);
+    }
+
+    #[test]
+    fn a_mime_label_cannot_make_an_avi_playable() {
+        let Some(tool) = installed() else {
+            available::missing("ffmpeg", "both ffmpeg and ffprobe are required");
+            return;
+        };
+        let avi = Command::new(&tool.ffmpeg)
+            .args([
+                "-nostdin",
+                "-v",
+                "error",
+                "-i",
+                concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/clip.mp4"),
+                "-map",
+                "0:v:0",
+                "-frames:v",
+                "1",
+                "-c:v",
+                "rawvideo",
+                "-f",
+                "avi",
+                "pipe:1",
+            ])
+            .output()
+            .unwrap();
+        assert!(
+            avi.status.success(),
+            "{}",
+            String::from_utf8_lossy(&avi.stderr)
+        );
+        for media in ["video/mp4", "video/webm"] {
+            let input = Input::write(&avi.stdout, media).unwrap();
+            assert!(probe(&tool, &input).is_err(), "{media} accepted AVI bytes");
+            let clip = Clip {
+                width: 160,
+                height: 120,
+                fps: 10.0,
+                seconds: None,
+            };
+            let mut playback = Playback::start(&tool, input, &clip, 0).unwrap();
+            let stop = std::time::Instant::now() + std::time::Duration::from_secs(10);
+            loop {
+                match playback.take() {
+                    Take::Ended => break,
+                    Take::Frame(_) => panic!("{media} decoded an AVI frame"),
+                    Take::Waiting => {
+                        assert!(
+                            std::time::Instant::now() < stop,
+                            "decoder did not refuse AVI"
+                        );
+                        std::thread::yield_now();
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn copies_are_private_unique_and_owned_until_the_last_reader() {
+        let input = Input::write(b"one", "video/mp4").unwrap();
+        let second = Input::write(b"two", "video/mp4").unwrap();
+        let reader = input.clone();
+        let path = input.path().to_owned();
+        assert_ne!(path, second.path());
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            assert_eq!(
+                std::fs::metadata(&path).unwrap().permissions().mode() & 0o077,
+                0
+            );
+        }
+        drop(input);
+        assert_eq!(std::fs::read(&path).unwrap(), b"one");
+        drop(reader);
+        assert!(!path.exists());
+        assert_eq!(std::fs::read(second.path()).unwrap(), b"two");
     }
 
     #[test]

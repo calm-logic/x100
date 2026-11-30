@@ -75,7 +75,7 @@ struct Video {
     tool: video::Tool,
     clip: video::Clip,
     /// The local copy ffmpeg reads; removed when the viewer lets go of the video.
-    copy: video::Copy,
+    input: video::Input,
     /// The playback, which is `None` while a step's restart is starting.
     playback: Option<Playback>,
     /// The index of the frame the playback yields next.
@@ -91,6 +91,20 @@ enum Playing {
     Loading,
     Ready(Video),
     Failed(String),
+}
+
+/// A new open or seek supersedes earlier work, even for the same file.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct VideoRequest {
+    file: FileId,
+    generation: u64,
+}
+
+impl VideoRequest {
+    fn state(self, slot: &mut Option<(Self, Playing)>) -> Option<&mut Playing> {
+        let (active, state) = slot.as_mut()?;
+        (*active == self).then_some(state)
+    }
 }
 
 /// What a step found: a frame shown, a decoder still behind, or the end of the video.
@@ -110,7 +124,8 @@ pub struct FullScreen {
     /// The GIF on show, once it has been decoded.
     motion: Option<(FileId, Motion)>,
     /// The video on show, while it is read and played.
-    video: Option<(FileId, Playing)>,
+    video: Option<(VideoRequest, Playing)>,
+    video_generation: u64,
     /// The timer that moves a playing GIF or video on. Dropping it stops it.
     ticker: Option<Task<()>>,
     /// Play was asked for while the item was still loading: it starts once the frames are here.
@@ -124,6 +139,10 @@ impl FullScreen {
     pub fn new(session: Entity<Session>, cx: &mut Context<Self>) -> Self {
         let subscription = cx.subscribe(&session, |this, _, event, cx| {
             // A preview that has arrived may be the GIF or text on show, so it is looked at again.
+            if matches!(event, SessionEvent::Viewer) {
+                // Opening the same item again still starts a fresh playback.
+                this.stop();
+            }
             if matches!(event, SessionEvent::Viewer | SessionEvent::Preview) {
                 this.load(cx);
                 cx.notify();
@@ -135,6 +154,7 @@ impl FullScreen {
             text: None,
             motion: None,
             video: None,
+            video_generation: 0,
             ticker: None,
             play_when_ready: false,
             saved: None,
@@ -286,7 +306,7 @@ impl FullScreen {
     /// and the format is one it plays. Otherwise there is no state, and the video is shown by name.
     fn load_video(&mut self, item: &Item, cx: &mut Context<Self>) {
         let file = item.file;
-        if self.video.as_ref().is_some_and(|(f, _)| *f == file) {
+        if self.video.as_ref().is_some_and(|(r, _)| r.file == file) {
             return;
         }
         self.stop();
@@ -300,36 +320,50 @@ impl FullScreen {
             return;
         };
         let client = self.session.read(cx).client().clone();
-        self.video = Some((file, Playing::Loading));
-        let name = name_of(item);
+        let request = self.video_request(file);
+        self.video = Some((request, Playing::Loading));
+        let media_type = item.media_type.clone();
         cx.spawn(async move |this, cx| {
             let result = match client.read_file(project, file).await {
                 Ok((_, bytes)) => {
                     cx.background_executor()
-                        .spawn(async move { open_video(&tool, &bytes, file, &name) })
+                        .spawn(async move { open_video(&tool, &bytes, &media_type) })
                         .await
                 }
                 Err(e) => Err(e.to_string()),
             };
             let _ = this.update(cx, |this, cx| {
-                if this.video.as_ref().is_some_and(|(f, _)| *f == file) {
-                    this.video = Some((
-                        file,
-                        match result {
-                            Ok(video) => Playing::Ready(video),
-                            Err(why) => Playing::Failed(why),
-                        },
-                    ));
-                    if this.video_ready() && std::mem::take(&mut this.play_when_ready) {
-                        this.play(cx);
-                    } else {
-                        this.pull(cx);
-                    }
-                }
+                let Some(state) = request.state(&mut this.video) else {
+                    return;
+                };
+                *state = match result {
+                    Ok(video) => Playing::Ready(video),
+                    Err(why) => Playing::Failed(why),
+                };
+                this.video_started(cx);
                 cx.notify();
             });
         })
         .detach();
+    }
+
+    fn video_request(&mut self, file: FileId) -> VideoRequest {
+        self.video_generation += 1;
+        VideoRequest {
+            file,
+            generation: self.video_generation,
+        }
+    }
+
+    fn video_started(&mut self, cx: &mut Context<Self>) {
+        let play = std::mem::take(&mut self.play_when_ready);
+        if self.video_ready() {
+            if play {
+                self.play(cx);
+            } else {
+                self.pull(cx);
+            }
+        }
     }
 
     fn animation(&self) -> Option<&Animation> {
@@ -383,6 +417,12 @@ impl FullScreen {
         })
     }
 
+    /// The temporary copy used by the decoder currently on show.
+    #[doc(hidden)]
+    pub fn video_path(&self) -> Option<&std::path::Path> {
+        self.video_ref().map(|v| v.input.path())
+    }
+
     fn playing(&self) -> bool {
         self.animation().is_some_and(|a| a.playing) || self.video_ref().is_some_and(|v| v.playing)
     }
@@ -391,6 +431,7 @@ impl FullScreen {
     fn loading(&self) -> bool {
         matches!(self.motion, Some((_, Motion::Loading)))
             || matches!(self.video, Some((_, Playing::Loading)))
+            || self.video_ref().is_some_and(|v| v.playback.is_none())
     }
 
     /// Plays the item on show from where it is. A timer moves a GIF on by each frame's delay, and
@@ -456,7 +497,7 @@ impl FullScreen {
     /// Plays the video on show from its frame on show, a frame each time its rate says. At its end
     /// it stops, and a play after that starts it again from the first frame.
     fn play_video(&mut self, cx: &mut Context<Self>) {
-        let Some(video) = self.video_mut() else {
+        let Some((request, Playing::Ready(video))) = self.video.as_mut() else {
             return;
         };
         if video.playing {
@@ -466,21 +507,22 @@ impl FullScreen {
             self.play_when_ready = true;
             return self.seek_video(0, cx);
         }
+        let request = *request;
         video.playing = true;
         let frame = Duration::from_secs_f64(1.0 / video.clip.frame_fps());
         self.ticker = Some(cx.spawn(async move |this, cx| {
-            while this
-                .update(cx, |this, _| this.video_ref().is_some_and(|v| v.playing))
-                .unwrap_or(false)
-            {
+            loop {
                 cx.background_executor().timer(frame).await;
-                let stepped = this.update(cx, |this, cx| {
-                    let Some(file) = this.video.as_ref().map(|(f, _)| *f) else {
-                        return Pulled::Gone;
-                    };
-                    this.take_frame(file, cx)
-                });
-                if stepped.is_err() {
+                let step = this
+                    .update(cx, |this, cx| {
+                        if matches!(request.state(&mut this.video), Some(Playing::Ready(v)) if v.playing) {
+                            this.take_frame(request, cx)
+                        } else {
+                            Pulled::Gone
+                        }
+                    })
+                    .unwrap_or(Pulled::Gone);
+                if matches!(step, Pulled::Gone | Pulled::Ended) {
                     break;
                 }
             }
@@ -549,13 +591,10 @@ impl FullScreen {
     }
 
     /// Takes the video's next frame if its playback has one ready, without waiting.
-    fn take_frame(&mut self, file: FileId, cx: &mut Context<Self>) -> Pulled {
-        let Some((f, Playing::Ready(video))) = self.video.as_mut() else {
+    fn take_frame(&mut self, request: VideoRequest, cx: &mut Context<Self>) -> Pulled {
+        let Some(Playing::Ready(video)) = request.state(&mut self.video) else {
             return Pulled::Gone;
         };
-        if *f != file {
-            return Pulled::Gone;
-        }
         let Some(playback) = video.playback.as_mut() else {
             return Pulled::Waiting;
         };
@@ -567,8 +606,12 @@ impl FullScreen {
             }
             Take::Waiting => Pulled::Waiting,
             Take::Ended => {
-                video.ended = true;
-                video.playing = false;
+                if video.shown.is_none() {
+                    self.video = Some((request, Playing::Failed("ffmpeg gave no picture".into())));
+                } else {
+                    video.ended = true;
+                    video.playing = false;
+                }
                 Pulled::Ended
             }
         };
@@ -578,13 +621,13 @@ impl FullScreen {
 
     /// Shows the video's next frame, waiting a little for the decoder when it is behind.
     fn pull(&mut self, cx: &mut Context<Self>) {
-        let Some(file) = self.video.as_ref().map(|(f, _)| *f) else {
+        let Some(request) = self.video.as_ref().map(|(request, _)| *request) else {
             return;
         };
         cx.spawn(async move |this, cx| {
             for _ in 0..PULL_TRIES {
                 let step = this
-                    .update(cx, |this, cx| this.take_frame(file, cx))
+                    .update(cx, |this, cx| this.take_frame(request, cx))
                     .unwrap_or(Pulled::Gone);
                 if step != Pulled::Waiting {
                     break;
@@ -598,36 +641,35 @@ impl FullScreen {
     /// Starts the video's playback again from frame `target`. The old one stops first.
     fn seek_video(&mut self, target: usize, cx: &mut Context<Self>) {
         self.ticker = None;
-        let Some(file) = self.video.as_ref().map(|(f, _)| *f) else {
+        let Some((active, Playing::Ready(video))) = self.video.as_mut() else {
             return;
         };
-        let Some(video) = self.video_mut() else {
-            return;
-        };
+        self.video_generation += 1;
+        active.generation = self.video_generation;
+        let request = *active;
         video.playing = false;
         video.ended = false;
         video.next = target;
         let old = video.playback.take();
-        let (tool, path, clip) = (video.tool.clone(), video.copy.0.clone(), video.clip.clone());
+        let (tool, input, clip) = (video.tool.clone(), video.input.clone(), video.clip.clone());
         // Stopping a process waits for it, so the old playback is let go off the window's thread.
-        cx.background_executor()
-            .spawn(async move { drop(old) })
-            .detach();
         cx.spawn(async move |this, cx| {
             let started = cx
                 .background_executor()
-                .spawn(async move { Playback::start(&tool, &path, &clip, target) })
+                .spawn(async move {
+                    drop(old);
+                    Playback::start(&tool, input, &clip, target)
+                })
                 .await;
             let _ = this.update(cx, |this, cx| {
-                if let Some(video) = this.video_mut() {
-                    match started {
-                        Ok(playback) => video.playback = Some(playback),
-                        Err(why) => {
-                            this.video = Some((file, Playing::Failed(why)));
-                        }
-                    }
+                let Some(Playing::Ready(video)) = request.state(&mut this.video) else {
+                    return;
+                };
+                match started {
+                    Ok(playback) => video.playback = Some(playback),
+                    Err(why) => this.video = Some((request, Playing::Failed(why))),
                 }
-                this.pull(cx);
+                this.video_started(cx);
                 cx.notify();
             });
         })
@@ -826,26 +868,30 @@ impl FullScreen {
             );
         }
         match self.video.as_ref() {
-            Some((f, Playing::Ready(video))) if *f == item.file => match &video.shown {
-                Some((_, image)) => {
-                    let (w, h) = fitted(image, max_w, max_h);
-                    div()
-                        .debug_selector(|| "viewer-video-frame".into())
-                        .w_full()
-                        .h(max_h)
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .child(img(image.clone()).w(w).h(h))
-                        .into_any_element()
+            Some((request, Playing::Ready(video))) if request.file == item.file => {
+                match &video.shown {
+                    Some((_, image)) => {
+                        let (w, h) = fitted(image, max_w, max_h);
+                        div()
+                            .debug_selector(|| "viewer-video-frame".into())
+                            .w_full()
+                            .h(max_h)
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .child(img(image.clone()).w(w).h(h))
+                            .into_any_element()
+                    }
+                    None => loading("Reading it\u{2026}"),
                 }
-                None => loading("Reading it\u{2026}"),
-            },
-            Some((f, Playing::Failed(why))) if *f == item.file => by_name(
+            }
+            Some((request, Playing::Failed(why))) if request.file == item.file => by_name(
                 item,
                 &format!("Could not play it: {why}. Save it, or open it in its own app."),
             ),
-            Some((f, Playing::Loading)) if *f == item.file => loading("Reading it\u{2026}"),
+            Some((request, Playing::Loading)) if request.file == item.file => {
+                loading("Reading it\u{2026}")
+            }
             _ if self.session.read(cx).video_tool().is_none() => by_name(
                 item,
                 "Playing a video needs ffmpeg, which is not installed on this machine. Save it, or open it in its own app.",
@@ -922,24 +968,14 @@ fn name_of(item: &Item) -> std::ffi::OsString {
 
 /// Writes a video's bytes into the temporary folder, reads its shape, and starts it at its first
 /// frame. Runs off the window's thread: it reads a file and starts a process.
-fn open_video(
-    tool: &video::Tool,
-    bytes: &[u8],
-    file: FileId,
-    name: &std::ffi::OsStr,
-) -> Result<Video, String> {
-    let dir = std::env::temp_dir().join("x100-viewer");
-    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-    let path = dir.join(format!("{file}-{}", name.to_string_lossy()));
-    std::fs::write(&path, bytes).map_err(|e| e.to_string())?;
-    // Owned from here, so the copy is removed on any failure below as well.
-    let copy = video::Copy(path.clone());
-    let clip = video::probe(tool, &path)?;
-    let playback = Playback::start(tool, &path, &clip, 0)?;
+fn open_video(tool: &video::Tool, bytes: &[u8], media_type: &str) -> Result<Video, String> {
+    let input = video::Input::write(bytes, media_type)?;
+    let clip = video::probe(tool, &input)?;
+    let playback = Playback::start(tool, input.clone(), &clip, 0)?;
     Ok(Video {
         tool: tool.clone(),
         clip,
-        copy,
+        input,
         playback: Some(playback),
         next: 0,
         shown: None,
@@ -1135,3 +1171,61 @@ impl Render for FullScreen {
 
 /// The viewer's entity, made by the window when the session has something open.
 pub type View = Entity<FullScreen>;
+
+#[cfg(test)]
+mod video_requests {
+    use super::*;
+
+    #[test]
+    fn late_load_and_seek_results_cannot_change_the_current_video() {
+        let file = FileId::from_u128(1);
+        let opened = VideoRequest {
+            file,
+            generation: 1,
+        };
+        let seek = VideoRequest {
+            file,
+            generation: 2,
+        };
+        let newer_seek = VideoRequest {
+            file,
+            generation: 3,
+        };
+        let reopened = VideoRequest {
+            file,
+            generation: 5,
+        };
+        let other_file = VideoRequest {
+            file: FileId::from_u128(2),
+            generation: 4,
+        };
+        for (late, active) in [
+            (opened, seek),
+            (seek, newer_seek),
+            (seek, other_file),
+            (opened, reopened),
+            (seek, reopened),
+            (
+                VideoRequest {
+                    file: other_file.file,
+                    generation: 5,
+                },
+                reopened,
+            ),
+        ] {
+            let mut slot = Some((active, Playing::Loading));
+            // Both callbacks obtain their mutable slot here before installing any result.
+            if let Some(state) = late.state(&mut slot) {
+                *state = Playing::Failed("late error".into());
+            }
+            assert!(
+                matches!(active.state(&mut slot), Some(Playing::Loading)),
+                "{late:?} replaced {active:?}"
+            );
+        }
+        assert!(
+            seek.state(&mut None).is_none(),
+            "closed viewer still accepts a seek"
+        );
+    }
+}
